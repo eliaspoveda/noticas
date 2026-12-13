@@ -7,16 +7,26 @@ Use [Noticas on the web](https://noticas.org) or install the Android APK (Androi
 ## Layout
 
 - [`apps/web/`](apps/web/): web build, local server and service worker.
-- [`apps/android/`](apps/android/): Android app that wraps the shared UI in a WebView.
-- [`apps/cli/`](apps/cli/): the `noticas` command for scripts and AI agents.
-- [`packages/board/`](packages/board/): shared UI and its tests.
-- [`packages/core/`](packages/core/): workspace model, storage, backups, encryption and sync.
+- [`apps/android/`](apps/android/): native Android app (Java Views and Rust JNI core).
+- [`apps/cli/`](apps/cli/): packaging and integration tests for the standalone `noticas` command and MCP server.
+- [`crates/`](crates/): shared Rust core (`noticas-core`), standalone CLI and MCP server (`noticas-cli`), and Android JNI bridge (`noticas-android`).
+- [`packages/board/`](packages/board/): shared web UI and its tests.
+- [`packages/core/`](packages/core/): JS workspace model, storage, backups, encryption and sync.
 - [`supabase/`](supabase/): config, migrations, email templates and edge functions.
 - [`VERSION`](VERSION): the version of Noticas; see [Android releases](#android-releases).
 
 ## Checks
 
-From the repository root: `npm ci`, then `npm run check` (ESLint, TypeScript and all tests). CI runs it on every push to `main` and every pull request. TypeScript checks `packages/core` and the UI files listed in `jsconfig.json`; add a file there once it has JSDoc types.
+From the repository root:
+
+```sh
+cargo build --release -p noticas-cli
+cargo test --release
+npm ci
+npm run check
+```
+
+`cargo test --release` runs Rust core, CLI, and JS ↔ Rust differential fuzz tests. `npm run check` runs ESLint, TypeScript (`packages/core` and the UI files listed in `jsconfig.json`; add a file there once it has JSDoc types), and all JS/CLI/Android tests (which expect the compiled `noticas` binary). For Android, run `./gradlew :app:assemblePersonalLocal :app:assembleDemoLocal test` in `apps/android`. CI runs all of these on every push to `main` and every pull request.
 
 ## Web development
 
@@ -35,16 +45,15 @@ npm exec -- supabase stop --workdir ../.. --network-id noticas-dev-auth
 
 ## Android builds
 
-Requires Node.js 22+, JDK 17 and Android SDK Platform 36. From `apps/android`, run `npm ci` and `npm test`, then:
+Requires JDK 17, Android SDK Platform 36, Android NDK `28.2.13676358`, Rust (with `aarch64-linux-android` and `x86_64-linux-android` targets), and `cargo-ndk`. From `apps/android`:
 
-- **Hosted** (flavor `personal`, with sign-in and sync): first, from `apps/web`, run
-  `SUPABASE_URL=https://yvvuhiqhqhaafekhdxvv.supabase.co SUPABASE_PUBLISHABLE_KEY=sb_publishable_1IXdS2GHEdHYpt0cuL-2ng_K4SY3xhM npm run build:hosted`
-  (production values; the key is public). Then `./gradlew :app:assemblePersonalLocal`. `NOTICAS_CONFIG` points to another `auth-config.js`; `NOTICAS_SKIP_KEY_CHECK=1` skips checking the key with Supabase.
+- **Hosted** (flavor `personal`, with sign-in and sync): `./gradlew :app:assemblePersonalLocal`. Defaults to production Supabase (`https://yvvuhiqhqhaafekhdxvv.supabase.co` and its public publishable key); override with `NOTICAS_SUPABASE_URL` and `NOTICAS_PUBLISHABLE_KEY`.
 - **Offline demo** (flavor `demo`, no sign-in): `./gradlew :app:assembleDemoLocal`.
+- **Unit and JNI tests**: `./gradlew test`.
 
-APKs land in `app/build/outputs/apk/`. `Local` builds use the debug key and are for development only.
+Per-ABI (`arm64-v8a`, `x86_64`) and `universal` APKs land in `app/build/outputs/apk/`. `Local` builds use the debug key and are for development only.
 
-To put the latest app on a phone over USB, run `npm run install:phone` from `apps/android`. It builds the hosted site with the production values above (or with `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` if you set them), builds `assemblePersonalRelease`, and installs it with the SDK's `adb`. Because that build is signed with the release key, it updates an app installed from the download page. It needs the release key (see [Signing](#signing)); with more than one device connected, set `ANDROID_SERIAL` to choose one.
+To put the latest app on a phone over USB, run `npm run install:phone` from the repository root (or `node apps/android/scripts/install-phone.mjs`). It builds `:app:assemblePersonalRelease` (override the backend with `NOTICAS_SUPABASE_URL` and `NOTICAS_PUBLISHABLE_KEY`, or `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`), picks the connected phone's ABI APK (defaulting to `arm64-v8a`), and installs it with the SDK's `adb`. Because that build is signed with the release key, it updates an app installed from the download page. It needs the release key (see [Signing](#signing)); with more than one device connected, set `ANDROID_SERIAL` to choose one.
 
 ### Signing
 
@@ -73,15 +82,15 @@ Releases are [GitHub Releases](https://github.com/eliaspoveda/noticas/releases) 
 To cut a release, on the machine with the release key and the [GitHub CLI](https://cli.github.com) signed in:
 
 1. Raise `VERSION`, commit, merge into `main` and push.
-2. Run the production hosted build (above), then `./gradlew :app:assemblePersonalRelease` from `apps/android`.
-3. From `apps/web`, run `npm run publish:apk`. It checks the APK's signature, version and code, creates the GitHub Release and writes `android.json`. `-- --check` only checks.
+2. Run `./gradlew :app:assemblePersonalRelease` from `apps/android`.
+3. From `apps/web`, run `npm run publish:apk`. It checks the `arm64-v8a` APK's signature, version and code (or a path passed on the command line), creates the GitHub Release (`noticas-X.Y.Z.apk`) and writes `android.json`. `-- --check` only checks.
 4. Commit `apps/web/downloads/android.json` and push.
 
 The Play bundle of the same version uses the same `versionCode`.
 
 ## Command line
 
-`noticas` reads and changes a workspace from a terminal, as one more encrypted device. Requires Node.js 22+. From `apps/cli`, run `npm ci`, then `npm link` (or run `node apps/cli/bin/noticas.js`).
+`noticas` reads and changes a workspace from a terminal, as one more encrypted device. It compiles to a standalone native binary with no Node.js runtime dependency. Build it from the repository root with `cargo build --release -p noticas-cli` (or `--target x86_64-unknown-linux-musl` for a static Linux binary) and place `target/release/noticas` on your `PATH`.
 
 ```sh
 noticas login

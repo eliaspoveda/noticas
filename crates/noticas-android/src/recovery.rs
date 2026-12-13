@@ -1,0 +1,154 @@
+//! Recovery copies of shared lists, as the web keeps them (shared-lists.js keepCopy, sync-dialog.js
+//! showRecoveryCopies): when a list this person owns goes from the board while this device still had changes to it
+//! that it never sent, those changes are kept here, beside the workspace, for the person to put back on the board
+//! as a list of their own, download, or remove. They stay on this device only.
+
+use noticas_core::model::{List, Workspace};
+use noticas_core::seeded::random_uuid;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecoveryCopy {
+    pub id: String,
+    /// "list" for a shared list's copy; "device" or "cloud" for a whole workspace kept from a sync conflict.
+    #[serde(default = "list_side")]
+    pub side: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(rename = "savedAt")]
+    pub saved_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list: Option<List>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<Workspace>,
+}
+
+fn list_side() -> String {
+    "list".to_string()
+}
+
+fn path(dir: &Path, account: &str) -> PathBuf {
+    dir.join(format!("recoveries-{account}.json"))
+}
+
+pub fn read(dir: &Path, account: &str) -> Vec<RecoveryCopy> {
+    fs::read_to_string(path(dir, account))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn write(dir: &Path, account: &str, copies: &[RecoveryCopy]) -> bool {
+    let p = path(dir, account);
+    if copies.is_empty() {
+        return fs::remove_file(&p).is_ok() || !p.exists();
+    }
+    let Ok(s) = serde_json::to_string(copies) else { return false };
+    let tmp = p.with_extension("json.tmp");
+    fs::write(&tmp, s).is_ok() && fs::rename(&tmp, &p).is_ok()
+}
+
+/// Keeps a copy of the list as this device has it. False when it couldn't be written.
+pub fn keep(dir: &Path, account: &str, list: &List, now: i64) -> bool {
+    let mut copies = read(dir, account);
+    let mut kept = list.clone();
+    kept.shared_id = None;
+    kept.shared = None;
+    kept.sharing = None;
+    kept.unavailable = None;
+    copies.push(RecoveryCopy {
+        id: random_uuid(),
+        side: list_side(),
+        name: list.name.clone(),
+        saved_at: now,
+        list: Some(kept),
+        workspace: None,
+    });
+    write(dir, account, &copies)
+}
+
+/// Keeps a whole workspace, the side of a sync conflict that wasn't kept (sync.js archive). One copy per side and
+/// revision: keeping the same one again changes nothing.
+pub fn keep_workspace(dir: &Path, account: &str, side: &str, revision: &str, ws: &Workspace, now: i64) -> bool {
+    let mut copies = read(dir, account);
+    let id = format!("{side}.{revision}");
+    if copies.iter().any(|c| c.id == id) {
+        return true;
+    }
+    copies.push(RecoveryCopy {
+        id,
+        side: side.to_string(),
+        name: String::new(),
+        saved_at: now,
+        list: None,
+        workspace: Some(ws.clone()),
+    });
+    write(dir, account, &copies)
+}
+
+/// What the Recovery copies page lists, newest first.
+pub fn summaries(dir: &Path, account: &str) -> Vec<Value> {
+    let mut copies = read(dir, account);
+    copies.sort_by(|a, b| b.saved_at.cmp(&a.saved_at));
+    copies
+        .iter()
+        .map(|c| json!({ "id": c.id, "name": c.name, "savedAt": c.saved_at, "side": c.side }))
+        .collect()
+}
+
+pub fn find(dir: &Path, account: &str, id: &str) -> Option<RecoveryCopy> {
+    read(dir, account).into_iter().find(|c| c.id == id)
+}
+
+pub fn remove(dir: &Path, account: &str, id: &str) -> bool {
+    let mut copies = read(dir, account);
+    let before = copies.len();
+    copies.retain(|c| c.id != id);
+    before == copies.len() || write(dir, account, &copies)
+}
+
+/// The copy as a list of the person's own, with new IDs, as the web's listFromCopy makes it.
+pub fn as_own_list(copy: &RecoveryCopy) -> Option<List> {
+    let source = copy.list.as_ref()?;
+    let ids: HashMap<String, String> = source.tasks.iter().map(|t| (t.id.clone(), random_uuid())).collect();
+    let mut list = source.clone();
+    list.id = random_uuid();
+    list.name = if copy.name.trim().is_empty() { "List".to_string() } else { copy.name.clone() };
+    list.reminders = None;
+    for t in &mut list.tasks {
+        t.id = ids[&t.id].clone();
+        t.parent_id = t.parent_id.as_ref().and_then(|p| ids.get(p).cloned());
+    }
+    Some(list)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use noticas_core::model::initial_state;
+
+    #[test]
+    fn a_copy_goes_back_as_a_list_of_ones_own() {
+        let dir = std::env::temp_dir().join(format!("noticas-recovery-{}", random_uuid()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut list = initial_state(Some("me")).categories[0].lists[0].clone();
+        list.shared_id = Some("s1".into());
+        assert!(keep(&dir, "me", &list, 5));
+        let all = summaries(&dir, "me");
+        assert_eq!(all.len(), 1);
+        let id = all[0]["id"].as_str().unwrap().to_string();
+        let copy = find(&dir, "me", &id).unwrap();
+        let own = as_own_list(&copy).unwrap();
+        assert!(own.shared_id.is_none());
+        assert_ne!(own.id, list.id);
+        assert_eq!(own.tasks.len(), list.tasks.len());
+        assert!(own.tasks.iter().all(|t| list.tasks.iter().all(|o| o.id != t.id)));
+        assert!(remove(&dir, "me", &id));
+        assert!(summaries(&dir, "me").is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

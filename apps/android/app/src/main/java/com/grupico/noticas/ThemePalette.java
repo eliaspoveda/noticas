@@ -1,0 +1,231 @@
+package com.grupico.noticas;
+
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * All 25 Noticas colour themes (6 light, 19 dark) with exact hex values and Omarchy CSS role tokens
+ * from `packages/board/src/styles.css`. Pure integer ARGB arithmetic so palette resolution has zero
+ * runtime parsing cost and works in host JVM unit tests.
+ */
+public final class ThemePalette {
+    public final String id;
+    public final String label;
+    public final boolean dark;
+    public final int background;      // --paper / --panel / --theme-background
+    public final int surface;         // --surface / --theme-dark-background
+    public final int card;            // --hover / --theme-lighter-background
+    public final int selection;       // --selected / --panel-line / --theme-selection
+    public final int line;            // --line / --theme-muted
+    public final int foreground;      // --ink / --task-ink / --theme-foreground
+    public final int muted;           // --muted (90% fg over bg, per-theme overrides)
+    public final int subtle;          // --subtle (85% fg over bg, per-theme overrides)
+    public final int detailInk;       // --task-detail-ink (70% fg over bg, per-theme overrides)
+    public final int quietIcon;       // --quiet-icon (52% fg over bg, per-theme overrides)
+    public final int fieldLine;       // --field-line (71% fg over bg)
+    public final int hoverHighlight;  // --hover-highlight (10% fg alpha)
+    public final int accent;          // --accent / --theme-accent
+    public final int accentText;      // --accent-text / --primary-fill
+    public final int primaryFill;     // --primary-fill (= accentText)
+    public final int primaryInk;      // --primary-ink (= background)
+    public final int accentTint;      // --accent-tint (8% accent)
+    public final int accentTintStrong;// --accent-tint-strong (16% accent)
+    public final int dangerTint;      // --danger-tint (8% danger)
+    public final int successFill;     // --success-fill (16% success over bg)
+    public final int yellow;          // --search-match-fill (--theme-yellow)
+    public final int yellowInk;       // --search-match-ink (--theme-yellow-text)
+    public final int danger;          // --danger / --red-text
+    public final int success;         // --success / --green-text
+
+    private ThemePalette(
+            String id, String label, boolean dark,
+            int background, int surface, int card, int selection, int line, int foreground,
+            int accent, int accentText, int danger, int success,
+            int detailStrength, int mutedStrength, int subtleStrength, int quietStrength) {
+        this.id = id;
+        this.label = label;
+        this.dark = dark;
+        this.background = background;
+        this.surface = surface;
+        this.card = card;
+        this.selection = selection;
+        this.line = line;
+        this.foreground = foreground;
+        this.muted = mix(foreground, background, mutedStrength);
+        this.subtle = mix(foreground, background, subtleStrength);
+        this.detailInk = mix(foreground, background, detailStrength);
+        this.quietIcon = mix(foreground, background, quietStrength);
+        this.fieldLine = mix(foreground, background, 71);
+        this.hoverHighlight = (foreground & 0x00FFFFFF) | 0x1A000000;
+        this.accent = accent;
+        this.accentText = accentText;
+        this.primaryFill = accentText;
+        this.primaryInk = background;
+        this.accentTint = (accent & 0x00FFFFFF) | 0x14000000;
+        this.accentTintStrong = (accent & 0x00FFFFFF) | 0x29000000;
+        this.dangerTint = (danger & 0x00FFFFFF) | 0x14000000;
+        this.successFill = mix(success, background, 16);
+        this.yellow = dark ? 0xFFe0af68 : 0xFFdf8e1d;
+        this.yellowInk = 0xFF211600;
+        this.danger = danger;
+        this.success = success;
+    }
+
+    /** Pure-Java sRGB color-mix(in srgb, fg fgPct%, bg). */
+    public static int mix(int fg, int bg, int fgPct) {
+        int bgPct = 100 - fgPct;
+        int r = (((fg >> 16) & 0xFF) * fgPct + ((bg >> 16) & 0xFF) * bgPct + 50) / 100;
+        int g = (((fg >> 8) & 0xFF) * fgPct + ((bg >> 8) & 0xFF) * bgPct + 50) / 100;
+        int b = ((fg & 0xFF) * fgPct + (bg & 0xFF) * bgPct + 50) / 100;
+        return 0xFF000000 | ((r & 0xFF) << 16) | ((g & 0xFF) << 8) | (b & 0xFF);
+    }
+
+    public static final String[] LIGHT_IDS = {
+            "catppuccin-latte", "rose-pine", "flexoki-light", "lupine", "white", "miri-rosa"
+    };
+
+    public static final String[] DARK_IDS = {
+            "tokyo-night", "gruvbox", "kanagawa", "anduril-bluechip", "catppuccin",
+            "ethereal", "everforest", "hackerman", "jade-horse", "last-horizon",
+            "lumon", "matte-black", "miasma", "nord", "retro-82",
+            "ristretto", "solitude", "starship", "vantablack"
+    };
+
+    private static final Map<String, ThemePalette> ALL;
+
+    static {
+        Map<String, ThemePalette> m = new LinkedHashMap<>();
+        // 6 Light palettes
+        put(m, "catppuccin-latte", "Catppuccin Latte", false,
+                0xFFeff1f5, 0xFFe3e4e8, 0xFFdce0e8, 0xFFccd0da, 0xFFacb0be, 0xFF4c4f69,
+                0xFF1e66f5, 0xFF024edc, 0xFFb90a31, 0xFF1b6a03,
+                93, 93, 87, 69);
+        put(m, "rose-pine", "Rose Pine", false,
+                0xFFfaf4ed, 0xFFede7e1, 0xFFf2e9e1, 0xFFdfdad9, 0xFFcecacd, 0xFF575279,
+                0xFF56949f, 0xFF286772, 0xFF93465d, 0xFF256680,
+                95, 95, 89, 71);
+        put(m, "flexoki-light", "Flexoki Light", false,
+                0xFFfffcf0, 0xFFf2efe4, 0xFFe6e4d9, 0xFFcecdc3, 0xFFb7b5ac, 0xFF100f0f,
+                0xFF205ea6, 0xFF205ea6, 0xFFb02d25, 0xFF566506,
+                70, 90, 85, 49);
+        put(m, "lupine", "Lupine", false,
+                0xFFfafafa, 0xFFececec, 0xFFf5f5f5, 0xFFd0d0d0, 0xFF9e9e9e, 0xFF212121,
+                0xFF3264eb, 0xFF164ee5, 0xFFb6202d, 0xFF4a2fd0,
+                72, 90, 85, 53);
+        put(m, "white", "White", false,
+                0xFFffffff, 0xFFf5f5f5, 0xFFc0c0c0, 0xFFc0c0c0, 0xFF808080, 0xFF000000,
+                0xFF6e6e6e, 0xFF616161, 0xFFba212e, 0xFF3a3a3a,
+                70, 90, 85, 45);
+        put(m, "miri-rosa", "Rosa Miri", false,
+                0xFFfff5f9, 0xFFfde8f0, 0xFFf9dbe7, 0xFFf6cadb, 0xFFe4b3c7, 0xFF5b2c4a,
+                0xFFec4d8f, 0xFFba1459, 0xFFb0331d, 0xFF256b57,
+                80, 90, 85, 59);
+
+        // 19 Dark palettes
+        put(m, "tokyo-night", "Tokyo Night", true,
+                0xFF1a1b26, 0xFF13141c, 0xFF24283b, 0xFF292e42, 0xFF414868, 0xFFa9b1d6,
+                0xFF7aa2f7, 0xFF7aa2f7, 0xFFf7768e, 0xFF9ece6a,
+                74, 90, 85, 52);
+        put(m, "gruvbox", "Gruvbox", true,
+                0xFF282828, 0xFF1e1e1e, 0xFF3c3836, 0xFF504945, 0xFF665c54, 0xFFd4be98,
+                0xFF7daea3, 0xFF7daea3, 0xFFef6e66, 0xFFa9b665,
+                72, 90, 85, 52);
+        put(m, "kanagawa", "Kanagawa", true,
+                0xFF1f1f28, 0xFF17171e, 0xFF223249, 0xFF363646, 0xFF54546d, 0xFFdcd7ba,
+                0xFFdcd7ba, 0xFFdcd7ba, 0xFFed6766, 0xFF83a277,
+                70, 90, 85, 42);
+        put(m, "anduril-bluechip", "Anduril Bluechip", true,
+                0xFF0a0b0c, 0xFF060707, 0xFF1a1c1e, 0xFF12254d, 0xFF4d4f52, 0xFFd6d4cd,
+                0xFF3d7bff, 0xFF407dff, 0xFFdc5663, 0xFF8fa67a,
+                70, 90, 85, 41);
+        put(m, "catppuccin", "Catppuccin", true,
+                0xFF1e1e2e, 0xFF161622, 0xFF313244, 0xFF45475a, 0xFF585b70, 0xFFcdd6f4,
+                0xFF89b4fa, 0xFF89b4fa, 0xFFf38ba8, 0xFFa6e3a1,
+                70, 90, 85, 41);
+        put(m, "ethereal", "Ethereal", true,
+                0xFF060b1e, 0xFF040816, 0xFF131a3a, 0xFF252e56, 0xFF6d7db6, 0xFFffcead,
+                0xFF7d82d9, 0xFF7d82d9, 0xFFed5b5a, 0xFF92a593,
+                70, 90, 85, 41);
+        put(m, "everforest", "Everforest", true,
+                0xFF2d353b, 0xFF21272c, 0xFF343f44, 0xFF3d484d, 0xFF475258, 0xFFd3c6aa,
+                0xFF7fbbb3, 0xFF7fbbb3, 0xFFe78284, 0xFFa7c080,
+                73, 90, 85, 50);
+        put(m, "hackerman", "Hackerman", true,
+                0xFF0b0c16, 0xFF080910, 0xFF151828, 0xFF1f253a, 0xFF2d3450, 0xFFddf7ff,
+                0xFF82fb9c, 0xFF82fb9c, 0xFFe25a66, 0xFF4fe88f,
+                70, 90, 85, 36);
+        put(m, "jade-horse", "Jade Horse", true,
+                0xFF142620, 0xFF0f1e19, 0xFF203b31, 0xFF2b5147, 0xFF64887b, 0xFFdfede5,
+                0xFF8bcbb1, 0xFF8bcbb1, 0xFFd88d91, 0xFF8bcbb1,
+                70, 90, 85, 37);
+        put(m, "last-horizon", "Last Horizon", true,
+                0xFF0c0b0c, 0xFF090809, 0xFF0c0b0c, 0xFF584e51, 0xFF584e51, 0xFFfafcfb,
+                0xFFb59790, 0xFFb59790, 0xFFc38b7b, 0xFF87a9b0,
+                70, 90, 85, 35);
+        put(m, "lumon", "Lumon", true,
+                0xFF16242d, 0xFF101b21, 0xFF1b2d40, 0xFF243d56, 0xFF304860, 0xFFd6e2ee,
+                0xFF8bc9eb, 0xFF8bc9eb, 0xFFe6707a, 0xFF659abf,
+                70, 90, 85, 39);
+        put(m, "matte-black", "Matte Black", true,
+                0xFF121212, 0xFF0d0d0d, 0xFF1e1e1e, 0xFF2a2a2a, 0xFF333333, 0xFFbebebe,
+                0xFFe68e0d, 0xFFe68e0d, 0xFFd46363, 0xFFffc107,
+                70, 90, 85, 46);
+        put(m, "miasma", "Miasma", true,
+                0xFF222222, 0xFF191919, 0xFF2c2c2c, 0xFF383838, 0xFF666666, 0xFFc2c2b0,
+                0xFF78824b, 0xFF8b9757, 0xFFe56974, 0xFF719b71,
+                70, 90, 85, 47);
+        put(m, "nord", "Nord", true,
+                0xFF2e3440, 0xFF222730, 0xFF3b4252, 0xFF434c5e, 0xFF4c566a, 0xFFd8dee9,
+                0xFF81a1c1, 0xFF88a6c4, 0xFFd39298, 0xFFa3be8c,
+                70, 90, 85, 43);
+        put(m, "retro-82", "Retro 82", true,
+                0xFF05182e, 0xFF031222, 0xFF0a2540, 0xFF134e5a, 0xFF2a6b78, 0xFFf6dcac,
+                0xFFfaa968, 0xFFfaa968, 0xFFf85525, 0xFF029aaa,
+                70, 90, 85, 39);
+        put(m, "ristretto", "Ristretto", true,
+                0xFF2c2525, 0xFF211b1b, 0xFF3d2f2a, 0xFF403e41, 0xFF72696a, 0xFFe6d9db,
+                0xFFf38d70, 0xFFf38d70, 0xFFfd6883, 0xFFadda78,
+                70, 90, 85, 41);
+        put(m, "solitude", "Solitude", true,
+                0xFF101315, 0xFF0c0e10, 0xFF101315, 0xFF343d41, 0xFF4b4e55, 0xFFcacccc,
+                0xFF798186, 0xFF81898d, 0xFFe25a66, 0xFF9fa5a9,
+                70, 90, 85, 43);
+        put(m, "starship", "Starship", true,
+                0xFF1c1c1e, 0xFF161618, 0xFF2c2c2e, 0xFF3a3a3c, 0xFF8e8e93, 0xFFf5f5f7,
+                0xFFff9f0a, 0xFFff9f0a, 0xFFff5f4a, 0xFFff9f0a,
+                70, 90, 85, 35);
+        put(m, "vantablack", "Vantablack", true,
+                0xFF000000, 0xFF090909, 0xFF1a1a1a, 0xFF1a1a1a, 0xFF7a7a7a, 0xFFffffff,
+                0xFF8d8d8d, 0xFF8d8d8d, 0xFFe25c68, 0xFFb6b6b6,
+                70, 90, 85, 37);
+        ALL = Collections.unmodifiableMap(m);
+    }
+
+    private static void put(
+            Map<String, ThemePalette> m, String id, String label, boolean dark,
+            int bg, int surf, int card, int sel, int line, int fg,
+            int accent, int accentText, int danger, int success,
+            int detailStrength, int mutedStrength, int subtleStrength, int quietStrength) {
+        m.put(id, new ThemePalette(
+                id, label, dark, bg, surf, card, sel, line, fg, accent, accentText, danger, success,
+                detailStrength, mutedStrength, subtleStrength, quietStrength));
+    }
+
+    public static Map<String, ThemePalette> all() {
+        return ALL;
+    }
+
+    public static ThemePalette byId(String id) {
+        ThemePalette found = ALL.get(id);
+        return found != null ? found : ALL.get("catppuccin-latte");
+    }
+
+    public static ThemePalette resolve(String mode, String lightId, String darkId, boolean systemDark) {
+        boolean useDark = "dark".equals(mode) || ("auto".equals(mode) && systemDark);
+        String chosen = useDark ? darkId : lightId;
+        ThemePalette p = ALL.get(chosen);
+        if (p != null) return p;
+        return ALL.get(useDark ? "tokyo-night" : "catppuccin-latte");
+    }
+}

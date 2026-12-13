@@ -1,84 +1,80 @@
 package com.grupico.noticas;
 
-import android.util.Base64;
 import android.Manifest;
-import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.app.Dialog;
-import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.database.ContentObserver;
-import android.graphics.Color;
+import android.content.res.Configuration;
 import android.graphics.Insets;
-import android.media.AudioDeviceInfo;
-import android.media.AudioManager;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
-import android.provider.Settings;
+import android.text.TextUtils;
+import android.text.format.DateFormat;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
-import android.view.Window;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
-import android.view.WindowInsetsAnimation;
 import android.view.WindowInsetsController;
-import android.view.WindowManager;
-import android.webkit.CookieManager;
-import android.webkit.RenderProcessGoneDetail;
-import android.webkit.ValueCallback;
-import android.webkit.WebChromeClient;
-import android.webkit.WebMessage;
-import android.webkit.WebMessagePort;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceResponse;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
-import android.window.OnBackInvokedDispatcher;
 
+import androidx.annotation.NonNull;
 import androidx.core.content.FileProvider;
+import androidx.core.content.res.ResourcesCompat;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.PagerSnapHelper;
+import androidx.recyclerview.widget.RecyclerView;
 
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
-public final class MainActivity extends Activity {
-    private static final String HOST = "appassets.androidplatform.net";
-    private static final String ORIGIN = "https://" + HOST;
-    private static final String ENTRY = ORIGIN + "/index.html";
-    private static final int OPEN_BACKUP = 1;
-    private static final int SAVE_BACKUP = 2;
-    private static final int NOTIFICATIONS = 3;
-    private static final int TAKE_PHOTO = 4;
-    private static final int MAX_SHARES = 4;
-    private static final int MAX_SHARE_CHARS = 10301;
-    // As many pictures as a note or task can hold. The page shrinks each one, so only an absurd file is refused.
-    private static final int MAX_SHARED_IMAGES = 10;
-    private static final long MAX_SHARED_IMAGE_BYTES = 64L * 1024 * 1024;
-    private static final int MAX_BACKUP_CHARS = 16 * 1024 * 1024;
-    // The backup, an account's whole image quota, and the zip's own records.
-    private static final long MAX_BACKUP_ZIP_BYTES = 128L * 1024 * 1024;
+/**
+ * Native Android Activity for Noticas — zero WebView, zero Chromium runtime overhead.
+ * Faithfully matches Noticas's Omarchy phone & tablet UX (`packages/board/`):
+ * - Phone mode: active category heading top-left, Search/Settings icons top-right, horizontal list tab bar
+ *   with live sliding 3dp accent indicator, horizontal swipe paging between lists, sharp 56x56dp '+' FAB,
+ *   and thumb-friendly bottom category icon bar (hidden when there is only 1 category).
+ * - Tablet mode: solid 68dp topbar with horizontal category icon+name tabs, list tab bar, and side-by-side
+ *   316dp list columns.
+ */
+public final class MainActivity extends Activity
+        implements BoardAdapter.Listener, SharingDialogs.Host,
+        ListTabBarView.Listener, CategoryBarView.Listener,
+        TaskAndNoteScreens.Host, SettingsAndScreens.Host, SyncConflictDialog.Host {
+    private static final int REQ_OPEN_BACKUP = 1;
+    private static final int REQ_SAVE_BACKUP = 2;
+    private static final int REQ_NOTIFICATIONS = 3;
+    private static final int REQ_PICK_IMAGE = 4;
+    private static final int REQ_TAKE_PHOTO = 5;
+
     // Controls Android draws itself follow the shown Noticas theme; see res/values/theme_accents.xml.
     private static final Map<String, Integer> THEME_OVERLAYS = Map.ofEntries(
             Map.entry("catppuccin-latte", R.style.ThemeOverlay_Noticas_CatppuccinLatte),
@@ -107,930 +103,192 @@ public final class MainActivity extends Activity {
             Map.entry("vantablack", R.style.ThemeOverlay_Noticas_Vantablack),
             Map.entry("miri-rosa", R.style.ThemeOverlay_Noticas_MiriRosa));
 
-    // Noticas's sounds stop getting louder once media volume passes this share of its steps: past it, the page plays
-    // them quieter by as much as the volume rose, so they never play at full volume.
-    private static final float SOUND_CEILING = 0.6f;
+    private final ExecutorService ioPool = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Runnable reminderListener = this::drainReminderActions;
+    private final Map<String, String> activeListByCategory = new HashMap<>();
 
-    private final ArrayList<Bundle> shares = new ArrayList<>();
-    private final Runnable reminderActionsListener = this::deliverReminderActions;
-    // The task of a tapped reminder notification, shown once the board is ready.
-    private String openTask;
-    private float sentSoundLevel = -1;
-    // Android has no public callback for volume changes; they are written to the system settings, which can be watched.
-    private final ContentObserver volumeObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
-        @Override
-        public void onChange(boolean selfChange) {
-            sendSoundLevel();
-        }
+    private FrameLayout rootContainer;
+    private FrameLayout boardOverlay;
+    private LinearLayout boardColumn;
+    private View syncBar;
+    private LinearLayout topBar;
+    private ListTabBarView listTabBar;
+    private FrameLayout boardArea;
+    private RecyclerView boardRecycler;
+    private LinearLayout emptyCategoryView;
+    private LinearLayout noticeBanner;
+    private ToastStack toasts;
+    private String noticeKey = "";
+    private FrameLayout fabView;
+    private NoticasIcons.IconView fabIcon;
+    private CategoryBarView categoryBar;
+
+    private BoardAdapter boardAdapter;
+    private LinearLayoutManager boardLayoutManager;
+    private ListSnapHelper snapHelper;
+    private boolean snapAttached = false;
+    private boolean lastTabletMode = false;
+
+    private SharedPreferences uiPrefs;
+    private Typeface monoFont;
+    private UiStyle.Fonts fonts;
+    private int insetLeft, insetTop, insetRight, insetBottom;
+
+    private String storageDir;
+    private boolean signedIn;
+    // Back on the screens before signing in: a code screen steps back to Sign in, Sign in to the landing page.
+    private java.util.function.BooleanSupplier authBack;
+    private String accountEmail = "";
+    private String accountName = "";
+    private String accountId = "";
+    private String syncStatus = "local";
+    private boolean hasPendingSync = false;
+    private int pendingOffersCount = 0;
+    private InviteBanner inviteBanner;
+    // recovery-reminder.js: a week in, an account without a recovery code is reminded once until it dismisses it.
+    private boolean showingRecoveryReminder;
+    private boolean recoveryReminderChecked;
+    private boolean syncInFlight = false;
+    private final Runnable showSyncBarRunnable = () -> {
+        if (syncInFlight && syncBar != null) syncBar.setVisibility(View.VISIBLE);
     };
-    private WebView web;
-    private WorkspaceRefreshLayout refreshLayout;
-    private WebMessagePort port;
-    private boolean keyboardVisible;
-    private int bottomSafeInset;
-    private WorkspaceInsets insets;
-    private boolean boardReady;
-    private boolean resumed;
-    private boolean exportPending;
-    private String receivingBackup;
-    private long receivedBackupBytes;
-    private ValueCallback<Uri[]> fileChooser;
-    private File pendingBackup;
-    // Shared pictures are copied here, as the sharing app's permission to read them may end before the page does.
-    private File sharedImages;
-    private File photos;
-    private File photo;
+    private boolean hapticsEnabled = true;
+    private boolean soundsEnabled = true;
+    private boolean weekStartsMonday = true;
+    private boolean use24Hour = false;
+    private String listWidth = "standard";
+    private String themeMode = "auto";
+    private String lightTheme = "catppuccin-latte";
+    private String darkTheme = "tokyo-night";
+    private ThemePalette palette = ThemePalette.byId("catppuccin-latte");
+    private JSONObject board;
+    private JSONObject currentCategory;
+    private JSONArray recoveryCopies = new JSONArray();
+    private JSONObject syncConflict;
+    private int currentListIndex = 0;
+    private String lastRenderedCategoryId = "";
+    private Consumer<List<ImageShrinker.Shrunk>> pendingEditorImageCallback;
+    private int pendingEditorImageMaxCount = 4;
+    private String pendingExportFormat = "backup";
+    private File pendingPhotoFile;
+    private Intent pendingIntent;
 
     @Override
-    protected void onCreate(Bundle state) {
-        super.onCreate(state);
-        Reminders.actionsListener = reminderActionsListener;
-        pendingBackup = new File(getCacheDir(), "pending-noticas-backup.json");
-        sharedImages = new File(getCacheDir(), "shared");
-        photos = new File(getCacheDir(), "photos");
-        if (state == null) {
-            pendingBackup.delete();
-            clear(sharedImages);
-            clear(photos);
-            acceptShare(getIntent());
-            acceptOpenTask(getIntent());
-        } else {
-            openTask = state.getString("openTask");
-            ArrayList<Bundle> saved = state.getParcelableArrayList("shares");
-            if (saved != null) shares.addAll(saved);
-            exportPending = state.getBoolean("exportPending") && pendingBackup.isFile();
-        }
-
-        if (Build.VERSION.SDK_INT >= 33) {
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        // Back with nothing open sends the app to the background instead of closing it, as the WebView app did, so it
+        // comes back where it was. Callbacks registered later (a list's rename) take Back first.
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> {
+                        if (cancelDragForBack()) return;
+                        if (boardOverlay == null && authBack != null && authBack.getAsBoolean()) return;
+                        moveTaskToBack(true);
+                    });
         }
-        try {
-            showWorkspace();
-        } catch (RuntimeException failure) {
-            showWebViewWarning();
-        }
-    }
+        storageDir = getFilesDir().getAbsolutePath();
+        uiPrefs = getSharedPreferences("noticas_ui", MODE_PRIVATE);
+        // Sound stays off until the person turns it on; with no choice yet the board asks once (sounds.js).
+        soundsEnabled = uiPrefs.getBoolean("sounds_enabled", false);
+        Sounds.init(this);
+        Sounds.setEnabled(soundsEnabled);
+        weekStartsMonday = uiPrefs.getBoolean("week_starts_monday", true);
+        use24Hour = uiPrefs.contains("time_format_24h")
+                ? uiPrefs.getBoolean("time_format_24h", false)
+                : DateFormat.is24HourFormat(this);
+        listWidth = uiPrefs.getString("list_width", "standard");
+        monoFont = ResourcesCompat.getFont(this, R.font.jetbrains_mono);
+        if (monoFont == null) monoFont = Typeface.MONOSPACE;
+        fonts = new UiStyle.Fonts(monoFont);
 
-    private void showWebViewWarning() {
-        Dialog warning = new Dialog(this);
-        warning.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        warning.setTitle(R.string.webview_warning_title);
-        warning.setContentView(R.layout.webview_warning);
-        warning.setCanceledOnTouchOutside(true);
-        warning.setOnDismissListener(dialog -> finish());
-        warning.findViewById(R.id.close_webview_warning).setOnClickListener(view -> warning.dismiss());
-
-        Window window = warning.getWindow();
-        window.setBackgroundDrawableResource(android.R.color.transparent);
-        window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        window.setDimAmount(0.44f);
-        warning.show();
-        int widthDp = Math.min(350, getResources().getConfiguration().screenWidthDp - 24);
-        int width = Math.round(widthDp * getResources().getDisplayMetrics().density);
-        window.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
-    }
-
-    // Scripts come from the installed bundle. Remote navigation opens in Android’s browser.
-    @SuppressLint("SetJavaScriptEnabled")
-    private void showWorkspace() {
-        getWindow().setDecorFitsSystemWindows(false);
-        getWindow().setStatusBarContrastEnforced(false);
-        getWindow().setNavigationBarContrastEnforced(false);
-        if (Build.VERSION.SDK_INT < 35) {
-            getWindow().setStatusBarColor(Color.TRANSPARENT);
-            getWindow().setNavigationBarColor(Color.TRANSPARENT);
-        }
-        FrameLayout frame = new FrameLayout(this);
-        frame.setBackgroundColor(getColor(R.color.workspace_background));
-        insets = new WorkspaceInsets(frame);
-        frame.setOnApplyWindowInsetsListener(insets);
-        frame.setWindowInsetsAnimationCallback(insets);
-
-        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true);
-        web = new WebView(this);
-        web.setBackgroundColor(getColor(R.color.workspace_background));
-        web.getSettings().setJavaScriptEnabled(true);
-        web.getSettings().setDomStorageEnabled(true);
-        web.getSettings().setAllowFileAccess(false);
-        web.getSettings().setAllowContentAccess(false);
-        web.getSettings().setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        web.getSettings().setTextZoom(getResources().getConfiguration().fontScale >= 1.0f
-                ? Math.round(getResources().getConfiguration().fontScale * 100) : 100);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
-        web.setWebViewClient(new WorkspaceClient());
-        web.setWebChromeClient(new WorkspaceChrome());
-        // The WebView vibrates on its own when it sees a long press, on top of the board's pickup
-        // haptic. The board asks for every haptic itself, through the layout around the WebView.
-        web.setHapticFeedbackEnabled(false);
-        refreshLayout = new WorkspaceRefreshLayout(this, web);
-        refreshLayout.setOnRefreshListener(this::refreshWorkspace);
-        frame.addView(refreshLayout, new FrameLayout.LayoutParams(-1, -1));
-        setContentView(frame);
-        web.loadUrl(ENTRY);
-    }
-
-    // Normally the WebView ends at the keyboard's top. While the page asks for the keyboard to overlay it,
-    // as the new-task sheet does, the WebView keeps its size and the page is told how far and how fast the
-    // keyboard will slide, so it can move the sheet in one compositor animation instead of re-laying out
-    // the whole page on every frame.
-    private final class WorkspaceInsets extends WindowInsetsAnimation.Callback
-            implements View.OnApplyWindowInsetsListener {
-        private static final int EASING_SAMPLES = 24;
-        private final View frame;
-        private WindowInsets target;
-        private WindowInsetsAnimation keyboard;
-        private int keyboardBottom;
-        private boolean overlay;
-        private boolean overlayReleased;
-        private boolean streaming;
-        private float sentLift = -1;
-        private final Runnable endOverlay = () -> {
-            if (!overlayReleased || keyboard != null) return;
-            overlay = false;
-            overlayReleased = false;
-            if (target != null) apply(target);
-        };
-
-        WorkspaceInsets(View frame) {
-            super(DISPATCH_MODE_STOP);
-            this.frame = frame;
-        }
-
-        void setOverlay(boolean enabled) {
-            frame.removeCallbacks(endOverlay);
-            if (enabled) {
-                overlayReleased = false;
-                if (overlay) return;
-                overlay = true;
-                sentLift = -1;
-                if (target != null) apply(target);
-                return;
-            }
-            if (!overlay) return;
-            // Wait for the keyboard to slide away so the page isn't resized twice on the way out.
-            overlayReleased = true;
-            if (!keyboardVisible) endOverlay.run();
-            else frame.postDelayed(endOverlay, 600);
-        }
-
-        void reset() {
-            frame.removeCallbacks(endOverlay);
-            overlay = false;
-            overlayReleased = false;
-            if (target != null) apply(target);
-        }
-
-        @Override
-        public WindowInsets onApplyWindowInsets(View view, WindowInsets insets) {
-            target = insets;
-            // Android dispatches the final insets before it draws the first animation frame.
-            if (keyboard == null) keyboardBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
-            apply(insets);
-            return WindowInsets.CONSUMED;
-        }
-
-        @Override
-        public void onPrepare(WindowInsetsAnimation animation) {
-            if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) keyboard = animation;
-        }
-
-        @Override
-        public WindowInsetsAnimation.Bounds onStart(WindowInsetsAnimation animation, WindowInsetsAnimation.Bounds bounds) {
-            if (animation != keyboard || !overlay || target == null) return bounds;
-            int bars = navigationBottom(target);
-            float from = lift(keyboardBottom, bars);
-            float to = lift(target.getInsets(WindowInsets.Type.ime()).bottom, bars);
-            long duration = animation.getDurationMillis();
-            // A keyboard following the finger has no set duration, so the page follows it frame by frame.
-            streaming = duration <= 0;
-            if (!streaming) sendKeyboardMove(from, to, duration, easing(animation.getInterpolator()));
-            return bounds;
-        }
-
-        @Override
-        public WindowInsets onProgress(WindowInsets insets, List<WindowInsetsAnimation> running) {
-            if (keyboard != null && running.contains(keyboard)) {
-                keyboardBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
-                apply(insets);
-                if (overlay && streaming) {
-                    float now = lift(keyboardBottom, navigationBottom(insets));
-                    sendKeyboardMove(now, now, 0, "linear");
-                }
-            }
+        Reminders.actionsListener = reminderListener;
+        rootContainer = new FrameLayout(this);
+        rootContainer.setFitsSystemWindows(false);
+        rootContainer.setOnApplyWindowInsetsListener((v, insets) -> {
+            lastInsets = insets;
+            v.post(this::applyTypingState);
+            Insets bars = insets.getInsets(WindowInsets.Type.systemBars()
+                    | (keyboardOverlay ? 0 : WindowInsets.Type.ime()));
+            insetLeft = bars.left;
+            insetTop = bars.top;
+            insetRight = bars.right;
+            insetBottom = bars.bottom;
+            applyCurrentInsets();
             return insets;
-        }
+        });
+        setContentView(rootContainer);
+        UiStyle.exactText(getWindow().getDecorView());
+        rootContainer.getViewTreeObserver().addOnGlobalFocusChangeListener((was, now) -> applyTypingState());
 
-        @Override
-        public void onEnd(WindowInsetsAnimation animation) {
-            if (keyboard != animation) return;
-            keyboard = null;
-            streaming = false;
-            if (target != null) onApplyWindowInsets(frame, target);
-            if (overlayReleased && !keyboardVisible) endOverlay.run();
-        }
-
-        private void apply(WindowInsets insets) {
-            Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            setKeyboardVisible(keyboard != null || keyboardBottom > bars.bottom || insets.isVisible(WindowInsets.Type.ime()));
-            frame.setPadding(bars.left, bars.top, bars.right, overlay ? 0 : keyboardBottom);
-            // Let the WebView draw behind the navigation bar, and pass on the part the keyboard doesn't cover.
-            // An overlaid keyboard leaves that inset to the page, which lifts its sheet above the keyboard.
-            int safeInset = overlay ? bars.bottom : Math.max(0, bars.bottom - keyboardBottom);
-            if (bottomSafeInset != safeInset) {
-                bottomSafeInset = safeInset;
-                sendBottomSafeInset();
-            }
-            if (overlay && keyboard == null) {
-                float now = lift(keyboardBottom, bars.bottom);
-                if (now != sentLift) sendKeyboardMove(now, now, 0, "linear");
-            }
-        }
-
-        private int navigationBottom(WindowInsets insets) {
-            return insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()).bottom;
-        }
-
-        // How far above the navigation bar the keyboard reaches, in CSS pixels.
-        private float lift(int keyboard, int bars) {
-            return Math.max(0, keyboard - bars) / getResources().getDisplayMetrics().density;
-        }
-
-        // Android's keyboard curve as a CSS easing, so the page's animation matches the keyboard's frame for frame.
-        private String easing(android.view.animation.Interpolator interpolator) {
-            if (interpolator == null) return "linear";
-            StringBuilder css = new StringBuilder("linear(");
-            for (int i = 0; i <= EASING_SAMPLES; i++) {
-                if (i > 0) css.append(',');
-                css.append(String.format(Locale.ROOT, "%.4f", interpolator.getInterpolation(i / (float) EASING_SAMPLES)));
-            }
-            return css.append(')').toString();
-        }
-
-        private void sendKeyboardMove(float from, float to, long duration, String easing) {
-            sentLift = to;
-            if (port == null) return;
-            port.postMessage(new WebMessage("{\"type\":\"keyboardMove\",\"from\":" + from + ",\"to\":" + to
-                    + ",\"duration\":" + duration + ",\"easing\":\"" + easing + "\"}"));
-        }
+        pendingIntent = getIntent();
+        loadLocalAndRender(true);
     }
 
-    private void setKeyboardVisible(boolean visible) {
-        if (keyboardVisible == visible) return;
-        keyboardVisible = visible;
-        sendKeyboardVisibility();
-    }
+    // The old app's overlay: while the new-task sheet is open the keyboard lies over the board, which keeps its
+    // size; once the sheet goes, the board waits for the keyboard to slide away so it isn't resized twice.
+    private boolean keyboardOverlay;
+    private WindowInsets lastInsets;
+    private final Runnable endKeyboardOverlay = () -> {
+        keyboardOverlay = false;
+        if (rootContainer != null) rootContainer.requestApplyInsets();
+    };
 
-    private void sendKeyboardVisibility() {
-        if (port != null) port.postMessage(new WebMessage("{\"type\":\"keyboard\",\"visible\":" + keyboardVisible + "}"));
-    }
+    // styles.css: while a field on the board has the focus (a list being renamed), the category bar goes and Add task
+    // fades 8px down, out of the way, so the keyboard leaves the most room for the field.
+    private boolean typingOnBoard;
 
-    private void sendBottomSafeInset() {
-        if (port == null) return;
-        float cssPixels = bottomSafeInset / getResources().getDisplayMetrics().density;
-        port.postMessage(new WebMessage("{\"type\":\"bottomSafeInset\",\"value\":" + cssPixels + "}"));
-    }
-
-    private void sendSoundLevel() {
-        if (port == null) return;
-        float level = Math.round(soundLevel() * 1000) / 1000f;
-        if (level == sentSoundLevel) return;
-        sentSoundLevel = level;
-        port.postMessage(new WebMessage("{\"type\":\"soundLevel\",\"value\":" + level + "}"));
-    }
-
-    // The gain that brings media volume above the ceiling back down to the ceiling's loudness, from the device's own
-    // volume curve for its speaker.
-    private float soundLevel() {
-        AudioManager audio = getSystemService(AudioManager.class);
-        if (audio == null) return 1;
-        int stream = AudioManager.STREAM_MUSIC;
-        int max = audio.getStreamMaxVolume(stream);
-        int index = audio.getStreamVolume(stream);
-        int ceiling = Math.round(max * SOUND_CEILING);
-        if (max <= 0 || index <= ceiling) return 1;
-        float overDb;
-        try {
-            overDb = audio.getStreamVolumeDb(stream, index, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
-                    - audio.getStreamVolumeDb(stream, ceiling, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER);
-        } catch (IllegalArgumentException unsupported) {
-            overDb = Float.NaN;
-        }
-        // Without the curve, take the steps as spread evenly over about 45 dB, as typical phone curves are.
-        if (Float.isNaN(overDb) || Float.isInfinite(overDb)) overDb = 45f * (index - ceiling) / max;
-        return (float) Math.pow(10, -Math.max(0, overDb) / 20);
-    }
-
-    private static boolean localOrigin(Uri uri) {
-        return "https".equals(uri.getScheme()) && HOST.equals(uri.getAuthority());
-    }
-
-    private class WorkspaceClient extends WebViewClient {
-        @Override
-        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-            Uri url = request.getUrl();
-            if (!localOrigin(url)) return null; // The app CSP allows connections only to the configured Supabase origin.
-            String path = url.getEncodedPath();
-            if (path != null && path.startsWith("/shared/")) return sharedImage(path.substring("/shared/".length()));
-            if (path != null && (path.equals("/index.html") || path.equals("/favicon.svg")
-                    || path.matches("/src/[A-Za-z0-9.-]+"))) {
-                try {
-                    String mime = path.endsWith(".js") ? "text/javascript"
-                            : path.endsWith(".css") ? "text/css"
-                            : path.endsWith(".woff2") ? "font/woff2"
-                            : path.endsWith(".svg") ? "image/svg+xml"
-                            : path.endsWith(".jpg") ? "image/jpeg"
-                            : path.endsWith(".html") ? "text/html" : "text/plain";
-                    return new WebResourceResponse(mime, "UTF-8", 200, "OK",
-                            Map.of("Cache-Control", "no-store", "X-Content-Type-Options", "nosniff",
-                                    "Content-Security-Policy", "frame-ancestors 'none'",
-                                    "Referrer-Policy", "no-referrer"),
-                            getAssets().open(path.substring(1)));
-                } catch (IOException missing) {
-                    // A missing bundle resource must never be fetched from the network.
-                }
-            }
-            return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", Map.of(),
-                    new ByteArrayInputStream(new byte[0]));
-        }
-
-        @Override
-        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-            Uri url = request.getUrl();
-            if (request.isForMainFrame() && localOrigin(url) && "/index.html".equals(url.getPath())) return false;
-            if (request.isForMainFrame() && request.hasGesture() && !localOrigin(url)) openLink(url);
-            return true;
-        }
-
-        @Override
-        public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
-            closePort();
-            if (insets != null) insets.reset();
-        }
-
-        @Override
-        public void onPageFinished(WebView view, String url) {
-            if (port != null || !localOrigin(Uri.parse(url))) return;
-            WebMessagePort[] ports = view.createWebMessageChannel();
-            port = ports[0];
-            port.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
-                @Override
-                public void onMessage(WebMessagePort source, WebMessage message) {
-                    if (source == port) onWorkspaceMessage(message.getData());
-                }
+    private void applyTypingState() {
+        if (rootContainer == null) return;
+        View f = rootContainer.findFocus();
+        boolean typing = f instanceof android.widget.EditText;
+        if (categoryBar != null && typing && categoryBar.getVisibility() == View.VISIBLE) {
+            categoryBar.setVisibility(View.GONE);
+            categoryBarHiddenForTyping = true;
+            applyCurrentInsets();
+        } else if (categoryBar != null && !typing && categoryBarHiddenForTyping) {
+            categoryBarHiddenForTyping = false;
+            categoryBar.setVisibility(View.VISIBLE);
+            applyCurrentInsets();
+            // Focus can move in the middle of a layout pass, which drops the request made here.
+            rootContainer.post(() -> {
+                categoryBar.requestLayout();
+                rootContainer.requestLayout();
             });
-            view.postWebMessage(new WebMessage("noticas-android", new WebMessagePort[]{ports[1]}), Uri.parse(ORIGIN));
-            sendKeyboardVisibility();
-            sendBottomSafeInset();
-            sentSoundLevel = -1;
-            sendSoundLevel();
         }
-
-        @Override
-        public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-            closePort();
-            refreshLayout.removeView(view);
-            view.destroy();
-            web = null;
-            recreate();
-            return true;
+        if (typing == typingOnBoard) return;
+        typingOnBoard = typing;
+        if (fabView != null) {
+            fabView.animate().cancel();
+            fabView.setClickable(!typing);
+            fabView.animate().alpha(typing ? 0f : 1f).translationY(typing ? UiStyle.dp(this, 8) : 0f)
+                    .setDuration(150).setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start();
         }
     }
 
-    // A picture shared to Noticas, read by the page from the app's own origin.
-    private WebResourceResponse sharedImage(String id) {
-        File file = new File(sharedImages, id);
-        if (id.matches("[0-9a-f-]{36}") && file.isFile()) {
-            try {
-                return new WebResourceResponse("application/octet-stream", null, 200, "OK",
-                        Map.of("Cache-Control", "no-store", "X-Content-Type-Options", "nosniff"), new FileInputStream(file));
-            } catch (IOException gone) {
-                // Answered as missing below.
-            }
-        }
-        return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", Map.of(),
-                new ByteArrayInputStream(new byte[0]));
-    }
+    private boolean categoryBarHiddenForTyping;
 
-    private class WorkspaceChrome extends WebChromeClient {
-        @Override
-        public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> result, FileChooserParams params) {
-            if (fileChooser != null) fileChooser.onReceiveValue(null);
-            fileChooser = result;
-            // Add image asks for pictures, several at once, or for a photo; restoring a backup asks for one file of any kind.
-            boolean images = false;
-            for (String type : params.getAcceptTypes()) images |= type != null && type.startsWith("image/");
-            if (images && params.isCaptureEnabled()) {
-                takePhoto();
-                return true;
-            }
-            Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                    .addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType(images ? "image/*" : "*/*")
-                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
-            try {
-                startActivityForResult(picker, OPEN_BACKUP);
-            } catch (ActivityNotFoundException unavailable) {
-                fileChooser = null;
-                result.onReceiveValue(null);
-                notice("Android Files is unavailable.");
-            }
-            return true;
+    @Override
+    public void setKeyboardOverlay(boolean on) {
+        if (rootContainer == null) return;
+        rootContainer.removeCallbacks(endKeyboardOverlay);
+        if (on) {
+            keyboardOverlay = true;
+            rootContainer.requestApplyInsets();
+        } else {
+            rootContainer.postDelayed(endKeyboardOverlay, 600);
         }
     }
 
-    // The camera app saves the photo into a file of Noticas's own, so it needs no camera permission and the photo
-    // stays out of the gallery.
-    private void takePhoto() {
-        try {
-            if (!photos.isDirectory() && !photos.mkdirs()) throw new IOException("No photo folder");
-            photo = new File(photos, UUID.randomUUID() + ".jpg");
-            Uri output = FileProvider.getUriForFile(this, getPackageName() + ".photos", photo);
-            Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE)
-                    .putExtra(MediaStore.EXTRA_OUTPUT, output)
-                    .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            // Some camera apps only find the output through the clip.
-            camera.setClipData(ClipData.newRawUri("", output));
-            startActivityForResult(camera, TAKE_PHOTO);
-        } catch (ActivityNotFoundException | IOException | IllegalArgumentException | SecurityException unavailable) {
-            photo = null;
-            ValueCallback<Uri[]> callback = fileChooser;
-            fileChooser = null;
-            if (callback != null) callback.onReceiveValue(null);
-            notice("No camera app is available to take a photo.");
-        }
-    }
-
-    private void openLink(Uri url) {
-        String scheme = url.getScheme();
-        if (!"https".equals(scheme) && !"http".equals(scheme)) return;
-        if (url.getHost() == null || url.getUserInfo() != null) return;
-        try {
-            startActivity(new Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE));
-        } catch (ActivityNotFoundException unavailable) {
-            notice("No browser is available to open this link.");
-        }
-    }
-
-    private void onWorkspaceMessage(String data) {
-        if (data == null) return;
-        try {
-            JSONObject message = new JSONObject(data);
-            switch (message.optString("type")) {
-                case "ready":
-                    boardReady = true;
-                    deliverOpenTask();
-                    deliverReminderActions();
-                    deliverShare();
-                    break;
-                case "refreshReady":
-                    refreshLayout.setEnabled(true);
-                    break;
-                case "refreshFinished":
-                    refreshLayout.setRefreshing(false);
-                    break;
-                case "shareFinished":
-                    if (!shares.isEmpty() && shares.get(0).getString("id").equals(message.optString("id"))) {
-                        Bundle finished = shares.remove(0);
-                        deleteSharedImages(finished);
-                        if (!shares.isEmpty()) deliverShare();
-                        else if (finished.getBoolean("returnAfter")) {
-                            // Shared from another app: go back to it once the task is saved or discarded.
-                            String listName = message.optString("listName");
-                            if (!listName.isEmpty()) notice("Added to " + listName + ".");
-                            moveTaskToBack(true);
-                        }
-                    }
-                    break;
-                case "shareTargets":
-                    JSONArray targets = message.optJSONArray("targets");
-                    if (targets != null) ShareTargets.replace(this, targets);
-                    break;
-                case "exportBackup":
-                    String backup = message.optString("backup");
-                    String filename = message.optString("filename");
-                    if (backup.length() <= MAX_BACKUP_CHARS
-                            && filename.matches("noticas-backup-[0-9-]+(?:-(?:device|cloud|recovery))?\\.json")) {
-                        exportBackup(backup, filename);
-                    } else {
-                        notice("This backup could not be exported.");
-                    }
-                    break;
-                // A backup with pictures is a .zip, which arrives in pieces and is saved once the last one is in.
-                case "exportBackupStart":
-                    String zipName = message.optString("filename");
-                    receivingBackup = null;
-                    if (!exportPending && zipName.matches("noticas-backup-[0-9-]+\\.zip")) {
-                        pendingBackup.delete();
-                        receivingBackup = zipName;
-                        receivedBackupBytes = 0;
-                    } else {
-                        notice("This backup could not be exported.");
-                    }
-                    break;
-                case "exportBackupPiece":
-                    if (receivingBackup != null && !appendBackup(message.optString("data"))) {
-                        receivingBackup = null;
-                        pendingBackup.delete();
-                        notice("This backup could not be exported.");
-                    }
-                    break;
-                case "exportBackupEnd":
-                    if (receivingBackup != null) {
-                        String received = receivingBackup;
-                        receivingBackup = null;
-                        saveBackup(received, "application/zip");
-                    }
-                    break;
-                case "reminders":
-                    JSONArray reminders = message.optJSONArray("reminders");
-                    if (reminders != null) Reminders.replace(this, reminders);
-                    break;
-                case "reminderActionsApplied":
-                    Reminders.applied(this, message.optJSONArray("keys"));
-                    break;
-                case "requestNotifications":
-                    requestNotifications();
-                    break;
-                case "keyboardOverlay":
-                    if (insets != null) insets.setOverlay(message.optBoolean("enabled"));
-                    break;
-                case "haptic":
-                    refreshLayout.performHapticFeedback(hapticFeedback(message.optString("kind")));
-                    break;
-                case "appearance":
-                    String background = message.optString("background");
-                    if (background.matches("#[0-9a-fA-F]{6}")) {
-                        updateAppearance(Color.parseColor(background), message.optBoolean("dark"),
-                                THEME_OVERLAYS.get(message.optString("palette")));
-                    }
-                    break;
-            }
-        } catch (JSONException invalid) {
-            // Only messages from the app's bundled board are part of this protocol.
-        }
-    }
-
-    // The board names the moment; Android picks the matching system feedback, which follows the
-    // system's touch feedback setting.
-    private static int hapticFeedback(String kind) {
-        switch (kind) {
-            case "confirm":
-                return HapticFeedbackConstants.CONFIRM;
-            case "reject":
-                return HapticFeedbackConstants.REJECT;
-            case "pickup":
-                return Build.VERSION.SDK_INT >= 34 ? HapticFeedbackConstants.DRAG_START : HapticFeedbackConstants.LONG_PRESS;
-            case "slot":
-                return Build.VERSION.SDK_INT >= 34 ? HapticFeedbackConstants.SEGMENT_FREQUENT_TICK : HapticFeedbackConstants.CLOCK_TICK;
-            case "step":
-                return Build.VERSION.SDK_INT >= 34 ? HapticFeedbackConstants.SEGMENT_TICK : HapticFeedbackConstants.CLOCK_TICK;
-            case "threshold":
-                return Build.VERSION.SDK_INT >= 34 ? HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE : HapticFeedbackConstants.CONTEXT_CLICK;
-            default:
-                return HapticFeedbackConstants.CLOCK_TICK;
-        }
-    }
-
-    // Asked when someone sets a reminder, so the request explains itself.
-    private void requestNotifications() {
+    // Notifications are asked for when a reminder is first set, as the web board's reminderSaved does, not at launch.
+    private void requestNotificationsForReminder(JSONObject action) {
+        String type = action.optString("type");
+        boolean setsReminder = ("task.reminder".equals(type) || "task.add".equals(type))
+                && action.optJSONObject("reminder") != null;
+        if (!setsReminder) return;
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATIONS);
-        } else if (!getSystemService(android.app.NotificationManager.class).areNotificationsEnabled()) {
-            notice("Turn on notifications for Noticas in Android Settings to get reminders.");
-        }
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
-        super.onRequestPermissionsResult(code, permissions, results);
-        if (code == NOTIFICATIONS && (results.length == 0 || results[0] != PackageManager.PERMISSION_GRANTED)) {
-            notice("Turn on notifications for Noticas in Android Settings to get reminders.");
-        }
-    }
-
-    private void refreshWorkspace() {
-        if (port == null) {
-            refreshLayout.setRefreshing(false);
-            return;
-        }
-        port.postMessage(new WebMessage("{\"type\":\"refresh\"}"));
-    }
-
-    private void updateAppearance(int background, boolean dark, Integer overlay) {
-        // Dialogs and selection handles created from now on read the activity's theme, so they pick this up.
-        if (overlay != null) getTheme().applyStyle(overlay, true);
-        web.setBackgroundColor(background);
-        ((View) refreshLayout.getParent()).setBackgroundColor(background);
-        refreshLayout.setColorSchemeColors(dark ? Color.WHITE : Color.BLACK);
-        refreshLayout.setProgressBackgroundColorSchemeColor(dark ? 0xff333333 : Color.WHITE);
-        WindowInsetsController controller = getWindow().getInsetsController();
-        if (controller == null) return;
-        int lightBars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-        controller.setSystemBarsAppearance(dark ? 0 : lightBars, lightBars);
-    }
-
-    private void exportBackup(String backup, String filename) {
-        if (exportPending) return;
-        try {
-            Files.write(pendingBackup.toPath(), backup.getBytes(StandardCharsets.UTF_8));
-        } catch (IOException error) {
-            pendingBackup.delete();
-            notice("Couldn’t open Android Files to save the backup.");
-            return;
-        }
-        saveBackup(filename, "application/json");
-    }
-
-    // Adds one piece of a .zip backup to the file waiting to be saved; false when it can't be kept.
-    private boolean appendBackup(String base64) {
-        try {
-            byte[] piece = Base64.decode(base64, Base64.DEFAULT);
-            receivedBackupBytes += piece.length;
-            if (piece.length == 0 || receivedBackupBytes > MAX_BACKUP_ZIP_BYTES) return false;
-            Files.write(pendingBackup.toPath(), piece, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-            return true;
-        } catch (IOException | IllegalArgumentException error) {
-            return false;
-        }
-    }
-
-    // Asks where to save the backup that is waiting in pendingBackup.
-    private void saveBackup(String filename, String type) {
-        if (exportPending) return;
-        exportPending = true;
-        try {
-            Intent picker = new Intent(Intent.ACTION_CREATE_DOCUMENT)
-                    .addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType(type)
-                    .putExtra(Intent.EXTRA_TITLE, filename);
-            startActivityForResult(picker, SAVE_BACKUP);
-        } catch (ActivityNotFoundException | SecurityException error) {
-            pendingBackup.delete();
-            exportPending = false;
-            notice("Couldn’t open Android Files to save the backup.");
-        }
-    }
-
-    @Override
-    protected void onActivityResult(int code, int result, Intent data) {
-        super.onActivityResult(code, result, data);
-        Uri file = result == RESULT_OK && data != null ? data.getData() : null;
-        if (file != null && !"content".equals(file.getScheme())) file = null;
-        if (code == TAKE_PHOTO) {
-            File taken = photo;
-            photo = null;
-            ValueCallback<Uri[]> callback = fileChooser;
-            fileChooser = null;
-            boolean kept = result == RESULT_OK && taken != null && taken.length() > 0;
-            if (!kept && taken != null) taken.delete();
-            if (callback != null) {
-                callback.onReceiveValue(kept ? new Uri[]{FileProvider.getUriForFile(this, getPackageName() + ".photos", taken)} : null);
-            }
-        } else if (code == OPEN_BACKUP && fileChooser != null) {
-            ValueCallback<Uri[]> callback = fileChooser;
-            fileChooser = null;
-            callback.onReceiveValue(chosenFiles(result, data, file));
-        } else if (code == SAVE_BACKUP) {
-            if (file != null && exportPending) {
-                Uri destination = file;
-                new Thread(() -> writeBackup(destination), "noticas-backup").start();
-            } else {
-                pendingBackup.delete();
-                exportPending = false;
-            }
-        }
-    }
-
-    // The files chosen in Android Files: one arrives as the intent's data, several as its clip.
-    private static Uri[] chosenFiles(int result, Intent data, Uri file) {
-        ClipData clip = result == RESULT_OK && data != null ? data.getClipData() : null;
-        if (clip == null) return file == null ? null : new Uri[]{file};
-        List<Uri> files = new ArrayList<>();
-        for (int i = 0; i < clip.getItemCount(); i++) {
-            Uri uri = clip.getItemAt(i).getUri();
-            if (uri != null && "content".equals(uri.getScheme())) files.add(uri);
-        }
-        return files.isEmpty() ? null : files.toArray(new Uri[0]);
-    }
-
-    private void writeBackup(Uri file) {
-        boolean saved;
-        try (OutputStream target = getContentResolver().openOutputStream(file, "wt")) {
-            if (target == null) throw new IOException("Couldn’t open destination");
-            Files.copy(pendingBackup.toPath(), target);
-            saved = true;
-        } catch (IOException | SecurityException error) {
-            saved = false;
-        } finally {
-            pendingBackup.delete();
-        }
-        boolean backupSaved = saved;
-        String message = saved ? "Noticas backup saved." : "Couldn’t save this backup. Try a different location.";
-        runOnUiThread(() -> {
-            exportPending = false;
-            if (backupSaved && port != null) port.postMessage(new WebMessage("{\"type\":\"backupSaved\"}"));
-            if (!isDestroyed()) notice(message);
-        });
-    }
-
-    private void acceptShare(Intent intent) {
-        String action = intent.getAction();
-        if (ShareTargets.ADD_TASK.equals(action)) {
-            // A list shortcut opened from the launcher starts an empty task in that list.
-            String listId = intent.getStringExtra(ShareTargets.EXTRA_LIST);
-            intent.removeExtra(ShareTargets.EXTRA_LIST);
-            if (listId != null) queueShare("", listId, false);
-            return;
-        }
-        if (!Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) return;
-        String type = intent.getType();
-        boolean images = type != null && type.startsWith("image/");
-        if (type == null || !type.startsWith("text/") && !images) return;
-        String listId = ShareTargets.listId(intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID));
-        if (listId != null) ShareTargets.reportUsed(this, listId);
-        boolean returnAfter = !resumed;
-        String text = sharedText(intent);
-        ArrayList<Uri> files = sharedFiles(intent);
-        for (String extra : new String[] {Intent.EXTRA_TEXT, Intent.EXTRA_SUBJECT, Intent.EXTRA_STREAM, Intent.EXTRA_SHORTCUT_ID}) {
-            intent.removeExtra(extra);
-        }
-        if (images) {
-            // Pictures are copied away from the main thread, as they may come from a slow provider. A caption shared
-            // with them fills the new task or note.
-            ArrayList<Uri> pictures = new ArrayList<>(files.subList(0, Math.min(files.size(), MAX_SHARED_IMAGES)));
-            if (files.size() > MAX_SHARED_IMAGES) notice("A note or task holds up to " + MAX_SHARED_IMAGES + " images.");
-            new Thread(() -> {
-                Bundle copied = copyImages(pictures);
-                runOnUiThread(() -> {
-                    ArrayList<String> ids = copied.getStringArrayList("ids");
-                    if (isDestroyed()) {
-                        deleteSharedImages(copied);
-                    } else if (ids == null || ids.isEmpty()) {
-                        notice(pictures.size() == 1 ? "This image couldn’t be added to Noticas." : "These images couldn’t be added to Noticas.");
-                    } else {
-                        if (ids.size() < pictures.size()) notice("Some of these images couldn’t be added to Noticas.");
-                        queueShare(text, listId, returnAfter, copied);
-                        deliverShare();
-                    }
-                });
-            }, "noticas-share").start();
-        } else if (!text.isEmpty()) {
-            queueShare(text, listId, returnAfter);
-        } else if (!files.isEmpty()) {
-            // Text files are read away from the main thread, as they may come from a slow provider.
-            new Thread(() -> {
-                String contents = readFiles(files);
-                runOnUiThread(() -> {
-                    if (isDestroyed()) return;
-                    if (contents.isEmpty()) notice("This file couldn’t be added to Noticas.");
-                    else {
-                        queueShare(contents, listId, returnAfter);
-                        deliverShare();
-                    }
-                });
-            }).start();
-        }
-    }
-
-    private static String sharedText(Intent intent) {
-        StringBuilder text = new StringBuilder();
-        if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
-            ArrayList<CharSequence> items = intent.getCharSequenceArrayListExtra(Intent.EXTRA_TEXT);
-            if (items != null) for (CharSequence item : items) {
-                if (item != null && !item.toString().trim().isEmpty()) text.append(text.length() > 0 ? "\n" : "").append(item.toString().trim());
-            }
-            return text.toString();
-        }
-        CharSequence body = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
-        if (body == null || body.toString().trim().isEmpty()) return "";
-        // Browsers share a page's link as the text and its title as the subject.
-        CharSequence subject = intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT);
-        String title = subject == null ? "" : subject.toString().trim();
-        return title.isEmpty() || body.toString().contains(title) ? body.toString().trim() : title + "\n" + body.toString().trim();
-    }
-
-    @SuppressWarnings("deprecation") // The typed getters need Android 13.
-    private static ArrayList<Uri> sharedFiles(Intent intent) {
-        ArrayList<Uri> files = new ArrayList<>();
-        if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
-            ArrayList<Uri> streams = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
-            if (streams != null) for (Uri stream : streams) if (stream != null) files.add(stream);
-        } else {
-            Uri stream = intent.getParcelableExtra(Intent.EXTRA_STREAM);
-            if (stream != null) files.add(stream);
-        }
-        return files;
-    }
-
-    private String readFiles(List<Uri> files) {
-        StringBuilder text = new StringBuilder();
-        for (Uri file : files) {
-            if (text.length() >= MAX_SHARE_CHARS) break;
-            if (!"content".equals(file.getScheme())) continue;
-            try (InputStream input = getContentResolver().openInputStream(file)) {
-                if (input == null) continue;
-                // Four bytes per character covers the longest UTF-8 text a task can hold.
-                byte[] bytes = new byte[MAX_SHARE_CHARS * 4];
-                int length = 0;
-                for (int read; length < bytes.length && (read = input.read(bytes, length, bytes.length - length)) > 0; ) length += read;
-                String contents = new String(bytes, 0, length, StandardCharsets.UTF_8).replace("\0", "").trim();
-                if (!contents.isEmpty()) text.append(text.length() > 0 ? "\n\n" : "").append(contents);
-            } catch (IOException | SecurityException | IllegalArgumentException unreadable) {
-                // Skip a file the sharing app no longer lets Noticas read.
-            }
-        }
-        return text.toString();
-    }
-
-    // Copies shared pictures into the app's cache, under new names the page asks for them by.
-    private Bundle copyImages(List<Uri> pictures) {
-        ArrayList<String> ids = new ArrayList<>();
-        ArrayList<String> types = new ArrayList<>();
-        if (!sharedImages.isDirectory()) sharedImages.mkdirs();
-        for (Uri picture : pictures) {
-            if (!"content".equals(picture.getScheme())) continue;
-            String id = UUID.randomUUID().toString();
-            File copy = new File(sharedImages, id);
-            boolean copied = false;
-            try (InputStream input = getContentResolver().openInputStream(picture);
-                 OutputStream output = Files.newOutputStream(copy.toPath())) {
-                if (input == null) throw new IOException("Unreadable");
-                byte[] buffer = new byte[64 * 1024];
-                long total = 0;
-                for (int read; (read = input.read(buffer)) > 0; ) {
-                    total += read;
-                    if (total > MAX_SHARED_IMAGE_BYTES) throw new IOException("Too large");
-                    output.write(buffer, 0, read);
-                }
-                copied = total > 0;
-            } catch (IOException | SecurityException | IllegalArgumentException unreadable) {
-                // Skip a picture the sharing app no longer lets Noticas read.
-            }
-            if (!copied) {
-                copy.delete();
-                continue;
-            }
-            String type = getContentResolver().getType(picture);
-            ids.add(id);
-            types.add(type != null && type.matches("image/[A-Za-z0-9.+-]+") ? type : "image/jpeg");
-        }
-        Bundle images = new Bundle();
-        images.putStringArrayList("ids", ids);
-        images.putStringArrayList("types", types);
-        return images;
-    }
-
-    private void deleteSharedImages(Bundle share) {
-        ArrayList<String> ids = share.getStringArrayList("ids");
-        if (ids != null) for (String id : ids) new File(sharedImages, id).delete();
-    }
-
-    private static void clear(File folder) {
-        File[] files = folder.listFiles();
-        if (files != null) for (File file : files) file.delete();
-    }
-
-    private void queueShare(String text, String listId, boolean returnAfter) {
-        queueShare(text, listId, returnAfter, null);
-    }
-
-    private void queueShare(String text, String listId, boolean returnAfter, Bundle images) {
-        if (shares.size() == MAX_SHARES) {
-            if (images != null) deleteSharedImages(images);
-            notice("Finish the open tasks before sharing more to Noticas.");
-            return;
-        }
-        Bundle share = new Bundle();
-        if (images != null) share.putAll(images);
-        share.putString("id", UUID.randomUUID().toString());
-        share.putString("text", text.substring(0, Math.min(text.length(), MAX_SHARE_CHARS)));
-        if (listId != null) share.putString("listId", listId);
-        share.putBoolean("returnAfter", returnAfter);
-        shares.add(share);
-    }
-
-    private void deliverShare() {
-        if (!boardReady || port == null || shares.isEmpty()) return;
-        Bundle share = shares.get(0);
-        try {
-            JSONObject payload = new JSONObject()
-                    .put("type", "share")
-                    .put("id", share.getString("id"))
-                    .put("text", share.getString("text"));
-            if (share.getString("listId") != null) payload.put("listId", share.getString("listId"));
-            ArrayList<String> ids = share.getStringArrayList("ids");
-            ArrayList<String> types = share.getStringArrayList("types");
-            if (ids != null && types != null) {
-                JSONArray images = new JSONArray();
-                for (int i = 0; i < ids.size(); i++) images.put(new JSONObject().put("id", ids.get(i)).put("type", types.get(i)));
-                payload.put("images", images);
-            }
-            port.postMessage(new WebMessage(payload.toString()));
-        } catch (JSONException invalid) {
-            throw new IllegalStateException(invalid);
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
         }
     }
 
@@ -1038,109 +296,2428 @@ public final class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        acceptShare(intent);
-        acceptOpenTask(intent);
-        deliverOpenTask();
-        deliverShare();
-    }
-
-    private void acceptOpenTask(Intent intent) {
-        if (!Reminders.ACTION_OPEN_TASK.equals(intent.getAction())) return;
-        String id = intent.getStringExtra(Reminders.EXTRA_TASK);
-        intent.removeExtra(Reminders.EXTRA_TASK);
-        if (id != null && id.matches("[a-zA-Z0-9-]{1,80}")) openTask = id;
-    }
-
-    private void deliverOpenTask() {
-        if (!boardReady || port == null || openTask == null) return;
-        try {
-            port.postMessage(new WebMessage(new JSONObject().put("type", "openTask").put("id", openTask).toString()));
-        } catch (JSONException invalid) {
-            throw new IllegalStateException(invalid);
-        }
-        openTask = null;
-    }
-
-    // Done and Later pressed on reminders' notifications, sent until the board says it has dealt with them.
-    private void deliverReminderActions() {
-        if (!boardReady || port == null) return;
-        JSONArray actions = Reminders.actions(this);
-        if (actions.length() == 0) return;
-        try {
-            port.postMessage(new WebMessage(new JSONObject().put("type", "reminderActions").put("actions", actions).toString()));
-        } catch (JSONException invalid) {
-            throw new IllegalStateException(invalid);
-        }
-    }
-
-    @Override
-    protected void onSaveInstanceState(Bundle state) {
-        state.putParcelableArrayList("shares", shares);
-        state.putString("openTask", openTask);
-        state.putBoolean("exportPending", exportPending);
-        super.onSaveInstanceState(state);
-    }
-
-    private void back() {
-        if (web == null) {
-            moveTaskToBack(true);
-            return;
-        }
-        web.evaluateJavascript("window.noticasBack?.() === true", handled -> {
-            if (!"true".equals(handled)) moveTaskToBack(true);
-        });
-    }
-
-    @Override
-    @SuppressWarnings("deprecation")
-    @SuppressLint("GestureBackNavigation") // Android 13+ uses the platform dispatcher registered in onCreate.
-    public void onBackPressed() {
-        if (Build.VERSION.SDK_INT < 33) back();
-        else super.onBackPressed();
-    }
-
-    @Override
-    protected void onPause() {
-        resumed = false;
-        getContentResolver().unregisterContentObserver(volumeObserver);
-        if (web != null) web.onPause();
-        super.onPause();
+        pendingIntent = intent;
+        if (board != null) handlePendingIntent();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        resumed = true;
-        if (web != null) web.onResume();
-        deliverReminderActions();
-        getContentResolver().registerContentObserver(Settings.System.CONTENT_URI, true, volumeObserver);
-        sendSoundLevel();
+        drainReminderActions();
+        if (toasts != null) toasts.resume();
+        if (BuildConfig.AUTHENTICATED && signedIn) {
+            requestSync();
+        }
+        // While in view, other devices' changes are looked for every 20 s, as the web app does (sync.wake).
+        mainHandler.removeCallbacks(periodicSync);
+        mainHandler.postDelayed(periodicSync, 20_000L);
     }
 
-    private void closePort() {
-        boardReady = false;
-        if (refreshLayout != null) {
-            refreshLayout.setRefreshing(false);
-            refreshLayout.setEnabled(false);
+    private final Runnable periodicSync = new Runnable() {
+        @Override public void run() {
+            if (BuildConfig.AUTHENTICATED && signedIn && !syncInFlight && carry == null) requestSync();
+            mainHandler.postDelayed(this, 20_000L);
         }
-        if (port != null) {
-            port.close();
-            port = null;
+    };
+
+    @Override
+    protected void onStop() {
+        // The audio device is released at once while Noticas is out of view, as the web app did when hidden.
+        Sounds.release();
+        mainHandler.removeCallbacks(periodicSync);
+        if (toasts != null) toasts.pause();
+        super.onStop();
+    }
+
+    // Wakes the audio as a press begins, so the sound for the tap that follows starts on time (primeSounds).
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        lastRawX = event.getRawX();
+        lastRawY = event.getRawY();
+        if (carry != null) {
+            carryTouch(event);
+            return true;
+        }
+        if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+            Sounds.prime();
+            // A press anywhere but the field finishes naming a list in place, keeping the name (watchInlineEdit).
+            if (boardAdapter != null && boardAdapter.isRenaming()
+                    && !boardAdapter.renameFieldContains(event.getRawX(), event.getRawY())) {
+                boardAdapter.finishRename(false);
+            }
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark());
+        applyWindowTheme(BuildConfig.AUTHENTICATED && !signedIn);
+        if (board != null && (!BuildConfig.AUTHENTICATED || signedIn)) {
+            renderBoard();
+        } else if (BuildConfig.AUTHENTICATED && !signedIn) {
+            renderAuthScreen();
         }
     }
 
     @Override
     protected void onDestroy() {
-        if (Reminders.actionsListener == reminderActionsListener) Reminders.actionsListener = null;
-        closePort();
-        if (web != null) {
-            refreshLayout.removeView(web);
-            web.destroy();
-        }
+        if (Reminders.actionsListener == reminderListener) Reminders.actionsListener = null;
+        mainHandler.removeCallbacks(showSyncBarRunnable);
+        ioPool.shutdownNow();
         super.onDestroy();
     }
 
-    private void notice(String message) {
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+    private boolean isSystemDark() {
+        int mask = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return mask == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private void applyCurrentInsets() {
+        if (boardOverlay != null && boardOverlay.getParent() == rootContainer) {
+            boolean catVisible = categoryBar != null && categoryBar.getVisibility() == View.VISIBLE;
+            rootContainer.setPadding(insetLeft, insetTop, insetRight, catVisible ? 0 : insetBottom);
+            if (categoryBar != null) {
+                categoryBar.setBottomInset(catVisible ? insetBottom : 0);
+            }
+            positionFloatingControls();
+        } else {
+            rootContainer.setPadding(insetLeft, insetTop, insetRight, insetBottom);
+        }
+    }
+
+    private void loadLocalAndRender(boolean triggerSync) {
+        ioPool.execute(() -> {
+            String raw = NoticasCore.nativeOpenLocal(storageDir, !BuildConfig.AUTHENTICATED);
+            mainHandler.post(() -> {
+                applyCoreResponse(raw);
+                if (triggerSync && BuildConfig.AUTHENTICATED && signedIn) {
+                    requestSync();
+                }
+            });
+        });
+    }
+
+    private void applyCoreResponse(String raw) {
+        try {
+            JSONObject obj = new JSONObject(raw);
+            if (!obj.optBoolean("ok")) {
+                String error = obj.optString("error", "Operation failed");
+                if (toasts != null && boardOverlay != null && boardOverlay.isAttachedToWindow()) toasts.showTimed(error, true);
+                else Toast.makeText(this, error, Toast.LENGTH_LONG).show();
+                if (boardAdapter != null) boardAdapter.stopAllRefreshIndicators();
+                return;
+            }
+            JSONObject th = obj.optJSONObject("theme");
+            if (th != null) {
+                themeMode = th.optString("mode", themeMode);
+                lightTheme = th.optString("light", lightTheme);
+                darkTheme = th.optString("dark", darkTheme);
+            }
+            palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark());
+
+            signedIn = obj.optBoolean("signedIn", !BuildConfig.AUTHENTICATED);
+            accountEmail = obj.optString("email", accountEmail);
+            accountName = obj.optString("accountName", accountName);
+            accountId = obj.optString("accountId", accountId);
+            syncStatus = obj.optString("syncStatus", syncStatus);
+            hasPendingSync = obj.optBoolean("hasPendingSync", hasPendingSync);
+
+            if (obj.has("confirmEmail") && obj.optBoolean("confirmEmail")) {
+                Toast.makeText(this, obj.optString("message", "Confirm your email."), Toast.LENGTH_LONG).show();
+            }
+
+            if (BuildConfig.AUTHENTICATED && !signedIn) {
+                applyWindowTheme(true);
+                renderAuthScreen();
+                return;
+            }
+
+            applyWindowTheme(false);
+            if (obj.has("board")) {
+                board = obj.optJSONObject("board");
+                hapticsEnabled = board == null || board.optBoolean("haptics", true);
+                UiStyle.hapticsOn = hapticsEnabled;
+            }
+            JSONArray rems = obj.optJSONArray("pendingReminders");
+            if (rems != null) Reminders.replace(this, rems);
+            syncConflict = obj.optJSONObject("conflict");
+            JSONArray copies = obj.optJSONArray("recoveries");
+            recoveryCopies = copies != null ? copies : new JSONArray();
+            JSONArray targets = obj.optJSONArray("shareTargets");
+            if (targets != null) ShareTargets.replace(this, targets);
+
+            renderBoard();
+            if (boardAdapter != null) boardAdapter.stopAllRefreshIndicators();
+            // A shared list that went from the board says why, as the web's sharedListNotice does.
+            JSONArray notices = obj.optJSONArray("notices");
+            for (int i = 0; notices != null && i < notices.length(); i++) {
+                JSONObject n = notices.optJSONObject(i);
+                String message = n != null ? n.optString("message") : notices.optString(i);
+                if (message.isEmpty() || toasts == null) continue;
+                // One that kept a recovery copy leads to it, and stays until acted on, as on the web.
+                if (n != null && n.optBoolean("copies")) {
+                    toasts.showKept(message, "Show", () -> SettingsAndScreens.showRecoveryCopies(this, this));
+                } else if (n != null && n.optJSONArray("review") != null) {
+                    // Clashes found here are asked about (the web's shared.review).
+                    JSONArray review = n.optJSONArray("review");
+                    toasts.showKept(message, "Review", () -> SyncConflictDialog.showClashes(this, this, review));
+                } else if (n != null && !n.optString("replaced").isEmpty()) {
+                    toasts.showKept(message, "Show", () -> SettingsAndScreens.showRecentlyDeleted(this, this));
+                } else {
+                    notice(message);
+                }
+            }
+            handlePendingIntent();
+        } catch (JSONException e) {
+            Toast.makeText(this, "Invalid state response", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void applyWindowTheme(boolean authScreen) {
+        Integer overlay = THEME_OVERLAYS.get(palette.id);
+        if (overlay != null) {
+            getTheme().applyStyle(overlay, true);
+        }
+        int barColor = (authScreen || isTabletMode()) ? palette.surface : palette.background;
+        getWindow().setStatusBarColor(barColor);
+        getWindow().setNavigationBarColor(authScreen ? palette.surface : palette.background);
+        WindowInsetsController ctrl = getWindow().getInsetsController();
+        if (ctrl != null) {
+            int lightFlags = palette.dark ? 0
+                    : (WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+            ctrl.setSystemBarsAppearance(lightFlags,
+                    WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                            | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+        }
+        rootContainer.setBackgroundColor(authScreen ? palette.surface : palette.background);
+    }
+
+    private void renderAuthScreen() {
+        boardOverlay = null;
+        rootContainer.removeAllViews();
+        View authView = AuthViews.build(this, palette, fonts, new AuthViews.Listener() {
+            @Override
+            public void call(String kind, JSONObject args, java.util.function.Consumer<JSONObject> result) {
+                ioPool.execute(() -> {
+                    String url = BuildConfig.SUPABASE_URL, key = BuildConfig.SUPABASE_PUBLISHABLE_KEY;
+                    String raw;
+                    if ("signIn".equals(kind)) {
+                        raw = NoticasCore.nativeSignIn(storageDir, url, key, args.optString("email"), args.optString("password"));
+                    } else if ("signUp".equals(kind)) {
+                        raw = NoticasCore.nativeSignUp(storageDir, url, key, args.optString("email"), args.optString("password"));
+                    } else {
+                        raw = NoticasCore.nativeAuthStep(storageDir, url, key, args.toString());
+                    }
+                    mainHandler.post(() -> {
+                        JSONObject obj;
+                        try {
+                            obj = new JSONObject(raw);
+                        } catch (JSONException e) {
+                            obj = new JSONObject();
+                            try { obj.put("ok", false).put("error", "Something went wrong. Try again."); }
+                            catch (JSONException ignored) { /* Literal keys. */ }
+                        }
+                        result.accept(obj);
+                        if (obj.optBoolean("ok") && obj.optBoolean("signedIn")) {
+                            authBack = null;
+                            applyCoreResponse(raw);
+                        }
+                    });
+                });
+            }
+
+            @Override
+            public void setBack(java.util.function.BooleanSupplier back) {
+                authBack = back;
+            }
+
+            @Override
+            public void onOpenAppearance() {
+                SettingsAndScreens.showAppearanceModal(MainActivity.this, MainActivity.this);
+            }
+
+            @Override
+            public void onOpenAbout() {
+                SettingsAndScreens.showAboutModal(MainActivity.this, MainActivity.this);
+            }
+        });
+        rootContainer.addView(authView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        applyCurrentInsets();
+    }
+
+    private void ensureBoardShell() {
+        if (boardOverlay != null) return;
+        rootContainer.removeAllViews();
+
+        boardOverlay = new FrameLayout(this);
+
+        boardColumn = new LinearLayout(this);
+        boardColumn.setOrientation(LinearLayout.VERTICAL);
+
+        // Top bar (rebuilt cleanly for phone vs tablet mode)
+        topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        boardColumn.addView(topBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // List tab navigation bar (.list-navigation)
+        listTabBar = new ListTabBarView(this, palette, fonts, this);
+        // 8dp under the title row, as .list-navigation's 4px margin below the 52px top bar puts it.
+        LinearLayout.LayoutParams tblp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tblp.topMargin = UiStyle.dp(this, 5);
+        boardColumn.addView(listTabBar, tblp);
+
+        // Main board area: horizontal list pager (phone) or side-by-side columns (tablet) + empty state
+        boardArea = new FrameLayout(this);
+        boardRecycler = new RecyclerView(this);
+        boardLayoutManager = new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false);
+        boardRecycler.setLayoutManager(boardLayoutManager);
+        boardRecycler.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        boardAdapter = new BoardAdapter(palette, fonts, this);
+        boardRecycler.setAdapter(boardAdapter);
+        snapHelper = new ListSnapHelper(this);
+
+        boardRecycler.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
+                if (isTabletMode() || boardAdapter.getItemCount() == 0) return;
+                int first = boardLayoutManager.findFirstVisibleItemPosition();
+                if (first == RecyclerView.NO_POSITION) return;
+                View firstView = boardLayoutManager.findViewByPosition(first);
+                if (firstView == null || firstView.getWidth() <= 0) return;
+                float offset = Math.max(0f, Math.min(1f, -firstView.getLeft() / (float) firstView.getWidth()));
+                listTabBar.setScrollPosition(first, offset);
+            }
+
+            @Override
+            public void onScrollStateChanged(@NonNull RecyclerView rv, int newState) {
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                    if (boardGlide != null) boardGlide.cancel();
+                    snapHelper.startDrag(currentListIndex);
+                }
+                if (newState == RecyclerView.SCROLL_STATE_IDLE && !isTabletMode() && snapAttached) {
+                    View snapped = snapHelper.findSnapView(boardLayoutManager);
+                    if (snapped != null) {
+                        int pos = boardLayoutManager.getPosition(snapped);
+                        if (pos >= 0 && pos < boardAdapter.getItemCount()) {
+                            if (pos != currentListIndex && hapticsEnabled) {
+                                rv.performHapticFeedback(UiStyle.haptic("step"));
+                            }
+                            currentListIndex = pos;
+                            saveActiveListForCurrentCategory();
+                            listTabBar.setScrollPosition(pos, 0f);
+                        }
+                    }
+                }
+            }
+        });
+        boardArea.addView(boardRecycler, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        emptyCategoryView = new LinearLayout(this);
+        emptyCategoryView.setOrientation(LinearLayout.VERTICAL);
+        emptyCategoryView.setGravity(Gravity.CENTER);
+        emptyCategoryView.setPadding(UiStyle.dp(this, 24), UiStyle.dp(this, 24), UiStyle.dp(this, 24), UiStyle.dp(this, 24));
+        emptyCategoryView.setVisibility(View.GONE);
+        boardArea.addView(emptyCategoryView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        boardColumn.addView(boardArea, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // Bottom category icon bar (phone mode, >= 2 categories)
+        categoryBar = new CategoryBarView(this, palette, this);
+        boardColumn.addView(categoryBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        boardOverlay.addView(boardColumn, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Thin 2dp top sync progress bar
+        syncBar = new View(this);
+        syncBar.setVisibility(View.GONE);
+        boardOverlay.addView(syncBar, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(this, 2), Gravity.TOP));
+
+        // Floating notice banner (#board-notices: one notice at a time, in order of importance)
+        noticeBanner = new LinearLayout(this);
+        noticeBanner.setOrientation(LinearLayout.HORIZONTAL);
+        noticeBanner.setVisibility(View.GONE);
+        boardOverlay.addView(noticeBanner, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+
+        // #share-invite: an invite floats on its own 8px under the list tabs, its halo drawn outside it.
+        inviteBanner = new InviteBanner(this, palette, fonts, new InviteBanner.Host() {
+            @Override public JSONObject currentBoard() { return board; }
+            @Override public void runShareAction(JSONObject action, Consumer<JSONObject> onResult) {
+                MainActivity.this.runShareAction(action, onResult);
+            }
+            @Override public void showList(String categoryId, String listId) {
+                activeListByCategory.put(categoryId, listId);
+                uiPrefs.edit().putString("active_list_" + categoryId, listId).apply();
+                try {
+                    dispatch(new JSONObject().put("type", "category.select").put("id", categoryId));
+                } catch (JSONException ignored) {}
+                renderBoard();
+            }
+            @Override public void actionError(String message) { if (toasts != null) toasts.showTimed(message, true); }
+            @Override public boolean haptics() { return hapticsEnabled; }
+            @Override public void recheck() { refreshOffersCount(); }
+            @Override public void offerAccountName() {
+                // Once on each device, for an account without a name: the people it shares with see only its address.
+                String key = "name_offered_" + accountId;
+                if (accountId.isEmpty() || !accountName.isEmpty() || uiPrefs.contains(key)) return;
+                uiPrefs.edit().putBoolean(key, true).apply();
+                ShareListDialog.offerName(MainActivity.this, MainActivity.this, name -> accountName = name);
+            }
+        });
+        FrameLayout.LayoutParams iblp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
+        iblp.leftMargin = iblp.rightMargin = UiStyle.dp(this, 12);
+        boardOverlay.addView(inviteBanner, iblp);
+        boardOverlay.setClipChildren(false);
+        listTabBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> placeInviteBanner());
+
+        // Sharp 56x56dp Floating Action Button (.add-task-fab, 0dp corners, 0 elevation)
+        fabView = new FrameLayout(this);
+        fabView.setClickable(true);
+        fabView.setFocusable(true);
+        fabView.setElevation(0f);
+        fabView.setContentDescription("Add task");
+        fabIcon = new NoticasIcons.IconView(this, "plus", 24f, palette.primaryInk);
+        fabIcon.setBaseStrokeWidth(2.2f);
+        fabView.addView(fabIcon, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+        fabView.setOnClickListener(v -> {
+            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            if (toasts != null) toasts.clearUndo();
+            Sounds.play("addOpen");
+            JSONObject activeList = getCurrentVisibleList();
+            if (activeList != null) {
+                onQuickAdd(activeList.optString("id"), "notes".equals(activeList.optString("kind")));
+            }
+        });
+        boardOverlay.addView(fabView, new FrameLayout.LayoutParams(
+                UiStyle.dp(this, 56), UiStyle.dp(this, 56), Gravity.BOTTOM | Gravity.END));
+        toasts = new ToastStack(this, boardOverlay);
+        toasts.setTheme(palette, fonts);
+
+        rootContainer.addView(boardOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void renderBoard() {
+        ensureBoardShell();
+        for (Runnable r : new ArrayList<>(boardWatchers)) r.run();
+        boolean tabletMode = isTabletMode();
+        long nowMs = System.currentTimeMillis();
+
+        boardOverlay.setBackgroundColor(palette.background);
+        if (toasts != null) toasts.setTheme(palette, fonts);
+        if (inviteBanner != null) inviteBanner.setTheme(palette, fonts);
+        boardColumn.setBackgroundColor(palette.background);
+        boardRecycler.setBackgroundColor(palette.background);
+        syncBar.setBackgroundColor(palette.accent);
+
+        // Resolve active category
+        JSONArray cats = board != null ? board.optJSONArray("categories") : null;
+        String selectedCatId = board != null ? board.optString("selectedId", "") : "";
+        JSONObject activeCat = null;
+        if (cats != null) {
+            for (int i = 0; i < cats.length(); i++) {
+                JSONObject c = cats.optJSONObject(i);
+                if (c != null && selectedCatId.equals(c.optString("id"))) {
+                    activeCat = c;
+                    break;
+                }
+            }
+            if (activeCat == null && cats.length() > 0) {
+                activeCat = cats.optJSONObject(0);
+            }
+        }
+        currentCategory = activeCat;
+        String activeCatId = activeCat != null ? activeCat.optString("id") : "";
+        String activeCatName = activeCat != null ? activeCat.optString("name", "Noticas") : "Noticas";
+
+        // Rebuild top bar for phone vs tablet
+        buildTopBar(tabletMode, cats, activeCatId, activeCatName);
+
+        // Attach/detach PagerSnapHelper based on phone vs tablet mode
+        if (!tabletMode && !snapAttached) {
+            snapHelper.attachToRecyclerView(boardRecycler);
+            snapAttached = true;
+        } else if (tabletMode && snapAttached) {
+            snapHelper.attachToRecyclerView(null);
+            snapAttached = false;
+        }
+        lastTabletMode = tabletMode;
+
+        JSONArray lists = activeCat != null ? activeCat.optJSONArray("lists") : null;
+        int listCount = lists != null ? lists.length() : 0;
+
+        boolean categoryChanged = !activeCatId.equals(lastRenderedCategoryId);
+        lastRenderedCategoryId = activeCatId;
+
+        boolean showingNewList = false;
+        boolean listMoved = false;
+        if (listCount > 0 && pendingShowListId != null && indexOfListOrMinus(lists, pendingShowListId) >= 0) {
+            // A list just made on the New list page is shown, as the web's showList does.
+            currentListIndex = indexOfListOrMinus(lists, pendingShowListId);
+            activeListByCategory.put(activeCatId, pendingShowListId);
+            uiPrefs.edit().putString("active_list_" + activeCatId, pendingShowListId).apply();
+            pendingShowListId = null;
+            showingNewList = true;
+        } else if (listCount > 0) {
+            String savedListId = getSavedActiveListId(activeCatId);
+            int savedAt = indexOfListOrMinus(lists, savedListId);
+            if (categoryChanged) {
+                currentListIndex = indexOfList(lists, savedListId);
+            } else if (savedAt >= 0 && savedAt != currentListIndex) {
+                // The open list moved, as when the lists are reordered: it stays open, as the web's showList keeps it.
+                currentListIndex = savedAt;
+                listMoved = true;
+            } else {
+                currentListIndex = Math.max(0, Math.min(currentListIndex, listCount - 1));
+            }
+        } else {
+            currentListIndex = 0;
+        }
+
+        // Update list tabs (.list-navigation)
+        listTabBar.update(lists, currentListIndex, !tabletMode, palette, fonts, hapticsEnabled, nowMs);
+
+        // Update board pages / columns
+        boolean anyTasks = workspaceHasAnyTasks();
+        boardAdapter.update(lists, tabletMode, "wide".equals(listWidth), use24Hour, anyTasks, palette, hapticsEnabled);
+
+        if (listCount == 0) {
+            boardRecycler.setVisibility(View.GONE);
+            emptyCategoryView.setVisibility(View.VISIBLE);
+            bindEmptyCategoryState(activeCatId, activeCatName);
+        } else {
+            emptyCategoryView.setVisibility(View.GONE);
+            boardRecycler.setVisibility(View.VISIBLE);
+            if (!tabletMode && (categoryChanged || showingNewList || listMoved)) {
+                final int target = currentListIndex;
+                boardRecycler.post(() -> {
+                    boardLayoutManager.scrollToPositionWithOffset(target, 0);
+                    listTabBar.setScrollPosition(target, 0f);
+                });
+            }
+        }
+
+        // Update bottom category bar (phone mode, >= 2 categories)
+        int widthDp = getResources().getConfiguration().screenWidthDp;
+        categoryBar.update(cats, activeCatId, widthDp, tabletMode, palette, hapticsEnabled, nowMs);
+        categoryBarHiddenForTyping = false;
+        applyTypingState();
+        // A field removed by this render takes its focus away without a focus-change callback.
+        rootContainer.post(this::applyTypingState);
+
+        // Update notice banner (sound question, pending sharing offers or offline status)
+        refreshNotices();
+
+        // Update sharp 56x56dp FAB (phone mode with >= 1 list)
+        fabView.setBackground(UiStyle.pressedFill(palette.primaryFill, palette.foreground));
+        fabIcon.setTint(palette.primaryInk);
+        fabView.setVisibility(!tabletMode && listCount > 0 ? View.VISIBLE : View.GONE);
+
+        applyCurrentInsets();
+    }
+
+    private void buildTopBar(boolean tabletMode, JSONArray cats, String activeCatId, String activeCatName) {
+        topBar.removeAllViews();
+        if (tabletMode) {
+            topBar.setBackgroundColor(palette.surface);
+            topBar.setMinimumHeight(UiStyle.dp(this, 68));
+            topBar.setPadding(UiStyle.dp(this, 18), UiStyle.dp(this, 10), UiStyle.dp(this, 12), UiStyle.dp(this, 10));
+
+            HorizontalScrollView catScroll = new HorizontalScrollView(this);
+            catScroll.setHorizontalScrollBarEnabled(false);
+            LinearLayout catRow = new LinearLayout(this);
+            catRow.setOrientation(LinearLayout.HORIZONTAL);
+            catRow.setGravity(Gravity.CENTER_VERTICAL);
+            catScroll.addView(catRow);
+
+            if (cats != null) {
+                for (int i = 0; i < cats.length(); i++) {
+                    JSONObject c = cats.optJSONObject(i);
+                    if (c == null) continue;
+                    String cid = c.optString("id");
+                    String cname = c.optString("name", "Category");
+                    boolean active = cid.equals(activeCatId);
+
+                    LinearLayout tab = new LinearLayout(this);
+                    tab.setOrientation(LinearLayout.HORIZONTAL);
+                    tab.setGravity(Gravity.CENTER_VERTICAL);
+                    tab.setMinimumHeight(UiStyle.dp(this, 44));
+                    tab.setPadding(UiStyle.dp(this, 12), UiStyle.dp(this, 6), UiStyle.dp(this, 12), UiStyle.dp(this, 6));
+                    if (active) tab.setBackgroundColor(palette.selection);
+
+                    NoticasIcons.IconView ic = new NoticasIcons.IconView(
+                            this, NoticasIcons.resolveCategoryIcon(c), 18f,
+                            active ? palette.foreground : palette.muted);
+                    LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(this, 18), UiStyle.dp(this, 18));
+                    ilp.rightMargin = UiStyle.dp(this, 8);
+                    tab.addView(ic, ilp);
+
+                    TextView lbl = new TextView(this);
+                    lbl.setText(cname);
+                    lbl.setTypeface(active ? fonts.bold : fonts.regular);
+                    lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                    lbl.setTextColor(active ? palette.foreground : palette.muted);
+                    lbl.setSingleLine(true);
+                    lbl.setEllipsize(TextUtils.TruncateAt.END);
+                    lbl.setMaxWidth(UiStyle.dp(this, 220));
+                    tab.addView(lbl);
+
+                    tab.setOnClickListener(v -> onSelectCategory(cid));
+                    LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    tlp.rightMargin = UiStyle.dp(this, 6);
+                    catRow.addView(tab, tlp);
+                }
+            }
+
+            NoticasIcons.IconView addCat = new NoticasIcons.IconView(this, "plus", 18f, palette.subtle);
+            addCat.setContentDescription("New category");
+            addCat.setOnClickListener(v -> SettingsAndScreens.showCategoryEditorDialog(
+                    this, this, null, null, null));
+            catRow.addView(addCat, new LinearLayout.LayoutParams(UiStyle.dp(this, 44), UiStyle.dp(this, 44)));
+
+            NoticasIcons.IconView editCats = new NoticasIcons.IconView(this, "edit", 18f, palette.subtle);
+            editCats.setContentDescription("Manage categories");
+            editCats.setOnClickListener(v -> onManageCategories());
+            catRow.addView(editCats, new LinearLayout.LayoutParams(UiStyle.dp(this, 44), UiStyle.dp(this, 44)));
+
+            topBar.addView(catScroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        } else {
+            // Phone top bar: transparent on --paper, active category heading top-left, Search + Settings top-right
+            topBar.setBackgroundColor(palette.background);
+            topBar.setMinimumHeight(UiStyle.dp(this, 52));
+            topBar.setPadding(UiStyle.dp(this, 12), UiStyle.dp(this, 2), UiStyle.dp(this, 8), 0);
+
+            TextView heading = new TextView(this);
+            heading.setText(activeCatName);
+            heading.setTypeface(fonts.bold);
+            heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+            heading.setTextColor(palette.foreground);
+            heading.setSingleLine(true);
+            heading.setEllipsize(TextUtils.TruncateAt.END);
+            heading.setGravity(Gravity.CENTER_VERTICAL);
+            heading.setPadding(UiStyle.dp(this, 12), 0, UiStyle.dp(this, 8), 0);
+            heading.setOnLongClickListener(v -> {
+                if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                onManageCategories();
+                return true;
+            });
+            topBar.addView(heading, new LinearLayout.LayoutParams(0, UiStyle.dp(this, 44), 1f));
+        }
+
+        NoticasIcons.IconView searchBtn = new NoticasIcons.IconView(this, "search", 20f, palette.muted);
+        searchBtn.setContentDescription("Search");
+        searchBtn.setBackground(UiStyle.pressedSquare(palette));
+        searchBtn.setOnClickListener(v -> {
+            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            SettingsAndScreens.showSearchScreen(this, this);
+        });
+        topBar.addView(searchBtn, new LinearLayout.LayoutParams(UiStyle.dp(this, 48), UiStyle.dp(this, 48)));
+
+        NoticasIcons.IconView settingsBtn = new NoticasIcons.IconView(this, "gear", 20f, palette.muted);
+        settingsBtn.setContentDescription("Settings");
+        settingsBtn.setBackground(UiStyle.pressedSquare(palette));
+        settingsBtn.setOnClickListener(v -> {
+            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            SettingsAndScreens.showSettingsPanel(this, this);
+        });
+        topBar.addView(settingsBtn, new LinearLayout.LayoutParams(UiStyle.dp(this, 48), UiStyle.dp(this, 48)));
+    }
+
+    // A category with no lists shows a dashed slot where its first list will appear (.empty-list-slot): 12dp in,
+    // 8dp under the title, 120dp tall, "+ Add list" in ink at 500. It opens the New list page.
+    private void bindEmptyCategoryState(String catId, String catName) {
+        emptyCategoryView.removeAllViews();
+        emptyCategoryView.setGravity(Gravity.TOP);
+        emptyCategoryView.setPadding(UiStyle.dp(this, 12), UiStyle.dp(this, 8), UiStyle.dp(this, 12), 0);
+        LinearLayout slot = new LinearLayout(this);
+        slot.setOrientation(LinearLayout.HORIZONTAL);
+        slot.setGravity(Gravity.CENTER);
+        android.graphics.drawable.GradientDrawable dash = new android.graphics.drawable.GradientDrawable();
+        dash.setColor(0x00000000);
+        dash.setStroke(Math.round(UiStyle.dp(this, 1) * 1.5f), palette.line, UiStyle.dp(this, 4.5f), UiStyle.dp(this, 3));
+        android.graphics.drawable.StateListDrawable bg = new android.graphics.drawable.StateListDrawable();
+        android.graphics.drawable.GradientDrawable pressed = new android.graphics.drawable.GradientDrawable();
+        pressed.setColor(palette.card);
+        pressed.setStroke(Math.round(UiStyle.dp(this, 1) * 1.5f), palette.line, UiStyle.dp(this, 4.5f), UiStyle.dp(this, 3));
+        bg.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        bg.addState(new int[]{}, dash);
+        slot.setBackground(bg);
+        slot.setContentDescription("Add list");
+        NoticasIcons.IconView plus = new NoticasIcons.IconView(this, "plus", 22f, palette.foreground);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(UiStyle.dp(this, 22), UiStyle.dp(this, 22));
+        plp.rightMargin = UiStyle.dp(this, 10);
+        slot.addView(plus, plp);
+        TextView label = new TextView(this);
+        label.setText("Add list");
+        label.setTypeface(fonts.medium);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        label.setTextColor(palette.foreground);
+        slot.addView(label);
+        slot.setOnClickListener(v -> {
+            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            if (!catId.isEmpty()) SettingsAndScreens.showNewListScreen(this, this, catId);
+        });
+        emptyCategoryView.addView(slot, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(this, 120)));
+    }
+
+
+    // Whether to ask about sound: nothing has been chosen on this device yet (soundPromptDue in sounds.js).
+    private boolean soundPromptDue() {
+        return uiPrefs != null && !uiPrefs.contains("sounds_enabled");
+    }
+
+    // Either answer is kept, as the Settings switch keeps it; turned on, it plays the switch's click.
+    private void answerSoundPrompt(boolean on) {
+        setSoundsEnabled(on);
+        refreshNotices();
+        if (on) Sounds.play("switchOn");
+    }
+
+    private void refreshNotices() {
+        if (noticeBanner == null) return;
+        // The sync notice comes first, as on the web's board (#board-notices: sync, recovery reminder, sound).
+        if (BuildConfig.AUTHENTICATED && signedIn && "conflict".equals(syncStatus) && syncConflict != null) {
+            bindNotice("conflict", null, null, syncConflict.optBoolean("older")
+                            ? "The cloud has an older copy of your workspace." : "Edits from another device need review.", null,
+                    new String[]{"Review changes"}, new Runnable[]{() -> SyncConflictDialog.show(this, this)}, null);
+            // .banner-warning: --warning, 20% yellow over the background, with the ink as it is.
+            noticeBanner.setBackground(UiStyle.sharpBox(
+                    androidx.core.graphics.ColorUtils.blendARGB(palette.background, palette.yellow, .2f), palette.selection, UiStyle.dp(this, 1)));
+        } else if (BuildConfig.AUTHENTICATED && signedIn && "offline".equals(syncStatus)) {
+            bindNotice("offline", null, null, "Saved on this device. Changes will sync when you reconnect.", null,
+                    new String[0], new Runnable[0], this::requestSync);
+        } else if (showingRecoveryReminder) {
+            bindNotice("recovery", null, null,
+                    "Your notes are encrypted with your password. If you forget it, a recovery code is the only way to get them back.", null,
+                    new String[]{"Create recovery code"}, new Runnable[]{() -> {
+                        // Opening the code's page counts as acting on it; it comes back next start if no code was saved.
+                        showingRecoveryReminder = false;
+                        refreshNotices();
+                        SettingsAndScreens.showRecoveryCodeSettings(this, this);
+                    }}, null);
+            addNoticeDismiss("Dismiss recovery code reminder", () -> {
+                uiPrefs.edit().putLong("recovery_reminder_dismissed_" + accountId, System.currentTimeMillis()).apply();
+                showingRecoveryReminder = false;
+                refreshNotices();
+            });
+        } else if (soundPromptDue()) {
+            bindNotice("sound", "sound", "Play sound effects?", "Short sounds as you add, complete and move tasks.",
+                    "You can change this anytime in Settings.",
+                    new String[]{"Turn on", "Keep off"},
+                    new Runnable[]{() -> answerSoundPrompt(true), () -> answerSoundPrompt(false)}, null);
+        } else {
+            hideNotice();
+        }
+    }
+
+    /** The banner's close button (.banner>.icon-button): flush with its edge, the height of the banner. */
+    private void addNoticeDismiss(String label, Runnable onDismiss) {
+        NoticasIcons.IconView close = new NoticasIcons.IconView(this, "close", 18f, palette.muted);
+        close.setContentDescription(label);
+        close.setOnClickListener(v -> onDismiss.run());
+        noticeBanner.setPadding(UiStyle.dp(this, 16), 0, 0, 0);
+        noticeBanner.addView(close, new LinearLayout.LayoutParams(UiStyle.dp(this, 44), UiStyle.dp(this, 44)));
+    }
+
+    private void checkRecoveryReminder() {
+        if (recoveryReminderChecked || !BuildConfig.AUTHENTICATED || !signedIn || accountId == null || accountId.isEmpty()) return;
+        if (uiPrefs.contains("recovery_reminder_dismissed_" + accountId)) return;
+        recoveryReminderChecked = true;
+        try {
+            runShareAction(new JSONObject().put("type", "account_recovery_status"), r -> {
+                if (!r.optBoolean("ok") || !r.optBoolean("known") || r.optBoolean("hasRecoveryCode")) return;
+                long created;
+                try {
+                    created = java.time.OffsetDateTime.parse(r.optString("createdAt")).toInstant().toEpochMilli();
+                } catch (Exception e) {
+                    return;
+                }
+                if (System.currentTimeMillis() - created < 7L * 24 * 60 * 60 * 1000) return;
+                showingRecoveryReminder = true;
+                refreshNotices();
+            });
+        } catch (JSONException ignored) {}
+    }
+
+    private void hideNotice() {
+        if (noticeBanner.getVisibility() != View.VISIBLE) {
+            noticeKey = "";
+            return;
+        }
+        noticeKey = "";
+        // A notice slides back out toward its edge once it is dealt with (banner-exit, --duration-medium).
+        noticeBanner.animate().cancel();
+        noticeBanner.animate().alpha(0f).translationY(UiStyle.dp(this, 12)).setDuration(200)
+                .setInterpolator(new android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f))
+                .withEndAction(() -> {
+                    noticeBanner.setVisibility(View.GONE);
+                    noticeBanner.setAlpha(1f);
+                    noticeBanner.setTranslationY(0f);
+                    positionFloatingControls();
+                }).start();
+    }
+
+    // One banner look for every notice (.banner in styles.css, phone layout): an icon beside the words, a title on its
+    // own line above quieter text, and outlined answers below where the thumb finds them.
+    private void bindNotice(String key, String icon, String title, String text, String line,
+                            String[] actions, Runnable[] handlers, Runnable onTap) {
+        boolean entering = noticeBanner.getVisibility() != View.VISIBLE || !key.equals(noticeKey);
+        noticeKey = key;
+        noticeBanner.removeAllViews();
+        noticeBanner.setBackground(UiStyle.sharpBox(palette.card, palette.selection, UiStyle.dp(this, 1)));
+        noticeBanner.setPadding(UiStyle.dp(this, 16), 0, UiStyle.dp(this, 16), 0);
+        if (icon != null) {
+            NoticasIcons.IconView iv = new NoticasIcons.IconView(this, icon, 20f, palette.accentText);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(this, 20), UiStyle.dp(this, 20));
+            ilp.topMargin = UiStyle.dp(this, 12);
+            ilp.rightMargin = UiStyle.dp(this, 12);
+            noticeBanner.addView(iv, ilp);
+        }
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.setPadding(0, UiStyle.dp(this, 12), 0, UiStyle.dp(this, 12));
+        if (title != null) {
+            TextView tv = new TextView(this);
+            tv.setText(title);
+            tv.setTypeface(fonts.semiBold);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            tv.setTextColor(palette.foreground);
+            tv.setLineSpacing(0f, 1.3f * 15f / 15f);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tlp.bottomMargin = UiStyle.dp(this, 4);
+            words.addView(tv, tlp);
+        }
+        TextView body = new TextView(this);
+        body.setText(line != null ? text + "\n" + line : text);
+        body.setTypeface(fonts.regular);
+        body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        body.setTextColor(title != null ? palette.muted : palette.foreground);
+        body.setLineSpacing(UiStyle.dp(this, 13 * 0.4f), 1f);
+        words.addView(body);
+        column.addView(words);
+        if (actions.length > 0) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int i = 0; i < actions.length; i++) {
+                TextView b = new TextView(this);
+                b.setText(actions[i]);
+                b.setTypeface(fonts.semiBold);
+                b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                b.setTextColor(palette.foreground);
+                b.setGravity(Gravity.CENTER);
+                b.setPadding(UiStyle.dp(this, 14), 0, UiStyle.dp(this, 14), 0);
+                b.setBackground(UiStyle.sharpBox(0, (palette.foreground & 0x00FFFFFF) | 0x66000000, UiStyle.dp(this, 1)));
+                Runnable h = handlers[i];
+                b.setOnClickListener(v -> {
+                    if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    h.run();
+                });
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(this, 40));
+                if (i > 0) blp.leftMargin = UiStyle.dp(this, 12);
+                row.addView(b, blp);
+            }
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.bottomMargin = UiStyle.dp(this, 16);
+            column.addView(row, rlp);
+        }
+        noticeBanner.addView(column, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (onTap != null) noticeBanner.setOnClickListener(v -> onTap.run());
+        else {
+            noticeBanner.setOnClickListener(null);
+            noticeBanner.setClickable(true);
+        }
+        noticeBanner.setVisibility(View.VISIBLE);
+        if (entering) {
+            // It slides in from its edge once when it comes on screen (banner-enter, --duration-slow, --ease).
+            noticeBanner.animate().cancel();
+            noticeBanner.setAlpha(0f);
+            noticeBanner.setTranslationY(UiStyle.dp(this, 12));
+            noticeBanner.animate().alpha(1f).translationY(0f).setDuration(260)
+                    .setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0.8f, 0.2f, 1f)).start();
+        }
+        noticeBanner.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                v.removeOnLayoutChangeListener(this);
+                positionFloatingControls();
+            }
+        });
+    }
+
+    private void placeInviteBanner() {
+        if (inviteBanner == null || listTabBar == null || boardOverlay == null) return;
+        int[] tabs = new int[2], overlay = new int[2];
+        listTabBar.getLocationInWindow(tabs);
+        boardOverlay.getLocationInWindow(overlay);
+        int top = tabs[1] - overlay[1] + listTabBar.getHeight() + UiStyle.dp(this, 8);
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) inviteBanner.getLayoutParams();
+        if (lp.topMargin == top) return;
+        lp.topMargin = top;
+        inviteBanner.setLayoutParams(lp);
+    }
+
+    private void positionFloatingControls() {
+        if (fabView == null || noticeBanner == null) return;
+        boolean catVisible = categoryBar != null && categoryBar.getVisibility() == View.VISIBLE;
+        int baseBottom = catVisible ? (UiStyle.dp(this, 56) + insetBottom) : 0;
+
+        boolean bannerVisible = noticeBanner.getVisibility() == View.VISIBLE;
+        if (bannerVisible) {
+            FrameLayout.LayoutParams blp = (FrameLayout.LayoutParams) noticeBanner.getLayoutParams();
+            blp.leftMargin = UiStyle.dp(this, 12);
+            blp.rightMargin = UiStyle.dp(this, 12);
+            blp.bottomMargin = baseBottom + UiStyle.dp(this, catVisible ? 16 : 24);
+            noticeBanner.setLayoutParams(blp);
+        }
+
+        FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) fabView.getLayoutParams();
+        flp.rightMargin = UiStyle.dp(this, 24);
+        int bannerRoom = bannerVisible ? noticeBanner.getHeight() + UiStyle.dp(this, 12) : 0;
+        flp.bottomMargin = baseBottom + UiStyle.dp(this, 16) + bannerRoom;
+        fabView.setLayoutParams(flp);
+        // Toasts float 12dp above the + button (styles.css: --fab-bottom + --fab-height + 12px).
+        if (toasts != null) {
+            toasts.place(flp.bottomMargin + UiStyle.dp(this, 56) + UiStyle.dp(this, 12),
+                    getResources().getDisplayMetrics().widthPixels);
+        }
+    }
+
+    private JSONObject getCurrentVisibleList() {
+        return boardAdapter != null ? boardAdapter.getListAt(currentListIndex) : null;
+    }
+
+    private String getSavedActiveListId(String catId) {
+        if (catId == null || catId.isEmpty()) return "";
+        String mem = activeListByCategory.get(catId);
+        if (mem != null) return mem;
+        return uiPrefs.getString("active_list_" + catId, "");
+    }
+
+    private void saveActiveListForCurrentCategory() {
+        if (currentCategory == null) return;
+        JSONObject activeList = getCurrentVisibleList();
+        if (activeList == null) return;
+        String catId = currentCategory.optString("id");
+        String listId = activeList.optString("id");
+        if (!catId.isEmpty() && !listId.isEmpty()) {
+            activeListByCategory.put(catId, listId);
+            uiPrefs.edit().putString("active_list_" + catId, listId).apply();
+        }
+    }
+
+    private String pendingShowListId;
+
+    @Override
+    public long lastExportMillis() { return uiPrefs.getLong("last_export_ms", 0); }
+
+    @Override
+    public void showListWhenAdded(String listId) {
+        pendingShowListId = listId;
+    }
+
+    private static int indexOfListOrMinus(JSONArray lists, String listId) {
+        for (int i = 0; lists != null && i < lists.length(); i++) {
+            JSONObject l = lists.optJSONObject(i);
+            if (l != null && listId.equals(l.optString("id"))) return i;
+        }
+        return -1;
+    }
+
+    private static int indexOfList(JSONArray lists, String listId) {
+        if (lists == null || listId == null || listId.isEmpty()) return 0;
+        for (int i = 0; i < lists.length(); i++) {
+            JSONObject l = lists.optJSONObject(i);
+            if (l != null && listId.equals(l.optString("id"))) return i;
+        }
+        return 0;
+    }
+
+    private boolean workspaceHasAnyTasks() {
+        if (board == null) return false;
+        JSONArray cats = board.optJSONArray("categories");
+        if (cats == null) return false;
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.optJSONObject(i);
+            JSONArray ls = c != null ? c.optJSONArray("lists") : null;
+            if (ls == null) continue;
+            for (int j = 0; j < ls.length(); j++) {
+                JSONObject l = ls.optJSONObject(j);
+                JSONArray ts = l != null ? l.optJSONArray("tasks") : null;
+                if (ts != null && ts.length() > 0) return true;
+            }
+        }
+        return false;
+    }
+
+    // ---- ListTabBarView.Listener ----
+
+    private android.animation.ValueAnimator boardGlide;
+
+    /** Scrolls the board by dx over duration ms with an ease-out cubic; a touch on the board stops it. */
+    private void glideBoardBy(int dx, int duration) {
+        if (boardGlide != null) boardGlide.cancel();
+        boardRecycler.stopScroll();
+        final int[] done = {0};
+        boardGlide = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        boardGlide.setDuration(duration);
+        boardGlide.setInterpolator(ListSnapHelper.EASE_OUT_CUBIC);
+        boardGlide.addUpdateListener(a -> {
+            int to = Math.round(dx * (float) a.getAnimatedValue());
+            boardRecycler.scrollBy(to - done[0], 0);
+            done[0] = to;
+        });
+        boardGlide.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                if (boardGlide == a) boardGlide = null;
+                listTabBar.setScrollPosition(currentListIndex, 0f);
+            }
+        });
+        boardGlide.start();
+    }
+
+    @Override
+    public void onSelectList(int index, String listId) {
+        currentListIndex = index;
+        saveActiveListForCurrentCategory();
+        if (!isTabletMode()) {
+            // The board glides straight to the tapped tab's list, 190ms plus 45ms a list up to 310ms, easing out
+            // (list-navigation.js show), instead of passing each list between.
+            snapHelper.clearDrag();
+            int first = boardLayoutManager.findFirstVisibleItemPosition();
+            View firstView = first != RecyclerView.NO_POSITION ? boardLayoutManager.findViewByPosition(first) : null;
+            int width = boardRecycler.getWidth();
+            if (firstView == null || width == 0) {
+                boardLayoutManager.scrollToPositionWithOffset(index, 0);
+                return;
+            }
+            int dx = (index - first) * width + firstView.getLeft();
+            int pages = Math.round(Math.abs(dx) / (float) width);
+            int duration = Math.min(310, 190 + 45 * Math.abs(dx) / width);
+            if (pages > 3) {
+                // Far lists: start a page short of the target so the glide stays quick.
+                int from = index > first ? index - 1 : index + 1;
+                boardLayoutManager.scrollToPositionWithOffset(from, 0);
+                boardRecycler.post(() -> glideBoardBy((index - from) * width, 310));
+                return;
+            }
+            glideBoardBy(dx, duration);
+        } else {
+            boardLayoutManager.scrollToPositionWithOffset(index, 0);
+            listTabBar.setScrollPosition(index, 0f);
+        }
+    }
+
+    @Override
+    public void onAddList() {
+        if (currentCategory == null) return;
+        String catId = currentCategory.optString("id");
+        if (!catId.isEmpty()) {
+            SettingsAndScreens.showNewListScreen(this, this, catId);
+        }
+    }
+
+    @Override
+    public void onOpenCurrentListMenu(View anchor) {
+        JSONObject activeList = getCurrentVisibleList();
+        if (activeList == null) return;
+        onListMenu(
+                anchor,
+                activeList.optString("id"),
+                activeList.optString("name", "List"),
+                "notes".equals(activeList.optString("kind")),
+                !activeList.optString("sharedId").isEmpty());
+    }
+
+    @Override
+    public String dragOverListTab(float rawX, float rawY, String fromListId) {
+        // The finger itself, as a row that only moves up and down reports no sideways movement.
+        rawX = lastRawX;
+        rawY = lastRawY;
+        String id = fromListId == null || isTabletMode() ? null : listTabBar.tabIdAt(rawX, rawY);
+        if (id != null && id.equals(fromListId)) id = null;
+        listTabBar.setDropTarget(id);
+        if (fromListId == null) clearCarryHover();
+        else carryHover(rawX, rawY);
+        return id;
+    }
+
+    // ---- Carrying a task to another list or category (task-drag.js hoverListTab, frame's paging, category-carry.js) ----
+    // Held 500ms over another list's tab or a category, or at the side of the board, the drag shows that list or
+    // category and goes on there; the activity then follows the finger with the card itself.
+    private float lastRawX, lastRawY;
+    private BoardAdapter.Carry carry;
+    private android.graphics.drawable.BitmapDrawable carryGhost;
+    private String hoverKey;
+    private Runnable hoverFire;
+    private long pagedAt = Long.MIN_VALUE / 2;
+    private long edgeSeenAt = Long.MIN_VALUE / 2;
+
+    private String visibleListId() {
+        JSONArray lists = currentCategory != null ? currentCategory.optJSONArray("lists") : null;
+        JSONObject l = lists != null ? lists.optJSONObject(currentListIndex) : null;
+        return l != null ? l.optString("id") : null;
+    }
+
+    private void clearCarryHover() {
+        if (hoverFire != null) mainHandler.removeCallbacks(hoverFire);
+        hoverFire = null;
+        hoverKey = null;
+        if (categoryBar != null) categoryBar.setDropTarget(null);
+    }
+
+    private void carryHover(float x, float y) {
+        if (isTabletMode() || boardRecycler == null) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        String key = null;
+        long delay = 0;
+        Runnable action = null;
+        String tab = listTabBar.tabIdAt(x, y);
+        String cat = tab == null && categoryBar != null ? categoryBar.categoryIdAt(x, y) : null;
+        String currentCat = currentCategory != null ? currentCategory.optString("id") : null;
+        if (cat != null && cat.equals(currentCat)) cat = null;
+        categoryBar.setDropTarget(cat);
+        if (tab != null && !tab.equals(visibleListId())) {
+            final String id = tab;
+            key = "tab:" + id;
+            delay = 500;
+            action = () -> showListForCarry(id);
+        } else if (cat != null) {
+            final String id = cat;
+            key = "cat:" + id;
+            delay = 500;
+            action = () -> {
+                if (!startCarry()) return;
+                onSelectCategory(id);
+            };
+        } else if (tab == null) {
+            int[] at = new int[2];
+            boardRecycler.getLocationOnScreen(at);
+            int margin = UiStyle.dp(this, 65);
+            int dir = 0;
+            if (y >= at[1] && y <= at[1] + boardRecycler.getHeight()) {
+                if (x < at[0] + margin) dir = -1;
+                else if (x > at[0] + boardRecycler.getWidth() - margin) dir = 1;
+            }
+            JSONArray lists = currentCategory != null ? currentCategory.optJSONArray("lists") : null;
+            int next = currentListIndex + dir;
+            if (dir != 0) edgeSeenAt = now;
+            else if (now - edgeSeenAt > 250) pagedAt = Long.MIN_VALUE / 2;
+            if (dir != 0 && lists != null && next >= 0 && next < lists.length()) {
+                final String id = lists.optJSONObject(next).optString("id");
+                key = "edge:" + id;
+                delay = Math.max(0, 650 - (now - pagedAt));
+                action = () -> {
+                    pagedAt = android.os.SystemClock.uptimeMillis();
+                    showListForCarry(id);
+                };
+            }
+        }
+        if (java.util.Objects.equals(key, hoverKey)) return;
+        if (hoverFire != null) mainHandler.removeCallbacks(hoverFire);
+        hoverFire = null;
+        hoverKey = key;
+        if (action == null) return;
+        final Runnable run = action;
+        hoverFire = () -> {
+            hoverFire = null;
+            hoverKey = null;
+            run.run();
+            // Still held there, the side of the board turns another page after a pause.
+            if (carry != null) boardRecycler.postDelayed(() -> {
+                if (carry != null) carryMove(lastRawX, lastRawY);
+            }, 40);
+        };
+        mainHandler.postDelayed(hoverFire, delay);
+    }
+
+    private void showListForCarry(String listId) {
+        if (!startCarry()) return;
+        JSONArray lists = currentCategory != null ? currentCategory.optJSONArray("lists") : null;
+        int index = lists != null ? indexOfListOrMinus(lists, listId) : -1;
+        if (index < 0) return;
+        if (hapticsEnabled) boardRecycler.performHapticFeedback(UiStyle.haptic("step"));
+        onSelectList(index, listId);
+    }
+
+    /** Takes the drag over from the list it started in; false when that list can't hand it over. */
+    private boolean startCarry() {
+        if (carry != null) return true;
+        if (boardAdapter == null) return false;
+        BoardAdapter.Carry c = boardAdapter.handOffDrag();
+        if (c == null) return false;
+        carry = c;
+        carryGhost = new android.graphics.drawable.BitmapDrawable(getResources(), c.shot);
+        getWindow().getDecorView().getOverlay().add(carryGhost);
+        placeGhost(lastRawX, lastRawY);
+        // The list's own drag ends here; what follows comes to carryTouch.
+        long t = android.os.SystemClock.uptimeMillis();
+        android.view.MotionEvent cancel = android.view.MotionEvent.obtain(t, t,
+                android.view.MotionEvent.ACTION_CANCEL, lastRawX, lastRawY, 0);
+        super.dispatchTouchEvent(cancel);
+        cancel.recycle();
+        return true;
+    }
+
+    // app.js noticasBack: Back during a drag cancels it, leaving everything where it was.
+    private boolean cancelDragForBack() {
+        if (carry != null) {
+            finishCarry(true);
+            return true;
+        }
+        boolean tabDrag = listTabBar != null && listTabBar.isTabDragging();
+        if (!tabDrag && (boardAdapter == null || !boardAdapter.cancelDrag())) return false;
+        clearCarryHover();
+        listTabBar.setDropTarget(null);
+        long t = android.os.SystemClock.uptimeMillis();
+        android.view.MotionEvent cancel = android.view.MotionEvent.obtain(t, t,
+                android.view.MotionEvent.ACTION_CANCEL, lastRawX, lastRawY, 0);
+        super.dispatchTouchEvent(cancel);
+        cancel.recycle();
+        return true;
+    }
+
+    private void placeGhost(float x, float y) {
+        if (carryGhost == null || carry == null) return;
+        // Lifted as the held row was: 1.04 about the finger.
+        float k = 1.04f;
+        int w = carry.shot.getWidth(), h = carry.shot.getHeight();
+        int left = Math.round(x - carry.offX * k), top = Math.round(y - carry.offY * k);
+        carryGhost.setBounds(left, top, left + Math.round(w * k), top + Math.round(h * k));
+        getWindow().getDecorView().invalidate();
+    }
+
+    private void carryTouch(android.view.MotionEvent e) {
+        switch (e.getActionMasked()) {
+            case android.view.MotionEvent.ACTION_MOVE:
+                carryMove(e.getRawX(), e.getRawY());
+                break;
+            case android.view.MotionEvent.ACTION_UP:
+                finishCarry(false);
+                break;
+            case android.view.MotionEvent.ACTION_CANCEL:
+                finishCarry(true);
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void carryMove(float x, float y) {
+        placeGhost(x, y);
+        carryHover(x, y);
+        String tab = listTabBar.tabIdAt(x, y);
+        listTabBar.setDropTarget(tab);
+        int[] at = new int[2];
+        boardRecycler.getLocationOnScreen(at);
+        boolean overBoard = tab == null && y >= at[1] && y <= at[1] + boardRecycler.getHeight();
+        View page = overBoard ? boardLayoutManager.findViewByPosition(currentListIndex) : null;
+        boolean moved = page != null
+                ? boardAdapter.moveCarrySlot(boardRecycler.getChildViewHolder(page), y)
+                : boardAdapter.clearCarrySlot() && false;
+        if (moved && hapticsEnabled) boardRecycler.performHapticFeedback(UiStyle.haptic("slot"));
+    }
+
+    private void finishCarry(boolean cancelled) {
+        BoardAdapter.Carry c = carry;
+        if (c == null) return;
+        clearCarryHover();
+        String tab = cancelled ? null : listTabBar.tabIdAt(lastRawX, lastRawY);
+        listTabBar.setDropTarget(null);
+        String[] drop = cancelled || tab != null ? null : boardAdapter.carryDrop();
+        getWindow().getDecorView().getOverlay().remove(carryGhost);
+        carryGhost = null;
+        carry = null;
+        c.shot.recycle();
+        if (tab == null && drop == null) {
+            boardAdapter.endCarry();
+            return;
+        }
+        if (hapticsEnabled) boardRecycler.performHapticFeedback(HapticFeedbackConstants.GESTURE_END);
+        if (tab != null) {
+            onDropOnListTab(c.taskId, tab);
+        } else {
+            JSONObject target = findListObj(drop[0]);
+            try {
+                JSONObject act = new JSONObject().put("type", "task.move").put("id", c.taskId).put("listId", drop[0]);
+                if (drop[1] != null) act.put("after", drop[1]);
+                else act.put("first", true);
+                if (target == null || !"notes".equals(target.optString("kind"))) act.put("parentId", "");
+                dispatch(act);
+            } catch (JSONException ignored) {}
+        }
+        // Shown again once the board has it where it landed: after the move's own render, which queues first.
+        ioPool.execute(() -> mainHandler.post(() -> {
+            if (carry == null && boardAdapter != null) boardAdapter.endCarry();
+        }));
+    }
+
+    @Override
+    public void onReopenByDrag(String taskId, String listId, String afterTaskId, String parentId) {
+        // Moved first, so a subtask taken out of its group reopens alone rather than reopening its old parent too.
+        try {
+            JSONObject move = new JSONObject().put("type", "task.move").put("id", taskId).put("listId", listId)
+                    .put("parentId", parentId);
+            if (afterTaskId != null) move.put("after", afterTaskId);
+            else move.put("first", true);
+            dispatch(move);
+            dispatch(new JSONObject().put("type", "task.toggle").put("id", taskId));
+        } catch (JSONException ignored) {}
+    }
+
+    @Override
+    public void onDropInCompleted(String taskId) {
+        try {
+            dispatch(new JSONObject().put("type", "task.toggle").put("id", taskId));
+        } catch (JSONException ignored) {}
+    }
+
+    @Override
+    public void onDropOnListTab(String taskId, String targetListId) {
+        JSONObject target = findListObj(targetListId);
+        try {
+            JSONObject act = new JSONObject()
+                    .put("type", "task.move")
+                    .put("id", taskId)
+                    .put("listId", targetListId)
+                    .put("first", true);
+            // A task lands at the top level of a task list; a notes list has no subtasks to speak of.
+            if (target == null || !"notes".equals(target.optString("kind"))) act.put("parentId", "");
+            dispatch(act);
+        } catch (JSONException ignored) {}
+    }
+
+    @Override
+    public void onMoveList(String listId, String afterListId) {
+        if (currentCategory == null) return;
+        try {
+            JSONObject act = new JSONObject()
+                    .put("type", "list.move")
+                    .put("id", listId)
+                    .put("categoryId", currentCategory.optString("id"));
+            if (afterListId == null) act.put("first", true);
+            else act.put("after", afterListId);
+            dispatch(act);
+        } catch (JSONException ignored) {}
+    }
+
+    @Override
+    public void onReorderLists() {
+        PopoverMenus.showListReorderSheet(this, currentCategory, palette, fonts, hapticsEnabled, this::dispatch);
+    }
+
+    // ---- CategoryBarView.Listener ----
+
+    @Override
+    public void onSelectCategory(String categoryId) {
+        try {
+            dispatch(new JSONObject().put("type", "category.select").put("id", categoryId));
+        } catch (JSONException ignored) {}
+    }
+
+    @Override
+    public void onMoreCategories(View anchor, List<JSONObject> overflowCategories) {
+        PopoverMenus.showCategoryOverflowMenu(
+                anchor, overflowCategories, palette, fonts, System.currentTimeMillis(),
+                this::onSelectCategory, this::onManageCategories);
+    }
+
+    @Override
+    public void onManageCategories() {
+        SettingsAndScreens.showCategoryManagerSlideUp(this, this);
+    }
+
+    // ---- Reminders & Share Intents ----
+
+    private void drainReminderActions() {
+        JSONArray actions = Reminders.actions(this);
+        if (actions.length() == 0) return;
+        ioPool.execute(() -> {
+            String last = null;
+            JSONArray keys = new JSONArray();
+            for (int i = 0; i < actions.length(); i++) {
+                JSONObject a = actions.optJSONObject(i);
+                if (a == null) continue;
+                String key = a.optString("key");
+                String type = a.optString("type");
+                String taskId = a.optString("task");
+                long at = a.optLong("at", System.currentTimeMillis());
+                last = NoticasCore.nativeApplyReminderAction(storageDir, type, taskId, at);
+                keys.put(key);
+            }
+            if (keys.length() > 0) Reminders.applied(this, keys);
+            if (last != null) {
+                final String finalRaw = last;
+                mainHandler.post(() -> {
+                    applyCoreResponse(finalRaw);
+                    if (BuildConfig.AUTHENTICATED && signedIn) requestSync();
+                });
+            }
+        });
+    }
+
+    private void handlePendingIntent() {
+        Intent intent = pendingIntent;
+        if (intent == null || board == null) return;
+        pendingIntent = null;
+        String action = intent.getAction();
+        if (Reminders.ACTION_OPEN_TASK.equals(action)) {
+            String taskId = intent.getStringExtra(Reminders.EXTRA_TASK);
+            if (taskId != null && !taskId.isEmpty()) openTaskById(taskId);
+            return;
+        }
+        if (ShareTargets.ADD_TASK.equals(action)) {
+            String listId = intent.getStringExtra(ShareTargets.EXTRA_LIST);
+            if (listId != null && !listId.isEmpty()) {
+                ShareTargets.reportUsed(this, listId);
+                onQuickAdd(listId, false);
+            }
+            return;
+        }
+        if (Intent.ACTION_SEND.equals(action) || Intent.ACTION_SEND_MULTIPLE.equals(action)) {
+            String shortcutId = intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID);
+            String targetListId = ShareTargets.listId(shortcutId);
+            if (targetListId != null) ShareTargets.reportUsed(this, targetListId);
+            String subject = intent.getStringExtra(Intent.EXTRA_SUBJECT);
+            String text = intent.getStringExtra(Intent.EXTRA_TEXT);
+            ioPool.execute(() -> {
+                String raw = NoticasCore.nativeIngestShare(
+                        storageDir,
+                        targetListId != null ? targetListId : "",
+                        subject != null ? subject : "",
+                        text != null ? text : "",
+                        "[]",
+                        System.currentTimeMillis());
+                mainHandler.post(() -> {
+                    applyCoreResponse(raw);
+                    Toast.makeText(this, "Saved to Noticas", Toast.LENGTH_SHORT).show();
+                    if (BuildConfig.AUTHENTICATED && signedIn) requestSync();
+                });
+            });
+        }
+    }
+
+    @Override
+    public void openTaskById(String taskId) {
+        if (board == null) return;
+        JSONArray cats = board.optJSONArray("categories");
+        if (cats == null) return;
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.optJSONObject(i);
+            JSONArray lists = c != null ? c.optJSONArray("lists") : null;
+            if (lists == null) continue;
+            String catName = c.optString("name", "Category");
+            for (int j = 0; j < lists.length(); j++) {
+                JSONObject l = lists.optJSONObject(j);
+                JSONArray tasks = l != null ? l.optJSONArray("tasks") : null;
+                if (tasks == null) continue;
+                for (int k = 0; k < tasks.length(); k++) {
+                    JSONObject t = tasks.optJSONObject(k);
+                    if (t != null && taskId.equals(t.optString("id"))) {
+                        if ("notes".equals(l.optString("kind"))) {
+                            TaskAndNoteScreens.showNoteScreen(this, catName, l, t, this);
+                        } else {
+                            TaskAndNoteScreens.showTaskScreen(this, catName, l, t, this);
+                        }
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- BoardAdapter.Listener ----
+
+    private JSONObject findListObj(String listId) {
+        if (board == null) return null;
+        JSONArray cats = board.optJSONArray("categories");
+        if (cats == null) return null;
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.optJSONObject(i);
+            JSONArray lists = c != null ? c.optJSONArray("lists") : null;
+            if (lists == null) continue;
+            for (int j = 0; j < lists.length(); j++) {
+                JSONObject l = lists.optJSONObject(j);
+                if (l != null && listId.equals(l.optString("id"))) return l;
+            }
+        }
+        return null;
+    }
+
+    private String findCategoryNameForList(String listId) {
+        if (board == null) return "";
+        JSONArray cats = board.optJSONArray("categories");
+        if (cats == null) return "";
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.optJSONObject(i);
+            JSONArray lists = c != null ? c.optJSONArray("lists") : null;
+            if (lists == null) continue;
+            for (int j = 0; j < lists.length(); j++) {
+                JSONObject l = lists.optJSONObject(j);
+                if (l != null && listId.equals(l.optString("id"))) return c.optString("name", "Category");
+            }
+        }
+        return currentCategory != null ? currentCategory.optString("name", "Category") : "Category";
+    }
+
+    @Override
+    public void onListMenu(View anchor, String listId, String listName, boolean isNotes, boolean isShared) {
+        JSONObject l = findListObj(listId);
+        if (l == null) return;
+        String curCatId = currentCategory != null ? currentCategory.optString("id", "") : "";
+        JSONObject sh = l.optJSONObject("shared");
+        String inCat = sh != null ? sh.optString("category", "") : "";
+        String sid = l.optString("sharedId", "");
+        PopoverMenus.showListOptionsMenu(
+                anchor, l, board, curCatId,
+                BuildConfig.AUTHENTICATED && signedIn, accountId, palette, fonts,
+                () -> {
+                    boardAdapter.startRename(listId);
+                    // Predictive back skips onBackPressed: Back ends the rename without keeping it.
+                    if (android.os.Build.VERSION.SDK_INT >= 33 && renameBack == null) {
+                        android.window.OnBackInvokedCallback cb = () -> boardAdapter.finishRename(true);
+                        renameBack = cb;
+                        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb);
+                    }
+                },
+                () -> openListSharing(listId),
+                targetCatId -> {
+                    try {
+                        dispatch(new JSONObject().put("type", "list.move").put("id", listId).put("categoryId", targetCatId));
+                    } catch (JSONException ignored) {}
+                },
+                () -> {
+                    try {
+                        dispatch(new JSONObject().put("type", "list.kind").put("id", listId).put("kind", isNotes ? "tasks" : "notes"));
+                    } catch (JSONException ignored) {}
+                },
+                order -> {
+                    try {
+                        dispatch(new JSONObject().put("type", "list.sort").put("id", listId).put("sortOrder", order));
+                    } catch (JSONException ignored) {}
+                },
+                () -> {
+                    int doneCount = countTasks(l, true);
+                    if (doneCount == 0) return;
+                    UiStyle.showConfirmDialog(
+                        this, palette, fonts,
+                        "Delete completed tasks?",
+                        "This permanently deletes " + doneCount + " completed " + (doneCount == 1 ? "task" : "tasks") + " from “" + listName + "”.",
+                        "Cancel", "Delete", true, () -> {
+                            try {
+                                dispatch(new JSONObject().put("type", "list.delete-completed").put("id", listId));
+                            } catch (JSONException ignored) {}
+                        });
+                },
+                () -> {
+                    Runnable remove = () -> {
+                        if (!inCat.isEmpty() && !sid.isEmpty()) {
+                            deleteListInSharedCategory(inCat, sid);
+                        } else {
+                            try {
+                                dispatch(new JSONObject().put("type", "list.delete").put("id", listId));
+                            } catch (JSONException ignored) {}
+                        }
+                    };
+                    JSONArray items = l.optJSONArray("tasks");
+                    int n = items != null ? items.length() : 0;
+                    if (n == 0) { remove.run(); return; }
+                    UiStyle.showConfirmDialog(
+                        this, palette, fonts,
+                        "Delete list “" + listName + "”?",
+                        "This will remove the list and " + n + " " + (n == 1 ? "task" : "tasks") + " inside it. You can undo this deletion.",
+                        "Cancel", "Delete", true, remove);
+                },
+                () -> {
+                    // A list shared with this account is deleted for it alone; its owner is asked how (list.leave).
+                    boolean own = sh != null && accountId.equals(sh.optString("owner"));
+                    if (own) SharedListDelete.owned(this, this, listName, sid);
+                    else SharedListDelete.leave(this, this, listName, sid);
+                });
+    }
+
+    private Object renameBack;
+
+    @Override
+    public void onRenameFinished(String listId, String name) {
+        if (android.os.Build.VERSION.SDK_INT >= 33 && renameBack != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((android.window.OnBackInvokedCallback) renameBack);
+            renameBack = null;
+        }
+        if (name == null || name.isEmpty()) return;
+        JSONObject l = findListObj(listId);
+        if (l != null && name.equals(l.optString("name"))) return;
+        try {
+            dispatch(new JSONObject().put("type", "list.rename").put("id", listId).put("name", name));
+        } catch (JSONException ignored) {}
+    }
+
+    // Back first ends a list's rename without keeping it, as Escape does on the web.
+    @Override
+    public void onBackPressed() {
+        if (boardAdapter != null && boardAdapter.isRenaming()) {
+            boardAdapter.finishRename(true);
+            return;
+        }
+        if (cancelDragForBack()) return;
+        if (boardOverlay == null && authBack != null && authBack.getAsBoolean()) return;
+        moveTaskToBack(true);
+    }
+
+    @Override
+    public void onListShare(String listId) {
+        if (BuildConfig.AUTHENTICATED && signedIn) {
+            openListSharing(listId);
+        }
+    }
+
+    @Override
+    public void onQuickAdd(String listId, boolean isNotes) {
+        JSONObject l = findListObj(listId);
+        if (l != null) {
+            TaskAndNoteScreens.showNewItemSheet(this, findCategoryNameForList(listId), l, this);
+        }
+    }
+
+    @Override
+    public void onToggleTask(String taskId, boolean completing, long lastTickMs) {
+        JSONObject action;
+        try {
+            action = new JSONObject().put("type", "task.toggle").put("id", taskId);
+        } catch (JSONException e) {
+            return;
+        }
+        // The sound rings now, with the tick; the row stays in place until its tick (and its subtasks') has
+        // finished, then moves (app.js animateTaskStatus). Completions in a quick run all wait until the run has
+        // paused for a second, and a cleared list's last row until its celebration is over.
+        // Tapped again while it still waits in place: the tick is taken back, and nothing changes.
+        for (JSONObject held : heldToggles) {
+            if (taskId.equals(held.optString("id"))) {
+                heldToggles.remove(held);
+                Sounds.play(completing ? "complete" : "reopen");
+                if (heldToggles.isEmpty()) mainHandler.removeCallbacks(flushToggles);
+                return;
+            }
+        }
+        playActionSound(action);
+        boolean run = completing && !heldToggles.isEmpty();
+        long delay = 600 + lastTickMs;
+        if (run) delay = Math.max(delay, 1000);
+        if (completing && clearsList(taskId)) {
+            long celebrateAt = lastTickMs + Sounds.CLEARED_PAUSE_MS;
+            delay = Math.max(delay, celebrateAt + 944);
+            if (boardAdapter != null) {
+                String listId = listIdOfTask(taskId);
+                mainHandler.postDelayed(() -> boardAdapter.celebrateCleared(listId), celebrateAt);
+            }
+        }
+        heldToggles.add(action);
+        mainHandler.removeCallbacks(flushToggles);
+        mainHandler.postDelayed(flushToggles, delay);
+    }
+
+    private final List<JSONObject> heldToggles = new ArrayList<>();
+
+    private boolean isHeld(String taskId) {
+        if (taskId == null || taskId.isEmpty()) return false;
+        for (JSONObject a : heldToggles) if (taskId.equals(a.optString("id"))) return true;
+        return false;
+    }
+    private final Runnable flushToggles = () -> {
+        List<JSONObject> actions = new ArrayList<>(heldToggles);
+        heldToggles.clear();
+        for (JSONObject a : actions) dispatchQuietly(a);
+    };
+
+    // Whether ticking this task leaves its list with nothing open, counting ticks still held in place.
+    private boolean clearsList(String taskId) {
+        JSONObject[] listOut = new JSONObject[1];
+        JSONObject task = findTaskObj(taskId, listOut);
+        if (task == null || listOut[0] == null) return false;
+        java.util.Set<String> held = new java.util.HashSet<>();
+        for (JSONObject a : heldToggles) held.add(a.optString("id"));
+        JSONArray tasks = listOut[0].optJSONArray("tasks");
+        for (int i = 0; tasks != null && i < tasks.length(); i++) {
+            JSONObject t = tasks.optJSONObject(i);
+            if (t == null || t.optBoolean("done")) continue;
+            String id = t.optString("id");
+            if (id.equals(taskId) || taskId.equals(t.optString("parentId"))) continue;
+            if (held.contains(id) || held.contains(t.optString("parentId"))) continue;
+            return false;
+        }
+        return true;
+    }
+
+    private String listIdOfTask(String taskId) {
+        JSONObject[] listOut = new JSONObject[1];
+        findTaskObj(taskId, listOut);
+        return listOut[0] != null ? listOut[0].optString("id") : "";
+    }
+
+    // A change whose sound and toast were already given.
+    private void dispatchQuietly(JSONObject action) {
+        ioPool.execute(() -> {
+            String raw = NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis());
+            mainHandler.post(() -> {
+                applyCoreResponse(raw);
+                if (BuildConfig.AUTHENTICATED && signedIn) requestSync();
+            });
+        });
+    }
+
+    @Override
+    public void onOpenImage(String taskId, String listSharedId, JSONArray images, int index) {
+        final JSONArray[] cur = {images};
+        TaskAndNoteScreens.showImageViewer(this, listSharedId, images, index, this, removed -> {
+            JSONArray next = new JSONArray();
+            for (int i = 0; i < cur[0].length(); i++) if (i != removed) next.put(cur[0].opt(i));
+            cur[0] = next;
+            try {
+                dispatch(new JSONObject().put("type", "task.images").put("id", taskId).put("images", next));
+            } catch (JSONException ignored) {}
+        });
+    }
+
+    @Override
+    public void onReminderChip(String taskId) {
+        JSONObject[] listOut = new JSONObject[1];
+        JSONObject task = findTaskObj(taskId, listOut);
+        if (task == null) return;
+        boolean shared = listOut[0] != null && !listOut[0].optString("sharedId").isEmpty();
+        ReminderPickerDialog.show(this, task.optJSONObject("reminder"), shared, weekStartsMonday, use24Hour,
+                hapticsEnabled, palette, fonts, chosen -> {
+                    try {
+                        dispatch(new JSONObject().put("type", "task.reminder").put("id", taskId)
+                                .put("reminder", chosen != null ? chosen : JSONObject.NULL));
+                    } catch (JSONException ignored) {}
+                });
+    }
+
+    @Override
+    public void onOpenItem(String listId, String taskId, boolean isNotes) {
+        openTaskById(taskId);
+    }
+
+    @Override
+    public void onReorderTask(String taskId, String targetListId, String afterTaskId, boolean first, String parentId) {
+        try {
+            JSONObject act = new JSONObject()
+                    .put("type", "task.move")
+                    .put("id", taskId)
+                    .put("listId", targetListId);
+            if (parentId != null) act.put("parentId", parentId);
+            if (first) act.put("first", true);
+            else if (afterTaskId != null) act.put("after", afterTaskId);
+            dispatch(act);
+        } catch (JSONException ignored) {}
+    }
+
+    @Override
+    public void onRefreshSync() {
+        requestSync();
+    }
+
+    // ---- TaskAndNoteScreens.Host & SettingsAndScreens.Host ----
+
+    @Override public UiStyle.Fonts fonts() { return fonts; }
+    @Override public boolean isAuthenticated() { return BuildConfig.AUTHENTICATED; }
+    @Override public boolean isSignedIn() { return signedIn; }
+    @Override public String accountEmail() { return accountEmail; }
+    @Override public String accountName() { return accountName; }
+    @Override public boolean hasPendingSync() { return hasPendingSync; }
+    @Override public int pendingOffersCount() { return pendingOffersCount; }
+    @Override public String themeMode() { return themeMode; }
+    @Override public String lightTheme() { return lightTheme; }
+    @Override public String darkTheme() { return darkTheme; }
+    @Override public boolean hapticsEnabled() { return hapticsEnabled; }
+    @Override public boolean soundsEnabled() { return soundsEnabled; }
+    @Override public boolean weekStartsMonday() { return weekStartsMonday; }
+    @Override public boolean is24Hour() { return use24Hour; }
+    @Override public boolean isTabletMode() {
+        Configuration cfg = getResources().getConfiguration();
+        return cfg.screenWidthDp > 720 && cfg.screenHeightDp > 540;
+    }
+    @Override public String listWidth() { return listWidth; }
+
+    @Override
+    public List<String> recentSearches() {
+        List<String> out = new ArrayList<>();
+        String raw = uiPrefs.getString("recent_searches", "[]");
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                String s = arr.optString(i, "").trim();
+                if (!s.isEmpty()) out.add(s);
+            }
+        } catch (JSONException ignored) {}
+        return out;
+    }
+
+    @Override
+    public void saveRecentSearch(String query) {
+        if (query == null || query.trim().isEmpty()) return;
+        String q = query.trim();
+        List<String> list = recentSearches();
+        // Keep the last 10, a query once whatever its case.
+        list.removeIf(s -> s.equalsIgnoreCase(q));
+        list.add(0, q);
+        while (list.size() > 10) list.remove(list.size() - 1);
+        JSONArray arr = new JSONArray();
+        for (String s : list) arr.put(s);
+        uiPrefs.edit().putString("recent_searches", arr.toString()).apply();
+    }
+
+    @Override
+    public void removeRecentSearch(String query) {
+        List<String> list = recentSearches();
+        list.remove(query);
+        JSONArray arr = new JSONArray();
+        for (String s : list) arr.put(s);
+        uiPrefs.edit().putString("recent_searches", arr.toString()).apply();
+    }
+
+    @Override
+    public void clearRecentSearches() {
+        uiPrefs.edit().putString("recent_searches", "[]").apply();
+    }
+
+    @Override
+    public void setTheme(String mode, String light, String dark) {
+        themeMode = mode;
+        lightTheme = light;
+        darkTheme = dark;
+        palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark());
+        applyWindowTheme(BuildConfig.AUTHENTICATED && !signedIn);
+        try {
+            dispatch(new JSONObject().put("type", "theme").put("mode", mode).put("light", light).put("dark", dark));
+        } catch (JSONException ignored) {}
+    }
+
+    @Override
+    public void setHapticsEnabled(boolean enabled) {
+        hapticsEnabled = enabled;
+        UiStyle.hapticsOn = enabled;
+        try {
+            dispatch(new JSONObject().put("type", "haptics").put("enabled", enabled));
+        } catch (JSONException ignored) {}
+    }
+
+    @Override
+    public void setSoundsEnabled(boolean enabled) {
+        soundsEnabled = enabled;
+        Sounds.setEnabled(enabled);
+        uiPrefs.edit().putBoolean("sounds_enabled", enabled).apply();
+    }
+
+    @Override
+    public void setWeekStartsMonday(boolean monday) {
+        weekStartsMonday = monday;
+        uiPrefs.edit().putBoolean("week_starts_monday", monday).apply();
+    }
+
+    @Override
+    public void setIs24Hour(boolean is24h) {
+        use24Hour = is24h;
+        uiPrefs.edit().putBoolean("time_format_24h", is24h).apply();
+        if (board != null) renderBoard();
+    }
+
+    @Override
+    public void setListWidth(String width) {
+        listWidth = "wide".equals(width) ? "wide" : "standard";
+        uiPrefs.edit().putString("list_width", listWidth).apply();
+        if (board != null) renderBoard();
+    }
+
+    @Override
+    public void dispatch(JSONObject action) {
+        playActionSound(action);
+        requestNotificationsForReminder(action);
+        Runnable toast = undoToastFor(action);
+        if (toast != null) mainHandler.postDelayed(toast, 60);
+        final java.util.Set<String> before = "task.add".equals(action.optString("type")) ? allTaskIds() : null;
+        ioPool.execute(() -> {
+            String raw = NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis());
+            mainHandler.post(() -> {
+                applyCoreResponse(raw);
+                if (before != null && boardAdapter != null) {
+                    java.util.Set<String> added = allTaskIds();
+                    added.removeAll(before);
+                    boardAdapter.markAdded(added);
+                }
+                if (BuildConfig.AUTHENTICATED && signedIn && !"theme".equals(action.optString("type"))) {
+                    requestSync();
+                }
+            });
+        });
+    }
+
+    private java.util.Set<String> allTaskIds() {
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        JSONArray cats = board != null ? board.optJSONArray("categories") : null;
+        for (int c = 0; cats != null && c < cats.length(); c++) {
+            JSONArray ls = cats.optJSONObject(c).optJSONArray("lists");
+            for (int l = 0; ls != null && l < ls.length(); l++) {
+                JSONArray ts = ls.optJSONObject(l).optJSONArray("tasks");
+                for (int t = 0; ts != null && t < ts.length(); t++) ids.add(ts.optJSONObject(t).optString("id"));
+            }
+        }
+        return ids;
+    }
+
+    // The toast a change shows, with its Undo, as the web board stages it for the same action (app.js banners).
+    private Runnable undoToastFor(JSONObject action) {
+        if (toasts == null) return null;
+        String type = action.optString("type");
+        String id = action.optString("id");
+        try {
+            switch (type) {
+                case "task.delete": {
+                    JSONObject task = findTaskObj(id, null);
+                    if (task == null) return null;
+                    String name = TaskOrder.itemName(task);
+                    return () -> toasts.showUndo("“" + name + "” deleted.", () -> undoDelete(id));
+                }
+                case "list.delete": {
+                    JSONObject list = findListObj(id);
+                    if (list == null) return null;
+                    String name = list.optString("name");
+                    return () -> toasts.showUndo("“" + name + "” deleted.", () -> undoDelete(id));
+                }
+                case "category.delete": {
+                    JSONObject cat = findCategoryObj(id);
+                    if (cat == null) return null;
+                    String name = cat.optString("name");
+                    return () -> toasts.showUndo("“" + name + "” deleted.", () -> undoDelete(id));
+                }
+                case "task.reminder": {
+                    JSONObject task = findTaskObj(id, null);
+                    JSONObject previous = task != null ? task.optJSONObject("reminder") : null;
+                    if (previous == null || action.optJSONObject("reminder") != null) return null;
+                    JSONObject restore = new JSONObject().put("type", "task.reminder").put("id", id).put("reminder", previous);
+                    return () -> toasts.showUndo("Reminder removed.", () -> undoWith(restore));
+                }
+                case "task.images": {
+                    JSONObject task = findTaskObj(id, null);
+                    JSONArray before = task != null ? task.optJSONArray("images") : null;
+                    JSONArray after = action.optJSONArray("images");
+                    if (before == null || (after != null && after.length() >= before.length())) return null;
+                    JSONObject restore = new JSONObject().put("type", "task.images").put("id", id)
+                            .put("images", new JSONArray(before.toString()));
+                    return () -> toasts.showUndo("Image removed.", () -> undoWith(restore));
+                }
+                case "list.delete-completed": {
+                    JSONObject list = findListObj(id);
+                    JSONArray tasks = list != null ? list.optJSONArray("tasks") : null;
+                    if (tasks == null) return null;
+                    JSONArray items = new JSONArray();
+                    for (int i = 0; i < tasks.length(); i++) {
+                        JSONObject t = tasks.optJSONObject(i);
+                        if (t != null && t.optBoolean("done")) {
+                            items.put(new JSONObject().put("index", i).put("task", new JSONObject(t.toString())));
+                        }
+                    }
+                    int n = items.length();
+                    if (n == 0) return null;
+                    JSONObject restore = new JSONObject().put("type", "list.restore-completed").put("id", id).put("items", items);
+                    return () -> toasts.showUndo("Deleted " + n + " completed " + (n == 1 ? "task" : "tasks") + ".",
+                            () -> undoWith(restore));
+                }
+                case "list.kind": {
+                    JSONObject list = findListObj(id);
+                    if (list == null) return null;
+                    String name = list.optString("name");
+                    String kind = action.optString("kind");
+                    String was = "notes".equals(list.optString("kind")) ? "notes" : "tasks";
+                    JSONObject restore = new JSONObject().put("type", "list.kind").put("id", id).put("kind", was);
+                    String message = "notes".equals(kind) ? "“" + name + "” now holds notes." : "“" + name + "” now holds tasks.";
+                    return () -> toasts.showUndo(message, () -> undoWith(restore));
+                }
+                default:
+                    return null;
+            }
+        } catch (JSONException e) {
+            return null;
+        }
+    }
+
+    private void undoDelete(String entityId) {
+        try {
+            undoWith(new JSONObject().put("type", "undo").put("id", entityId));
+        } catch (JSONException ignored) {}
+    }
+
+    private void undoWith(JSONObject restore) {
+        if (hapticsEnabled && boardOverlay != null) boardOverlay.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
+        Sounds.play("undo");
+        String type = restore.optString("type");
+        if ("undo".equals(type)) {
+            dispatch(restore);
+            return;
+        }
+        // Not "undo" itself, so the action's own sound is skipped: undo already played.
+        dispatchQuietly(restore);
+    }
+
+    private JSONObject findCategoryObj(String id) {
+        JSONArray cats = board != null ? board.optJSONArray("categories") : null;
+        if (cats == null) return null;
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.optJSONObject(i);
+            if (c != null && id.equals(c.optString("id"))) return c;
+        }
+        return null;
+    }
+
+    private static int countTasks(JSONObject list, boolean done) {
+        JSONArray tasks = list != null ? list.optJSONArray("tasks") : null;
+        int n = 0;
+        if (tasks != null) for (int i = 0; i < tasks.length(); i++) {
+            JSONObject t = tasks.optJSONObject(i);
+            if (t != null && t.optBoolean("done") == done) n++;
+        }
+        return n;
+    }
+
+    private JSONObject findTaskObj(String taskId, JSONObject[] listOut) {
+        if (board == null || taskId == null) return null;
+        JSONArray cats = board.optJSONArray("categories");
+        if (cats == null) return null;
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.optJSONObject(i);
+            JSONArray lists = c != null ? c.optJSONArray("lists") : null;
+            if (lists == null) continue;
+            for (int j = 0; j < lists.length(); j++) {
+                JSONObject l = lists.optJSONObject(j);
+                JSONArray tasks = l != null ? l.optJSONArray("tasks") : null;
+                if (tasks == null) continue;
+                for (int k = 0; k < tasks.length(); k++) {
+                    JSONObject t = tasks.optJSONObject(k);
+                    if (t != null && taskId.equals(t.optString("id"))) {
+                        if (listOut != null) listOut[0] = l;
+                        return t;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    // The sound for a change, as the web board plays it for the same action (packages/board/src/app.js).
+    private void playActionSound(JSONObject action) {
+        if (!Sounds.enabled()) return;
+        String type = action.optString("type");
+        switch (type) {
+            case "task.toggle": {
+                JSONObject[] listOut = new JSONObject[1];
+                JSONObject task = findTaskObj(action.optString("id"), listOut);
+                if (task == null) return;
+                if (task.optBoolean("done")) {
+                    Sounds.play("reopen");
+                    return;
+                }
+                Sounds.play("complete");
+                // A completed parent's open subtasks tick in turn, each a step up the scale.
+                String id = task.optString("id");
+                JSONArray tasks = listOut[0].optJSONArray("tasks");
+                int open = 0;
+                boolean othersOpen = false;
+                for (int i = 0; tasks != null && i < tasks.length(); i++) {
+                    JSONObject t = tasks.optJSONObject(i);
+                    if (t == null || t.optBoolean("done")) continue;
+                    if (isHeld(t.optString("id")) || isHeld(t.optString("parentId"))) continue;
+                    if (id.equals(t.optString("parentId"))) open++;
+                    else if (!id.equals(t.optString("id"))) othersOpen = true;
+                }
+                float step = Math.min(70f, 400f / Math.max(open, 1));
+                int lastTick = 0;
+                for (int i = 1; i <= open; i++) {
+                    lastTick = Math.round(i * step);
+                    Sounds.play("chime", lastTick);
+                }
+                if (!othersOpen) Sounds.play("clearedRun", lastTick + Sounds.CLEARED_PAUSE_MS);
+                return;
+            }
+            case "task.add": Sounds.play("add"); return;
+            case "task.delete": Sounds.play("delete"); return;
+            case "undo": return; // undoWith plays it
+            case "list.delete-completed": case "workspace.delete-completed": Sounds.play("delete"); return;
+            case "task.move": Sounds.play("drop"); return;
+            case "list.add": Sounds.play("listAdd"); return;
+            case "list.delete": Sounds.play("listDelete"); return;
+            case "list.move": Sounds.play("move"); return;
+            case "category.add": Sounds.play("categoryAdd"); return;
+            case "category.delete": Sounds.play("categoryDelete"); return;
+            case "category.move": Sounds.play("listDrop"); return;
+            case "task.images": {
+                JSONObject task = findTaskObj(action.optString("id"), null);
+                JSONArray before = task != null ? task.optJSONArray("images") : null;
+                JSONArray after = action.optJSONArray("images");
+                int b = before != null ? before.length() : 0;
+                int a = after != null ? after.length() : 0;
+                if (a > b) Sounds.play("image");
+                else if (a < b) Sounds.play("imageRemove");
+                return;
+            }
+            default:
+        }
+    }
+
+    @Override
+    public void pickImagesForEditor(boolean takePhoto, int maxCount, Consumer<List<ImageShrinker.Shrunk>> onPicked) {
+        pendingEditorImageCallback = onPicked;
+        pendingEditorImageMaxCount = Math.max(1, maxCount);
+        if (takePhoto) {
+            File dir = new File(getCacheDir(), "photos");
+            dir.mkdirs();
+            pendingPhotoFile = new File(dir, UUID.randomUUID() + ".jpg");
+            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".photos", pendingPhotoFile);
+            Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, uri);
+            i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(i, REQ_TAKE_PHOTO);
+        } else {
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT)
+                    .setType("image/*")
+                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, pendingEditorImageMaxCount > 1);
+            startActivityForResult(i, REQ_PICK_IMAGE);
+        }
+    }
+
+    @Override
+    public void attachStagedImages(String taskId, List<ImageShrinker.Shrunk> images, Runnable onDone) {
+        if (taskId == null || taskId.isEmpty() || images == null || images.isEmpty()) {
+            if (onDone != null) onDone.run();
+            return;
+        }
+        ioPool.execute(() -> {
+            String lastRaw = null;
+            for (ImageShrinker.Shrunk shrunk : images) {
+                lastRaw = NoticasCore.nativeAttachImage(
+                        storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY,
+                        taskId, shrunk.jpeg, shrunk.width, shrunk.height, System.currentTimeMillis());
+            }
+            final String finalRaw = lastRaw;
+            mainHandler.post(() -> {
+                if (finalRaw != null) applyCoreResponse(finalRaw);
+                if (onDone != null) onDone.run();
+                if (BuildConfig.AUTHENTICATED && signedIn) requestSync();
+            });
+        });
+    }
+
+    @Override public JSONArray recoveryCopies() { return recoveryCopies; }
+
+    @Override public JSONObject syncConflict() { return syncConflict; }
+
+    @Override
+    public void recoveryAction(JSONObject action, Consumer<JSONObject> onResult) {
+        try {
+            if ("recovery.add".equals(action.optString("type")) && currentCategory != null) {
+                action.put("categoryId", currentCategory.optString("id"));
+            }
+        } catch (JSONException ignored) { }
+        coreAction(action, onResult);
+    }
+
+    @Override
+    public void coreAction(JSONObject action, Consumer<JSONObject> onResult) {
+        ioPool.execute(() -> {
+            String raw = NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis());
+            mainHandler.post(() -> {
+                JSONObject res;
+                try { res = new JSONObject(raw); } catch (JSONException e) { res = new JSONObject(); }
+                if (res.optBoolean("ok")) {
+                    applyCoreResponse(raw);
+                    refreshNotices();
+                    if ("pending".equals(res.optString("syncStatus")) && BuildConfig.AUTHENTICATED && signedIn) requestSync();
+                }
+                onResult.accept(res);
+            });
+        });
+    }
+
+    @Override
+    public void requestExportBackup(String format) {
+        pendingExportFormat = format;
+        String mime = "markdown".equals(format) ? "text/markdown" : "application/zip";
+        String name = "markdown".equals(format) ? "noticas-notes.md"
+                : format.startsWith("recovery:") ? "noticas-recovery.zip"
+                : format.equals("conflict:device") ? "noticas-device-copy.zip"
+                : format.equals("conflict:cloud") ? "noticas-cloud-copy.zip" : "noticas-backup.zip";
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(mime)
+                .putExtra(Intent.EXTRA_TITLE, name);
+        startActivityForResult(i, REQ_SAVE_BACKUP);
+    }
+
+    @Override
+    public void requestImportBackup() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*");
+        startActivityForResult(i, REQ_OPEN_BACKUP);
+    }
+
+    @Override
+    public void requestGenerateRecoveryCode(Consumer<JSONObject> onResult) {
+        ioPool.execute(() -> {
+            String raw = NoticasCore.nativeGenerateRecoveryCode(
+                    storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
+            mainHandler.post(() -> {
+                try {
+                    onResult.accept(new JSONObject(raw));
+                } catch (JSONException e) {
+                    onResult.accept(new JSONObject());
+                }
+            });
+        });
+    }
+
+    public void requestSync() {
+        if (!BuildConfig.AUTHENTICATED || !signedIn) {
+            if (boardAdapter != null) boardAdapter.stopAllRefreshIndicators();
+            return;
+        }
+        syncInFlight = true;
+        mainHandler.removeCallbacks(showSyncBarRunnable);
+        mainHandler.postDelayed(showSyncBarRunnable, 600L);
+        ioPool.execute(() -> {
+            String raw = NoticasCore.nativeSync(
+                    storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
+            mainHandler.post(() -> {
+                syncInFlight = false;
+                mainHandler.removeCallbacks(showSyncBarRunnable);
+                if (syncBar != null) syncBar.setVisibility(View.GONE);
+                applyCoreResponse(raw);
+                refreshOffersCount();
+            });
+        });
+    }
+
+    @Override
+    public void requestSignOut() {
+        ioPool.execute(() -> {
+            String raw = NoticasCore.nativeSignOut(
+                    storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
+            mainHandler.post(() -> {
+                board = null;
+                pendingOffersCount = 0;
+                showingRecoveryReminder = false;
+                recoveryReminderChecked = false;
+                if (inviteBanner != null) inviteBanner.clear();
+                applyCoreResponse(raw);
+            });
+        });
+    }
+
+    @Override
+    public void loadImageAsync(String listSharedId, JSONObject imageRef, Consumer<byte[]> onLoaded) {
+        ioPool.execute(() -> {
+            byte[] bytes = NoticasCore.nativeLoadImage(
+                    storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY,
+                    listSharedId, imageRef.toString());
+            mainHandler.post(() -> onLoaded.accept(bytes));
+        });
+    }
+
+    @Override
+    public JSONArray searchSync(String query) {
+        try {
+            JSONObject resp = new JSONObject(NoticasCore.nativeSearch(storageDir, query));
+            return resp.optJSONArray("results");
+        } catch (JSONException e) {
+            return new JSONArray();
+        }
+    }
+
+    @Override
+    public void openSharingOffers() {
+        SharingDialogs.showOffersDialog(this, this);
+    }
+
+    public void openListSharing(String listId) {
+        JSONObject l = findListObj(listId);
+        if (l != null) SharingDialogs.showListSharingDialog(this, l, this);
+    }
+
+    @Override
+    public void openCategorySharing(JSONObject category) {
+        if (category != null) SharingDialogs.showCategorySharingDialog(this, category, this);
+    }
+
+    public void deleteListInSharedCategory(String sharedCategoryId, String sharedId) {
+        try {
+            runShareAction(new JSONObject()
+                    .put("type", "delete_category_list")
+                    .put("sharedCategoryId", sharedCategoryId)
+                    .put("sharedId", sharedId), r -> {
+                if (!r.optBoolean("ok")) {
+                    Toast.makeText(this, r.optString("error", "Could not delete list"), Toast.LENGTH_LONG).show();
+                }
+            });
+        } catch (JSONException ignored) {}
+    }
+
+    // ---- SharingDialogs.Host ----
+
+    @Override public ThemePalette palette() { return palette; }
+    @Override public Typeface monoFont() { return monoFont; }
+    @Override public String accountId() { return accountId; }
+    @Override public JSONObject currentBoard() { return board; }
+    @Override public void notice(String message) { if (toasts != null) toasts.showTimed(message, true); }
+
+    private final List<Runnable> boardWatchers = new ArrayList<>();
+    @Override public void watchBoard(Runnable r) { boardWatchers.add(r); }
+    @Override public void unwatchBoard(Runnable r) { boardWatchers.remove(r); }
+
+    @Override
+    public void runShareAction(JSONObject action, Consumer<JSONObject> onResult) {
+        ioPool.execute(() -> {
+            String raw = NoticasCore.nativeShareAction(
+                    storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, action.toString());
+            mainHandler.post(() -> {
+                try {
+                    JSONObject obj = new JSONObject(raw);
+                    if (obj.optBoolean("ok") && obj.has("board")) {
+                        applyCoreResponse(raw);
+                    }
+                    onResult.accept(obj);
+                } catch (JSONException e) {
+                    onResult.accept(new JSONObject());
+                }
+            });
+        });
+    }
+
+    @Override
+    public void refreshOffersCount() {
+        if (!BuildConfig.AUTHENTICATED || !signedIn) return;
+        ioPool.execute(() -> {
+            try {
+                String raw = NoticasCore.nativeShareAction(
+                        storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY,
+                        new JSONObject().put("type", "offers").toString());
+                JSONObject obj = new JSONObject(raw);
+                if (!obj.optBoolean("ok")) return;
+                int count = (obj.optJSONArray("listOffers") != null ? obj.optJSONArray("listOffers").length() : 0)
+                        + (obj.optJSONArray("categoryOffers") != null ? obj.optJSONArray("categoryOffers").length() : 0)
+                        + (obj.optJSONArray("handoverOffers") != null ? obj.optJSONArray("handoverOffers").length() : 0);
+                mainHandler.post(() -> {
+                    if (inviteBanner != null && signedIn) inviteBanner.setOffers(obj);
+                    checkRecoveryReminder();
+                    if (count != pendingOffersCount) {
+                        pendingOffersCount = count;
+                        if (board != null) renderBoard();
+                    }
+                });
+            } catch (JSONException ignored) {}
+        });
+    }
+
+    @Override
+    public void jumpToItem(String categoryId, String listId, String taskId, boolean isNote) {
+        if (categoryId != null && !categoryId.isEmpty() && listId != null && !listId.isEmpty()) {
+            activeListByCategory.put(categoryId, listId);
+            uiPrefs.edit().putString("active_list_" + categoryId, listId).apply();
+        }
+        try {
+            dispatch(new JSONObject().put("type", "category.select").put("id", categoryId));
+        } catch (JSONException ignored) {}
+        openTaskById(taskId);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK) return;
+        if ((requestCode == REQ_PICK_IMAGE || requestCode == REQ_TAKE_PHOTO) && pendingEditorImageCallback != null) {
+            final Consumer<List<ImageShrinker.Shrunk>> cb = pendingEditorImageCallback;
+            final int limit = pendingEditorImageMaxCount;
+            pendingEditorImageCallback = null;
+            final List<Uri> uris = new ArrayList<>();
+            if (requestCode == REQ_TAKE_PHOTO && pendingPhotoFile != null) {
+                uris.add(Uri.fromFile(pendingPhotoFile));
+            } else if (data != null) {
+                ClipData clip = data.getClipData();
+                if (clip != null && clip.getItemCount() > 0) {
+                    for (int i = 0; i < clip.getItemCount() && uris.size() < limit; i++) {
+                        Uri u = clip.getItemAt(i).getUri();
+                        if (u != null) uris.add(u);
+                    }
+                } else if (data.getData() != null) {
+                    uris.add(data.getData());
+                }
+            }
+            if (uris.isEmpty()) return;
+            ioPool.execute(() -> {
+                List<ImageShrinker.Shrunk> shrunkList = new ArrayList<>();
+                for (Uri u : uris) {
+                    try {
+                        shrunkList.add(ImageShrinker.shrink(getContentResolver(), u));
+                    } catch (IOException ignored) {}
+                }
+                mainHandler.post(() -> {
+                    if (shrunkList.isEmpty()) {
+                        Toast.makeText(this, "Could not attach image", Toast.LENGTH_SHORT).show();
+                    } else {
+                        cb.accept(shrunkList);
+                    }
+                });
+            });
+        } else if (requestCode == REQ_SAVE_BACKUP && data != null && data.getData() != null) {
+            final Uri uri = data.getData();
+            final String fmt = pendingExportFormat;
+            ioPool.execute(() -> {
+                byte[] bytes = NoticasCore.nativeExportBackup(
+                        storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, fmt);
+                try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                    if (out != null && bytes != null) out.write(bytes);
+                    if (!"markdown".equals(fmt) && !fmt.startsWith("recovery:") && !fmt.startsWith("conflict:")) uiPrefs.edit().putLong("last_export_ms", System.currentTimeMillis()).apply();
+                    mainHandler.post(() -> Toast.makeText(this, "Backup exported", Toast.LENGTH_SHORT).show());
+                } catch (IOException e) {
+                    mainHandler.post(() -> Toast.makeText(this, "Export failed", Toast.LENGTH_SHORT).show());
+                }
+            });
+        } else if (requestCode == REQ_OPEN_BACKUP && data != null && data.getData() != null) {
+            final Uri uri = data.getData();
+            ioPool.execute(() -> {
+                try (InputStream in = getContentResolver().openInputStream(uri)) {
+                    if (in == null) return;
+                    ByteArrayOutputStream buf = new ByteArrayOutputStream();
+                    byte[] tmp = new byte[8192];
+                    int n;
+                    while ((n = in.read(tmp)) > 0) buf.write(tmp, 0, n);
+                    String raw = NoticasCore.nativeImportBackup(storageDir, buf.toByteArray());
+                    mainHandler.post(() -> {
+                        applyCoreResponse(raw);
+                        if (BuildConfig.AUTHENTICATED && signedIn) requestSync();
+                    });
+                } catch (IOException e) {
+                    mainHandler.post(() -> Toast.makeText(this, "Import failed", Toast.LENGTH_SHORT).show());
+                }
+            });
+        }
     }
 }

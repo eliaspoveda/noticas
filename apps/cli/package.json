@@ -4,16 +4,10 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "bin": {
-    "noticas": "bin/noticas.js"
+    "noticas": "bin/noticas"
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs",
     "pack": "node scripts/pack.mjs"
-  },
-  "engines": {
-    "node": ">=22"
-  },
-  "dependencies": {
-    "@supabase/supabase-js": "2.117.2"
   }
 }

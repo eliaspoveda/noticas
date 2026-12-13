@@ -1,0 +1,694 @@
+package com.grupico.noticas;
+
+import android.app.Dialog;
+import android.content.Context;
+import android.graphics.drawable.ColorDrawable;
+import android.text.TextUtils;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.LinearLayout;
+import android.widget.PopupWindow;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.ItemTouchHelper;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+
+/**
+ * Anchored Omarchy `.popover-menu` PopupWindows (2dp solid `--accent` border, 0dp corners, 0 elevation,
+ * 44dp touch rows) and bottom sheets (`dialog.list-picker` and `.list-reorder`) matching `packages/board/src/`.
+ */
+final class PopoverMenus {
+    private PopoverMenus() {}
+
+    private static PopupWindow showAnchored(
+            View anchor, View content, int minWidthDp, ThemePalette palette, boolean alignRight) {
+        Context ctx = anchor.getContext();
+        int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
+        int screenH = ctx.getResources().getDisplayMetrics().heightPixels;
+        int edgeMargin = UiStyle.dp(ctx, 8);
+        int gap = UiStyle.dp(ctx, 6);
+
+        content.setBackground(UiStyle.sharpBox(palette.background, palette.accent, UiStyle.dp(ctx, 2)));
+        content.setMinimumWidth(UiStyle.dp(ctx, minWidthDp));
+
+        int maxW = screenW - 2 * edgeMargin;
+        content.measure(
+                View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(screenH - 4 * edgeMargin, View.MeasureSpec.AT_MOST));
+        int menuW = Math.max(UiStyle.dp(ctx, minWidthDp), Math.min(content.getMeasuredWidth(), maxW));
+        int menuH = Math.min(content.getMeasuredHeight(), screenH - 4 * edgeMargin);
+
+        int[] loc = new int[2];
+        anchor.getLocationInWindow(loc);
+        int spaceBelow = screenH - (loc[1] + anchor.getHeight()) - edgeMargin;
+        int spaceAbove = loc[1] - edgeMargin;
+        boolean flipUp = menuH > spaceBelow && spaceAbove > spaceBelow;
+
+        int x = alignRight ? (loc[0] + anchor.getWidth() - menuW) : loc[0];
+        x = Math.max(edgeMargin, Math.min(x, screenW - menuW - edgeMargin));
+        int y = flipUp ? Math.max(edgeMargin, loc[1] - menuH - gap) : (loc[1] + anchor.getHeight() + gap);
+
+        final float collapsedY = UiStyle.dp(ctx, flipUp ? 4 : -4);
+        // Closing folds the menu back toward where it came from, 105ms ease-in (app.js closeMenu).
+        PopupWindow pw = new PopupWindow(content, menuW, menuH, true) {
+            private boolean closing;
+
+            @Override
+            public void dismiss() {
+                if (closing || !content.isAttachedToWindow()) {
+                    super.dismiss();
+                    return;
+                }
+                closing = true;
+                content.animate().cancel();
+                content.animate().alpha(0f).scaleX(.97f).scaleY(.97f).translationY(collapsedY)
+                        .setDuration(105L).setInterpolator(new android.view.animation.PathInterpolator(.42f, 0f, 1f, 1f))
+                        .withEndAction(super::dismiss).start();
+            }
+        };
+        pw.setBackgroundDrawable(new ColorDrawable(0x00000000));
+        pw.setElevation(0f);
+        pw.setOutsideTouchable(true);
+        pw.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y);
+
+        // The menu grows out of its trigger's side and edge (transform-origin at the anchor), 165ms --ease.
+        content.setPivotX(alignRight ? menuW : 0);
+        content.setPivotY(flipUp ? menuH : 0);
+        content.setAlpha(0f);
+        content.setScaleX(0.97f);
+        content.setScaleY(0.97f);
+        content.setTranslationY(collapsedY);
+        content.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(165L)
+                .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start();
+        return pw;
+    }
+
+    private static LinearLayout menuRow(
+            Context ctx, ThemePalette p, UiStyle.Fonts fonts,
+            String iconName, float iconSizeDp, String label, int textColor,
+            boolean enabled, boolean bold, boolean indentStart, View.OnClickListener onClick) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(UiStyle.dp(ctx, 44));
+        int startPad = UiStyle.dp(ctx, indentStart ? 24 : 16);
+        row.setPadding(startPad, UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 28), UiStyle.dp(ctx, 8));
+        row.setEnabled(enabled);
+        row.setAlpha(enabled ? 1f : 0.4f);
+
+        if (iconName != null) {
+            NoticasIcons.IconView iv = new NoticasIcons.IconView(ctx, iconName, iconSizeDp, textColor);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                    UiStyle.dp(ctx, Math.max(18, iconSizeDp)), UiStyle.dp(ctx, Math.max(18, iconSizeDp)));
+            ilp.rightMargin = UiStyle.dp(ctx, 12);
+            row.addView(iv, ilp);
+        }
+
+        TextView tv = new TextView(ctx);
+        tv.setText(label);
+        tv.setTypeface(bold ? fonts.semiBold : fonts.regular);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextColor(textColor);
+        tv.setSingleLine(true);
+        tv.setEllipsize(TextUtils.TruncateAt.END);
+        row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        if (enabled && onClick != null) {
+            row.setOnClickListener(onClick);
+        }
+        return row;
+    }
+
+    private static View menuDivider(Context ctx, ThemePalette p) {
+        View d = new View(ctx);
+        d.setBackgroundColor(p.selection);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, UiStyle.dp(ctx, 1)));
+        lp.setMargins(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 4));
+        d.setLayoutParams(lp);
+        return d;
+    }
+
+    private static TextView menuSectionLabel(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String text) {
+        TextView tv = new TextView(ctx);
+        tv.setText(text);
+        tv.setTypeface(fonts.bold);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tv.setTextColor(p.subtle);
+        tv.setPadding(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 2));
+        return tv;
+    }
+
+    private static LinearLayout sortRadioRow(
+            Context ctx, ThemePalette p, UiStyle.Fonts fonts,
+            String label, boolean selected, View.OnClickListener onClick) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(UiStyle.dp(ctx, 44));
+        row.setPadding(UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 28), UiStyle.dp(ctx, 8));
+
+        NoticasIcons.IconView check = new NoticasIcons.IconView(ctx, "check", 16f, p.foreground);
+        check.setBaseStrokeWidth(2.2f);
+        check.setVisibility(selected ? View.VISIBLE : View.INVISIBLE);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16));
+        clp.rightMargin = UiStyle.dp(ctx, 10);
+        row.addView(check, clp);
+
+        TextView tv = new TextView(ctx);
+        tv.setText(label);
+        tv.setTypeface(selected ? fonts.semiBold : fonts.regular);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextColor(p.foreground);
+        row.addView(tv);
+        row.setOnClickListener(onClick);
+        return row;
+    }
+
+    /** Exact List Options Menu (`.list-sort-menu`, Section 1.2a). */
+    static void showListOptionsMenu(
+            View anchor, JSONObject list, JSONObject board, String currentCategoryId,
+            boolean authenticated, String accountId, ThemePalette p, UiStyle.Fonts fonts,
+            Runnable onRename, Runnable onShare, Consumer<String> onMoveToCategory,
+            Runnable onToggleKind, Consumer<String> onSort, Runnable onDeleteCompleted,
+            Runnable onDeleteList, Runnable onLeaveSharedList) {
+        if (list == null) return;
+        Context ctx = anchor.getContext();
+        boolean unavailable = !list.optString("unavailable").isEmpty();
+        boolean isNotes = "notes".equals(list.optString("kind"));
+        String sharedId = list.optString("sharedId", "");
+        boolean isShared = !sharedId.isEmpty();
+        JSONObject sh = list.optJSONObject("shared");
+        boolean inSharedCategory = sh != null && !sh.optString("category").isEmpty();
+        boolean isViewer = sh != null && sh.optBoolean("viewer", false);
+        boolean isOwner = !isShared || (sh != null && accountId != null && accountId.equals(sh.optString("owner")));
+        String sortOrder = list.optString("sortOrder", "manual");
+        if (sortOrder.isEmpty()) sortOrder = "manual";
+
+        int completedCount = 0;
+        JSONArray tasks = list.optJSONArray("tasks");
+        if (tasks != null && !isNotes) {
+            for (int i = 0; i < tasks.length(); i++) {
+                JSONObject t = tasks.optJSONObject(i);
+                if (t != null && t.optBoolean("done")) completedCount++;
+            }
+        }
+
+        ScrollView scroll = new ScrollView(ctx);
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
+        scroll.addView(col);
+
+        final PopupWindow[] holder = new PopupWindow[1];
+        Runnable dismiss = () -> { if (holder[0] != null) holder[0].dismiss(); };
+
+        if (!unavailable) {
+            col.addView(menuRow(ctx, p, fonts, null, 0, "Rename list", p.foreground, true, false, false, v -> {
+                dismiss.run();
+                onRename.run();
+            }));
+        }
+
+        if (authenticated && !unavailable && !inSharedCategory) {
+            col.addView(menuRow(ctx, p, fonts, null, 0, isShared ? "Sharing…" : "Share list…",
+                    p.foreground, true, false, false, v -> {
+                        dismiss.run();
+                        onShare.run();
+                    }));
+        }
+
+        JSONArray cats = board != null ? board.optJSONArray("categories") : null;
+        if (cats != null && cats.length() > 1) {
+            col.addView(menuRow(ctx, p, fonts, null, 0, "Move to category",
+                    p.foreground, true, false, false, v -> {
+                        dismiss.run();
+                        showMoveToCategoryPopover(anchor, cats, currentCategoryId, p, fonts, onMoveToCategory);
+                    }));
+        }
+
+        if (!unavailable && (!isShared || !isViewer) && !inSharedCategory) {
+            col.addView(menuRow(ctx, p, fonts, null, 0,
+                    isNotes ? "Change to task list" : "Change to notes list",
+                    p.foreground, true, false, false, v -> {
+                        dismiss.run();
+                        onToggleKind.run();
+                    }));
+        }
+
+        col.addView(menuDivider(ctx, p));
+        col.addView(menuSectionLabel(ctx, p, fonts, "Sort by"));
+        col.addView(sortRadioRow(ctx, p, fonts, "My order", "manual".equals(sortOrder), v -> {
+            dismiss.run();
+            onSort.accept("manual");
+        }));
+        col.addView(sortRadioRow(ctx, p, fonts, "By name", "name".equals(sortOrder), v -> {
+            dismiss.run();
+            onSort.accept("name");
+        }));
+        if (!isNotes) {
+            col.addView(sortRadioRow(ctx, p, fonts, "By reminder", "reminder".equals(sortOrder), v -> {
+                dismiss.run();
+                onSort.accept("reminder");
+            }));
+        }
+
+        col.addView(menuDivider(ctx, p));
+
+        if (!isNotes && !unavailable && isOwner) {
+            col.addView(menuRow(ctx, p, fonts, null, 0, "Delete completed tasks",
+                    p.danger, completedCount > 0, false, false, v -> {
+                        dismiss.run();
+                        onDeleteCompleted.run();
+                    }));
+        }
+
+        if (isShared && !inSharedCategory) {
+            col.addView(menuRow(ctx, p, fonts, null, 0, "Delete list…", p.danger, true, false, false, v -> {
+                dismiss.run();
+                onLeaveSharedList.run();
+            }));
+        } else {
+            col.addView(menuRow(ctx, p, fonts, null, 0, "Delete list", p.danger, true, false, false, v -> {
+                dismiss.run();
+                onDeleteList.run();
+            }));
+        }
+
+        holder[0] = showAnchored(anchor, scroll, 200, p, true);
+    }
+
+    private static void showMoveToCategoryPopover(
+            View anchor, JSONArray cats, String currentCatId,
+            ThemePalette p, UiStyle.Fonts fonts, Consumer<String> onMoveToCategory) {
+        Context ctx = anchor.getContext();
+        ScrollView scroll = new ScrollView(ctx);
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
+        scroll.addView(col);
+
+        final PopupWindow[] holder = new PopupWindow[1];
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.optJSONObject(i);
+            if (c == null) continue;
+            String cid = c.optString("id");
+            if (cid.equals(currentCatId)) continue;
+            col.addView(menuRow(ctx, p, fonts, NoticasIcons.resolveCategoryIcon(c), 18f,
+                    c.optString("name", "Category"), p.foreground, true, true, false, v -> {
+                        if (holder[0] != null) holder[0].dismiss();
+                        onMoveToCategory.accept(cid);
+                    }));
+        }
+        holder[0] = showAnchored(anchor, scroll, 180, p, true);
+    }
+
+    /** The web's share-accept menu: "Add to category" over every category, the open one ticked. */
+    static void showAcceptToMenu(
+            View anchor, JSONArray cats, String currentCatId,
+            ThemePalette p, UiStyle.Fonts fonts, Consumer<String> onPick) {
+        Context ctx = anchor.getContext();
+        ScrollView scroll = new ScrollView(ctx);
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
+        scroll.addView(col);
+        col.addView(menuSectionLabel(ctx, p, fonts, "Add to category"));
+        final PopupWindow[] holder = new PopupWindow[1];
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.optJSONObject(i);
+            if (c == null) continue;
+            String cid = c.optString("id");
+            boolean full = c.optJSONArray("lists") != null && c.optJSONArray("lists").length() >= 30;
+            LinearLayout row = menuRow(ctx, p, fonts, NoticasIcons.resolveCategoryIcon(c), 18f,
+                    c.optString("name", "Category"), cid.equals(currentCatId) ? p.accentText : p.foreground, true, true, false, v -> {
+                        if (holder[0] != null) holder[0].dismiss();
+                        onPick.accept(cid);
+                    });
+            if (full) { row.setEnabled(false); row.setAlpha(.5f); row.setOnClickListener(null); }
+            col.addView(row);
+        }
+        holder[0] = showAnchored(anchor, scroll, 200, p, true);
+    }
+
+    /** Category `⋯` overflow menu anchored above `#category-bar-more` (Section 1.2c). */
+    static void showCategoryOverflowMenu(
+            View anchor, List<JSONObject> hiddenCategories, ThemePalette p, UiStyle.Fonts fonts,
+            long nowMs, Consumer<String> onSelectCategory, Runnable onManageCategories) {
+        Context ctx = anchor.getContext();
+        LinearLayout root = new LinearLayout(ctx);
+        root.setOrientation(LinearLayout.VERTICAL);
+
+        final PopupWindow[] holder = new PopupWindow[1];
+        if (hiddenCategories != null && !hiddenCategories.isEmpty()) {
+            ScrollView scroll = new ScrollView(ctx);
+            LinearLayout listCol = new LinearLayout(ctx);
+            listCol.setOrientation(LinearLayout.VERTICAL);
+            listCol.setPadding(0, UiStyle.dp(ctx, 8), 0, 0);
+            scroll.addView(listCol);
+
+            for (JSONObject c : hiddenCategories) {
+                String cid = c.optString("id");
+                String label = c.optString("name", "Category");
+                if (ReminderFormatter.categoryHasOverdue(c, nowMs)) label = "• " + label;
+                listCol.addView(menuRow(ctx, p, fonts, NoticasIcons.resolveCategoryIcon(c), 18f,
+                        label, p.foreground, true, true, false, v -> {
+                            if (holder[0] != null) holder[0].dismiss();
+                            onSelectCategory.accept(cid);
+                        }));
+            }
+            root.addView(scroll, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            root.addView(menuDivider(ctx, p));
+        }
+
+        LinearLayout footer = new LinearLayout(ctx);
+        footer.setOrientation(LinearLayout.VERTICAL);
+        footer.setPadding(0, 0, 0, UiStyle.dp(ctx, 8));
+        footer.addView(menuRow(ctx, p, fonts, "edit", 17f, "Manage categories",
+                p.foreground, true, false, false, v -> {
+                    if (holder[0] != null) holder[0].dismiss();
+                    onManageCategories.run();
+                }));
+        root.addView(footer);
+
+        holder[0] = showAnchored(anchor, root, 180, p, true);
+    }
+
+    /** Add-image source popover menu (`.image-source-menu`, Section 1.2d): Take photo / Choose images. */
+    static void showImageSourceMenu(
+            View anchor, ThemePalette p, UiStyle.Fonts fonts,
+            Runnable onTakePhoto, Runnable onChooseImages) {
+        Context ctx = anchor.getContext();
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
+
+        final PopupWindow[] holder = new PopupWindow[1];
+        col.addView(menuRow(ctx, p, fonts, "camera", 20f, "Take photo", p.foreground, true, false, false, v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            onTakePhoto.run();
+        }));
+        col.addView(menuRow(ctx, p, fonts, "image", 20f, "Choose images", p.foreground, true, false, false, v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            onChooseImages.run();
+        }));
+        holder[0] = showAnchored(anchor, col, 180, p, true);
+    }
+
+    /** 1-item `⋮` delete menu inside `#task-screen` and `#note-screen` (Section 1.2b). */
+    static void showSingleDeleteMenu(
+            View anchor, String label, ThemePalette p, UiStyle.Fonts fonts, Runnable onDelete) {
+        Context ctx = anchor.getContext();
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
+
+        final PopupWindow[] holder = new PopupWindow[1];
+        col.addView(menuRow(ctx, p, fonts, "trash", 20f, label, p.danger, true, false, false, v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            onDelete.run();
+        }));
+        holder[0] = showAnchored(anchor, col, 170, p, true);
+    }
+
+    /** Bottom destination list picker sheet (`dialog.list-picker`, Section 6.3): `"Add to"` or `"Move to"`. */
+    static void showListPickerSheet(
+            Context ctx, String title, JSONObject board, String currentListId,
+            ThemePalette p, UiStyle.Fonts fonts, BiConsumer<String, JSONObject> onPicked) {
+        if (board == null) return;
+        JSONArray cats = board.optJSONArray("categories");
+        if (cats == null) return;
+
+        Dialog d = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        LinearLayout sheet = new LinearLayout(ctx);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setBackgroundColor(p.background);
+        sheet.setPadding(0, 0, 0, UiStyle.dp(ctx, 20));
+
+        TextView hdr = new TextView(ctx);
+        hdr.setText(title);
+        hdr.setTypeface(fonts.bold);
+        hdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        hdr.setTextColor(p.foreground);
+        // .list-picker h2: 28/24/12 padding, 17px.
+        hdr.setPadding(UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 28), UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 12));
+        sheet.addView(hdr);
+
+        ScrollView scroll = new ScrollView(ctx);
+        LinearLayout body = new LinearLayout(ctx);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(UiStyle.dp(ctx, 10), 0, UiStyle.dp(ctx, 10), 0);
+        scroll.addView(body);
+
+        int catsWithLists = 0;
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.optJSONObject(i);
+            JSONArray ls = c != null ? c.optJSONArray("lists") : null;
+            if (ls != null && ls.length() > 0) catsWithLists++;
+        }
+
+        boolean firstGroup = true;
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.optJSONObject(i);
+            JSONArray ls = c != null ? c.optJSONArray("lists") : null;
+            if (ls == null || ls.length() == 0) continue;
+            final String catName = c.optString("name", "Category");
+
+            if (catsWithLists > 1) {
+                TextView ch = new TextView(ctx);
+                ch.setText(catName);
+                ch.setTypeface(fonts.bold);
+                ch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                ch.setTextColor(p.accentText);
+                ch.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, firstGroup ? 4 : 18), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 4));
+                body.addView(ch);
+            }
+            firstGroup = false;
+
+            for (int j = 0; j < ls.length(); j++) {
+                JSONObject l = ls.optJSONObject(j);
+                if (l == null) continue;
+                String lid = l.optString("id");
+                boolean isCurrent = lid.equals(currentListId);
+
+                LinearLayout row = new LinearLayout(ctx);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setMinimumHeight(UiStyle.dp(ctx, 52));
+                row.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 10));
+
+                NoticasIcons.IconView check = new NoticasIcons.IconView(ctx, "check", 20f, p.foreground);
+                check.setBaseStrokeWidth(2.2f);
+                check.setVisibility(isCurrent ? View.VISIBLE : View.INVISIBLE);
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
+                clp.rightMargin = UiStyle.dp(ctx, 16);
+                row.addView(check, clp);
+
+                TextView lname = new TextView(ctx);
+                lname.setText(l.optString("name", "List"));
+                lname.setTypeface(isCurrent ? fonts.semiBold : fonts.regular);
+                lname.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                lname.setTextColor(p.foreground);
+                row.addView(lname, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                row.setOnClickListener(v -> {
+                    d.dismiss();
+                    onPicked.accept(catName, l);
+                });
+                body.addView(row);
+            }
+        }
+
+        int maxScrollH = (int) (ctx.getResources().getDisplayMetrics().heightPixels * 0.65f);
+        sheet.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        d.setContentView(sheet);
+
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setGravity(Gravity.BOTTOM);
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+            w.setDimAmount(0.44f);
+            scroll.getLayoutParams().height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            sheet.post(() -> {
+                if (scroll.getHeight() > maxScrollH) {
+                    scroll.getLayoutParams().height = maxScrollH;
+                    scroll.requestLayout();
+                }
+            });
+        }
+        // It rises from the bottom edge, 200ms --ease (task-list-picker-in).
+        if (w != null) w.setWindowAnimations(0);
+        sheet.setTranslationY(ctx.getResources().getDisplayMetrics().heightPixels);
+        UiStyle.show(d);
+        sheet.post(() -> {
+            sheet.setTranslationY(sheet.getHeight());
+            sheet.animate().translationY(0).setDuration(200)
+                    .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start();
+        });
+    }
+
+    /** Bottom drag-to-reorder lists sheet (`.list-reorder`, Section 6.4). */
+    static void showListReorderSheet(
+            Context ctx, JSONObject activeCategory, ThemePalette p, UiStyle.Fonts fonts,
+            boolean haptics, Consumer<JSONObject> dispatch) {
+        if (activeCategory == null) return;
+        JSONArray listsArr = activeCategory.optJSONArray("lists");
+        if (listsArr == null || listsArr.length() < 2) return;
+        String catId = activeCategory.optString("id");
+
+        List<JSONObject> items = new ArrayList<>();
+        for (int i = 0; i < listsArr.length(); i++) {
+            JSONObject l = listsArr.optJSONObject(i);
+            if (l != null) items.add(l);
+        }
+
+        Dialog d = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        LinearLayout sheet = new LinearLayout(ctx);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setBackgroundColor(p.card);
+        sheet.setPadding(0, UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 20));
+
+        LinearLayout hdr = new LinearLayout(ctx);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        hdr.setPadding(UiStyle.dp(ctx, 24), 0, UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8));
+
+        TextView title = new TextView(ctx);
+        title.setText("Reorder lists");
+        title.setTypeface(fonts.medium);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        title.setTextColor(p.muted);
+        hdr.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        NoticasIcons.IconView closeBtn = new NoticasIcons.IconView(ctx, "close", 20f, p.muted);
+        closeBtn.setContentDescription("Close");
+        closeBtn.setOnClickListener(v -> d.dismiss());
+        hdr.addView(closeBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
+        sheet.addView(hdr);
+
+        RecyclerView rv = new RecyclerView(ctx);
+        rv.setLayoutManager(new LinearLayoutManager(ctx));
+        rv.setPadding(UiStyle.dp(ctx, 16), 0, UiStyle.dp(ctx, 16), 0);
+
+        final ItemTouchHelper[] touchHelperRef = new ItemTouchHelper[1];
+        RecyclerView.Adapter<RecyclerView.ViewHolder> adapter = new RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            @NonNull
+            @Override
+            public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+                LinearLayout row = new LinearLayout(ctx);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setMinimumHeight(UiStyle.dp(ctx, 48));
+                row.setPadding(UiStyle.dp(ctx, 8), 0, 0, 0);
+                row.setLayoutParams(new RecyclerView.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                TextView tv = new TextView(ctx);
+                tv.setTypeface(fonts.regular);
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                tv.setTextColor(p.foreground);
+                row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                NoticasIcons.IconView grip = new NoticasIcons.IconView(ctx, "grip", 20f, p.muted);
+                row.addView(grip, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
+                return new RecyclerView.ViewHolder(row) {};
+            }
+
+            @Override
+            public void onBindViewHolder(@NonNull RecyclerView.ViewHolder h, int position) {
+                LinearLayout row = (LinearLayout) h.itemView;
+                ((TextView) row.getChildAt(0)).setText(items.get(position).optString("name", "List"));
+                row.getChildAt(1).setOnTouchListener((v, ev) -> {
+                    if (ev.getActionMasked() == android.view.MotionEvent.ACTION_DOWN && touchHelperRef[0] != null) {
+                        touchHelperRef[0].startDrag(h);
+                        return true;
+                    }
+                    return false;
+                });
+            }
+
+            @Override public int getItemCount() { return items.size(); }
+        };
+        rv.setAdapter(adapter);
+
+        touchHelperRef[0] = new ItemTouchHelper(new ItemTouchHelper.SimpleCallback(
+                ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0) {
+            private int dragFrom = -1, dragTo = -1;
+
+            @Override
+            public void onSelectedChanged(RecyclerView.ViewHolder vh, int state) {
+                super.onSelectedChanged(vh, state);
+                if (state == ItemTouchHelper.ACTION_STATE_DRAG && vh != null) {
+                    if (haptics) vh.itemView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                    vh.itemView.setBackground(UiStyle.sharpBox(p.background, p.accent, UiStyle.dp(ctx, 2)));
+                }
+            }
+
+            @Override
+            public boolean onMove(@NonNull RecyclerView r, @NonNull RecyclerView.ViewHolder s, @NonNull RecyclerView.ViewHolder t) {
+                int from = s.getAdapterPosition(), to = t.getAdapterPosition();
+                if (from < 0 || to < 0) return false;
+                if (dragFrom == -1) dragFrom = from;
+                dragTo = to;
+                Collections.swap(items, from, to);
+                adapter.notifyItemMoved(from, to);
+                return true;
+            }
+
+            @Override public void onSwiped(@NonNull RecyclerView.ViewHolder vh, int dir) {}
+
+            @Override
+            public void clearView(@NonNull RecyclerView r, @NonNull RecyclerView.ViewHolder vh) {
+                super.clearView(r, vh);
+                vh.itemView.setBackground(null);
+                if (dragFrom != -1 && dragTo != -1 && dragFrom != dragTo) {
+                    JSONObject moved = items.get(dragTo);
+                    try {
+                        JSONObject act = new JSONObject()
+                                .put("type", "list.move")
+                                .put("id", moved.optString("id"))
+                                .put("categoryId", catId);
+                        if (dragTo == 0) act.put("first", true);
+                        else act.put("after", items.get(dragTo - 1).optString("id"));
+                        dispatch.accept(act);
+                    } catch (JSONException ignored) {}
+                }
+                dragFrom = -1;
+                dragTo = -1;
+            }
+        });
+        touchHelperRef[0].attachToRecyclerView(rv);
+
+        sheet.addView(rv, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        d.setContentView(sheet);
+
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setGravity(Gravity.BOTTOM);
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+            w.setDimAmount(0.44f);
+        }
+        UiStyle.show(d);
+    }
+}

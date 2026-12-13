@@ -1,5 +1,5 @@
-// Builds the hosted app signed with the release key and installs it over USB, so a phone that has the download-page
-// APK updates in place. A debug-signed Local build can't update that app.
+// Builds the native Android app signed with the release key and installs it over USB, so a phone that has the
+// download-page APK updates in place. A debug-signed Local build can't update that app.
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -7,15 +7,17 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const android = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const web = resolve(android, '../web');
 const windows = process.platform === 'win32';
-const apk = join(android, 'app/build/outputs/apk/personal/release/app-personal-release.apk');
+const apkDir = join(android, 'app/build/outputs/apk/personal/release');
 
-// The production project; the publishable key is public. Set both variables to build against another project.
+// The production project; the publishable key is public. Set NOTICAS_SUPABASE_URL / NOTICAS_PUBLISHABLE_KEY (or
+// SUPABASE_URL / SUPABASE_PUBLISHABLE_KEY) to build against another project.
+const supabaseUrl = process.env.NOTICAS_SUPABASE_URL || process.env.SUPABASE_URL || 'https://yvvuhiqhqhaafekhdxvv.supabase.co';
+const supabaseKey = process.env.NOTICAS_PUBLISHABLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_1IXdS2GHEdHYpt0cuL-2ng_K4SY3xhM';
 const env = {
   ...process.env,
-  SUPABASE_URL: process.env.SUPABASE_URL || 'https://yvvuhiqhqhaafekhdxvv.supabase.co',
-  SUPABASE_PUBLISHABLE_KEY: process.env.SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_1IXdS2GHEdHYpt0cuL-2ng_K4SY3xhM',
+  NOTICAS_SUPABASE_URL: supabaseUrl,
+  NOTICAS_PUBLISHABLE_KEY: supabaseKey,
 };
 
 const run = (command, args, cwd) => {
@@ -38,10 +40,20 @@ function findAdb() {
   return name;
 }
 
-run('npm', ['run', 'build:hosted'], web);
 run(windows ? 'gradlew.bat' : './gradlew', [':app:assemblePersonalRelease'], android);
 
 const adb = findAdb();
+let deviceAbi = '';
+try {
+  deviceAbi = execFileSync(adb, ['shell', 'getprop', 'ro.product.cpu.abi'], { cwd: android, env, encoding: 'utf8', shell: windows }).trim();
+} catch { /* fall back to universal APK */ }
+const apkCandidates = [
+  deviceAbi ? join(apkDir, `app-personal-${deviceAbi}-release.apk`) : null,
+  join(apkDir, 'app-personal-arm64-v8a-release.apk'),
+  join(apkDir, 'app-personal-universal-release.apk'),
+  join(apkDir, 'app-personal-release.apk'),
+].filter(Boolean);
+const apk = apkCandidates.find(path => existsSync(path)) ?? join(apkDir, 'app-personal-arm64-v8a-release.apk');
 // More than one device connected: set ANDROID_SERIAL to the one to install on (`adb devices` lists them).
 try {
   run(adb, ['install', '-r', apk], android);

@@ -1,12 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createContainer, createSync } from '../src/core.js';
 import { memoryRecordStore } from './memory-record-store.mjs';
-import { fileRecordStore } from '../../../apps/cli/src/files.js';
 
 const until = async done => { for (let i = 0; i < 400 && !done(); i++) await delay(5); };
 
@@ -372,30 +368,21 @@ test('edits made in two tabs before either heard of the other are combined', asy
   assert.deepEqual(cloud.row.content, ['milk', 'eggs', 'tea']);
 });
 
-for (const [name, make] of [
-  ['memory', () => memoryRecordStore()],
-  ['files', t => {
-    const folder = mkdtempSync(join(tmpdir(), 'noticas-records-'));
-    t.after(() => rmSync(folder, { recursive: true, force: true }));
-    return fileRecordStore(join(folder, 'lists'));
-  }],
-]) {
-  test(`the ${name} record store saves a record only over the stamp it was read with`, async t => {
-    const store = make(t);
-    assert.equal(await store.get('a'), null);
-    const first = await store.put('a', { content: [1] }, null);
-    assert.equal(typeof first, 'string');
-    assert.deepEqual(await store.get('a'), { record: { content: [1] }, stamp: first });
-    // A save that started from nothing, or from an older stamp, is refused and changes nothing.
-    assert.equal(await store.put('a', { content: [2] }, null), false);
-    const second = await store.put('a', { content: [2] }, first);
-    assert.notEqual(second, first);
-    assert.equal(await store.put('a', { content: [3] }, first), false);
-    assert.deepEqual((await store.get('a')).record, { content: [2] });
-    await store.put('b/c', { content: [] }, null);
-    assert.deepEqual((await store.ids()).sort(), ['a', 'b/c']);
-    await store.remove('a');
-    assert.equal(await store.get('a'), null);
-    assert.deepEqual(await store.ids(), ['b/c']);
-  });
-}
+test('the memory record store saves a record only over the stamp it was read with', async () => {
+  const store = memoryRecordStore();
+  assert.equal(await store.get('a'), null);
+  const first = await store.put('a', { content: [1] }, null);
+  assert.equal(typeof first, 'string');
+  assert.deepEqual(await store.get('a'), { record: { content: [1] }, stamp: first });
+  // A save that started from nothing, or from an older stamp, is refused and changes nothing.
+  assert.equal(await store.put('a', { content: [2] }, null), false);
+  const second = await store.put('a', { content: [2] }, first);
+  assert.notEqual(second, first);
+  assert.equal(await store.put('a', { content: [3] }, first), false);
+  assert.deepEqual((await store.get('a')).record, { content: [2] });
+  await store.put('b/c', { content: [] }, null);
+  assert.deepEqual((await store.ids()).sort(), ['a', 'b/c']);
+  await store.remove('a');
+  assert.equal(await store.get('a'), null);
+  assert.deepEqual(await store.ids(), ['b/c']);
+});

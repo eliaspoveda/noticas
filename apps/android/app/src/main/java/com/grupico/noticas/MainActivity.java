@@ -324,8 +324,24 @@ public final class MainActivity extends Activity
         }
     };
 
+    private boolean started;
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        started = true;
+    }
+
     @Override
     protected void onStop() {
+        started = false;
+        // Out of view, nothing is in the way of what a sync brought.
+        if (heldSync != null) {
+            String raw = heldSync;
+            heldSync = null;
+            mainHandler.removeCallbacks(showHeldSync);
+            applyCoreResponse(raw);
+        }
         // The audio device is released at once while Noticas is out of view, as the web app did when hidden.
         Sounds.release();
         mainHandler.removeCallbacks(periodicSync);
@@ -344,6 +360,9 @@ public final class MainActivity extends Activity
     public boolean dispatchTouchEvent(android.view.MotionEvent event) {
         lastRawX = event.getRawX();
         lastRawY = event.getRawY();
+        int touchAction = event.getActionMasked();
+        touching = touchAction != android.view.MotionEvent.ACTION_UP && touchAction != android.view.MotionEvent.ACTION_CANCEL;
+        lastTouchAt = android.os.SystemClock.uptimeMillis();
         if (carry != null) {
             carryTouch(event);
             return true;
@@ -411,6 +430,8 @@ public final class MainActivity extends Activity
     }
 
     private void applyCoreResponse(String raw) {
+        // Any other board is newer than a sync result that waits to be shown.
+        if (heldSync != null && !raw.equals(heldSync)) dropHeldBoard();
         try {
             JSONObject obj = new JSONObject(raw);
             if (!obj.optBoolean("ok")) {
@@ -2584,10 +2605,79 @@ public final class MainActivity extends Activity
                 syncInFlight = false;
                 mainHandler.removeCallbacks(showSyncBarRunnable);
                 if (syncBar != null) syncBar.setVisibility(View.GONE);
-                applyCoreResponse(raw);
+                if (canApplySync()) {
+                    heldSync = null;
+                    applyCoreResponse(raw);
+                } else {
+                    holdSync(raw);
+                }
                 refreshOffersCountIfDue();
             });
         });
+    }
+
+    // What a sync brought is shown once nothing is open, being edited or moved, and the screen has been still for
+    // 450 ms (app.js canApplySync and interactionSettled), so the board doesn't change under the person's finger.
+    // It is saved on this device already; only showing it waits. Reminders are set at once all the same.
+    private boolean touching;
+    private long lastTouchAt;
+    private String heldSync;
+
+    private boolean canApplySync() {
+        if (!started) return true;
+        if (touching || carry != null || !hasWindowFocus()) return false;
+        if (android.os.SystemClock.uptimeMillis() - lastTouchAt < 450L) return false;
+        if (boardAdapter != null && boardAdapter.isRenaming()) return false;
+        if (getCurrentFocus() instanceof android.widget.EditText) return false;
+        if (listTabBar != null && listTabBar.isTabDragging()) return false;
+        return boardRecycler == null || boardRecycler.getScrollState() == RecyclerView.SCROLL_STATE_IDLE;
+    }
+
+    private void holdSync(String raw) {
+        heldSync = raw;
+        try {
+            JSONArray rems = new JSONObject(raw).optJSONArray("pendingReminders");
+            if (rems != null) Reminders.replace(this, rems);
+        } catch (JSONException ignored) {}
+        mainHandler.removeCallbacks(showHeldSync);
+        mainHandler.postDelayed(showHeldSync, 470L);
+    }
+
+    private final Runnable showHeldSync = new Runnable() {
+        @Override public void run() {
+            if (heldSync == null) return;
+            if (!canApplySync()) {
+                mainHandler.postDelayed(this, 470L);
+                return;
+            }
+            String raw = heldSync;
+            heldSync = null;
+            applyCoreResponse(raw);
+        }
+    };
+
+    /** A newer board from this device's own change replaces a held one; what else the held one says still counts. */
+    private void dropHeldBoard() {
+        if (heldSync == null) return;
+        mainHandler.removeCallbacks(showHeldSync);
+        try {
+            JSONObject held = new JSONObject(heldSync);
+            heldSync = null;
+            held.remove("board");
+            held.remove("pendingReminders");
+            if (board != null) applyCoreResponse(held.toString());
+        } catch (JSONException ignored) {
+            heldSync = null;
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && heldSync != null) {
+            mainHandler.removeCallbacks(showHeldSync);
+            mainHandler.postDelayed(showHeldSync, 470L);
+        }
     }
 
     // A change is sent 0.7 s after it is made, so a run of quick changes goes in one sync (sync.js wake(700)).

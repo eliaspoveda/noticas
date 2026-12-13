@@ -123,7 +123,119 @@ final class TaskAndNoteScreens {
             }
         };
         dialog.setCanceledOnTouchOutside(false);
-        LinearLayout surface = new LinearLayout(ctx);
+        // The sheet slides away 200ms cubic(.3,0,1,1) as the web's does, and can be swiped down to close it
+        // (sheet-swipe.js: starts past 10px downward, closes past 30% of its height or a 0.4px/ms flick).
+        final boolean[] leaving = {false};
+        final Runnable slideAway = () -> {
+            if (leaving[0]) return;
+            leaving[0] = true;
+            View focused = dialog.getCurrentFocus();
+            if (focused != null) {
+                android.view.inputmethod.InputMethodManager imm =
+                        (android.view.inputmethod.InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null) imm.hideSoftInputFromWindow(focused.getWindowToken(), 0);
+            }
+            View root = dialog.getWindow() != null ? dialog.getWindow().getDecorView() : null;
+            if (root == null || root.getHeight() == 0) { dialog.dismiss(); return; }
+            Window win = dialog.getWindow();
+            float startDim = win.getAttributes().dimAmount;
+            android.animation.ValueAnimator out = android.animation.ValueAnimator.ofFloat(0f, 1f);
+            out.setDuration(200);
+            out.setInterpolator(new android.view.animation.PathInterpolator(.3f, 0f, 1f, 1f));
+            float from = root.getTranslationY();
+            out.addUpdateListener(a -> {
+                float f = (float) a.getAnimatedValue();
+                root.setTranslationY(from + (root.getHeight() - from) * f);
+                WindowManager.LayoutParams lp = win.getAttributes();
+                lp.dimAmount = startDim * (1f - f);
+                win.setAttributes(lp);
+            });
+            out.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(android.animation.Animator a) { dialog.dismiss(); }
+            });
+            out.start();
+        };
+        LinearLayout surface = new LinearLayout(ctx) {
+            private float downX, downY, lastY;
+            private long lastT;
+            private float velocity;
+            private boolean dragging;
+
+            private boolean scrolledDown(View v, float x, float y) {
+                if (v instanceof ScrollView && v.getScrollY() > 0) return true;
+                if (v instanceof ViewGroup) {
+                    ViewGroup g = (ViewGroup) v;
+                    for (int i = 0; i < g.getChildCount(); i++) {
+                        View c = g.getChildAt(i);
+                        if (x >= c.getLeft() && x < c.getRight() && y >= c.getTop() && y < c.getBottom()
+                                && scrolledDown(c, x - c.getLeft() + c.getScrollX(), y - c.getTop() + c.getScrollY())) return true;
+                    }
+                }
+                return false;
+            }
+
+            @Override
+            public boolean onInterceptTouchEvent(android.view.MotionEvent ev) {
+                switch (ev.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN:
+                        downX = ev.getRawX(); downY = ev.getRawY(); lastY = downY; lastT = ev.getEventTime();
+                        velocity = 0; dragging = false;
+                        if (scrolledDown(this, ev.getX(), ev.getY())) downY = Float.NaN;
+                        break;
+                    case android.view.MotionEvent.ACTION_MOVE:
+                        if (Float.isNaN(downY) || leaving[0]) break;
+                        float dy = ev.getRawY() - downY, dx = ev.getRawX() - downX;
+                        float start = UiStyle.dp(ctx, 10);
+                        if (Math.abs(dx) < start && Math.abs(dy) < start) break;
+                        if (dy <= Math.abs(dx)) { downY = Float.NaN; break; }
+                        dragging = true;
+                        downY = ev.getRawY();
+                        return true;
+                }
+                return false;
+            }
+
+            @Override
+            public boolean onTouchEvent(android.view.MotionEvent ev) {
+                if (!dragging) return super.onTouchEvent(ev);
+                View root = dialog.getWindow().getDecorView();
+                switch (ev.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_MOVE: {
+                        long dt = ev.getEventTime() - lastT;
+                        if (dt > 0) velocity = (ev.getRawY() - lastY) / dt / getResources().getDisplayMetrics().density;
+                        lastY = ev.getRawY(); lastT = ev.getEventTime();
+                        float d = Math.max(0, ev.getRawY() - downY);
+                        root.setTranslationY(d);
+                        WindowManager.LayoutParams lp = dialog.getWindow().getAttributes();
+                        lp.dimAmount = .44f * (1f - Math.min(1f, d / Math.max(1, root.getHeight())));
+                        dialog.getWindow().setAttributes(lp);
+                        return true;
+                    }
+                    case android.view.MotionEvent.ACTION_UP:
+                    case android.view.MotionEvent.ACTION_CANCEL: {
+                        dragging = false;
+                        float d = root.getTranslationY();
+                        boolean far = d > root.getHeight() * .3f;
+                        boolean flicked = velocity > .4f;
+                        boolean closing = ev.getActionMasked() == android.view.MotionEvent.ACTION_UP
+                                && velocity >= -.2f && (far || flicked);
+                        if (closing && closeRequest[0] != null) closeRequest[0].run();
+                        if (!leaving[0]) {
+                            // A sheet that stays, as when a draft asks first, springs back.
+                            root.animate().translationY(0).setDuration(200)
+                                    .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f))
+                                    .setUpdateListener(a -> {
+                                        WindowManager.LayoutParams lp = dialog.getWindow().getAttributes();
+                                        lp.dimAmount = .44f * (1f - Math.min(1f, root.getTranslationY() / Math.max(1, root.getHeight())));
+                                        dialog.getWindow().setAttributes(lp);
+                                    }).start();
+                        }
+                        return true;
+                    }
+                }
+                return true;
+            }
+        };
         surface.setOrientation(LinearLayout.VERTICAL);
         surface.setBackgroundColor(p.background);
 
@@ -425,7 +537,7 @@ final class TaskAndNoteScreens {
                 }
             } catch (JSONException ignored) {}
             if (host.hapticsEnabled()) saveBtn.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
-            dialog.dismiss();
+            slideAway.run();
         };
 
         saveBtn.setOnClickListener(v -> doSave.run());
@@ -449,13 +561,13 @@ final class TaskAndNoteScreens {
                 }
             }
             if (!dirty) {
-                dialog.dismiss();
+                slideAway.run();
                 return;
             }
             UiStyle.showConfirmDialog(ctx, p, fonts,
                     noteDraft[0] ? "Discard current note?" : "Discard current task?",
                     "Are you sure that you want to discard the current draft?",
-                    "Cancel", "Discard", true, dialog::dismiss);
+                    "Cancel", "Discard", true, slideAway);
         };
 
         closeRequest[0] = requestClose;

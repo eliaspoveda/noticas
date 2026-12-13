@@ -33,6 +33,7 @@ final class AuthViews {
         void onSignUp(String email, String password, DoneCallback done);
         void onRecover(String email, String code, String newPassword, DoneCallback done);
         void onOpenAppearance();
+        default void onOpenAbout() {}
     }
 
     private AuthViews() {}
@@ -49,7 +50,7 @@ final class AuthViews {
             host.addView(buildLanding(ctx, palette, fonts,
                     () -> showAuthForm[0].accept(1),
                     () -> showAuthForm[0].accept(0),
-                    listener::onOpenAppearance),
+                    listener::onOpenAppearance, listener::onOpenAbout),
                     new FrameLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         };
@@ -67,13 +68,16 @@ final class AuthViews {
 
     private static View buildLanding(
             Context ctx, ThemePalette palette, UiStyle.Fonts fonts,
-            Runnable onCreateAccount, Runnable onSignIn, Runnable onAppearance) {
+            Runnable onCreateAccount, Runnable onSignIn, Runnable onAppearance, Runnable onAbout) {
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER_HORIZONTAL);
         root.setBackgroundColor(palette.surface);
-        int pad = UiStyle.dp(ctx, 24);
-        root.setPadding(pad, UiStyle.dp(ctx, 32), pad, UiStyle.dp(ctx, 20));
+        // .signin-page.signin-landing: clamp(16px, 5vw, 24px) around (21.4px on a phone), 16px below.
+        float density = ctx.getResources().getDisplayMetrics().density;
+        float widthDp = ctx.getResources().getDisplayMetrics().widthPixels / density;
+        int pad = Math.round(Math.max(16f, Math.min(24f, widthDp * .05f)) * density);
+        root.setPadding(pad, pad, pad, UiStyle.dp(ctx, 16));
 
         // Centered brand hero
         LinearLayout hero = new LinearLayout(ctx);
@@ -82,7 +86,7 @@ final class AuthViews {
 
         View mark = NoticasIcons.brandMarkView(ctx, 72);
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 72), UiStyle.dp(ctx, 72));
-        mlp.bottomMargin = UiStyle.dp(ctx, 16);
+        mlp.bottomMargin = UiStyle.dp(ctx, 20);
         hero.addView(mark, mlp);
 
         TextView title = new TextView(ctx);
@@ -91,7 +95,12 @@ final class AuthViews {
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 36);
         title.setTextColor(palette.foreground);
         title.setGravity(Gravity.CENTER);
-        hero.addView(title);
+        title.setIncludeFontPadding(false);
+        title.setLineHeight(Math.round(39.6f * density));
+        // One line takes the web's 39.6px line box; Android leaves line height off a last line.
+        title.setMinHeight(Math.round(39.6f * density));
+        hero.addView(title, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(39.6f * density)));
 
         String taglineStr = "A private board for tasks and notes.";
         SpannableString taglineSpan = new SpannableString(taglineStr);
@@ -104,16 +113,20 @@ final class AuthViews {
         tagline.setText(taglineSpan);
         tagline.setTypeface(fonts.regular);
         tagline.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-        tagline.setLineSpacing(UiStyle.dp(ctx, 5), 1f);
+        tagline.setIncludeFontPadding(false);
+        tagline.setLineHeight(Math.round(23.8f * density));
+        tagline.setMinHeight(Math.round(23.8f * density));
         tagline.setTextColor(palette.muted);
         tagline.setGravity(Gravity.CENTER);
-        tagline.setPadding(UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8), 0);
-        hero.addView(tagline);
+        LinearLayout.LayoutParams tglp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tglp.topMargin = UiStyle.dp(ctx, 12);
+        hero.addView(tagline, tglp);
 
         root.addView(hero, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Bottom thumb actions (max 420dp)
+        // Bottom thumb actions (max 420dp), 40px below the brand at the least.
         LinearLayout actions = new LinearLayout(ctx);
         actions.setOrientation(LinearLayout.VERTICAL);
         int maxW = Math.min(ctx.getResources().getDisplayMetrics().widthPixels - 2 * pad, UiStyle.dp(ctx, 420));
@@ -146,27 +159,61 @@ final class AuthViews {
         actions.addView(signInBtn, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 52)));
 
-        // Footer with Appearance link
+        root.addView(actions, actionsLp(maxW, UiStyle.dp(ctx, 40)));
+
+        // .signin-footer: "© year Grupico", Appearance and About, 16px apart, 16px below the buttons.
         LinearLayout footer = new LinearLayout(ctx);
         footer.setOrientation(LinearLayout.HORIZONTAL);
         footer.setGravity(Gravity.CENTER);
-        footer.setPadding(0, UiStyle.dp(ctx, 16), 0, 0);
-
-        TextView appearance = new TextView(ctx);
-        appearance.setText("Appearance");
-        appearance.setTypeface(fonts.regular);
-        appearance.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        appearance.setTextColor(palette.muted);
-        appearance.setPaintFlags(appearance.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
-        appearance.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 12));
-        appearance.setOnClickListener(v -> onAppearance.run());
-        footer.addView(appearance);
-
-        actions.addView(footer, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        root.addView(actions, new LinearLayout.LayoutParams(maxW, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView copy = new TextView(ctx);
+        String year = String.valueOf(java.util.Calendar.getInstance().get(java.util.Calendar.YEAR));
+        String copyText = "© " + year + " Grupico";
+        SpannableString copySpan = new SpannableString(copyText);
+        copySpan.setSpan(new android.text.style.UnderlineSpan(), copyText.length() - "Grupico".length(),
+                copyText.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        copy.setText(copySpan);
+        styleFooterText(copy, fonts, palette);
+        copy.setOnClickListener(v -> {
+            try {
+                ctx.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse("https://grupico.com")));
+            } catch (RuntimeException ignored) { /* No browser. */ }
+        });
+        footer.addView(copy, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 44)));
+        String[] labels = {"Appearance", "About"};
+        Runnable[] actionsFor = {onAppearance, onAbout};
+        for (int k = 0; k < labels.length; k++) {
+            TextView link = new TextView(ctx);
+            link.setText(labels[k]);
+            styleFooterText(link, fonts, palette);
+            link.setPaintFlags(link.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
+            // .text-button: 1px 6px.
+            link.setPadding(UiStyle.dp(ctx, 6), 0, UiStyle.dp(ctx, 6), 0);
+            final Runnable run = actionsFor[k];
+            link.setOnClickListener(v -> run.run());
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 44));
+            llp.leftMargin = UiStyle.dp(ctx, 16);
+            footer.addView(link, llp);
+        }
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(maxW, ViewGroup.LayoutParams.WRAP_CONTENT);
+        flp.topMargin = UiStyle.dp(ctx, 16);
+        root.addView(footer, flp);
         return root;
+    }
+
+    private static LinearLayout.LayoutParams actionsLp(int width, int top) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = top;
+        return lp;
+    }
+
+    // .signin-footer: muted 12px, each a 44px tall target.
+    private static void styleFooterText(TextView t, UiStyle.Fonts fonts, ThemePalette palette) {
+        t.setTypeface(fonts.regular);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        t.setTextColor(palette.muted);
+        t.setGravity(Gravity.CENTER);
     }
 
     private static View buildAuthForm(

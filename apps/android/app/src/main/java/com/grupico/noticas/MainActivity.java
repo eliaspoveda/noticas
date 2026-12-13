@@ -483,7 +483,12 @@ public final class MainActivity extends Activity
 
             @Override
             public void onOpenAppearance() {
-                SettingsAndScreens.showAppearanceStandalone(MainActivity.this, MainActivity.this);
+                SettingsAndScreens.showAppearanceModal(MainActivity.this, MainActivity.this);
+            }
+
+            @Override
+            public void onOpenAbout() {
+                SettingsAndScreens.showAboutModal(MainActivity.this, MainActivity.this);
             }
         });
         rootContainer.addView(authView, new FrameLayout.LayoutParams(

@@ -121,6 +121,26 @@ final class SettingsAndScreens {
         showSettingsAt(ctx, host, "appearance");
     }
 
+    /** Before signing in: About as the web's #signin-about, a bordered dialog over the landing page. */
+    static void showAboutModal(Context ctx, Host host) {
+        showSettingsAt(ctx, host, "about", true);
+    }
+
+    /** Before signing in: Appearance as the web's #signin-appearance, a bordered dialog over the landing page. */
+    static void showAppearanceModal(Context ctx, Host host) {
+        showSettingsAt(ctx, host, "appearance", true);
+    }
+
+    // The pages shown in a modal (the landing page's Appearance) take .compact-dialog's heading and body spacing.
+    private static final java.util.Set<Dialog> modalDialogs =
+            java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+    private static boolean buildingModal;
+
+    /** .compact-dialog: 2px accent ring, 12px from the screen's edges, over a 44% black backdrop. */
+    private static final class ModalFrame extends FrameLayout {
+        ModalFrame(Context ctx) { super(ctx); }
+    }
+
     private static final android.view.animation.Interpolator EASE =
             new android.view.animation.PathInterpolator(0.2f, 0.8f, 0.2f, 1f);
     private static final android.view.animation.Interpolator EASE_EXIT =
@@ -139,6 +159,10 @@ final class SettingsAndScreens {
     }
 
     private static void showSettingsAt(Context ctx, Host host, String initialSubpage) {
+        showSettingsAt(ctx, host, initialSubpage, false);
+    }
+
+    private static void showSettingsAt(Context ctx, Host host, String initialSubpage, boolean modal) {
         final List<String> pageStack = new ArrayList<>();
         pageStack.add(initialSubpage != null ? initialSubpage : "root");
 
@@ -163,6 +187,14 @@ final class SettingsAndScreens {
             public void dismiss() {
                 if (closing[0]) return;
                 closing[0] = true;
+                if (modal) {
+                    // dialog-out: a quick fade, a little down.
+                    View frame = (View) container.getParent();
+                    frame.animate().cancel();
+                    frame.animate().alpha(0f).translationY(UiStyle.dp(ctx, 8)).setDuration(105)
+                            .setInterpolator(EASE_EXIT).withEndAction(super::dismiss).start();
+                    return;
+                }
                 Sounds.play("bladeClose");
                 View panel = container.getTag() instanceof View ? (View) container.getTag() : container;
                 float width = panel.getWidth() > 0 ? panel.getWidth()
@@ -172,6 +204,45 @@ final class SettingsAndScreens {
                         .withEndAction(super::dismiss).start();
             }
         };
+
+        if (modal) {
+            modalDialogs.add(dlg);
+            Window mw = dlg.getWindow();
+            if (mw != null) {
+                mw.setBackgroundDrawable(new ColorDrawable(0));
+                mw.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+                mw.setWindowAnimations(0);
+                mw.setDecorFitsSystemWindows(false);
+                mw.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                mw.setDimAmount(0.44f);
+            }
+            FrameLayout scrim = new FrameLayout(ctx);
+            ModalFrame frame = new ModalFrame(ctx);
+            int ring = UiStyle.dp(ctx, 2);
+            frame.setPadding(ring, ring, ring, ring);
+            frame.addView(container, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            // As tall as its page, up to the screen less the 12px edges; About is a 350px dialog, Appearance a wide one.
+            boolean wide = "appearance".equals(initialSubpage);
+            int width = wide ? ViewGroup.LayoutParams.MATCH_PARENT
+                    : Math.min(ctx.getResources().getDisplayMetrics().widthPixels - UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 350));
+            scrim.addView(frame, new FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+            int edge = UiStyle.dp(ctx, 12);
+            scrim.setOnApplyWindowInsetsListener((v, insets) -> {
+                android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                        | android.view.WindowInsets.Type.displayCutout());
+                v.setPadding(bars.left + edge, bars.top + edge, bars.right + edge, bars.bottom + edge);
+                return android.view.WindowInsets.CONSUMED;
+            });
+            // A tap on the backdrop closes it, as bindModalDialog's does.
+            scrim.setOnClickListener(v -> dlg.dismiss());
+            frame.setClickable(true);
+            dlg.setContentView(scrim);
+            renderSettingsTop(ctx, host, container, pageStack, dlg, 0);
+            dlg.show();
+            UiStyle.dialogIn(dlg, frame);
+            return;
+        }
 
         Window w = dlg.getWindow();
         if (w != null) {
@@ -222,11 +293,18 @@ final class SettingsAndScreens {
             Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg, int direction) {
         ThemePalette p = host.palette();
         container.setBackgroundColor(p.background);
-        if (container.getParent() instanceof View) ((View) container.getParent()).setBackgroundColor(p.background);
-        UiStyle.fitSystemBars(dlg, p.background);
+        boolean modal = modalDialogs.contains(dlg);
+        if (modal && container.getParent() instanceof ModalFrame) {
+            ((View) container.getParent()).setBackgroundColor(p.accent);
+        } else {
+            if (container.getParent() instanceof View) ((View) container.getParent()).setBackgroundColor(p.background);
+            UiStyle.fitSystemBars(dlg, p.background);
+        }
 
         String page = stack.get(stack.size() - 1);
         View view;
+        buildingModal = modal;
+        try {
         switch (page) {
             case "account":
                 view = buildAccountPage(ctx, host, container, stack, dlg);
@@ -252,6 +330,9 @@ final class SettingsAndScreens {
             default:
                 view = buildSettingsRootPage(ctx, host, container, stack, dlg);
                 break;
+        }
+        } finally {
+            buildingModal = false;
         }
 
         View outgoing = direction != 0 && container.getChildCount() > 0
@@ -291,7 +372,7 @@ final class SettingsAndScreens {
         LinearLayout header = new LinearLayout(ctx);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(UiStyle.dp(ctx, showBack ? 8 : 20), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 6));
+        header.setPadding(UiStyle.dp(ctx, showBack ? 8 : buildingModal ? 16 : 20), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 6));
 
         if (showBack) {
             NoticasIcons.IconView back = new NoticasIcons.IconView(ctx, "chevron-left", 24f, p.muted);
@@ -324,7 +405,7 @@ final class SettingsAndScreens {
                 if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 onClose.run();
             });
-            header.addView(close, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
+            header.addView(close, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, buildingModal ? 48 : 44)));
         }
 
         root.addView(header);
@@ -344,7 +425,9 @@ final class SettingsAndScreens {
     private static LinearLayout settingsBody(Context ctx) {
         LinearLayout body = new LinearLayout(ctx);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 24));
+        // .compact-dialog-body in a modal: 3/16/16.
+        if (buildingModal) body.setPadding(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 3), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16));
+        else body.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 24));
         body.setClipToPadding(false);
         return body;
     }
@@ -1838,7 +1921,7 @@ final class SettingsAndScreens {
             Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
         ThemePalette p = host.palette();
         UiStyle.Fonts fonts = host.fonts();
-        LinearLayout shell = buildSettingsPageShell(ctx, host, "About Noticas", true,
+        LinearLayout shell = buildSettingsPageShell(ctx, host, "About Noticas", stack.size() > 1,
                 () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
 
         ScrollView scroll = new ScrollView(ctx);

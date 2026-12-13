@@ -88,6 +88,11 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
 - [x] About: list (Version, New version, Made by Grupico, Price Free, License, Source code); root row "About".
 - [x] Recently deleted wording, kind labels, newest first, blocked restore.
 - [x] Data & backups layout and wording; last export line; storage section (1 MB, as the web). Recovery copies row not added (native keeps no recovery copies yet).
+- [x] Signed-out landing (checked against main's Android board on a local test backend): the web's 21.4px page
+      padding, brand block (72px mark, 20px, 39.6px title, 12px, one-line 23.8px tagline) centred above the buttons,
+      and the footer "© year Grupico · Appearance · About" (16px apart, text buttons 6px padded). Appearance and About
+      open as the web's bordered dialogs over the landing (12px from the edges, 2px accent ring, 44% backdrop that
+      closes on a tap, About 350px wide), not a full-screen settings page.
 - [~] Account: done (compiled, not seen: the signed-in build talks to the real backend): new passwords need 15
       characters as on the web, with the live hint "Use at least 15 characters." / "N of 15 characters" / "✓ Long
       enough" on sign-up, recovery and Change password, and "This one has N." when too short. Open: rows that open pages (Name, Email change, Change password, Recovery code), sign-out dialog text,

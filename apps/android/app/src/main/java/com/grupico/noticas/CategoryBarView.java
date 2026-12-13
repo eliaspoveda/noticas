@@ -6,7 +6,7 @@ import android.graphics.Paint;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
-import android.view.animation.OvershootInterpolator;
+import android.view.Choreographer;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 
@@ -39,6 +39,17 @@ final class CategoryBarView extends LinearLayout {
     private boolean hapticsEnabled = true;
     private int bottomInsetPx = 0;
     private String lastSelectedId = "";
+    // What the tabs were last drawn from: a render that changes none of it leaves them, and a pulse playing on them,
+    // alone.
+    private String shownSignature;
+    // The categories behind More, as the last render had them.
+    private List<JSONObject> overflowCategories = new ArrayList<>();
+    // The selection pulse, kept apart from the views it plays on so a redraw of the tabs carries it on: the category it
+    // plays for, when it started (-1 while waiting for its first frame), and the views it plays on now.
+    private String pulseId;
+    private long pulseStartNanos = -1;
+    private View pulseHighlight, pulseIcon;
+    private boolean pulseFrameQueued;
 
     CategoryBarView(Context ctx, ThemePalette palette, Listener listener) {
         super(ctx);
@@ -111,12 +122,11 @@ final class CategoryBarView extends LinearLayout {
         if (!isShownOnPhone(categories, tabletMode)) {
             setVisibility(GONE);
             row.removeAllViews();
+            shownSignature = null;
+            stopPulse();
             return;
         }
         setVisibility(VISIBLE);
-        row.removeAllViews();
-        dropPills.clear();
-        dropTargetId = null;
 
         int total = categories.length();
         int slots = Math.max(2, (screenWidthDp - 8) / 56);
@@ -152,6 +162,23 @@ final class CategoryBarView extends LinearLayout {
 
         boolean selectionChanged = selectedId != null && !selectedId.equals(lastSelectedId);
         lastSelectedId = selectedId != null ? selectedId : "";
+        overflowCategories = new ArrayList<>(hidden);
+
+        StringBuilder sig = new StringBuilder()
+                .append(lastSelectedId).append('|').append(overflow).append('|')
+                .append(palette.background).append(',').append(palette.selection).append(',')
+                .append(palette.foreground).append(',').append(palette.muted).append(',')
+                .append(palette.danger).append(',').append(palette.hoverHighlight);
+        for (JSONObject c : visible) sig.append('|').append(signatureOf(c, nowMs));
+        sig.append("|more");
+        for (JSONObject c : hidden) sig.append('|').append(signatureOf(c, nowMs));
+        String signature = sig.toString();
+        if (signature.equals(shownSignature)) return;
+        shownSignature = signature;
+        row.removeAllViews();
+        dropPills.clear();
+        dropTargetId = null;
+        if (!lastSelectedId.equals(pulseId)) stopPulse();
 
         Context ctx = getContext();
         int slotH = UiStyle.dp(ctx, 56);
@@ -201,7 +228,10 @@ final class CategoryBarView extends LinearLayout {
             slot.setTag(cid);
             if (!isActive) dropPills.put(cid, pill);
 
-            if (isActive && selectionChanged) pulse(highlight, icon);
+            if (isActive) {
+                if (selectionChanged) startPulse(highlight, icon);
+                else if (lastSelectedId.equals(pulseId)) followPulse(highlight, icon);
+            }
 
             slot.setOnClickListener(v -> {
                 if (hapticsEnabled) v.performHapticFeedback(UiStyle.haptic("step"));
@@ -243,10 +273,9 @@ final class CategoryBarView extends LinearLayout {
                 moreSlot.addView(dot, dlp);
             }
 
-            final List<JSONObject> overflowCopy = new ArrayList<>(hidden);
             moreSlot.setOnClickListener(v -> {
                 if (hapticsEnabled) v.performHapticFeedback(UiStyle.haptic("step"));
-                listener.onMoreCategories(v, overflowCopy);
+                listener.onMoreCategories(v, overflowCategories);
             });
             moreSlot.setOnLongClickListener(v -> {
                 if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
@@ -274,31 +303,92 @@ final class CategoryBarView extends LinearLayout {
     private static final android.view.animation.Interpolator PULSE_SETTLE =
             new android.view.animation.PathInterpolator(.4f, 0f, .2f, 1f);
 
-    private static void pulse(View highlight, View icon) {
-        final float peak = 90f / 340f;
-        android.animation.ValueAnimator a = android.animation.ValueAnimator.ofFloat(0f, 1f);
-        a.setDuration(340);
-        a.setInterpolator(null);
-        a.addUpdateListener(v -> {
-            float t = (float) v.getAnimatedValue();
-            float hs, is, alpha;
-            if (t < peak) {
-                float k = PULSE_OUT.getInterpolation(t / peak);
-                hs = .6f + (1.08f - .6f) * k;
-                is = 1f + .16f * k;
-                alpha = k;
-            } else {
-                float k = PULSE_SETTLE.getInterpolation((t - peak) / (1f - peak));
-                hs = 1.08f + (1f - 1.08f) * k;
-                is = 1.16f + (1f - 1.16f) * k;
-                alpha = 1f;
+    private static final long PULSE_NANOS = 340_000_000L;
+
+    private static String signatureOf(JSONObject c, long nowMs) {
+        return c.optString("id") + ',' + c.optString("name") + ',' + NoticasIcons.resolveCategoryIcon(c) + ','
+                + ReminderFormatter.categoryHasOverdue(c, nowMs);
+    }
+
+    // A new selection pulses from its first frame on screen, as the web's does once the switched board is drawn: the
+    // frame that draws the new category can take a while, and a clock started before it would skip the swell.
+    private void startPulse(View highlight, View icon) {
+        if (highlight == null || icon == null) return;
+        pulseId = lastSelectedId;
+        pulseStartNanos = -1;
+        pulseHighlight = highlight;
+        pulseIcon = icon;
+        applyPulse(0f);
+        queuePulseFrame();
+    }
+
+    // The tabs drawn again mid-pulse: the new ones take it on where it is.
+    private void followPulse(View highlight, View icon) {
+        if (pulseId == null) return;
+        pulseHighlight = highlight;
+        pulseIcon = icon;
+        applyPulse(pulseStartNanos < 0 ? 0f : Math.min(1f, (System.nanoTime() - pulseStartNanos) / (float) PULSE_NANOS));
+    }
+
+    private void stopPulse() {
+        if (pulseId != null) applyPulse(1f);
+        pulseId = null;
+        pulseHighlight = null;
+        pulseIcon = null;
+    }
+
+    private void queuePulseFrame() {
+        if (pulseFrameQueued) return;
+        pulseFrameQueued = true;
+        Choreographer.getInstance().postFrameCallback(pulseFrame);
+    }
+
+    private final Choreographer.FrameCallback pulseFrame = new Choreographer.FrameCallback() {
+        // The frame after the one that first draws the new selection: until then the clock waits.
+        private boolean drawn;
+
+        @Override public void doFrame(long frameTimeNanos) {
+            pulseFrameQueued = false;
+            if (pulseId == null) { drawn = false; return; }
+            if (pulseStartNanos < 0) {
+                if (!drawn) {
+                    drawn = true;
+                    queuePulseFrame();
+                    return;
+                }
+                drawn = false;
+                pulseStartNanos = frameTimeNanos;
             }
-            highlight.setScaleX(hs);
-            highlight.setScaleY(hs);
-            highlight.setAlpha(alpha);
-            icon.setScaleX(is);
-            icon.setScaleY(is);
-        });
-        a.start();
+            float t = Math.min(1f, (frameTimeNanos - pulseStartNanos) / (float) PULSE_NANOS);
+            applyPulse(t);
+            if (t < 1f) queuePulseFrame();
+            else {
+                pulseId = null;
+                pulseHighlight = null;
+                pulseIcon = null;
+            }
+        }
+    };
+
+    private void applyPulse(float t) {
+        if (pulseHighlight == null || pulseIcon == null) return;
+        final float peak = 90f / 340f;
+        float hs, is, alpha;
+        if (t < peak) {
+            float k = PULSE_OUT.getInterpolation(t / peak);
+            hs = .6f + (1.08f - .6f) * k;
+            is = 1f + .16f * k;
+            alpha = k;
+        } else {
+            float k = PULSE_SETTLE.getInterpolation((t - peak) / (1f - peak));
+            hs = 1.08f + (1f - 1.08f) * k;
+            is = 1.16f + (1f - 1.16f) * k;
+            alpha = 1f;
+        }
+        pulseHighlight.setScaleX(hs);
+        pulseHighlight.setScaleY(hs);
+        pulseHighlight.setAlpha(alpha);
+        pulseIcon.setScaleX(is);
+        pulseIcon.setScaleY(is);
     }
 }

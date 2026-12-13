@@ -2198,6 +2198,8 @@ body.category-manager-open #desktop-category-manage,
 .inline-edit-error { display:block; margin-top:var(--space-2); color:var(--danger); font-size:var(--text-xs); line-height:1.5 }
 .task h3.task-field>textarea { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--ink)) }
 .task h3.task-field>textarea::placeholder { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--subtle)) }
+/* A note's title is optional, so its hint is as quiet as Add description under it rather than asking to be filled. */
+.note-editing h3.task-field>textarea::placeholder { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--quiet-icon)) }
 .task h3.task-field>.task-input-hint { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--muted)) }
 .task p.task-field>.task-inline-input::placeholder { color:var(--quiet-icon); opacity:1 }
 .task-text,#task-screen textarea,.list-head>.task-add-button { font-family:var(--font) }
@@ -3873,10 +3875,10 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   top:calc(var(--task-detail-spacing) + (var(--task-detail-line-height) - 16px) / 2)
 }
 .task-editing :is(.task-details-prompt.has-value,p.task-field.is-editing)::before { color:var(--ink) }
-/* Add description, while a task is edited in place, reads in the quiet colour of New category, so the task and its
-   subtasks lead the edit. It lights to the text colour once the description has words. */
+/* Add description, while a task is edited in place or a new one is typed, reads in the quiet colour of New category,
+   so the task and its subtasks lead the edit. It lights to the text colour once the description has words. */
 .task-editing .task-details-prompt:not(.has-value)::before,
-.task-details-prompt p.task-field>.task-input-hint { color:var(--quiet-icon) }
+.task-details-prompt p.task-field>.task-input-hint,.task-draft p.task-field>.task-input-hint { color:var(--quiet-icon) }
 .task-editing p.task-field.is-editing:has(>.task-inline-input:placeholder-shown)::before { color:var(--quiet-icon) }
 .task-reminder-prompt {
   grid-column:1/-1; display:grid; grid-template-rows:0fr; opacity:0; visibility:hidden;
@@ -3906,7 +3908,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .task-draft p.task-field:has(>[name="details"])::before {
   content:''; position:absolute; left:calc(-1 * var(--task-ring-offset) - 8px); width:16px; height:16px;
   top:calc((var(--task-detail-line-height) - 16px) / 2);
-  background:currentColor; color:var(--task-placeholder); pointer-events:none;
+  background:currentColor; color:var(--quiet-icon); pointer-events:none;
   mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M4 6h16M4 12h16M4 18h10'/%3E%3C/svg%3E") center/16px no-repeat
 }
 .task-draft p.task-field:has(>[name="details"]:not(:placeholder-shown))::before { color:var(--ink) }

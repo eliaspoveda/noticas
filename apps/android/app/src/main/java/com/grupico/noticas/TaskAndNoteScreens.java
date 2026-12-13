@@ -1013,9 +1013,13 @@ final class TaskAndNoteScreens {
                         final String subTitleOrig = sub.optString("title", "");
                         LinearLayout sRow = new LinearLayout(ctx);
                         sRow.setOrientation(LinearLayout.HORIZONTAL);
-                        sRow.setGravity(Gravity.CENTER_VERTICAL);
+                        // The box stays on the title's first line however many lines it wraps to, as the task's own
+                        // box does (task-screen.js: the box centred in the first 48px, the title a 24px line in 12px).
+                        sRow.setGravity(Gravity.TOP);
                         sRow.setMinimumHeight(UiStyle.dp(ctx, 48));
-                        if (!reorderable) sRow.setPadding(0, 0, UiStyle.dp(ctx, 12), 0);
+                        // The row reaches 12px left of the column, past the box, so the outline a lifted subtask
+                        // draws stands clear of its box (.subtask-drag-ghost); the padding keeps the content in place.
+                        sRow.setPadding(UiStyle.dp(ctx, 12), 0, reorderable ? 0 : UiStyle.dp(ctx, 12), 0);
 
                         TaskCheckboxView scb = new TaskCheckboxView(ctx, true);
                         scb.bind(sub.optBoolean("done"), p, false, host.hapticsEnabled());
@@ -1032,10 +1036,16 @@ final class TaskAndNoteScreens {
                         // The box 12.5px in from the column (its centre at 66.5px), the title at 88px.
                         scblp.leftMargin = -UiStyle.dp(ctx, 7.5f);
                         scblp.rightMargin = UiStyle.dp(ctx, 1.5f);
+                        // The 44px box view centred on the first line, 24px down the row.
+                        scblp.topMargin = UiStyle.dp(ctx, 2);
                         sRow.addView(scb, scblp);
 
                         EditText sEdit = borderlessInput(ctx, p, fonts, "Subtask", 15, true);
                         sEdit.setText(subTitleOrig);
+                        // 24px lines in 12px of padding, so the first line's middle is 24px down, level with the box.
+                        sEdit.setPadding(0, UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 12));
+                        sEdit.setMinHeight(UiStyle.dp(ctx, 48));
+                        if (android.os.Build.VERSION.SDK_INT >= 28) sEdit.setLineHeight(UiStyle.dp(ctx, 24));
                         sEdit.setOnFocusChangeListener((v, hasFocus) -> {
                             if (!hasFocus) {
                                 String nt = sEdit.getText().toString().trim();
@@ -1052,6 +1062,20 @@ final class TaskAndNoteScreens {
                         LinearLayout.LayoutParams selp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
                         if (reorderable) selp.rightMargin = UiStyle.dp(ctx, 10);
                         sRow.addView(sEdit, selp);
+                        // Measured, not assumed: the box and handle are moved onto the middle of the title's first line
+                        // as the font draws it. On the row, which lays out after all three are placed.
+                        sRow.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                            android.text.Layout tl = sEdit.getLayout();
+                            if (tl == null) return;
+                            android.graphics.Paint.FontMetrics fm = sEdit.getPaint().getFontMetrics();
+                            float mid = sEdit.getTop() + sEdit.getTotalPaddingTop() + tl.getLineBaseline(0)
+                                    + (fm.ascent + fm.descent) / 2f;
+                            for (int c = 0; c < sRow.getChildCount(); c++) {
+                                View child = sRow.getChildAt(c);
+                                if (child == sEdit) continue;
+                                child.setTranslationY(mid - (child.getTop() + child.getHeight() / 2f));
+                            }
+                        });
                         if (reorderable) {
                             NoticasIcons.IconView grip = new NoticasIcons.IconView(ctx, "grip", 20f, p.fieldLine);
                             grip.setContentDescription("Drag " + subTitleOrig + " to reorder");
@@ -1075,7 +1099,10 @@ final class TaskAndNoteScreens {
                         }
                         subRows.add(sRow);
                         subIds.add(subId);
-                        subtasksCol.addView(sRow);
+                        LinearLayout.LayoutParams srlp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        srlp.leftMargin = -UiStyle.dp(ctx, 12);
+                        subtasksCol.addView(sRow, srlp);
                     }
                 }
 

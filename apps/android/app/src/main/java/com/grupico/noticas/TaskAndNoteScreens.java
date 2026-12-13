@@ -831,8 +831,8 @@ final class TaskAndNoteScreens {
         panel.addView(detailsRow, drlp);
 
         // URL links row
-        LinearLayout linksRow = new LinearLayout(ctx);
-        linksRow.setOrientation(LinearLayout.VERTICAL);
+        // .item-links: wraps, 16px between links, no gap between lines.
+        LinearLayout linksRow = new WrapRow(ctx, UiStyle.dp(ctx, 16), 0);
         LinearLayout.LayoutParams lrlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lrlp.leftMargin = UiStyle.dp(ctx, 34);
@@ -844,8 +844,8 @@ final class TaskAndNoteScreens {
         refreshLinks.run();
 
         // Image gallery
-        LinearLayout imgRow = new LinearLayout(ctx);
-        imgRow.setOrientation(LinearLayout.HORIZONTAL);
+        // .image-field-images: wraps with an 8px gap.
+        LinearLayout imgRow = new WrapRow(ctx, UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 8));
         LinearLayout.LayoutParams irlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         irlp.leftMargin = UiStyle.dp(ctx, 34);
@@ -1233,8 +1233,8 @@ final class TaskAndNoteScreens {
         scroll.addView(body);
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        LinearLayout imgRow = new LinearLayout(ctx);
-        imgRow.setOrientation(LinearLayout.HORIZONTAL);
+        // .image-field-images: wraps with an 8px gap.
+        LinearLayout imgRow = new WrapRow(ctx, UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 8));
         LinearLayout.LayoutParams irlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         irlp.bottomMargin = UiStyle.dp(ctx, 16);
@@ -1283,8 +1283,8 @@ final class TaskAndNoteScreens {
         body.addView(detailsInput, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        LinearLayout linksRow = new LinearLayout(ctx);
-        linksRow.setOrientation(LinearLayout.VERTICAL);
+        // .item-links: wraps, 16px between links, no gap between lines.
+        LinearLayout linksRow = new WrapRow(ctx, UiStyle.dp(ctx, 16), 0);
         LinearLayout.LayoutParams lrlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lrlp.topMargin = UiStyle.dp(ctx, 8);
@@ -1815,7 +1815,7 @@ final class TaskAndNoteScreens {
             tile.setOnClickListener(v -> showImageViewer(ctx, listSharedId, images, idx, host, onRemoveAt));
             tile.addView(circularRemoveBadge(ctx, () -> onRemoveAt.accept(idx)));
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(size, size);
-            tlp.rightMargin = UiStyle.dp(ctx, 8);
+            if (!(strip instanceof WrapRow)) tlp.rightMargin = UiStyle.dp(ctx, 8);
             strip.addView(tile, tlp);
         }
     }

@@ -39,9 +39,9 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
 - [~] Drag and drop: done: ghost 1.04 + 2px accent outline, rows move 160ms, pickup/slot haptics, subtask handles on
       the task page, a parent carries its subtasks drawn under it, sideways indent (40px) / outdent (20px) with the
       row snapping to the subtask indent, and the web's nesting rule (dropped inside a group it joins it; a parent stays
-      top level and goes past another's subtasks), a 350ms hold to pick up whatever the phone's long-press
+      top level and goes past another's subtasks), the nesting arrow (muted, fading in at the parent's check column), a 350ms hold to pick up whatever the phone's long-press
       delay. Open: placeholder gap,
-      nesting arrow, dragging a completed task out of Completed. A task dragged past its list's Completed header
+      dragging a completed task out of Completed. A task dragged past its list's Completed header
       (step haptic) is completed where it is let go. A card let go over another list's tab (lit with the hover
       highlight) goes to the top of that list; still open: holding there 500ms to open the list, categories, edge
       paging 650ms. List tabs are draggable: a 350ms hold lifts a tab, the others make way in 190ms, and a hold that

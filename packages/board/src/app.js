@@ -73,6 +73,7 @@ import { createImageLibrary, recoveryImages } from './image-library.js';
 import {
   addImageFiles, choosingImages, closeImageSourceMenu, closeImageViewer, draggingFiles, imageAddHTML, imageFiles, imagesHTML, imagesToPrepare, imageViewerOpen, markImageDrop, pickImages, showImageViewer, showImages,
 } from './image-views.js';
+import { closeImageEditor } from './image-editor.js';
 import { lookForRelease, noteQuietReload, onRelease, quietReloadAllowed, releaseReady, releasesWatched } from './release-update.js';
 import { androidUpdate, checkAndroidRelease, onAndroidUpdate } from './android-update.js';
 import { createBannerMotion, pulseBanner, slideOut } from './banner-motion.js';
@@ -3454,6 +3455,12 @@ function addTask(listId, { after = '' } = {}) {
         renderPictures();
         return true;
       },
+      replace(image, edited) {
+        if (activeInlineEdit !== finish || !pictures.some(kept => kept.id === image.id)) return false;
+        pictures = pictures.map(kept => kept.id === image.id ? edited : kept);
+        renderPictures();
+        return true;
+      },
     });
   }, { signal: events.signal });
   events.addControl(imageStrip);
@@ -4905,6 +4912,19 @@ function removeCardImage(categoryId, listId, taskId, imageId) {
   return true;
 }
 
+// Puts an edited copy of a saved note's or task's image in its place on the board. The old file goes a day after
+// nothing uses it.
+function replaceCardImage(categoryId, listId, taskId, imageId, edited) {
+  const locate = () => state.categories.find(cat => cat.id === categoryId)?.lists.find(list => list.id === listId)?.tasks.find(item => item.id === taskId);
+  const images = locate()?.images ?? [];
+  if (!images.some(image => image.id === imageId)) return false;
+  if (!dispatch({ type: 'task.images', categoryId, listId, taskId, images: images.map(image => image.id === imageId ? edited : image) },
+    { render: false, message: t.imageEdited })) return false;
+  refreshCardImages(taskId, locate());
+  sync?.wake();
+  return true;
+}
+
 function restoreCardImage(banner) {
   const restore = banner?.imageRestore;
   if (!restore) return;
@@ -4994,6 +5014,9 @@ function openCardImage(card, imageId, event) {
     },
     remove(image) {
       return removeEditedCardImage(categoryId, listId, taskId, image.id, { fromViewer: true });
+    },
+    replace(image, edited) {
+      return replaceCardImage(categoryId, listId, taskId, image.id, edited);
     },
   });
 }
@@ -7295,7 +7318,7 @@ if (sync) {
 }
 
 if (android) window.noticasBack = () => {
-  if (closeImageSourceMenu() || closeImageViewer()) return true;
+  if (closeImageSourceMenu() || closeImageEditor() || closeImageViewer()) return true;
   if (reminderPickerOpen()) closeReminderPicker();
   else if (dragController?.isDragging()) dragController.cancel();
   else if (categoryManagerDrag?.isDragging()) categoryManagerDrag.cancel();

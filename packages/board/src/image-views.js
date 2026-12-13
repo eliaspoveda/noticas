@@ -7,6 +7,7 @@ import { UnreadableImageError } from './image-shrink.js';
 import { playSound } from './sounds.js';
 import { isAndroid } from './platform.js';
 import { ease, prefersReducedMotion } from './motion.js';
+import { editImage } from './image-editor.js';
 
 // A card shows this many images; the last one says how many more there are.
 const CARD_IMAGES = 3;
@@ -317,11 +318,14 @@ export function closeImageViewer() {
  * @param {{
  *   library: ReturnType<typeof import('./image-library.js').createImageLibrary>, images: import('./core.js').ImageRef[],
  *   index?: number, remove?: ((image: import('./core.js').ImageRef) => boolean) | null,
+ *   replace?: ((image: import('./core.js').ImageRef, edited: import('./core.js').ImageRef) => boolean) | null,
  *   returnTo?: HTMLElement | (() => HTMLElement | null) | null,
  * }} options
  * `remove` takes the shown image off its note or task and says whether it could; without it the viewer only shows.
+ * `replace` puts an edited copy of the shown image in its place and says whether it could; without it the image
+ * can't be edited.
  */
-export function showImageViewer({ library, images, index = 0, remove = null, returnTo = null }) {
+export function showImageViewer({ library, images, index = 0, remove = null, replace = null, returnTo = null }) {
   closeImageViewer();
   images = [...images];
   const dialog = document.createElement('dialog');
@@ -331,7 +335,8 @@ export function showImageViewer({ library, images, index = 0, remove = null, ret
     <header>
       <button type="button" class="icon-button" data-viewer="close" aria-label="${t.close}">${icon('close')}</button>
       <span class="image-viewer-count" aria-live="polite"></span>
-      ${remove ? `<button type="button" class="icon-button" data-viewer="remove" aria-label="${t.removeImage}">${icon('trash')}</button>` : ''}
+      ${replace ? `<button type="button" class="icon-button" data-viewer="edit" aria-label="${t.editImage}" data-tooltip="${t.editImage}">${icon('edit')}</button>` : ''}
+      ${remove ? `<button type="button" class="icon-button" data-viewer="remove" aria-label="${t.removeImage}" data-tooltip="${t.removeImage}">${icon('trash')}</button>` : ''}
     </header>
     <div class="image-viewer-stage">
       <button type="button" class="icon-button" data-viewer="previous" aria-label="${t.previousImage}">${icon('chevron-left')}</button>
@@ -344,6 +349,8 @@ export function showImageViewer({ library, images, index = 0, remove = null, ret
   const count = /** @type {HTMLElement} */ (dialog.querySelector('.image-viewer-count'));
   const previous = /** @type {HTMLButtonElement} */ (dialog.querySelector('[data-viewer="previous"]'));
   const next = /** @type {HTMLButtonElement} */ (dialog.querySelector('[data-viewer="next"]'));
+  const editButton = /** @type {HTMLButtonElement | null} */ (dialog.querySelector('[data-viewer="edit"]'));
+  let editing = false;
 
   function show(position) {
     index = Math.max(0, Math.min(images.length - 1, position));
@@ -354,11 +361,13 @@ export function showImageViewer({ library, images, index = 0, remove = null, ret
     next.disabled = index === images.length - 1;
     img.removeAttribute('src');
     img.hidden = true;
+    if (editButton) editButton.disabled = true;
     status.textContent = t.imageLoading;
     void library.url(image).then(url => {
       if (images[index] !== image || !dialog.open) return;
       status.textContent = url ? '' : t.imageUnavailable;
       if (!url) return;
+      if (editButton) editButton.disabled = false;
       img.src = url;
       img.hidden = false;
     });
@@ -374,6 +383,31 @@ export function showImageViewer({ library, images, index = 0, remove = null, ret
   }
   const handle = { close };
 
+  // Edits the shown picture over the viewer; saved, the edited copy takes the picture's place.
+  async function edit() {
+    const image = images[index];
+    const url = img.getAttribute('src');
+    if (!replace || !url || editing) return;
+    editing = true;
+    try {
+      const blob = await editImage({ url, returnTo: editButton });
+      if (!blob || viewer !== handle) return;
+      let edited;
+      try { edited = await library.add(blob); }
+      catch {
+        status.textContent = t.imageFailed;
+        return;
+      }
+      const at = images.indexOf(image);
+      if (at < 0 || viewer !== handle || !replace(image, edited)) return;
+      images[at] = edited;
+      playSound('image');
+      show(at);
+    } finally {
+      editing = false;
+    }
+  }
+
   dialog.addEventListener('click', event => {
     const control = /** @type {HTMLElement} */ (event.target).closest('[data-viewer]');
     // A click beside the image closes the viewer, as the dimmed page around a dialog does.
@@ -385,6 +419,7 @@ export function showImageViewer({ library, images, index = 0, remove = null, ret
     if (action === 'close') close();
     else if (action === 'previous') show(index - 1);
     else if (action === 'next') show(index + 1);
+    else if (action === 'edit') void edit();
     else if (action === 'remove' && remove?.(images[index])) {
       images.splice(index, 1);
       if (images.length) show(index);
@@ -590,6 +625,8 @@ export function attachImageField({ field, scope, addButton: given = null, librar
     showImageViewer({
       library, images: current, index: current.findIndex(image => image.id === tile.dataset.imageId), returnTo: addButton,
       remove,
+      replace: (image, edited) => current.some(item => item.id === image.id)
+        && set(current.map(item => item.id === image.id ? edited : item)),
     });
   }, { signal });
   scope.addEventListener('paste', event => {

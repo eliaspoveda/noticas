@@ -101,6 +101,17 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         this.hapticsEnabled = haptics;
     }
 
+    /** The IDs of a card's pictures, in order. */
+    private static String imageIds(JSONArray images) {
+        if (images == null) return "";
+        StringBuilder ids = new StringBuilder();
+        for (int i = 0; i < images.length(); i++) {
+            JSONObject ref = images.optJSONObject(i);
+            ids.append(ref != null ? ref.optString("id") : "").append(',');
+        }
+        return ids.toString();
+    }
+
     private static boolean jsonEquals(Object a, Object b) {
         if (a == b) return true;
         if (a == null || b == null) return false;
@@ -1052,8 +1063,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 }
                 @Override public boolean areContentsTheSame(int o, int n) {
                     Row a = rows.get(o), b = next.get(n);
-                    int aImgs = a.images != null ? a.images.length() : 0;
-                    int bImgs = b.images != null ? b.images.length() : 0;
                     return a.type == b.type
                             && a.firstInGroup == b.firstInGroup
                             && a.lastInGroup == b.lastInGroup
@@ -1065,7 +1074,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                             && a.reminderText.equals(b.reminderText)
                             && a.reminderOverdue == b.reminderOverdue
                             && a.reminderRepeats == b.reminderRepeats
-                            && aImgs == bImgs
+                            // By ID, so an edited picture, which takes another's place, is drawn.
+                            && imageIds(a.images).equals(imageIds(b.images))
                             && a.completedCount == b.completedCount
                             && a.completedExpanded == b.completedExpanded;
                 }

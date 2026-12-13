@@ -56,6 +56,9 @@ public final class NoticasCore {
             String storageDir, String supabaseUrl, String publishableKey,
             String taskId, byte[] jpegBytes, int width, int height, long nowMs);
 
+    /** Keeps an edited picture on this device as a new image; returns its reference, or an error, as JSON. */
+    public static native String nativeStoreImage(String storageDir, byte[] jpegBytes, int width, int height);
+
     public static native byte[] nativeLoadImage(
             String storageDir, String supabaseUrl, String publishableKey,
             String listSharedId, String imageRefJson);

@@ -84,6 +84,10 @@ public final class NoticasIcons {
         add("dots-vertical", ShapeSpec.r(11f, 4f, 2f, 2f, 0f), ShapeSpec.r(11f, 11f, 2f, 2f, 0f), ShapeSpec.r(11f, 18f, 2f, 2f, 0f));
         add("person", ShapeSpec.c(12f, 8f, 3f), ShapeSpec.p("M5 20v-1a7 7 0 0 1 14 0v1"));
         add("edit", ShapeSpec.p("m14 5 5 5M4 20l5-1L21 7a2 2 0 0 0-5-5L4 14z"));
+        // The picture editor's tools: turn left, crop and step back.
+        add("rotate", ShapeSpec.p("M4.5 9.5A8 8 0 1 1 4 14"), ShapeSpec.p("M4 4.5v5h5"));
+        add("crop", ShapeSpec.p("M7 3v14h14M3 7h14v14"));
+        add("undo", ShapeSpec.p("M9 14 4 9l5-5"), ShapeSpec.p("M4 9h10.5a5.5 5.5 0 0 1 0 11H11"));
         add("trash", ShapeSpec.p("M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"));
         add("grip", ShapeSpec.p("M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01", 3f));
         add("monitor", ShapeSpec.r(3f, 4f, 18f, 12f, 2f), ShapeSpec.p("M8 20h8M12 16v4"));

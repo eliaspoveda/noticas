@@ -121,6 +121,9 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
       keeps its shape, subtask indent only under its parent; the empty-list hint is centred on phones as on the web; an
       empty category shows the dashed "+ Add list" slot; notes share the list's height as note-clamp.js does; untitled
       note text at 13px in ink; the tab strip's 48px tabs, gap under the title, 12px right inset and edge fade.
+- [x] Editing a picture (image-editor.js): Edit in the viewer opens ImageEditor (rotate left, crop with corner
+      handles, draw in six colours, Undo, Save); the edited copy is kept as a new image (nativeStoreImage) and takes
+      the old one's place with task.images, and the board redraws a card whose pictures changed by ID.
 - [x] Haptics: confirm only on complete; step (SEGMENT_TICK) on list landing and category change; pickup and slot
       in drags, as the WebView bridge mapped them.
 - [x] Back button order (W app.js:7239-7256): with nothing open, Back sends the app to the background (moveTaskToBack)

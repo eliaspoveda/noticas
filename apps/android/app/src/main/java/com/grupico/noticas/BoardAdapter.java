@@ -1289,7 +1289,16 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 title.setText(primary);
                 title.setTypeface(fonts.regular);
                 title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-                title.setLineSpacing(UiStyle.dp(ctx, 3), 1f);
+                // .task-title-text: 22px lines, the first centred on the box (the box's centre is 22dp down the
+                // 44dp check, which starts at the row's top), at any font size: the gap above the words comes from
+                // the font's own height instead of a fixed 10dp.
+                title.setIncludeFontPadding(false);
+                android.graphics.Paint.FontMetrics fm = title.getPaint().getFontMetrics();
+                float content = fm.descent - fm.ascent;
+                float pitch = Math.max(UiStyle.dp(ctx, 22), content);
+                title.setLineSpacing(pitch - content, 1f);
+                textCol.setPadding(0, Math.max(0, Math.round(UiStyle.dp(ctx, 22) - content / 2f)), 0,
+                        UiStyle.dp(ctx, 10));
                 title.setMaxLines(6);
                 title.setEllipsize(TextUtils.TruncateAt.END);
                 // Noticas completed tasks keep full foreground ink with NO strikethrough.

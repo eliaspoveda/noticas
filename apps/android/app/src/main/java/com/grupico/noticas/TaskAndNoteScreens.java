@@ -247,7 +247,8 @@ final class TaskAndNoteScreens {
         scroll.setFillViewport(false);
         LinearLayout panel = new LinearLayout(ctx);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 4));
+        // .task-screen-panel: 12px 20px 0. The measures below are main's sheet's, taken from its layout.
+        panel.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 20), 0);
         scroll.addView(panel);
 
         // Top row: Category / List destination picker + Add image icon
@@ -268,14 +269,19 @@ final class TaskAndNoteScreens {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         NoticasIcons.IconView placeChev = new NoticasIcons.IconView(ctx, "chevron-down", 16f, p.muted);
         LinearLayout.LayoutParams pclp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16));
-        pclp.leftMargin = UiStyle.dp(ctx, 6);
+        pclp.leftMargin = UiStyle.dp(ctx, 8);
         placeBtn.addView(placeChev, pclp);
         topRow.addView(placeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         NoticasIcons.IconView addImgBtn = new NoticasIcons.IconView(ctx, "image", 22f, p.quietIcon);
         addImgBtn.setContentDescription("Add image");
-        topRow.addView(addImgBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
-        panel.addView(topRow);
+        // A 48px button reaching 16px into the panel's right padding, its row 4px down with the picker centred on it.
+        topRow.addView(addImgBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
+        LinearLayout.LayoutParams topLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        topLp.topMargin = UiStyle.dp(ctx, 4);
+        topLp.rightMargin = -UiStyle.dp(ctx, 16);
+        panel.addView(topRow, topLp);
 
         // Title row: decorative checkbox + 22sp borderless title
         LinearLayout titleRow = new LinearLayout(ctx);
@@ -283,16 +289,18 @@ final class TaskAndNoteScreens {
         titleRow.setGravity(Gravity.TOP);
         LinearLayout.LayoutParams trlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        trlp.topMargin = UiStyle.dp(ctx, 4);
+        trlp.topMargin = UiStyle.dp(ctx, 10);
 
         View decoCheck = new View(ctx);
         decoCheck.setBackground(UiStyle.sharpBox(0x00000000, p.foreground, UiStyle.dp(ctx, 1.6f)));
         LinearLayout.LayoutParams dclp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 17), UiStyle.dp(ctx, 17));
-        dclp.topMargin = UiStyle.dp(ctx, 10);
-        dclp.rightMargin = UiStyle.dp(ctx, 16);
+        dclp.topMargin = UiStyle.dp(ctx, 8);
+        dclp.leftMargin = UiStyle.dp(ctx, 2);
+        dclp.rightMargin = UiStyle.dp(ctx, 19);
         titleRow.addView(decoCheck, dclp);
 
         EditText titleInput = borderlessInput(ctx, p, fonts, "Title", 22, true);
+        fieldLines(ctx, titleInput, 28.6f, 0, 0, 44);
         titleInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
         titleRow.addView(titleInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         panel.addView(titleRow, trlp);
@@ -303,15 +311,16 @@ final class TaskAndNoteScreens {
         detailsRow.setGravity(Gravity.TOP);
         LinearLayout.LayoutParams drlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        drlp.topMargin = UiStyle.dp(ctx, 6);
+        drlp.topMargin = UiStyle.dp(ctx, 8);
 
         NoticasIcons.IconView notesIcon = new NoticasIcons.IconView(ctx, "notes", 20f, p.quietIcon);
         LinearLayout.LayoutParams nilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
         nilp.topMargin = UiStyle.dp(ctx, 10);
-        nilp.rightMargin = UiStyle.dp(ctx, 14);
+        nilp.rightMargin = UiStyle.dp(ctx, 18);
         detailsRow.addView(notesIcon, nilp);
 
         EditText detailsInput = borderlessInput(ctx, p, fonts, "Add description", 15, false);
+        fieldLines(ctx, detailsInput, 24f, 8, 12, 44);
         attachBulletContinuation(detailsInput);
         detailsRow.addView(detailsInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         panel.addView(detailsRow, drlp);
@@ -332,7 +341,7 @@ final class TaskAndNoteScreens {
         remRow.setMinimumHeight(UiStyle.dp(ctx, 44));
         LinearLayout.LayoutParams rrlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rrlp.topMargin = UiStyle.dp(ctx, 8);
+        rrlp.topMargin = UiStyle.dp(ctx, 10);
         panel.addView(remRow, rrlp);
 
         // Subtasks draft container (hidden in noteDraft)
@@ -340,8 +349,8 @@ final class TaskAndNoteScreens {
         subtasksCol.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams sclp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sclp.leftMargin = UiStyle.dp(ctx, 34);
-        sclp.topMargin = UiStyle.dp(ctx, 4);
+        sclp.leftMargin = UiStyle.dp(ctx, 38);
+        sclp.topMargin = UiStyle.dp(ctx, 8);
         panel.addView(subtasksCol, sclp);
 
         // Footer with right-aligned Save (.primary-button)
@@ -438,15 +447,16 @@ final class TaskAndNoteScreens {
             LinearLayout row = new LinearLayout(ctx);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setMinimumHeight(UiStyle.dp(ctx, 44));
+            row.setMinimumHeight(UiStyle.dp(ctx, 48));
 
             View sq = new View(ctx);
-            sq.setBackground(UiStyle.sharpBox(0x00000000, p.quietIcon, UiStyle.dp(ctx, 1.4f)));
-            LinearLayout.LayoutParams sqlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 15), UiStyle.dp(ctx, 15));
-            sqlp.rightMargin = UiStyle.dp(ctx, 12);
+            sq.setBackground(UiStyle.sharpBox(0x00000000, p.quietIcon, UiStyle.dp(ctx, 1.6f)));
+            LinearLayout.LayoutParams sqlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 17), UiStyle.dp(ctx, 17));
+            sqlp.rightMargin = UiStyle.dp(ctx, 13);
             row.addView(sq, sqlp);
 
             EditText st = borderlessInput(ctx, p, fonts, "Add subtask", 15, true);
+            fieldLines(ctx, st, 24f, 12, 12, 48);
             st.addTextChangedListener(new TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
                 @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
@@ -1645,6 +1655,24 @@ final class TaskAndNoteScreens {
                 return false;
             }
         });
+    }
+
+    /**
+     * A field's lines as main's sheet sets them: `lineHeightPx` CSS lines with the text centred in each, `padTop` and
+     * `padBottom` px around them, and at least `minHeightPx` tall.
+     */
+    private static void fieldLines(Context ctx, EditText et, float lineHeightPx, int padTop, int padBottom, int minHeightPx) {
+        et.setIncludeFontPadding(false);
+        android.graphics.Paint.FontMetrics fm = et.getPaint().getFontMetrics();
+        float content = fm.descent - fm.ascent;
+        float line = Math.max(UiStyle.dp(ctx, lineHeightPx), content);
+        float half = (line - content) / 2f;
+        // The extra spacing goes under each line, the last one too, so the half that belongs above the first line
+        // moves into the top padding and comes off the bottom.
+        et.setLineSpacing(line - content, 1f);
+        et.setPadding(0, Math.round(UiStyle.dp(ctx, padTop) + half), 0,
+                Math.max(0, Math.round(UiStyle.dp(ctx, padBottom) - half)));
+        et.setMinHeight(UiStyle.dp(ctx, minHeightPx));
     }
 
     private static EditText borderlessInput(

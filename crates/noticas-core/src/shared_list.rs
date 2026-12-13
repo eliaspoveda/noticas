@@ -1,0 +1,892 @@
+use crate::crypto::is_uuid_lower;
+use crate::error::{CoreError, CoreResult};
+use crate::model::{
+    fit_to_list, is_valid_icon, trash_expired, truncate_utf16, utf16_len, validate_state, Category,
+    Item, List, TrashEntry, Workspace, LIST_ITEM_LIMIT, LIST_NAME_LIMIT, TRASH_LIMIT,
+};
+use crate::shared_crypto::MAX_SHARED_LIST_BYTES;
+use crate::unicode_tables::js_trim;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use std::cmp::Ordering;
+use std::collections::{HashMap, HashSet};
+
+pub const SHARED_LIST_VERSION: u64 = 1;
+pub const SHARED_CATEGORY_VERSION: u64 = 1;
+
+/// 32-bit FNV-1a hash over UTF-16 code units matching `shared-lists.js:markOf`.
+pub fn mark_of(text: &str) -> String {
+    let mut mark: u32 = 2_166_136_261;
+    let mut len: usize = 0;
+    for code in text.encode_utf16() {
+        mark = (mark ^ (code as u32)).wrapping_mul(16_777_619);
+        len += 1;
+    }
+    format!("{}.{}", to_radix36(len as u64), to_radix36(mark as u64))
+}
+
+pub fn to_radix36(mut n: u64) -> String {
+    if n == 0 {
+        return "0".to_string();
+    }
+    const DIGITS: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    let mut buf = Vec::new();
+    while n > 0 {
+        buf.push(DIGITS[(n % 36) as usize]);
+        n /= 36;
+    }
+    buf.reverse();
+    String::from_utf8(buf).unwrap()
+}
+
+/// UTF-16 lexicographic comparison matching JavaScript `<` / `>` string ordering!
+pub fn cmp_utf16(a: &str, b: &str) -> Ordering {
+    a.encode_utf16().cmp(b.encode_utf16())
+}
+
+pub fn json_newer(mine: Option<&Value>, mine_at: i64, theirs: Option<&Value>, theirs_at: i64) -> bool {
+    if mine_at != theirs_at {
+        return mine_at > theirs_at;
+    }
+    let m_str = serde_json::to_string(mine.unwrap_or(&Value::Null)).unwrap_or_default();
+    let t_str = serde_json::to_string(theirs.unwrap_or(&Value::Null)).unwrap_or_default();
+    cmp_utf16(&m_str, &t_str) == Ordering::Greater
+}
+
+fn time_of_field(item: &Item, field: &str) -> i64 {
+    let Some(ref at) = item.at else {
+        return 0;
+    };
+    at.get(field)
+        .and_then(|v| v.as_i64())
+        .or_else(|| at.get("_").and_then(|v| v.as_i64()))
+        .unwrap_or(0)
+}
+
+fn item_to_field_map(item: &Item) -> Map<String, Value> {
+    match serde_json::to_value(item) {
+        Ok(Value::Object(mut m)) => {
+            m.remove("reminder");
+            m
+        }
+        _ => Map::new(),
+    }
+}
+
+pub fn shared_list_fits(content: &Value) -> bool {
+    let len = content
+        .get("tasks")
+        .and_then(|v| v.as_array())
+        .map(|a| a.len())
+        .unwrap_or(usize::MAX);
+    if len > LIST_ITEM_LIMIT {
+        return false;
+    }
+    let Ok(text) = serde_json::to_string(content) else {
+        return false;
+    };
+    text.len() <= MAX_SHARED_LIST_BYTES
+}
+
+pub fn validate_list_standalone(name: &str, kind: Option<&str>, tasks: &[Item], trash: &[TrashEntry]) -> bool {
+    let cat_id = "shared-cat-validate".to_string();
+    let list_id = "list".to_string();
+    let ws = Workspace {
+        version: 1,
+        selected_id: None,
+        haptics: true,
+        categories: vec![Category {
+            id: cat_id.clone(),
+            name: "Shared".to_string(),
+            icon: None,
+            lists: vec![List {
+                id: list_id.clone(),
+                name: name.to_string(),
+                kind: kind.map(|s| s.to_string()),
+                sort_order: None,
+                tasks: tasks.to_vec(),
+                shared_id: None,
+                shared: None,
+                reminders: None,
+                sharing: None,
+                unavailable: None,
+            }],
+            shared_category_id: None,
+            shared_category: None,
+            sharing: None,
+        }],
+        trash: trash
+            .iter()
+            .cloned()
+            .map(|mut e| {
+                e.category_id = Some(cat_id.clone());
+                e.list_id = Some(list_id.clone());
+                e
+            })
+            .collect(),
+    };
+    validate_state(&ws)
+}
+
+fn clamp_times(val: Option<&Value>, now_ms: i64) -> Option<Map<String, Value>> {
+    let obj = val?.as_object()?;
+    let mut at = Map::new();
+    for (k, v) in obj {
+        if let Some(t) = v.as_i64() {
+            if t >= 0 {
+                at.insert(k.clone(), Value::from(t.min(now_ms)));
+            }
+        }
+    }
+    if at.is_empty() {
+        None
+    } else {
+        Some(at)
+    }
+}
+
+fn read_item_val(val: &Value, now_ms: i64) -> CoreResult<Item> {
+    let Some(obj) = val.as_object() else {
+        return Err(CoreError::InvalidSharedList);
+    };
+    if !obj.get("title").is_some_and(|v| v.is_string())
+        || !obj.get("details").is_some_and(|v| v.is_string())
+    {
+        return Err(CoreError::InvalidSharedList);
+    }
+    let mut clean = obj.clone();
+    clean.remove("reminder");
+    let at = clamp_times(clean.remove("at").as_ref(), now_ms);
+    if let Some(a) = at {
+        clean.insert("at".to_string(), Value::Object(a));
+    }
+    serde_json::from_value::<Item>(Value::Object(clean)).map_err(|_| CoreError::InvalidSharedList)
+}
+
+fn read_replaced(val: Option<&Value>, now_ms: i64) -> Option<Value> {
+    let obj = val?.as_object()?;
+    let id = obj.get("id")?.as_str()?;
+    let field = obj.get("field")?.as_str()?;
+    if !matches!(field, "title" | "details") {
+        return None;
+    }
+    let mut out = Map::new();
+    out.insert("id".to_string(), Value::String(id.to_string()));
+    out.insert("field".to_string(), Value::String(field.to_string()));
+    if let Some(t) = obj.get("at").and_then(|v| v.as_i64()) {
+        if t >= 0 {
+            out.insert("at".to_string(), Value::from(t.min(now_ms)));
+        }
+    }
+    Some(Value::Object(out))
+}
+
+/// Exact port of `packages/core/src/shared-list.js:readSharedList`.
+pub fn read_shared_list(raw: &Value, now_ms: i64) -> CoreResult<Value> {
+    let Some(obj) = raw.as_object() else {
+        return Err(CoreError::InvalidSharedList);
+    };
+    let ver = obj.get("version").and_then(|v| v.as_u64()).unwrap_or(0);
+    if ver > SHARED_LIST_VERSION {
+        return Err(CoreError::NewerWorkspace);
+    }
+    let Some(name) = obj.get("name").and_then(|v| v.as_str()) else {
+        return Err(CoreError::InvalidSharedList);
+    };
+    let kind = obj.get("kind").and_then(|v| v.as_str());
+    if ver != SHARED_LIST_VERSION
+        || js_trim(name).is_empty()
+        || utf16_len(name) > LIST_NAME_LIMIT
+        || (obj.contains_key("kind") && kind != Some("notes"))
+    {
+        return Err(CoreError::InvalidSharedList);
+    }
+    let Some(raw_tasks) = obj.get("tasks").and_then(|v| v.as_array()) else {
+        return Err(CoreError::InvalidSharedList);
+    };
+    let Some(raw_trash) = obj.get("trash").and_then(|v| v.as_array()) else {
+        return Err(CoreError::InvalidSharedList);
+    };
+    if raw_tasks.len() > LIST_ITEM_LIMIT {
+        return Err(CoreError::InvalidSharedList);
+    }
+    let mut tasks = Vec::with_capacity(raw_tasks.len());
+    for t in raw_tasks {
+        tasks.push(read_item_val(t, now_ms)?);
+    }
+    fit_to_list(kind == Some("notes"), &mut tasks, now_ms);
+
+    let mut trash = Vec::new();
+    for entry in raw_trash {
+        let Some(eobj) = entry.as_object() else {
+            return Err(CoreError::InvalidSharedList);
+        };
+        if eobj.get("kind").and_then(|v| v.as_str()) != Some("task") {
+            return Err(CoreError::InvalidSharedList);
+        }
+        let Some(ent_val) = eobj.get("entity") else {
+            return Err(CoreError::InvalidSharedList);
+        };
+        let item = read_item_val(ent_val, now_ms)?;
+        let Some(index) = eobj.get("index").and_then(|v| v.as_u64()) else {
+            return Err(CoreError::InvalidSharedList);
+        };
+        let children = match eobj.get("children") {
+            None => None,
+            Some(cv) => {
+                let Some(arr) = cv.as_array() else {
+                    return Err(CoreError::InvalidSharedList);
+                };
+                if arr.is_empty() {
+                    None
+                } else {
+                    let mut ch = Vec::with_capacity(arr.len());
+                    for c in arr {
+                        ch.push(read_item_val(c, now_ms)?);
+                    }
+                    Some(ch)
+                }
+            }
+        };
+        let deleted = eobj.get("deleted").and_then(|v| v.as_i64());
+        let replaced = read_replaced(eobj.get("replaced"), now_ms);
+        let te = TrashEntry {
+            kind: "task".to_string(),
+            entity: serde_json::to_value(&item).unwrap(),
+            index: index as usize,
+            category_id: None,
+            list_id: None,
+            children,
+            deleted,
+            shared: None,
+            replaced,
+        };
+        if !trash_expired(&te, now_ms) {
+            trash.push(te);
+        }
+    }
+    if trash.len() > TRASH_LIMIT {
+        trash = trash.split_off(trash.len() - TRASH_LIMIT);
+    }
+    if !validate_list_standalone(name, kind, &tasks, &trash) {
+        return Err(CoreError::InvalidSharedList);
+    }
+
+    let known = ["version", "name", "kind", "tasks", "trash", "at"];
+    let mut out = Map::new();
+    for (k, v) in obj {
+        if !known.contains(&k.as_str()) {
+            out.insert(k.clone(), v.clone());
+        }
+    }
+    out.insert("version".to_string(), Value::from(SHARED_LIST_VERSION));
+    out.insert("name".to_string(), Value::String(name.to_string()));
+    out.insert("tasks".to_string(), serde_json::to_value(&tasks).unwrap());
+    out.insert("trash".to_string(), serde_json::to_value(&trash).unwrap());
+    if let Some(k) = kind {
+        out.insert("kind".to_string(), Value::String(k.to_string()));
+    }
+    if let Some(at) = clamp_times(obj.get("at"), now_ms) {
+        out.insert("at".to_string(), Value::Object(at));
+    }
+    let val = Value::Object(out);
+    if !shared_list_fits(&val) {
+        return Err(CoreError::InvalidSharedList);
+    }
+    Ok(val)
+}
+
+/// Stamps per-field monotonic LWW timestamps on a shared list content object (`shared-list.js:stampSharedList`).
+pub fn stamp_shared_list(previous: Option<&Value>, next_list: &List, trash: &[TrashEntry], now_ms: i64) -> Value {
+    let prev_obj = previous.and_then(|v| v.as_object());
+    let prev_at = prev_obj.and_then(|o| o.get("at")).and_then(|v| v.as_object());
+    let prev_name = prev_obj.and_then(|o| o.get("name")).and_then(|v| v.as_str());
+    let prev_kind = prev_obj.and_then(|o| o.get("kind")).and_then(|v| v.as_str());
+
+    let mut list_at = prev_at.cloned();
+    if previous.is_some() && prev_name != Some(next_list.name.as_str()) {
+        let m = list_at.get_or_insert_with(Map::new);
+        let old = m.get("name").and_then(|v| v.as_i64()).unwrap_or(0);
+        m.insert("name".to_string(), Value::from(now_ms.max(old + 1)));
+    }
+    if previous.is_some() && prev_kind != next_list.kind.as_deref() {
+        let m = list_at.get_or_insert_with(Map::new);
+        let old = m.get("kind").and_then(|v| v.as_i64()).unwrap_or(0);
+        m.insert("kind".to_string(), Value::from(now_ms.max(old + 1)));
+    }
+
+    let mut prev_tasks: HashMap<String, Item> = HashMap::new();
+    if let Some(arr) = prev_obj.and_then(|o| o.get("tasks")).and_then(|v| v.as_array()) {
+        for t in arr {
+            if let Ok(item) = serde_json::from_value::<Item>(t.clone()) {
+                prev_tasks.insert(item.id.clone(), item);
+            }
+        }
+    }
+
+    let mut stamped_tasks = Vec::with_capacity(next_list.tasks.len());
+    for task in &next_list.tasks {
+        let mut item = task.clone();
+        item.reminder = None;
+        if let Some(old) = prev_tasks.get(&item.id) {
+            let mut at = old.at.clone();
+            let old_map = item_to_field_map(old);
+            let new_map = item_to_field_map(&item);
+            let mut keys: HashSet<&str> = HashSet::new();
+            for k in old_map.keys().chain(new_map.keys()) {
+                if k != "id" && k != "at" {
+                    keys.insert(k.as_str());
+                }
+            }
+            for k in keys {
+                if old_map.get(k) != new_map.get(k) {
+                    let prev_t = time_of_field(old, k);
+                    at.get_or_insert_with(Map::new)
+                        .insert(k.to_string(), Value::from(now_ms.max(prev_t + 1)));
+                }
+            }
+            item.at = at;
+        } else {
+            let mut at = Map::new();
+            at.insert("_".to_string(), Value::from(now_ms));
+            item.at = Some(at);
+        }
+        stamped_tasks.push(item);
+    }
+
+    let known = ["version", "name", "kind", "tasks", "trash", "at"];
+    let mut out = Map::new();
+    if let Some(po) = prev_obj {
+        for (k, v) in po {
+            if !known.contains(&k.as_str()) {
+                out.insert(k.clone(), v.clone());
+            }
+        }
+    }
+    out.insert("version".to_string(), Value::from(SHARED_LIST_VERSION));
+    out.insert("name".to_string(), Value::String(next_list.name.clone()));
+    if let Some(ref k) = next_list.kind {
+        out.insert("kind".to_string(), Value::String(k.clone()));
+    }
+    out.insert(
+        "tasks".to_string(),
+        serde_json::to_value(&stamped_tasks).unwrap_or(Value::Array(Vec::new())),
+    );
+    out.insert(
+        "trash".to_string(),
+        serde_json::to_value(trash).unwrap_or(Value::Array(Vec::new())),
+    );
+    if let Some(at) = list_at {
+        if !at.is_empty() {
+            out.insert("at".to_string(), Value::Object(at));
+        }
+    }
+    Value::Object(out)
+}
+
+fn items_edited(side: &Item, base: &Item) -> bool {
+    let mut a = item_to_field_map(side);
+    let mut b = item_to_field_map(base);
+    a.remove("at");
+    b.remove("at");
+    a != b
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SharedListClash {
+    pub id: String,
+    pub field: String,
+    pub kept: String,
+    pub mine: String,
+    pub theirs: String,
+    pub entry: String,
+}
+
+pub struct MergedSharedList {
+    pub content: Option<Value>,
+    pub clashes: Vec<SharedListClash>,
+    pub overflow: Vec<Item>,
+}
+
+/// Exact port of `packages/core/src/shared-list.js:mergeSharedList`.
+pub fn merge_shared_list(
+    base: Option<&Value>,
+    device: &Value,
+    cloud: &Value,
+    now_ms: i64,
+) -> MergedSharedList {
+    let extract_tasks = |v: &Value| -> Vec<Item> {
+        v.get("tasks")
+            .and_then(|t| t.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| serde_json::from_value::<Item>(x.clone()).ok())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let extract_trash = |v: &Value| -> Vec<TrashEntry> {
+        v.get("trash")
+            .and_then(|t| t.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| serde_json::from_value::<TrashEntry>(x.clone()).ok())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+
+    let base_tasks: HashMap<String, Item> = base
+        .map(extract_tasks)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|i| (i.id.clone(), i))
+        .collect();
+    let dev_list = extract_tasks(device);
+    let cloud_list = extract_tasks(cloud);
+    let dev_map: HashMap<String, Item> = dev_list.iter().cloned().map(|i| (i.id.clone(), i)).collect();
+    let cloud_map: HashMap<String, Item> = cloud_list.iter().cloned().map(|i| (i.id.clone(), i)).collect();
+
+    let mut all_ids: Vec<String> = Vec::new();
+    let mut seen_ids: HashSet<String> = HashSet::new();
+    for id in cloud_list.iter().chain(dev_list.iter()).map(|i| &i.id) {
+        if seen_ids.insert(id.clone()) {
+            all_ids.push(id.clone());
+        }
+    }
+
+    let mut merged_map: HashMap<String, Item> = HashMap::new();
+    struct PendingClash {
+        id: String,
+        field: String,
+        kept: &'static str,
+        mine: String,
+        theirs: String,
+        at: i64,
+        entry: String,
+    }
+    let mut clashes: Vec<PendingClash> = Vec::new();
+
+    for id in &all_ids {
+        let before = base_tasks.get(id);
+        let mine = dev_map.get(id);
+        let theirs = cloud_map.get(id);
+        match (mine, theirs) {
+            (Some(m), Some(t)) => {
+                let m_fields = item_to_field_map(m);
+                let t_fields = item_to_field_map(t);
+                let b_fields = before.map(item_to_field_map);
+                let mut out_fields = Map::new();
+                out_fields.insert("id".to_string(), Value::String(id.clone()));
+
+                let born = t
+                    .at
+                    .as_ref()
+                    .and_then(|a| a.get("_"))
+                    .and_then(|v| v.as_i64())
+                    .or_else(|| m.at.as_ref().and_then(|a| a.get("_")).and_then(|v| v.as_i64()));
+                let mut out_at = Map::new();
+                if let Some(b) = born {
+                    out_at.insert("_".to_string(), Value::from(b));
+                }
+
+                let mut fkeys: Vec<String> = Vec::new();
+                let mut seen_fk: HashSet<String> = HashSet::new();
+                for k in t_fields.keys().chain(m_fields.keys()) {
+                    if k != "id" && k != "at" && seen_fk.insert(k.clone()) {
+                        fkeys.push(k.clone());
+                    }
+                }
+                for field in fkeys {
+                    let mv = m_fields.get(&field);
+                    let tv = t_fields.get(&field);
+                    let bv = b_fields.as_ref().and_then(|bm| bm.get(&field));
+                    let mut from_mine = false;
+                    if mv != tv && !(b_fields.is_some() && mv == bv) {
+                        if b_fields.is_some() && tv == bv {
+                            from_mine = true;
+                        } else {
+                            let mat = time_of_field(m, &field);
+                            let tat = time_of_field(t, &field);
+                            if json_newer(mv, mat, tv, tat) {
+                                from_mine = true;
+                            }
+                            let lost_val = if from_mine { tv } else { mv };
+                            let lost_at = if from_mine { tat } else { mat };
+                            if matches!(field.as_str(), "title" | "details") {
+                                if let Some(Value::String(lost_text)) = lost_val {
+                                    if !js_trim(lost_text).is_empty() {
+                                        clashes.push(PendingClash {
+                                            id: id.clone(),
+                                            field: field.clone(),
+                                            kept: if from_mine { "mine" } else { "theirs" },
+                                            mine: mv
+                                                .and_then(|v| v.as_str())
+                                                .unwrap_or("")
+                                                .to_string(),
+                                            theirs: tv
+                                                .and_then(|v| v.as_str())
+                                                .unwrap_or("")
+                                                .to_string(),
+                                            at: lost_at,
+                                            entry: String::new(),
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let chosen_val = if from_mine { mv } else { tv };
+                    let chosen_item = if from_mine { m } else { t };
+                    if let Some(v) = chosen_val {
+                        out_fields.insert(field.clone(), v.clone());
+                    }
+                    let time = time_of_field(chosen_item, &field);
+                    if time != born.unwrap_or(0) {
+                        out_at.insert(field.clone(), Value::from(time));
+                    }
+                }
+                if !out_at.is_empty() {
+                    out_fields.insert("at".to_string(), Value::Object(out_at));
+                }
+                if let Ok(item) = serde_json::from_value::<Item>(Value::Object(out_fields)) {
+                    merged_map.insert(id.clone(), item);
+                }
+            }
+            (Some(m), None) => {
+                if before.is_none() || before.is_some_and(|b| items_edited(m, b)) {
+                    merged_map.insert(id.clone(), m.clone());
+                }
+            }
+            (None, Some(t)) => {
+                if before.is_none() || before.is_some_and(|b| items_edited(t, b)) {
+                    merged_map.insert(id.clone(), t.clone());
+                }
+            }
+            (None, None) => {}
+        }
+    }
+
+    let dev_order: Vec<String> = dev_list
+        .iter()
+        .filter(|i| merged_map.contains_key(&i.id))
+        .map(|i| i.id.clone())
+        .collect();
+    let cloud_order: Vec<String> = cloud_list
+        .iter()
+        .filter(|i| merged_map.contains_key(&i.id))
+        .map(|i| i.id.clone())
+        .collect();
+    let base_order: Vec<String> = base
+        .map(extract_tasks)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|i| merged_map.contains_key(&i.id))
+        .map(|i| i.id)
+        .collect();
+    let everywhere_set: HashSet<&str> = base_order
+        .iter()
+        .filter(|id| dev_order.contains(id) && cloud_order.contains(id))
+        .map(|s| s.as_str())
+        .collect();
+    let base_e: Vec<&str> = base_order
+        .iter()
+        .filter(|id| everywhere_set.contains(id.as_str()))
+        .map(|s| s.as_str())
+        .collect();
+    let dev_e: Vec<&str> = dev_order
+        .iter()
+        .filter(|id| everywhere_set.contains(id.as_str()))
+        .map(|s| s.as_str())
+        .collect();
+    let cloud_e: Vec<&str> = cloud_order
+        .iter()
+        .filter(|id| everywhere_set.contains(id.as_str()))
+        .map(|s| s.as_str())
+        .collect();
+
+    let final_order = if dev_e != base_e && cloud_e == base_e {
+        crate::workspace_merge::place_missing(&dev_order, &cloud_order)
+    } else {
+        crate::workspace_merge::place_missing(&cloud_order, &dev_order)
+    };
+
+    let live_ids: HashSet<String> = final_order.iter().cloned().collect();
+    let mut merged_tasks: Vec<Item> = final_order
+        .iter()
+        .filter_map(|id| merged_map.remove(id))
+        .map(|mut item| {
+            if let Some(ref pid) = item.parent_id {
+                if !live_ids.contains(pid) {
+                    item.parent_id = None;
+                    if let Some(ref mut at) = item.at {
+                        at.remove("parentId");
+                    }
+                }
+            }
+            item
+        })
+        .collect();
+
+    let get_at = |v: &Value, f: &str| v.get("at").and_then(|a| a.get(f)).and_then(|x| x.as_i64()).unwrap_or(0);
+    let mut name = cloud.get("name").cloned();
+    let mut kind = cloud.get("kind").cloned();
+    let mut at_map: Option<Map<String, Value>> = cloud.get("at").and_then(|v| v.as_object()).cloned();
+
+    let dev_name = device.get("name");
+    let cloud_name = cloud.get("name");
+    let base_name = base.and_then(|b| b.get("name"));
+    if dev_name != cloud_name
+        && !(base.is_some() && dev_name == base_name)
+        && ((base.is_some() && cloud_name == base_name)
+            || json_newer(dev_name, get_at(device, "name"), cloud_name, get_at(cloud, "name")))
+    {
+        name = dev_name.cloned();
+        at_map
+            .get_or_insert_with(Map::new)
+            .insert("name".to_string(), Value::from(get_at(device, "name")));
+    }
+
+    let dev_kind = device.get("kind");
+    let cloud_kind = cloud.get("kind");
+    let base_kind = base.and_then(|b| b.get("kind"));
+    let base_kind_at = base.map(|b| get_at(b, "kind")).unwrap_or(0);
+    if dev_kind != cloud_kind
+        && !(base.is_some() && dev_kind == base_kind && get_at(device, "kind") == base_kind_at)
+        && ((base.is_some() && cloud_kind == base_kind && get_at(cloud, "kind") == base_kind_at)
+            || json_newer(dev_kind, get_at(device, "kind"), cloud_kind, get_at(cloud, "kind")))
+    {
+        kind = dev_kind.cloned();
+        at_map
+            .get_or_insert_with(Map::new)
+            .insert("kind".to_string(), Value::from(get_at(device, "kind")));
+    }
+
+    let is_notes = kind.as_ref().and_then(|v| v.as_str()) == Some("notes");
+    fit_to_list(is_notes, &mut merged_tasks, now_ms);
+
+    // Trash merge
+    let trash_id = |e: &TrashEntry| -> String {
+        e.entity
+            .get("id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string()
+    };
+    let base_trash_ids: HashSet<String> = base
+        .map(extract_trash)
+        .unwrap_or_default()
+        .iter()
+        .map(&trash_id)
+        .collect();
+    let dev_trash = extract_trash(device);
+    let dev_trash_ids: HashSet<String> = dev_trash.iter().map(&trash_id).collect();
+    let cloud_trash = extract_trash(cloud);
+    let cloud_trash_ids: HashSet<String> = cloud_trash.iter().map(&trash_id).collect();
+
+    let mut kept: Vec<TrashEntry> = Vec::new();
+    for e in cloud_trash {
+        let eid = trash_id(&e);
+        if base.is_none() || !base_trash_ids.contains(&eid) || dev_trash_ids.contains(&eid) {
+            kept.push(e);
+        }
+    }
+    for e in dev_trash {
+        let eid = trash_id(&e);
+        if !cloud_trash_ids.contains(&eid) && !base_trash_ids.contains(&eid) {
+            kept.push(e);
+        }
+    }
+
+    // Add clash entries using merged item's title and index, without categoryId/listId
+    for clash in &mut clashes {
+        let Some(pos) = merged_tasks.iter().position(|t| t.id == clash.id) else {
+            continue;
+        };
+        let item = &merged_tasks[pos];
+        let text = if clash.kept == "mine" {
+            clash.theirs.clone()
+        } else {
+            clash.mine.clone()
+        };
+        let prefix = &clash.id[..clash.id.len().min(60)];
+        clash.entry = format!(
+            "{prefix}-{}{}",
+            &clash.field[..1],
+            to_radix36(clash.at.max(0) as u64)
+        );
+        if kept.iter().any(|e| trash_id(e) == clash.entry) {
+            continue;
+        }
+        let mut ent = Map::new();
+        ent.insert("id".to_string(), Value::String(clash.entry.clone()));
+        ent.insert(
+            "title".to_string(),
+            Value::String(if clash.field == "title" {
+                text.clone()
+            } else {
+                item.title.clone()
+            }),
+        );
+        ent.insert(
+            "details".to_string(),
+            Value::String(if clash.field == "details" {
+                text
+            } else {
+                String::new()
+            }),
+        );
+        ent.insert("done".to_string(), Value::Bool(false));
+        let mut rep = Map::new();
+        rep.insert("id".to_string(), Value::String(clash.id.clone()));
+        rep.insert("field".to_string(), Value::String(clash.field.clone()));
+        rep.insert("at".to_string(), Value::from(clash.at));
+        kept.push(TrashEntry {
+            kind: "task".to_string(),
+            entity: Value::Object(ent),
+            index: pos,
+            category_id: None,
+            list_id: None,
+            children: None,
+            deleted: Some(now_ms),
+            shared: None,
+            replaced: Some(Value::Object(rep)),
+        });
+    }
+
+    let mut indexed_kept: Vec<(usize, TrashEntry)> = kept.into_iter().enumerate().collect();
+    indexed_kept.sort_by_key(|(idx, e)| (e.deleted.unwrap_or(0), *idx));
+
+    let mut seen_trash: HashSet<String> = live_ids.clone();
+    let mut final_trash: Vec<TrashEntry> = Vec::new();
+    for (_, mut entry) in indexed_kept {
+        let eid = trash_id(&entry);
+        if eid.is_empty() || seen_trash.contains(&eid) || trash_expired(&entry, now_ms) {
+            continue;
+        }
+        seen_trash.insert(eid);
+        if let Some(ch) = entry.children.take() {
+            let filtered: Vec<Item> = ch
+                .into_iter()
+                .filter(|c| seen_trash.insert(c.id.clone()))
+                .collect();
+            if !filtered.is_empty() {
+                entry.children = Some(filtered);
+            }
+        }
+        final_trash.push(entry);
+    }
+    if final_trash.len() > TRASH_LIMIT {
+        final_trash = final_trash.split_off(final_trash.len() - TRASH_LIMIT);
+    }
+
+    let mut out = cloud.as_object().cloned().unwrap_or_default();
+    out.remove("at");
+    out.remove("kind");
+    out.insert("version".to_string(), Value::from(SHARED_LIST_VERSION));
+    if let Some(nv) = name {
+        out.insert("name".to_string(), nv);
+    }
+    if let Some(kv) = kind {
+        out.insert("kind".to_string(), kv);
+    }
+    out.insert("tasks".to_string(), serde_json::to_value(&merged_tasks).unwrap());
+    out.insert("trash".to_string(), serde_json::to_value(&final_trash).unwrap());
+    if let Some(at) = at_map {
+        if !at.is_empty() {
+            out.insert("at".to_string(), Value::Object(at));
+        }
+    }
+
+    // Shed oldest 25% trash while over byte limit
+    loop {
+        let candidate = Value::Object(out.clone());
+        if shared_list_fits(&candidate) || final_trash.is_empty() {
+            break;
+        }
+        let drop_n = final_trash.len().div_ceil(4);
+        final_trash.drain(0..drop_n);
+        out.insert("trash".to_string(), serde_json::to_value(&final_trash).unwrap());
+    }
+
+    let final_val = Value::Object(out);
+    if !shared_list_fits(&final_val) {
+        let overflow: Vec<Item> = dev_list
+            .into_iter()
+            .filter(|t| !base_tasks.contains_key(&t.id) && !cloud_map.contains_key(&t.id))
+            .collect();
+        return MergedSharedList {
+            content: Some(cloud.clone()),
+            clashes: Vec::new(),
+            overflow,
+        };
+    }
+
+    let final_name = final_val.get("name").and_then(|v| v.as_str()).unwrap_or("");
+    let final_kind = final_val.get("kind").and_then(|v| v.as_str());
+    if !validate_list_standalone(final_name, final_kind, &merged_tasks, &final_trash) {
+        return MergedSharedList {
+            content: None,
+            clashes: Vec::new(),
+            overflow: Vec::new(),
+        };
+    }
+
+    let held: HashSet<String> = final_trash.iter().map(&trash_id).collect();
+    let asked: Vec<SharedListClash> = clashes
+        .into_iter()
+        .filter(|c| held.contains(&c.entry))
+        .map(|c| SharedListClash {
+            id: c.id,
+            field: c.field,
+            kept: c.kept.to_string(),
+            mine: c.mine,
+            theirs: c.theirs,
+            entry: c.entry,
+        })
+        .collect();
+
+    MergedSharedList {
+        content: Some(final_val),
+        clashes: asked,
+        overflow: Vec::new(),
+    }
+}
+
+pub fn read_shared_category(raw: &Value) -> CoreResult<Value> {
+    let Some(obj) = raw.as_object() else {
+        return Err(CoreError::InvalidSharedList);
+    };
+    let ver = obj.get("version").and_then(|v| v.as_u64()).unwrap_or(0);
+    if ver > SHARED_CATEGORY_VERSION {
+        return Err(CoreError::InvalidInput(
+            "This shared category was saved by a newer Noticas.".to_string(),
+        ));
+    }
+    if ver != SHARED_CATEGORY_VERSION {
+        return Err(CoreError::InvalidSharedList);
+    }
+    let Some(name) = obj.get("name").and_then(|v| v.as_str()) else {
+        return Err(CoreError::InvalidSharedList);
+    };
+    if js_trim(name).is_empty() || utf16_len(name) > 400 {
+        return Err(CoreError::InvalidSharedList);
+    }
+    if let Some(icon) = obj.get("icon").and_then(|v| v.as_str()) {
+        if utf16_len(icon) > 64 || !is_valid_icon(icon) {
+            return Err(CoreError::InvalidSharedList);
+        }
+    }
+    if let Some(lists) = obj.get("lists").and_then(|v| v.as_array()) {
+        for l in lists {
+            if !l.get("id").and_then(|v| v.as_str()).is_some_and(is_uuid_lower) {
+                return Err(CoreError::InvalidSharedList);
+            }
+        }
+    } else {
+        return Err(CoreError::InvalidSharedList);
+    }
+    let mut cloned = obj.clone();
+    cloned.insert("name".to_string(), Value::String(truncate_utf16(name, 400)));
+    Ok(Value::Object(cloned))
+}

@@ -23,8 +23,8 @@ export default [
     },
   },
   {
-    // App code runs in the browser and the Android WebView.
-    files: ['packages/*/src/**/*.js', 'packages/board/review/**/*.js', 'apps/android/web/src/**/*.js'],
+    // App code runs in the browser.
+    files: ['packages/*/src/**/*.js', 'packages/board/review/**/*.js'],
     languageOptions: { globals: globals.browser },
   },
   {
@@ -34,11 +34,6 @@ export default [
       sourceType: 'script',
       globals: { ...globals.serviceworker, VERSION: 'readonly', SHELL: 'readonly', SHARE_ERRORS: 'readonly' },
     },
-  },
-  {
-    // The command-line app runs in Node.
-    files: ['apps/cli/**/*.js'],
-    languageOptions: { globals: globals.node },
   },
   {
     files: ['**/*.mjs', 'eslint.config.js'],

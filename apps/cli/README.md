@@ -4,11 +4,18 @@
 
 ## Install
 
-Requires Node.js 22 or later.
+`noticas` is a standalone static Linux binary with no runtime dependencies (no Node.js required to run it).
 
 ```sh
-npm install -g noticas
+npm install -g noticas        # or copy the static `noticas` binary onto your PATH
 noticas login                 # email and password; the password is not kept
+```
+
+To build the static binary from source:
+
+```sh
+cargo build --release -p noticas-cli                                   # native Linux binary
+cargo build --release --target x86_64-unknown-linux-musl -p noticas-cli # statically linked musl binary
 ```
 
 ## Use

@@ -1,0 +1,850 @@
+package com.grupico.noticas;
+
+import android.app.AlertDialog;
+import android.app.Dialog;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.util.function.Consumer;
+
+/**
+ * Shared Omarchy styling primitives: cached JetBrains Mono variable weights (400/500/600/700),
+ * sharp 0dp bordered surfaces, Omarchy button variants, 52x30dp square toggle switch, 6x6dp right chevron,
+ * and 2dp accent-framed modal dialogs.
+ */
+final class UiStyle {
+    // Whether taps answer with haptics, kept in step with the board setting by MainActivity.
+    static volatile boolean hapticsOn = true;
+
+    static final class Fonts {
+        final Typeface regular;
+        final Typeface medium;
+        final Typeface semiBold;
+        final Typeface bold;
+
+        Fonts(Typeface base) {
+            Typeface b = base != null ? base : Typeface.MONOSPACE;
+            this.regular = Typeface.create(b, 400, false);
+            this.medium = Typeface.create(b, 500, false);
+            this.semiBold = Typeface.create(b, 600, false);
+            this.bold = Typeface.create(b, 700, false);
+        }
+    }
+
+    private UiStyle() {}
+
+    static int dp(Context ctx, float value) {
+        return Math.round(value * ctx.getResources().getDisplayMetrics().density);
+    }
+
+    /** Sharp 0dp rectangle with solid fill and optional border. */
+    static GradientDrawable sharpBox(int fillColor, int strokeColor, int strokePx) {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.RECTANGLE);
+        d.setCornerRadius(0f);
+        d.setColor(fillColor);
+        if (strokePx > 0) {
+            d.setStroke(strokePx, strokeColor);
+        }
+        return d;
+    }
+
+    /** `.primary-button`: 1dp solid --accent, --accent-tint fill, --ink 13sp bold, 0dp corners. */
+    /**
+     * Text as the WebView drew it: glyph advances unrounded (JetBrains Mono's 0.6em), so lines hold what the old app's
+     * did and wrap in the same places. Android otherwise rounds each advance to a whole pixel, 23px for 23.4px at 13px
+     * on a 3x screen, and fits about one more character in every 50. Applied to each text view of a window as it is
+     * laid out.
+     */
+    static final int EXACT_TEXT = Paint.LINEAR_TEXT_FLAG | Paint.SUBPIXEL_TEXT_FLAG;
+
+    static void exactText(View root) {
+        applyExactText(root);
+        root.getViewTreeObserver().addOnGlobalLayoutListener(() -> applyExactText(root));
+    }
+
+    static void exactPaint(Paint paint) {
+        paint.setHinting(Paint.HINTING_OFF);
+        paint.setFlags(paint.getFlags() | EXACT_TEXT);
+    }
+
+    private static void applyExactText(View v) {
+        if (v instanceof android.widget.TextView) {
+            android.widget.TextView t = (android.widget.TextView) v;
+            int flags = t.getPaintFlags();
+            if ((flags & EXACT_TEXT) != EXACT_TEXT) {
+                t.getPaint().setHinting(Paint.HINTING_OFF);
+                t.setPaintFlags(flags | EXACT_TEXT);
+            }
+        } else if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0, n = g.getChildCount(); i < n; i++) applyExactText(g.getChildAt(i));
+        }
+    }
+
+    /** CSS line boxes: every line, the first and last too, takes the line height in dp, its text in the middle. */
+    static void cssLines(android.widget.TextView t, float lineHeightDp) {
+        float px = lineHeightDp * t.getResources().getDisplayMetrics().density;
+        t.setIncludeFontPadding(false);
+        Paint.FontMetrics fm = t.getPaint().getFontMetrics();
+        float half = (px - (fm.descent - fm.ascent)) / 2f;
+        t.setLineHeight(Math.round(px));
+        t.setFirstBaselineToTopHeight(Math.max(0, Math.round(half - fm.ascent)));
+        t.setLastBaselineToBottomHeight(Math.max(0, Math.round(half + fm.descent)));
+    }
+
+    /** Shows a dialog with its text drawn as the web's (exactText). */
+    static void show(Dialog d) {
+        d.show();
+        Window w = d.getWindow();
+        if (w != null) exactText(w.getDecorView());
+    }
+
+    static void stylePrimaryButton(Button btn, Context ctx, ThemePalette p, Fonts fonts) {
+        btn.setAllCaps(false);
+        btn.setTypeface(fonts.bold);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        btn.setTextColor(p.foreground);
+        btn.setBackground(sharpBox(p.accentTint, p.accent, dp(ctx, 1)));
+        btn.setPadding(dp(ctx, 20), dp(ctx, 8), dp(ctx, 20), dp(ctx, 8));
+        btn.setMinimumHeight(dp(ctx, 40));
+        btn.setStateListAnimator(null);
+        btn.setElevation(0f);
+    }
+
+    /** Solid filled primary CTA (`--primary-fill` / `--primary-ink`). */
+    static void styleFilledCtaButton(Button btn, Context ctx, ThemePalette p, Fonts fonts) {
+        btn.setAllCaps(false);
+        btn.setTypeface(fonts.bold);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        btn.setTextColor(p.primaryInk);
+        btn.setBackground(sharpBox(p.primaryFill, p.primaryFill, dp(ctx, 1)));
+        btn.setPadding(dp(ctx, 20), dp(ctx, 8), dp(ctx, 20), dp(ctx, 8));
+        btn.setMinimumHeight(dp(ctx, 44));
+        btn.setStateListAnimator(null);
+        btn.setElevation(0f);
+    }
+
+    /** `.secondary-button`: 1dp solid --line, transparent fill, --muted text. */
+    static void styleSecondaryButton(Button btn, Context ctx, ThemePalette p, Fonts fonts) {
+        btn.setAllCaps(false);
+        btn.setTypeface(fonts.regular);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        btn.setTextColor(p.muted);
+        btn.setBackground(sharpBox(0x00000000, p.line, dp(ctx, 1)));
+        btn.setPadding(dp(ctx, 16), dp(ctx, 8), dp(ctx, 16), dp(ctx, 8));
+        btn.setMinimumHeight(dp(ctx, 40));
+        btn.setStateListAnimator(null);
+        btn.setElevation(0f);
+    }
+
+    /** `.danger-button`: solid --danger fill, --danger-ink text. */
+    static void styleDangerButton(Button btn, Context ctx, ThemePalette p, Fonts fonts) {
+        btn.setAllCaps(false);
+        btn.setTypeface(fonts.bold);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        btn.setTextColor(p.background);
+        btn.setBackground(sharpBox(p.danger, p.danger, 0));
+        btn.setPadding(dp(ctx, 20), dp(ctx, 8), dp(ctx, 20), dp(ctx, 8));
+        btn.setMinimumHeight(dp(ctx, 40));
+        btn.setStateListAnimator(null);
+        btn.setElevation(0f);
+    }
+
+    /** Borderless dialog text action button. */
+    static void styleTextButton(Button btn, Context ctx, int color, Fonts fonts) {
+        btn.setAllCaps(false);
+        btn.setTypeface(fonts.medium);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        btn.setTextColor(color);
+        btn.setBackground(null);
+        btn.setPadding(dp(ctx, 14), dp(ctx, 8), dp(ctx, 14), dp(ctx, 8));
+        btn.setMinimumHeight(dp(ctx, 40));
+        btn.setMinimumWidth(0);
+        btn.setMinWidth(0);
+        btn.setStateListAnimator(null);
+        btn.setElevation(0f);
+    }
+
+    /** Full-screen edge-to-edge Dialog (100% x 100%, no title bar, 0 elevation). */
+    /** A full-screen page whose Back can be given to the page (onBack), so it can close with its own motion. */
+    static final class PageDialog extends Dialog {
+        Runnable onBack;
+
+        PageDialog(Context ctx) { super(ctx, android.R.style.Theme_NoTitleBar); }
+
+        @Override
+        public void onBackPressed() {
+            if (onBack != null) onBack.run();
+            else super.onBackPressed();
+        }
+    }
+
+    // ---- card-page-motion.js, simplified: a saved task's or note's page grows out of the card tapped on the board
+    // and shrinks back into it, 340ms cubic(.3,0,.1,1), its face fading in over the card as it grows. ----
+
+    /** The screen rectangle of the card just tapped, taken by the page that opens next. */
+    static android.graphics.Rect pendingCard;
+    private static final java.util.WeakHashMap<Dialog, android.graphics.Rect> pageCards = new java.util.WeakHashMap<>();
+
+    // The parts that travel on their own from the card to the page: checkbox, title and text (card-page-motion.js
+    // PARTS). Each is kept as left, top, width, height, padding left, padding top and text size on the screen.
+    static final String PART_CHECK = "card-page-check", PART_TITLE = "card-page-title", PART_TEXT = "card-page-text";
+    private static java.util.Map<String, float[]> pendingParts = new java.util.HashMap<>();
+    private static final java.util.WeakHashMap<Dialog, java.util.Map<String, float[]>> cardParts = new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<Dialog, View[]> pageParts = new java.util.WeakHashMap<>();
+
+    private static float[] box(View v) {
+        int[] loc = new int[2];
+        v.getLocationOnScreen(loc);
+        float size = v instanceof android.widget.TextView ? ((android.widget.TextView) v).getTextSize() : 0f;
+        return new float[]{loc[0], loc[1], v.getWidth(), v.getHeight(), v.getPaddingLeft(), v.getPaddingTop(), size};
+    }
+
+    private static void collectParts(View v, java.util.Map<String, float[]> into) {
+        Object tag = v.getTag();
+        if ((PART_CHECK.equals(tag) || PART_TITLE.equals(tag) || PART_TEXT.equals(tag)) && v.getWidth() > 0) {
+            into.put((String) tag, box(v));
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) collectParts(g.getChildAt(i), into);
+        }
+    }
+
+    /** Names the page's own checkbox, title and text, so each travels from its place on the card. Before show(). */
+    static void cardPageParts(Dialog d, View check, View title, View text) {
+        pageParts.put(d, new View[]{check, title, text});
+    }
+    private static final android.view.animation.Interpolator CARD_PAGE_EASE =
+            new android.view.animation.PathInterpolator(.3f, 0f, .1f, 1f);
+
+    static void noteCard(View card) {
+        int[] loc = new int[2];
+        card.getLocationOnScreen(loc);
+        pendingCard = new android.graphics.Rect(loc[0], loc[1], loc[0] + card.getWidth(), loc[1] + card.getHeight());
+        pendingParts = new java.util.HashMap<>();
+        collectParts(card, pendingParts);
+    }
+
+    /** Call before show(): the page grows out of the card noted last, if one was. */
+    static void growFromCard(Dialog d) {
+        android.graphics.Rect card = pendingCard;
+        pendingCard = null;
+        Window w = d.getWindow();
+        if (w == null || card == null) return;
+        pageCards.put(d, card);
+        cardParts.put(d, pendingParts);
+        pendingParts = new java.util.HashMap<>();
+        w.setWindowAnimations(0);
+        w.setFormat(android.graphics.PixelFormat.TRANSLUCENT);
+        View decor = w.getDecorView();
+        decor.setAlpha(0f);
+        decor.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                decor.getViewTreeObserver().removeOnPreDrawListener(this);
+                cardPageMotion(d, decor, card, true, null);
+                return true;
+            }
+        });
+    }
+
+    /** Closes the page into the card it came from, or at once if it came from none. */
+    static void shrinkIntoCard(Dialog d, Runnable dismiss) {
+        android.graphics.Rect card = pageCards.remove(d);
+        Window w = d.getWindow();
+        if (card == null || w == null || !d.isShowing()) { dismiss.run(); return; }
+        View focus = d.getCurrentFocus();
+        if (focus != null) {
+            android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
+                    focus.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(focus.getWindowToken(), 0);
+        }
+        cardPageMotion(d, w.getDecorView(), card, false, dismiss);
+    }
+
+    private static void cardPageMotion(Dialog d, View decor, android.graphics.Rect card, boolean opening, Runnable end) {
+        // Each part's start on the card, as an offset and scale from where it sits on the page.
+        java.util.List<View> movers = new java.util.ArrayList<>();
+        java.util.List<float[]> offsets = new java.util.ArrayList<>();
+        java.util.Map<String, float[]> onCard = cardParts.get(d);
+        View[] onPage = pageParts.get(d);
+        String[] names = {PART_CHECK, PART_TITLE, PART_TEXT};
+        if (onCard != null && onPage != null) {
+            for (int i = 0; i < names.length; i++) {
+                float[] from = onCard.get(names[i]);
+                View to = i < onPage.length ? onPage[i] : null;
+                if (from == null || to == null || to.getWidth() == 0 || !to.isShown()) continue;
+                if (to instanceof android.widget.EditText && ((android.widget.EditText) to).getText().length() == 0) continue;
+                to.setTranslationX(0);
+                to.setTranslationY(0);
+                to.setScaleX(1);
+                to.setScaleY(1);
+                float[] at = box(to);
+                float scale = from[6] > 0 && at[6] > 0 ? from[6] / at[6] : (at[2] > 0 ? from[2] / at[2] : 1f);
+                float dx = from[0] + from[4] - (at[0] + at[4] * scale);
+                float dy = from[1] + from[5] - (at[1] + at[5] * scale);
+                to.setPivotX(0);
+                to.setPivotY(0);
+                movers.add(to);
+                offsets.add(new float[]{dx, dy, scale});
+            }
+        }
+        int[] loc = new int[2];
+        decor.getLocationOnScreen(loc);
+        android.graphics.Rect from = new android.graphics.Rect(card);
+        from.offset(-loc[0], -loc[1]);
+        android.graphics.Rect full = new android.graphics.Rect(0, 0, decor.getWidth(), decor.getHeight());
+        android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        va.setDuration(340);
+        va.setInterpolator(CARD_PAGE_EASE);
+        android.graphics.Rect clip = new android.graphics.Rect();
+        va.addUpdateListener(a -> {
+            float t = (float) a.getAnimatedValue();
+            float f = opening ? t : 1f - t;
+            clip.set(Math.round(from.left + (full.left - from.left) * f), Math.round(from.top + (full.top - from.top) * f),
+                    Math.round(from.right + (full.right - from.right) * f), Math.round(from.bottom + (full.bottom - from.bottom) * f));
+            decor.setClipBounds(clip);
+            decor.setAlpha(Math.min(1f, f * 2.5f));
+            for (int i = 0; i < movers.size(); i++) {
+                float[] o = offsets.get(i);
+                View m = movers.get(i);
+                m.setTranslationX(o[0] * (1f - f));
+                m.setTranslationY(o[1] * (1f - f));
+                float sc = o[2] + (1f - o[2]) * f;
+                m.setScaleX(sc);
+                m.setScaleY(sc);
+            }
+        });
+        va.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                decor.setClipBounds(null);
+                if (opening) {
+                    decor.setAlpha(1f);
+                    for (View m : movers) {
+                        m.setTranslationX(0);
+                        m.setTranslationY(0);
+                        m.setScaleX(1);
+                        m.setScaleY(1);
+                    }
+                }
+                if (end != null) end.run();
+            }
+        });
+        va.start();
+    }
+
+    /** .task-screen-panel: content cut off at the bottom fades out over 32px, and the fade goes as the end scrolls in. */
+    static android.widget.ScrollView bottomFadeScroll(Context ctx) {
+        android.widget.ScrollView v = new android.widget.ScrollView(ctx) {
+            @Override protected float getTopFadingEdgeStrength() { return 0f; }
+        };
+        v.setVerticalFadingEdgeEnabled(true);
+        v.setFadingEdgeLength(dp(ctx, 32));
+        return v;
+    }
+
+    // account-keys.js minimumPasswordLength: a new password needs 15 characters (counted as the web counts them).
+    static final int MIN_PASSWORD = 15;
+
+    static int passwordChars(CharSequence s) {
+        return s.toString().codePointCount(0, s.length());
+    }
+
+    /** text.js passwordLength: the live hint under a new password, ticked in green once it is long enough. */
+    static void bindPasswordHint(android.widget.EditText field, android.widget.TextView hint, ThemePalette p) {
+        Runnable update = () -> {
+            int n = passwordChars(field.getText());
+            boolean met = n >= MIN_PASSWORD;
+            hint.setText(n == 0 ? "Use at least " + MIN_PASSWORD + " characters."
+                    : !met ? n + " of " + MIN_PASSWORD + " characters" : "✓ Long enough");
+            hint.setTextColor(met ? p.success : p.muted);
+        };
+        field.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
+            @Override public void onTextChanged(CharSequence c, int a, int b, int d) {}
+            @Override public void afterTextChanged(android.text.Editable e) { update.run(); }
+        });
+        update.run();
+    }
+
+    /** text.js passwordTooShort, or null when the password is long enough. */
+    static String passwordProblem(CharSequence s) {
+        int n = passwordChars(s);
+        return n < MIN_PASSWORD ? "Use at least " + MIN_PASSWORD + " characters. This one has " + n + "." : null;
+    }
+
+    static Dialog createFullScreenDialog(Context ctx, int bgColor, int softInputMode) {
+        Dialog d = new PageDialog(ctx);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(bgColor));
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            w.setSoftInputMode(softInputMode);
+            w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            w.setStatusBarColor(bgColor);
+            w.setNavigationBarColor(bgColor);
+        }
+        fitSystemBars(d, bgColor);
+        return d;
+    }
+
+    /**
+     * Keeps a full-screen dialog's content clear of the status bar, navigation bar and keyboard, as the old app padded
+     * its pages with the safe areas: Android draws these windows edge to edge, so the bars would cover the content.
+     * The bar icons follow how light the background is.
+     */
+    static void fitSystemBars(Dialog d, int bgColor) {
+        Window w = d.getWindow();
+        if (w == null) return;
+        View content = w.getDecorView().findViewById(android.R.id.content);
+        if (content == null) return;
+        content.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets bars = insets.getInsets(
+                    android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+            android.graphics.Insets ime = insets.getInsets(android.view.WindowInsets.Type.ime());
+            v.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime.bottom));
+            return android.view.WindowInsets.CONSUMED;
+        });
+        android.view.WindowInsetsController ctrl = w.getInsetsController();
+        if (ctrl != null) {
+            boolean light = (bgColor >>> 24) > 0x80 && luminance(bgColor) > 0.5;
+            int flags = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            ctrl.setSystemBarsAppearance(light ? flags : 0, flags);
+        }
+    }
+
+    private static double luminance(int c) {
+        return (0.2126 * ((c >> 16) & 0xFF) + 0.7152 * ((c >> 8) & 0xFF) + 0.0722 * (c & 0xFF)) / 255.0;
+    }
+
+    /** Centered Omarchy modal confirmation dialog (max 350dp, 2dp solid accent border, 0dp corners). */
+    /** dialog-in: 200ms --ease, from 0 opacity, 8px lower and .985 the size. */
+    static void dialogIn(Dialog d, View root) {
+        Window w = d.getWindow();
+        if (w != null) w.setWindowAnimations(0);
+        root.setAlpha(0f);
+        root.setTranslationY(dp(root.getContext(), 8));
+        root.setScaleX(.985f);
+        root.setScaleY(.985f);
+        root.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(200)
+                .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start();
+    }
+
+    /**
+     * The web's pulse kinds as system feedback, as the WebView bridge mapped them: "step" when a swipe or drag crosses
+     * into another list or category, "slot" when dragging moves the other items aside, "pickup" when a held item lifts.
+     */
+    static int haptic(String kind) {
+        boolean u = android.os.Build.VERSION.SDK_INT >= 34;
+        switch (kind) {
+            case "confirm": return android.view.HapticFeedbackConstants.CONFIRM;
+            case "reject": return android.view.HapticFeedbackConstants.REJECT;
+            case "pickup": return u ? android.view.HapticFeedbackConstants.DRAG_START : android.view.HapticFeedbackConstants.LONG_PRESS;
+            case "slot": return u ? android.view.HapticFeedbackConstants.SEGMENT_FREQUENT_TICK : android.view.HapticFeedbackConstants.CLOCK_TICK;
+            case "step": return u ? android.view.HapticFeedbackConstants.SEGMENT_TICK : android.view.HapticFeedbackConstants.CLOCK_TICK;
+            case "threshold": return u ? android.view.HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE : android.view.HapticFeedbackConstants.CONTEXT_CLICK;
+            default: return android.view.HapticFeedbackConstants.CLOCK_TICK;
+        }
+    }
+
+    /** Icon buttons light a --hover square while pressed. */
+    static android.graphics.drawable.Drawable pressedSquare(ThemePalette p) {
+        android.graphics.drawable.StateListDrawable d = new android.graphics.drawable.StateListDrawable();
+        d.setExitFadeDuration(150);
+        d.addState(new int[]{android.R.attr.state_pressed}, new ColorDrawable(p.card));
+        d.addState(new int[]{}, new ColorDrawable(0x00000000));
+        return d;
+    }
+
+    /** A filled button that darkens to --primary-fill-pressed (86% fill, 14% ink) while pressed. */
+    static android.graphics.drawable.Drawable pressedFill(int fill, int ink) {
+        android.graphics.drawable.StateListDrawable d = new android.graphics.drawable.StateListDrawable();
+        d.addState(new int[]{android.R.attr.state_pressed},
+                new ColorDrawable(androidx.core.graphics.ColorUtils.blendARGB(fill, ink, .14f)));
+        d.addState(new int[]{}, new ColorDrawable(fill));
+        return d;
+    }
+
+    static View lineView(Context ctx, int color) {
+        View v = new View(ctx);
+        v.setBackgroundColor(color);
+        v.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 1)));
+        return v;
+    }
+
+    static Dialog showConfirmDialog(
+            Context ctx, ThemePalette p, Fonts fonts,
+            String title, String body, String cancelText, String confirmText,
+            boolean danger, Runnable onConfirm) {
+        return buildConfirmDialog(ctx, p, fonts, title, body, cancelText, confirmText, danger, false, onConfirm);
+    }
+
+    /**
+     * The web's `.discard-confirmation`: asked over a screen before something is lost (a draft, unsaved edits, the
+     * trash, completed tasks, signing out). Roomier than a compact dialog, no rule above its actions, and the action
+     * a `.danger-text` button: red words, no fill.
+     */
+    static Dialog showDiscardDialog(
+            Context ctx, ThemePalette p, Fonts fonts,
+            String title, String body, String cancelText, String confirmText, Runnable onConfirm) {
+        return buildConfirmDialog(ctx, p, fonts, title, body, cancelText, confirmText, true, true, onConfirm);
+    }
+
+    private static Dialog buildConfirmDialog(
+            Context ctx, ThemePalette p, Fonts fonts,
+            String title, String body, String cancelText, String confirmText,
+            boolean danger, boolean discard, Runnable onConfirm) {
+        Dialog d = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        LinearLayout root = new LinearLayout(ctx);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackground(sharpBox(p.background, p.accent, dp(ctx, 2)));
+
+        TextView titleView = new TextView(ctx);
+        titleView.setText(title);
+        titleView.setTypeface(fonts.bold);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        titleView.setTextColor(p.foreground);
+        // .compact-dialog: h2 16/16/12, body 3/16/16, actions 12/16 under a 1px --panel-line.
+        titleView.setPadding(dp(ctx, 16), dp(ctx, 16), dp(ctx, 16), dp(ctx, 12));
+        if (discard) {
+            // h2 24/24/16 on a 21.25px line.
+            titleView.setIncludeFontPadding(false);
+            titleView.setPadding(dp(ctx, 24), dp(ctx, 24), dp(ctx, 24), dp(ctx, 16));
+            titleView.setHeight(dp(ctx, 24 + 16) + Math.round(21.25f * ctx.getResources().getDisplayMetrics().density));
+            titleView.setGravity(Gravity.CENTER_VERTICAL);
+        }
+        root.addView(titleView);
+
+        if (body != null && !body.isEmpty()) {
+            TextView bodyView = new TextView(ctx);
+            bodyView.setText(body);
+            bodyView.setTypeface(fonts.regular);
+            bodyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            bodyView.setLineSpacing(0, 1.3f);
+            bodyView.setTextColor(p.muted);
+            bodyView.setPadding(dp(ctx, 16), dp(ctx, 3), dp(ctx, 16), dp(ctx, 16));
+            if (discard) {
+                // cssLines owns the vertical padding, so the 16 under the text is a margin.
+                cssLines(bodyView, 13 * 1.45f);
+                bodyView.setPadding(dp(ctx, 24), bodyView.getPaddingTop(), dp(ctx, 24), bodyView.getPaddingBottom());
+                LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                bl.bottomMargin = dp(ctx, 16);
+                root.addView(bodyView, bl);
+            } else {
+                root.addView(bodyView);
+            }
+        }
+
+        LinearLayout actions = new LinearLayout(ctx);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        actions.setPadding(dp(ctx, 16), dp(ctx, 12), dp(ctx, 16), dp(ctx, 12));
+        if (discard) actions.setPadding(dp(ctx, 20), dp(ctx, 8), dp(ctx, 20), dp(ctx, 14));
+        else root.addView(lineView(ctx, p.selection));
+
+        Button cancelBtn = new Button(ctx);
+        cancelBtn.setText(cancelText != null ? cancelText : "Cancel");
+        styleTextButton(cancelBtn, ctx, p.foreground, fonts);
+        cancelBtn.setTypeface(fonts.regular);
+        cancelBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        cancelBtn.setPadding(dp(ctx, 20), 0, dp(ctx, 20), 0);
+        cancelBtn.setMinHeight(dp(ctx, 43));
+        cancelBtn.setMinimumHeight(dp(ctx, 43));
+        cancelBtn.setOnClickListener(v -> d.dismiss());
+        actions.addView(cancelBtn);
+
+        Button okBtn = new Button(ctx);
+        okBtn.setText(confirmText);
+        if (danger) {
+            // .danger-button: filled --danger, --danger-ink text, 10/20 padding.
+            okBtn.setAllCaps(false);
+            okBtn.setTypeface(fonts.regular);
+            okBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            okBtn.setTextColor(p.background);
+            okBtn.setBackground(new ColorDrawable(p.danger));
+            okBtn.setStateListAnimator(null);
+            okBtn.setElevation(0f);
+        } else {
+            stylePrimaryButton(okBtn, ctx, p, fonts);
+        }
+        okBtn.setPadding(dp(ctx, 20), 0, dp(ctx, 20), 0);
+        okBtn.setMinHeight(dp(ctx, 43));
+        okBtn.setMinimumHeight(dp(ctx, 43));
+        okBtn.setMinWidth(0);
+        okBtn.setMinimumWidth(0);
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        olp.leftMargin = dp(ctx, 8);
+        if (discard) {
+            styleTextButton(okBtn, ctx, p.danger, fonts);
+            for (Button b : new Button[] {cancelBtn, okBtn}) {
+                b.setTypeface(fonts.regular);
+                b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                b.setPadding(dp(ctx, 14), 0, dp(ctx, 14), 0);
+                b.setMinHeight(dp(ctx, 44));
+                b.setMinimumHeight(dp(ctx, 44));
+            }
+        }
+        okBtn.setOnClickListener(v -> {
+            d.dismiss();
+            if (onConfirm != null) onConfirm.run();
+        });
+        actions.addView(okBtn, olp);
+        root.addView(actions);
+
+        d.setContentView(root);
+        Window w = d.getWindow();
+        if (w != null) {
+            int maxW = Math.min(ctx.getResources().getDisplayMetrics().widthPixels - dp(ctx, 48), dp(ctx, 350));
+            w.setLayout(maxW, ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+            w.setDimAmount(0.44f);
+        }
+        dialogIn(d, root);
+        show(d);
+        return d;
+    }
+
+    /** Centered Omarchy single-line text prompt modal (max 350dp, 2dp solid accent border, 0dp corners). */
+    static Dialog showPromptDialog(
+            Context ctx, ThemePalette p, Fonts fonts,
+            String title, String hint, String initial, int maxLen, String confirmText,
+            Consumer<String> onSubmit) {
+        Dialog d = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        LinearLayout root = new LinearLayout(ctx);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackground(sharpBox(p.background, p.accent, dp(ctx, 2)));
+
+        TextView titleView = new TextView(ctx);
+        titleView.setText(title);
+        titleView.setTypeface(fonts.bold);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        titleView.setTextColor(p.foreground);
+        titleView.setPadding(dp(ctx, 24), dp(ctx, 24), dp(ctx, 24), dp(ctx, 12));
+        root.addView(titleView);
+
+        EditText input = new EditText(ctx);
+        input.setHint(hint);
+        input.setHintTextColor(p.subtle);
+        input.setText(initial != null ? initial : "");
+        input.setSelection(input.getText().length());
+        input.setTextColor(p.foreground);
+        input.setTypeface(fonts.regular);
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setSingleLine(true);
+        if (maxLen > 0) {
+            input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(maxLen)});
+        }
+        input.setBackground(sharpBox(p.surface, p.fieldLine, dp(ctx, 1)));
+        input.setPadding(dp(ctx, 12), 0, dp(ctx, 12), 0);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 44));
+        ilp.leftMargin = dp(ctx, 24);
+        ilp.rightMargin = dp(ctx, 24);
+        ilp.bottomMargin = dp(ctx, 10);
+        root.addView(input, ilp);
+
+        LinearLayout actions = new LinearLayout(ctx);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        actions.setPadding(dp(ctx, 16), dp(ctx, 8), dp(ctx, 16), dp(ctx, 14));
+
+        Button cancelBtn = new Button(ctx);
+        cancelBtn.setText("Cancel");
+        styleTextButton(cancelBtn, ctx, p.foreground, fonts);
+        cancelBtn.setOnClickListener(v -> d.dismiss());
+        actions.addView(cancelBtn);
+
+        Button okBtn = new Button(ctx);
+        okBtn.setText(confirmText != null ? confirmText : "Save");
+        stylePrimaryButton(okBtn, ctx, p, fonts);
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        olp.leftMargin = dp(ctx, 8);
+        okBtn.setOnClickListener(v -> {
+            String val = input.getText().toString().trim();
+            if (val.isEmpty()) return;
+            d.dismiss();
+            if (onSubmit != null) onSubmit.accept(val);
+        });
+        actions.addView(okBtn, olp);
+        root.addView(actions);
+
+        d.setContentView(root);
+        Window w = d.getWindow();
+        if (w != null) {
+            int maxW = Math.min(ctx.getResources().getDisplayMetrics().widthPixels - dp(ctx, 48), dp(ctx, 350));
+            w.setLayout(maxW, ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+            w.setDimAmount(0.44f);
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        }
+        dialogIn(d, root);
+        show(d);
+        input.requestFocus();
+        return d;
+    }
+
+    /** Applies Omarchy 2dp solid accent border, 0dp corners, and JetBrains Mono typography to an AlertDialog. */
+    static AlertDialog showStyled(AlertDialog dialog, ThemePalette palette, Fonts fonts) {
+        show(dialog);
+        Window window = dialog.getWindow();
+        if (window != null) {
+            Context ctx = dialog.getContext();
+            window.setBackgroundDrawable(sharpBox(palette.background, palette.accent, dp(ctx, 2)));
+            window.setElevation(0f);
+            View decor = window.getDecorView();
+            if (decor != null && fonts != null) {
+                applyFontTree(decor, fonts.regular, palette);
+            }
+        }
+        styleDialogButton(dialog.getButton(DialogInterface.BUTTON_POSITIVE), palette.accentText, fonts);
+        styleDialogButton(dialog.getButton(DialogInterface.BUTTON_NEGATIVE), palette.muted, fonts);
+        styleDialogButton(dialog.getButton(DialogInterface.BUTTON_NEUTRAL), palette.danger, fonts);
+        return dialog;
+    }
+
+    private static void styleDialogButton(Button btn, int color, Fonts fonts) {
+        if (btn == null) return;
+        btn.setAllCaps(false);
+        btn.setTextColor(color);
+        if (fonts != null) btn.setTypeface(fonts.semiBold);
+    }
+
+    private static void applyFontTree(View v, Typeface font, ThemePalette palette) {
+        if (v instanceof TextView && !(v instanceof Button)) {
+            TextView tv = (TextView) v;
+            if (tv.getTypeface() == null || tv.getTypeface() == Typeface.DEFAULT || tv.getTypeface() == Typeface.DEFAULT_BOLD) {
+                tv.setTypeface(font);
+            }
+            int id = tv.getId();
+            if (id == android.R.id.title || id == android.R.id.message || id == android.R.id.text1) {
+                tv.setTextColor(palette.foreground);
+            }
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                applyFontTree(vg.getChildAt(i), font, palette);
+            }
+        }
+    }
+
+    /** 52x30dp sharp 0dp square toggle switch matching `.settings-switch` in `styles.css`. */
+    static final class OmarchySwitchView extends View {
+        private final float density;
+        private final Paint trackFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint trackStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint knobPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private boolean checked;
+        private ThemePalette palette;
+
+        OmarchySwitchView(Context ctx, ThemePalette palette, boolean checked) {
+            super(ctx);
+            this.density = ctx.getResources().getDisplayMetrics().density;
+            this.palette = palette;
+            this.checked = checked;
+            trackFill.setStyle(Paint.Style.FILL);
+            trackStroke.setStyle(Paint.Style.STROKE);
+            trackStroke.setStrokeWidth(1f * density);
+            knobPaint.setStyle(Paint.Style.FILL);
+        }
+
+        void setChecked(boolean c) {
+            this.checked = c;
+            invalidate();
+        }
+
+        boolean isChecked() { return checked; }
+
+        void setPalette(ThemePalette p) {
+            this.palette = p;
+            invalidate();
+        }
+
+        @Override
+        protected void onMeasure(int wSpec, int hSpec) {
+            setMeasuredDimension(Math.round(52f * density), Math.round(30f * density));
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float w = getWidth();
+            float h = getHeight();
+            float halfStroke = 0.5f * density;
+            if (checked) {
+                trackFill.setColor(palette.primaryFill);
+                trackStroke.setColor(palette.primaryFill);
+                knobPaint.setColor(palette.primaryInk);
+                canvas.drawRect(0, 0, w, h, trackFill);
+            } else {
+                trackStroke.setColor(palette.muted);
+                knobPaint.setColor(palette.muted);
+                canvas.drawRect(halfStroke, halfStroke, w - halfStroke, h - halfStroke, trackStroke);
+            }
+            float pad = 5f * density;
+            float knob = 20f * density;
+            float left = checked ? (w - pad - knob) : pad;
+            float top = (h - knob) * 0.5f;
+            canvas.drawRect(left, top, left + knob, top + knob, knobPaint);
+        }
+    }
+
+    /** Crisp 6x6dp rotated right-chevron matching `.settings-actions button::after`. */
+    static final class RightChevronView extends View {
+        private final float density;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+
+        RightChevronView(Context ctx, int color) {
+            super(ctx);
+            this.density = ctx.getResources().getDisplayMetrics().density;
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(1.4f * density);
+            paint.setStrokeCap(Paint.Cap.SQUARE);
+            paint.setStrokeJoin(Paint.Join.MITER);
+            paint.setColor(color);
+        }
+
+        @Override
+        protected void onMeasure(int wSpec, int hSpec) {
+            int s = Math.round(12f * density);
+            setMeasuredDimension(s, s);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float cx = getWidth() * 0.5f;
+            float cy = getHeight() * 0.5f;
+            float r = 3.5f * density;
+            path.reset();
+            path.moveTo(cx - r * 0.5f, cy - r);
+            path.lineTo(cx + r * 0.6f, cy);
+            path.lineTo(cx - r * 0.5f, cy + r);
+            canvas.drawPath(path, paint);
+        }
+    }
+}

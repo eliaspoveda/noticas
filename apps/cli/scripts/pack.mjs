@@ -1,55 +1,56 @@
-// Assembles the `noticas` npm package in `dist/noticas`. The command line shares its workspace code with the apps
-// by importing it from `packages/`, so the package is those files copied beside it at the same relative paths:
-// nothing is bundled or rewritten, and what runs from the package is what runs from the repository.
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, relative, resolve } from 'node:path';
+// Assembles the `noticas` package in `dist/noticas` using the compiled native Rust static binary (`noticas-cli`).
+// No Node.js runtime or npm dependencies are required to execute `noticas`.
+import { chmod, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const entry = 'apps/cli/bin/noticas.js';
-// Read at run time rather than imported.
-const alsoNeeded = ['apps/cli/package.json', 'packages/core/src/starter-daisies.jpg'];
-const imported = /(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+)(['"])(\.{1,2}\/[^'"]+)\1/gm;
+const entry = 'bin/noticas';
 
-/** Every file the command line loads, found by following its imports. */
-async function packageFiles() {
-  const found = new Set(alsoNeeded);
-  const pending = [entry];
-  while (pending.length) {
-    const file = pending.pop();
-    if (found.has(file)) continue;
-    found.add(file);
-    const source = await readFile(join(root, file), 'utf8');
-    for (const [, , specifier] of source.matchAll(imported)) pending.push(relative(root, resolve(root, dirname(file), specifier)));
+/** Resolves the compiled native `noticas` binary, preferring the static musl build. */
+export function resolveBinary() {
+  const candidates = [
+    join(root, 'target/x86_64-unknown-linux-musl/release/noticas'),
+    join(root, 'target/release/noticas'),
+  ];
+  const found = candidates.find(path => existsSync(path));
+  if (!found) {
+    throw new Error('Native `noticas` binary not found. Build it with `cargo build --release -p noticas-cli`.');
   }
-  return [...found].sort();
+  return found;
 }
 
-/** Writes the package to `output` and returns the files in it. */
+/** Writes the standalone package to `output` and returns the files in it. */
 export async function assemble(output) {
   await rm(output, { recursive: true, force: true });
-  const files = await packageFiles();
-  for (const file of files) {
-    await mkdir(dirname(join(output, file)), { recursive: true });
-    await cp(join(root, file), join(output, file));
-  }
+  const binary = resolveBinary();
+  const destBin = join(output, entry);
+  await mkdir(dirname(destBin), { recursive: true });
+  await cp(binary, destBin);
+  await chmod(destBin, 0o755);
+
+  // Keep apps/cli/bin/noticas synchronized for direct local invocation.
+  const localBin = join(root, 'apps/cli', entry);
+  await mkdir(dirname(localBin), { recursive: true });
+  await cp(binary, localBin);
+  await chmod(localBin, 0o755);
+
   const cli = JSON.parse(await readFile(join(root, 'apps/cli/package.json'), 'utf8'));
+  const version = (await readFile(join(root, 'VERSION'), 'utf8')).trim();
   await writeFile(join(output, 'package.json'), `${JSON.stringify({
     name: 'noticas',
-    version: cli.version,
+    version,
     description: 'Noticas from the command line and for AI agents: your end-to-end encrypted tasks and notes, as one more device.',
     license: cli.license,
     homepage: 'https://noticas.org',
     repository: { type: 'git', url: 'git+https://github.com/eliaspoveda/noticas.git', directory: 'apps/cli' },
     keywords: ['noticas', 'tasks', 'notes', 'cli', 'mcp', 'end-to-end-encryption'],
-    type: 'module',
     bin: { noticas: entry },
-    engines: cli.engines,
-    dependencies: cli.dependencies,
   }, null, 2)}\n`);
   await cp(join(root, 'apps/cli/README.md'), join(output, 'README.md'));
   await cp(join(root, 'LICENSE.md'), join(output, 'LICENSE.md'));
-  return files;
+  return [entry, 'package.json', 'README.md', 'LICENSE.md'];
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

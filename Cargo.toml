@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/noticas-core",
+    "crates/noticas-cli",
+    "crates/noticas-android",
+]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

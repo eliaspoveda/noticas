@@ -1,0 +1,442 @@
+package com.grupico.noticas;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.text.TextUtils;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Horizontal list navigation bar (`.list-navigation` from `packages/board/src/view.js` & `list-navigation.js`):
+ * - Scrollable list tabs with live-interpolating 3dp solid accent underline indicator.
+ * - Inline `+` button right after the last tab.
+ * - Right-aligned `⋮` list options button (phone mode).
+ * - Full-width 1dp bottom hairline in `--panel-line` (`palette.selection`).
+ */
+public final class ListTabBarView extends LinearLayout {
+    interface Listener {
+        void onSelectList(int index, String listId);
+        void onAddList();
+        void onOpenCurrentListMenu(View anchor);
+        void onReorderLists();
+        /** Moves a list among the category's lists: after afterListId, or first when it is null. */
+        void onMoveList(String listId, String afterListId);
+    }
+
+    private final float density;
+    private final Listener listener;
+    private final HorizontalScrollView scrollView;
+    private final TabStripLayout strip;
+    private final NoticasIcons.IconView menuBtn;
+    private final Paint hairlinePaint = new Paint();
+
+    private final List<FrameLayout> tabViews = new ArrayList<>();
+    private final List<TextView> tabLabels = new ArrayList<>();
+    private final List<String> tabIds = new ArrayList<>();
+    private ThemePalette palette;
+    private UiStyle.Fonts fonts;
+    private boolean hapticsEnabled = true;
+    private int activeIndex = 0;
+
+    ListTabBarView(Context ctx, ThemePalette palette, UiStyle.Fonts fonts, Listener listener) {
+        super(ctx);
+        this.density = ctx.getResources().getDisplayMetrics().density;
+        this.palette = palette;
+        this.fonts = fonts;
+        this.listener = listener;
+
+        setOrientation(HORIZONTAL);
+        setGravity(Gravity.CENTER_VERTICAL);
+        setWillNotDraw(false);
+        hairlinePaint.setStyle(Paint.Style.FILL);
+        hairlinePaint.setColor(palette.selection);
+
+        scrollView = new HorizontalScrollView(ctx);
+        scrollView.setHorizontalScrollBarEnabled(false);
+        scrollView.setOverScrollMode(OVER_SCROLL_NEVER);
+        scrollView.setClipToPadding(false);
+        scrollView.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 4), 0);
+        // The strip fades out at an edge it can scroll past, over 24px (--tab-fade-width).
+        scrollView.setHorizontalFadingEdgeEnabled(true);
+        scrollView.setFadingEdgeLength(UiStyle.dp(ctx, 24));
+
+        strip = new TabStripLayout(ctx);
+        scrollView.addView(strip, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        addView(scrollView, new LayoutParams(0, UiStyle.dp(ctx, 48), 1f));
+
+        menuBtn = new NoticasIcons.IconView(ctx, "dots-vertical", 20f, palette.muted);
+        menuBtn.setContentDescription("List options");
+        menuBtn.setBackground(UiStyle.pressedSquare(palette));
+        menuBtn.setOnClickListener(v -> {
+            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            listener.onOpenCurrentListMenu(v);
+        });
+        LayoutParams mlp = new LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 48));
+        mlp.rightMargin = UiStyle.dp(ctx, 12);
+        addView(menuBtn, mlp);
+    }
+
+    /**
+     * Formats a list name for a tab label matching `listTabLabel()` in `packages/core/src/model.js`:
+     * strips emoji pictographs / variation selectors / ZWJ sequences and collapses whitespace,
+     * falling back to the trimmed original if stripping leaves nothing.
+     */
+    public static String listTabLabel(String rawName) {
+        if (rawName == null) return "";
+        String trimmed = rawName.trim();
+        if (trimmed.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder(trimmed.length());
+        for (int i = 0; i < trimmed.length(); ) {
+            int cp = trimmed.codePointAt(i);
+            i += Character.charCount(cp);
+            if (isEmojiCodePoint(cp)) continue;
+            sb.appendCodePoint(cp);
+        }
+        String cleaned = sb.toString().replaceAll("\\s+", " ").trim();
+        return cleaned.isEmpty() ? trimmed : cleaned;
+    }
+
+    private static boolean isEmojiCodePoint(int cp) {
+        if (cp == 0x200D || cp == 0xFE0E || cp == 0xFE0F || cp == 0x20E3) return true;
+        if (cp >= 0x1F1E6 && cp <= 0x1F1FF) return true; // regional flags
+        if (cp >= 0x1F3FB && cp <= 0x1F3FF) return true; // skin tone modifiers
+        if (cp >= 0x1F300 && cp <= 0x1FAFF) return true; // pictographs, emoticons, symbols
+        if (cp >= 0x2600 && cp <= 0x27BF) return true;   // misc symbols & dingbats
+        if (cp >= 0xE0020 && cp <= 0xE007F) return true; // tag sequences
+        return false;
+    }
+
+    void update(
+            JSONArray lists, int selectedIndex, boolean showMenuButton,
+            ThemePalette palette, UiStyle.Fonts fonts, boolean haptics, long nowMs) {
+        this.palette = palette;
+        this.fonts = fonts;
+        this.hapticsEnabled = haptics;
+        this.hairlinePaint.setColor(palette.selection);
+        this.menuBtn.setTint(palette.muted);
+        this.menuBtn.setBackground(UiStyle.pressedSquare(palette));
+        this.menuBtn.setVisibility(showMenuButton ? VISIBLE : GONE);
+        setBackgroundColor(palette.background);
+
+        strip.removeAllViews();
+        tabViews.clear();
+        tabLabels.clear();
+        tabIds.clear();
+
+        int count = lists != null ? lists.length() : 0;
+        if (count == 0) {
+            setVisibility(GONE);
+            return;
+        }
+        setVisibility(VISIBLE);
+        activeIndex = Math.max(0, Math.min(selectedIndex, count - 1));
+
+        Context ctx = getContext();
+        int padH = UiStyle.dp(ctx, 12);
+        int maxTabW = UiStyle.dp(ctx, 210);
+        int minTabW = UiStyle.dp(ctx, 48);
+        int tabH = UiStyle.dp(ctx, 48);
+
+        for (int i = 0; i < count; i++) {
+            JSONObject list = lists.optJSONObject(i);
+            if (list == null) continue;
+            final int idx = tabViews.size();
+            final String listId = list.optString("id");
+            String label = listTabLabel(list.optString("name", "List"));
+            boolean overdue = ReminderFormatter.listHasOverdue(list, nowMs);
+
+            FrameLayout tab = new FrameLayout(ctx);
+            tab.setMinimumWidth(minTabW);
+            tab.setClickable(true);
+            tab.setFocusable(true);
+
+            TextView tv = new TextView(ctx);
+            tv.setText(label);
+            tv.setTypeface(fonts.semiBold);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            tv.setSingleLine(true);
+            tv.setEllipsize(TextUtils.TruncateAt.END);
+            tv.setMaxWidth(maxTabW);
+            tv.setGravity(Gravity.CENTER_VERTICAL);
+            tv.setPadding(padH, 0, padH, 0);
+            tv.setTextColor(idx == activeIndex ? palette.foreground : palette.muted);
+            tab.addView(tv, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            if (overdue) {
+                View dot = new View(ctx);
+                dot.setBackgroundColor(palette.danger);
+                FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 6));
+                dlp.gravity = Gravity.TOP | Gravity.START;
+                dlp.leftMargin = UiStyle.dp(ctx, 4);
+                dlp.topMargin = UiStyle.dp(ctx, 8);
+                tab.addView(dot, dlp);
+            }
+
+            tab.setOnClickListener(v -> {
+                if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                listener.onSelectList(idx, listId);
+            });
+
+            strip.addView(tab, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, tabH));
+            tabViews.add(tab);
+            tabLabels.add(tv);
+            tabIds.add(listId);
+        }
+
+        // Inline '+' button immediately after the last list tab
+        NoticasIcons.IconView addBtn = new NoticasIcons.IconView(ctx, "plus", 20f, palette.muted);
+        addBtn.setContentDescription("Add list");
+        addBtn.setBackground(UiStyle.pressedSquare(palette));
+        addBtn.setOnClickListener(v -> {
+            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            listener.onAddList();
+        });
+        strip.addView(addBtn, new LayoutParams(UiStyle.dp(ctx, 48), tabH));
+
+        strip.setIndicatorState(activeIndex, 0f, palette.accent);
+        invalidate();
+        post(() -> scrollTabIntoView(activeIndex));
+    }
+
+    /** A list tab is lifted and following the finger. */
+    boolean isTabDragging() { return strip.dragging; }
+
+    // ---- A task dragged over a list tab (task-drag.js listTabAt / .list-tab.task-drop-target) ----
+    private String dropTargetId;
+
+    /** The id of the list whose tab is under the screen point, or null. */
+    String tabIdAt(float rawX, float rawY) {
+        int[] loc = new int[2];
+        for (int i = 0; i < tabViews.size(); i++) {
+            View t = tabViews.get(i);
+            t.getLocationOnScreen(loc);
+            if (rawX >= loc[0] && rawX < loc[0] + t.getWidth() && rawY >= loc[1] && rawY < loc[1] + t.getHeight()) {
+                return tabIds.get(i);
+            }
+        }
+        return null;
+    }
+
+    /** Lights the tab a dragged task would go to: ink text on the hover highlight. Null clears it. */
+    void setDropTarget(String listId) {
+        if (java.util.Objects.equals(listId, dropTargetId)) return;
+        dropTargetId = listId;
+        for (int i = 0; i < tabViews.size(); i++) {
+            boolean on = tabIds.get(i).equals(listId);
+            tabViews.get(i).setBackgroundColor(on ? palette.hoverHighlight : 0x00000000);
+            tabLabels.get(i).setTextColor(on || i == activeIndex ? palette.foreground : palette.muted);
+        }
+    }
+
+    /** Called continuously from horizontal pager scroll to glide the 3dp accent indicator smoothly. */
+    void setScrollPosition(int position, float offset) {
+        if (tabViews.isEmpty()) return;
+        int clamped = Math.max(0, Math.min(position, tabViews.size() - 1));
+        int nearest = Math.max(0, Math.min(Math.round(clamped + offset), tabViews.size() - 1));
+        if (nearest != activeIndex) {
+            activeIndex = nearest;
+            for (int i = 0; i < tabLabels.size(); i++) {
+                tabLabels.get(i).setTextColor(i == activeIndex ? palette.foreground : palette.muted);
+            }
+            scrollTabIntoView(activeIndex);
+        }
+        strip.setIndicatorState(clamped, offset, palette.accent);
+    }
+
+    private void scrollTabIntoView(int index) {
+        if (index < 0 || index >= tabViews.size()) return;
+        View tab = tabViews.get(index);
+        int targetX = tab.getLeft() - (scrollView.getWidth() - tab.getWidth()) / 2;
+        scrollView.smoothScrollTo(Math.max(0, targetX), 0);
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        super.onDraw(canvas);
+        float h = Math.max(1f, density);
+        canvas.drawRect(0, getHeight() - h, getWidth(), getHeight(), hairlinePaint);
+    }
+
+    private final class TabStripLayout extends LinearLayout {
+        private final Paint indicatorPaint = new Paint();
+        private int pos = 0;
+        private float offset = 0f;
+
+        TabStripLayout(Context ctx) {
+            super(ctx);
+            setOrientation(HORIZONTAL);
+            setGravity(Gravity.CENTER_VERTICAL);
+            indicatorPaint.setStyle(Paint.Style.FILL);
+        }
+
+        // drag.js list tabs: a tab held still for 350ms lifts and slides along the strip, the others making way in
+        // 190ms; let go where it is, a hold that never moved opens Reorder lists instead (onTabHold).
+        private final android.view.animation.Interpolator ease =
+                new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f);
+        private float downX, downY;
+        private int pressed = -1, dragTo = -1;
+        private boolean dragging, moved;
+        private Runnable hold;
+        private final float slop = android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
+
+        private int tabAt(float x, float y) {
+            for (int i = 0; i < tabViews.size(); i++) {
+                View t = tabViews.get(i);
+                if (x >= t.getLeft() && x < t.getRight() && y >= t.getTop() && y < t.getBottom()) return i;
+            }
+            return -1;
+        }
+
+        private void cancelHold() {
+            if (hold != null) removeCallbacks(hold);
+            hold = null;
+        }
+
+        private float shiftFor(int i, int from, int to, float w) {
+            if (i == from) return 0;
+            if (to > from && i > from && i <= to) return -w;
+            if (to < from && i < from && i >= to) return w;
+            return 0;
+        }
+
+        @Override
+        public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+            switch (ev.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    cancelHold();
+                    dragging = false;
+                    moved = false;
+                    downX = ev.getX();
+                    downY = ev.getY();
+                    pressed = tabAt(ev.getX(), ev.getY());
+                    if (pressed >= 0) {
+                        hold = () -> {
+                            hold = null;
+                            // The tab under the finger stops being pressed; from here the strip has the touch.
+                            android.view.MotionEvent cancel = android.view.MotionEvent.obtain(ev);
+                            cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
+                            super.dispatchTouchEvent(cancel);
+                            cancel.recycle();
+                            dragging = true;
+                            dragTo = pressed;
+                            getParent().requestDisallowInterceptTouchEvent(true);
+                            View t = tabViews.get(pressed);
+                            if (hapticsEnabled) t.performHapticFeedback(UiStyle.haptic("pickup"));
+                            t.setElevation(UiStyle.dp(getContext(), 6));
+                            t.setBackgroundColor(palette.background);
+                            t.animate().scaleX(1.06f).scaleY(1.06f).setDuration(160).setInterpolator(ease).start();
+                        };
+                        postDelayed(hold, 350);
+                    }
+                    break;
+                case android.view.MotionEvent.ACTION_MOVE: {
+                    if (!dragging) {
+                        if (Math.abs(ev.getX() - downX) > slop || Math.abs(ev.getY() - downY) > slop) cancelHold();
+                        break;
+                    }
+                    if (Math.abs(ev.getX() - downX) > slop) moved = true;
+                    View t = tabViews.get(pressed);
+                    float dx = ev.getX() - downX;
+                    t.setTranslationX(dx);
+                    float center = (t.getLeft() + t.getRight()) / 2f + dx;
+                    int to = pressed;
+                    for (int i = 0; i < tabViews.size(); i++) {
+                        if (i == pressed) continue;
+                        View o = tabViews.get(i);
+                        float oc = (o.getLeft() + o.getRight()) / 2f;
+                        if (i > pressed && center > oc) to = Math.max(to, i);
+                        if (i < pressed && center < oc) to = Math.min(to, i);
+                    }
+                    if (to != dragTo) {
+                        dragTo = to;
+                        if (hapticsEnabled) performHapticFeedback(UiStyle.haptic("slot"));
+                        for (int i = 0; i < tabViews.size(); i++) {
+                            if (i == pressed) continue;
+                            tabViews.get(i).animate().translationX(shiftFor(i, pressed, to, t.getWidth()))
+                                    .setDuration(190).setInterpolator(ease).start();
+                        }
+                    }
+                    return true;
+                }
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL: {
+                    cancelHold();
+                    if (!dragging) break;
+                    dragging = false;
+                    final int from = pressed, to = dragTo;
+                    View t = tabViews.get(from);
+                    t.setElevation(0);
+                    boolean up = ev.getActionMasked() == android.view.MotionEvent.ACTION_UP;
+                    if (!moved || from == to || !up) {
+                        for (View o : tabViews) o.animate().translationX(0).setDuration(190).setInterpolator(ease).start();
+                        t.animate().scaleX(1f).scaleY(1f).translationX(0).setDuration(190).setInterpolator(ease)
+                                .withEndAction(() -> t.setBackground(null)).start();
+                        if (!moved && up) listener.onReorderLists();
+                        return true;
+                    }
+                    float landing = to > from ? tabViews.get(to).getRight() - t.getRight()
+                            : tabViews.get(to).getLeft() - t.getLeft();
+                    if (hapticsEnabled) t.performHapticFeedback(HapticFeedbackConstants.GESTURE_END);
+                    String id = tabIds.get(from);
+                    // Its new neighbour on the left, counted without the moved tab.
+                    List<String> order = new ArrayList<>(tabIds);
+                    order.remove(from);
+                    order.add(to, id);
+                    String after = to > 0 ? order.get(to - 1) : null;
+                    t.animate().scaleX(1f).scaleY(1f).translationX(landing).setDuration(190).setInterpolator(ease)
+                            .withEndAction(() -> listener.onMoveList(id, after)).start();
+                    return true;
+                }
+            }
+            if (dragging) return true;
+            return super.dispatchTouchEvent(ev);
+        }
+
+        void setIndicatorState(int pos, float offset, int color) {
+            this.pos = pos;
+            this.offset = offset;
+            this.indicatorPaint.setColor(color);
+            invalidate();
+        }
+
+        @Override
+        protected void dispatchDraw(Canvas canvas) {
+            super.dispatchDraw(canvas);
+            if (tabViews.isEmpty()) return;
+            int idx = Math.max(0, Math.min(pos, tabViews.size() - 1));
+            View cur = tabViews.get(idx);
+            int inset = Math.round(12f * density);
+            float left = cur.getLeft() + inset;
+            float right = cur.getRight() - inset;
+
+            if (offset > 0.001f && idx + 1 < tabViews.size()) {
+                View next = tabViews.get(idx + 1);
+                float nextLeft = next.getLeft() + inset;
+                float nextRight = next.getRight() - inset;
+                left = left + (nextLeft - left) * offset;
+                right = right + (nextRight - right) * offset;
+            }
+            if (right > left) {
+                float barH = 3f * density;
+                canvas.drawRect(left, getHeight() - barH, right, getHeight(), indicatorPaint);
+            }
+        }
+    }
+}

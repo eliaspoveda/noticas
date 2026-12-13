@@ -1,0 +1,2280 @@
+mod http;
+mod jni_abi;
+mod conflict;
+mod recovery;
+mod sharing;
+
+use crate::http::{HttpError, SupabaseClient};
+use crate::jni_abi::{
+    make_jbytes, make_jstring, read_jbytes, read_jstring, JBoolean, JByteArray, JClass, JInt,
+    JLong, JString, JniEnv,
+};
+use noticas_core::backup::{
+    create_backup_file, own_workspace, parse_backup, read_backup_file, restored_workspace,
+};
+use noticas_core::crypto::{
+    base64url, decrypt_image, decrypt_workspace_snapshot, derive_account_keys, encrypt_image,
+    encrypt_workspace, from_base64url, import_recovery_code, is_uuid_lower, new_account_key_pair,
+    new_recovery_code, new_signing_key_pair, new_workspace_key, normalize_account_email,
+    open_workspace_key, reminder_entry_id, seal_reminder, seal_workspace_key, trust_saved_session,
+};
+use noticas_core::model::{
+    initial_state, is_notes_list, normalize_workspace, search_tasks, split_board, stamp_version,
+    transition, workspace_images, List, Workspace,
+};
+use noticas_core::reminders::{
+    date_from_day, day_number, epoch_ms_to_ymd_hm, now_unix_ms, reminder_moment_ms,
+};
+use noticas_core::seeded::{is_starter_image, random_uuid, ImageRef, STARTER_IMAGE_BYTES};
+use noticas_core::workspace_merge::{merge_workspace, MergeChoice, MergeOutcome};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use zeroize::Zeroizing;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ThemePrefs {
+    mode: String,
+    light: String,
+    dark: String,
+}
+
+impl Default for ThemePrefs {
+    fn default() -> Self {
+        Self {
+            mode: "auto".to_string(),
+            light: "catppuccin-latte".to_string(),
+            dark: "tokyo-night".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct AccountState {
+    pub(crate) id: String,
+    pub(crate) email: String,
+    pub(crate) workspace_key_b64: String,
+    pub(crate) session: Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct SyncBase {
+    pub(crate) revision: String,
+    pub(crate) workspace: Workspace,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct LocalStore {
+    pub(crate) workspace: Workspace,
+    pub(crate) revision: Option<String>,
+    pub(crate) generation: u64,
+    pub(crate) pending: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) base: Option<SyncBase>,
+    #[serde(default)]
+    pub(crate) shared_lists: HashMap<String, Value>,
+    #[serde(default)]
+    pub(crate) shared_categories: HashMap<String, Value>,
+}
+
+fn dir_path(storage_dir: &str) -> PathBuf {
+    PathBuf::from(storage_dir)
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
+fn read_theme(dir: &Path) -> ThemePrefs {
+    fs::read_to_string(dir.join("theme.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn write_theme(dir: &Path, theme: &ThemePrefs) -> Result<(), String> {
+    let text = serde_json::to_string(theme).map_err(|e| e.to_string())?;
+    write_atomic(&dir.join("theme.json"), text.as_bytes())
+}
+
+fn read_account(dir: &Path) -> Option<AccountState> {
+    fs::read_to_string(dir.join("account.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+}
+
+fn write_account(dir: &Path, acc: &AccountState) -> Result<(), String> {
+    let text = serde_json::to_string(acc).map_err(|e| e.to_string())?;
+    write_atomic(&dir.join("account.json"), text.as_bytes())
+}
+
+fn read_local_store(dir: &Path) -> Option<LocalStore> {
+    fs::read_to_string(dir.join("workspace.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+}
+
+pub(crate) fn write_local_store(dir: &Path, store: &LocalStore) -> Result<(), String> {
+    let text = serde_json::to_string(store).map_err(|e| e.to_string())?;
+    write_atomic(&dir.join("workspace.json"), text.as_bytes())
+}
+
+fn workspace_key_of(acc: &AccountState) -> Result<Zeroizing<[u8; 32]>, String> {
+    let raw = from_base64url(&acc.workspace_key_b64).map_err(|_| "Invalid workspace key.".to_string())?;
+    let arr: [u8; 32] = raw.try_into().map_err(|_| "Invalid workspace key length.".to_string())?;
+    Ok(Zeroizing::new(arr))
+}
+
+fn pending_reminders_json(ws: &Workspace) -> Value {
+    let mut out = Vec::new();
+    for cat in &ws.categories {
+        for list in &cat.lists {
+            for task in &list.tasks {
+                if task.done {
+                    continue;
+                }
+                let Some(ref rem) = task.reminder else { continue };
+                out.push(json!({
+                    "id": task.id,
+                    "title": task.title,
+                    "details": task.details,
+                    "date": rem.date,
+                    "time": rem.time.clone().unwrap_or_default(),
+                }));
+            }
+        }
+    }
+    Value::Array(out)
+}
+
+fn share_targets_json(ws: &Workspace) -> Value {
+    let mut out = Vec::new();
+    for cat in &ws.categories {
+        for list in &cat.lists {
+            if list.unavailable.is_some() {
+                continue;
+            }
+            out.push(json!({
+                "id": list.id,
+                "label": list.name,
+                "longLabel": format!("{} ({})", list.name, cat.name),
+            }));
+        }
+    }
+    Value::Array(out)
+}
+
+pub(crate) fn ok_board_response(dir: &Path, store: &LocalStore, acc: Option<&AccountState>, sync_status: &str) -> String {
+    let theme = read_theme(dir);
+    let account_name = acc
+        .and_then(|a| a.session.get("user"))
+        .and_then(|u| u.get("user_metadata"))
+        .and_then(|m| m.get("noticas_name"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim())
+        .unwrap_or("");
+    json!({
+        "ok": true,
+        "signedIn": acc.is_some(),
+        "email": acc.map(|a| a.email.as_str()).unwrap_or(""),
+        "accountName": account_name,
+        "accountId": acc.map(|a| a.id.as_str()).unwrap_or(""),
+        "hasPendingSync": store.pending,
+        "syncStatus": sync_status,
+        "board": store.workspace,
+        "theme": theme,
+        "pendingReminders": pending_reminders_json(&store.workspace),
+        "shareTargets": share_targets_json(&store.workspace),
+        "notices": crate::sharing::take_gone_notices(),
+        "recoveries": acc.map(|a| crate::recovery::summaries(dir, &a.id)).unwrap_or_default(),
+        "conflict": crate::conflict::summary(dir, &store.workspace),
+    })
+    .to_string()
+}
+
+pub(crate) fn err_json(msg: &str) -> String {
+    json!({ "ok": false, "error": msg }).to_string()
+}
+
+fn open_local_impl(storage_dir: &str, demo_mode: bool) -> String {
+    let dir = dir_path(storage_dir);
+    let _ = fs::create_dir_all(&dir);
+    let theme = read_theme(&dir);
+    let acc = read_account(&dir);
+
+    if !demo_mode && acc.is_none() {
+        return json!({
+            "ok": true,
+            "signedIn": false,
+            "theme": theme,
+        })
+        .to_string();
+    }
+
+    let store = match read_local_store(&dir) {
+        Some(s) => s,
+        None => {
+            let ws = initial_state(acc.as_ref().map(|a| a.id.as_str()));
+            let s = LocalStore {
+                workspace: ws,
+                revision: None,
+                generation: 0,
+                pending: acc.is_some(),
+                base: None,
+                shared_lists: HashMap::new(),
+                shared_categories: HashMap::new(),
+            };
+            let _ = write_local_store(&dir, &s);
+            s
+        }
+    };
+    ok_board_response(&dir, &store, acc.as_ref(), if demo_mode { "demo" } else { "local" })
+}
+
+fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64) -> String {
+    let dir = dir_path(storage_dir);
+    let action: Value = match serde_json::from_str(action_json) {
+        Ok(v) => v,
+        Err(e) => return err_json(&format!("Invalid action JSON: {e}")),
+    };
+    let acc = read_account(&dir);
+    if action.get("type").and_then(|v| v.as_str()) == Some("theme") {
+        let mut theme = read_theme(&dir);
+        if let Some(m) = action.get("mode").and_then(|v| v.as_str()) {
+            theme.mode = m.to_string();
+        }
+        if let Some(l) = action.get("light").and_then(|v| v.as_str()) {
+            theme.light = l.to_string();
+        }
+        if let Some(d) = action.get("dark").and_then(|v| v.as_str()) {
+            theme.dark = d.to_string();
+        }
+        if let Err(e) = write_theme(&dir, &theme) {
+            return err_json(&e);
+        }
+        let store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
+            workspace: initial_state(acc.as_ref().map(|a| a.id.as_str())),
+            revision: None,
+            generation: 0,
+            pending: false,
+            base: None,
+            shared_lists: HashMap::new(),
+            shared_categories: HashMap::new(),
+        });
+        return ok_board_response(&dir, &store, acc.as_ref(), "local");
+    }
+
+    let mut store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
+        workspace: initial_state(acc.as_ref().map(|a| a.id.as_str())),
+        revision: None,
+        generation: 0,
+        pending: false,
+        base: None,
+        shared_lists: HashMap::new(),
+        shared_categories: HashMap::new(),
+    });
+
+    let now = if now_ms > 0 { now_ms } else { now_unix_ms() };
+    let kind = action.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    if kind == "sync.resolve" || kind == "sync.resolveMerge" {
+        return resolve_conflict(&dir, &mut store, acc.as_ref(), &action, now);
+    }
+    if kind == "recovery.restore" {
+        // As restoring a backup: the copy replaces this device's own lists; shared lists stay.
+        let (Some(a), Some(id)) = (acc.as_ref(), action.get("id").and_then(|v| v.as_str())) else {
+            return err_json("This backup couldn’t be read.");
+        };
+        let Some(ws) = crate::recovery::find(&dir, &a.id, id).and_then(|c| c.workspace) else {
+            return err_json("This backup couldn’t be read.");
+        };
+        let restored = match restored_workspace(&ws, &store.workspace) {
+            Ok(w) => w,
+            Err(e) => return err_json(&e.to_string()),
+        };
+        store.workspace = restored;
+        store.pending = true;
+        if let Err(e) = write_local_store(&dir, &store) {
+            return err_json(&e);
+        }
+        return ok_board_response(&dir, &store, acc.as_ref(), "pending");
+    }
+    if kind == "recovery.remove" {
+        let (Some(a), Some(id)) = (acc.as_ref(), action.get("id").and_then(|v| v.as_str())) else {
+            return err_json("Couldn’t remove the recovery copy. Try again.");
+        };
+        if !crate::recovery::remove(&dir, &a.id, id) {
+            return err_json("Couldn’t remove the recovery copy. Try again.");
+        }
+        return ok_board_response(&dir, &store, acc.as_ref(), "local");
+    }
+    if kind == "recovery.add" {
+        // As the web's addRecoveredList: the copy goes into the category that is open as a list of the person's
+        // own, and is let go of once the list is on the board.
+        let (Some(a), Some(id)) = (acc.as_ref(), action.get("id").and_then(|v| v.as_str())) else {
+            return err_json("Couldn’t add this list. Try again.");
+        };
+        let Some(copy) = crate::recovery::find(&dir, &a.id, id) else {
+            return err_json("Couldn’t add this list. Try again.");
+        };
+        let cat_id = action.get("categoryId").and_then(|v| v.as_str()).unwrap_or("");
+        let Some(ci) = store
+            .workspace
+            .categories
+            .iter()
+            .position(|c| c.id == cat_id)
+            .or(if store.workspace.categories.is_empty() { None } else { Some(0) })
+        else {
+            return err_json("Add a category first, then add this list to it.");
+        };
+        if store.base.is_none() {
+            if let Some(ref rev) = store.revision {
+                store.base = Some(SyncBase { revision: rev.clone(), workspace: split_board(&store.workspace).0 });
+            }
+        }
+        let Some(list) = crate::recovery::as_own_list(&copy) else {
+            return err_json("This copy holds no list.");
+        };
+        store.workspace.categories[ci].lists.push(list);
+        stamp_version(&mut store.workspace);
+        store.pending = true;
+        if let Err(e) = write_local_store(&dir, &store) {
+            return err_json(&e);
+        }
+        let _ = crate::recovery::remove(&dir, &a.id, id);
+        return ok_board_response(&dir, &store, acc.as_ref(), "pending");
+    }
+    let next_ws = match transition(&store.workspace, &action, now) {
+        Ok(w) => w,
+        Err(e) => return err_json(&e.to_string()),
+    };
+
+    if store.base.is_none() {
+        if let Some(ref rev) = store.revision {
+            store.base = Some(SyncBase {
+                revision: rev.clone(),
+                workspace: split_board(&store.workspace).0,
+            });
+        }
+    }
+    store.workspace = next_ws;
+    store.pending = true;
+    if let Err(e) = write_local_store(&dir, &store) {
+        return err_json(&e);
+    }
+    ok_board_response(&dir, &store, acc.as_ref(), "pending")
+}
+
+/// The person's answer to a sync conflict (sync.js resolve and resolveMerge): the version not kept, or both
+/// originals when changes were chosen one by one, stay as recovery copies on this device.
+fn resolve_conflict(dir: &Path, store: &mut LocalStore, acc: Option<&AccountState>, action: &Value, now: i64) -> String {
+    const CHANGED: &str = "The workspace changed. Close this dialog and review the changes again.";
+    let (Some(a), Some(mut c)) = (acc, crate::conflict::read(dir)) else {
+        return err_json(CHANGED);
+    };
+    let device_ws = split_board(&store.workspace).0;
+    let previous = store.workspace.clone();
+    if action.get("type").and_then(|v| v.as_str()) == Some("sync.resolve") {
+        let choice = action.get("choice").and_then(|v| v.as_str()).unwrap_or("");
+        if choice == "cloud" {
+            let id = store.revision.clone().unwrap_or_else(random_uuid);
+            if !crate::recovery::keep_workspace(dir, &a.id, "device", &id, &device_ws, now) {
+                return err_json("There is no space for the recovery copy. Download the backups below and free some site storage before continuing.");
+            }
+            let mut ws = c.workspace.clone();
+            carry_shared_contents(&previous, &mut ws);
+            store.workspace = ws;
+            store.revision = Some(c.revision.clone());
+            store.generation = c.generation;
+            store.pending = false;
+            store.base = None;
+        } else if choice == "device" {
+            if !crate::recovery::keep_workspace(dir, &a.id, "cloud", &c.revision, &c.workspace, now) {
+                return err_json("There is no space for the recovery copy. Download the backups below and free some site storage before continuing.");
+            }
+            // The upload must be newer than both copies.
+            store.generation = store.generation.max(c.generation);
+            store.base = Some(SyncBase { revision: c.revision.clone(), workspace: c.workspace.clone() });
+            store.revision = Some(c.revision.clone());
+            store.pending = true;
+        } else {
+            return err_json(CHANGED);
+        }
+    } else {
+        let mut choices: HashMap<String, MergeChoice> = HashMap::new();
+        let given = action.get("choices").and_then(|v| v.as_object()).cloned().unwrap_or_default();
+        for (k, v) in c.choices.iter().chain(given.iter()) {
+            let choice = match v {
+                Value::String(s) if s == "device" => MergeChoice::Device,
+                Value::String(s) if s == "cloud" => MergeChoice::Cloud,
+                Value::Object(o) => MergeChoice::DetailsText(o.get("text").and_then(|t| t.as_str()).unwrap_or("").trim().to_string()),
+                _ => continue,
+            };
+            choices.insert(k.clone(), choice);
+        }
+        for (k, v) in given {
+            c.choices.insert(k, v);
+        }
+        let base = store
+            .base
+            .as_ref()
+            .map(|b| b.workspace.clone())
+            .or_else(|| store.revision.is_none().then(|| initial_state(Some(&a.id))));
+        let Some(base) = base else { return err_json(CHANGED) };
+        match merge_workspace(&base, &device_ws, &c.workspace, &choices, now) {
+            MergeOutcome::Merged(mut merged) => {
+                let pending_id = random_uuid();
+                if !crate::recovery::keep_workspace(dir, &a.id, "device", &pending_id, &device_ws, now)
+                    || !crate::recovery::keep_workspace(dir, &a.id, "cloud", &c.revision, &c.workspace, now)
+                {
+                    return err_json("There is no space for the recovery copies. Download both versions and free some site storage before continuing.");
+                }
+                carry_shared_contents(&previous, &mut merged);
+                store.workspace = merged;
+                store.generation = store.generation.max(c.generation);
+                store.base = Some(SyncBase { revision: c.revision.clone(), workspace: c.workspace.clone() });
+                store.revision = Some(c.revision.clone());
+                store.pending = true;
+            }
+            other => {
+                // Another round: what is left to choose, or a whole-workspace choice.
+                c.issues = match &other {
+                    MergeOutcome::Issues(i) => Some(i.iter().map(crate::conflict::Issue::from).collect()),
+                    _ => None,
+                };
+                c.limit = match &other {
+                    MergeOutcome::Limit(l) => Some(l.clone()),
+                    _ => None,
+                };
+                c.complex = c.issues.is_none() && c.limit.is_none();
+                crate::conflict::write(dir, &c);
+                return ok_board_response(dir, store, acc, "conflict");
+            }
+        }
+    }
+    crate::conflict::clear(dir);
+    if let Err(e) = write_local_store(dir, store) {
+        return err_json(&e);
+    }
+    ok_board_response(dir, store, acc, "pending")
+}
+
+fn apply_reminder_action_impl(storage_dir: &str, action_type: &str, task_id: &str, now_ms: i64) -> String {
+    let dir = dir_path(storage_dir);
+    let Some(store) = read_local_store(&dir) else {
+        return err_json("No workspace on device.");
+    };
+    let now = if now_ms > 0 { now_ms } else { now_unix_ms() };
+    let act = if action_type == "done" {
+        let already_done = store
+            .workspace
+            .categories
+            .iter()
+            .flat_map(|c| c.lists.iter())
+            .flat_map(|l| l.tasks.iter())
+            .find(|t| t.id == task_id)
+            .is_some_and(|t| t.done);
+        if already_done {
+            return ok_board_response(&dir, &store, read_account(&dir).as_ref(), "local");
+        }
+        json!({ "type": "task.toggle", "id": task_id })
+    } else {
+        // Later today (+3 hours on the hour up to 21:00) else tomorrow at 09:00
+        let (y, m, d, h, _, _) = epoch_ms_to_ymd_hm(now);
+        let today = format!("{y:04}-{m:02}-{d:02}");
+        let later_hour = h + 3;
+        let (next_date, next_time) = if later_hour <= 21 {
+            (today, format!("{later_hour:02}:00"))
+        } else {
+            let tomorrow = day_number(&today)
+                .map(|dn| date_from_day(dn + 1))
+                .unwrap_or(today);
+            (tomorrow, "09:00".to_string())
+        };
+        json!({ "type": "task.later", "id": task_id, "date": next_date, "time": next_time })
+    };
+    transition_impl(storage_dir, &act.to_string(), now)
+}
+
+fn search_impl(storage_dir: &str, query: &str) -> String {
+    let dir = dir_path(storage_dir);
+    let Some(store) = read_local_store(&dir) else {
+        return json!({ "ok": true, "results": [] }).to_string();
+    };
+    let hits = search_tasks(&store.workspace, query);
+    let mut results = Vec::new();
+    for h in hits {
+        for cat in &store.workspace.categories {
+            for list in &cat.lists {
+                if let Some(task) = list.tasks.iter().find(|t| t.id == h.task_id) {
+                    results.push(json!({
+                        "taskId": task.id,
+                        "listId": list.id,
+                        "categoryId": cat.id,
+                        "title": task.title,
+                        "details": task.details,
+                        "excerpt": h.excerpt,
+                        "done": task.done,
+                        "isNote": is_notes_list(list),
+                        "listName": list.name,
+                        "categoryName": cat.name,
+                    }));
+                }
+            }
+        }
+    }
+    json!({ "ok": true, "results": results }).to_string()
+}
+
+fn ingest_share_impl(
+    storage_dir: &str,
+    list_id: &str,
+    subject: &str,
+    text: &str,
+    images_json: &str,
+    now_ms: i64,
+) -> String {
+    let dir = dir_path(storage_dir);
+    let store = match read_local_store(&dir) {
+        Some(s) => s,
+        None => return err_json("No workspace open."),
+    };
+    let target_list_id = if !list_id.is_empty()
+        && store
+            .workspace
+            .categories
+            .iter()
+            .any(|c| c.lists.iter().any(|l| l.id == list_id))
+    {
+        list_id.to_string()
+    } else {
+        let sel = store.workspace.selected_id.as_deref();
+        store
+            .workspace
+            .categories
+            .iter()
+            .find(|c| Some(c.id.as_str()) == sel)
+            .or_else(|| store.workspace.categories.first())
+            .and_then(|c| c.lists.first())
+            .map(|l| l.id.clone())
+            .unwrap_or_default()
+    };
+    if target_list_id.is_empty() {
+        return err_json("No list available to receive shared content.");
+    }
+    let clean_sub = subject.trim();
+    let clean_text = text.trim();
+    let (title, details) = if !clean_sub.is_empty() {
+        (clean_sub.to_string(), clean_text.to_string())
+    } else if let Some((first, rest)) = clean_text.split_once('\n') {
+        (first.trim().to_string(), rest.trim().to_string())
+    } else if !clean_text.is_empty() {
+        (clean_text.to_string(), String::new())
+    } else {
+        ("Shared item".to_string(), String::new())
+    };
+    let images: Value = serde_json::from_str(images_json).unwrap_or(Value::Array(Vec::new()));
+    let act = json!({
+        "type": "task.add",
+        "listId": target_list_id,
+        "title": title,
+        "details": details,
+        "images": images,
+    });
+    transition_impl(storage_dir, &act.to_string(), now_ms)
+}
+
+fn sign_in_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, email: &str, password: &str) -> String {
+    let dir = dir_path(storage_dir);
+    let address = normalize_account_email(email);
+    if address.is_empty() || password.is_empty() {
+        return err_json("Enter your email and password.");
+    }
+    let derived = derive_account_keys(&address, password);
+    let client = SupabaseClient::new(supabase_url, pub_key);
+    let session = match client.sign_in_with_password(&address, &derived.credential) {
+        Ok(s) => s,
+        Err(e) => {
+            if e.is_unreachable() {
+                return err_json("Couldn’t reach Noticas sign-in. Check your connection and try again.");
+            }
+            if let Some(j) = e.json_body() {
+                if j.get("error_code").and_then(|v| v.as_str()) == Some("email_not_confirmed") {
+                    // The board asks for the code sent to the address, as the web's sign-in does.
+                    return json!({ "ok": false, "confirmEmail": true, "email": address }).to_string();
+                }
+            }
+            return err_json("Sign-in failed. Check your email and password.");
+        }
+    };
+    let Some(user) = session.get("user") else {
+        return err_json("Sign-in failed. Check your email and password.");
+    };
+    let Some(user_id) = user.get("id").and_then(|v| v.as_str()).filter(|s| is_uuid_lower(s)) else {
+        return err_json("Sign-in failed. Check your email and password.");
+    };
+    let meta = user.get("user_metadata").and_then(|v| v.as_object());
+    let Some(envelope) = meta.and_then(|m| m.get("noticas_password_key")).and_then(|v| v.as_str()) else {
+        return err_json("Could not unlock your workspace key.");
+    };
+    let pw_email = meta
+        .and_then(|m| m.get("noticas_password_email"))
+        .and_then(|v| v.as_str())
+        .map(normalize_account_email)
+        .unwrap_or_else(|| address.clone());
+    let ctx = format!("noticas.password.v1:{pw_email}");
+    let ws_key = match open_workspace_key(envelope, &derived.wrapping_key, &ctx) {
+        Ok(k) => k,
+        Err(_) => return err_json("Could not unlock your notes with that password."),
+    };
+    let acc = AccountState {
+        id: user_id.to_string(),
+        email: user.get("email").and_then(|v| v.as_str()).unwrap_or(&address).trim().to_string(),
+        workspace_key_b64: base64url(&*ws_key),
+        session,
+    };
+    if let Err(e) = write_account(&dir, &acc) {
+        return err_json(&e);
+    }
+    // Changes this account left unsynced when it signed out here come back and sync now.
+    let (kept, kept_images) = kept_paths(&dir, &acc.id);
+    if kept.exists() {
+        let _ = fs::remove_dir_all(dir.join("images"));
+        if fs::rename(&kept, dir.join("workspace.json")).is_ok() {
+            let _ = fs::rename(&kept_images, dir.join("images"));
+        }
+    }
+    sync_impl(storage_dir, supabase_url, pub_key)
+}
+
+fn sign_up_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, email: &str, password: &str) -> String {
+    let dir = dir_path(storage_dir);
+    let address = normalize_account_email(email);
+    if address.is_empty() || password.len() < 8 {
+        return err_json("Enter a valid email and a password of at least 8 characters.");
+    }
+    let derived = derive_account_keys(&address, password);
+    let ws_key = new_workspace_key();
+    let ctx = format!("noticas.password.v1:{address}");
+    let sealed_pw = match seal_workspace_key(&ws_key, &derived.wrapping_key, &ctx) {
+        Ok(s) => s,
+        Err(e) => return err_json(&e.to_string()),
+    };
+    let acc_pair = match new_account_key_pair(&ws_key) {
+        Ok(p) => p,
+        Err(e) => return err_json(&e.to_string()),
+    };
+    let sign_pair = match new_signing_key_pair(&ws_key) {
+        Ok(p) => p,
+        Err(e) => return err_json(&e.to_string()),
+    };
+    let metadata = json!({
+        "noticas_password_key": sealed_pw,
+        "noticas_password_email": address,
+        "noticas_public_key": acc_pair.public_key,
+        "noticas_private_key": acc_pair.private_key,
+        "noticas_signing_public_key": sign_pair.public_key,
+        "noticas_signing_private_key": sign_pair.private_key,
+    });
+    let client = SupabaseClient::new(supabase_url, pub_key);
+    let resp = match client.sign_up(&address, &derived.credential, &metadata) {
+        Ok(v) => v,
+        Err(e) => {
+            if e.is_unreachable() {
+                return err_json("Noticas could not be reached.");
+            }
+            let code = e.json_body().and_then(|j| {
+                j.get("error_code").or_else(|| j.get("code")).and_then(|v| v.as_str()).map(str::to_string)
+            });
+            if !matches!(code.as_deref(), Some("user_already_exists") | Some("email_exists")) {
+                return err_json("Something went wrong. Try again.");
+            }
+            Value::Null
+        }
+    };
+    if let (Some(tok), Some(user)) = (
+        resp.get("access_token").and_then(|v| v.as_str()),
+        resp.get("user"),
+    ) {
+        if !tok.is_empty() {
+            if let Some(uid) = user.get("id").and_then(|v| v.as_str()) {
+                let acc = AccountState {
+                    id: uid.to_string(),
+                    email: address,
+                    workspace_key_b64: base64url(&*ws_key),
+                    session: resp,
+                };
+                let _ = write_account(&dir, &acc);
+                return sync_impl(storage_dir, supabase_url, pub_key);
+            }
+        }
+    }
+    json!({
+        "ok": true,
+        "signedIn": false,
+        "confirmEmail": true,
+        "message": "Check your email to confirm your account, then sign in."
+    })
+    .to_string()
+}
+
+/// The address the account's password envelope was made with.
+fn password_email_of(acc: &AccountState) -> String {
+    acc.session
+        .get("user")
+        .and_then(|u| u.get("user_metadata"))
+        .and_then(|m| m.get("noticas_password_email"))
+        .and_then(|v| v.as_str())
+        .map(normalize_account_email)
+        .unwrap_or_else(|| normalize_account_email(&acc.email))
+}
+
+/// Fresh keys for an account: a workspace key sealed under the password, and the account and signing key pairs.
+fn new_account_metadata(address: &str, password: &str) -> Result<(String, Value), String> {
+    let derived = derive_account_keys(address, password);
+    let ws_key = new_workspace_key();
+    let ctx = format!("noticas.password.v1:{address}");
+    let sealed_pw = seal_workspace_key(&ws_key, &derived.wrapping_key, &ctx).map_err(|e| e.to_string())?;
+    let acc_pair = new_account_key_pair(&ws_key).map_err(|e| e.to_string())?;
+    let sign_pair = new_signing_key_pair(&ws_key).map_err(|e| e.to_string())?;
+    Ok((
+        derived.credential,
+        json!({
+            "noticas_password_key": sealed_pw,
+            "noticas_password_email": address,
+            "noticas_public_key": acc_pair.public_key,
+            "noticas_private_key": acc_pair.private_key,
+            "noticas_signing_public_key": sign_pair.public_key,
+            "noticas_signing_private_key": sign_pair.private_key,
+        }),
+    ))
+}
+
+fn auth_error(e: &http::HttpError, fallback: &str) -> String {
+    if e.is_unreachable() {
+        return err_json("Couldn’t reach Noticas sign-in. Check your connection and try again.");
+    }
+    err_json(fallback)
+}
+
+/// The steps of the web's email-code screens (self-service-auth.js): verifying a sign-up or reset code, sending
+/// codes, and saving the password that follows one. A verified code's session goes back to the board, which keeps
+/// it only while its screen is open, and comes back with the next step.
+fn auth_step_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, step_json: &str) -> String {
+    const CODE_REJECTED: &str = "This code is incorrect or has expired. Check the code or request a new one.";
+    const FAILED: &str = "Something went wrong. Try again.";
+    let step: Value = match serde_json::from_str(step_json) {
+        Ok(v) => v,
+        Err(e) => return err_json(&format!("Invalid step: {e}")),
+    };
+    let field = |k: &str| step.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let address = normalize_account_email(&field("email"));
+    let client = SupabaseClient::new(supabase_url, pub_key);
+    let session_token = |s: &Value| s.get("access_token").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    match field("type").as_str() {
+        "resend_signup" => match client.auth_post("/auth/v1/resend", &json!({ "type": "signup", "email": address })) {
+            Ok(_) => json!({ "ok": true }).to_string(),
+            Err(e) => {
+                let code = e.json_body().and_then(|j| j.get("error_code").and_then(|v| v.as_str()).map(str::to_string));
+                if code.as_deref() == Some("user_not_found") { json!({ "ok": true }).to_string() } else { auth_error(&e, FAILED) }
+            }
+        },
+        "send_reset" => match client.auth_post("/auth/v1/recover", &json!({ "email": address })) {
+            Ok(_) => json!({ "ok": true }).to_string(),
+            Err(e) => auth_error(&e, FAILED),
+        },
+        kind @ ("verify_signup" | "verify_recovery") => {
+            let otp_type = if kind == "verify_signup" { "signup" } else { "recovery" };
+            let session = match client.auth_post(
+                "/auth/v1/verify",
+                &json!({ "type": otp_type, "email": address, "token": field("code").trim() }),
+            ) {
+                Ok(s) if !session_token(&s).is_empty() => s,
+                Ok(_) => return err_json(CODE_REJECTED),
+                Err(e) => return auth_error(&e, CODE_REJECTED),
+            };
+            // Read from the server: the answer to the code can show the account as it was before it.
+            let user = client.get_user(&session_token(&session)).unwrap_or_else(|_| session.get("user").cloned().unwrap_or(Value::Null));
+            let has_key = user.get("user_metadata").and_then(|m| m.get("noticas_password_key")).and_then(|v| v.as_str()).is_some();
+            let password = field("password");
+            if kind == "verify_signup" && password.chars().count() >= 15 {
+                return claim_and_sign_in(storage_dir, supabase_url, pub_key, &client, &session, &user, &address, &password);
+            }
+            json!({ "ok": true, "session": session, "hasPasswordKey": has_key }).to_string()
+        }
+        // A verified sign-up that still has no password of its own.
+        "first_password" => {
+            let session = step.get("session").cloned().unwrap_or(Value::Null);
+            let user = client.get_user(&session_token(&session)).unwrap_or(Value::Null);
+            claim_and_sign_in(storage_dir, supabase_url, pub_key, &client, &session, &user, &address, &field("password"))
+        }
+        // choosePassword: a new password after a reset code, keeping the notes with the recovery code.
+        "reset_password" => {
+            let session = step.get("session").cloned().unwrap_or(Value::Null);
+            let token = session_token(&session);
+            let user = match client.get_user(&token) {
+                Ok(u) => u,
+                Err(e) => return auth_error(&e, "This password reset has expired. Return to sign in and request a new code."),
+            };
+            let user_id = user.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let email = user.get("email").and_then(|v| v.as_str()).map(normalize_account_email).unwrap_or(address.clone());
+            let password = field("password");
+            let code = field("recoveryCode");
+            let mut key = None;
+            if !code.trim().is_empty() {
+                let wrap = match import_recovery_code(code.trim()) {
+                    Ok(w) => w,
+                    Err(_) => return err_json("That recovery code couldn’t unlock your notes. Check the code and try again."),
+                };
+                let env = match client.get_recovery_code(&token, &user_id) {
+                    Ok(Some(w)) => w,
+                    Ok(None) => return err_json("That recovery code couldn’t unlock your notes. Check the code and try again."),
+                    Err(_) => return err_json("Couldn’t check your recovery code. Check your connection and try again."),
+                };
+                let owner_ctx = format!("noticas.recovery.v1:{user_id}");
+                match open_workspace_key(&env, &wrap, &owner_ctx).or_else(|_| open_workspace_key(&env, &wrap, "noticas.recovery.v1")) {
+                    Ok(k) => key = Some(k),
+                    Err(_) => return err_json("That recovery code couldn’t unlock your notes. Check the code and try again."),
+                }
+            }
+            let account_only = step.get("accountOnly").and_then(|v| v.as_bool()).unwrap_or(false);
+            if key.is_none() && !account_only {
+                return err_json("Enter your recovery code or choose to reset sign-in only.");
+            }
+            let derived = derive_account_keys(&email, &password);
+            let mut payload = json!({ "password": derived.credential });
+            if let Some(k) = &key {
+                let ctx = format!("noticas.password.v1:{email}");
+                let sealed = match seal_workspace_key(k, &derived.wrapping_key, &ctx) {
+                    Ok(s) => s,
+                    Err(e) => return err_json(&e.to_string()),
+                };
+                payload["data"] = json!({ "noticas_password_key": sealed, "noticas_password_email": email });
+            }
+            if let Err(e) = client.update_user(&token, &payload) {
+                return auth_error(&e, "This password reset has expired. Return to sign in and request a new code.");
+            }
+            let _ = client.sign_out(&token);
+            let notice = if key.is_some() {
+                "Password updated. Sign in with your new password."
+            } else {
+                "Your sign-in password changed. To recover your notes, reset your password from a device that can still open them or use your recovery code."
+            };
+            json!({ "ok": true, "notice": notice, "email": email }).to_string()
+        }
+        // sharedListsAtStake: what "Delete account and start over" takes with it, as the server counts it.
+        "shared_stake" => {
+            let session = step.get("session").cloned().unwrap_or(Value::Null);
+            match client.rpc(&session_token(&session), "noticas_account_shared_lists", &json!({})) {
+                Ok(v) => {
+                    let row = if v.is_array() { v.get(0).cloned().unwrap_or(Value::Null) } else { v };
+                    if row.is_object() { json!({ "ok": true, "stake": row }).to_string() } else { json!({ "ok": true }).to_string() }
+                }
+                Err(_) => json!({ "ok": true }).to_string(),
+            }
+        }
+        "start_over" => {
+            let session = step.get("session").cloned().unwrap_or(Value::Null);
+            let token = session_token(&session);
+            match client.invoke_function(&token, "delete-account", &json!({})) {
+                Ok(resp) if resp.get("deleted").and_then(|v| v.as_bool()) == Some(true) => {
+                    json!({ "ok": true, "notice": "Your Noticas account was deleted.", "email": address }).to_string()
+                }
+                Ok(_) => err_json(FAILED),
+                Err(e) => auth_error(&e, FAILED),
+            }
+        }
+        "discard" => {
+            let session = step.get("session").cloned().unwrap_or(Value::Null);
+            let token = session_token(&session);
+            if !token.is_empty() {
+                let _ = client.sign_out(&token);
+            }
+            json!({ "ok": true }).to_string()
+        }
+        other => err_json(&format!("Unknown step: {other}")),
+    }
+}
+
+/// claimAccount: whoever proved the address saves their password and keys on it, unless it already opens with this
+/// password, then the account opens here as a sign-in does.
+#[allow(clippy::too_many_arguments)]
+fn claim_and_sign_in(
+    storage_dir: &str, supabase_url: &str, pub_key: &str, client: &SupabaseClient,
+    session: &Value, user: &Value, address: &str, password: &str,
+) -> String {
+    let token = session.get("access_token").and_then(|v| v.as_str()).unwrap_or("");
+    let derived = derive_account_keys(address, password);
+    let meta = user.get("user_metadata");
+    let opens = meta
+        .and_then(|m| m.get("noticas_password_key"))
+        .and_then(|v| v.as_str())
+        .map(|env| {
+            let pw_email = meta
+                .and_then(|m| m.get("noticas_password_email"))
+                .and_then(|v| v.as_str())
+                .map(normalize_account_email)
+                .unwrap_or_else(|| address.to_string());
+            open_workspace_key(env, &derived.wrapping_key, &format!("noticas.password.v1:{pw_email}")).is_ok()
+        })
+        .unwrap_or(false);
+    if !opens {
+        let (credential, mut data) = match new_account_metadata(address, password) {
+            Ok(v) => v,
+            Err(e) => return err_json(&e),
+        };
+        data["noticas_name"] = Value::Null;
+        if let Err(e) = client.update_user(token, &json!({ "password": credential, "data": data })) {
+            return auth_error(&e, "Couldn’t finish creating your account. Check your connection and try again.");
+        }
+    }
+    let _ = client.sign_out(token);
+    let result = sign_in_impl(storage_dir, supabase_url, pub_key, address, password);
+    let ok = serde_json::from_str::<Value>(&result).ok().and_then(|v| v.get("ok").and_then(|b| b.as_bool())).unwrap_or(false);
+    if ok {
+        return result;
+    }
+    // The password is saved, so signing in works even though the account couldn't open here.
+    json!({ "ok": true, "signedIn": false, "notice": "Email verified. Sign in to open your workspace.", "email": address }).to_string()
+}
+
+/// Where an account's unsynced copy waits after signing out, as the web keeps it: it syncs when that account
+/// signs in here again.
+fn kept_paths(dir: &Path, account_id: &str) -> (PathBuf, PathBuf) {
+    (dir.join(format!("kept-{account_id}.json")), dir.join(format!("kept-{account_id}-images")))
+}
+
+fn sign_out_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
+    let dir = dir_path(storage_dir);
+    if let Some(acc) = read_account(&dir) {
+        if let Some(tok) = acc.session.get("access_token").and_then(|v| v.as_str()) {
+            if !supabase_url.is_empty() {
+                let client = SupabaseClient::new(supabase_url, pub_key);
+                let _ = client.sign_out(tok);
+            }
+        }
+        if is_uuid_lower(&acc.id) && read_local_store(&dir).is_some_and(|s| s.pending) {
+            let (kept, kept_images) = kept_paths(&dir, &acc.id);
+            let _ = fs::remove_dir_all(&kept_images);
+            if fs::rename(dir.join("workspace.json"), &kept).is_ok() {
+                let _ = fs::rename(dir.join("images"), &kept_images);
+            }
+        }
+    }
+    let _ = fs::remove_file(dir.join("account.json"));
+    let _ = fs::remove_file(dir.join("workspace.json"));
+    let _ = fs::remove_dir_all(dir.join("images"));
+    json!({ "ok": true, "signedIn": false }).to_string()
+}
+
+fn ensure_valid_token(dir: &Path, client: &SupabaseClient, acc: &mut AccountState) -> Result<String, String> {
+    let sess_str = serde_json::to_string(&acc.session).unwrap_or_default();
+    trust_saved_session(Some(&sess_str));
+    let now_sec = now_unix_ms() / 1000;
+    let exp_sec = acc.session.get("expires_at").and_then(|v| v.as_i64()).unwrap_or(0);
+    if exp_sec > 0 && exp_sec <= now_sec + 90 {
+        if let Some(rt) = acc.session.get("refresh_token").and_then(|v| v.as_str()).map(|s| s.to_string()) {
+            match client.refresh_token(&rt) {
+                Ok(refreshed) => {
+                    acc.session = refreshed;
+                    let _ = write_account(dir, acc);
+                }
+                Err(e) if e.is_unreachable() => return Err("offline".to_string()),
+                Err(_) => return Err("Session expired. Sign in again.".to_string()),
+            }
+        }
+    }
+    Ok(acc
+        .session
+        .get("access_token")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string())
+}
+
+fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
+    let dir = dir_path(storage_dir);
+    let Some(mut acc) = read_account(&dir) else {
+        return open_local_impl(storage_dir, false);
+    };
+    if supabase_url.is_empty() {
+        return open_local_impl(storage_dir, true);
+    }
+    let ws_key = match workspace_key_of(&acc) {
+        Ok(k) => k,
+        Err(e) => return err_json(&e),
+    };
+    let client = SupabaseClient::new(supabase_url, pub_key);
+    let token = match ensure_valid_token(&dir, &client, &mut acc) {
+        Ok(t) => t,
+        Err(e) if e == "offline" => {
+            let store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
+                workspace: initial_state(Some(&acc.id)),
+                revision: None,
+                generation: 0,
+                pending: false,
+                base: None,
+                shared_lists: HashMap::new(),
+                shared_categories: HashMap::new(),
+            });
+            return ok_board_response(&dir, &store, Some(&acc), "offline");
+        }
+        Err(e) => return err_json(&e),
+    };
+
+    let now = now_unix_ms();
+    let mut store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
+        workspace: initial_state(Some(&acc.id)),
+        revision: None,
+        generation: 0,
+        pending: false,
+        base: None,
+        shared_lists: HashMap::new(),
+        shared_categories: HashMap::new(),
+    });
+
+    // Snapshot local shared-list tasks and shared-category edits BEFORE syncing the personal workspace row
+    // (which strips shared list tasks via split_board).
+    let local_shared_snap = sharing::capture_local_shared_snapshot(&store.workspace);
+
+    // 1. Sync personal workspace row (with 3-way merge on concurrent edits)
+    match sync_workspace_row(&acc, &ws_key, &client, &token, &mut store, now) {
+        Ok(()) => crate::conflict::clear(&dir),
+        Err(SyncRowError::Offline) => {
+            return ok_board_response(&dir, &store, Some(&acc), "offline");
+        }
+        Err(SyncRowError::Fatal(msg)) => return err_json(&msg),
+        Err(SyncRowError::Conflict(c)) => {
+            // Choices made in an earlier round of the same review carry over.
+            let mut c = *c;
+            if let Some(prev) = crate::conflict::read(&dir) {
+                c.choices = prev.choices;
+            }
+            crate::conflict::write(&dir, &c);
+            // The shared lists wait for the workspace, as on the web.
+            let _ = write_local_store(&dir, &store);
+            return ok_board_response(&dir, &store, Some(&acc), "conflict");
+        }
+    }
+
+    // 2. Hydrate shared categories & shared lists (and save any modified shared lists / categories)
+    let shared_dirty = sharing::hydrate_and_sync_shared(
+        &dir,
+        &acc,
+        &ws_key,
+        &client,
+        &token,
+        &mut store,
+        &local_shared_snap,
+        now,
+    );
+    if shared_dirty {
+        store.pending = true;
+        let _ = sync_workspace_row(&acc, &ws_key, &client, &token, &mut store, now);
+    }
+
+    // 3. Publish reminder schedule RPC
+    if let Some(ref rev) = store.revision {
+        let mut entries = Vec::new();
+        for cat in &store.workspace.categories {
+            for list in &cat.lists {
+                for task in &list.tasks {
+                    if task.done {
+                        continue;
+                    }
+                    let Some(ref rem) = task.reminder else { continue };
+                    let Some(due) = reminder_moment_ms(&rem.date, rem.time.as_deref()) else {
+                        continue;
+                    };
+                    if due <= now {
+                        continue;
+                    }
+                    let tstr = rem.time.as_deref().unwrap_or("");
+                    let eid = reminder_entry_id(&task.id, &rem.date, tstr);
+                    let payload = serde_json::to_vec(&json!({
+                        "title": task.title,
+                        "body": task.details.chars().take(120).collect::<String>(),
+                        "task": task.id,
+                        "date": rem.date,
+                        "time": tstr,
+                    }))
+                    .unwrap_or_default();
+                    if let Ok(sealed) = seal_reminder(&ws_key, &acc.id, &eid, due, &payload) {
+                        entries.push(json!({ "id": eid, "due": due, "payload": sealed }));
+                    }
+                }
+            }
+        }
+        let _ = client.rpc(
+            &token,
+            "noticas_replace_reminder_schedule",
+            &json!({ "p_revision": rev, "p_reminders": entries }),
+        );
+    }
+
+    let _ = write_local_store(&dir, &store);
+    ok_board_response(&dir, &store, Some(&acc), "synced")
+}
+
+pub(crate) enum SyncRowError {
+    Offline,
+    Fatal(String),
+    /// This device and the cloud changed in ways that need the person (sync.js reviewCloud).
+    Conflict(Box<crate::conflict::Conflict>),
+}
+
+/// The workspace row holds shared lists only as pointers, so the copy that comes back from it has none of
+/// their tasks. The device's copy keeps them: a shared list left empty here would read, at the next sync, as
+/// every task deleted on this device, and be saved empty for everyone on it whenever the list couldn't be read
+/// back in between (offline, a key not yet granted).
+fn carry_shared_contents(prev: &Workspace, next: &mut Workspace) {
+    let mut held: HashMap<&str, &List> = HashMap::new();
+    for cat in &prev.categories {
+        for list in &cat.lists {
+            if let Some(sid) = list.shared_id.as_deref() {
+                held.insert(sid, list);
+            }
+        }
+    }
+    let mut kept: Vec<String> = Vec::new();
+    for cat in &mut next.categories {
+        for list in &mut cat.lists {
+            let Some(sid) = list.shared_id.clone() else { continue };
+            if let Some(old) = held.get(sid.as_str()) {
+                if list.tasks.is_empty() {
+                    list.tasks = old.tasks.clone();
+                }
+                kept.push(sid);
+            }
+        }
+    }
+    for e in &prev.trash {
+        if let Some(sid) = e.shared.as_deref() {
+            if kept.iter().any(|k| k == sid) && !next.trash.iter().any(|n| n.shared.as_deref() == Some(sid) && n.entity == e.entity) {
+                next.trash.push(e.clone());
+            }
+        }
+    }
+}
+
+pub(crate) fn sync_workspace_row(
+    acc: &AccountState,
+    ws_key: &[u8; 32],
+    client: &SupabaseClient,
+    token: &str,
+    store: &mut LocalStore,
+    now: i64,
+) -> Result<(), SyncRowError> {
+    let cloud_row = match client.get_workspace_row(token, &acc.id) {
+        Ok(r) => r,
+        Err(HttpError::Unreachable(_)) | Err(HttpError::Status { status: 500..=599, .. }) => {
+            return Err(SyncRowError::Offline);
+        }
+        Err(HttpError::Status { status: 401 | 403, .. }) => {
+            return Err(SyncRowError::Fatal("Session expired. Sign in again.".to_string()));
+        }
+        Err(HttpError::Status { status, body }) => {
+            return Err(SyncRowError::Fatal(format!("Sync error ({status}): {body}")));
+        }
+    };
+
+    match cloud_row {
+        None => {
+            let mut split_ws = split_board(&store.workspace).0;
+            stamp_version(&mut split_ws);
+            let new_rev = random_uuid();
+            let next_gen = store.generation + 1;
+            if let Ok(ct) = encrypt_workspace(ws_key, &acc.id, &new_rev, &split_ws, next_gen) {
+                if client.insert_workspace_row(token, &acc.id, &new_rev, &ct).is_ok() {
+                    store.revision = Some(new_rev);
+                    store.generation = next_gen;
+                    store.pending = false;
+                    store.base = None;
+                }
+            }
+        }
+        Some(row) => {
+            let crev = row.get("revision").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let cct = row.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
+            let (cws, cgen) = decrypt_workspace_snapshot(ws_key, &acc.id, &crev, cct)
+                .map_err(|e| SyncRowError::Fatal(e.to_string()))?;
+            if !store.pending {
+                let mut cws = cws;
+                carry_shared_contents(&store.workspace, &mut cws);
+                store.workspace = cws;
+                store.revision = Some(crev);
+                store.generation = store.generation.max(cgen);
+                store.base = None;
+            } else {
+                let mut local_split = split_board(&store.workspace).0;
+                stamp_version(&mut local_split);
+                let to_upload = if store.revision.as_deref() == Some(crev.as_str()) {
+                    local_split
+                } else {
+                    // As the web's reviewCloud: a cloud copy older than one this device has seen is never merged
+                    // (newer tasks would look deleted), nor one with no version both started from; and what
+                    // can't be combined waits for the person instead of the cloud's copy replacing this device's.
+                    let older = cgen < store.generation;
+                    let base_ws = store
+                        .base
+                        .as_ref()
+                        .map(|b| b.workspace.clone())
+                        .or_else(|| store.revision.is_none().then(|| initial_state(Some(&acc.id))));
+                    let outcome = match (&base_ws, older) {
+                        (Some(b), false) => Some(merge_workspace(b, &local_split, &cws, &HashMap::new(), now)),
+                        _ => None,
+                    };
+                    match outcome {
+                        Some(MergeOutcome::Merged(m)) => m,
+                        other => {
+                            let (issues, limit) = match &other {
+                                Some(MergeOutcome::Issues(i)) => (Some(i.iter().map(crate::conflict::Issue::from).collect()), None),
+                                Some(MergeOutcome::Limit(l)) => (None, Some(l.clone())),
+                                _ => (None, None),
+                            };
+                            let complex = other.is_some() && issues.is_none() && limit.is_none();
+                            return Err(SyncRowError::Conflict(Box::new(crate::conflict::Conflict {
+                                revision: crev,
+                                generation: cgen,
+                                workspace: cws,
+                                older,
+                                first: store.revision.is_none(),
+                                complex,
+                                limit,
+                                issues,
+                                choices: HashMap::new(),
+                            })));
+                        }
+                    }
+                };
+                let new_rev = random_uuid();
+                let next_gen = store.generation.max(cgen) + 1;
+                if let Ok(ct) = encrypt_workspace(ws_key, &acc.id, &new_rev, &to_upload, next_gen) {
+                    if let Ok(true) = client.update_workspace_row(token, &acc.id, &crev, &new_rev, &ct) {
+                        let mut to_upload = to_upload;
+                        carry_shared_contents(&store.workspace, &mut to_upload);
+                        store.workspace = to_upload;
+                        store.revision = Some(new_rev);
+                        store.generation = next_gen;
+                        store.pending = false;
+                        store.base = None;
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn generate_recovery_code_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
+    let dir = dir_path(storage_dir);
+    let Some(mut acc) = read_account(&dir) else {
+        return err_json("Sign in first.");
+    };
+    let ws_key = match workspace_key_of(&acc) {
+        Ok(k) => k,
+        Err(e) => return err_json(&e),
+    };
+    let code = new_recovery_code();
+    let wrap = match import_recovery_code(&code) {
+        Ok(w) => w,
+        Err(e) => return err_json(&e.to_string()),
+    };
+    let ctx = format!("noticas.recovery.v1:{}", acc.id);
+    let sealed = match seal_workspace_key(&ws_key, &wrap, &ctx) {
+        Ok(s) => s,
+        Err(e) => return err_json(&e.to_string()),
+    };
+    if !supabase_url.is_empty() {
+        let client = SupabaseClient::new(supabase_url, pub_key);
+        let token = match ensure_valid_token(&dir, &client, &mut acc) {
+            Ok(t) => t,
+            Err(e) => return err_json(&e),
+        };
+        if let Err(e) = client.save_recovery_code(&token, &acc.id, &sealed) {
+            return err_json(&format!("Could not save recovery key: {e:?}"));
+        }
+    }
+    json!({ "ok": true, "code": code }).to_string()
+}
+
+fn recover_account_impl(
+    storage_dir: &str,
+    supabase_url: &str,
+    pub_key: &str,
+    email: &str,
+    code: &str,
+    new_password: &str,
+) -> String {
+    let dir = dir_path(storage_dir);
+    let address = normalize_account_email(email);
+    if address.is_empty() || new_password.len() < 8 {
+        return err_json("Enter your email and a new password of at least 8 characters.");
+    }
+    let wrap = match import_recovery_code(code) {
+        Ok(w) => w,
+        Err(_) => return err_json("Invalid recovery code."),
+    };
+    let Some(mut acc) = read_account(&dir) else {
+        return err_json("Sign in with your recovery link first, then apply the recovery code.");
+    };
+    let mut rec_env = String::new();
+    if !supabase_url.is_empty() {
+        let client = SupabaseClient::new(supabase_url, pub_key);
+        if let Ok(token) = ensure_valid_token(&dir, &client, &mut acc) {
+            if let Ok(Some(w)) = client.get_recovery_code(&token, &acc.id) {
+                rec_env = w;
+            }
+        }
+    }
+    if rec_env.is_empty() {
+        rec_env = acc
+            .session
+            .get("user")
+            .and_then(|u| u.get("user_metadata"))
+            .and_then(|m| m.get("noticas_recovery_key"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+    }
+    let owner_ctx = format!("noticas.recovery.v1:{}", acc.id);
+    let ws_key = match open_workspace_key(&rec_env, &wrap, &owner_ctx)
+        .or_else(|_| open_workspace_key(&rec_env, &wrap, "noticas.recovery.v1"))
+    {
+        Ok(k) => k,
+        Err(_) => return err_json("Recovery code did not unlock this account."),
+    };
+    let derived = derive_account_keys(&address, new_password);
+    let ctx = format!("noticas.password.v1:{address}");
+    let new_pw_env = match seal_workspace_key(&ws_key, &derived.wrapping_key, &ctx) {
+        Ok(s) => s,
+        Err(e) => return err_json(&e.to_string()),
+    };
+    if !supabase_url.is_empty() {
+        let client = SupabaseClient::new(supabase_url, pub_key);
+        if let Ok(token) = ensure_valid_token(&dir, &client, &mut acc) {
+            let _ = client.update_user(
+                &token,
+                &json!({
+                    "password": derived.credential,
+                    "data": { "noticas_password_key": new_pw_env, "noticas_password_email": address }
+                }),
+            );
+        }
+    }
+    acc.workspace_key_b64 = base64url(&*ws_key);
+    let _ = write_account(&dir, &acc);
+    json!({ "ok": true }).to_string()
+}
+
+fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, action_json: &str) -> String {
+    let dir = dir_path(storage_dir);
+    let action: Value = match serde_json::from_str(action_json) {
+        Ok(v) => v,
+        Err(e) => return err_json(&format!("Invalid share action: {e}")),
+    };
+    let Some(mut acc) = read_account(&dir) else {
+        return err_json("Sign in to manage sharing.");
+    };
+    if supabase_url.is_empty() {
+        return err_json("Sharing is available in signed-in accounts.");
+    }
+    let ws_key = match workspace_key_of(&acc) {
+        Ok(k) => k,
+        Err(e) => return err_json(&e),
+    };
+    let client = SupabaseClient::new(supabase_url, pub_key);
+    let token = match ensure_valid_token(&dir, &client, &mut acc) {
+        Ok(t) => t,
+        Err(e) => return err_json(&e),
+    };
+    let kind = action.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    if kind == "account_recovery_status" {
+        // `known` says the server answered; the board's reminder (recovery-reminder.js) needs to be sure there is none.
+        let found = client.get_recovery_code(&token, &acc.id);
+        let has = found.as_ref().ok().and_then(|f| f.as_ref()).is_some();
+        let created_at = client
+            .get_user(&token)
+            .ok()
+            .and_then(|u| u.get("created_at").and_then(|v| v.as_str()).map(str::to_string))
+            .unwrap_or_default();
+        return json!({ "ok": true, "hasRecoveryCode": has, "known": found.is_ok(), "createdAt": created_at }).to_string();
+    }
+    if kind == "account_set_name" {
+        let raw_name = action.get("name").and_then(|v| v.as_str()).unwrap_or("");
+        let Some(trimmed) = noticas_core::crypto::account_name(raw_name) else {
+            return err_json("Use a name of up to 50 characters, without links, email addresses or phone numbers.");
+        };
+        if let Err(e) = client.update_user(&token, &json!({ "data": { "noticas_name": trimmed } })) {
+            if e.is_unreachable() {
+                return err_json("Connect to the internet to save your name.");
+            }
+            return err_json("Couldn’t save your name. Try again.");
+        }
+        if let Some(user_obj) = acc.session.get_mut("user").and_then(|v| v.as_object_mut()) {
+            let meta = user_obj.entry("user_metadata").or_insert_with(|| json!({}));
+            if let Some(m) = meta.as_object_mut() {
+                m.insert("noticas_name".to_string(), Value::String(trimmed));
+            }
+        }
+        let _ = write_account(&dir, &acc);
+        let store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
+            workspace: initial_state(Some(&acc.id)),
+            revision: None,
+            generation: 0,
+            pending: false,
+            base: None,
+            shared_lists: HashMap::new(),
+            shared_categories: HashMap::new(),
+        });
+        return ok_board_response(&dir, &store, Some(&acc), "synced");
+    }
+    if kind == "account_change_password" {
+        let current_pw = action.get("currentPassword").and_then(|v| v.as_str()).unwrap_or("");
+        let new_pw = action.get("newPassword").and_then(|v| v.as_str()).unwrap_or("");
+        let n = new_pw.chars().count();
+        if n < 15 {
+            return err_json(&format!("Use at least 15 characters. This one has {n}."));
+        }
+        let pw_email = password_email_of(&acc);
+        let old_derived = derive_account_keys(&pw_email, current_pw);
+        if let Err(e) = client.sign_in_with_password(&pw_email, &old_derived.credential) {
+            if e.is_unreachable() {
+                return err_json("Couldn’t change your password. Check your connection and try again.");
+            }
+            return err_json("Incorrect password.");
+        }
+        let address = normalize_account_email(&acc.email);
+        let new_derived = derive_account_keys(&address, new_pw);
+        let ctx = format!("noticas.password.v1:{address}");
+        let new_sealed = match seal_workspace_key(&ws_key, &new_derived.wrapping_key, &ctx) {
+            Ok(s) => s,
+            Err(e) => return err_json(&e.to_string()),
+        };
+        if client.update_user(
+            &token,
+            &json!({
+                "password": new_derived.credential,
+                "current_password": old_derived.credential,
+                "data": { "noticas_password_key": new_sealed, "noticas_password_email": address }
+            }),
+        ).is_err() {
+            return err_json("Couldn’t change your password. Check your connection and try again.");
+        }
+        if let Ok(fresh) = client.sign_in_with_password(&address, &new_derived.credential) {
+            acc.session = fresh;
+            let _ = write_account(&dir, &acc);
+        }
+        return json!({ "ok": true }).to_string();
+    }
+    // Recovery code: made here and shown first, saved only once the person says they kept it.
+    if kind == "recovery_prepare" {
+        let code = new_recovery_code();
+        let wrap = match import_recovery_code(&code) {
+            Ok(w) => w,
+            Err(_) => return err_json("Couldn’t create a recovery code. Sign in again on this device and try again."),
+        };
+        let ctx = format!("noticas.recovery.v1:{}", acc.id);
+        return match seal_workspace_key(&ws_key, &wrap, &ctx) {
+            Ok(envelope) => json!({ "ok": true, "code": code, "envelope": envelope }).to_string(),
+            Err(_) => err_json("Couldn’t create a recovery code. Sign in again on this device and try again."),
+        };
+    }
+    if kind == "recovery_save" {
+        let envelope = action.get("envelope").and_then(|v| v.as_str()).unwrap_or("");
+        return match client.save_recovery_code(&token, &acc.id, envelope) {
+            Ok(()) => json!({ "ok": true }).to_string(),
+            Err(_) => err_json("Couldn’t save your recovery code. Check your connection and try again."),
+        };
+    }
+    // Resetting from Settings: the code goes out first, so a failure leaves the person signed in.
+    if kind == "account_reset_password" {
+        let email = normalize_account_email(&acc.email);
+        if let Err(e) = client.auth_post("/auth/v1/recover", &json!({ "email": email })) {
+            let limited = matches!(&e, HttpError::Status { status: 429, .. });
+            return err_json(if limited { "Too many requests. Wait a moment and try again." }
+                else { "Couldn’t change your password. Check your connection and try again." });
+        }
+        let out = sign_out_impl(storage_dir, supabase_url, pub_key);
+        let mut v: Value = serde_json::from_str(&out).unwrap_or_else(|_| json!({ "ok": true, "signedIn": false }));
+        v["pendingCode"] = json!(email);
+        return v.to_string();
+    }
+    // The email change (auth.js requestEmailChange): the sign-in credential and the password envelope come from the
+    // address, so the new one's are made first and saved once both codes are confirmed.
+    if kind == "email_change_request" {
+        let current = normalize_account_email(&acc.email);
+        let next = normalize_account_email(action.get("email").and_then(|v| v.as_str()).unwrap_or(""));
+        let password = action.get("password").and_then(|v| v.as_str()).unwrap_or("");
+        if next == current {
+            return err_json("Enter a different email from your current one.");
+        }
+        let pw_email = password_email_of(&acc);
+        let derived = derive_account_keys(&pw_email, password);
+        if let Err(e) = client.sign_in_with_password(&pw_email, &derived.credential) {
+            if e.is_unreachable() {
+                return err_json("Couldn’t change your email. Check your connection and try again.");
+            }
+            return err_json("Incorrect password.");
+        }
+        let next_derived = derive_account_keys(&next, password);
+        let sealed = match seal_workspace_key(&ws_key, &next_derived.wrapping_key, &format!("noticas.password.v1:{next}")) {
+            Ok(s) => s,
+            Err(e) => return err_json(&e.to_string()),
+        };
+        if let Err(e) = client.update_user(&token, &json!({ "email": next, "data": { "noticas_password_email": pw_email } })) {
+            let limited = matches!(&e, HttpError::Status { status: 429, .. });
+            return err_json(if limited { "Too many requests. Wait a moment and try again." }
+                else { "Couldn’t change your email. Check your connection and try again." });
+        }
+        return json!({ "ok": true, "pending": {
+            "current": current, "email": next, "currentPassword": derived.credential,
+            "credentials": { "password": next_derived.credential,
+                "data": { "noticas_password_key": sealed, "noticas_password_email": next } },
+            "confirmed": []
+        } }).to_string();
+    }
+    if kind == "email_change_confirm" {
+        let mut pending = action.get("pending").cloned().unwrap_or(Value::Null);
+        let codes = action.get("codes").cloned().unwrap_or(Value::Null);
+        let current = pending.get("current").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let next = pending.get("email").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let mut confirmed: Vec<String> = pending.get("confirmed").and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+        let answer = |pending: &Value, error: Option<&str>| {
+            let mut v = json!({ "ok": error.is_none(), "pending": pending });
+            if let Some(e) = error { v["error"] = json!(e); }
+            v.to_string()
+        };
+        for address in [current.clone(), next.clone()] {
+            if confirmed.contains(&address) { continue; }
+            let code = codes.get(&address).and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+            match client.auth_post("/auth/v1/verify", &json!({ "type": "email_change", "email": address, "token": code })) {
+                Ok(_) => {
+                    confirmed.push(address.clone());
+                    pending["confirmed"] = json!(confirmed);
+                }
+                Err(e) => {
+                    let msg = if matches!(&e, HttpError::Status { status: 429, .. }) { "Too many requests. Wait a moment and try again." }
+                        else if e.is_unreachable() { "Couldn’t change your email. Check your connection and try again." }
+                        else { "This code is incorrect or has expired. Check the code or request a new one." };
+                    return answer(&pending, Some(msg));
+                }
+            }
+        }
+        let user = match client.get_user(&token) {
+            Ok(u) => u,
+            Err(_) => return answer(&pending, Some("Sign in again before changing your email.")),
+        };
+        if user.get("email").and_then(|v| v.as_str()).map(normalize_account_email).as_deref() != Some(next.as_str()) {
+            return answer(&pending, Some("Couldn’t change your email. Check your connection and try again."));
+        }
+        acc.email = next.clone();
+        if let Some(obj) = acc.session.as_object_mut() { obj.insert("user".into(), user.clone()); }
+        let _ = write_account(&dir, &acc);
+        let mut payload = pending.get("credentials").cloned().unwrap_or(json!({}));
+        payload["current_password"] = pending.get("currentPassword").cloned().unwrap_or(Value::Null);
+        if client.update_user(&token, &payload).is_err() {
+            let mut v: Value = serde_json::from_str(&answer(&pending, Some("Couldn’t change your email. Check your connection and try again."))).unwrap();
+            v["unfinished"] = json!(true);
+            return v.to_string();
+        }
+        let cred = payload.get("password").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        if let Ok(fresh) = client.sign_in_with_password(&next, &cred) {
+            acc.session = fresh;
+            let _ = write_account(&dir, &acc);
+        }
+        return json!({ "ok": true, "email": next }).to_string();
+    }
+    // The email changed but its sign-in details weren't saved: the password opens the envelope for the old address.
+    if kind == "email_change_finish" {
+        let password = action.get("password").and_then(|v| v.as_str()).unwrap_or("");
+        let user = match client.get_user(&token) {
+            Ok(u) => u,
+            Err(_) => return err_json("Sign in again before changing your email."),
+        };
+        let email = user.get("email").and_then(|v| v.as_str()).map(normalize_account_email).unwrap_or_default();
+        let meta = user.get("user_metadata");
+        let previous = meta.and_then(|m| m.get("noticas_password_email")).and_then(|v| v.as_str())
+            .map(normalize_account_email).unwrap_or_else(|| email.clone());
+        if previous == email {
+            return json!({ "ok": true }).to_string();
+        }
+        let derived = derive_account_keys(&previous, password);
+        let envelope = meta.and_then(|m| m.get("noticas_password_key")).and_then(|v| v.as_str()).unwrap_or("");
+        let key = match open_workspace_key(envelope, &derived.wrapping_key, &format!("noticas.password.v1:{previous}")) {
+            Ok(k) => k,
+            Err(_) => return err_json("Incorrect password."),
+        };
+        let next_derived = derive_account_keys(&email, password);
+        let sealed = match seal_workspace_key(&key, &next_derived.wrapping_key, &format!("noticas.password.v1:{email}")) {
+            Ok(s) => s,
+            Err(e) => return err_json(&e.to_string()),
+        };
+        if client.update_user(&token, &json!({ "password": next_derived.credential, "current_password": derived.credential,
+            "data": { "noticas_password_key": sealed, "noticas_password_email": email } })).is_err() {
+            return err_json("Couldn’t change your email. Check your connection and try again.");
+        }
+        acc.email = email.clone();
+        if let Ok(fresh) = client.sign_in_with_password(&email, &next_derived.credential) {
+            acc.session = fresh;
+        }
+        let _ = write_account(&dir, &acc);
+        return json!({ "ok": true, "email": email }).to_string();
+    }
+    // Whether the email changed without its sign-in details (emailChangeUnfinished).
+    if kind == "account_email_status" {
+        let Ok(user) = client.get_user(&token) else { return err_json("offline"); };
+        let email = user.get("email").and_then(|v| v.as_str()).map(normalize_account_email).unwrap_or_default();
+        let meta = user.get("user_metadata");
+        let has_key = meta.and_then(|m| m.get("noticas_password_key")).is_some();
+        let previous = meta.and_then(|m| m.get("noticas_password_email")).and_then(|v| v.as_str())
+            .map(normalize_account_email).unwrap_or_else(|| email.clone());
+        if !email.is_empty() && email != acc.email {
+            acc.email = email.clone();
+            let _ = write_account(&dir, &acc);
+        }
+        return json!({ "ok": true, "email": email, "unfinished": has_key && previous != email }).to_string();
+    }
+    if kind == "account_delete" {
+        let pw = action.get("password").and_then(|v| v.as_str()).unwrap_or("");
+        let pw_email = password_email_of(&acc);
+        let derived = derive_account_keys(&pw_email, pw);
+        let fresh = match client.sign_in_with_password(&pw_email, &derived.credential) {
+            Ok(s) => s,
+            Err(e) if e.is_unreachable() => return err_json("Couldn’t delete your account. Check your connection and try again."),
+            Err(_) => return err_json("Incorrect password."),
+        };
+        let fresh_tok = fresh
+            .get("access_token")
+            .and_then(|v| v.as_str())
+            .unwrap_or(&token);
+        match client.invoke_function(fresh_tok, "delete-account", &json!({})) {
+            Ok(resp) if resp.get("deleted").and_then(|v| v.as_bool()) == Some(true) => {
+                let _ = fs::remove_file(dir.join("account.json"));
+                let _ = fs::remove_file(dir.join("workspace.json"));
+                let _ = fs::remove_dir_all(dir.join("images"));
+                return json!({ "ok": true, "signedIn": false }).to_string();
+            }
+            Ok(_) => return err_json("Could not delete account. Please try again."),
+            Err(e) => return err_json(&format!("Could not delete account: {e:?}")),
+        }
+    }
+    let mut store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
+        workspace: initial_state(Some(&acc.id)),
+        revision: None,
+        generation: 0,
+        pending: false,
+        base: None,
+        shared_lists: HashMap::new(),
+        shared_categories: HashMap::new(),
+    });
+    let res = sharing::execute_share_action(&dir, &acc, &ws_key, &client, &token, &mut store, &action);
+    let _ = write_local_store(&dir, &store);
+    res
+}
+
+fn attach_image_impl(
+    storage_dir: &str,
+    supabase_url: &str,
+    pub_key: &str,
+    task_id: &str,
+    jpeg_bytes: &[u8],
+    width: i32,
+    height: i32,
+    now_ms: i64,
+) -> String {
+    let dir = dir_path(storage_dir);
+    let store = match read_local_store(&dir) {
+        Some(s) => s,
+        None => return err_json("No workspace open."),
+    };
+    let img = ImageRef {
+        id: random_uuid(),
+        key: base64url(&*new_workspace_key()),
+        width: width.max(1) as u32,
+        height: height.max(1) as u32,
+    };
+    let enc = match encrypt_image(&img, jpeg_bytes) {
+        Ok(b) => b,
+        Err(e) => return err_json(&e.to_string()),
+    };
+    let img_path = dir.join("images").join(format!("{}.bin", img.id));
+    if let Err(e) = write_atomic(&img_path, &enc) {
+        return err_json(&e);
+    }
+
+    // Find existing images on task and append
+    let mut existing_imgs: Vec<ImageRef> = Vec::new();
+    let mut list_shared_id: Option<String> = None;
+    for cat in &store.workspace.categories {
+        for list in &cat.lists {
+            if let Some(t) = list.tasks.iter().find(|t| t.id == task_id) {
+                existing_imgs = t.images.clone().unwrap_or_default();
+                list_shared_id = list.shared_id.clone();
+            }
+        }
+    }
+    existing_imgs.push(img.clone());
+
+    // Best-effort immediate upload if signed in
+    if !supabase_url.is_empty() {
+        if let Some(mut acc) = read_account(&dir) {
+            let client = SupabaseClient::new(supabase_url, pub_key);
+            if let Ok(token) = ensure_valid_token(&dir, &client, &mut acc) {
+                let folder = list_shared_id.as_deref().unwrap_or(&acc.id);
+                let _ = client.upload_image(&token, folder, &img.id, &enc);
+            }
+        }
+    }
+
+    let act = json!({
+        "type": "task.images",
+        "id": task_id,
+        "images": existing_imgs,
+    });
+    transition_impl(storage_dir, &act.to_string(), now_ms)
+}
+
+fn load_image_impl(
+    storage_dir: &str,
+    supabase_url: &str,
+    pub_key: &str,
+    list_shared_id: &str,
+    image_ref_json: &str,
+) -> Vec<u8> {
+    let img: ImageRef = match serde_json::from_str(image_ref_json) {
+        Ok(i) => i,
+        Err(_) => return Vec::new(),
+    };
+    if is_starter_image(&img) {
+        return STARTER_IMAGE_BYTES.to_vec();
+    }
+    let dir = dir_path(storage_dir);
+    let local_path = dir.join("images").join(format!("{}.bin", img.id));
+    if let Ok(enc) = fs::read(&local_path) {
+        if let Ok(plain) = decrypt_image(&img, &enc) {
+            return plain;
+        }
+    }
+    if !supabase_url.is_empty() {
+        if let Some(mut acc) = read_account(&dir) {
+            let client = SupabaseClient::new(supabase_url, pub_key);
+            if let Ok(token) = ensure_valid_token(&dir, &client, &mut acc) {
+                let folder = if list_shared_id.is_empty() {
+                    acc.id.as_str()
+                } else {
+                    list_shared_id
+                };
+                if let Ok(Some(enc)) = client.download_image(&token, folder, &img.id) {
+                    let _ = write_atomic(&local_path, &enc);
+                    if let Ok(plain) = decrypt_image(&img, &enc) {
+                        return plain;
+                    }
+                }
+            }
+        }
+    }
+    Vec::new()
+}
+
+fn export_backup_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, format: &str) -> Vec<u8> {
+    let dir = dir_path(storage_dir);
+    let Some(store) = read_local_store(&dir) else {
+        return Vec::new();
+    };
+    let mut own = own_workspace(&store.workspace);
+    if let Some(side) = format.strip_prefix("conflict:") {
+        // Either copy of a sync conflict, as the web's Export device copy and Export cloud copy.
+        if side == "cloud" {
+            let Some(c) = crate::conflict::read(&dir) else { return Vec::new() };
+            own = own_workspace(&c.workspace);
+        }
+    }
+    if let Some(id) = format.strip_prefix("recovery:") {
+        // A recovery copy downloads as a backup holding that one list, as the web's backups.downloadCopy does.
+        let Some(acc) = read_account(&dir) else { return Vec::new() };
+        let Some(copy) = crate::recovery::find(&dir, &acc.id, id) else { return Vec::new() };
+        own = match (&copy.workspace, crate::recovery::as_own_list(&copy)) {
+            (Some(ws), _) => own_workspace(ws),
+            (None, Some(list)) => {
+                let mut ws = initial_state(Some(&acc.id));
+                ws.categories.truncate(1);
+                ws.categories[0].name = "Recovery copies".to_string();
+                ws.categories[0].lists = vec![list];
+                ws.trash.clear();
+                ws
+            }
+            _ => return Vec::new(),
+        };
+    }
+    if format == "markdown" {
+        let mut md = String::from("# Noticas\n\n");
+        for cat in &own.categories {
+            md.push_str(&format!("## {}\n\n", cat.name));
+            for list in &cat.lists {
+                md.push_str(&format!("### {}\n\n", list.name));
+                for task in &list.tasks {
+                    if is_notes_list(list) {
+                        if !task.title.is_empty() {
+                            md.push_str(&format!("#### {}\n\n", task.title));
+                        }
+                        if !task.details.is_empty() {
+                            md.push_str(&format!("{}\n\n", task.details));
+                        }
+                    } else {
+                        let box_s = if task.done { "x" } else { " " };
+                        let indent = if task.parent_id.is_some() { "  " } else { "" };
+                        md.push_str(&format!("{indent}- [{box_s}] {}\n", task.title));
+                        if !task.details.is_empty() {
+                            md.push_str(&format!("{indent}  {}\n", task.details.replace('\n', "\n  ")));
+                        }
+                    }
+                }
+                md.push('\n');
+            }
+        }
+        return md.into_bytes();
+    }
+    let refs = workspace_images(&own);
+    let now = now_unix_ms();
+    match create_backup_file(&own, now, |id| {
+        refs.get(id).and_then(|img| {
+            let b = load_image_impl(
+                storage_dir,
+                supabase_url,
+                pub_key,
+                "",
+                &serde_json::to_string(img).unwrap_or_default(),
+            );
+            if b.is_empty() {
+                None
+            } else {
+                Some(b)
+            }
+        })
+    }) {
+        Ok(b) => b.bytes,
+        Err(_) => Vec::new(),
+    }
+}
+
+fn import_backup_impl(storage_dir: &str, bytes: &[u8]) -> String {
+    let dir = dir_path(storage_dir);
+    let acc = read_account(&dir);
+    let mut store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
+        workspace: initial_state(acc.as_ref().map(|a| a.id.as_str())),
+        revision: None,
+        generation: 0,
+        pending: false,
+        base: None,
+        shared_lists: HashMap::new(),
+        shared_categories: HashMap::new(),
+    });
+
+    // Try Noticas .zip / .json backup first
+    if let Ok(restored) = read_backup_file(bytes) {
+        let refs = workspace_images(&restored.workspace);
+        for (id, plain) in &restored.pictures {
+            if let Some(img) = refs.get(id) {
+                if !is_starter_image(img) {
+                    if let Ok(enc) = encrypt_image(img, plain) {
+                        let _ = write_atomic(&dir.join("images").join(format!("{id}.bin")), &enc);
+                    }
+                }
+            }
+        }
+        let merged = match restored_workspace(&restored.workspace, &store.workspace) {
+            Ok(w) => w,
+            Err(e) => return err_json(&e.to_string()),
+        };
+        store.workspace = merged;
+        store.pending = true;
+        if let Err(e) = write_local_store(&dir, &store) {
+            return err_json(&e);
+        }
+        return ok_board_response(&dir, &store, acc.as_ref(), "pending");
+    }
+
+    // Fallback: raw JSON backup or Google Tasks export
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        if let Ok(ws) = parse_backup(text) {
+            let merged = match restored_workspace(&ws, &store.workspace) {
+                Ok(w) => w,
+                Err(e) => return err_json(&e.to_string()),
+            };
+            store.workspace = merged;
+            store.pending = true;
+            let _ = write_local_store(&dir, &store);
+            return ok_board_response(&dir, &store, acc.as_ref(), "pending");
+        }
+        if let Ok(gt) = serde_json::from_str::<Value>(text) {
+            if let Some(items) = gt.get("items").and_then(|v| v.as_array()) {
+                let mut ws = store.workspace.clone();
+                let cat_id = random_uuid();
+                let mut lists = Vec::new();
+                for list_val in items {
+                    let lname = list_val
+                        .get("title")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("Imported")
+                        .to_string();
+                    let mut tasks = Vec::new();
+                    if let Some(tarr) = list_val.get("items").and_then(|v| v.as_array()) {
+                        for tv in tarr {
+                            let title = tv.get("title").and_then(|v| v.as_str()).unwrap_or("").trim();
+                            if title.is_empty() {
+                                continue;
+                            }
+                            let details = tv.get("notes").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                            let done = tv.get("status").and_then(|v| v.as_str()) == Some("completed");
+                            tasks.push(noticas_core::model::Item {
+                                id: random_uuid(),
+                                title: title.to_string(),
+                                details,
+                                done,
+                                created: None,
+                                edited: None,
+                                completed_order: None,
+                                parent_id: None,
+                                reminder: None,
+                                images: None,
+                                at: None,
+                            });
+                        }
+                    }
+                    lists.push(List {
+                        id: random_uuid(),
+                        name: lname,
+                        kind: None,
+                        sort_order: None,
+                        tasks,
+                        shared_id: None,
+                        shared: None,
+                        reminders: None,
+                        sharing: None,
+                        unavailable: None,
+                    });
+                }
+                if !lists.is_empty() {
+                    ws.categories.push(noticas_core::model::Category {
+                        id: cat_id,
+                        name: "Google Tasks".to_string(),
+                        icon: Some("inbox".to_string()),
+                        lists,
+                        shared_category_id: None,
+                        shared_category: None,
+                        sharing: None,
+                    });
+                    if let Ok(norm) = normalize_workspace(ws) {
+                        store.workspace = norm;
+                        store.pending = true;
+                        let _ = write_local_store(&dir, &store);
+                        return ok_board_response(&dir, &store, acc.as_ref(), "pending");
+                    }
+                }
+            }
+        }
+    }
+    err_json("Choose a backup exported from Noticas or Google Tasks.")
+}
+
+// ============================================================================
+// JNI C-ABI Exports (com.grupico.noticas.NoticasCore)
+// ============================================================================
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeOpenLocal(
+    env: JniEnv,
+    _cls: JClass,
+    storage_dir: JString,
+    demo_mode: JBoolean,
+) -> JString {
+    let dir = read_jstring(env, storage_dir);
+    make_jstring(env, &open_local_impl(&dir, demo_mode != 0))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeTransition(
+    env: JniEnv,
+    _cls: JClass,
+    storage_dir: JString,
+    action_json: JString,
+    now_ms: JLong,
+) -> JString {
+    let dir = read_jstring(env, storage_dir);
+    let act = read_jstring(env, action_json);
+    make_jstring(env, &transition_impl(&dir, &act, now_ms))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeApplyReminderAction(
+    env: JniEnv,
+    _cls: JClass,
+    storage_dir: JString,
+    action_type: JString,
+    task_id: JString,
+    now_ms: JLong,
+) -> JString {
+    let dir = read_jstring(env, storage_dir);
+    let kind = read_jstring(env, action_type);
+    let tid = read_jstring(env, task_id);
+    make_jstring(env, &apply_reminder_action_impl(&dir, &kind, &tid, now_ms))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeSearch(
+    env: JniEnv,
+    _cls: JClass,
+    storage_dir: JString,
+    query: JString,
+) -> JString {
+    let dir = read_jstring(env, storage_dir);
+    let q = read_jstring(env, query);
+    make_jstring(env, &search_impl(&dir, &q))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeIngestShare(
+    env: JniEnv,
+    _cls: JClass,
+    storage_dir: JString,
+    list_id: JString,
+    subject: JString,
+    text: JString,
+    images_json: JString,
+    now_ms: JLong,
+) -> JString {
+    let dir = read_jstring(env, storage_dir);
+    let lid = read_jstring(env, list_id);
+    let sub = read_jstring(env, subject);
+    let body = read_jstring(env, text);
+    let imgs = read_jstring(env, images_json);
+    make_jstring(env, &ingest_share_impl(&dir, &lid, &sub, &body, &imgs, now_ms))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeSignIn(
+    env: JniEnv,
+    _cls: JClass,
+    storage_dir: JString,
+    supabase_url: JString,
+    pub_key: JString,
+    email: JString,
+    password: JString,
+) -> JString {
+    let dir = read_jstring(env, storage_dir);
+    let url = read_jstring(env, supabase_url);
+    let pk = read_jstring(env, pub_key);
+    let em = read_jstring(env, email);
+    let pw = read_jstring(env, password);
+    make_jstring(env, &sign_in_impl(&dir, &url, &pk, &em, &pw))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeSignUp(
+    env: JniEnv,
+    _cls: JClass,
+    storage_dir: JString,
+    supabase_url: JString,
+    pub_key: JString,
+    email: JString,
+    password: JString,
+) -> JString {
+    let dir = read_jstring(env, storage_dir);
+    let url = read_jstring(env, supabase_url);
+    let pk = read_jstring(env, pub_key);
+    let em = read_jstring(env, email);
+    let pw = read_jstring(env, password);
+    make_jstring(env, &sign_up_impl(&dir, &url, &pk, &em, &pw))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeAuthStep(
+    env: JniEnv,
+    _cls: JClass,
+    storage_dir: JString,
+    supabase_url: JString,
+    pub_key: JString,
+    step_json: JString,
+) -> JString {
+    let dir = read_jstring(env, storage_dir);
+    let url = read_jstring(env, supabase_url);
+    let pk = read_jstring(env, pub_key);
+    let step = read_jstring(env, step_json);
+    make_jstring(env, &auth_step_impl(&dir, &url, &pk, &step))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeSignOut(
+    env: JniEnv,
+    _cls: JClass,
+    storage_dir: JString,
+    supabase_url: JString,
+    pub_key: JString,
+) -> JString {
+    let dir = read_jstring(env, storage_dir);
+    let url = read_jstring(env, supabase_url);
+    let pk = read_jstring(env, pub_key);
+    make_jstring(env, &sign_out_impl(&dir, &url, &pk))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeSync(
+    env: JniEnv,
+    _cls: JClass,
+    storage_dir: JString,
+    supabase_url: JString,
+    pub_key: JString,
+) -> JString {
+    let dir = read_jstring(env, storage_dir);
+    let url = read_jstring(env, supabase_url);
+    let pk = read_jstring(env, pub_key);
+    make_jstring(env, &sync_impl(&dir, &url, &pk))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeGenerateRecoveryCode(
+    env: JniEnv,
+    _cls: JClass,
+    storage_dir: JString,
+    supabase_url: JString,
+    pub_key: JString,
+) -> JString {
+    let dir = read_jstring(env, storage_dir);
+    let url = read_jstring(env, supabase_url);
+    let pk = read_jstring(env, pub_key);
+    make_jstring(env, &generate_recovery_code_impl(&dir, &url, &pk))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeRecoverAccount(
+    env: JniEnv,
+    _cls: JClass,
+    storage_dir: JString,
+    supabase_url: JString,
+    pub_key: JString,
+    email: JString,
+    code: JString,
+    new_password: JString,
+) -> JString {
+    let dir = read_jstring(env, storage_dir);
+    let url = read_jstring(env, supabase_url);
+    let pk = read_jstring(env, pub_key);
+    let em = read_jstring(env, email);
+    let rc = read_jstring(env, code);
+    let np = read_jstring(env, new_password);
+    make_jstring(env, &recover_account_impl(&dir, &url, &pk, &em, &rc, &np))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeShareAction(
+    env: JniEnv,
+    _cls: JClass,
+    storage_dir: JString,
+    supabase_url: JString,
+    pub_key: JString,
+    action_json: JString,
+) -> JString {
+    let dir = read_jstring(env, storage_dir);
+    let url = read_jstring(env, supabase_url);
+    let pk = read_jstring(env, pub_key);
+    let act = read_jstring(env, action_json);
+    make_jstring(env, &share_action_impl(&dir, &url, &pk, &act))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeAttachImage(
+    env: JniEnv,
+    _cls: JClass,
+    storage_dir: JString,
+    supabase_url: JString,
+    pub_key: JString,
+    task_id: JString,
+    jpeg_bytes: JByteArray,
+    width: JInt,
+    height: JInt,
+    now_ms: JLong,
+) -> JString {
+    let dir = read_jstring(env, storage_dir);
+    let url = read_jstring(env, supabase_url);
+    let pk = read_jstring(env, pub_key);
+    let tid = read_jstring(env, task_id);
+    let bytes = read_jbytes(env, jpeg_bytes);
+    make_jstring(env, &attach_image_impl(&dir, &url, &pk, &tid, &bytes, width, height, now_ms))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeLoadImage(
+    env: JniEnv,
+    _cls: JClass,
+    storage_dir: JString,
+    supabase_url: JString,
+    pub_key: JString,
+    list_shared_id: JString,
+    image_ref_json: JString,
+) -> JByteArray {
+    let dir = read_jstring(env, storage_dir);
+    let url = read_jstring(env, supabase_url);
+    let pk = read_jstring(env, pub_key);
+    let sid = read_jstring(env, list_shared_id);
+    let iref = read_jstring(env, image_ref_json);
+    let out = load_image_impl(&dir, &url, &pk, &sid, &iref);
+    make_jbytes(env, &out)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeExportBackup(
+    env: JniEnv,
+    _cls: JClass,
+    storage_dir: JString,
+    supabase_url: JString,
+    pub_key: JString,
+    format: JString,
+) -> JByteArray {
+    let dir = read_jstring(env, storage_dir);
+    let url = read_jstring(env, supabase_url);
+    let pk = read_jstring(env, pub_key);
+    let fmt = read_jstring(env, format);
+    let out = export_backup_impl(&dir, &url, &pk, &fmt);
+    make_jbytes(env, &out)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeImportBackup(
+    env: JniEnv,
+    _cls: JClass,
+    storage_dir: JString,
+    backup_bytes: JByteArray,
+) -> JString {
+    let dir = read_jstring(env, storage_dir);
+    let bytes = read_jbytes(env, backup_bytes);
+    make_jstring(env, &import_backup_impl(&dir, &bytes))
+}
+
+#[cfg(test)]
+mod carry_tests {
+    use super::*;
+
+    #[test]
+    fn shared_list_keeps_its_tasks_through_the_workspace_row() {
+        let mut local = initial_state(Some("me"));
+        let list = &mut local.categories[0].lists[0];
+        list.shared_id = Some("s1".to_string());
+        list.shared = Some(json!({ "owner": "other", "epoch": 1 }));
+        assert!(!list.tasks.is_empty(), "the starter list has tasks to keep");
+        let tasks = list.tasks.clone();
+        let (mut cloud, _) = split_board(&local);
+        assert!(cloud.categories[0].lists[0].tasks.is_empty());
+        carry_shared_contents(&local, &mut cloud);
+        assert_eq!(cloud.categories[0].lists[0].tasks.len(), tasks.len());
+        // An own list is the cloud's to say.
+        assert_eq!(cloud.categories[0].lists[1].tasks.len(), local.categories[0].lists[1].tasks.len());
+    }
+}

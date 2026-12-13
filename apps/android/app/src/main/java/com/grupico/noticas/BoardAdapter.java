@@ -1,0 +1,2004 @@
+package com.grupico.noticas;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.text.TextUtils;
+import android.text.format.DateFormat;
+import android.util.LruCache;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.DiffUtil;
+import androidx.recyclerview.widget.ItemTouchHelper;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Consumer;
+
+/**
+ * Horizontal list pager (Phone Mode, paired with PagerSnapHelper) and side-by-side multi-column board
+ * (Tablet Mode) matching `packages/board/src/view.js` & `styles.css`:
+ * - Each list page owns its own SwipeRefreshLayout + vertical RecyclerView (SingleListAdapter) with DiffUtil
+ *   and vertical ItemTouchHelper drag-to-reorder.
+ * - Tasks share one contiguous sharp 0dp `--surface` card; Completed tasks sit in a separate sharp `--surface`
+ *   card below with a rotating triangle chevron and no text strikethrough.
+ * - Notes render as individual sharp 0dp `--surface` cards separated by 8dp `--paper` gaps.
+ */
+final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
+    interface Listener {
+        void onListMenu(View anchor, String listId, String listName, boolean isNotes, boolean isShared);
+        void onListShare(String listId);
+        /** The list named in place: name is null when cancelled, or the new name (maybe unchanged). */
+        void onRenameFinished(String listId, String name);
+        void onQuickAdd(String listId, boolean isNotes);
+        /** A box was ticked or unticked; its motion has started, and the last subtask ticks `lastTickMs` from now. */
+        void onToggleTask(String taskId, boolean completing, long lastTickMs);
+        void onOpenItem(String listId, String taskId, boolean isNotes);
+        /** The reminder chip on a task opens the reminder picker (reminderChipHTML's task.reminder). */
+        void onReminderChip(String taskId);
+        /** An image on a card opens the viewer at that image. */
+        void onOpenImage(String taskId, String listSharedId, JSONArray images, int index);
+        /** parentId: the task it becomes a subtask of, "" for the top level, null to leave as is (notes). */
+        void onReorderTask(String taskId, String targetListId, String afterTaskId, boolean first, String parentId);
+        /** The other list whose tab is under the finger while a card is dragged, or null; lights its tab. */
+        default String dragOverListTab(float rawX, float rawY, String fromListId) { return null; }
+        /** A card let go over another list's tab goes to the top of that list. */
+        default void onDropOnListTab(String taskId, String targetListId) {}
+        /** A task let go in its list's Completed section is completed there. */
+        default void onDropInCompleted(String taskId) {}
+        /** A completed task let go above Completed is reopened, after afterTaskId (or first) under parentId. */
+        default void onReopenByDrag(String taskId, String listId, String afterTaskId, String parentId) {}
+        void onRefreshSync();
+        void loadImageAsync(String listSharedId, JSONObject imageRef, Consumer<byte[]> onLoaded);
+    }
+
+    private final Listener listener;
+    private final UiStyle.Fonts fonts;
+    private ThemePalette palette;
+    private boolean hapticsEnabled = true;
+    private boolean tabletMode = false;
+    private boolean wideColumns = false;
+    private boolean use24Hour = false;
+    private boolean workspaceHasAnyTasks = true;
+    private final List<JSONObject> lists = new ArrayList<>();
+    private final Set<String> expandedCompleted = new HashSet<>();
+    // How many completed tasks an open Completed section draws, beyond the first batch (view.js COMPLETED_BATCH).
+    private final java.util.Map<String, Integer> completedShown = new java.util.HashMap<>();
+    private static final int COMPLETED_BATCH = 100;
+    private final Set<SwipeRefreshLayout> activeRefreshers = new HashSet<>();
+    private final LruCache<String, Bitmap> imageCache = new LruCache<>(48);
+
+    BoardAdapter(ThemePalette palette, UiStyle.Fonts fonts, Listener listener) {
+        this.palette = palette;
+        this.fonts = fonts;
+        this.listener = listener;
+    }
+
+    void update(
+            JSONArray categoryLists, boolean tabletMode, boolean wideColumns, boolean use24Hour,
+            boolean workspaceHasAnyTasks, ThemePalette palette, boolean haptics) {
+        this.tabletMode = tabletMode;
+        this.wideColumns = wideColumns;
+        this.use24Hour = use24Hour;
+        this.workspaceHasAnyTasks = workspaceHasAnyTasks;
+        this.palette = palette;
+        this.hapticsEnabled = haptics;
+        lists.clear();
+        if (categoryLists != null) {
+            for (int i = 0; i < categoryLists.length(); i++) {
+                JSONObject l = categoryLists.optJSONObject(i);
+                if (l != null) lists.add(l);
+            }
+        }
+        notifyDataSetChanged();
+    }
+
+    void stopAllRefreshIndicators() {
+        for (SwipeRefreshLayout srl : activeRefreshers) {
+            srl.setRefreshing(false);
+        }
+    }
+
+    JSONObject getListAt(int position) {
+        if (position < 0 || position >= lists.size()) return null;
+        return lists.get(position);
+    }
+
+    int indexOfListId(String listId) {
+        if (listId == null || listId.isEmpty()) return 0;
+        for (int i = 0; i < lists.size(); i++) {
+            if (listId.equals(lists.get(i).optString("id"))) return i;
+        }
+        return 0;
+    }
+
+    @Override
+    public int getItemCount() {
+        return lists.size();
+    }
+
+    @NonNull
+    @Override
+    public PageHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+        Context ctx = parent.getContext();
+        LinearLayout page = new LinearLayout(ctx);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setLayoutParams(new RecyclerView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Tablet-only list header (.list-head)
+        LinearLayout tabletHead = new LinearLayout(ctx);
+        tabletHead.setOrientation(LinearLayout.VERTICAL);
+        tabletHead.setVisibility(View.GONE);
+        page.addView(tabletHead, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        SwipeRefreshLayout srl = new SwipeRefreshLayout(ctx);
+        srl.setOnRefreshListener(listener::onRefreshSync);
+
+        RecyclerView rv = new RecyclerView(ctx);
+        rv.setLayoutManager(new LinearLayoutManager(ctx));
+        rv.setClipToPadding(false);
+        rv.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        SingleListAdapter listAdapter = new SingleListAdapter();
+        rv.setAdapter(listAdapter);
+        // Completed rows revealed by opening the section run their own fade; the stock add fade would wait for
+        // the moves and then override it.
+        androidx.recyclerview.widget.DefaultItemAnimator rowAnimator = new androidx.recyclerview.widget.DefaultItemAnimator() {
+            @Override
+            public boolean animateAdd(RecyclerView.ViewHolder holder) {
+                if (holder.itemView.getTag() == REVEAL_TAG) {
+                    holder.itemView.setTag(null);
+                    dispatchAddFinished(holder);
+                    return false;
+                }
+                return super.animateAdd(holder);
+            }
+        };
+        // Rows make way for a dragged one in 160ms, as the web's do.
+        rowAnimator.setMoveDuration(160);
+        // A changed row redraws in place, as the web's do, without the stock cross-fade between two copies of it.
+        // That cross-fade could also recycle a copy the list had already let go of, when a change from the core
+        // (sharing a list, a sync) rebound the page mid-fade, and crash the app.
+        rowAnimator.setSupportsChangeAnimations(false);
+        rv.setItemAnimator(rowAnimator);
+        liveLists.add(listAdapter);
+        ItemTouchHelper dragHelper = listAdapter.createDragHelper();
+        dragHelper.attachToRecyclerView(rv);
+        // drag-input.js: a touch held still for 350ms picks the card up, whatever the phone's long-press delay.
+        final int slop = android.view.ViewConfiguration.get(ctx).getScaledTouchSlop();
+        rv.addOnItemTouchListener(new RecyclerView.SimpleOnItemTouchListener() {
+            private float downX, downY;
+            private Runnable hold;
+
+            private void cancelHold() {
+                if (hold != null) rv.removeCallbacks(hold);
+                hold = null;
+            }
+
+            @Override
+            public boolean onInterceptTouchEvent(@NonNull RecyclerView view, @NonNull android.view.MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN: {
+                        cancelHold();
+                        downX = e.getX();
+                        downY = e.getY();
+                        View child = view.findChildViewUnder(e.getX(), e.getY());
+                        RecyclerView.ViewHolder vh = child != null ? view.getChildViewHolder(child) : null;
+                        if (vh == null || !listAdapter.isDraggable(vh.getAdapterPosition())) break;
+                        listAdapter.touchOffX = e.getX() - child.getLeft();
+                        listAdapter.touchOffY = e.getY() - child.getTop();
+                        hold = () -> {
+                            hold = null;
+                            if (vh.getAdapterPosition() != RecyclerView.NO_POSITION) dragHelper.startDrag(vh);
+                        };
+                        view.postDelayed(hold, 350);
+                        break;
+                    }
+                    case android.view.MotionEvent.ACTION_MOVE:
+                        if (Math.abs(e.getX() - downX) > slop || Math.abs(e.getY() - downY) > slop) cancelHold();
+                        break;
+                    case android.view.MotionEvent.ACTION_UP:
+                    case android.view.MotionEvent.ACTION_CANCEL:
+                    case android.view.MotionEvent.ACTION_POINTER_DOWN:
+                        cancelHold();
+                        break;
+                }
+                return false;
+            }
+        });
+
+        srl.addView(rv, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        page.addView(srl, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        activeRefreshers.add(srl);
+        return new PageHolder(page, tabletHead, srl, rv, listAdapter);
+    }
+
+    @Override
+    public void onBindViewHolder(@NonNull PageHolder h, int position) {
+        Context ctx = h.page.getContext();
+        JSONObject list = lists.get(position);
+        String listId = list.optString("id");
+        String listName = list.optString("name", "List");
+        boolean isNotes = "notes".equals(list.optString("kind"));
+        boolean isShared = !list.optString("sharedId").isEmpty();
+
+        ViewGroup.LayoutParams lp = h.page.getLayoutParams();
+        if (tabletMode) {
+            lp.width = UiStyle.dp(ctx, wideColumns ? 438 : 334);
+            h.page.setPadding(UiStyle.dp(ctx, 9), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 9), 0);
+        } else {
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            h.page.setPadding(0, 0, 0, 0);
+        }
+        h.page.setLayoutParams(lp);
+        h.page.setBackgroundColor(palette.background);
+
+        h.srl.setColorSchemeColors(palette.accent);
+        h.srl.setProgressBackgroundColorSchemeColor(palette.surface);
+
+        if (tabletMode) {
+            h.tabletHead.setVisibility(View.VISIBLE);
+            bindTabletHeader(ctx, h.tabletHead, listId, listName, isNotes, isShared);
+            h.rv.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 24));
+        } else if (listId.equals(renamingListId)) {
+            h.tabletHead.setVisibility(View.VISIBLE);
+            bindRenameHead(ctx, h.tabletHead, listName);
+            h.rv.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 96));
+        } else {
+            h.tabletHead.setVisibility(View.GONE);
+            h.tabletHead.removeAllViews();
+            // 16dp top padding below list-tabs hairline, 12dp board gutter, 96dp bottom clearance above FAB
+            h.rv.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 96));
+        }
+
+        h.listAdapter.bindList(list, use24Hour);
+        h.listAdapter.recycler = h.rv;
+        pagesByList.put(listId, h.listAdapter);
+    }
+
+    private final java.util.Map<String, SingleListAdapter> pagesByList = new java.util.HashMap<>();
+
+    // A list renamed in place shows its name as a field above its cards (editListTitle), until it is finished.
+    private String renamingListId;
+    private android.widget.EditText renameField;
+
+    void startRename(String listId) {
+        renamingListId = listId;
+        int i = indexOfListOrMinus(listId);
+        if (i >= 0) notifyItemChanged(i);
+    }
+
+    boolean isRenaming() { return renamingListId != null; }
+
+    /** True when (x, y) on the screen lies in the rename field. */
+    boolean renameFieldContains(float x, float y) {
+        if (renameField == null || !renameField.isAttachedToWindow()) return false;
+        int[] loc = new int[2];
+        renameField.getLocationOnScreen(loc);
+        return x >= loc[0] && x < loc[0] + renameField.getWidth() && y >= loc[1] && y < loc[1] + renameField.getHeight();
+    }
+
+    /** Ends the rename: kept unless cancelled. */
+    void finishRename(boolean cancel) {
+        String id = renamingListId;
+        if (id == null) return;
+        android.widget.EditText field = renameField;
+        renamingListId = null;
+        renameField = null;
+        if (field != null) {
+            android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
+                    field.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(field.getWindowToken(), 0);
+        }
+        int i = indexOfListOrMinus(id);
+        if (i >= 0) notifyItemChanged(i);
+        listener.onRenameFinished(id, cancel || field == null ? null : field.getText().toString().trim());
+    }
+
+    private int indexOfListOrMinus(String listId) {
+        for (int i = 0; i < lists.size(); i++) if (listId.equals(lists.get(i).optString("id"))) return i;
+        return -1;
+    }
+
+    private void bindRenameHead(Context ctx, LinearLayout head, String listName) {
+        // A redraw while naming keeps what was typed so far.
+        CharSequence typed = renameField != null ? renameField.getText().toString() : listName;
+        head.removeAllViews();
+        android.widget.EditText field = new android.widget.EditText(ctx);
+        field.setText(typed);
+        field.setHint("List name");
+        field.setHintTextColor(palette.quietIcon);
+        field.setTypeface(fonts.bold);
+        field.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        field.setTextColor(palette.foreground);
+        field.setBackground(null);
+        field.setSingleLine(true);
+        field.setPadding(0, UiStyle.dp(ctx, 4), 0, UiStyle.dp(ctx, 4));
+        field.setMinHeight(UiStyle.dp(ctx, 40));
+        field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(40)});
+        field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            android.graphics.drawable.GradientDrawable caret = new android.graphics.drawable.GradientDrawable();
+            caret.setColor(palette.foreground);
+            caret.setSize(UiStyle.dp(ctx, 2), 1);
+            field.setTextCursorDrawable(caret);
+        }
+        field.setOnEditorActionListener((v, actionId, ev) -> {
+            if (v.getText().toString().trim().isEmpty() && !listName.isEmpty()) {
+                v.setText(listName);
+            }
+            finishRename(false);
+            return true;
+        });
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        // Lined up with the cards' text: board gutter plus the card's inset, 8dp under the tabs' line.
+        flp.setMargins(UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 24), 0);
+        head.addView(field, flp);
+        renameField = field;
+        field.post(() -> {
+            field.requestFocus();
+            field.setSelection(field.getText().length());
+            android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
+                    ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.showSoftInput(field, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+            // The menu that asked for this is still folding away with the focus; ask again once it has gone.
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                field.postDelayed(() -> {
+                    if (field == renameField && field.getWindowInsetsController() != null) {
+                        field.requestFocus();
+                        field.getWindowInsetsController().show(android.view.WindowInsets.Type.ime());
+                    }
+                }, 160);
+            }
+        });
+    }
+
+    /** Tasks that just landed from the new-task sheet, highlighted when their rows next show (markAddedTasks). */
+    private final java.util.Set<String> addedTasks = new java.util.HashSet<>();
+
+    void markAdded(java.util.Collection<String> ids) {
+        if (ids.isEmpty()) return;
+        addedTasks.addAll(ids);
+        for (SingleListAdapter page : pagesByList.values()) page.playAddedIfShown();
+        // A row that never shows soon after isn't new any more.
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> addedTasks.removeAll(ids), 1500);
+    }
+
+    /** The cleared list's celebration, on its open tasks' card while the last row waits to move. */
+    void celebrateCleared(String listId) {
+        SingleListAdapter page = pagesByList.get(listId);
+        if (page != null && page.currentList != null && listId.equals(page.currentList.optString("id"))) page.celebrate();
+    }
+
+    private void bindTabletHeader(
+            Context ctx, LinearLayout head, String listId, String listName, boolean isNotes, boolean isShared) {
+        head.removeAllViews();
+        LinearLayout titleRow = new LinearLayout(ctx);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        titleRow.setPadding(UiStyle.dp(ctx, 4), 0, 0, UiStyle.dp(ctx, 4));
+
+        TextView title = new TextView(ctx);
+        title.setText(listName);
+        title.setTypeface(fonts.bold);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        title.setTextColor(palette.foreground);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        titleRow.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        if (isShared) {
+            NoticasIcons.IconView people = new NoticasIcons.IconView(ctx, "people", 16f, palette.muted);
+            people.setContentDescription("Shared list");
+            people.setOnClickListener(v -> listener.onListShare(listId));
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 28), UiStyle.dp(ctx, 28));
+            plp.leftMargin = UiStyle.dp(ctx, 4);
+            titleRow.addView(people, plp);
+        }
+
+        NoticasIcons.IconView menu = new NoticasIcons.IconView(ctx, "dots-vertical", 20f, palette.quietIcon);
+        menu.setContentDescription("List options");
+        menu.setOnClickListener(v -> {
+            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            listener.onListMenu(v, listId, listName, isNotes, isShared);
+        });
+        titleRow.addView(menu, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
+        head.addView(titleRow);
+
+        // Tablet Add task / Add note button (.list-add-row, sharp 44dp --surface card)
+        LinearLayout addRow = new LinearLayout(ctx);
+        addRow.setOrientation(LinearLayout.HORIZONTAL);
+        addRow.setGravity(Gravity.CENTER_VERTICAL);
+        addRow.setBackgroundColor(palette.surface);
+        addRow.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 12), 0);
+        addRow.setMinimumHeight(UiStyle.dp(ctx, 44));
+        addRow.setOnClickListener(v -> {
+            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            listener.onQuickAdd(listId, isNotes);
+        });
+
+        NoticasIcons.IconView plus = new NoticasIcons.IconView(ctx, "plus", 18f, palette.quietIcon);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
+        ilp.rightMargin = UiStyle.dp(ctx, 12);
+        addRow.addView(plus, ilp);
+
+        TextView addLabel = new TextView(ctx);
+        addLabel.setText(isNotes ? "Add note" : "Add task");
+        addLabel.setTypeface(fonts.regular);
+        addLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        addLabel.setTextColor(palette.quietIcon);
+        addRow.addView(addLabel);
+
+        head.addView(addRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 44)));
+    }
+
+    static final class PageHolder extends RecyclerView.ViewHolder {
+        final LinearLayout page;
+        final LinearLayout tabletHead;
+        final SwipeRefreshLayout srl;
+        final RecyclerView rv;
+        final SingleListAdapter listAdapter;
+
+        PageHolder(LinearLayout page, LinearLayout tabletHead, SwipeRefreshLayout srl,
+                   RecyclerView rv, SingleListAdapter listAdapter) {
+            super(page);
+            this.page = page;
+            this.tabletHead = tabletHead;
+            this.srl = srl;
+            this.rv = rv;
+            this.listAdapter = listAdapter;
+        }
+    }
+
+    // ---- Inner vertical adapter for a single list page ----
+
+    private static final int ITEM_TASK = 1;
+    private static final int ITEM_NOTE = 2;
+    private static final android.view.animation.Interpolator COMPLETED_OPEN =
+            new android.view.animation.PathInterpolator(.2f, 0f, 0f, 1f);
+    private static final android.view.animation.Interpolator EASE_MOVE =
+            new android.view.animation.PathInterpolator(.4f, 0f, .2f, 1f);
+    private static final Object REVEAL_TAG = new Object();
+    private static final int ITEM_COMPLETED_HEADER = 3;
+    private static final int ITEM_EMPTY = 4;
+    private static final int ITEM_SHOW_MORE = 5;
+    // The empty slot a task carried in from another list will land in (.task-drop-placeholder).
+    private static final int ITEM_SLOT = 6;
+
+    // ---- A task carried to another list or category (task-drag.js carry, onListOpen, onCategoryOpen) ----
+    static final class Carry {
+        String taskId;
+        String listId;
+        boolean note;
+        android.graphics.Bitmap shot;
+        float offX, offY;
+        int height;
+    }
+
+    private String carryTaskId;
+    private String carrySlotList;
+    private int carrySlotIndex = -1;
+    private int carrySlotHeight;
+    private final Set<SingleListAdapter> liveLists = new HashSet<>();
+    private java.util.function.Supplier<Carry> handOff;
+
+    /** Takes the task being dragged in a list out of that list's drag, to be carried on by the activity. */
+    Carry handOffDrag() {
+        java.util.function.Supplier<Carry> h = handOff;
+        Carry c = h != null ? h.get() : null;
+        if (c == null) return null;
+        carryTaskId = c.taskId;
+        carrySlotHeight = c.height;
+        for (SingleListAdapter a : new ArrayList<>(liveLists)) a.rebuild();
+        return c;
+    }
+
+    boolean isCarrying() { return carryTaskId != null; }
+
+    private Runnable cancelDrag;
+
+    /** Back during a drag: the held row goes back where it was and nothing moves. False with no drag. */
+    boolean cancelDrag() {
+        Runnable c = cancelDrag;
+        if (c == null) return false;
+        c.run();
+        return true;
+    }
+
+    /** Opens the slot in the list shown by this page where the finger is; true when it moved. */
+    boolean moveCarrySlot(RecyclerView.ViewHolder page, float rawY) {
+        if (carryTaskId == null || !(page instanceof PageHolder)) return clearCarrySlot();
+        SingleListAdapter a = ((PageHolder) page).listAdapter;
+        if (a.currentList == null || !a.currentList.optString("unavailable", "").isEmpty()
+                || (a.currentList.optJSONObject("shared") != null
+                    && a.currentList.optJSONObject("shared").optBoolean("viewer", false))) return clearCarrySlot();
+        String listId = a.currentList.optString("id");
+        int index = a.slotIndexAt(rawY);
+        if (listId.equals(carrySlotList) && index == carrySlotIndex) return false;
+        String was = carrySlotList;
+        carrySlotList = listId;
+        carrySlotIndex = index;
+        for (SingleListAdapter l : new ArrayList<>(liveLists)) {
+            String id = l.currentList != null ? l.currentList.optString("id") : null;
+            if (id != null && (id.equals(was) || id.equals(listId))) l.rebuild();
+        }
+        return true;
+    }
+
+    boolean clearCarrySlot() {
+        if (carrySlotList == null) return false;
+        String was = carrySlotList;
+        carrySlotList = null;
+        carrySlotIndex = -1;
+        for (SingleListAdapter l : new ArrayList<>(liveLists)) {
+            if (l.currentList != null && was.equals(l.currentList.optString("id"))) l.rebuild();
+        }
+        return true;
+    }
+
+    /** Where a carried task let go now lands: {listId, after task id or null}, or null when nowhere. */
+    String[] carryDrop() {
+        if (carryTaskId == null || carrySlotList == null) return null;
+        for (SingleListAdapter l : liveLists) {
+            if (l.currentList != null && carrySlotList.equals(l.currentList.optString("id"))) {
+                return new String[]{carrySlotList, l.afterForSlot(carrySlotIndex)};
+            }
+        }
+        return null;
+    }
+
+    void endCarry() {
+        if (carryTaskId == null) return;
+        carryTaskId = null;
+        carrySlotList = null;
+        carrySlotIndex = -1;
+        for (SingleListAdapter a : new ArrayList<>(liveLists)) a.rebuild();
+    }
+
+    private static final class Row {
+        final int type;
+        final String key;
+        final String listId;
+        final String listSharedId;
+        final boolean isViewer;
+        final boolean firstInGroup;
+        final boolean lastInGroup;
+        final boolean topGap;
+        final String taskId;
+        final String title;
+        final String details;
+        final boolean done;
+        final boolean isSubtask;
+        final String reminderText;
+        final boolean reminderOverdue;
+        final boolean reminderRepeats;
+        final JSONArray images;
+        final int completedCount;
+        final boolean completedExpanded;
+
+        Row(int type, String key, String listId, String listSharedId, boolean isViewer,
+            boolean firstInGroup, boolean lastInGroup, boolean topGap,
+            String taskId, String title, String details, boolean done, boolean isSubtask,
+            String reminderText, boolean reminderOverdue, boolean reminderRepeats,
+            JSONArray images, int completedCount, boolean completedExpanded) {
+            this.type = type;
+            this.key = key;
+            this.listId = listId;
+            this.listSharedId = listSharedId;
+            this.isViewer = isViewer;
+            this.firstInGroup = firstInGroup;
+            this.lastInGroup = lastInGroup;
+            this.topGap = topGap;
+            this.taskId = taskId;
+            this.title = title;
+            this.details = details;
+            this.done = done;
+            this.isSubtask = isSubtask;
+            this.reminderText = reminderText;
+            this.reminderOverdue = reminderOverdue;
+            this.reminderRepeats = reminderRepeats;
+            this.images = images;
+            this.completedCount = completedCount;
+            this.completedExpanded = completedExpanded;
+        }
+    }
+
+    private final class SingleListAdapter extends RecyclerView.Adapter<SingleListAdapter.RowHolder> {
+        private final List<Row> rows = new ArrayList<>();
+        private String togglingList;
+        private boolean togglingOpen;
+        private long toggleAt;
+        // The boxes and rows on screen by task, for a parent's subtasks to tick with it.
+        private final java.util.Map<String, TaskCheckboxView> boxes = new java.util.HashMap<>();
+        private final java.util.Map<String, View> rowViews = new java.util.HashMap<>();
+        private JSONObject currentList;
+        private boolean is24Hour = true;
+        RecyclerView recycler;
+
+        // .list-cleared .cleared-card: a band of accent light sweeps across the open tasks' card (480ms from 34ms),
+        // then the card glows at its edge and surface (700ms from 244ms, peaking at 12%).
+        void celebrate() {
+            if (recycler == null || !recycler.isAttachedToWindow()) return;
+            android.graphics.Rect card = null;
+            for (Row r : rows) {
+                if (r.type == ITEM_COMPLETED_HEADER) break;
+                if (r.type != ITEM_TASK) continue;
+                View v = rowViews.get(r.taskId);
+                if (v == null || !v.isAttachedToWindow()) continue;
+                android.graphics.Rect b = new android.graphics.Rect(0, 0, v.getWidth(), v.getHeight());
+                recycler.offsetDescendantRectToMyCoords(v, b);
+                if (card == null) card = b;
+                else card.union(b);
+            }
+            if (card == null) return;
+            final android.graphics.Rect area = card;
+            float density = recycler.getResources().getDisplayMetrics().density;
+            int accent = palette.accent;
+            final float[] now = {0f};
+            android.graphics.drawable.Drawable light = new android.graphics.drawable.Drawable() {
+                final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                final android.view.animation.PathInterpolator inOut = new android.view.animation.PathInterpolator(.42f, 0f, .58f, 1f);
+                final android.view.animation.PathInterpolator out = new android.view.animation.PathInterpolator(0f, 0f, .58f, 1f);
+                @Override public void draw(@NonNull android.graphics.Canvas c) {
+                    float t = now[0];
+                    c.save();
+                    c.clipRect(area);
+                    float g = (t - 244f) / 700f;
+                    if (g >= 0f && g <= 1f) {
+                        float e = out.getInterpolation(g);
+                        float w = e < .12f ? e / .12f : 1f - (e - .12f) / .88f;
+                        paint.setStyle(android.graphics.Paint.Style.FILL);
+                        paint.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(accent, Math.round(255 * .07f * w)));
+                        c.drawRect(area, paint);
+                        paint.setStyle(android.graphics.Paint.Style.STROKE);
+                        paint.setStrokeWidth(density);
+                        paint.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(accent, Math.round(255 * w)));
+                        c.drawRect(area.left + density / 2, area.top + density / 2, area.right - density / 2, area.bottom - density / 2, paint);
+                    }
+                    float sw = (t - 34f) / 480f;
+                    if (sw >= 0f && sw <= 1f) {
+                        // The band is three widths wide and slides from right to left across its background.
+                        float width = area.width();
+                        float pos = inOut.getInterpolation(sw);
+                        float bandCenter = area.left + width * (-.5f + 2f * pos) ;
+                        float half = width * .3f;
+                        int peak = androidx.core.graphics.ColorUtils.setAlphaComponent(accent, Math.round(255 * .32f));
+                        android.graphics.LinearGradient lg = new android.graphics.LinearGradient(
+                                bandCenter - half, 0, bandCenter + half, 0,
+                                new int[]{0, peak, 0}, new float[]{0f, .5f, 1f}, android.graphics.Shader.TileMode.CLAMP);
+                        paint.setStyle(android.graphics.Paint.Style.FILL);
+                        paint.setShader(lg);
+                        c.drawRect(area, paint);
+                        paint.setShader(null);
+                    }
+                    c.restore();
+                }
+                @Override public void setAlpha(int a) {}
+                @Override public void setColorFilter(android.graphics.ColorFilter f) {}
+                @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+            };
+            light.setBounds(0, 0, recycler.getWidth(), recycler.getHeight());
+            recycler.getOverlay().add(light);
+            android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(0f, 944f);
+            va.setDuration(944);
+            va.setInterpolator(new android.view.animation.LinearInterpolator());
+            va.addUpdateListener(a -> {
+                now[0] = (float) a.getAnimatedValue();
+                light.invalidateSelf();
+                recycler.invalidate();
+            });
+            va.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(android.animation.Animator a) {
+                    recycler.getOverlay().remove(light);
+                }
+            });
+            va.start();
+        }
+
+        void bindList(JSONObject list, boolean is24Hour) {
+            // A page given another list, as when the lists are reordered, is drawn afresh: its rows' animations
+            // wouldn't run while it is off screen and would leave the old list's rows showing.
+            boolean otherList = currentList != null && list != null
+                    && !currentList.optString("id").equals(list.optString("id"));
+            this.currentList = list;
+            this.is24Hour = is24Hour;
+            if (otherList && recycler != null && recycler.getItemAnimator() != null) {
+                recycler.getItemAnimator().endAnimations();
+            }
+            freshRebuild = otherList;
+            rebuild();
+            freshRebuild = false;
+            // An off-screen page told of the change lays itself out again once it is back on screen.
+            if (otherList && recycler != null) {
+                RecyclerView rv = recycler;
+                rv.requestLayout();
+                rv.post(rv::requestLayout);
+            }
+        }
+
+        private boolean freshRebuild;
+
+        private boolean inCompletedSection(int position) {
+            for (int i = position - 1; i >= 0; i--) {
+                int t = rows.get(i).type;
+                if (t == ITEM_COMPLETED_HEADER) return true;
+                if (t != ITEM_TASK && t != ITEM_SHOW_MORE) return false;
+            }
+            return false;
+        }
+
+        // Opening eases in and settles (300ms cubic(.2,0,0,1)); closing fades the rows first, then folds (240ms).
+        private void toggleCompleted(String listId) {
+            boolean opening = !expandedCompleted.contains(listId);
+            togglingList = listId;
+            togglingOpen = opening;
+            toggleAt = android.os.SystemClock.uptimeMillis();
+            if (opening) {
+                expandedCompleted.add(listId);
+                rebuild();
+                return;
+            }
+            if (recycler != null) {
+                for (int i = 0; i < recycler.getChildCount(); i++) {
+                    View child = recycler.getChildAt(i);
+                    int pos = recycler.getChildAdapterPosition(child);
+                    if (pos < 0 || pos >= rows.size() || !rows.get(pos).listId.equals(listId) || !inCompletedSection(pos)) continue;
+                    child.animate().alpha(0f).translationY(-UiStyle.dp(child.getContext(), 8)).setDuration(150)
+                            .setInterpolator(new android.view.animation.PathInterpolator(.42f, 0f, 1f, 1f)).start();
+                }
+            }
+            recyclerPost(() -> {
+                expandedCompleted.remove(listId);
+                completedShown.remove(listId);
+                rebuild();
+            }, 150);
+        }
+
+        private void recyclerPost(Runnable r, long delay) {
+            if (recycler != null) recycler.postDelayed(r, delay);
+            else r.run();
+        }
+
+        private void rebuild() {
+            List<Row> next = new ArrayList<>();
+            if (currentList != null) {
+                long nowMs = System.currentTimeMillis();
+                String listId = currentList.optString("id");
+                String listName = currentList.optString("name", "List");
+                String listSharedId = currentList.optString("sharedId", "");
+                boolean isNotes = "notes".equals(currentList.optString("kind"));
+                JSONObject sh = currentList.optJSONObject("shared");
+                boolean isViewer = sh != null && sh.optBoolean("viewer", false);
+                String unavailable = currentList.optString("unavailable", "");
+
+                if (!unavailable.isEmpty()) {
+                    String msg;
+                    if ("loading".equals(unavailable)) msg = "Loading this shared list…";
+                    else if ("clash".equals(unavailable)) msg = "This shared list can’t be shown beside another one of your shared lists.";
+                    else msg = "This shared list isn’t available right now.";
+                    next.add(new Row(ITEM_EMPTY, "unav:" + listId, listId, listSharedId, isViewer,
+                            true, true, false, "", msg, "", false, false, "", false, false, null, 0, false));
+                } else {
+                    // In the list's own order (TaskOrder mirrors the web's sortedTaskGroups and notesInOrder).
+                    TaskOrder.Groups groups = isNotes ? null : TaskOrder.sortedTaskGroups(currentList);
+                    List<JSONObject> open = isNotes ? TaskOrder.notesInOrder(currentList) : groups.active;
+                    List<JSONObject> completed = isNotes ? new ArrayList<>() : groups.completed;
+                    java.util.Map<String, String> parents = isNotes ? new java.util.HashMap<>() : groups.parents;
+
+                    if (open.isEmpty() && completed.isEmpty()) {
+                        String emptyMsg;
+                        if (isNotes) emptyMsg = "No notes in “" + listName + "” yet.";
+                        else if (!workspaceHasAnyTasks) emptyMsg = "Nothing here yet. Add a task to get started.";
+                        else emptyMsg = "No tasks in “" + listName + "” yet.";
+                        next.add(new Row(ITEM_EMPTY, "empty:" + listId, listId, listSharedId, isViewer,
+                                true, true, false, "", emptyMsg, "", false, false, "", false, false, null, 0, false));
+                    } else if (isNotes) {
+                        for (int i = 0; i < open.size(); i++) {
+                            JSONObject n = open.get(i);
+                            next.add(new Row(ITEM_NOTE, "note:" + n.optString("id"), listId, listSharedId, isViewer,
+                                    true, true, i > 0, n.optString("id"),
+                                    n.optString("title", ""), n.optString("details", ""),
+                                    false, false, "", false, false, n.optJSONArray("images"), 0, false));
+                        }
+                    } else {
+                        for (int i = 0; i < open.size(); i++) {
+                            next.add(buildTaskRow(listId, listSharedId, isViewer,
+                                    i == 0, i == open.size() - 1, false, open.get(i), nowMs, parents));
+                        }
+                        if (!completed.isEmpty()) {
+                            boolean expanded = expandedCompleted.contains(listId);
+                            next.add(new Row(ITEM_COMPLETED_HEADER, "cmp:" + listId, listId, listSharedId, isViewer,
+                                    true, !expanded, !open.isEmpty(), "", "", "", false, false,
+                                    "", false, false, null, completed.size(), expanded));
+                            if (expanded) {
+                                int want = completedShown.containsKey(listId) ? completedShown.get(listId) : COMPLETED_BATCH;
+                                int limit = Math.min(completed.size(), want);
+                                // Subtasks stay with their parent, so a few more than the batch can be drawn.
+                                while (limit > 0 && limit < completed.size()
+                                        && parents.containsKey(completed.get(limit).optString("id"))) limit++;
+                                for (int i = 0; i < limit; i++) {
+                                    next.add(buildTaskRow(listId, listSharedId, isViewer,
+                                            false, i == limit - 1, false, completed.get(i), nowMs, parents));
+                                }
+                                if (limit < completed.size()) {
+                                    final int drawn = limit;
+                                    next.add(new Row(ITEM_SHOW_MORE, "more:" + listId + ":" + drawn, listId, listSharedId, isViewer,
+                                            false, true, false, "", "Show more", "", false, false,
+                                            "", false, false, null, drawn, true));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            applyCarry(next);
+            if (freshRebuild) {
+                rows.clear();
+                rows.addAll(next);
+                notifyDataSetChanged();
+                if (recycler != null) recycler.post(this::updateNoteClamps);
+                return;
+            }
+            DiffUtil.DiffResult diff = DiffUtil.calculateDiff(new DiffUtil.Callback() {
+                @Override public int getOldListSize() { return rows.size(); }
+                @Override public int getNewListSize() { return next.size(); }
+                @Override public boolean areItemsTheSame(int o, int n) {
+                    return rows.get(o).key.equals(next.get(n).key);
+                }
+                @Override public boolean areContentsTheSame(int o, int n) {
+                    Row a = rows.get(o), b = next.get(n);
+                    int aImgs = a.images != null ? a.images.length() : 0;
+                    int bImgs = b.images != null ? b.images.length() : 0;
+                    return a.type == b.type
+                            && a.firstInGroup == b.firstInGroup
+                            && a.lastInGroup == b.lastInGroup
+                            && a.topGap == b.topGap
+                            && a.title.equals(b.title)
+                            && a.details.equals(b.details)
+                            && a.done == b.done
+                            && a.isSubtask == b.isSubtask
+                            && a.reminderText.equals(b.reminderText)
+                            && a.reminderOverdue == b.reminderOverdue
+                            && a.reminderRepeats == b.reminderRepeats
+                            && aImgs == bImgs
+                            && a.completedCount == b.completedCount
+                            && a.completedExpanded == b.completedExpanded;
+                }
+            });
+            rows.clear();
+            rows.addAll(next);
+            diff.dispatchUpdatesTo(this);
+            if (recycler != null) recycler.post(this::updateNoteClamps);
+        }
+
+        // The carried task, and its subtasks, leave the list they came from; the list it is over opens a slot.
+        private void applyCarry(List<Row> next) {
+            if (carryTaskId == null) return;
+            for (int i = 0; i < next.size(); i++) {
+                Row r = next.get(i);
+                if ((r.type != ITEM_TASK && r.type != ITEM_NOTE) || !carryTaskId.equals(r.taskId)) continue;
+                int end = i + 1;
+                if (!r.isSubtask) {
+                    while (end < next.size() && next.get(end).type == ITEM_TASK && next.get(end).isSubtask
+                            && next.get(end).done == r.done) end++;
+                }
+                next.subList(i, end).clear();
+                break;
+            }
+            if (currentList == null || carrySlotIndex < 0 || !currentList.optString("id").equals(carrySlotList)) return;
+            next.removeIf(r -> r.type == ITEM_EMPTY);
+            int open = 0;
+            while (open < next.size() && (next.get(open).type == ITEM_TASK || next.get(open).type == ITEM_NOTE)
+                    && !next.get(open).done) open++;
+            next.add(Math.min(carrySlotIndex, open), new Row(ITEM_SLOT, "carry-slot", carrySlotList, "", false,
+                    true, true, false, "", "", "", false, false, "", false, false, null, carrySlotHeight, false));
+        }
+
+        private List<Row> openRows() {
+            List<Row> open = new ArrayList<>();
+            for (Row r : rows) {
+                if (r.type == ITEM_SLOT) continue;
+                if ((r.type != ITEM_TASK && r.type != ITEM_NOTE) || r.done) break;
+                open.add(r);
+            }
+            return open;
+        }
+
+        /** How many open rows lie above the screen height rawY; never between a parent and its subtasks. */
+        int slotIndexAt(float rawY) {
+            if (recycler == null) return 0;
+            int[] loc = new int[2];
+            recycler.getLocationOnScreen(loc);
+            float y = rawY - loc[1];
+            RecyclerView.LayoutManager lm = recycler.getLayoutManager();
+            int firstVisible = lm instanceof LinearLayoutManager
+                    ? ((LinearLayoutManager) lm).findFirstVisibleItemPosition() : 0;
+            int idx = 0;
+            for (int pos = 0; pos < rows.size(); pos++) {
+                Row r = rows.get(pos);
+                if (r.type == ITEM_SLOT) continue;
+                if ((r.type != ITEM_TASK && r.type != ITEM_NOTE) || r.done) break;
+                View v = lm != null ? lm.findViewByPosition(pos) : null;
+                if (v == null) {
+                    if (pos < firstVisible) { idx++; continue; }
+                    break;
+                }
+                if (y > v.getTop() + v.getHeight() / 2f) idx++;
+                else break;
+            }
+            List<Row> open = openRows();
+            while (idx < open.size() && open.get(idx).isSubtask) idx++;
+            return idx;
+        }
+
+        /** The row the slot follows, the last subtask of a group included, or null at the top. Subtasks belong to
+         *  the task just above them, so following the group's parent would land between it and them. */
+        String afterForSlot(int idx) {
+            List<Row> open = openRows();
+            int k = Math.min(idx, open.size()) - 1;
+            return k >= 0 ? open.get(k).taskId : null;
+        }
+
+        // note-clamp.js: a notes list shares its height among its notes' text. Notes that fit show whole; when they
+        // don't all fit, the taller ones share what's left equally, never below 6 lines. -1 means unclamped.
+        private java.util.Map<String, Integer> noteLines = new java.util.HashMap<>();
+        private boolean watchingSize;
+
+        private void updateNoteClamps() {
+            RecyclerView rv = recycler;
+            if (rv == null || currentList == null || !"notes".equals(currentList.optString("kind"))) return;
+            if (!watchingSize) {
+                watchingSize = true;
+                rv.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                    if (r - l != or - ol || b - t != ob - ot) v.post(this::updateNoteClamps);
+                });
+            }
+            Context ctx = rv.getContext();
+            int w = rv.getWidth() - rv.getPaddingLeft() - rv.getPaddingRight() - UiStyle.dp(ctx, 24);
+            int budget = rv.getHeight() - rv.getPaddingTop() - rv.getPaddingBottom();
+            if (w <= 0 || budget <= 0) return;
+            float density = ctx.getResources().getDisplayMetrics().scaledDensity;
+            android.text.TextPaint titlePaint = new android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            titlePaint.setTypeface(fonts.semiBold);
+            titlePaint.setTextSize(15 * density);
+            android.text.TextPaint bodyPaint = new android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            bodyPaint.setTypeface(fonts.regular);
+            bodyPaint.setTextSize(13 * density);
+            float lineHeight = bodyPaint.getFontSpacing() + UiStyle.dp(ctx, 2);
+            final int minLines = 6;
+            List<String> ids = new ArrayList<>();
+            List<Integer> textHeights = new ArrayList<>();
+            int total = 0, totalText = 0;
+            for (Row row : rows) {
+                if (row.type != ITEM_NOTE) continue;
+                int card = UiStyle.dp(ctx, 32) + (row.topGap ? UiStyle.dp(ctx, 8) : 0);
+                if (!row.title.isEmpty()) card += layoutHeight(row.title, titlePaint, w, UiStyle.dp(ctx, 3));
+                if (row.images != null && row.images.length() > 0) card += UiStyle.dp(ctx, 128);
+                if (row.details.isEmpty()) {
+                    total += card;
+                    continue;
+                }
+                int h = layoutHeight(formatBullets(row.details), bodyPaint, w, UiStyle.dp(ctx, 2));
+                card += h + (row.title.isEmpty() ? 0 : UiStyle.dp(ctx, 4));
+                total += card;
+                totalText += h;
+                ids.add(row.taskId);
+                textHeights.add(h);
+            }
+            java.util.Map<String, Integer> next = new java.util.HashMap<>();
+            if (total > budget) {
+                int remaining = budget - (total - totalText);
+                Integer[] order = new Integer[ids.size()];
+                for (int i = 0; i < order.length; i++) order[i] = i;
+                java.util.Arrays.sort(order, (a, b) -> Integer.compare(textHeights.get(a), textHeights.get(b)));
+                int left = order.length;
+                for (int k = 0; k < order.length; k++) {
+                    int i = order[k];
+                    if (remaining <= 0) { next.put(ids.get(i), minLines); continue; }
+                    float fair = remaining / (float) left;
+                    if (textHeights.get(i) <= fair) {
+                        next.put(ids.get(i), -1);
+                        remaining -= textHeights.get(i);
+                        left--;
+                    } else {
+                        int limit = Math.max(minLines, (int) Math.floor(fair / lineHeight));
+                        for (int j = k; j < order.length; j++) next.put(ids.get(order[j]), limit);
+                        break;
+                    }
+                }
+            } else {
+                for (String id : ids) next.put(id, -1);
+            }
+            if (next.equals(noteLines)) return;
+            noteLines = next;
+            for (int i = 0; i < rows.size(); i++) if (rows.get(i).type == ITEM_NOTE) notifyItemChanged(i);
+        }
+
+        private int layoutHeight(CharSequence text, android.text.TextPaint paint, int width, int spacingAdd) {
+            return android.text.StaticLayout.Builder.obtain(text, 0, text.length(), paint, width)
+                    .setLineSpacing(spacingAdd, 1f).setIncludePad(true).build().getHeight();
+        }
+
+        // The task's open subtasks tick in turn from the top, 70ms apart, closer for many so all fit in 400ms
+        // (app.js subtaskCascade). Returns when the last one ticks.
+        private long cascadeSubtasks(Row parent) {
+            if (parent.isSubtask) return 0;
+            int at = -1;
+            for (int i = 0; i < rows.size(); i++) if (rows.get(i) == parent) { at = i; break; }
+            if (at < 0) return 0;
+            List<Row> open = new ArrayList<>();
+            for (int i = at + 1; i < rows.size() && rows.get(i).type == ITEM_TASK && rows.get(i).isSubtask; i++) {
+                if (!rows.get(i).done) open.add(rows.get(i));
+            }
+            if (open.isEmpty()) return 0;
+            float step = Math.min(70f, 400f / open.size());
+            long last = 0;
+            for (int i = 0; i < open.size(); i++) {
+                long delay = Math.round((i + 1) * step);
+                TaskCheckboxView box = boxes.get(open.get(i).taskId);
+                View rowView = rowViews.get(open.get(i).taskId);
+                if (box != null && box.isAttachedToWindow()) box.playCompletion(delay);
+                if (rowView != null && rowView.isAttachedToWindow()) glowRow(rowView, delay);
+                last = delay;
+            }
+            return last;
+        }
+
+        void playAddedIfShown() {
+            for (String id : new ArrayList<>(addedTasks)) {
+                View rowView = rowViews.get(id);
+                TaskCheckboxView box = boxes.get(id);
+                if (rowView != null && box != null && rowView.isAttachedToWindow()) {
+                    addedTasks.remove(id);
+                    playAdded(rowView, box);
+                }
+            }
+        }
+
+        // task-saved-settle: the row holds 22% accent over the highlight for 45% of 1400ms, then eases back; the box
+        // pops to 1.12 at 35% of 260ms after a 150ms wait for the sheet to be gone.
+        private void playAdded(View slice, TaskCheckboxView box) {
+            int base = palette.surface;
+            int lit = androidx.core.graphics.ColorUtils.blendARGB(
+                    androidx.core.graphics.ColorUtils.blendARGB(base, palette.foreground, .10f), palette.accent, .22f);
+            android.animation.ValueAnimator glow = android.animation.ValueAnimator.ofFloat(0f, 1f);
+            glow.setDuration(1400);
+            glow.addUpdateListener(a -> {
+                float f = (float) a.getAnimatedValue();
+                float w = f < .45f ? 1f : 1f - (f - .45f) / .55f;
+                w = w * w * (3f - 2f * w);
+                slice.setBackgroundColor(androidx.core.graphics.ColorUtils.blendARGB(base, lit, w));
+            });
+            glow.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(android.animation.Animator a) { slice.setBackgroundColor(base); }
+            });
+            glow.start();
+            android.animation.ValueAnimator pop = android.animation.ValueAnimator.ofFloat(0f, 1f);
+            pop.setDuration(260);
+            pop.setStartDelay(150);
+            pop.addUpdateListener(a -> {
+                float f = (float) a.getAnimatedValue();
+                float k = f < .35f ? f / .35f : 1f - (f - .35f) / .65f;
+                k = 1f - (1f - k) * (1f - k);
+                float sc = 1f + .12f * k;
+                box.setScaleX(sc);
+                box.setScaleY(sc);
+            });
+            pop.start();
+        }
+
+        private android.graphics.drawable.Drawable pressedBackground() {
+            android.graphics.drawable.StateListDrawable d = new android.graphics.drawable.StateListDrawable();
+            d.addState(new int[]{android.R.attr.state_pressed}, new android.graphics.drawable.ColorDrawable(palette.selection));
+            d.addState(new int[]{}, new android.graphics.drawable.ColorDrawable(0x00000000));
+            return d;
+        }
+
+        // completion-glow: the row warms to 5% ink at 27% of 540ms and back.
+        private void glowRow(View slice, long delay) {
+            int base = palette.surface;
+            int warm = androidx.core.graphics.ColorUtils.blendARGB(base, palette.foreground, .05f);
+            android.animation.ValueAnimator glow = android.animation.ValueAnimator.ofFloat(0f, 1f);
+            glow.setDuration(540);
+            glow.setStartDelay(delay);
+            glow.setInterpolator(new android.view.animation.PathInterpolator(0f, 0f, .58f, 1f));
+            glow.addUpdateListener(a -> {
+                float f = (float) a.getAnimatedValue();
+                float w = f < .27f ? f / .27f : 1f - (f - .27f) / .73f;
+                slice.setBackgroundColor(androidx.core.graphics.ColorUtils.blendARGB(base, warm, w));
+            });
+            glow.start();
+        }
+
+        private Row buildTaskRow(
+                String listId, String listSharedId, boolean isViewer,
+                boolean first, boolean last, boolean topGap, JSONObject t, long nowMs, java.util.Map<String, String> parents) {
+            boolean done = t.optBoolean("done");
+            JSONObject rem = t.optJSONObject("reminder");
+            String remText = ReminderFormatter.format(rem, nowMs, is24Hour);
+            boolean overdue = ReminderFormatter.isOverdue(rem, done, nowMs);
+            boolean repeats = rem != null && rem.optJSONObject("repeat") != null;
+            return new Row(ITEM_TASK, "tsk:" + t.optString("id"), listId, listSharedId, isViewer,
+                    first, last, topGap, t.optString("id"),
+                    t.optString("title", ""), t.optString("details", ""),
+                    done, parents.containsKey(t.optString("id")),
+                    remText, overdue, repeats, t.optJSONArray("images"), 0, false);
+        }
+
+        @Override public int getItemViewType(int position) { return rows.get(position).type; }
+        @Override public int getItemCount() { return rows.size(); }
+
+        @NonNull
+        @Override
+        public RowHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            LinearLayout root = new LinearLayout(parent.getContext());
+            root.setOrientation(LinearLayout.VERTICAL);
+            root.setLayoutParams(new RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            return new RowHolder(root);
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull RowHolder h, int position) {
+            Row row = rows.get(position);
+            Context ctx = h.root.getContext();
+            h.root.removeAllViews();
+            h.root.animate().cancel();
+            h.root.setTag(null);
+            h.root.setAlpha(1f);
+            // A row that was held is drawn at rest again, whatever its lift animation had reached.
+            h.root.setScaleX(1f);
+            h.root.setScaleY(1f);
+            h.root.setForeground(null);
+            h.root.setTranslationY(0f);
+            if (togglingOpen && row.listId.equals(togglingList) && inCompletedSection(position)
+                    && android.os.SystemClock.uptimeMillis() - toggleAt < 200) {
+                // The rows fade in and drift down just behind the opening height.
+                h.root.setTag(REVEAL_TAG);
+                h.root.setAlpha(0f);
+                h.root.setTranslationY(-UiStyle.dp(ctx, 8));
+                h.root.animate().alpha(1f).translationY(0f).setStartDelay(40).setDuration(260)
+                        .setInterpolator(COMPLETED_OPEN).start();
+            }
+            h.root.setBackgroundColor(palette.background);
+
+            if (row.type == ITEM_SLOT) {
+                View slot = new View(ctx);
+                slot.setBackgroundColor(palette.surface);
+                h.root.addView(slot, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                        Math.max(UiStyle.dp(ctx, 48), row.completedCount)));
+            } else if (row.type == ITEM_EMPTY) {
+                TextView empty = new TextView(ctx);
+                empty.setText(row.title);
+                empty.setTypeface(fonts.regular);
+                empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                empty.setLineSpacing(UiStyle.dp(ctx, 4), 1f);
+                empty.setTextColor(palette.muted);
+                empty.setGravity(Gravity.CENTER);
+                empty.setMinHeight(UiStyle.dp(ctx, 120));
+                empty.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16));
+                h.root.addView(empty, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            } else if (row.type == ITEM_NOTE) {
+                bindNoteCard(ctx, h.root, row);
+            } else if (row.type == ITEM_COMPLETED_HEADER) {
+                bindCompletedHeader(ctx, h.root, row);
+            } else if (row.type == ITEM_SHOW_MORE) {
+                // .completed-more: 40px, muted 13px, text in line with the task titles.
+                TextView more = new TextView(ctx);
+                more.setText(row.title);
+                more.setTypeface(fonts.regular);
+                more.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                more.setTextColor(palette.muted);
+                more.setGravity(Gravity.CENTER_VERTICAL);
+                more.setBackgroundColor(palette.surface);
+                more.setPadding(UiStyle.dp(ctx, 54), 0, UiStyle.dp(ctx, 15), 0);
+                more.setOnClickListener(v -> {
+                    completedShown.put(row.listId, row.completedCount + COMPLETED_BATCH);
+                    rebuild();
+                });
+                h.root.addView(more, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 40)));
+            } else {
+                bindTaskRow(ctx, h.root, row);
+            }
+        }
+
+        private void bindTaskRow(Context ctx, LinearLayout root, Row row) {
+            LinearLayout slice = new LinearLayout(ctx);
+            slice.setOrientation(LinearLayout.HORIZONTAL);
+            slice.setGravity(Gravity.TOP);
+            slice.setBackgroundColor(palette.surface);
+            int padTop = UiStyle.dp(ctx, row.firstInGroup ? 10 : 2);
+            int padBot = UiStyle.dp(ctx, row.lastInGroup ? 10 : 2);
+            int padStart = UiStyle.dp(ctx, row.isSubtask ? 42 : 4);
+            int padEnd = UiStyle.dp(ctx, 12);
+            slice.setPadding(padStart, padTop, padEnd, padBot);
+            slice.setMinimumHeight(UiStyle.dp(ctx, 48));
+
+            TaskCheckboxView cb = new TaskCheckboxView(ctx, row.isSubtask);
+            cb.setTag(UiStyle.PART_CHECK);
+            cb.bind(row.done, palette, row.isViewer, hapticsEnabled);
+            boxes.put(row.taskId, cb);
+            rowViews.put(row.taskId, slice);
+            if (addedTasks.contains(row.taskId)) {
+                slice.post(() -> {
+                    if (addedTasks.remove(row.taskId)) playAdded(slice, cb);
+                });
+            }
+            if (!row.isViewer) {
+                cb.setOnClickListener(v -> {
+                    boolean completing = !cb.isChecked();
+                    long lastTick = 0;
+                    if (completing) {
+                        if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
+                        cb.playCompletion(0);
+                        glowRow(slice, 0);
+                        lastTick = cascadeSubtasks(row);
+                    } else {
+                        cb.playReopen();
+                    }
+                    listener.onToggleTask(row.taskId, completing, lastTick);
+                });
+            }
+            LinearLayout.LayoutParams cblp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cblp.rightMargin = UiStyle.dp(ctx, 8);
+            slice.addView(cb, cblp);
+
+            LinearLayout textCol = new LinearLayout(ctx);
+            textCol.setOrientation(LinearLayout.VERTICAL);
+            textCol.setPadding(0, UiStyle.dp(ctx, 10), 0, UiStyle.dp(ctx, 10));
+
+            String primary = !row.title.isEmpty() ? row.title
+                    : (row.images != null && row.images.length() > 0 ? "" : row.details);
+            if (!primary.isEmpty()) {
+                TextView title = new TextView(ctx);
+                title.setText(primary);
+                title.setTypeface(fonts.regular);
+                title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                title.setLineSpacing(UiStyle.dp(ctx, 3), 1f);
+                title.setMaxLines(6);
+                title.setEllipsize(TextUtils.TruncateAt.END);
+                // Noticas completed tasks keep full foreground ink with NO strikethrough.
+                title.setTextColor(palette.foreground);
+                if (!row.title.isEmpty()) title.setTag(UiStyle.PART_TITLE);
+                textCol.addView(title);
+            }
+
+            if (!row.details.isEmpty() && !row.title.isEmpty()) {
+                TextView det = new TextView(ctx);
+                det.setTag(UiStyle.PART_TEXT);
+                det.setText(formatBullets(row.details));
+                det.setTypeface(fonts.regular);
+                det.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                det.setLineSpacing(UiStyle.dp(ctx, 2), 1f);
+                // A long description shows its first 6 lines on the card (note-text-lines), as a note's text does.
+                det.setMaxLines(6);
+                det.setEllipsize(TextUtils.TruncateAt.END);
+                det.setTextColor(palette.detailInk);
+                det.setPadding(0, UiStyle.dp(ctx, 2), 0, 0);
+                textCol.addView(det);
+            }
+
+            if (row.images != null && row.images.length() > 0) {
+                View strip = buildImageStrip(ctx, row.taskId, row.listSharedId, row.images, 66, row.done ? 0.6f : 1f);
+                textCol.addView(strip);
+            }
+
+            if (!row.reminderText.isEmpty()) {
+                LinearLayout remRow = new LinearLayout(ctx);
+                remRow.setOrientation(LinearLayout.HORIZONTAL);
+                remRow.setGravity(Gravity.CENTER_VERTICAL);
+                remRow.setPadding(0, UiStyle.dp(ctx, 4), 0, 0);
+
+                int remColor = row.done ? palette.subtle
+                        : (row.reminderOverdue ? palette.danger : palette.detailInk);
+
+                NoticasIcons.IconView bell = new NoticasIcons.IconView(ctx, "bell", 15f, remColor);
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 15), UiStyle.dp(ctx, 15));
+                blp.rightMargin = UiStyle.dp(ctx, 6);
+                remRow.addView(bell, blp);
+
+                TextView rLabel = new TextView(ctx);
+                rLabel.setText(row.reminderText);
+                rLabel.setTypeface(fonts.regular);
+                rLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                rLabel.setSingleLine(true);
+                rLabel.setEllipsize(TextUtils.TruncateAt.END);
+                rLabel.setTextColor(remColor);
+                remRow.addView(rLabel);
+
+                if (row.reminderRepeats) {
+                    NoticasIcons.IconView rep = new NoticasIcons.IconView(ctx, "repeat", 15f, remColor);
+                    LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 15), UiStyle.dp(ctx, 15));
+                    rlp.leftMargin = UiStyle.dp(ctx, 6);
+                    remRow.addView(rep, rlp);
+                }
+                if (!row.isViewer) {
+                    remRow.setBackground(pressedBackground());
+                    remRow.setMinimumHeight(UiStyle.dp(ctx, 32));
+                    remRow.setOnClickListener(v -> listener.onReminderChip(row.taskId));
+                    LinearLayout.LayoutParams rrlp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    textCol.addView(remRow, rrlp);
+                } else textCol.addView(remRow);
+            }
+
+            slice.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            slice.setOnClickListener(v -> {
+                UiStyle.noteCard(v);
+                listener.onOpenItem(row.listId, row.taskId, false);
+            });
+            root.addView(slice, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+
+        private void bindNoteCard(Context ctx, LinearLayout root, Row row) {
+            LinearLayout card = new LinearLayout(ctx);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackgroundColor(palette.surface);
+            card.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16));
+
+            if (!row.title.isEmpty()) {
+                TextView title = new TextView(ctx);
+                title.setText(row.title);
+                title.setTypeface(fonts.semiBold);
+                title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                title.setLineSpacing(UiStyle.dp(ctx, 3), 1f);
+                title.setTextColor(palette.foreground);
+                title.setTag(UiStyle.PART_TITLE);
+                card.addView(title);
+            }
+
+            if (!row.details.isEmpty()) {
+                TextView body = new TextView(ctx);
+                body.setText(formatBullets(row.details));
+                body.setTypeface(fonts.regular);
+                // With no title the text names the note, in the title's ink but at the text's size (13px).
+                boolean promoted = row.title.isEmpty();
+                body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                body.setLineSpacing(UiStyle.dp(ctx, 2), 1f);
+                Integer lines = noteLines.get(row.taskId);
+                body.setMaxLines(lines == null ? 6 : lines < 0 ? Integer.MAX_VALUE : lines);
+                body.setEllipsize(TextUtils.TruncateAt.END);
+                body.setTextColor(promoted ? palette.foreground : palette.detailInk);
+                if (!promoted) body.setPadding(0, UiStyle.dp(ctx, 4), 0, 0);
+                // A note with pictures keeps its text in its face: on the page the pictures sit above it.
+                if (row.images == null || row.images.length() == 0) body.setTag(UiStyle.PART_TEXT);
+                card.addView(body);
+            }
+
+            if (row.images != null && row.images.length() > 0) {
+                card.addView(buildImageStrip(ctx, row.taskId, row.listSharedId, row.images, 120, 1f));
+            }
+
+            card.setOnClickListener(v -> {
+                UiStyle.noteCard(v);
+                listener.onOpenItem(row.listId, row.taskId, true);
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (row.topGap) lp.topMargin = UiStyle.dp(ctx, 8);
+            root.addView(card, lp);
+        }
+
+        private void bindCompletedHeader(Context ctx, LinearLayout root, Row row) {
+            LinearLayout hdr = new LinearLayout(ctx);
+            hdr.setOrientation(LinearLayout.HORIZONTAL);
+            hdr.setGravity(Gravity.CENTER_VERTICAL);
+            hdr.setBackgroundColor(palette.surface);
+            hdr.setMinimumHeight(UiStyle.dp(ctx, 44));
+            hdr.setPadding(UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 6));
+
+            TriangleChevronView chevron = new TriangleChevronView(ctx, palette.quietIcon, row.completedExpanded);
+            // A header redrawn mid-turn carries on turning from where the tapped one was.
+            if (row.listId.equals(togglingList) && togglingOpen == row.completedExpanded) chevron.turn(togglingOpen, toggleAt);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
+            clp.rightMargin = UiStyle.dp(ctx, 18);
+            hdr.addView(chevron, clp);
+
+            TextView label = new TextView(ctx);
+            label.setText("Completed (" + row.completedCount + ")");
+            label.setTypeface(fonts.regular);
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            label.setTextColor(palette.quietIcon);
+            hdr.addView(label);
+
+            hdr.setOnClickListener(v -> {
+                if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                Sounds.play(expandedCompleted.contains(row.listId) ? "completedClose" : "completedOpen");
+                boolean opening = !expandedCompleted.contains(row.listId);
+                chevron.turn(opening, android.os.SystemClock.uptimeMillis());
+                toggleCompleted(row.listId);
+            });
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (row.topGap) lp.topMargin = UiStyle.dp(ctx, 8);
+            root.addView(hdr, lp);
+        }
+
+        private View buildImageStrip(Context ctx, String taskId, String listSharedId, JSONArray images, int heightDp, float alpha) {
+            LinearLayout strip = new LinearLayout(ctx);
+            strip.setOrientation(LinearLayout.HORIZONTAL);
+            strip.setAlpha(alpha);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, heightDp));
+            slp.topMargin = UiStyle.dp(ctx, 6);
+            strip.setLayoutParams(slp);
+
+            int total = images.length();
+            int shown = Math.min(total, 3);
+            int gap = UiStyle.dp(ctx, 4);
+
+            for (int i = 0; i < shown; i++) {
+                JSONObject ref = images.optJSONObject(i);
+                if (ref == null) continue;
+                String cacheKey = listSharedId + ":" + ref.optString("id");
+
+                FrameLayout tile = new FrameLayout(ctx);
+                tile.setBackgroundColor(palette.card);
+                ImageView iv = new ImageView(ctx);
+                iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                tile.addView(iv, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+                Bitmap cached = imageCache.get(cacheKey);
+                if (cached != null) {
+                    iv.setImageBitmap(cached);
+                } else {
+                    iv.setTag(cacheKey);
+                    listener.loadImageAsync(listSharedId, ref, bytes -> {
+                        if (bytes != null && bytes.length > 0) {
+                            Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                            if (bmp != null) {
+                                imageCache.put(cacheKey, bmp);
+                                if (cacheKey.equals(iv.getTag())) iv.setImageBitmap(bmp);
+                            }
+                        }
+                    });
+                }
+
+                if (i == 2 && total > 3) {
+                    TextView more = new TextView(ctx);
+                    more.setText("+" + (total - 3));
+                    more.setTypeface(fonts.semiBold);
+                    more.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                    more.setTextColor(0xFFFFFFFF);
+                    more.setGravity(Gravity.CENTER);
+                    more.setBackgroundColor(0x80000000);
+                    tile.addView(more, new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                }
+
+                final int index = i;
+                tile.setOnClickListener(v -> listener.onOpenImage(taskId, listSharedId, images, index));
+                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+                if (i > 0) tlp.leftMargin = gap;
+                strip.addView(tile, tlp);
+            }
+            // One image keeps its own shape until it would be taller than the crop.
+            JSONObject only = total == 1 ? images.optJSONObject(0) : null;
+            double iw = only != null ? only.optDouble("width", 0) : 0, ih = only != null ? only.optDouble("height", 0) : 0;
+            if (iw > 0 && ih > 0) {
+                int max = UiStyle.dp(ctx, heightDp);
+                strip.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                    int w = r - l;
+                    if (w <= 0) return;
+                    int h = (int) Math.min(max, Math.round(w * ih / iw));
+                    ViewGroup.LayoutParams lp = v.getLayoutParams();
+                    if (lp.height != h) {
+                        lp.height = h;
+                        v.post(() -> v.setLayoutParams(lp));
+                    }
+                });
+            }
+            return strip;
+        }
+
+        private String formatBullets(String text) {
+            if (text == null || text.isEmpty()) return "";
+            String[] lines = text.split("\n", -1);
+            StringBuilder sb = new StringBuilder(text.length());
+            for (int i = 0; i < lines.length; i++) {
+                if (i > 0) sb.append('\n');
+                String line = lines[i];
+                if (line.startsWith("- ") || line.startsWith("* ")) {
+                    sb.append("• ").append(line.substring(2));
+                } else {
+                    sb.append(line);
+                }
+            }
+            return sb.toString();
+        }
+
+        /** Where the finger held the card being dragged, from its top left. */
+        float touchOffX, touchOffY;
+
+        boolean isDraggable(int pos) {
+            if (pos < 0 || pos >= rows.size()) return false;
+            Row r = rows.get(pos);
+            return (r.type == ITEM_TASK || r.type == ITEM_NOTE) && (!r.done || r.type == ITEM_TASK) && !r.isViewer
+                    && !doneWithSubtasks(pos);
+        }
+
+        // A completed parent stays in Completed with its subtasks; reopening it alone would split them.
+        private boolean doneWithSubtasks(int pos) {
+            Row r = rows.get(pos);
+            return r.done && !r.isSubtask && pos + 1 < rows.size() && rows.get(pos + 1).type == ITEM_TASK
+                    && rows.get(pos + 1).isSubtask;
+        }
+
+        ItemTouchHelper createDragHelper() {
+            return new ItemTouchHelper(new ItemTouchHelper.SimpleCallback(
+                    ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0) {
+                @Override public boolean isLongPressDragEnabled() { return false; }
+
+                private int dragFrom = -1;
+                private int dragTo = -1;
+                private Row dragRow;
+                // task-drag.js: a task dragged 40px right nests under the task above, 20px left comes out to the top.
+                private float dragDx;
+                private String origParent;
+                private String targetParent;
+                private float shownOffset;
+                // A parent's subtasks travel drawn under it and come back where it lands.
+                private final List<Row> carried = new ArrayList<>();
+                private final List<android.graphics.Bitmap> carriedShots = new ArrayList<>();
+                // The other list whose tab the finger is over.
+                private String overTab;
+                // .task-drop-nesting-arrow: shown, in muted, at the parent's check column while a sideways drag nests.
+                private NoticasIcons.IconView nestArrow;
+                private final Paint slotPaint = new Paint();
+                private float arrowShown;
+                private View draggedView;
+                private boolean handedOff;
+                private boolean cancelled;
+
+                // The row, with the subtasks it carries, drawn as the activity's floating card.
+                private Carry doHandOff() {
+                    if (dragRow == null || draggedView == null || dragRow.done || handedOff) return null;
+                    View v = draggedView;
+                    int w = v.getWidth(), h0 = v.getHeight();
+                    if (w <= 0 || h0 <= 0) return null;
+                    int h = h0;
+                    for (android.graphics.Bitmap b : carriedShots) h += b.getHeight();
+                    android.graphics.Bitmap shot = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+                    Canvas c = new Canvas(shot);
+                    float y = h0;
+                    for (android.graphics.Bitmap b : carriedShots) {
+                        c.drawBitmap(b, 0, y, null);
+                        y += b.getHeight();
+                    }
+                    v.draw(c);
+                    Carry carry = new Carry();
+                    carry.taskId = dragRow.taskId;
+                    carry.listId = dragRow.listId;
+                    carry.note = dragRow.type == ITEM_NOTE;
+                    carry.shot = shot;
+                    carry.offX = touchOffX;
+                    carry.offY = touchOffY;
+                    carry.height = h;
+                    handedOff = true;
+                    v.setAlpha(0f);
+                    return carry;
+                }
+
+                private boolean isOpenTask(int i) {
+                    return i >= 0 && i < rows.size() && rows.get(i).type == ITEM_TASK && !rows.get(i).done;
+                }
+
+                // The top-level task a row belongs to: itself, or the parent above a subtask.
+                private String rootOf(int i) {
+                    for (int k = i; k >= 0; k--) {
+                        Row r = rows.get(k);
+                        if (r == dragRow) continue;
+                        if (r.type != ITEM_TASK) return null;
+                        if (!r.isSubtask) return r.taskId;
+                    }
+                    return null;
+                }
+
+                private String computeTarget(int at, Context ctx) {
+                    if (dragRow == null || dragRow.type != ITEM_TASK || !carried.isEmpty()) return null;
+                    String root = isOpenTask(at - 1) && rows.get(at - 1).listId.equals(dragRow.listId) ? rootOf(at - 1) : null;
+                    if (root == null || root.equals(dragRow.taskId)) return null;
+                    boolean belowInGroup = isOpenTask(at + 1) && rows.get(at + 1).isSubtask && root.equals(rootOf(at + 1));
+                    float distance = UiStyle.dp(ctx, dragDx > 0 ? 40 : 20);
+                    int indent = Math.abs(dragDx) < distance ? 0 : (dragDx > 0 ? 1 : -1);
+                    return belowInGroup || indent > 0 || (indent == 0 && root.equals(origParent)) ? root : null;
+                }
+
+                @Override
+                public int getMovementFlags(@NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder vh) {
+                    int pos = vh.getAdapterPosition();
+                    if (pos < 0 || pos >= rows.size()) return 0;
+                    Row r = rows.get(pos);
+                    if ((r.type != ITEM_TASK && r.type != ITEM_NOTE) || r.isViewer) return 0;
+                    if (r.done && (r.type != ITEM_TASK || doneWithSubtasks(pos))) return 0;
+                    // A completed task can be dragged out of Completed to reopen it.
+                    int sideways = r.type == ITEM_TASK && !r.done ? ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT : 0;
+                    return makeMovementFlags(ItemTouchHelper.UP | ItemTouchHelper.DOWN | sideways, 0);
+                }
+
+                @Override
+                public void onSelectedChanged(RecyclerView.ViewHolder viewHolder, int actionState) {
+                    super.onSelectedChanged(viewHolder, actionState);
+                    if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && viewHolder != null) {
+                        // The held row lifts like the web's drag ghost: 1.04, a 2px accent outline, over the others.
+                        View v = viewHolder.itemView;
+                        if (hapticsEnabled) v.performHapticFeedback(UiStyle.haptic("pickup"));
+                        android.graphics.drawable.GradientDrawable outline = new android.graphics.drawable.GradientDrawable();
+                        outline.setColor(0x00000000);
+                        outline.setStroke(UiStyle.dp(v.getContext(), 2), palette.accent);
+                        v.setForeground(outline);
+                        v.animate().scaleX(1.04f).scaleY(1.04f).setDuration(160).setInterpolator(EASE_MOVE).start();
+                        int pos = viewHolder.getAdapterPosition();
+                        dragRow = pos >= 0 && pos < rows.size() ? rows.get(pos) : null;
+                        draggedView = v;
+                        handedOff = false;
+                        cancelled = false;
+                        handOff = this::doHandOff;
+                        cancelDrag = () -> cancelled = true;
+                        dragDx = 0;
+                        shownOffset = 0;
+                        origParent = dragRow != null && dragRow.isSubtask ? rootOf(pos) : null;
+                        targetParent = origParent;
+                        carried.clear();
+                        carriedShots.clear();
+                        if (dragRow != null && dragRow.type == ITEM_TASK && !dragRow.isSubtask && !dragRow.done
+                                && v.getParent() instanceof RecyclerView) {
+                            RecyclerView rv = (RecyclerView) v.getParent();
+                            int n = 0;
+                            while (pos + 1 + n < rows.size() && rows.get(pos + 1 + n).type == ITEM_TASK
+                                    && rows.get(pos + 1 + n).isSubtask) {
+                                Row child = rows.get(pos + 1 + n);
+                                carried.add(child);
+                                RecyclerView.ViewHolder cvh = rv.findViewHolderForAdapterPosition(pos + 1 + n);
+                                if (cvh != null && cvh.itemView.getWidth() > 0) {
+                                    View cv = cvh.itemView;
+                                    android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(
+                                            cv.getWidth(), cv.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
+                                    cv.draw(new Canvas(b));
+                                    carriedShots.add(b);
+                                }
+                                n++;
+                            }
+                            if (n > 0) {
+                                rows.subList(pos + 1, pos + 1 + n).clear();
+                                notifyItemRangeRemoved(pos + 1, n);
+                            }
+                        }
+                    }
+                }
+
+                @Override
+                public void onChildDraw(@NonNull Canvas c, @NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder vh,
+                                        float dX, float dY, int actionState, boolean isActive) {
+                    if (actionState != ItemTouchHelper.ACTION_STATE_DRAG || dragRow == null || !isActive) {
+                        super.onChildDraw(c, rv, vh, dX, dY, actionState, isActive);
+                        return;
+                    }
+                    Context ctx = rv.getContext();
+                    dragDx = dX;
+                    int[] at0 = new int[2];
+                    rv.getLocationOnScreen(at0);
+                    float fingerX = at0[0] + vh.itemView.getLeft() + dX + touchOffX;
+                    float fingerY = at0[1] + vh.itemView.getTop() + dY + touchOffY;
+                    String tab = listener.dragOverListTab(fingerX, fingerY, dragRow.listId);
+                    if (!java.util.Objects.equals(tab, overTab)) {
+                        overTab = tab;
+                        if (tab != null && hapticsEnabled) rv.performHapticFeedback(UiStyle.haptic("slot"));
+                    }
+                    int at = vh.getAdapterPosition();
+                    if (at >= 0) {
+                        String t = computeTarget(at, ctx);
+                        if (!java.util.Objects.equals(t, targetParent)) {
+                            targetParent = t;
+                            if (hapticsEnabled) rv.performHapticFeedback(UiStyle.haptic("slot"));
+                        }
+                    }
+                    // The row snaps to where it will land, a subtask's indent or the top level's, and leans a little
+                    // toward the finger.
+                    float indent = UiStyle.dp(ctx, 38);
+                    float goal = (targetParent != null ? indent : 0) - (dragRow.isSubtask ? indent : 0);
+                    shownOffset += (goal - shownOffset) * .35f;
+                    if (Math.abs(goal - shownOffset) < 1f) shownOffset = goal;
+                    else rv.postInvalidateOnAnimation();
+                    float lean = Math.max(-UiStyle.dp(ctx, 12), Math.min(UiStyle.dp(ctx, 12), dX * .25f));
+                    // .task-drop-placeholder: the slot it will land in stays in the card's surface, only emptied.
+                    View item = vh.itemView;
+                    View face = item instanceof ViewGroup && ((ViewGroup) item).getChildCount() > 0
+                            ? ((ViewGroup) item).getChildAt(0) : item;
+                    slotPaint.setColor(palette.surface);
+                    float fl = face == item ? item.getLeft() : item.getLeft() + face.getLeft();
+                    float ft = face == item ? item.getTop() : item.getTop() + face.getTop();
+                    c.drawRect(fl, ft, fl + face.getWidth(), ft + face.getHeight(), slotPaint);
+                    super.onChildDraw(c, rv, vh, shownOffset + lean, dY, actionState, isActive);
+                }
+
+                @Override
+                public void onChildDrawOver(@NonNull Canvas c, @NonNull RecyclerView rv, RecyclerView.ViewHolder vh,
+                                            float dX, float dY, int actionState, boolean isActive) {
+                    super.onChildDrawOver(c, rv, vh, dX, dY, actionState, isActive);
+                    if (actionState != ItemTouchHelper.ACTION_STATE_DRAG || vh == null) return;
+                    View v = vh.itemView;
+                    Context ctx = rv.getContext();
+                    boolean nesting = targetParent != null && dragDx >= UiStyle.dp(ctx, 40);
+                    float goal = nesting ? 1f : 0f;
+                    if (arrowShown != goal) {
+                        arrowShown += Math.signum(goal - arrowShown) * .12f;
+                        if (Math.abs(goal - arrowShown) < .12f) arrowShown = goal;
+                        rv.postInvalidateOnAnimation();
+                    }
+                    if (arrowShown > 0f) {
+                        int size = UiStyle.dp(ctx, 22);
+                        if (nestArrow == null) {
+                            nestArrow = new NoticasIcons.IconView(ctx, "subtask", 22f, palette.muted);
+                            nestArrow.measure(View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY),
+                                    View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY));
+                            nestArrow.layout(0, 0, size, size);
+                        }
+                        int save = c.save();
+                        float rowH = Math.min(v.getHeight(), UiStyle.dp(ctx, 48));
+                        c.translate(v.getLeft() + UiStyle.dp(ctx, 4) - UiStyle.dp(ctx, 4) * (1f - arrowShown),
+                                v.getTop() + v.getTranslationY() + (rowH - size) / 2f);
+                        nestArrow.setAlpha(arrowShown);
+                        c.saveLayerAlpha(0, 0, size, size, Math.round(255 * arrowShown));
+                        nestArrow.draw(c);
+                        c.restoreToCount(save);
+                    }
+                    if (carriedShots.isEmpty()) return;
+                    float x = v.getLeft() + v.getTranslationX();
+                    float y = v.getBottom() + v.getTranslationY();
+                    for (android.graphics.Bitmap b : carriedShots) {
+                        c.drawBitmap(b, x, y, null);
+                        y += b.getHeight();
+                    }
+                }
+
+                @Override
+                public boolean onMove(@NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder src,
+                                      @NonNull RecyclerView.ViewHolder dst) {
+                    if (handedOff || cancelled) return false;
+                    int from = src.getAdapterPosition();
+                    int to = dst.getAdapterPosition();
+                    if (from < 0 || to < 0 || from >= rows.size() || to >= rows.size()) return false;
+                    Row target = rows.get(to);
+                    // A task can cross its list's Completed header, to be completed where it is let go.
+                    boolean crossing = target.type == ITEM_COMPLETED_HEADER && dragRow != null && dragRow.type == ITEM_TASK
+                            && Math.abs(to - from) == 1;
+                    boolean amongDone = target.done && target.type == ITEM_TASK && dragRow != null && dragRow.done;
+                    if (!crossing && !amongDone && ((target.type != ITEM_TASK && target.type != ITEM_NOTE) || target.done)) return false;
+                    if (dragFrom == -1) dragFrom = from;
+                    dragTo = to;
+                    if (hapticsEnabled) rv.performHapticFeedback(UiStyle.haptic(crossing ? "step" : "slot"));
+                    Collections.swap(rows, from, to);
+                    notifyItemMoved(from, to);
+                    return true;
+                }
+
+                @Override public void onSwiped(@NonNull RecyclerView.ViewHolder vh, int direction) {}
+
+                // Handed off, the row doesn't glide back to its place: it is already the floating card.
+                @Override
+                public long getAnimationDuration(@NonNull RecyclerView rv, int type, float dx, float dy) {
+                    return handedOff ? 0 : super.getAnimationDuration(rv, type, dx, dy);
+                }
+
+                @Override
+                public void clearView(@NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder vh) {
+                    super.clearView(rv, vh);
+                    vh.itemView.setForeground(null);
+                    // Its own animator, so the row's move animation (view.animate()) can't cut the settle short.
+                    android.animation.ObjectAnimator settle = android.animation.ObjectAnimator.ofPropertyValuesHolder(
+                            vh.itemView,
+                            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1f),
+                            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f));
+                    settle.setDuration(160);
+                    settle.setInterpolator(EASE_MOVE);
+                    settle.start();
+                    if (cancelled) {
+                        resetDrag();
+                        rebuild();
+                        return;
+                    }
+                    if (handedOff) {
+                        // The activity carries the task on; this list only puts its rows back. The row stays
+                        // hidden: binding it again shows it.
+                        vh.itemView.animate().cancel();
+                        vh.itemView.setScaleX(1f);
+                        vh.itemView.setScaleY(1f);
+                        resetDrag();
+                        rebuild();
+                        return;
+                    }
+                    int at = vh.getAdapterPosition();
+                    Row moved = dragRow;
+                    if (at < 0 || moved == null || at >= rows.size() || rows.get(at) != moved) {
+                        resetDrag();
+                        return;
+                    }
+                    if (overTab != null) {
+                        String target = overTab;
+                        listener.dragOverListTab(-1, -1, null);
+                        if (!carried.isEmpty()) {
+                            rows.addAll(at + 1, carried);
+                            notifyItemRangeInserted(at + 1, carried.size());
+                        }
+                        if (hapticsEnabled) vh.itemView.performHapticFeedback(HapticFeedbackConstants.GESTURE_END);
+                        listener.onDropOnListTab(moved.taskId, target);
+                        resetDrag();
+                        return;
+                    }
+                    if (moved.done) {
+                        // Let go above its list's Completed header, a completed task is reopened there.
+                        boolean stillDone = false;
+                        for (int k = at - 1; k >= 0; k--) {
+                            int t = rows.get(k).type;
+                            if (t == ITEM_COMPLETED_HEADER) { stillDone = true; break; }
+                            if (t != ITEM_TASK || !rows.get(k).done) break;
+                        }
+                        if (!stillDone && dragFrom != -1 && dragTo != -1 && dragFrom != dragTo) {
+                            String parent = computeTarget(at, rv.getContext());
+                            Row prev = isOpenTask(at - 1) ? rows.get(at - 1) : null;
+                            if (hapticsEnabled) vh.itemView.performHapticFeedback(UiStyle.haptic("confirm"));
+                            listener.onReopenByDrag(moved.taskId, moved.listId, prev != null ? prev.taskId : null,
+                                    parent != null ? parent : "");
+                        } else if (dragFrom != dragTo) {
+                            rebuild();
+                        }
+                        resetDrag();
+                        return;
+                    }
+                    if (moved.type == ITEM_TASK && at > 0 && rows.get(at - 1).type == ITEM_COMPLETED_HEADER) {
+                        if (!carried.isEmpty()) {
+                            rows.addAll(at + 1, carried);
+                            notifyItemRangeInserted(at + 1, carried.size());
+                        }
+                        if (hapticsEnabled) vh.itemView.performHapticFeedback(UiStyle.haptic("confirm"));
+                        listener.onDropInCompleted(moved.taskId);
+                        resetDrag();
+                        return;
+                    }
+                    String parent = computeTarget(at, rv.getContext());
+                    // A parent moves as a group: dropped between another parent and its subtasks, it goes past them.
+                    int anchor = at - 1;
+                    if (!carried.isEmpty() && isOpenTask(at + 1) && rows.get(at + 1).isSubtask) {
+                        boolean down = dragFrom != -1 && at > dragFrom;
+                        if (down) {
+                            anchor = at + 1;
+                            while (isOpenTask(anchor + 1) && rows.get(anchor + 1).isSubtask) anchor++;
+                        } else {
+                            while (anchor >= 0 && isOpenTask(anchor) && rows.get(anchor).isSubtask) anchor--;
+                            anchor--;
+                        }
+                    }
+                    if (!carried.isEmpty()) {
+                        rows.addAll(at + 1, carried);
+                        notifyItemRangeInserted(at + 1, carried.size());
+                    }
+                    boolean placeChanged = dragFrom != -1 && dragTo != -1 && dragFrom != dragTo;
+                    boolean parentChanged = moved.type == ITEM_TASK && !java.util.Objects.equals(parent, origParent);
+                    if (placeChanged || parentChanged) {
+                        if (hapticsEnabled) vh.itemView.performHapticFeedback(HapticFeedbackConstants.GESTURE_END);
+                        String parentArg = moved.type == ITEM_TASK ? (parent != null ? parent : "") : null;
+                        Row prev = anchor >= 0 && anchor < rows.size() ? rows.get(anchor) : null;
+                        if (prev != null && prev != moved && (prev.type == ITEM_TASK || prev.type == ITEM_NOTE) && !prev.done) {
+                            listener.onReorderTask(moved.taskId, moved.listId, prev.taskId, false, parentArg);
+                        } else {
+                            listener.onReorderTask(moved.taskId, moved.listId, null, true, parentArg);
+                        }
+                    }
+                    resetDrag();
+                }
+
+                private void resetDrag() {
+                    arrowShown = 0f;
+                    handedOff = false;
+                    cancelled = false;
+                    draggedView = null;
+                    handOff = null;
+                    cancelDrag = null;
+                    if (overTab != null) listener.dragOverListTab(-1, -1, null);
+                    overTab = null;
+                    dragFrom = -1;
+                    dragTo = -1;
+                    dragRow = null;
+                    origParent = null;
+                    targetParent = null;
+                    carried.clear();
+                    for (android.graphics.Bitmap b : carriedShots) b.recycle();
+                    carriedShots.clear();
+                }
+            });
+        }
+
+        final class RowHolder extends RecyclerView.ViewHolder {
+            final LinearLayout root;
+            RowHolder(LinearLayout root) {
+                super(root);
+                this.root = root;
+            }
+        }
+    }
+
+    /** 6x8dp filled triangle chevron matching `summary.completed-toggle::before` (rotates 90° when expanded). */
+    private static final class TriangleChevronView extends View {
+        private final float density;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private boolean expanded;
+        private long turnStart = -1;
+
+        TriangleChevronView(Context ctx, int color, boolean expanded) {
+            super(ctx);
+            this.density = ctx.getResources().getDisplayMetrics().density;
+            this.expanded = expanded;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(color);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float cx = getWidth() * 0.5f;
+            float cy = getHeight() * 0.5f;
+            float w = 6f * density;
+            float h = 8f * density;
+            canvas.save();
+            float angle = expanded ? 90f : 0f;
+            if (turnStart >= 0) {
+                long dur = expanded ? 300 : 240;
+                float t = Math.min(1f, (android.os.SystemClock.uptimeMillis() - turnStart) / (float) dur);
+                float k = (expanded ? COMPLETED_OPEN : EASE_MOVE).getInterpolation(t);
+                angle = expanded ? 90f * k : 90f * (1f - k);
+                if (t < 1f) postInvalidateOnAnimation();
+                else turnStart = -1;
+            }
+            canvas.rotate(angle, cx, cy);
+            path.reset();
+            path.moveTo(cx - w * 0.5f, cy - h * 0.5f);
+            path.lineTo(cx + w * 0.5f, cy);
+            path.lineTo(cx - w * 0.5f, cy + h * 0.5f);
+            path.close();
+            canvas.drawPath(path, paint);
+            canvas.restore();
+        }
+
+        void turn(boolean open, long startedAt) {
+            expanded = open;
+            long dur = open ? 300 : 240;
+            turnStart = android.os.SystemClock.uptimeMillis() - startedAt < dur ? startedAt : -1;
+            invalidate();
+        }
+    }
+}

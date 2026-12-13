@@ -1,0 +1,711 @@
+use crate::crypto::{is_uuid_lower, MAX_WORKSPACE_BYTES};
+use crate::error::{CoreError, CoreResult, WorkspaceLimitDetail};
+use crate::model::{
+    group_tasks, is_notes_list, is_shared_category, is_shared_list, normalize_workspace,
+    stamp_version, workspace_images, Category, List, Workspace, WORKSPACE_VERSION,
+};
+use crate::reminders::epoch_ms_to_ymd_hm;
+use crate::seeded::{is_starter_image, STARTER_IMAGE_BYTES};
+use flate2::read::DeflateDecoder;
+use serde_json::{Map, Value};
+use std::collections::{HashMap, HashSet};
+use std::io::Read;
+
+pub const BACKUP_FORMAT: &str = "noticas-backup";
+pub const BACKUP_VERSION: u64 = 1;
+pub const MAX_IMAGE_BYTES: usize = 1_000_000;
+pub const MAX_BACKUP_JSON_INFLATE: usize = 4 * 1024 * 1024;
+
+pub fn encode_workspace_data(text: &str) -> CoreResult<Vec<u8>> {
+    if text.len() > MAX_WORKSPACE_BYTES {
+        return Err(CoreError::WorkspaceLimit(WorkspaceLimitDetail::size()));
+    }
+    Ok(text.as_bytes().to_vec())
+}
+
+fn to_wire_category(cat: &mut Value) {
+    if let Some(obj) = cat.as_object_mut() {
+        if let Some(lists) = obj.remove("lists") {
+            obj.insert("columns".to_string(), lists);
+        }
+    }
+}
+
+fn from_wire_category(cat: &mut Value) {
+    if let Some(obj) = cat.as_object_mut() {
+        if let Some(cols) = obj.remove("columns") {
+            obj.insert("lists".to_string(), cols);
+        }
+    }
+}
+
+/// Serializes a workspace into the `noticas-backup` v1 JSON envelope with legacy `columns`/`column`/`columnId` wire keys.
+pub fn serialize_backup(workspace: &Workspace) -> CoreResult<String> {
+    let mut ws_val = serde_json::to_value(workspace)
+        .map_err(|_| CoreError::InvalidInput("Failed to serialize workspace.".to_string()))?;
+    if let Some(obj) = ws_val.as_object_mut() {
+        if let Some(cats) = obj.get_mut("categories").and_then(|v| v.as_array_mut()) {
+            for cat in cats {
+                to_wire_category(cat);
+            }
+        }
+        if let Some(trash) = obj.get_mut("trash").and_then(|v| v.as_array_mut()) {
+            for entry in trash {
+                if let Some(eobj) = entry.as_object_mut() {
+                    match eobj.get("kind").and_then(|v| v.as_str()) {
+                        Some("category") => {
+                            if let Some(ent) = eobj.get_mut("entity") {
+                                to_wire_category(ent);
+                            }
+                        }
+                        Some("list") => {
+                            eobj.insert("kind".to_string(), Value::String("column".to_string()));
+                        }
+                        Some("task") => {
+                            if let Some(lid) = eobj.remove("listId") {
+                                eobj.insert("columnId".to_string(), lid);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    let mut envelope = Map::new();
+    envelope.insert("format".to_string(), Value::String(BACKUP_FORMAT.to_string()));
+    envelope.insert("version".to_string(), Value::from(BACKUP_VERSION));
+    envelope.insert("workspace".to_string(), ws_val);
+    serde_json::to_string(&Value::Object(envelope))
+        .map_err(|_| CoreError::InvalidInput("Failed to serialize backup.".to_string()))
+}
+
+/// Parses a `noticas-backup` v1 JSON envelope, translating legacy `columns`/`column`/`columnId` keys back to `lists`/`list`/`listId`.
+pub fn parse_backup(raw: &str) -> CoreResult<Workspace> {
+    let _ = encode_workspace_data(raw)?;
+    let mut parsed: Value =
+        serde_json::from_str(raw).map_err(|_| CoreError::InvalidInput("Invalid backup JSON.".to_string()))?;
+    let Some(obj) = parsed.as_object_mut() else {
+        return Err(CoreError::InvalidInput("Invalid backup format.".to_string()));
+    };
+    if obj.get("format").and_then(|v| v.as_str()) != Some(BACKUP_FORMAT) {
+        return Err(CoreError::InvalidInput("Choose a backup exported from Noticas.".to_string()));
+    }
+    let Some(ver) = obj.get("version").and_then(|v| v.as_u64()) else {
+        return Err(CoreError::InvalidInput("Invalid backup version.".to_string()));
+    };
+    if ver > BACKUP_VERSION {
+        return Err(CoreError::NewerWorkspace);
+    }
+    if ver != BACKUP_VERSION {
+        return Err(CoreError::InvalidInput("Unsupported backup version.".to_string()));
+    }
+    let Some(mut ws_val) = obj.remove("workspace") else {
+        return Err(CoreError::InvalidInput("Missing workspace in backup.".to_string()));
+    };
+    if let Some(ws_ver) = ws_val.get("version").and_then(|v| v.as_u64()) {
+        if ws_ver > WORKSPACE_VERSION {
+            return Err(CoreError::NewerWorkspace);
+        }
+    }
+    if let Some(wobj) = ws_val.as_object_mut() {
+        if let Some(cats) = wobj.get_mut("categories").and_then(|v| v.as_array_mut()) {
+            for cat in cats {
+                from_wire_category(cat);
+            }
+        }
+        if let Some(trash) = wobj.get_mut("trash").and_then(|v| v.as_array_mut()) {
+            for entry in trash {
+                if let Some(eobj) = entry.as_object_mut() {
+                    match eobj.get("kind").and_then(|v| v.as_str()) {
+                        Some("category") => {
+                            if let Some(ent) = eobj.get_mut("entity") {
+                                from_wire_category(ent);
+                            }
+                        }
+                        Some("column") => {
+                            eobj.insert("kind".to_string(), Value::String("list".to_string()));
+                        }
+                        Some("task") => {
+                            if let Some(cid) = eobj.remove("columnId") {
+                                eobj.insert("listId".to_string(), cid);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    let ws: Workspace = serde_json::from_value(ws_val)
+        .map_err(|_| CoreError::InvalidInput("Invalid workspace in backup.".to_string()))?;
+    normalize_workspace(ws)
+}
+
+/// Strips shared categories, shared list pointers, shared trash entries, and sharing lifecycle notes before user backup export.
+pub fn own_workspace(workspace: &Workspace) -> Workspace {
+    let mut out = workspace.clone();
+    out.categories.retain(|c| !is_shared_category(c));
+    for cat in &mut out.categories {
+        cat.sharing = None;
+        cat.lists.retain(|l| !is_shared_list(l));
+        for list in &mut cat.lists {
+            list.sharing = None;
+        }
+    }
+    out.trash.retain(|e| e.shared.is_none());
+    if !out
+        .selected_id
+        .as_deref()
+        .is_some_and(|sid| out.categories.iter().any(|c| c.id == sid))
+    {
+        out.selected_id = out.categories.first().map(|c| c.id.clone());
+    }
+    stamp_version(&mut out);
+    out
+}
+
+/// Merges a restored personal backup with live shared categories/lists from `current`.
+pub fn restored_workspace(backup: &Workspace, current: &Workspace) -> CoreResult<Workspace> {
+    let mut out = own_workspace(backup);
+    let mut used_ids: HashSet<String> = HashSet::new();
+    for cat in &out.categories {
+        used_ids.insert(cat.id.clone());
+        for l in &cat.lists {
+            used_ids.insert(l.id.clone());
+        }
+    }
+    // Preserve shared categories from current
+    for cat in &current.categories {
+        if is_shared_category(cat) {
+            out.categories.push(cat.clone());
+        } else {
+            let shared_lists: Vec<List> = cat
+                .lists
+                .iter()
+                .filter(|l| is_shared_list(l))
+                .cloned()
+                .collect();
+            if !shared_lists.is_empty() {
+                let target_idx = out
+                    .categories
+                    .iter()
+                    .position(|c| c.id == cat.id)
+                    .or_else(|| if out.categories.is_empty() { None } else { Some(0) });
+                if let Some(tidx) = target_idx {
+                    let tc = &mut out.categories[tidx];
+                    if tc.lists.len() + shared_lists.len() > crate::model::LISTS_PER_CATEGORY_LIMIT {
+                        return Err(CoreError::InvalidInput(
+                            "This backup can’t be restored beside the lists you share with other people: a category would hold more than 30 lists. Nothing was changed."
+                                .to_string(),
+                        ));
+                    }
+                    tc.lists.extend(shared_lists);
+                } else {
+                    out.categories.push(Category {
+                        id: cat.id.clone(),
+                        name: cat.name.clone(),
+                        icon: cat.icon.clone(),
+                        lists: shared_lists,
+                        shared_category_id: None,
+                        shared_category: None,
+                        sharing: None,
+                    });
+                }
+            }
+        }
+    }
+    for entry in &current.trash {
+        if entry.shared.is_some() {
+            out.trash.push(entry.clone());
+        }
+    }
+    stamp_version(&mut out);
+    normalize_workspace(out)
+}
+
+pub fn is_zip(bytes: &[u8]) -> bool {
+    bytes.len() >= 2 && bytes[0] == 0x50 && bytes[1] == 0x4b
+}
+
+/// Standard ZIP32 Store-only writer matching `packages/core/src/backup-archive.js:zipFiles`.
+pub fn zip_files(entries: &[(&str, &[u8])], now_ms: i64) -> CoreResult<Vec<u8>> {
+    if entries.len() > 0xffff {
+        return Err(CoreError::Zip("Too many files for a ZIP archive.".to_string()));
+    }
+    let (year, month, day, hour, minute, second) = epoch_ms_to_ymd_hm(now_ms);
+    let dos_time: u16 = ((hour as u16) << 11) | ((minute as u16) << 5) | ((second as u16) >> 1);
+    let dos_date: u16 = (((year.max(1980) - 1980) as u16) << 9) | ((month as u16) << 5) | (day as u16);
+
+    let mut out = Vec::new();
+    let mut central = Vec::new();
+    for &(name, data) in entries {
+        let name_bytes = name.as_bytes();
+        if name_bytes.len() > 0xffff || data.len() > 0xffff_ffff {
+            return Err(CoreError::Zip("File too large for ZIP32.".to_string()));
+        }
+        let offset = out.len();
+        if offset > 0xffff_ffff {
+            return Err(CoreError::Zip("ZIP archive exceeds 4 GiB.".to_string()));
+        }
+        let crc = crc32fast::hash(data);
+        let size = data.len() as u32;
+        let nlen = name_bytes.len() as u16;
+
+        // Local file header (30 bytes)
+        out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+        out.extend_from_slice(&20u16.to_le_bytes()); // version needed
+        out.extend_from_slice(&0x0800u16.to_le_bytes()); // UTF-8
+        out.extend_from_slice(&0u16.to_le_bytes()); // method 0 = Store
+        out.extend_from_slice(&dos_time.to_le_bytes());
+        out.extend_from_slice(&dos_date.to_le_bytes());
+        out.extend_from_slice(&crc.to_le_bytes());
+        out.extend_from_slice(&size.to_le_bytes());
+        out.extend_from_slice(&size.to_le_bytes());
+        out.extend_from_slice(&nlen.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes()); // extra len
+        out.extend_from_slice(name_bytes);
+        out.extend_from_slice(data);
+
+        // Central directory header (46 bytes)
+        central.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+        central.extend_from_slice(&20u16.to_le_bytes()); // version made by
+        central.extend_from_slice(&20u16.to_le_bytes()); // version needed
+        central.extend_from_slice(&0x0800u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&dos_time.to_le_bytes());
+        central.extend_from_slice(&dos_date.to_le_bytes());
+        central.extend_from_slice(&crc.to_le_bytes());
+        central.extend_from_slice(&size.to_le_bytes());
+        central.extend_from_slice(&size.to_le_bytes());
+        central.extend_from_slice(&nlen.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes()); // extra
+        central.extend_from_slice(&0u16.to_le_bytes()); // comment
+        central.extend_from_slice(&0u16.to_le_bytes()); // disk
+        central.extend_from_slice(&0u16.to_le_bytes()); // internal attrs
+        central.extend_from_slice(&0u32.to_le_bytes()); // external attrs
+        central.extend_from_slice(&(offset as u32).to_le_bytes());
+        central.extend_from_slice(name_bytes);
+    }
+
+    let cd_offset = out.len();
+    if cd_offset + central.len() + 22 > 0xffff_ffff {
+        return Err(CoreError::Zip("ZIP archive exceeds 4 GiB.".to_string()));
+    }
+    out.extend_from_slice(&central);
+
+    // EOCD (22 bytes)
+    let count = entries.len() as u16;
+    out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes()); // disk numbers
+    out.extend_from_slice(&count.to_le_bytes());
+    out.extend_from_slice(&count.to_le_bytes());
+    out.extend_from_slice(&(central.len() as u32).to_le_bytes());
+    out.extend_from_slice(&(cd_offset as u32).to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    Ok(out)
+}
+
+#[derive(Debug, Clone)]
+pub struct ZipEntryInfo {
+    pub name: String,
+    pub method: u16,
+    pub crc: u32,
+    pub compressed_size: usize,
+    pub uncompressed_size: usize,
+    pub local_offset: usize,
+}
+
+fn read_u16_le(b: &[u8], off: usize) -> CoreResult<u16> {
+    b.get(off..off + 2)
+        .and_then(|s| s.try_into().ok())
+        .map(u16::from_le_bytes)
+        .ok_or_else(|| CoreError::Zip("Truncated ZIP archive.".to_string()))
+}
+
+fn read_u32_le(b: &[u8], off: usize) -> CoreResult<u32> {
+    b.get(off..off + 4)
+        .and_then(|s| s.try_into().ok())
+        .map(u32::from_le_bytes)
+        .ok_or_else(|| CoreError::Zip("Truncated ZIP archive.".to_string()))
+}
+
+pub fn list_zip_entries(bytes: &[u8]) -> CoreResult<Vec<ZipEntryInfo>> {
+    if bytes.len() < 22 {
+        return Err(CoreError::Zip("Not a valid ZIP archive.".to_string()));
+    }
+    let min_pos = bytes.len().saturating_sub(65557);
+    let mut eocd_pos = None;
+    for pos in (min_pos..=bytes.len() - 22).rev() {
+        if bytes[pos..pos + 4] == 0x0605_4b50u32.to_le_bytes() {
+            eocd_pos = Some(pos);
+            break;
+        }
+    }
+    let eocd = eocd_pos.ok_or_else(|| CoreError::Zip("ZIP end-of-central-directory not found.".to_string()))?;
+    let count = read_u16_le(bytes, eocd + 10)? as usize;
+    let cd_offset = read_u32_le(bytes, eocd + 16)? as usize;
+
+    let mut pos = cd_offset;
+    let mut entries = Vec::with_capacity(count);
+    for _ in 0..count {
+        if read_u32_le(bytes, pos)? != 0x0201_4b50 {
+            return Err(CoreError::Zip("Invalid ZIP central directory header.".to_string()));
+        }
+        let method = read_u16_le(bytes, pos + 10)?;
+        let crc = read_u32_le(bytes, pos + 16)?;
+        let compressed_size = read_u32_le(bytes, pos + 20)? as usize;
+        let uncompressed_size = read_u32_le(bytes, pos + 24)? as usize;
+        let nlen = read_u16_le(bytes, pos + 28)? as usize;
+        let extra_len = read_u16_le(bytes, pos + 30)? as usize;
+        let comment_len = read_u16_le(bytes, pos + 32)? as usize;
+        let local_offset = read_u32_le(bytes, pos + 42)? as usize;
+        let name_slice = bytes
+            .get(pos + 46..pos + 46 + nlen)
+            .ok_or_else(|| CoreError::Zip("Truncated ZIP entry name.".to_string()))?;
+        let name = String::from_utf8_lossy(name_slice).into_owned();
+        entries.push(ZipEntryInfo {
+            name,
+            method,
+            crc,
+            compressed_size,
+            uncompressed_size,
+            local_offset,
+        });
+        pos += 46 + nlen + extra_len + comment_len;
+    }
+    Ok(entries)
+}
+
+pub fn extract_zip_entry(bytes: &[u8], entry: &ZipEntryInfo, max_bytes: usize) -> CoreResult<Vec<u8>> {
+    if entry.uncompressed_size > max_bytes {
+        return Err(CoreError::Zip("ZIP entry exceeds size limit.".to_string()));
+    }
+    let off = entry.local_offset;
+    if read_u32_le(bytes, off)? != 0x0403_4b50 {
+        return Err(CoreError::Zip("Invalid ZIP local file header.".to_string()));
+    }
+    let nlen = read_u16_le(bytes, off + 26)? as usize;
+    let extra_len = read_u16_le(bytes, off + 28)? as usize;
+    let data_start = off + 30 + nlen + extra_len;
+    let comp = bytes
+        .get(data_start..data_start + entry.compressed_size)
+        .ok_or_else(|| CoreError::Zip("Truncated ZIP entry data.".to_string()))?;
+
+    let plain = match entry.method {
+        0 => comp.to_vec(),
+        8 => {
+            let mut decoder = DeflateDecoder::new(comp);
+            let mut out = Vec::new();
+            let mut buf = [0u8; 8192];
+            loop {
+                let n = decoder
+                    .read(&mut buf)
+                    .map_err(|_| CoreError::Zip("Failed to deflate ZIP entry.".to_string()))?;
+                if n == 0 {
+                    break;
+                }
+                if out.len() + n > max_bytes {
+                    return Err(CoreError::Zip("ZIP entry exceeds size limit.".to_string()));
+                }
+                out.extend_from_slice(&buf[..n]);
+            }
+            out
+        }
+        _ => return Err(CoreError::Zip("Unsupported ZIP compression method.".to_string())),
+    };
+
+    if crc32fast::hash(&plain) != entry.crc {
+        return Err(CoreError::Zip("ZIP entry CRC mismatch.".to_string()));
+    }
+    Ok(plain)
+}
+
+pub struct BackupFileOutput {
+    pub bytes: Vec<u8>,
+    pub zip: bool,
+    pub images: usize,
+    pub missing: usize,
+}
+
+pub fn create_backup_file<F>(workspace: &Workspace, now_ms: i64, mut load_image: F) -> CoreResult<BackupFileOutput>
+where
+    F: FnMut(&str) -> Option<Vec<u8>>,
+{
+    let json = serialize_backup(workspace)?;
+    let refs = workspace_images(workspace);
+    if refs.is_empty() {
+        return Ok(BackupFileOutput {
+            bytes: json.into_bytes(),
+            zip: false,
+            images: 0,
+            missing: 0,
+        });
+    }
+    let mut owned_entries: Vec<(String, Vec<u8>)> = vec![("noticas-backup.json".to_string(), json.into_bytes())];
+    let mut ids: Vec<&String> = refs.keys().collect();
+    ids.sort();
+    let mut images = 0usize;
+    let mut missing = 0usize;
+    for id in ids {
+        let img_ref = &refs[id];
+        let data = if is_starter_image(img_ref) {
+            Some(STARTER_IMAGE_BYTES.to_vec())
+        } else {
+            load_image(id)
+        };
+        if let Some(bytes) = data {
+            owned_entries.push((format!("images/{id}.jpg"), bytes));
+            images += 1;
+        } else {
+            missing += 1;
+        }
+    }
+    let slices: Vec<(&str, &[u8])> = owned_entries
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_slice()))
+        .collect();
+    let zip_bytes = zip_files(&slices, now_ms)?;
+    Ok(BackupFileOutput {
+        bytes: zip_bytes,
+        zip: true,
+        images,
+        missing,
+    })
+}
+
+pub struct RestoredBackupFile {
+    pub workspace: Workspace,
+    pub pictures: HashMap<String, Vec<u8>>,
+}
+
+pub fn read_backup_file(bytes: &[u8]) -> CoreResult<RestoredBackupFile> {
+    if !is_zip(bytes) {
+        let text = String::from_utf8(bytes.to_vec())
+            .map_err(|_| CoreError::InvalidInput("Choose a backup exported from Noticas.".to_string()))?;
+        let workspace = parse_backup(&text)?;
+        return Ok(RestoredBackupFile {
+            workspace,
+            pictures: HashMap::new(),
+        });
+    }
+    let entries = list_zip_entries(bytes)?;
+    let json_entry = entries
+        .iter()
+        .filter(|e| e.name == "noticas-backup.json" || e.name.ends_with("/noticas-backup.json"))
+        .min_by_key(|e| e.name.len())
+        .ok_or_else(|| CoreError::InvalidInput("Choose a backup exported from Noticas.".to_string()))?;
+    let json_bytes = extract_zip_entry(bytes, json_entry, MAX_BACKUP_JSON_INFLATE)?;
+    let json_text = String::from_utf8(json_bytes)
+        .map_err(|_| CoreError::InvalidInput("The backup file could not be read.".to_string()))?;
+    let workspace = parse_backup(&json_text)?;
+    let folder = &json_entry.name[..json_entry.name.len() - "noticas-backup.json".len()];
+    let refs = workspace_images(&workspace);
+    let mut pictures = HashMap::new();
+    for entry in &entries {
+        if !entry.name.starts_with(folder) {
+            continue;
+        }
+        let rel = &entry.name[folder.len()..];
+        let img_part = if let Some(s) = rel.strip_prefix("images/") {
+            Some(s)
+        } else {
+            rel.rsplit_once("/images/").map(|(_, s)| s)
+        };
+        let Some(fname) = img_part else { continue };
+        let Some(id) = fname.strip_suffix(".jpg") else {
+            continue;
+        };
+        if !is_uuid_lower(id) || !refs.contains_key(id) {
+            continue;
+        }
+        if entry.uncompressed_size == 0 || entry.uncompressed_size > MAX_IMAGE_BYTES {
+            continue;
+        }
+        if let Ok(data) = extract_zip_entry(bytes, entry, MAX_IMAGE_BYTES) {
+            if !data.is_empty() && data.len() <= MAX_IMAGE_BYTES {
+                pictures.insert(id.to_string(), data);
+            }
+        }
+    }
+    Ok(RestoredBackupFile {
+        workspace,
+        pictures,
+    })
+}
+
+fn sanitize_md_filename(name: &str, fallback: &str) -> String {
+    let mut clean = String::new();
+    let mut in_space = false;
+    for c in name.chars() {
+        let bad = (c as u32) < 0x20 || c == '\x7f' || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|');
+        if bad || c.is_whitespace() {
+            if !in_space && !clean.is_empty() {
+                clean.push(' ');
+                in_space = true;
+            }
+        } else {
+            clean.push(c);
+            in_space = false;
+        }
+    }
+    let trimmed = clean.trim_matches(|c: char| c == '.' || c.is_whitespace());
+    let cut = crate::model::truncate_utf16(trimmed, 80);
+    let final_name = cut.trim_matches(|c: char| c == '.' || c.is_whitespace());
+    if final_name.is_empty() {
+        return fallback.to_string();
+    }
+    let lower = final_name.to_ascii_lowercase();
+    if matches!(lower.as_str(), "con" | "prn" | "aux" | "nul")
+        || ((lower.starts_with("com") || lower.starts_with("lpt"))
+            && lower.len() == 4
+            && lower.as_bytes()[3].is_ascii_digit())
+    {
+        return format!("{final_name} (1)");
+    }
+    final_name.to_string()
+}
+
+fn md_inline(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '\r' | '\n' => out.push(' '),
+            '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' => {
+                out.push('\\');
+                out.push(c);
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+pub fn export_markdown_zip<F>(workspace: &Workspace, now_ms: i64, mut load_image: F) -> CoreResult<Vec<u8>>
+where
+    F: FnMut(&str) -> Option<Vec<u8>>,
+{
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut used_cats: HashSet<String> = HashSet::from(["images".to_string()]);
+    let mut used_images: HashMap<String, Vec<u8>> = HashMap::new();
+
+    for cat in &workspace.categories {
+        let base_cat = sanitize_md_filename(&cat.name, "Category");
+        let cat_dir = unique_name(&mut used_cats, &base_cat);
+        let mut used_lists: HashSet<String> = HashSet::new();
+
+        for list in &cat.lists {
+            if list.unavailable.is_some() {
+                continue;
+            }
+            let base_list = sanitize_md_filename(&list.name, "List");
+            if is_notes_list(list) {
+                let notes_dir = unique_name(&mut used_lists, &base_list);
+                used_lists.insert(format!("{}.md", notes_dir.to_lowercase()));
+                let mut used_notes: HashSet<String> = HashSet::new();
+                for note in &list.tasks {
+                    let base_note = sanitize_md_filename(&crate::model::item_name(note), "Note");
+                    let note_name = unique_name(&mut used_notes, &base_note);
+                    let mut md = String::new();
+                    if !note.title.is_empty() {
+                        md.push_str(&format!("# {}\n\n", md_inline(&note.title)));
+                    }
+                    if !note.details.is_empty() {
+                        md.push_str(&note.details);
+                        md.push('\n');
+                    }
+                    if let Some(ref imgs) = note.images {
+                        for img in imgs {
+                            if !used_images.contains_key(&img.id) {
+                                let data = if is_starter_image(img) {
+                                    Some(STARTER_IMAGE_BYTES.to_vec())
+                                } else {
+                                    load_image(&img.id)
+                                };
+                                if let Some(b) = data {
+                                    used_images.insert(img.id.clone(), b);
+                                }
+                            }
+                            if used_images.contains_key(&img.id) {
+                                md.push_str(&format!("\n![](../../images/{}.jpg)\n", img.id));
+                            }
+                        }
+                    }
+                    files.push((format!("{cat_dir}/{notes_dir}/{note_name}.md"), md.into_bytes()));
+                }
+            } else {
+                let list_file = unique_name(&mut used_lists, &base_list);
+                let mut md = format!("# {}\n\n", md_inline(&list.name));
+                let grouped = group_tasks(&list.tasks);
+                for item in grouped.active.into_iter().chain(grouped.completed.into_iter()) {
+                    let indent = if grouped.parents.contains_key(&item.id) {
+                        "  "
+                    } else {
+                        ""
+                    };
+                    let mark = if item.done { "x" } else { " " };
+                    md.push_str(&format!("{indent}- [{mark}] {}\n", md_inline(&item.title)));
+                    if !item.details.is_empty() {
+                        for line in item.details.lines() {
+                            let converted = if let Some(rest) = line.strip_prefix("• ") {
+                                format!("- {rest}")
+                            } else {
+                                line.to_string()
+                            };
+                            md.push_str(&format!("{indent}  {converted}\n"));
+                        }
+                    }
+                    if let Some(ref rem) = item.reminder {
+                        if let Some(ref t) = rem.time {
+                            md.push_str(&format!("{indent}  Reminder: {} {t}\n", rem.date));
+                        } else {
+                            md.push_str(&format!("{indent}  Reminder: {}\n", rem.date));
+                        }
+                    }
+                    if let Some(ref imgs) = item.images {
+                        for img in imgs {
+                            if !used_images.contains_key(&img.id) {
+                                let data = if is_starter_image(img) {
+                                    Some(STARTER_IMAGE_BYTES.to_vec())
+                                } else {
+                                    load_image(&img.id)
+                                };
+                                if let Some(b) = data {
+                                    used_images.insert(img.id.clone(), b);
+                                }
+                            }
+                            if used_images.contains_key(&img.id) {
+                                md.push_str(&format!("{indent}  ![](../images/{}.jpg)\n", img.id));
+                            }
+                        }
+                    }
+                }
+                files.push((format!("{cat_dir}/{list_file}.md"), md.into_bytes()));
+            }
+        }
+    }
+
+    let mut img_keys: Vec<String> = used_images.keys().cloned().collect();
+    img_keys.sort();
+    for id in img_keys {
+        if let Some(b) = used_images.remove(&id) {
+            files.push((format!("images/{id}.jpg"), b));
+        }
+    }
+    let slices: Vec<(&str, &[u8])> = files.iter().map(|(k, v)| (k.as_str(), v.as_slice())).collect();
+    zip_files(&slices, now_ms)
+}
+
+fn unique_name(used: &mut HashSet<String>, base: &str) -> String {
+    if used.insert(base.to_lowercase()) {
+        return base.to_string();
+    }
+    let mut n = 2usize;
+    loop {
+        let candidate = format!("{base} {n}");
+        if used.insert(candidate.to_lowercase()) {
+            return candidate;
+        }
+        n += 1;
+    }
+}

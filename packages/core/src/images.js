@@ -4,6 +4,8 @@
 // can read its images and nobody else can; sharing a list will share its images without encrypting them again.
 // This module knows nothing about the DOM or about where a device keeps its own copies.
 
+import { trustedTime } from './trusted-time.js';
+
 /** @typedef {{ id: string, key: string, width: number, height: number }} ImageRef */
 
 export const MAX_IMAGES_PER_ITEM = 10;
@@ -223,8 +225,9 @@ export function createImageFiles({ client, owner, folder = owner }) {
  */
 export function sortImageFiles(files, referenced, now = Date.now()) {
   const present = new Set(files.map(file => file.id));
+  const cutoff = trustedTime(now) - UNREFERENCED_IMAGE_MS;
   return {
-    remove: files.filter(file => !referenced.has(file.id) && file.uploaded <= now - UNREFERENCED_IMAGE_MS).map(file => file.id),
+    remove: files.filter(file => !referenced.has(file.id) && file.uploaded <= cutoff).map(file => file.id),
     missing: [...referenced.keys()].filter(id => !present.has(id)),
   };
 }

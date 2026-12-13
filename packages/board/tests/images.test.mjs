@@ -179,6 +179,23 @@ test('a file nothing refers to is removed after a day, and a referenced one the 
   assert.deepEqual(sortImageFiles(files, referenced, T), { remove: [old.id], missing: [lost.id] });
 });
 
+test('a clock-ahead device does not prematurely delete freshly uploaded unreferenced images', async t => {
+  const { forgetSessionTime, trustSessionToken } = await import('../../core/src/trusted-time.js');
+  t.after(() => forgetSessionTime());
+  const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const expSec = Math.floor((T + 3600 * 1000) / 1000);
+  trustSessionToken(`${encode({ alg: 'HS256' })}.${encode({ exp: expSec })}.sig`);
+
+  const [fresh, old] = [image(), image()];
+  const files = [
+    { id: fresh.id, uploaded: T },
+    { id: old.id, uploaded: T - UNREFERENCED_IMAGE_MS },
+  ];
+  // Local device clock is 48 hours ahead of real server time T.
+  const clockAhead = T + 2 * UNREFERENCED_IMAGE_MS;
+  assert.deepEqual(sortImageFiles(files, new Map(), clockAhead), { remove: [old.id], missing: [] });
+});
+
 // A cloud with one workspace row that accepts every upload made over the revision it holds.
 function cloud() {
   let row = null;

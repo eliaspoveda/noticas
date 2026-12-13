@@ -1468,12 +1468,14 @@ fn valid_token(dir: &Path, client: &SupabaseClient, acc: &mut AccountState, forc
             }
         }
     }
-    Ok(acc
+    let tok = acc
         .session
         .get("access_token")
         .and_then(|v| v.as_str())
         .unwrap_or("")
-        .to_string())
+        .to_string();
+    noticas_core::crypto::trust_session_token(&tok);
+    Ok(tok)
 }
 
 fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {

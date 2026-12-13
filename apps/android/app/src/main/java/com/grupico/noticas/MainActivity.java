@@ -437,6 +437,11 @@ public final class MainActivity extends Activity
             applyWindowTheme(false);
             if (obj.has("board")) {
                 board = obj.optJSONObject("board");
+                if (board != null && selectingCategoryId != null) {
+                    try {
+                        board.put("selectedId", selectingCategoryId);
+                    } catch (JSONException ignored) {}
+                }
                 hapticsEnabled = board == null || board.optBoolean("haptics", true);
                 UiStyle.hapticsOn = hapticsEnabled;
             }
@@ -789,12 +794,17 @@ public final class MainActivity extends Activity
             currentListIndex = 0;
         }
 
-        // Update list tabs (.list-navigation)
+        // Update list tabs (.list-navigation). Another category's tabs open where they rest, without gliding there.
         listTabBar.update(lists, currentListIndex, !tabletMode, palette, fonts, hapticsEnabled, nowMs);
+        if (categoryChanged && !tabletMode) listTabBar.jumpTo(currentListIndex);
 
         // Update board pages / columns
         boolean anyTasks = workspaceHasAnyTasks();
         boardAdapter.update(lists, tabletMode, "wide".equals(listWidth), use24Hour, anyTasks, palette, hapticsEnabled);
+        // Another category's open list is in place on the first frame, not after a frame of the old page's position.
+        if (categoryChanged && !tabletMode && listCount > 0) {
+            boardLayoutManager.scrollToPositionWithOffset(currentListIndex, 0);
+        }
 
         if (listCount == 0) {
             boardRecycler.setVisibility(View.GONE);
@@ -1630,10 +1640,36 @@ public final class MainActivity extends Activity
 
     @Override
     public void onSelectCategory(String categoryId) {
+        JSONObject action;
         try {
-            dispatch(new JSONObject().put("type", "category.select").put("id", categoryId));
+            action = new JSONObject().put("type", "category.select").put("id", categoryId);
+        } catch (JSONException e) {
+            return;
+        }
+        if (board == null) {
+            dispatch(action);
+            return;
+        }
+        if (categoryId.equals(board.optString("selectedId"))) return;
+        // The category shows at once, drawn from the board in hand, and the choice is saved behind it. It is a
+        // preference, so it starts no sync (app.js persist(preferenceOnly)): the next sync carries it.
+        selectingCategoryId = categoryId;
+        try {
+            board.put("selectedId", categoryId);
         } catch (JSONException ignored) {}
+        renderBoard();
+        ioPool.execute(() -> {
+            String raw = NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis());
+            mainHandler.post(() -> {
+                if (categoryId.equals(selectingCategoryId)) selectingCategoryId = null;
+                applyCoreResponse(raw);
+            });
+        });
     }
+
+    // A category chosen and shown before the core has saved it: a board the core sends meanwhile, from a change made
+    // before the choice, keeps showing it.
+    private String selectingCategoryId;
 
     @Override
     public void onMoreCategories(View anchor, List<JSONObject> overflowCategories) {
@@ -2166,7 +2202,9 @@ public final class MainActivity extends Activity
                     added.removeAll(before);
                     boardAdapter.markAdded(added);
                 }
-                if (BuildConfig.AUTHENTICATED && signedIn && !"theme".equals(action.optString("type"))) {
+                // A theme or a category chosen is a preference: it starts no sync (app.js persist(preferenceOnly)).
+                String type = action.optString("type");
+                if (BuildConfig.AUTHENTICATED && signedIn && !"theme".equals(type) && !"category.select".equals(type)) {
                     requestSync();
                 }
             });

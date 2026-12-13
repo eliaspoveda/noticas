@@ -227,8 +227,37 @@ public final class ListTabBarView extends LinearLayout {
 
         strip.setIndicatorState(activeIndex, 0f, palette.accent);
         invalidate();
-        post(() -> scrollTabIntoView(activeIndex));
+        post(() -> {
+            if (!jumpPending) scrollTabIntoView(activeIndex);
+        });
     }
+
+    /** Puts the indicator under the tab and the strip where it shows it, at once, as a new category opens. */
+    void jumpTo(int index) {
+        if (index < 0 || index >= tabViews.size()) return;
+        activeIndex = index;
+        for (int i = 0; i < tabLabels.size(); i++) {
+            tabLabels.get(i).setTextColor(i == activeIndex ? palette.foreground : palette.muted);
+        }
+        strip.setIndicatorState(index, 0f, palette.accent);
+        jumpPending = true;
+        Runnable place = () -> {
+            if (!jumpPending || activeIndex >= tabViews.size()) return;
+            jumpPending = false;
+            View tab = tabViews.get(activeIndex);
+            int targetX = tab.getLeft() - (scrollView.getWidth() - tab.getWidth()) / 2;
+            scrollView.scrollTo(Math.max(0, targetX), 0);
+        };
+        // Before the first frame draws: the new tabs have their places once laid out.
+        scrollView.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                scrollView.getViewTreeObserver().removeOnPreDrawListener(this);
+                place.run();
+                return true;
+            }
+        });
+    }
+    private boolean jumpPending;
 
     /** A list tab is lifted and following the finger. */
     boolean isTabDragging() { return strip.dragging; }
@@ -262,7 +291,8 @@ public final class ListTabBarView extends LinearLayout {
 
     /** Called continuously from horizontal pager scroll to glide the 3dp accent indicator smoothly. */
     void setScrollPosition(int position, float offset) {
-        if (tabViews.isEmpty()) return;
+        // A new category's tabs wait for their first frame in place: the pages' scroll then still reports the old one.
+        if (tabViews.isEmpty() || jumpPending) return;
         int clamped = Math.max(0, Math.min(position, tabViews.size() - 1));
         int nearest = Math.max(0, Math.min(Math.round(clamped + offset), tabViews.size() - 1));
         if (nearest != activeIndex) {

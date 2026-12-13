@@ -136,6 +136,28 @@ final class SharedListDelete {
             row.addView(every, lp);
         }
 
+        private android.graphics.drawable.Drawable radioDot() {
+            int size = dp(13);
+            android.graphics.drawable.GradientDrawable off = new android.graphics.drawable.GradientDrawable();
+            off.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            off.setSize(size, size);
+            off.setStroke(Math.max(1, dp(1)), p.muted);
+            android.graphics.drawable.GradientDrawable ring = new android.graphics.drawable.GradientDrawable();
+            ring.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            ring.setSize(size, size);
+            ring.setColor(p.accent);
+            android.graphics.drawable.GradientDrawable dot = new android.graphics.drawable.GradientDrawable();
+            dot.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            dot.setColor(p.background);
+            android.graphics.drawable.LayerDrawable on = new android.graphics.drawable.LayerDrawable(
+                    new android.graphics.drawable.Drawable[]{ring, dot});
+            on.setLayerInset(1, dp(3), dp(3), dp(3), dp(3));
+            android.graphics.drawable.StateListDrawable d = new android.graphics.drawable.StateListDrawable();
+            d.addState(new int[]{android.R.attr.state_checked}, on);
+            d.addState(new int[]{}, off);
+            return d;
+        }
+
         void renderHeirs(JSONArray heirs) {
             body.removeAllViews();
             actions.removeAllViews();
@@ -157,14 +179,22 @@ final class SharedListDelete {
                 rb.setTypeface(fonts.regular);
                 rb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
                 rb.setTextColor(p.foreground);
-                rb.setButtonTintList(android.content.res.ColorStateList.valueOf(p.foreground));
-                rb.setMinHeight(dp(44));
+                // The web's 13px radio, its name 8px after it (.category-shared-option).
+                rb.setButtonDrawable(radioDot());
+                rb.setPadding(dp(8), 0, 0, 0);
+                rb.setMinHeight(dp(45));
                 group.addView(rb);
                 if (i == 0) rb.setChecked(true);
             }
             LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            gl.topMargin = dp(4);
+            gl.topMargin = dp(7);
             body.addView(group, gl);
+            // The fieldset's 12px padding and its rule under the people.
+            View rule = new View(ctx);
+            rule.setBackgroundColor(p.line);
+            LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(.625f)));
+            rl.topMargin = dp(12);
+            body.addView(rule, rl);
             text("Or delete it for everyone it is shared with.", 12);
 
             LinearLayout first = row(0);

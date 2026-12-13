@@ -218,11 +218,57 @@ pub(crate) fn commit_store(dir: &Path, store: &mut LocalStore) -> Result<(), Str
                     store.base = Some(SyncBase { revision: rev.clone(), workspace: split_board(&before).0 });
                 }
             }
+            crate::images::note_change(dir, &before, &ws);
             store.pending = true;
         }
         store.workspace = ws;
     }
     write_local_store(dir, store)
+}
+
+/// Gives an action that makes new items its IDs up front, so making it again on top of a sync's result gives the
+/// same items the same IDs for any edits that followed.
+fn stamp_replay_ids(ws: &Workspace, action: &mut Value) {
+    let Some(obj) = action.as_object_mut() else { return };
+    let kind = obj.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    match kind {
+        "category.add" | "list.add" | "task.add" | "task.subtask.add" => {
+            let missing = obj.get("id").and_then(|v| v.as_str()).unwrap_or("").is_empty();
+            if missing {
+                obj.insert("id".to_string(), Value::String(random_uuid()));
+            }
+        }
+        "task.toggle" => {
+            let tid = obj.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            if !tid.is_empty() {
+                for cat in &ws.categories {
+                    for list in &cat.lists {
+                        if let Some(t) = list.tasks.iter().find(|t| t.id == tid) {
+                            if !t.done && t.reminder.is_some() {
+                                if obj.get("nextId").and_then(|v| v.as_str()).unwrap_or("").is_empty() {
+                                    obj.insert("nextId".to_string(), Value::String(random_uuid()));
+                                }
+                                if obj.get("nextSubtaskIds").is_none() {
+                                    let n = list.tasks.iter().filter(|c| c.parent_id.as_deref() == Some(tid.as_str())).count();
+                                    if n > 0 {
+                                        let ids: Vec<Value> = (0..n).map(|_| Value::String(random_uuid())).collect();
+                                        obj.insert("nextSubtaskIds".to_string(), Value::Array(ids));
+                                    }
+                                }
+                            }
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn read_local_store_locked(dir: &Path) -> Option<LocalStore> {
+    let _l = hold(&STORE_LOCK);
+    read_local_store(dir)
 }
 
 fn read_local_store(dir: &Path) -> Option<LocalStore> {
@@ -393,7 +439,7 @@ fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64) -> String 
     )
     .then(|| hold(&LONG_GATE));
     let _store = hold(&STORE_LOCK);
-    let action: Value = match serde_json::from_str(action_json) {
+    let mut action: Value = match serde_json::from_str(action_json) {
         Ok(v) => v,
         Err(e) => return err_json(&format!("Invalid action JSON: {e}")),
     };
@@ -506,6 +552,7 @@ fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64) -> String 
         let _ = crate::recovery::remove(&dir, &a.id, id);
         return ok_board_response(&dir, &store, acc.as_ref(), "pending");
     }
+    stamp_replay_ids(&store.workspace, &mut action);
     let next_ws = match transition(&store.workspace, &action, now) {
         Ok(w) => w,
         Err(e) => return err_json(&e.to_string()),
@@ -637,7 +684,7 @@ fn resolve_conflict(dir: &Path, store: &mut LocalStore, acc: Option<&AccountStat
 
 fn apply_reminder_action_impl(storage_dir: &str, action_type: &str, task_id: &str, now_ms: i64) -> String {
     let dir = dir_path(storage_dir);
-    let Some(store) = read_local_store(&dir) else {
+    let Some(store) = read_local_store_locked(&dir) else {
         return err_json("No workspace on device.");
     };
     let now = if now_ms > 0 { now_ms } else { now_unix_ms() };
@@ -674,7 +721,7 @@ fn apply_reminder_action_impl(storage_dir: &str, action_type: &str, task_id: &st
 
 fn search_impl(storage_dir: &str, query: &str) -> String {
     let dir = dir_path(storage_dir);
-    let Some(store) = read_local_store(&dir) else {
+    let Some(store) = read_local_store_locked(&dir) else {
         return json!({ "ok": true, "results": [] }).to_string();
     };
     let hits = search_tasks(&store.workspace, query);
@@ -711,7 +758,7 @@ fn ingest_share_impl(
     now_ms: i64,
 ) -> String {
     let dir = dir_path(storage_dir);
-    let store = match read_local_store(&dir) {
+    let store = match read_local_store_locked(&dir) {
         Some(s) => s,
         None => return err_json("No workspace open."),
     };
@@ -1201,7 +1248,7 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
     let mut token = match ensure_valid_token(&dir, &client, &mut acc) {
         Ok(t) => t,
         Err(e) if e == "offline" => {
-            let store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
+            let store = read_local_store_locked(&dir).unwrap_or_else(|| LocalStore {
                 workspace: initial_state(Some(&acc.id)),
                 revision: None,
                 generation: 0,
@@ -1215,7 +1262,7 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
         }
         Err(_) => {
             set_sync_trouble(Some((SESSION_ENDED.to_string(), true)));
-            let store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
+            let store = read_local_store_locked(&dir).unwrap_or_else(|| LocalStore {
                 workspace: initial_state(Some(&acc.id)),
                 revision: None,
                 generation: 0,
@@ -1388,12 +1435,19 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
         }
     }
 
+    // Commit before uploading/tidying pictures so any picture added during this sync is already on `store.workspace`
+    // and stays queued instead of being treated as removed.
+    let _ = commit_store(&dir, &mut store);
+
     // 4. Pictures still owed to the server.
     crate::images::upload_pending(&dir, &acc, &client, &token, &store.workspace);
     // 5. Once a day, the picture folders are tidied against the board.
     crate::images::collect(&dir, &acc, &client, &token, &store, now);
 
-    let _ = commit_store(&dir, &mut store);
+    // Fold in any edits made while pictures were uploading or tidying.
+    if hold(&JOURNAL).as_ref().is_some_and(|j| !j.is_empty()) {
+        let _ = commit_store(&dir, &mut store);
+    }
     // "Synced" only once this device's changes are in the cloud.
     ok_board_response(&dir, &store, Some(&acc), if store.pending { "pending" } else { "synced" })
 }
@@ -1784,7 +1838,7 @@ fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, actio
             }
         }
         let _ = write_account(&dir, &acc);
-        let store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
+        let store = read_local_store_locked(&dir).unwrap_or_else(|| LocalStore {
             workspace: initial_state(Some(&acc.id)),
             revision: None,
             generation: 0,
@@ -2023,6 +2077,11 @@ fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, actio
                 let _ = fs::remove_file(dir.join("reminders_published"));
                 crate::images::forget(&dir);
                 let _ = fs::remove_dir_all(dir.join("images"));
+                set_local_unreadable(None);
+                set_sync_trouble(None);
+                if let Ok(mut v) = NEWER_CLOUD.lock() {
+                    *v = None;
+                }
                 return json!({ "ok": true, "signedIn": false }).to_string();
             }
             Ok(_) => return err_json("Could not delete account. Please try again."),
@@ -2056,10 +2115,9 @@ fn attach_image_impl(
     now_ms: i64,
 ) -> String {
     let dir = dir_path(storage_dir);
-    let store = match read_local_store(&dir) {
-        Some(s) => s,
-        None => return err_json("No workspace open."),
-    };
+    if read_local_store_locked(&dir).is_none() {
+        return err_json("No workspace open.");
+    }
     let img = ImageRef {
         id: random_uuid(),
         key: base64url(&*new_workspace_key()),
@@ -2075,26 +2133,14 @@ fn attach_image_impl(
         return err_json(&e);
     }
 
-    // Find existing images on task and append
-    let mut existing_imgs: Vec<ImageRef> = Vec::new();
-    let mut list_shared_id: Option<String> = None;
-    for cat in &store.workspace.categories {
-        for list in &cat.lists {
-            if let Some(t) = list.tasks.iter().find(|t| t.id == task_id) {
-                existing_imgs = t.images.clone().unwrap_or_default();
-                list_shared_id = list.shared_id.clone();
-            }
-        }
-    }
-    existing_imgs.push(img.clone());
     // The picture goes up with the sync that follows, from the queue the change below adds it to, and again at
-    // each sync until the server has it.
-    let _ = (supabase_url, pub_key, list_shared_id);
+    // each sync until the server has it. Using `"add"` appends atomically under STORE_LOCK and on replay.
+    let _ = (supabase_url, pub_key);
 
     let act = json!({
         "type": "task.images",
         "id": task_id,
-        "images": existing_imgs,
+        "add": img,
     });
     transition_impl(storage_dir, &act.to_string(), now_ms)
 }
@@ -2143,7 +2189,7 @@ fn load_image_impl(
 
 fn export_backup_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, format: &str) -> Vec<u8> {
     let dir = dir_path(storage_dir);
-    let Some(store) = read_local_store(&dir) else {
+    let Some(store) = read_local_store_locked(&dir) else {
         return Vec::new();
     };
     let mut own = own_workspace(&store.workspace);
@@ -2660,8 +2706,12 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeImportB
 mod carry_tests {
     use super::*;
 
+    // Serialize tests that inspect process-global JOURNAL/LONG_GATE under cargo's parallel test runner.
+    static TEST_SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn an_edit_made_during_a_sync_is_made_again_on_its_result() {
+        let _serial = hold(&TEST_SERIAL);
         let dir = std::env::temp_dir().join(format!("noticas-journal-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
@@ -2698,6 +2748,168 @@ mod carry_tests {
         assert!(synced.stamp.get() > edited_stamp, "the round's board is newer than the edit's");
         // After the round, edits aren't noted any more.
         assert!(hold(&JOURNAL).is_none());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn creating_a_list_and_adding_a_task_during_a_sync_keeps_both_on_replay() {
+        let _serial = hold(&TEST_SERIAL);
+        let dir = std::env::temp_dir().join(format!("noticas-replay-ids-{}", random_uuid()));
+        fs::create_dir_all(&dir).unwrap();
+        let ws = initial_state(Some("me"));
+        let cat_id = ws.categories[0].id.clone();
+        let start = LocalStore {
+            workspace: ws.clone(),
+            revision: Some("r1".to_string()),
+            generation: 1,
+            pending: false,
+            base: None,
+            shared_lists: HashMap::new(),
+            shared_categories: HashMap::new(),
+            stamp: Default::default(),
+        };
+        write_local_store(&dir, &start).unwrap();
+
+        let round = begin_long();
+        let mut synced = read_for_long(&dir).unwrap();
+
+        // Create a list WITHOUT passing an explicit ID.
+        let list_resp: Value = serde_json::from_str(&transition_impl(
+            dir.to_str().unwrap(),
+            &json!({ "type": "list.add", "categoryId": cat_id, "name": "During sync" }).to_string(),
+            10,
+        ))
+        .unwrap();
+        assert_eq!(list_resp["ok"], true);
+        let new_list_id = list_resp["board"]["categories"][0]["lists"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["name"] == "During sync")
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        // Add a task WITHOUT an explicit ID into that new list, then toggle it done.
+        let task_resp: Value = serde_json::from_str(&transition_impl(
+            dir.to_str().unwrap(),
+            &json!({ "type": "task.add", "listId": new_list_id, "title": "Follow-up task" }).to_string(),
+            11,
+        ))
+        .unwrap();
+        assert_eq!(task_resp["ok"], true);
+        let new_task_id = task_resp["board"]["categories"][0]["lists"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["id"] == new_list_id)
+            .unwrap()["tasks"][0]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let toggle_resp: Value = serde_json::from_str(&transition_impl(
+            dir.to_str().unwrap(),
+            &json!({ "type": "task.toggle", "id": new_task_id }).to_string(),
+            12,
+        ))
+        .unwrap();
+        assert_eq!(toggle_resp["ok"], true);
+
+        // Cloud concurrently renamed the category; replay must keep the exact list/task IDs and completion state.
+        synced.workspace.categories[0].name = "From the cloud".to_string();
+        synced.revision = Some("r2".to_string());
+        commit_store(&dir, &mut synced).unwrap();
+        drop(round);
+
+        let saved = read_local_store_locked(&dir).unwrap();
+        assert_eq!(saved.workspace.categories[0].name, "From the cloud");
+        let list = saved.workspace.categories[0]
+            .lists
+            .iter()
+            .find(|l| l.id == new_list_id)
+            .expect("new list kept exact ID after replay");
+        let task = list
+            .tasks
+            .iter()
+            .find(|t| t.id == new_task_id)
+            .expect("follow-up task kept exact ID after replay");
+        assert!(task.done, "follow-up toggle survived replay");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn attaching_a_picture_during_a_sync_keeps_upload_queued_and_preserves_cloud_picture() {
+        let _serial = hold(&TEST_SERIAL);
+        let dir = std::env::temp_dir().join(format!("noticas-replay-img-{}", random_uuid()));
+        fs::create_dir_all(&dir).unwrap();
+        let ws = initial_state(Some("me"));
+        let task_id = ws.categories[0].lists[0].tasks[0].id.clone();
+        let start = LocalStore {
+            workspace: ws.clone(),
+            revision: Some("r1".to_string()),
+            generation: 1,
+            pending: false,
+            base: None,
+            shared_lists: HashMap::new(),
+            shared_categories: HashMap::new(),
+            stamp: Default::default(),
+        };
+        write_local_store(&dir, &start).unwrap();
+
+        let round = begin_long();
+        let mut synced = read_for_long(&dir).unwrap();
+
+        // Attach a local picture while the sync is in flight.
+        let attach_resp: Value = serde_json::from_str(&attach_image_impl(
+            dir.to_str().unwrap(),
+            "",
+            "",
+            &task_id,
+            &[1, 2, 3, 4],
+            64,
+            64,
+            20,
+        ))
+        .unwrap();
+        assert_eq!(attach_resp["ok"], true);
+        assert_eq!(crate::images::waiting(&dir), 1);
+
+        // Concurrently, the cloud copy added another picture to the same task.
+        let cloud_img = ImageRef {
+            id: "11111111-1111-4111-8111-111111111111".to_string(),
+            key: base64url(&[9u8; 32]),
+            width: 32,
+            height: 32,
+        };
+        let mut cloud_imgs = synced.workspace.categories[0].lists[0].tasks[0]
+            .images
+            .clone()
+            .unwrap_or_default();
+        cloud_imgs.push(cloud_img.clone());
+        synced.workspace.categories[0].lists[0].tasks[0].images = Some(cloud_imgs);
+        synced.revision = Some("r2".to_string());
+
+        // Commit BEFORE upload_pending (as sync_impl now does): both pictures survive and upload stays queued offline.
+        commit_store(&dir, &mut synced).unwrap();
+        let acc = AccountState {
+            id: "22222222-2222-4222-8222-222222222222".to_string(),
+            email: "me@noticas.test".to_string(),
+            workspace_key_b64: base64url(&[7u8; 32]),
+            session: json!({}),
+        };
+        let offline_client = SupabaseClient::new("http://127.0.0.1:1", "k");
+        crate::images::upload_pending(&dir, &acc, &offline_client, "tok", &synced.workspace);
+        drop(round);
+
+        let saved = read_local_store_locked(&dir).unwrap();
+        let imgs = saved.workspace.categories[0].lists[0].tasks[0]
+            .images
+            .as_ref()
+            .expect("task keeps images");
+        assert!(imgs.iter().any(|i| i.id == cloud_img.id), "cloud picture preserved");
+        assert!(imgs.len() >= 2, "local picture appended alongside cloud picture");
+        assert!(crate::images::waiting(&dir) >= 1, "local picture remains queued after offline upload_pending");
         let _ = fs::remove_dir_all(&dir);
     }
 

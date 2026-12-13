@@ -156,9 +156,9 @@ public final class MainActivity extends Activity
     // recovery-reminder.js: a week in, an account without a recovery code is reminded once until it dismisses it.
     private boolean showingRecoveryReminder;
     private boolean recoveryReminderChecked;
-    private boolean syncInFlight = false;
+    private int syncInFlightCount = 0;
     private final Runnable showSyncBarRunnable = () -> {
-        if (syncInFlight && syncBar != null) syncBar.setVisibility(View.VISIBLE);
+        if (syncInFlightCount > 0 && syncBar != null) syncBar.setVisibility(View.VISIBLE);
     };
     private boolean hapticsEnabled = true;
     private boolean soundsEnabled = true;
@@ -323,7 +323,7 @@ public final class MainActivity extends Activity
 
     private final Runnable periodicSync = new Runnable() {
         @Override public void run() {
-            if (BuildConfig.AUTHENTICATED && signedIn && !syncInFlight && carry == null) requestSync();
+            if (BuildConfig.AUTHENTICATED && signedIn && syncInFlightCount == 0 && carry == null) requestSync();
             mainHandler.postDelayed(this, 20_000L);
         }
     };
@@ -343,6 +343,7 @@ public final class MainActivity extends Activity
         if (heldSync != null) {
             String raw = heldSync;
             heldSync = null;
+            heldSyncStamp = -1;
             mainHandler.removeCallbacks(showHeldSync);
             applyCoreResponse(raw);
         }
@@ -435,8 +436,6 @@ public final class MainActivity extends Activity
     }
 
     private void applyCoreResponse(String raw) {
-        // Any other board is newer than a sync result that waits to be shown.
-        if (heldSync != null && !raw.equals(heldSync)) dropHeldBoard();
         try {
             JSONObject obj = new JSONObject(raw);
             if (!obj.optBoolean("ok")) {
@@ -445,6 +444,12 @@ public final class MainActivity extends Activity
                 else Toast.makeText(this, error, Toast.LENGTH_LONG).show();
                 if (boardAdapter != null) boardAdapter.stopAllRefreshIndicators();
                 return;
+            }
+            // Drop a held sync board only when this response carries a board at least as new as the held one.
+            long incomingStamp = obj.optLong("stamp", -1);
+            if (heldSync != null && !raw.equals(heldSync) && obj.has("board")
+                    && (heldSyncStamp < 0 || incomingStamp < 0 || incomingStamp >= heldSyncStamp)) {
+                dropHeldBoard();
             }
             JSONObject th = obj.optJSONObject("theme");
             if (th != null) {
@@ -2605,18 +2610,21 @@ public final class MainActivity extends Activity
             return;
         }
         mainHandler.removeCallbacks(editSync);
-        syncInFlight = true;
+        syncInFlightCount++;
         mainHandler.removeCallbacks(showSyncBarRunnable);
         if (mayShowLine) mainHandler.postDelayed(showSyncBarRunnable, 800L);
         netPool.execute(() -> {
             String raw = NoticasCore.nativeSync(
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
             mainHandler.post(() -> {
-                syncInFlight = false;
-                mainHandler.removeCallbacks(showSyncBarRunnable);
-                if (syncBar != null) syncBar.setVisibility(View.GONE);
+                syncInFlightCount = Math.max(0, syncInFlightCount - 1);
+                if (syncInFlightCount == 0) {
+                    mainHandler.removeCallbacks(showSyncBarRunnable);
+                    if (syncBar != null) syncBar.setVisibility(View.GONE);
+                }
                 if (canApplySync()) {
                     heldSync = null;
+                    heldSyncStamp = -1;
                     applyCoreResponse(raw);
                 } else {
                     holdSync(raw);
@@ -2632,23 +2640,33 @@ public final class MainActivity extends Activity
     private boolean touching;
     private long lastTouchAt;
     private String heldSync;
+    private long heldSyncStamp = -1;
 
     private boolean canApplySync() {
         if (!started) return true;
         if (touching || carry != null || !hasWindowFocus()) return false;
         if (android.os.SystemClock.uptimeMillis() - lastTouchAt < 450L) return false;
-        if (boardAdapter != null && boardAdapter.isRenaming()) return false;
+        if (boardAdapter != null && (boardAdapter.isRenaming() || boardAdapter.isListScrolling())) return false;
         if (getCurrentFocus() instanceof android.widget.EditText) return false;
         if (listTabBar != null && listTabBar.isTabDragging()) return false;
         return boardRecycler == null || boardRecycler.getScrollState() == RecyclerView.SCROLL_STATE_IDLE;
     }
 
     private void holdSync(String raw) {
-        heldSync = raw;
         try {
-            JSONArray rems = new JSONObject(raw).optJSONArray("pendingReminders");
+            JSONObject obj = new JSONObject(raw);
+            long incomingStamp = obj.optLong("stamp", -1);
+            if (heldSync != null && incomingStamp >= 0 && heldSyncStamp > incomingStamp) {
+                return;
+            }
+            heldSync = raw;
+            heldSyncStamp = incomingStamp;
+            JSONArray rems = obj.optJSONArray("pendingReminders");
             if (rems != null) Reminders.replace(this, rems);
-        } catch (JSONException ignored) {}
+        } catch (JSONException ignored) {
+            heldSync = raw;
+            heldSyncStamp = -1;
+        }
         mainHandler.removeCallbacks(showHeldSync);
         mainHandler.postDelayed(showHeldSync, 470L);
     }
@@ -2662,6 +2680,7 @@ public final class MainActivity extends Activity
             }
             String raw = heldSync;
             heldSync = null;
+            heldSyncStamp = -1;
             applyCoreResponse(raw);
         }
     };
@@ -2673,11 +2692,13 @@ public final class MainActivity extends Activity
         try {
             JSONObject held = new JSONObject(heldSync);
             heldSync = null;
+            heldSyncStamp = -1;
             held.remove("board");
             held.remove("pendingReminders");
             if (board != null) applyCoreResponse(held.toString());
         } catch (JSONException ignored) {
             heldSync = null;
+            heldSyncStamp = -1;
         }
     }
 
@@ -2746,6 +2767,9 @@ public final class MainActivity extends Activity
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
             mainHandler.post(() -> {
                 board = null;
+                heldSync = null;
+                heldSyncStamp = -1;
+                mainHandler.removeCallbacks(showHeldSync);
                 pendingOffersCount = 0;
                 lastOffersCheck = 0;
                 imageBytes.evictAll();

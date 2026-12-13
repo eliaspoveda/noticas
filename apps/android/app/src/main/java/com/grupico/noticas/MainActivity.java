@@ -20,6 +20,7 @@ import android.text.format.DateFormat;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -644,7 +645,35 @@ public final class MainActivity extends Activity
 
         // Main board area: horizontal list pager (phone) or side-by-side columns (tablet) + empty state
         boardArea = new FrameLayout(this);
-        boardRecycler = new RecyclerView(this);
+        boardRecycler = new RecyclerView(this) {
+            // As main's WebView did, a gesture is a swipe between lists only when it sets off clearly sideways,
+            // within 30 degrees of level; one that sets off up or down stays with the list, to scroll it or pull to
+            // refresh, however it drifts sideways afterwards.
+            private final int slop = android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
+            private float downX, downY;
+            private int axis; // 0 undecided, 1 sideways, 2 up or down
+
+            @Override
+            public boolean onInterceptTouchEvent(MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = e.getX();
+                        downY = e.getY();
+                        // A finger landing on lists still sliding catches them, as before.
+                        axis = getScrollState() == SCROLL_STATE_SETTLING ? 1 : 0;
+                        return super.onInterceptTouchEvent(e);
+                    case MotionEvent.ACTION_MOVE:
+                        if (axis == 0) {
+                            float dx = Math.abs(e.getX() - downX), dy = Math.abs(e.getY() - downY);
+                            if (Math.hypot(dx, dy) < slop) return false;
+                            axis = dy < dx * 0.577f ? 1 : 2;
+                        }
+                        return axis == 1 && super.onInterceptTouchEvent(e);
+                    default:
+                        return super.onInterceptTouchEvent(e);
+                }
+            }
+        };
         boardLayoutManager = new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false);
         boardRecycler.setLayoutManager(boardLayoutManager);
         boardRecycler.setOverScrollMode(View.OVER_SCROLL_NEVER);

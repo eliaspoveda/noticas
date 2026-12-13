@@ -533,6 +533,8 @@ public final class MainActivity extends Activity
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
         fabView.setOnClickListener(v -> {
             if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            if (toasts != null) toasts.clearUndo();
+            Sounds.play("addOpen");
             JSONObject activeList = getCurrentVisibleList();
             if (activeList != null) {
                 onQuickAdd(activeList.optString("id"), "notes".equals(activeList.optString("kind")));

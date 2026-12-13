@@ -312,6 +312,8 @@ final class TaskAndNoteScreens {
         titleRow.addView(decoCheck, dclp);
 
         EditText titleInput = borderlessInput(ctx, p, fonts, "Title", 22, true);
+        // #task-screen textarea[name="title"]::placeholder: --muted, darker than the prompts below it.
+        titleInput.setHintTextColor(p.muted);
         fieldLines(ctx, titleInput, 28.6f, 0, 0, 44);
         titleInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
         titleRow.addView(titleInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -847,6 +849,8 @@ final class TaskAndNoteScreens {
         titleRow.addView(cb, cblp);
 
         EditText titleInput = borderlessInput(ctx, p, fonts, "Title", 22, true);
+        // #task-screen textarea[name="title"]::placeholder: --muted, darker than the prompts below it.
+        titleInput.setHintTextColor(p.muted);
         titleInput.setText(savedTitle[0]);
         // The title: 22px on 28.6px lines, no padding, at least 44px tall; it wraps with no line cap.
         titleInput.setPadding(0, 0, 0, 0);
@@ -1370,6 +1374,8 @@ final class TaskAndNoteScreens {
         refreshImages[0].run();
 
         EditText titleInput = borderlessInput(ctx, p, fonts, "Title", 17, true);
+        // A note's page keeps the plain placeholder colour (input::placeholder, --subtle) for both its fields.
+        titleInput.setHintTextColor(p.subtle);
         titleInput.setTypeface(fonts.semiBold);
         titleInput.setText(savedTitle[0]);
         titleInput.setImeOptions(EditorInfo.IME_ACTION_NEXT);
@@ -1379,6 +1385,7 @@ final class TaskAndNoteScreens {
         body.addView(titleInput, tlp);
 
         EditText detailsInput = borderlessInput(ctx, p, fonts, "Add description", 15, false);
+        detailsInput.setHintTextColor(p.subtle);
         detailsInput.setLineSpacing(UiStyle.dp(ctx, 6), 1f);
         detailsInput.setText(savedDetails[0]);
         attachBulletContinuation(detailsInput);

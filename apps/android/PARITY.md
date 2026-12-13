@@ -29,7 +29,7 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
 - [x] Themed toasts with Undo (6s undo / 3s timed, rise-in 260ms, above the + button) for task/note/list/category
       delete, delete completed, move, kind change, image and reminder removal. Native has system Toasts only.
 - [x] New task highlighted after saving (task-added: 22% accent glow 1400ms, box pop 1.12).
-- [ ] New-task sheet: slides up with the keyboard (keyboard-sheet.js), slides down 200ms cubic(.3,0,1,1); backdrop fade;
+- [~] New-task sheet (slide-down, swipe-down, dim follow done): slides up with the keyboard (keyboard-sheet.js), slides down 200ms cubic(.3,0,1,1); backdrop fade;
       swipe down to dismiss (sheet-swipe.js: 10px start, close past 30% or 0.4px/ms); Back with keyboard open closes.
 - [ ] Card-to-page morph for saved tasks/notes (card-page-motion.js, 340ms cubic(.3,0,.1,1)).
 - [ ] List picker and category manager slide up from the bottom (200ms/260ms --ease).

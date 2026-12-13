@@ -29,6 +29,9 @@ public final class NoticasCore {
     public static native String nativeSignUp(
             String storageDir, String supabaseUrl, String publishableKey, String email, String password);
 
+    public static native String nativeAuthStep(
+            String storageDir, String supabaseUrl, String publishableKey, String stepJson);
+
     public static native String nativeSignOut(
             String storageDir, String supabaseUrl, String publishableKey);
 

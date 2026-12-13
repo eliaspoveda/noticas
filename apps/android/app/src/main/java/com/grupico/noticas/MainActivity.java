@@ -137,6 +137,8 @@ public final class MainActivity extends Activity
 
     private String storageDir;
     private boolean signedIn;
+    // Back on the screens before signing in: a code screen steps back to Sign in, Sign in to the landing page.
+    private java.util.function.BooleanSupplier authBack;
     private String accountEmail = "";
     private String accountName = "";
     private String accountId = "";
@@ -174,7 +176,9 @@ public final class MainActivity extends Activity
         if (android.os.Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> {
-                        if (!cancelDragForBack()) moveTaskToBack(true);
+                        if (cancelDragForBack()) return;
+                        if (boardOverlay == null && authBack != null && authBack.getAsBoolean()) return;
+                        moveTaskToBack(true);
                     });
         }
         storageDir = getFilesDir().getAbsolutePath();
@@ -454,31 +458,38 @@ public final class MainActivity extends Activity
         rootContainer.removeAllViews();
         View authView = AuthViews.build(this, palette, fonts, new AuthViews.Listener() {
             @Override
-            public void onSignIn(String email, String password, AuthViews.DoneCallback done) {
+            public void call(String kind, JSONObject args, java.util.function.Consumer<JSONObject> result) {
                 ioPool.execute(() -> {
-                    String raw = NoticasCore.nativeSignIn(
-                            storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, email, password);
-                    mainHandler.post(() -> handleAuthResponse(raw, done));
+                    String url = BuildConfig.SUPABASE_URL, key = BuildConfig.SUPABASE_PUBLISHABLE_KEY;
+                    String raw;
+                    if ("signIn".equals(kind)) {
+                        raw = NoticasCore.nativeSignIn(storageDir, url, key, args.optString("email"), args.optString("password"));
+                    } else if ("signUp".equals(kind)) {
+                        raw = NoticasCore.nativeSignUp(storageDir, url, key, args.optString("email"), args.optString("password"));
+                    } else {
+                        raw = NoticasCore.nativeAuthStep(storageDir, url, key, args.toString());
+                    }
+                    mainHandler.post(() -> {
+                        JSONObject obj;
+                        try {
+                            obj = new JSONObject(raw);
+                        } catch (JSONException e) {
+                            obj = new JSONObject();
+                            try { obj.put("ok", false).put("error", "Something went wrong. Try again."); }
+                            catch (JSONException ignored) { /* Literal keys. */ }
+                        }
+                        result.accept(obj);
+                        if (obj.optBoolean("ok") && obj.optBoolean("signedIn")) {
+                            authBack = null;
+                            applyCoreResponse(raw);
+                        }
+                    });
                 });
             }
 
             @Override
-            public void onSignUp(String email, String password, AuthViews.DoneCallback done) {
-                ioPool.execute(() -> {
-                    String raw = NoticasCore.nativeSignUp(
-                            storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, email, password);
-                    mainHandler.post(() -> handleAuthResponse(raw, done));
-                });
-            }
-
-            @Override
-            public void onRecover(String email, String code, String newPassword, AuthViews.DoneCallback done) {
-                ioPool.execute(() -> {
-                    String raw = NoticasCore.nativeRecoverAccount(
-                            storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY,
-                            email, code, newPassword);
-                    mainHandler.post(() -> handleAuthResponse(raw, done));
-                });
+            public void setBack(java.util.function.BooleanSupplier back) {
+                authBack = back;
             }
 
             @Override
@@ -494,20 +505,6 @@ public final class MainActivity extends Activity
         rootContainer.addView(authView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         applyCurrentInsets();
-    }
-
-    private void handleAuthResponse(String raw, AuthViews.DoneCallback done) {
-        try {
-            JSONObject obj = new JSONObject(raw);
-            if (!obj.optBoolean("ok")) {
-                done.onDone(obj.optString("error", "Operation failed"));
-                return;
-            }
-            done.onDone(null);
-            applyCoreResponse(raw);
-        } catch (JSONException e) {
-            done.onDone("Invalid response from core.");
-        }
     }
 
     private void ensureBoardShell() {
@@ -1745,6 +1742,7 @@ public final class MainActivity extends Activity
             return;
         }
         if (cancelDragForBack()) return;
+        if (boardOverlay == null && authBack != null && authBack.getAsBoolean()) return;
         moveTaskToBack(true);
     }
 

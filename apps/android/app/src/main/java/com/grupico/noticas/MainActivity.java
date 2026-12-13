@@ -173,7 +173,9 @@ public final class MainActivity extends Activity
         // comes back where it was. Callbacks registered later (a list's rename) take Back first.
         if (android.os.Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> moveTaskToBack(true));
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> {
+                        if (!cancelDragForBack()) moveTaskToBack(true);
+                    });
         }
         storageDir = getFilesDir().getAbsolutePath();
         uiPrefs = getSharedPreferences("noticas_ui", MODE_PRIVATE);
@@ -1341,6 +1343,23 @@ public final class MainActivity extends Activity
         return true;
     }
 
+    // app.js noticasBack: Back during a drag cancels it, leaving everything where it was.
+    private boolean cancelDragForBack() {
+        if (carry != null) {
+            finishCarry(true);
+            return true;
+        }
+        if (boardAdapter == null || !boardAdapter.cancelDrag()) return false;
+        clearCarryHover();
+        listTabBar.setDropTarget(null);
+        long t = android.os.SystemClock.uptimeMillis();
+        android.view.MotionEvent cancel = android.view.MotionEvent.obtain(t, t,
+                android.view.MotionEvent.ACTION_CANCEL, lastRawX, lastRawY, 0);
+        super.dispatchTouchEvent(cancel);
+        cancel.recycle();
+        return true;
+    }
+
     private void placeGhost(float x, float y) {
         if (carryGhost == null || carry == null) return;
         // Lifted as the held row was: 1.04 about the finger.
@@ -1719,6 +1738,7 @@ public final class MainActivity extends Activity
             boardAdapter.finishRename(true);
             return;
         }
+        if (cancelDragForBack()) return;
         moveTaskToBack(true);
     }
 

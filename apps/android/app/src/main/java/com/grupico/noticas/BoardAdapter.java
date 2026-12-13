@@ -519,6 +519,16 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
     boolean isCarrying() { return carryTaskId != null; }
 
+    private Runnable cancelDrag;
+
+    /** Back during a drag: the held row goes back where it was and nothing moves. False with no drag. */
+    boolean cancelDrag() {
+        Runnable c = cancelDrag;
+        if (c == null) return false;
+        c.run();
+        return true;
+    }
+
     /** Opens the slot in the list shown by this page where the finger is; true when it moved. */
     boolean moveCarrySlot(RecyclerView.ViewHolder page, float rawY) {
         if (carryTaskId == null || !(page instanceof PageHolder)) return clearCarrySlot();
@@ -1568,6 +1578,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 private float arrowShown;
                 private View draggedView;
                 private boolean handedOff;
+                private boolean cancelled;
 
                 // The row, with the subtasks it carries, drawn as the activity's floating card.
                 private Carry doHandOff() {
@@ -1651,7 +1662,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         dragRow = pos >= 0 && pos < rows.size() ? rows.get(pos) : null;
                         draggedView = v;
                         handedOff = false;
+                        cancelled = false;
                         handOff = this::doHandOff;
+                        cancelDrag = () -> cancelled = true;
                         dragDx = 0;
                         shownOffset = 0;
                         origParent = dragRow != null && dragRow.isSubtask ? rootOf(pos) : null;
@@ -1772,7 +1785,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 @Override
                 public boolean onMove(@NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder src,
                                       @NonNull RecyclerView.ViewHolder dst) {
-                    if (handedOff) return false;
+                    if (handedOff || cancelled) return false;
                     int from = src.getAdapterPosition();
                     int to = dst.getAdapterPosition();
                     if (from < 0 || to < 0 || from >= rows.size() || to >= rows.size()) return false;
@@ -1802,7 +1815,19 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 public void clearView(@NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder vh) {
                     super.clearView(rv, vh);
                     vh.itemView.setForeground(null);
-                    vh.itemView.animate().scaleX(1f).scaleY(1f).setDuration(160).setInterpolator(EASE_MOVE).start();
+                    // Its own animator, so the row's move animation (view.animate()) can't cut the settle short.
+                    android.animation.ObjectAnimator settle = android.animation.ObjectAnimator.ofPropertyValuesHolder(
+                            vh.itemView,
+                            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1f),
+                            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f));
+                    settle.setDuration(160);
+                    settle.setInterpolator(EASE_MOVE);
+                    settle.start();
+                    if (cancelled) {
+                        resetDrag();
+                        rebuild();
+                        return;
+                    }
                     if (handedOff) {
                         // The activity carries the task on; this list only puts its rows back. The row stays
                         // hidden: binding it again shows it.
@@ -1896,8 +1921,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 private void resetDrag() {
                     arrowShown = 0f;
                     handedOff = false;
+                    cancelled = false;
                     draggedView = null;
                     handOff = null;
+                    cancelDrag = null;
                     if (overTab != null) listener.dragOverListTab(-1, -1, null);
                     overTab = null;
                     dragFrom = -1;

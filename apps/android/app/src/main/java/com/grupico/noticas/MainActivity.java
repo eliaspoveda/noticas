@@ -304,15 +304,28 @@ public final class MainActivity extends Activity
     protected void onResume() {
         super.onResume();
         drainReminderActions();
+        if (toasts != null) toasts.resume();
         if (BuildConfig.AUTHENTICATED && signedIn) {
             requestSync();
         }
+        // While in view, other devices' changes are looked for every 20 s, as the web app does (sync.wake).
+        mainHandler.removeCallbacks(periodicSync);
+        mainHandler.postDelayed(periodicSync, 20_000L);
     }
+
+    private final Runnable periodicSync = new Runnable() {
+        @Override public void run() {
+            if (BuildConfig.AUTHENTICATED && signedIn && !syncInFlight && carry == null) requestSync();
+            mainHandler.postDelayed(this, 20_000L);
+        }
+    };
 
     @Override
     protected void onStop() {
         // The audio device is released at once while Noticas is out of view, as the web app did when hidden.
         Sounds.release();
+        mainHandler.removeCallbacks(periodicSync);
+        if (toasts != null) toasts.pause();
         super.onStop();
     }
 

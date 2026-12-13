@@ -174,6 +174,7 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
   an edit of yours that a newer one replaced gives its notice with Show (Recently deleted), a list that is full
   puts what you added in a list of your own beside it, a change that can't be merged and one that removes more than
   the trash holds keep a recovery copy, each with the web's words.
+- While in view, the app looks for other devices' changes every 20 s, as the web does; before, only on opening.
 - Recently deleted shows deletions made in shared lists after a sync, as on the web. Before, the phone dropped them,
   and its next upload of that list removed them from the list's Recently deleted for everyone.
 

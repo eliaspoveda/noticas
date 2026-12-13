@@ -41,6 +41,34 @@ final class ToastStack {
         View view;
         Runnable expire;
         boolean undo;
+        boolean timed;
+        long remaining;
+        long startedAt;
+    }
+
+    // While Noticas is out of view a toast's timer waits, as the web's does while the page is hidden (toasts.js).
+    private boolean hidden;
+
+    void pause() {
+        hidden = true;
+        long now = android.os.SystemClock.uptimeMillis();
+        for (Entry e : entries) {
+            if (!e.timed || e.startedAt == 0) continue;
+            handler.removeCallbacks(e.expire);
+            e.remaining = Math.max(0, e.remaining - (now - e.startedAt));
+            e.startedAt = 0;
+        }
+    }
+
+    void resume() {
+        hidden = false;
+        for (Entry e : entries) startTimer(e);
+    }
+
+    private void startTimer(Entry e) {
+        if (!e.timed || hidden || e.startedAt != 0) return;
+        e.startedAt = android.os.SystemClock.uptimeMillis();
+        handler.postDelayed(e.expire, e.remaining);
     }
 
     ToastStack(Context ctx, FrameLayout parent) {
@@ -191,7 +219,9 @@ final class ToastStack {
         box.setTranslationY(UiStyle.dp(ctx, 6));
         box.animate().alpha(1f).translationY(0f).setDuration(260).setInterpolator(EASE).start();
         entry.expire = () -> remove(entry, true);
-        if (!stays) handler.postDelayed(entry.expire, undo ? UNDO_MS : TIMED_MS);
+        entry.timed = !stays;
+        entry.remaining = undo ? UNDO_MS : TIMED_MS;
+        startTimer(entry);
     }
 
     private void remove(Entry entry, boolean animate) {

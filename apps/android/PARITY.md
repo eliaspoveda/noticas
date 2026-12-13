@@ -84,7 +84,8 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
       subtask drag handles, reminder picker Back to the date view, the sheet's compact 36px Save and 4/12/16/20 footer.
       Links (16px apart) and image tiles (8px gap)
       wrap as on the web. The task page and sheet fade their cut-off bottom over
-      32px. Open: "Add subtask" draft line.
+      32px. "Add subtask" on a saved task saves what's typed when it loses focus or the page closes, and a
+      second Add subtask grows in under it once it has text (task-screen.js showDraftAdd).
 - [x] Board: description clamp 6 lines, reminder chip opens the picker, image opens the viewer, single image
       keeps its shape, subtask indent only under its parent; the empty-list hint is centred on phones as on the web; an
       empty category shows the dashed "+ Add list" slot; notes share the list's height as note-clamp.js does; untitled

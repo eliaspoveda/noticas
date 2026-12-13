@@ -879,6 +879,8 @@ final class TaskAndNoteScreens {
         rrlp.topMargin = UiStyle.dp(ctx, 10);
         panel.addView(remRow, rrlp);
 
+        // The subtask being typed in Add subtask, saved when the page closes as when the field loses focus.
+        final Runnable[] commitSubDraft = {null};
         final Runnable[] refreshReminder = new Runnable[1];
         refreshReminder[0] = () -> {
             remRow.removeAllViews();
@@ -1024,27 +1026,69 @@ final class TaskAndNoteScreens {
 
                 EditText newSub = borderlessInput(ctx, p, fonts, "Add subtask", 15, true);
                 newSub.setImeOptions(EditorInfo.IME_ACTION_DONE);
+                // Saves what's typed; `keepOpen` leaves the line focused and empty for the next, as Enter does.
+                java.util.function.Consumer<Boolean> commit = keepOpen -> {
+                    String st = newSub.getText().toString().trim();
+                    if (st.isEmpty()) return;
+                    try {
+                        host.dispatch(new JSONObject()
+                                .put("type", "task.subtask.add")
+                                .put("listId", curList[0].optString("id"))
+                                .put("parentId", taskId)
+                                .put("title", st));
+                    } catch (JSONException ignored) {}
+                    newSub.setText("");
+                    refocusAddSubtask[0] = keepOpen;
+                    subtasksCol.postDelayed(renderSubtasks[0], 120L);
+                };
+                commitSubDraft[0] = () -> commit.accept(false);
                 newSub.setOnEditorActionListener((v, actionId, ev) -> {
                     if (actionId == EditorInfo.IME_ACTION_DONE) {
-                        String st = newSub.getText().toString().trim();
-                        if (!st.isEmpty()) {
-                            try {
-                                host.dispatch(new JSONObject()
-                                        .put("type", "task.subtask.add")
-                                        .put("listId", curList[0].optString("id"))
-                                        .put("parentId", taskId)
-                                        .put("title", st));
-                            } catch (JSONException ignored) {}
-                            newSub.setText("");
-                            refocusAddSubtask[0] = true;
-                            subtasksCol.postDelayed(renderSubtasks[0], 120L);
-                        }
+                        if (newSub.getText().toString().trim().isEmpty()) newSub.clearFocus();
+                        else commit.accept(true);
                         return true;
                     }
                     return false;
                 });
+                newSub.setOnFocusChangeListener((v, has) -> { if (!has) commit.accept(false); });
                 addSubRow.addView(newSub, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 subtasksCol.addView(addSubRow);
+
+                // Once the subtask being typed has a title, Add subtask grows in under it for the next (task-screen.js
+                // showDraftAdd), and stays if the title is erased again. Pressing it saves this one and opens the next.
+                LinearLayout nextRow = new LinearLayout(ctx);
+                nextRow.setOrientation(LinearLayout.HORIZONTAL);
+                nextRow.setGravity(Gravity.CENTER_VERTICAL);
+                nextRow.setMinimumHeight(UiStyle.dp(ctx, 48));
+                View nSq = new View(ctx);
+                nSq.setBackground(UiStyle.sharpBox(0x00000000, p.quietIcon, UiStyle.dp(ctx, 1.4f)));
+                LinearLayout.LayoutParams nslp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 15), UiStyle.dp(ctx, 15));
+                nslp.rightMargin = UiStyle.dp(ctx, 12);
+                nextRow.addView(nSq, nslp);
+                TextView nText = new TextView(ctx);
+                nText.setText("Add subtask");
+                nText.setTypeface(fonts.regular);
+                nText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                nText.setTextColor(p.quietIcon);
+                nextRow.addView(nText);
+                nextRow.setVisibility(View.GONE);
+                nextRow.setOnClickListener(v -> {
+                    commit.accept(true);
+                    newSub.requestFocus();
+                });
+                subtasksCol.addView(nextRow);
+                newSub.addTextChangedListener(new TextWatcher() {
+                    @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
+                    @Override public void onTextChanged(CharSequence c, int a, int b, int d) {}
+                    @Override public void afterTextChanged(Editable e) {
+                        if (nextRow.getVisibility() == View.VISIBLE || e.toString().trim().isEmpty()) return;
+                        nextRow.setVisibility(View.VISIBLE);
+                        nextRow.setAlpha(0f);
+                        nextRow.setTranslationY(-UiStyle.dp(ctx, 8));
+                        nextRow.animate().alpha(1f).translationY(0).setDuration(150)
+                                .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start();
+                    }
+                });
                 if (refocusAddSubtask[0]) {
                     refocusAddSubtask[0] = false;
                     newSub.requestFocus();
@@ -1056,6 +1100,7 @@ final class TaskAndNoteScreens {
         // Auto-save helper
         Runnable flushEdits = () -> {
             if (deletedOrClosed[0]) return;
+            if (commitSubDraft[0] != null) commitSubDraft[0].run();
             String nt = titleInput.getText().toString().trim();
             if (nt.isEmpty()) nt = savedTitle[0];
             String nd = detailsInput.getText().toString();

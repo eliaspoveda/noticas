@@ -148,6 +148,19 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         rv.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
         SingleListAdapter listAdapter = new SingleListAdapter();
         rv.setAdapter(listAdapter);
+        // Completed rows revealed by opening the section run their own fade; the stock add fade would wait for
+        // the moves and then override it.
+        rv.setItemAnimator(new androidx.recyclerview.widget.DefaultItemAnimator() {
+            @Override
+            public boolean animateAdd(RecyclerView.ViewHolder holder) {
+                if (holder.itemView.getTag() == REVEAL_TAG) {
+                    holder.itemView.setTag(null);
+                    dispatchAddFinished(holder);
+                    return false;
+                }
+                return super.animateAdd(holder);
+            }
+        });
         listAdapter.createDragHelper().attachToRecyclerView(rv);
 
         srl.addView(rv, new ViewGroup.LayoutParams(
@@ -302,6 +315,11 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
     private static final int ITEM_TASK = 1;
     private static final int ITEM_NOTE = 2;
+    private static final android.view.animation.Interpolator COMPLETED_OPEN =
+            new android.view.animation.PathInterpolator(.2f, 0f, 0f, 1f);
+    private static final android.view.animation.Interpolator EASE_MOVE =
+            new android.view.animation.PathInterpolator(.4f, 0f, .2f, 1f);
+    private static final Object REVEAL_TAG = new Object();
     private static final int ITEM_COMPLETED_HEADER = 3;
     private static final int ITEM_EMPTY = 4;
     private static final int ITEM_SHOW_MORE = 5;
@@ -356,6 +374,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
     private final class SingleListAdapter extends RecyclerView.Adapter<SingleListAdapter.RowHolder> {
         private final List<Row> rows = new ArrayList<>();
+        private String togglingList;
+        private boolean togglingOpen;
+        private long toggleAt;
         // The boxes and rows on screen by task, for a parent's subtasks to tick with it.
         private final java.util.Map<String, TaskCheckboxView> boxes = new java.util.HashMap<>();
         private final java.util.Map<String, View> rowViews = new java.util.HashMap<>();
@@ -447,6 +468,47 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             this.currentList = list;
             this.is24Hour = is24Hour;
             rebuild();
+        }
+
+        private boolean inCompletedSection(int position) {
+            for (int i = position - 1; i >= 0; i--) {
+                int t = rows.get(i).type;
+                if (t == ITEM_COMPLETED_HEADER) return true;
+                if (t != ITEM_TASK && t != ITEM_SHOW_MORE) return false;
+            }
+            return false;
+        }
+
+        // Opening eases in and settles (300ms cubic(.2,0,0,1)); closing fades the rows first, then folds (240ms).
+        private void toggleCompleted(String listId) {
+            boolean opening = !expandedCompleted.contains(listId);
+            togglingList = listId;
+            togglingOpen = opening;
+            toggleAt = android.os.SystemClock.uptimeMillis();
+            if (opening) {
+                expandedCompleted.add(listId);
+                rebuild();
+                return;
+            }
+            if (recycler != null) {
+                for (int i = 0; i < recycler.getChildCount(); i++) {
+                    View child = recycler.getChildAt(i);
+                    int pos = recycler.getChildAdapterPosition(child);
+                    if (pos < 0 || pos >= rows.size() || !rows.get(pos).listId.equals(listId) || !inCompletedSection(pos)) continue;
+                    child.animate().alpha(0f).translationY(-UiStyle.dp(child.getContext(), 8)).setDuration(150)
+                            .setInterpolator(new android.view.animation.PathInterpolator(.42f, 0f, 1f, 1f)).start();
+                }
+            }
+            recyclerPost(() -> {
+                expandedCompleted.remove(listId);
+                completedShown.remove(listId);
+                rebuild();
+            }, 150);
+        }
+
+        private void recyclerPost(Runnable r, long delay) {
+            if (recycler != null) recycler.postDelayed(r, delay);
+            else r.run();
         }
 
         private void rebuild() {
@@ -670,6 +732,19 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             Row row = rows.get(position);
             Context ctx = h.root.getContext();
             h.root.removeAllViews();
+            h.root.animate().cancel();
+            h.root.setTag(null);
+            h.root.setAlpha(1f);
+            h.root.setTranslationY(0f);
+            if (togglingOpen && row.listId.equals(togglingList) && inCompletedSection(position)
+                    && android.os.SystemClock.uptimeMillis() - toggleAt < 200) {
+                // The rows fade in and drift down just behind the opening height.
+                h.root.setTag(REVEAL_TAG);
+                h.root.setAlpha(0f);
+                h.root.setTranslationY(-UiStyle.dp(ctx, 8));
+                h.root.animate().alpha(1f).translationY(0f).setStartDelay(40).setDuration(260)
+                        .setInterpolator(COMPLETED_OPEN).start();
+            }
             h.root.setBackgroundColor(palette.background);
 
             if (row.type == ITEM_EMPTY) {
@@ -874,6 +949,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             hdr.setPadding(UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 6));
 
             TriangleChevronView chevron = new TriangleChevronView(ctx, palette.quietIcon, row.completedExpanded);
+            // A header redrawn mid-turn carries on turning from where the tapped one was.
+            if (row.listId.equals(togglingList) && togglingOpen == row.completedExpanded) chevron.turn(togglingOpen, toggleAt);
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
             clp.rightMargin = UiStyle.dp(ctx, 18);
             hdr.addView(chevron, clp);
@@ -888,11 +965,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             hdr.setOnClickListener(v -> {
                 if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 Sounds.play(expandedCompleted.contains(row.listId) ? "completedClose" : "completedOpen");
-                if (expandedCompleted.contains(row.listId)) {
-                    expandedCompleted.remove(row.listId);
-                    completedShown.remove(row.listId);
-                } else expandedCompleted.add(row.listId);
-                rebuild();
+                boolean opening = !expandedCompleted.contains(row.listId);
+                chevron.turn(opening, android.os.SystemClock.uptimeMillis());
+                toggleCompleted(row.listId);
             });
 
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -1052,7 +1127,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         private final float density;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
-        private final boolean expanded;
+        private boolean expanded;
+        private long turnStart = -1;
 
         TriangleChevronView(Context ctx, int color, boolean expanded) {
             super(ctx);
@@ -1069,7 +1145,16 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             float w = 6f * density;
             float h = 8f * density;
             canvas.save();
-            if (expanded) canvas.rotate(90f, cx, cy);
+            float angle = expanded ? 90f : 0f;
+            if (turnStart >= 0) {
+                long dur = expanded ? 300 : 240;
+                float t = Math.min(1f, (android.os.SystemClock.uptimeMillis() - turnStart) / (float) dur);
+                float k = (expanded ? COMPLETED_OPEN : EASE_MOVE).getInterpolation(t);
+                angle = expanded ? 90f * k : 90f * (1f - k);
+                if (t < 1f) postInvalidateOnAnimation();
+                else turnStart = -1;
+            }
+            canvas.rotate(angle, cx, cy);
             path.reset();
             path.moveTo(cx - w * 0.5f, cy - h * 0.5f);
             path.lineTo(cx + w * 0.5f, cy);
@@ -1077,6 +1162,13 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             path.close();
             canvas.drawPath(path, paint);
             canvas.restore();
+        }
+
+        void turn(boolean open, long startedAt) {
+            expanded = open;
+            long dur = open ? 300 : 240;
+            turnStart = android.os.SystemClock.uptimeMillis() - startedAt < dur ? startedAt : -1;
+            invalidate();
         }
     }
 }

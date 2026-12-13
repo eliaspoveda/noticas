@@ -313,4 +313,18 @@ public final class NoticasCoreJniTest {
             assertFalse(cloud.sharedCategories.containsKey(scId));
         }
     }
+
+    @Test
+    public void httpsClientInitializesWebPkiRootsAndReturnsCleanUnreachableError() throws Exception {
+        int closedPort;
+        try (java.net.ServerSocket probe = new java.net.ServerSocket(0)) {
+            closedPort = probe.getLocalPort();
+        }
+        String dir = java.nio.file.Files.createTempDirectory("noticas-https-test-").toFile().getAbsolutePath();
+        String raw = NoticasCore.nativeSignIn(
+                dir, "https://127.0.0.1:" + closedPort, "sb_publishable_test", "alice@example.com", "password1234");
+        JSONObject res = new JSONObject(raw);
+        assertFalse(res.getBoolean("ok"));
+        assertFalse(res.optString("error").isEmpty());
+    }
 }

@@ -1276,10 +1276,89 @@ public final class MainActivity extends Activity
     }
 
     @Override
-    public void onToggleTask(String taskId) {
+    public void onToggleTask(String taskId, boolean completing, long lastTickMs) {
+        JSONObject action;
         try {
-            dispatch(new JSONObject().put("type", "task.toggle").put("id", taskId));
-        } catch (JSONException ignored) {}
+            action = new JSONObject().put("type", "task.toggle").put("id", taskId);
+        } catch (JSONException e) {
+            return;
+        }
+        // The sound rings now, with the tick; the row stays in place until its tick (and its subtasks') has
+        // finished, then moves (app.js animateTaskStatus). Completions in a quick run all wait until the run has
+        // paused for a second, and a cleared list's last row until its celebration is over.
+        // Tapped again while it still waits in place: the tick is taken back, and nothing changes.
+        for (JSONObject held : heldToggles) {
+            if (taskId.equals(held.optString("id"))) {
+                heldToggles.remove(held);
+                Sounds.play(completing ? "complete" : "reopen");
+                if (heldToggles.isEmpty()) mainHandler.removeCallbacks(flushToggles);
+                return;
+            }
+        }
+        playActionSound(action);
+        boolean run = completing && !heldToggles.isEmpty();
+        long delay = 600 + lastTickMs;
+        if (run) delay = Math.max(delay, 1000);
+        if (completing && clearsList(taskId)) {
+            long celebrateAt = lastTickMs + Sounds.CLEARED_PAUSE_MS;
+            delay = Math.max(delay, celebrateAt + 944);
+            if (boardAdapter != null) {
+                String listId = listIdOfTask(taskId);
+                mainHandler.postDelayed(() -> boardAdapter.celebrateCleared(listId), celebrateAt);
+            }
+        }
+        heldToggles.add(action);
+        mainHandler.removeCallbacks(flushToggles);
+        mainHandler.postDelayed(flushToggles, delay);
+    }
+
+    private final List<JSONObject> heldToggles = new ArrayList<>();
+
+    private boolean isHeld(String taskId) {
+        if (taskId == null || taskId.isEmpty()) return false;
+        for (JSONObject a : heldToggles) if (taskId.equals(a.optString("id"))) return true;
+        return false;
+    }
+    private final Runnable flushToggles = () -> {
+        List<JSONObject> actions = new ArrayList<>(heldToggles);
+        heldToggles.clear();
+        for (JSONObject a : actions) dispatchQuietly(a);
+    };
+
+    // Whether ticking this task leaves its list with nothing open, counting ticks still held in place.
+    private boolean clearsList(String taskId) {
+        JSONObject[] listOut = new JSONObject[1];
+        JSONObject task = findTaskObj(taskId, listOut);
+        if (task == null || listOut[0] == null) return false;
+        java.util.Set<String> held = new java.util.HashSet<>();
+        for (JSONObject a : heldToggles) held.add(a.optString("id"));
+        JSONArray tasks = listOut[0].optJSONArray("tasks");
+        for (int i = 0; tasks != null && i < tasks.length(); i++) {
+            JSONObject t = tasks.optJSONObject(i);
+            if (t == null || t.optBoolean("done")) continue;
+            String id = t.optString("id");
+            if (id.equals(taskId) || taskId.equals(t.optString("parentId"))) continue;
+            if (held.contains(id) || held.contains(t.optString("parentId"))) continue;
+            return false;
+        }
+        return true;
+    }
+
+    private String listIdOfTask(String taskId) {
+        JSONObject[] listOut = new JSONObject[1];
+        findTaskObj(taskId, listOut);
+        return listOut[0] != null ? listOut[0].optString("id") : "";
+    }
+
+    // A change whose sound and toast were already given.
+    private void dispatchQuietly(JSONObject action) {
+        ioPool.execute(() -> {
+            String raw = NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis());
+            mainHandler.post(() -> {
+                applyCoreResponse(raw);
+                if (BuildConfig.AUTHENTICATED && signedIn) requestSync();
+            });
+        });
     }
 
     @Override
@@ -1524,13 +1603,7 @@ public final class MainActivity extends Activity
             return;
         }
         // Not "undo" itself, so the action's own sound is skipped: undo already played.
-        ioPool.execute(() -> {
-            String raw = NoticasCore.nativeTransition(storageDir, restore.toString(), System.currentTimeMillis());
-            mainHandler.post(() -> {
-                applyCoreResponse(raw);
-                if (BuildConfig.AUTHENTICATED && signedIn) requestSync();
-            });
-        });
+        dispatchQuietly(restore);
     }
 
     private JSONObject findCategoryObj(String id) {
@@ -1599,6 +1672,7 @@ public final class MainActivity extends Activity
                 for (int i = 0; tasks != null && i < tasks.length(); i++) {
                     JSONObject t = tasks.optJSONObject(i);
                     if (t == null || t.optBoolean("done")) continue;
+                    if (isHeld(t.optString("id")) || isHeld(t.optString("parentId"))) continue;
                     if (id.equals(t.optString("parentId"))) open++;
                     else if (!id.equals(t.optString("id"))) othersOpen = true;
                 }

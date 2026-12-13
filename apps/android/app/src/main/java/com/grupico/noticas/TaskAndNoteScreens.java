@@ -726,6 +726,7 @@ final class TaskAndNoteScreens {
                         TaskCheckboxView scb = new TaskCheckboxView(ctx, true);
                         scb.bind(sub.optBoolean("done"), p, false, host.hapticsEnabled());
                         scb.setOnClickListener(v -> {
+                            if (!scb.isChecked() && host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
                             scb.animateToggleFeedback();
                             try {
                                 host.dispatch(new JSONObject().put("type", "task.toggle").put("id", subId));
@@ -834,6 +835,7 @@ final class TaskAndNoteScreens {
         cb.setOnClickListener(v -> {
             flushEdits.run();
             deletedOrClosed[0] = true;
+            if (!cb.isChecked() && host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
             cb.animateToggleFeedback();
             dialog.dismiss();
             try {

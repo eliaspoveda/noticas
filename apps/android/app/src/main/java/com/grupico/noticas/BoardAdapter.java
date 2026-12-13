@@ -50,7 +50,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         void onListMenu(View anchor, String listId, String listName, boolean isNotes, boolean isShared);
         void onListShare(String listId);
         void onQuickAdd(String listId, boolean isNotes);
-        void onToggleTask(String taskId);
+        /** A box was ticked or unticked; its motion has started, and the last subtask ticks `lastTickMs` from now. */
+        void onToggleTask(String taskId, boolean completing, long lastTickMs);
         void onOpenItem(String listId, String taskId, boolean isNotes);
         void onReorderTask(String taskId, String targetListId, String afterTaskId, boolean first);
         void onRefreshSync();
@@ -193,6 +194,16 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         }
 
         h.listAdapter.bindList(list, use24Hour);
+        h.listAdapter.recycler = h.rv;
+        pagesByList.put(listId, h.listAdapter);
+    }
+
+    private final java.util.Map<String, SingleListAdapter> pagesByList = new java.util.HashMap<>();
+
+    /** The cleared list's celebration, on its open tasks' card while the last row waits to move. */
+    void celebrateCleared(String listId) {
+        SingleListAdapter page = pagesByList.get(listId);
+        if (page != null && page.currentList != null && listId.equals(page.currentList.optString("id"))) page.celebrate();
     }
 
     private void bindTabletHeader(
@@ -334,8 +345,92 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
     private final class SingleListAdapter extends RecyclerView.Adapter<SingleListAdapter.RowHolder> {
         private final List<Row> rows = new ArrayList<>();
+        // The boxes and rows on screen by task, for a parent's subtasks to tick with it.
+        private final java.util.Map<String, TaskCheckboxView> boxes = new java.util.HashMap<>();
+        private final java.util.Map<String, View> rowViews = new java.util.HashMap<>();
         private JSONObject currentList;
         private boolean is24Hour = true;
+        RecyclerView recycler;
+
+        // .list-cleared .cleared-card: a band of accent light sweeps across the open tasks' card (480ms from 34ms),
+        // then the card glows at its edge and surface (700ms from 244ms, peaking at 12%).
+        void celebrate() {
+            if (recycler == null || !recycler.isAttachedToWindow()) return;
+            android.graphics.Rect card = null;
+            for (Row r : rows) {
+                if (r.type == ITEM_COMPLETED_HEADER) break;
+                if (r.type != ITEM_TASK) continue;
+                View v = rowViews.get(r.taskId);
+                if (v == null || !v.isAttachedToWindow()) continue;
+                android.graphics.Rect b = new android.graphics.Rect(0, 0, v.getWidth(), v.getHeight());
+                recycler.offsetDescendantRectToMyCoords(v, b);
+                if (card == null) card = b;
+                else card.union(b);
+            }
+            if (card == null) return;
+            final android.graphics.Rect area = card;
+            float density = recycler.getResources().getDisplayMetrics().density;
+            int accent = palette.accent;
+            final float[] now = {0f};
+            android.graphics.drawable.Drawable light = new android.graphics.drawable.Drawable() {
+                final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                final android.view.animation.PathInterpolator inOut = new android.view.animation.PathInterpolator(.42f, 0f, .58f, 1f);
+                final android.view.animation.PathInterpolator out = new android.view.animation.PathInterpolator(0f, 0f, .58f, 1f);
+                @Override public void draw(@NonNull android.graphics.Canvas c) {
+                    float t = now[0];
+                    c.save();
+                    c.clipRect(area);
+                    float g = (t - 244f) / 700f;
+                    if (g >= 0f && g <= 1f) {
+                        float e = out.getInterpolation(g);
+                        float w = e < .12f ? e / .12f : 1f - (e - .12f) / .88f;
+                        paint.setStyle(android.graphics.Paint.Style.FILL);
+                        paint.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(accent, Math.round(255 * .07f * w)));
+                        c.drawRect(area, paint);
+                        paint.setStyle(android.graphics.Paint.Style.STROKE);
+                        paint.setStrokeWidth(density);
+                        paint.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(accent, Math.round(255 * w)));
+                        c.drawRect(area.left + density / 2, area.top + density / 2, area.right - density / 2, area.bottom - density / 2, paint);
+                    }
+                    float sw = (t - 34f) / 480f;
+                    if (sw >= 0f && sw <= 1f) {
+                        // The band is three widths wide and slides from right to left across its background.
+                        float width = area.width();
+                        float pos = inOut.getInterpolation(sw);
+                        float bandCenter = area.left + width * (-.5f + 2f * pos) ;
+                        float half = width * .3f;
+                        int peak = androidx.core.graphics.ColorUtils.setAlphaComponent(accent, Math.round(255 * .32f));
+                        android.graphics.LinearGradient lg = new android.graphics.LinearGradient(
+                                bandCenter - half, 0, bandCenter + half, 0,
+                                new int[]{0, peak, 0}, new float[]{0f, .5f, 1f}, android.graphics.Shader.TileMode.CLAMP);
+                        paint.setStyle(android.graphics.Paint.Style.FILL);
+                        paint.setShader(lg);
+                        c.drawRect(area, paint);
+                        paint.setShader(null);
+                    }
+                    c.restore();
+                }
+                @Override public void setAlpha(int a) {}
+                @Override public void setColorFilter(android.graphics.ColorFilter f) {}
+                @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+            };
+            light.setBounds(0, 0, recycler.getWidth(), recycler.getHeight());
+            recycler.getOverlay().add(light);
+            android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(0f, 944f);
+            va.setDuration(944);
+            va.setInterpolator(new android.view.animation.LinearInterpolator());
+            va.addUpdateListener(a -> {
+                now[0] = (float) a.getAnimatedValue();
+                light.invalidateSelf();
+                recycler.invalidate();
+            });
+            va.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(android.animation.Animator a) {
+                    recycler.getOverlay().remove(light);
+                }
+            });
+            va.start();
+        }
 
         void bindList(JSONObject list, boolean is24Hour) {
             this.currentList = list;
@@ -447,6 +542,47 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             diff.dispatchUpdatesTo(this);
         }
 
+        // The task's open subtasks tick in turn from the top, 70ms apart, closer for many so all fit in 400ms
+        // (app.js subtaskCascade). Returns when the last one ticks.
+        private long cascadeSubtasks(Row parent) {
+            if (parent.isSubtask) return 0;
+            int at = -1;
+            for (int i = 0; i < rows.size(); i++) if (rows.get(i) == parent) { at = i; break; }
+            if (at < 0) return 0;
+            List<Row> open = new ArrayList<>();
+            for (int i = at + 1; i < rows.size() && rows.get(i).type == ITEM_TASK && rows.get(i).isSubtask; i++) {
+                if (!rows.get(i).done) open.add(rows.get(i));
+            }
+            if (open.isEmpty()) return 0;
+            float step = Math.min(70f, 400f / open.size());
+            long last = 0;
+            for (int i = 0; i < open.size(); i++) {
+                long delay = Math.round((i + 1) * step);
+                TaskCheckboxView box = boxes.get(open.get(i).taskId);
+                View rowView = rowViews.get(open.get(i).taskId);
+                if (box != null && box.isAttachedToWindow()) box.playCompletion(delay);
+                if (rowView != null && rowView.isAttachedToWindow()) glowRow(rowView, delay);
+                last = delay;
+            }
+            return last;
+        }
+
+        // completion-glow: the row warms to 5% ink at 27% of 540ms and back.
+        private void glowRow(View slice, long delay) {
+            int base = palette.surface;
+            int warm = androidx.core.graphics.ColorUtils.blendARGB(base, palette.foreground, .05f);
+            android.animation.ValueAnimator glow = android.animation.ValueAnimator.ofFloat(0f, 1f);
+            glow.setDuration(540);
+            glow.setStartDelay(delay);
+            glow.setInterpolator(new android.view.animation.PathInterpolator(0f, 0f, .58f, 1f));
+            glow.addUpdateListener(a -> {
+                float f = (float) a.getAnimatedValue();
+                float w = f < .27f ? f / .27f : 1f - (f - .27f) / .73f;
+                slice.setBackgroundColor(androidx.core.graphics.ColorUtils.blendARGB(base, warm, w));
+            });
+            glow.start();
+        }
+
         private Row buildTaskRow(
                 String listId, String listSharedId, boolean isViewer,
                 boolean first, boolean last, boolean topGap, JSONObject t, long nowMs, java.util.Map<String, String> parents) {
@@ -532,10 +668,21 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
             TaskCheckboxView cb = new TaskCheckboxView(ctx, row.isSubtask);
             cb.bind(row.done, palette, row.isViewer, hapticsEnabled);
+            boxes.put(row.taskId, cb);
+            rowViews.put(row.taskId, slice);
             if (!row.isViewer) {
                 cb.setOnClickListener(v -> {
-                    cb.animateToggleFeedback();
-                    listener.onToggleTask(row.taskId);
+                    boolean completing = !cb.isChecked();
+                    long lastTick = 0;
+                    if (completing) {
+                        if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
+                        cb.playCompletion(0);
+                        glowRow(slice, 0);
+                        lastTick = cascadeSubtasks(row);
+                    } else {
+                        cb.playReopen();
+                    }
+                    listener.onToggleTask(row.taskId, completing, lastTick);
                 });
             }
             LinearLayout.LayoutParams cblp = new LinearLayout.LayoutParams(

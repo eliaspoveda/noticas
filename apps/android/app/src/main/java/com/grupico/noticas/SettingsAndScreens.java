@@ -94,6 +94,7 @@ final class SettingsAndScreens {
         JSONArray searchSync(String query);
         void jumpToItem(String categoryId, String listId, String taskId, boolean isNote);
         void showListWhenAdded(String listId);
+        long lastExportMillis();
         void openSharingOffers();
         void openCategorySharing(JSONObject category);
         void requestExportBackup(String format);
@@ -1496,103 +1497,222 @@ final class SettingsAndScreens {
         ScrollView scroll = new ScrollView(ctx);
         LinearLayout body = new LinearLayout(ctx);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 32));
+        body.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 32));
         scroll.addView(body);
 
-        body.addView(fieldLabel(ctx, p, fonts, "Export"));
-        body.addView(navRow(ctx, p, fonts, "Export backup (.zip)", "Full tasks, notes & images", () -> {
+        // .backups-export: what a backup is, Export backup beside Export as Markdown, the last export, the hint.
+        LinearLayout export = new LinearLayout(ctx);
+        export.setOrientation(LinearLayout.VERTICAL);
+        export.setPadding(UiStyle.dp(ctx, 20), 0, UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 12));
+        export.addView(dataText(ctx, p, fonts,
+                "A backup is a file with all your categories, lists and tasks, and their images. Keep one somewhere safe, or use it to move your lists to another device.",
+                13, 0));
+        LinearLayout actions = new LinearLayout(ctx);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        Button exportBtn = new Button(ctx);
+        exportBtn.setText("Export backup");
+        UiStyle.stylePrimaryButton(exportBtn, ctx, p, fonts);
+        exportBtn.setOnClickListener(v -> {
             dlg.dismiss();
             host.requestExportBackup("backup");
-        }));
-        body.addView(navRow(ctx, p, fonts, "Export as Markdown (.md)", "Plain text summary", () -> {
+        });
+        actions.addView(exportBtn);
+        Button mdBtn = new Button(ctx);
+        mdBtn.setText("Export as Markdown");
+        UiStyle.styleSecondaryButton(mdBtn, ctx, p, fonts);
+        mdBtn.setTextColor(p.foreground);
+        mdBtn.setOnClickListener(v -> {
             dlg.dismiss();
             host.requestExportBackup("markdown");
-        }));
+        });
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mlp.leftMargin = UiStyle.dp(ctx, 8);
+        actions.addView(mdBtn, mlp);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        alp.topMargin = UiStyle.dp(ctx, 12);
+        export.addView(actions, alp);
+        long lastExport = host.lastExportMillis();
+        export.addView(dataText(ctx, p, fonts, lastExport > 0
+                ? "Last export from this device: " + exportedWhen(lastExport)
+                : "No export from this device yet", 12, 12));
+        export.addView(dataText(ctx, p, fonts,
+                "For Obsidian, Notion, Bear and other apps. Noticas can’t restore from it.", 12, 12));
+        body.addView(export);
 
-        body.addView(sectionHeader(ctx, p, fonts, "Import"));
-        body.addView(navRow(ctx, p, fonts, "Restore from backup", "Replace workspace from .zip/.json", () ->
+        body.addView(insetLine(ctx, p));
+        // Settings rows bleed into the page's 20dp sides, so they sit in a padded column.
+        LinearLayout navs = new LinearLayout(ctx);
+        navs.setOrientation(LinearLayout.VERTICAL);
+        navs.setPadding(UiStyle.dp(ctx, 20), 0, UiStyle.dp(ctx, 20), 0);
+        body.addView(navs);
+        navs.addView(settingsRow(ctx, p, fonts, "Restore from backup", null, true, () ->
                 UiStyle.showConfirmDialog(ctx, p, fonts,
-                        "Restore from backup",
-                        "Restoring a Noticas backup replaces your current workspace. Export a backup first if you want to keep your current data.",
-                        "Cancel", "Choose file", false, () -> {
+                        "Restore backup",
+                        "The workspace on this device, including its undo history, will be replaced. Export a backup first if you want to keep a copy.",
+                        "Cancel", "Choose backup file", false, () -> {
                             dlg.dismiss();
                             host.requestImportBackup();
                         })));
-        body.addView(navRow(ctx, p, fonts, "Import from Google Tasks", "Takeout Tasks.json", () ->
+        navs.addView(settingsRow(ctx, p, fonts, "Import from Google Tasks", null, true, () ->
                 UiStyle.showConfirmDialog(ctx, p, fonts,
                         "Import from Google Tasks",
-                        "Select the Tasks.json file exported from Google Takeout. Lists and tasks will be added to your workspace.",
+                        "Choose the Tasks.json file from a Google Takeout export. Its lists are added beside yours.",
                         "Cancel", "Choose file", false, () -> {
                             dlg.dismiss();
                             host.requestImportBackup();
                         })));
+        body.addView(insetLine(ctx, p));
 
-        // Storage meter (3 segments out of 512 KB cloud board budget)
-        body.addView(sectionHeader(ctx, p, fonts, "Storage"));
+        // .storage-section: how much of the 1 MB workspace each part takes, as a bar and a row for each part.
         StorageBreakdown sb = measureBoardStorage(host.currentBoard());
-        final int budgetBytes = 512 * 1024;
-
-        TextView summary = new TextView(ctx);
-        summary.setText(String.format(Locale.US, "%s used of 512 KB", formatBytes(sb.total)));
-        summary.setTypeface(fonts.medium);
-        summary.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        summary.setTextColor(p.foreground);
-        body.addView(summary);
-
+        final int budgetBytes = 1024 * 1024;
+        LinearLayout storage = new LinearLayout(ctx);
+        storage.setOrientation(LinearLayout.VERTICAL);
+        storage.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 20), 0);
+        TextView h3 = new TextView(ctx);
+        h3.setText("Storage");
+        h3.setTypeface(fonts.semiBold);
+        h3.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        h3.setTextColor(p.muted);
+        storage.addView(h3);
+        LinearLayout used = new LinearLayout(ctx);
+        used.setOrientation(LinearLayout.HORIZONTAL);
+        used.setGravity(Gravity.CENTER_VERTICAL);
+        used.setMinimumHeight(UiStyle.dp(ctx, 52));
+        TextView usedLabel = dataText(ctx, p, fonts, "Tasks and notes", 15, 0);
+        usedLabel.setTextColor(p.foreground);
+        used.addView(usedLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        used.addView(dataText(ctx, p, fonts, spaceUsage(sb.total / (double) budgetBytes), 13, 0));
+        storage.addView(used);
         StorageBarView bar = new StorageBarView(ctx, p, sb.active, sb.completed, sb.trash, budgetBytes);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 8));
-        blp.topMargin = UiStyle.dp(ctx, 10);
-        blp.bottomMargin = UiStyle.dp(ctx, 10);
-        body.addView(bar, blp);
-
-        TextView legend = new TextView(ctx);
-        legend.setText(String.format(Locale.US,
-                "Active: %s  ·  Completed: %s  ·  Trash: %s",
-                formatBytes(sb.active), formatBytes(sb.completed), formatBytes(sb.trash)));
-        legend.setTypeface(fonts.regular);
-        legend.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        legend.setTextColor(p.muted);
-        body.addView(legend);
-
-        LinearLayout cleanRow = new LinearLayout(ctx);
-        cleanRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams crlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        crlp.topMargin = UiStyle.dp(ctx, 14);
-
-        Button cleanCompleted = new Button(ctx);
-        cleanCompleted.setText("Delete completed");
-        UiStyle.styleSecondaryButton(cleanCompleted, ctx, p, fonts);
-        cleanCompleted.setOnClickListener(v -> UiStyle.showConfirmDialog(
-                ctx, p, fonts, "Delete all completed tasks",
-                "Move all completed tasks across all personal lists to Recently deleted?",
-                "Cancel", "Delete", true, () -> {
-                    clearAllCompleted(host);
-                    body.postDelayed(() -> renderSettingsTop(ctx, host, container, stack, dlg, 0), 140);
-                }));
-        cleanRow.addView(cleanCompleted);
-
-        Button emptyTrash = new Button(ctx);
-        emptyTrash.setText("Empty trash");
-        UiStyle.styleSecondaryButton(emptyTrash, ctx, p, fonts);
-        LinearLayout.LayoutParams etlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        etlp.leftMargin = UiStyle.dp(ctx, 8);
-        emptyTrash.setOnClickListener(v -> UiStyle.showConfirmDialog(
-                ctx, p, fonts, "Empty Recently deleted",
-                "Permanently delete all items in Recently deleted?",
-                "Cancel", "Empty", true, () -> {
-                    try {
-                        host.dispatch(new JSONObject().put("type", "trash.purge"));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 8));
+        blp.topMargin = UiStyle.dp(ctx, 4);
+        blp.bottomMargin = UiStyle.dp(ctx, 8);
+        storage.addView(bar, blp);
+        String[] names = {"Open", "Completed", "Recently deleted"};
+        int[] bytes = {sb.active, sb.completed, sb.trash};
+        int[] keys = {p.accent, StorageBarView.completedColor(p), p.quietIcon};
+        for (int i = 0; i < 3; i++) {
+            LinearLayout part = new LinearLayout(ctx);
+            part.setOrientation(LinearLayout.HORIZONTAL);
+            part.setGravity(Gravity.CENTER_VERTICAL);
+            part.setMinimumHeight(UiStyle.dp(ctx, 36));
+            View key = new View(ctx);
+            key.setBackgroundColor(keys[i]);
+            LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 10));
+            klp.rightMargin = UiStyle.dp(ctx, 10);
+            part.addView(key, klp);
+            TextView pn = dataText(ctx, p, fonts, names[i], 15, 0);
+            pn.setTextColor(p.foreground);
+            part.addView(pn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            part.addView(dataText(ctx, p, fonts, bytes[i] > 0 ? spaceUsage(bytes[i] / (double) budgetBytes) : "0%", 13, 0));
+            storage.addView(part);
+        }
+        int completedCount = countCompleted(host.currentBoard());
+        JSONArray trash = host.currentBoard() != null ? host.currentBoard().optJSONArray("trash") : null;
+        int purgeable = trash != null ? trash.length() : 0;
+        if (completedCount > 0) {
+            Button del = new Button(ctx);
+            del.setText("Delete completed tasks");
+            storageButton(del, ctx, p, fonts);
+            del.setOnClickListener(v -> UiStyle.showConfirmDialog(ctx, p, fonts, "Delete completed tasks?",
+                    "This permanently deletes " + completedCount + " completed " + (completedCount == 1 ? "task" : "tasks") + ".",
+                    "Cancel", "Delete", true, () -> {
+                        clearAllCompleted(host);
                         body.postDelayed(() -> renderSettingsTop(ctx, host, container, stack, dlg, 0), 140);
-                    } catch (JSONException ignored) {}
-                }));
-        cleanRow.addView(emptyTrash, etlp);
-        body.addView(cleanRow, crlp);
+                    }));
+            storage.addView(del, storageButtonParams(ctx));
+        }
+        if (purgeable > 0) {
+            Button empty = new Button(ctx);
+            empty.setText("Empty Recently deleted");
+            storageButton(empty, ctx, p, fonts);
+            empty.setOnClickListener(v -> UiStyle.showConfirmDialog(ctx, p, fonts,
+                    purgeable == 1 ? "Delete 1 item forever?" : "Delete " + purgeable + " items forever?",
+                    "They can’t be restored afterwards, on any of your devices.",
+                    "Cancel", "Delete forever", true, () -> {
+                        try {
+                            host.dispatch(new JSONObject().put("type", "trash.purge"));
+                            body.postDelayed(() -> renderSettingsTop(ctx, host, container, stack, dlg, 0), 140);
+                        } catch (JSONException ignored) {}
+                    }));
+            storage.addView(empty, storageButtonParams(ctx));
+        }
+        storage.addView(dataText(ctx, p, fonts,
+                "When Noticas is full, it makes room by permanently deleting the oldest items in Recently deleted first.",
+                13, 12));
+        body.addView(storage);
 
         shell.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         return shell;
+    }
+
+    private static TextView dataText(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String text, int sp, int topDp) {
+        TextView tv = new TextView(ctx);
+        tv.setText(text);
+        tv.setTypeface(fonts.regular);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        tv.setLineSpacing(0, sp >= 15 ? 1f : 1.3f);
+        tv.setTextColor(p.muted);
+        tv.setPadding(0, UiStyle.dp(ctx, topDp), 0, 0);
+        return tv;
+    }
+
+    private static View insetLine(Context ctx, ThemePalette p) {
+        View v = new View(ctx);
+        v.setBackgroundColor(p.line);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 1));
+        lp.leftMargin = UiStyle.dp(ctx, 20);
+        lp.rightMargin = UiStyle.dp(ctx, 20);
+        lp.topMargin = UiStyle.dp(ctx, 4);
+        lp.bottomMargin = UiStyle.dp(ctx, 4);
+        v.setLayoutParams(lp);
+        return v;
+    }
+
+    private static void storageButton(Button b, Context ctx, ThemePalette p, UiStyle.Fonts fonts) {
+        UiStyle.styleSecondaryButton(b, ctx, p, fonts);
+        b.setTextColor(p.danger);
+        b.setBackground(UiStyle.sharpBox(0x00000000, p.danger, UiStyle.dp(ctx, 1)));
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+    }
+
+    private static LinearLayout.LayoutParams storageButtonParams(Context ctx) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = UiStyle.dp(ctx, 8);
+        return lp;
+    }
+
+    private static String spaceUsage(double share) {
+        return share < 0.01 ? "Less than 1%" : Math.min(100, Math.round(share * 100)) + "%";
+    }
+
+    // "today", "yesterday", else "18 Dec 2026" (backups.js exportedWhen).
+    private static String exportedWhen(long at) {
+        java.time.LocalDate day = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()).toLocalDate();
+        long days = java.time.temporal.ChronoUnit.DAYS.between(day, java.time.LocalDate.now());
+        if (days == 0) return "today";
+        if (days == 1) return "yesterday";
+        return day.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", Locale.getDefault()));
+    }
+
+    private static int countCompleted(JSONObject board) {
+        int n = 0;
+        JSONArray cats = board != null ? board.optJSONArray("categories") : null;
+        for (int i = 0; cats != null && i < cats.length(); i++) {
+            JSONArray lists = cats.optJSONObject(i).optJSONArray("lists");
+            for (int j = 0; lists != null && j < lists.length(); j++) {
+                JSONObject l = lists.optJSONObject(j);
+                if (l.optJSONObject("shared") != null || !l.optString("sharedId").isEmpty()) continue;
+                JSONArray ts = l.optJSONArray("tasks");
+                for (int k = 0; ts != null && k < ts.length(); k++) if (ts.optJSONObject(k).optBoolean("done")) n++;
+            }
+        }
+        return n;
     }
 
     private static void clearAllCompleted(Host host) {
@@ -1657,7 +1777,7 @@ final class SettingsAndScreens {
         protected void onDraw(Canvas canvas) {
             float w = getWidth();
             float h = getHeight();
-            paint.setColor(p.selection);
+            paint.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(p.foreground, 26));
             canvas.drawRect(0, 0, w, h, paint);
             float x = 0f;
             float aw = Math.min(w, w * (active / (float) budget));
@@ -1668,15 +1788,20 @@ final class SettingsAndScreens {
             }
             float cw = Math.min(w - x, w * (completed / (float) budget));
             if (cw > 0) {
-                paint.setColor(p.muted);
+                paint.setColor(completedColor(p));
                 canvas.drawRect(x, 0, x + cw, h, paint);
                 x += cw;
             }
             float tw = Math.min(w - x, w * (trash / (float) budget));
             if (tw > 0) {
-                paint.setColor(p.danger);
+                paint.setColor(p.quietIcon);
                 canvas.drawRect(x, 0, x + tw, h, paint);
             }
+        }
+
+        /** --accent 45% over the page. */
+        static int completedColor(ThemePalette p) {
+            return androidx.core.graphics.ColorUtils.blendARGB(p.background, p.accent, .45f);
         }
     }
 

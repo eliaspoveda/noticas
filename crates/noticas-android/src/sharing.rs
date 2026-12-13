@@ -807,6 +807,45 @@ fn category_lost(client: &SupabaseClient, token: &str, store: &mut LocalStore, a
     true
 }
 
+/// A shared list's deletions as the board's Recently deleted holds them.
+fn shared_trash_entries(content: &Value, cat_id: &str, list_id: &str, sid: &str) -> Vec<TrashEntry> {
+    content
+        .get("trash")
+        .and_then(|t| serde_json::from_value::<Vec<TrashEntry>>(t.clone()).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|mut e| {
+            e.category_id = Some(cat_id.to_string());
+            e.list_id = Some(list_id.to_string());
+            e.shared = Some(sid.to_string());
+            e
+        })
+        .collect()
+}
+
+/// Puts a shared list's contents on its pointer on the board, with this account's own reminders on its tasks.
+fn show_shared_content(list: &mut List, content: &Value) {
+    if let Some(n) = content.get("name").and_then(|v| v.as_str()) {
+        list.name = n.to_string();
+    }
+    list.kind = content.get("kind").and_then(|v| v.as_str()).map(|s| s.to_string());
+    if let Some(tv) = content.get("tasks") {
+        if let Ok(mut tasks) = serde_json::from_value::<Vec<Item>>(tv.clone()) {
+            if let Some(ref rems) = list.reminders {
+                for t in &mut tasks {
+                    if let Some(rv) = rems.get(&t.id) {
+                        if let Ok(r) = serde_json::from_value(rv.clone()) {
+                            t.reminder = Some(r);
+                        }
+                    }
+                }
+            }
+            list.tasks = tasks;
+        }
+    }
+    list.unavailable = None;
+}
+
 pub fn hydrate_and_sync_shared(
     dir: &Path,
     acc: &AccountState,
@@ -1140,6 +1179,20 @@ pub fn hydrate_and_sync_shared(
     let mut beside_lists: Vec<(String, List)> = Vec::new();
     // Each shown shared list's deletions, as the board's Recently deleted holds them (shared-lists.js board()).
     let mut shown_trash: Vec<(String, Vec<TrashEntry>)> = Vec::new();
+    // One look at every shared list this account can open: its owner, key epoch, revision and whether its key is
+    // due for a change, without contents (shared-lists.js fetchHeads). A list's contents are read only when its
+    // revision or epoch moved, or this device has changes to send. Unanswered, each list is read on its own.
+    let heads: Option<HashMap<String, Value>> = match client.rest_get(
+        token,
+        "/rest/v1/noticas_shared_lists?select=id,owner_id,epoch,revision,rotation_due",
+    ) {
+        Ok(Value::Array(rows)) => Some(
+            rows.into_iter()
+                .filter_map(|r| Some((r.get("id")?.as_str()?.to_string(), r)))
+                .collect(),
+        ),
+        _ => None,
+    };
     for cat in &mut store.workspace.categories {
         let cat_id = cat.id.clone();
         for list in &mut cat.lists {
@@ -1149,8 +1202,12 @@ pub fn hydrate_and_sync_shared(
             let list_q = format!(
                 "/rest/v1/noticas_shared_lists?id=eq.{sid}&select=id,owner_id,epoch,revision,generation,ciphertext,rotation_due"
             );
-            let Ok(Value::Array(lrows)) = client.rest_get(token, &list_q) else {
-                continue;
+            let lrows: Vec<Value> = match &heads {
+                Some(h) => h.get(&sid).cloned().into_iter().collect(),
+                None => match client.rest_get(token, &list_q) {
+                    Ok(Value::Array(rows)) => rows,
+                    _ => continue,
+                },
             };
             let Some(lrow) = lrows.first() else {
                 if in_shared_category(list) {
@@ -1259,6 +1316,47 @@ pub fn hydrate_and_sync_shared(
                 pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1)
             };
 
+            // Nothing moved since this device last read the list, and it has nothing to send: its last copy stands,
+            // with no grant, download or decrypt.
+            let head_rev = lrow.get("revision").and_then(|v| v.as_str()).unwrap_or("");
+            let resave = in_cat && {
+                let sc_id = pin.get("category").and_then(|v| v.as_str()).unwrap_or("");
+                cat_epochs.get(sc_id).is_some_and(|t| *t > epoch)
+            };
+            let kept = store.shared_lists.get(&sid).filter(|v| {
+                v.get("revision").and_then(|r| r.as_str()) == Some(head_rev)
+                    && !head_rev.is_empty()
+                    && v.get("epoch").and_then(|e| e.as_i64()) == Some(epoch)
+                    && v.get("key").is_some()
+                    && v.get("content").is_some()
+            });
+            if let (Some(kept), false) = (kept, resave) {
+                let content = kept.get("content").cloned().unwrap_or(Value::Null);
+                let unsent = snapshot
+                    .lists
+                    .get(&sid)
+                    .is_some_and(|(l, t)| stamp_shared_list(Some(&content), l, t, now) != content);
+                if !unsent {
+                    shown_trash.push((sid.clone(), shared_trash_entries(&content, &cat_id, &list.id, &sid)));
+                    show_shared_content(list, &content);
+                    continue;
+                }
+            }
+
+            // The full row, when the look at every list gave only its head.
+            let full_row: Value;
+            let lrow: &Value = if heads.is_some() {
+                match client.rest_get(token, &list_q) {
+                    Ok(Value::Array(rows)) if !rows.is_empty() => {
+                        full_row = rows.into_iter().next().unwrap_or(Value::Null);
+                        &full_row
+                    }
+                    _ => continue,
+                }
+            } else {
+                lrow
+            };
+
             let mut lkey: Option<Zeroizing<[u8; 32]>> = None;
             let mut my_role = "editor".to_string();
             if in_cat {
@@ -1311,6 +1409,7 @@ pub fn hydrate_and_sync_shared(
                 list.unavailable = Some("invalid".to_string());
                 continue;
             };
+            let mut synced_rev = rev.to_string();
 
             // Determine save key/epoch (if list is in a shared category at a higher epoch, save under category epoch)
             let (save_epoch, save_key) = if in_cat {
@@ -1424,6 +1523,7 @@ pub fn hydrate_and_sync_shared(
                                     .is_ok()
                                 {
                                     clean = mc;
+                                    synced_rev = nrev.clone();
                                 }
                             }
                         }
@@ -1483,49 +1583,18 @@ pub fn hydrate_and_sync_shared(
                     push_notice(json!({ "message": format!("Many items were removed from “{shown_name}”. A copy from before is in Recovery copies.") }));
                 }
             }
-            let entries: Vec<TrashEntry> = clean
-                .get("trash")
-                .and_then(|t| serde_json::from_value::<Vec<TrashEntry>>(t.clone()).ok())
-                .unwrap_or_default()
-                .into_iter()
-                .map(|mut e| {
-                    e.category_id = Some(cat_id.clone());
-                    e.list_id = Some(list.id.clone());
-                    e.shared = Some(sid.clone());
-                    e
-                })
-                .collect();
-            shown_trash.push((sid.clone(), entries));
+            shown_trash.push((sid.clone(), shared_trash_entries(&clean, &cat_id, &list.id, &sid)));
+            // A list saved here under a newer epoch than the server's head is read again next time.
             store.shared_lists.insert(
                 sid.clone(),
                 json!({
                     "content": clean,
                     "key": export_list_key(&save_key),
                     "epoch": save_epoch,
+                    "revision": if save_epoch == epoch { synced_rev.clone() } else { String::new() },
                 }),
             );
-            if let Some(n) = clean.get("name").and_then(|v| v.as_str()) {
-                list.name = n.to_string();
-            }
-            list.kind = clean
-                .get("kind")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string());
-            if let Some(tv) = clean.get("tasks") {
-                if let Ok(mut tasks) = serde_json::from_value::<Vec<Item>>(tv.clone()) {
-                    if let Some(ref rems) = list.reminders {
-                        for t in &mut tasks {
-                            if let Some(rv) = rems.get(&t.id) {
-                                if let Ok(r) = serde_json::from_value(rv.clone()) {
-                                    t.reminder = Some(r);
-                                }
-                            }
-                        }
-                    }
-                    list.tasks = tasks;
-                }
-            }
-            list.unavailable = None;
+            show_shared_content(list, &clean);
         }
     }
 

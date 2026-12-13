@@ -1393,6 +1393,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 private String overTab;
                 // .task-drop-nesting-arrow: shown, in muted, at the parent's check column while a sideways drag nests.
                 private NoticasIcons.IconView nestArrow;
+                private final Paint slotPaint = new Paint();
                 private float arrowShown;
 
                 private boolean isOpenTask(int i) {
@@ -1510,6 +1511,14 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     if (Math.abs(goal - shownOffset) < 1f) shownOffset = goal;
                     else rv.postInvalidateOnAnimation();
                     float lean = Math.max(-UiStyle.dp(ctx, 12), Math.min(UiStyle.dp(ctx, 12), dX * .25f));
+                    // .task-drop-placeholder: the slot it will land in stays in the card's surface, only emptied.
+                    View item = vh.itemView;
+                    View face = item instanceof ViewGroup && ((ViewGroup) item).getChildCount() > 0
+                            ? ((ViewGroup) item).getChildAt(0) : item;
+                    slotPaint.setColor(palette.surface);
+                    float fl = face == item ? item.getLeft() : item.getLeft() + face.getLeft();
+                    float ft = face == item ? item.getTop() : item.getTop() + face.getTop();
+                    c.drawRect(fl, ft, fl + face.getWidth(), ft + face.getHeight(), slotPaint);
                     super.onChildDraw(c, rv, vh, shownOffset + lean, dY, actionState, isActive);
                 }
 

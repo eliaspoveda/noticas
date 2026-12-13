@@ -1208,6 +1208,8 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
 
     // 4. Pictures still owed to the server.
     crate::images::upload_pending(&dir, &acc, &client, &token, &store.workspace);
+    // 5. Once a day, the picture folders are tidied against the board.
+    crate::images::collect(&dir, &acc, &client, &token, &store, now);
 
     let _ = write_local_store(&dir, &store);
     ok_board_response(&dir, &store, Some(&acc), "synced")

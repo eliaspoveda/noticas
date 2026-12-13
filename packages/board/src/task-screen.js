@@ -67,7 +67,7 @@ export function showTaskScreen({
         </header>`}
         ${parent
     ? button('task.open-parent', p.subtaskOf(parent.title), 'chevron-left', 'task-screen-list task-screen-parent')
-    : isDraft ? listPicker + imageAddHTML : ''}
+    : isDraft ? listPicker : ''}
         <div class="task-screen-title">
           ${taskCheckHTML(isDraft ? null : task)}
           <textarea name="title" aria-label="Title" rows="1" maxlength="${TITLE_LIMIT}" enterkeyhint="${noteDraft ? 'next' : 'done'}"${noteDraft ? '' : ' required'}${isDraft ? ` placeholder="Title"${noteDraft ? '' : ' autofocus'}` : ''}></textarea>
@@ -78,7 +78,7 @@ export function showTaskScreen({
         </label>
         ${isDraft ? '' : `<ul class="item-links" aria-label="${t.links}" hidden></ul>`}
         ${imageFieldHTML}
-        ${reminderHTML}
+        ${isDraft ? `<div class="task-sheet-tools">${imageAddHTML}${reminderHTML}</div>` : reminderHTML}
         <div class="task-screen-subtask-group"${parent || noteDraft ? ' hidden' : ''}>
           <ul class="task-screen-subtasks${reorderable ? '' : ' is-sorted'}" aria-label="${t.subtasks}"></ul>
           <p class="sr-only" id="task-screen-subtask-help">${t.reorderSubtasksHelp}</p>

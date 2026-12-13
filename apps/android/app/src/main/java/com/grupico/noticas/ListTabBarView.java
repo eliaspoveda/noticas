@@ -92,32 +92,10 @@ public final class ListTabBarView extends LinearLayout {
 
     /**
      * Formats a list name for a tab label matching `listTabLabel()` in `packages/core/src/model.js`:
-     * strips emoji pictographs / variation selectors / ZWJ sequences and collapses whitespace,
-     * falling back to the trimmed original if stripping leaves nothing.
+     * keeps the trimmed name as written, emojis included.
      */
     public static String listTabLabel(String rawName) {
-        if (rawName == null) return "";
-        String trimmed = rawName.trim();
-        if (trimmed.isEmpty()) return "";
-        StringBuilder sb = new StringBuilder(trimmed.length());
-        for (int i = 0; i < trimmed.length(); ) {
-            int cp = trimmed.codePointAt(i);
-            i += Character.charCount(cp);
-            if (isEmojiCodePoint(cp)) continue;
-            sb.appendCodePoint(cp);
-        }
-        String cleaned = sb.toString().replaceAll("\\s+", " ").trim();
-        return cleaned.isEmpty() ? trimmed : cleaned;
-    }
-
-    private static boolean isEmojiCodePoint(int cp) {
-        if (cp == 0x200D || cp == 0xFE0E || cp == 0xFE0F || cp == 0x20E3) return true;
-        if (cp >= 0x1F1E6 && cp <= 0x1F1FF) return true; // regional flags
-        if (cp >= 0x1F3FB && cp <= 0x1F3FF) return true; // skin tone modifiers
-        if (cp >= 0x1F300 && cp <= 0x1FAFF) return true; // pictographs, emoticons, symbols
-        if (cp >= 0x2600 && cp <= 0x27BF) return true;   // misc symbols & dingbats
-        if (cp >= 0xE0020 && cp <= 0xE007F) return true; // tag sequences
-        return false;
+        return rawName == null ? "" : rawName.trim();
     }
 
     void update(

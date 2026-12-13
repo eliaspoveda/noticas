@@ -68,9 +68,9 @@ public final class ThemePaletteTest {
     }
 
     @Test
-    public void listTabLabelStripsEmojisAndPreservesEmojiOnlyFallback() {
-        assertEquals("Groceries", ListTabBarView.listTabLabel("🛒 Groceries"));
-        assertEquals("Work Tasks", ListTabBarView.listTabLabel("💼  Work   Tasks ✨"));
+    public void listTabLabelKeepsEmojis() {
+        assertEquals("🛒 Groceries", ListTabBarView.listTabLabel("🛒 Groceries"));
+        assertEquals("💼  Work   Tasks ✨", ListTabBarView.listTabLabel("  💼  Work   Tasks ✨  "));
         assertEquals("🔥", ListTabBarView.listTabLabel("🔥"));
         assertEquals("", ListTabBarView.listTabLabel("   "));
     }

@@ -100,7 +100,7 @@ test('list titles allow emojis when paired with at least one non-emoji character
   }
 });
 
-test('stripEmojis and listTabLabel remove emoji sequences and keep non-emoji text', () => {
+test('stripEmojis removes emoji sequences while listTabLabel keeps emojis', () => {
   const cases = [
     ['🛒 Groceries', 'Groceries'],
     ['🏠🧹 Chores ✨', 'Chores'],
@@ -123,14 +123,14 @@ test('stripEmojis and listTabLabel remove emoji sequences and keep non-emoji tex
   ];
   for (const [input, expected] of cases) {
     assert.equal(stripEmojis(input), expected);
-    assert.equal(listTabLabel(input), expected);
+    assert.equal(listTabLabel(input), input.trim());
   }
   assert.equal(stripEmojis('🛒 🎉'), '');
-  // Legacy fallback if an already-saved workspace had an emoji-only list name.
+  assert.equal(listTabLabel('  🛒 Groceries  '), '🛒 Groceries');
   assert.equal(listTabLabel('🛒'), '🛒');
 });
 
-test('mobile list tabs omit emojis while the list header keeps the full title', () => {
+test('mobile list tabs show emojis just like the list header', () => {
   const category = {
     id: 'cat-1',
     name: 'Personal',
@@ -142,8 +142,8 @@ test('mobile list tabs omit emojis while the list header keeps the full title', 
   };
   const html = categoryPanelHTML(category, new Map());
 
-  assert.match(html, /data-id="list-1"[^>]*><span class="list-tab-name">Groceries<\/span>/);
-  assert.match(html, /data-id="list-2"[^>]*><span class="list-tab-name">Home<\/span>/);
+  assert.match(html, /data-id="list-1"[^>]*><span class="list-tab-name">🛒 Groceries<\/span>/);
+  assert.match(html, /data-id="list-2"[^>]*><span class="list-tab-name">🏠 Home ✨<\/span>/);
   assert.match(html, /data-id="list-3"[^>]*><span class="list-tab-name">Work<\/span>/);
 
   assert.match(html, /class="list-title-drag"[^>]*>🛒 Groceries<\/button>/);

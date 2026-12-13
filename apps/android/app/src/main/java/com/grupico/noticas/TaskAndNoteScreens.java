@@ -261,9 +261,11 @@ final class TaskAndNoteScreens {
         panel.setOrientation(LinearLayout.VERTICAL);
         // .task-screen-panel: 12px 20px 0. The measures below are main's sheet's, taken from its layout.
         panel.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 20), 0);
+        panel.setClipChildren(false);
+        panel.setClipToPadding(false);
         scroll.addView(panel);
 
-        // Top row: Category / List destination picker + Add image icon
+        // Top row: Category / List destination picker
         LinearLayout topRow = new LinearLayout(ctx);
         topRow.setOrientation(LinearLayout.HORIZONTAL);
         topRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -285,14 +287,9 @@ final class TaskAndNoteScreens {
         placeBtn.addView(placeChev, pclp);
         topRow.addView(placeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        NoticasIcons.IconView addImgBtn = new NoticasIcons.IconView(ctx, "image", 22f, p.quietIcon);
-        addImgBtn.setContentDescription("Add image");
-        // A 48px button reaching 16px into the panel's right padding, its row 4px down with the picker centred on it.
-        topRow.addView(addImgBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
         LinearLayout.LayoutParams topLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         topLp.topMargin = UiStyle.dp(ctx, 4);
-        topLp.rightMargin = -UiStyle.dp(ctx, 16);
         panel.addView(topRow, topLp);
 
         // Title row: decorative checkbox + 22sp borderless title
@@ -348,15 +345,28 @@ final class TaskAndNoteScreens {
         islp.topMargin = UiStyle.dp(ctx, 8);
         panel.addView(imgStrip, islp);
 
-        // Reminder row (hidden in noteDraft)
+        // Tools row: Add image aligned with Add subtask's checkbox, followed by the reminder icon (hidden in noteDraft)
+        LinearLayout toolsRow = new LinearLayout(ctx);
+        toolsRow.setOrientation(LinearLayout.HORIZONTAL);
+        toolsRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams trToolsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        trToolsLp.topMargin = UiStyle.dp(ctx, 10);
+        trToolsLp.leftMargin = UiStyle.dp(ctx, 26);
+
+        NoticasIcons.IconView addImgBtn = new NoticasIcons.IconView(ctx, "image", 20f, p.quietIcon);
+        addImgBtn.setContentDescription("Add image");
+        toolsRow.addView(addImgBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
+
         LinearLayout remRow = new LinearLayout(ctx);
         remRow.setOrientation(LinearLayout.HORIZONTAL);
         remRow.setGravity(Gravity.CENTER_VERTICAL);
         remRow.setMinimumHeight(UiStyle.dp(ctx, 44));
         LinearLayout.LayoutParams rrlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rrlp.topMargin = UiStyle.dp(ctx, 10);
-        panel.addView(remRow, rrlp);
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rrlp.leftMargin = UiStyle.dp(ctx, 4);
+        toolsRow.addView(remRow, rrlp);
+        panel.addView(toolsRow, trToolsLp);
 
         // Subtasks draft container (hidden in noteDraft)
         LinearLayout subtasksCol = new LinearLayout(ctx);
@@ -443,7 +453,7 @@ final class TaskAndNoteScreens {
         renderReminderRow[0] = () -> {
             remRow.removeAllViews();
             boolean isShared = !destList[0].optString("sharedId").isEmpty();
-            buildReminderRowContent(ctx, remRow, p, fonts, draftReminder[0], false, host.is24Hour(),
+            buildReminderRowContent(ctx, remRow, p, fonts, draftReminder[0], false, host.is24Hour(), true,
                     () -> ReminderPickerDialog.show(ctx, draftReminder[0], isShared,
                             host.weekStartsMonday(), host.is24Hour(), host.hapticsEnabled(), p, fonts,
                             chosen -> {
@@ -503,6 +513,8 @@ final class TaskAndNoteScreens {
             notesIcon.setVisibility(isNote ? View.GONE : View.VISIBLE);
             remRow.setVisibility(isNote ? View.GONE : View.VISIBLE);
             subtasksCol.setVisibility(isNote ? View.GONE : View.VISIBLE);
+            trToolsLp.leftMargin = UiStyle.dp(ctx, isNote ? -12 : 26);
+            toolsRow.setLayoutParams(trToolsLp);
             renderStagedImages[0].run();
             if (!isNote) renderReminderRow[0].run();
             syncSaveEnabled.run();
@@ -940,7 +952,7 @@ final class TaskAndNoteScreens {
         refreshReminder[0] = () -> {
             remRow.removeAllViews();
             boolean isShared = !curList[0].optString("sharedId").isEmpty();
-            buildReminderRowContent(ctx, remRow, p, fonts, curReminder[0], taskObj.optBoolean("done"), host.is24Hour(),
+            buildReminderRowContent(ctx, remRow, p, fonts, curReminder[0], taskObj.optBoolean("done"), host.is24Hour(), false,
                     () -> ReminderPickerDialog.show(ctx, curReminder[0], isShared,
                             host.weekStartsMonday(), host.is24Hour(), host.hapticsEnabled(), p, fonts,
                             chosen -> {
@@ -1255,7 +1267,10 @@ final class TaskAndNoteScreens {
             deletedOrClosed[0] = true;
             UiStyle.shrinkIntoCard(dialog, dialog::dismiss);
         });
-        dialog.setOnDismissListener(d -> flushEdits.run());
+        dialog.setOnDismissListener(d -> {
+            UiStyle.revealHiddenCard();
+            flushEdits.run();
+        });
         if (dialog instanceof UiStyle.PageDialog) ((UiStyle.PageDialog) dialog).onBack = backBtn::performClick;
 
         dialog.setContentView(root);
@@ -1499,7 +1514,10 @@ final class TaskAndNoteScreens {
             deletedOrClosed[0] = true;
             UiStyle.shrinkIntoCard(dialog, dialog::dismiss);
         });
-        dialog.setOnDismissListener(d -> flushOrDelete.run());
+        dialog.setOnDismissListener(d -> {
+            UiStyle.revealHiddenCard();
+            flushOrDelete.run();
+        });
         if (dialog instanceof UiStyle.PageDialog) ((UiStyle.PageDialog) dialog).onBack = backBtn::performClick;
 
         dialog.setContentView(root);
@@ -1835,16 +1853,26 @@ final class TaskAndNoteScreens {
 
     private static void buildReminderRowContent(
             Context ctx, LinearLayout row, ThemePalette p, UiStyle.Fonts fonts,
-            JSONObject reminder, boolean done, boolean is24h,
+            JSONObject reminder, boolean done, boolean is24h, boolean compactIconOnly,
             Runnable onPick, Runnable onClear) {
         boolean hasRem = reminder != null && !reminder.optString("date").isEmpty();
         long nowMs = System.currentTimeMillis();
         boolean overdue = hasRem && ReminderFormatter.isOverdue(reminder, done, nowMs);
         int tint = !hasRem ? p.quietIcon : (overdue ? p.danger : p.foreground);
 
+        if (compactIconOnly && !hasRem) {
+            NoticasIcons.IconView bell = new NoticasIcons.IconView(ctx, "bell", 20f, tint);
+            bell.setContentDescription("Add reminder");
+            bell.setOnClickListener(v -> onPick.run());
+            row.addView(bell, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
+            return;
+        }
+
         NoticasIcons.IconView bell = new NoticasIcons.IconView(ctx, "bell", 20f, tint);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
-        blp.rightMargin = UiStyle.dp(ctx, 18);
+        if (compactIconOnly) blp.leftMargin = UiStyle.dp(ctx, 12);
+        blp.rightMargin = UiStyle.dp(ctx, compactIconOnly ? 10 : 18);
+        bell.setOnClickListener(v -> onPick.run());
         row.addView(bell, blp);
 
         TextView label = new TextView(ctx);

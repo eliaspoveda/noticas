@@ -2711,7 +2711,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 #task-screen.task-sheet-full header>.task-screen-list>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 /* With the list in the header, the title starts a little below it. */
 #task-screen.task-sheet-full .task-screen-panel>header:has(>.task-screen-list)+.task-screen-title { margin-top:var(--space-3) }
-#task-screen.task-sheet[data-short-viewport] :is(.task-screen-panel>header,.task-screen-list,.task-screen-details,.task-screen-reminder,.task-screen-subtask-group) {
+#task-screen.task-sheet[data-short-viewport] :is(.task-screen-panel>header,.task-screen-list,.task-screen-details,.task-sheet-tools,.task-screen-reminder,.task-screen-subtask-group) {
   display:none
 }
 #task-screen.task-sheet[data-short-viewport] > .task-screen-surface {
@@ -3504,7 +3504,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     /* Measured from the bottom of the board, which ends at the category bar. */
     --fab-clearance:calc(var(--fab-bottom) - var(--category-bar-space) + var(--fab-height) + var(--space-3))
   }
-  body:has(#board-notices>:not([hidden])) { --fab-bottom:calc(var(--notice-bottom) + var(--notice-height,0px) + 12px) }
+  /* Banners sit above the floating add button, never below it. */
+  body:has(.add-task-fab) { --notice-bottom:calc(var(--fab-bottom) + var(--fab-height) + 12px) }
   /* With Add task floating and List options beside the tabs, each list's header row is left empty,
      so it only shows while the list is being renamed. */
   main:has(.add-task-fab) .list-head:not(:has(.list-title-input)) { display:none }
@@ -3544,8 +3545,9 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     padding-bottom:calc(max(var(--fab-clearance),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px));
     scroll-padding-bottom:calc(max(var(--fab-clearance),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px))
   }
-  /* Messages show above the button instead of under it. */
+  /* Messages show above the button (and above any banner sitting over it). */
   body:has(.add-task-fab) :is(body > .toast-stack,#category-manager .toast-stack) { bottom:calc(var(--fab-bottom) + var(--fab-height) + 12px) }
+  body:has(.add-task-fab):has(#board-notices>:not([hidden])) > .toast-stack { bottom:calc(var(--notice-bottom) + var(--notice-height,0px) + 12px) }
 }
 @media(forced-colors:active) { .add-task-fab { border:1px solid ButtonText } }
 .category-icon-picker { display:grid; gap:var(--space-1-5) }
@@ -4497,14 +4499,23 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 .image-field-add[hidden] { display:none }
 .image-field-error { margin:0 }
 .note-screen-body>.image-field-error { flex:none; margin-block-end:var(--space-4) }
-/* A new task or note keeps Add image in the sheet's top corner, across from its list. */
-/* Centered on the list's row. */
-#task-screen.task-sheet .task-screen-panel>.image-field-add { position:absolute; inset:16px 4px auto auto }
+/* A new task or note keeps Add image beside Add reminder, aligned with the Add subtask box, and leaves the bell icon-only until a reminder is set. */
+.task-sheet-tools {
+  display:flex; align-items:center; gap:var(--space-1);
+  margin:var(--space-2-5) 0 var(--space-2) calc(var(--task-screen-indent) - (var(--control-lg) - 20px) / 2)
+}
+.task-sheet-note .task-sheet-tools { margin-inline-start:calc(-1 * (var(--control-lg) - 20px) / 2) }
+.task-sheet-tools>.image-field-add { width:var(--control-lg); height:var(--control-lg) }
+.task-sheet-tools>.image-field-add svg { width:20px; height:20px }
+.task-sheet-tools>.task-screen-reminder { margin:0 }
+.task-sheet-tools .task-screen-reminder-button:not(.has-value) {
+  width:var(--control-lg); justify-content:center; padding:0; gap:0
+}
+.task-sheet-tools .task-screen-reminder-button:not(.has-value) .task-screen-reminder-label { display:none }
+.task-sheet-tools .task-screen-reminder-button.has-value { gap:var(--space-2-5); padding-inline-start:calc((var(--control-lg) - 20px) / 2) }
 /* Add image is as quiet on a task's page as in the board's edit tools, lighting when pointed at. */
 #task-screen .image-field-add { color:var(--quiet-icon) }
 .mouse-hover #task-screen .image-field-add:hover { color:var(--ink) }
-#task-screen.task-sheet .task-screen-panel:has(>.image-field-add) .task-screen-list { max-width:calc(100% - 40px) }
-#task-screen.task-sheet[data-short-viewport] .task-screen-panel>.image-field-add { display:none }
 /* A subtask's page has no list in its header, so Add image keeps to the right beside the options. */
 #task-screen .task-screen-panel header>[data-action="task.screen-back"]+.image-field-add { margin-inline-start:auto }
 

@@ -3009,10 +3009,11 @@ final class SettingsAndScreens {
         et.setHintTextColor(p.subtle);
         et.setText(value != null ? value : "");
         et.setTextColor(p.foreground);
-        et.setTypeface(fonts.regular);
         et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        et.setInputType(inputType);
+        // Single line first: setting it after the input type would drop a password's masking.
         et.setSingleLine(true);
+        et.setInputType(inputType);
+        et.setTypeface(fonts.regular);
         et.setBackground(UiStyle.sharpBox(p.surface, p.fieldLine, UiStyle.dp(ctx, 1)));
         et.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 12), 0);
         return et;

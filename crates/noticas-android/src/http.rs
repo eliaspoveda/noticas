@@ -186,6 +186,20 @@ impl SupabaseClient {
         serde_json::from_str(&text).map_err(|e| HttpError::Unreachable(e.to_string()))
     }
 
+    /// POST to an auth endpoint without a session, such as /auth/v1/verify, /resend or /recover.
+    pub fn auth_post(&self, path: &str, body: &Value) -> Result<Value, HttpError> {
+        let (_, text) = self.send_json("POST", path, None, Some(body), &[])?;
+        if text.trim().is_empty() {
+            return Ok(Value::Null);
+        }
+        serde_json::from_str(&text).map_err(|e| HttpError::Unreachable(e.to_string()))
+    }
+
+    pub fn get_user(&self, token: &str) -> Result<Value, HttpError> {
+        let (_, text) = self.send_json("GET", "/auth/v1/user", Some(token), None, &[])?;
+        serde_json::from_str(&text).map_err(|e| HttpError::Unreachable(e.to_string()))
+    }
+
     pub fn update_user(&self, token: &str, payload: &Value) -> Result<Value, HttpError> {
         let (_, text) = self.send_json("PUT", "/auth/v1/user", Some(token), Some(payload), &[])?;
         serde_json::from_str(&text).map_err(|e| HttpError::Unreachable(e.to_string()))

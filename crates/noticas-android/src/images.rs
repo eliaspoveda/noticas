@@ -399,6 +399,8 @@ fn clear_folder(
     now: i64,
 ) -> bool {
     let Ok(files) = client.list_image_files(token, server_folder) else { return false };
+    noticas_core::crypto::trust_session_token(token);
+    let cutoff = noticas_core::crypto::trusted_time(now) - UNREFERENCED_IMAGE_MS;
     let files: Vec<(String, i64)> = files
         .into_iter()
         .filter(|(n, _)| is_image_name(n))
@@ -410,7 +412,7 @@ fn clear_folder(
     let present: BTreeSet<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
     let remove: Vec<String> = files
         .iter()
-        .filter(|(n, at)| !referenced.contains(n) && !spared.contains(n) && *at <= now - UNREFERENCED_IMAGE_MS)
+        .filter(|(n, at)| !referenced.contains(n) && !spared.contains(n) && *at <= cutoff)
         .map(|(n, _)| format!("{server_folder}/{n}"))
         .collect();
     if !remove.is_empty() && client.remove_images(token, &remove).is_err() {
@@ -561,5 +563,122 @@ mod tests {
         assert_eq!(waiting(&dir), 2);
         forget(&dir);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clear_folder_uses_trusted_time_so_clock_ahead_device_does_not_delete_fresh_images() {
+        use base64::Engine;
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::{Arc, Mutex};
+
+        noticas_core::crypto::reset_trusted_time();
+        let fresh_id = "11111111-1111-4111-8111-111111111111";
+        let old_id = "22222222-2222-4222-8222-222222222222";
+        // Real server time: 2026-12-13T12:00:00Z = 1_797_163_200_000 ms
+        let server_now_ms: i64 = 1_797_163_200_000;
+        let exp_sec = (server_now_ms + 3_600_000) / 1000;
+        let b64 = |s: &str| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(s.as_bytes());
+        let jwt = format!(
+            "{}.{}.sig",
+            b64(r#"{"alg":"HS256"}"#),
+            b64(&format!(r#"{{"exp":{exp_sec}}}"#))
+        );
+
+        let removed: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let removed_srv = Arc::clone(&removed);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut stream = stream;
+                let mut raw = Vec::new();
+                let mut buf = [0u8; 4096];
+                let mut header_end = None;
+                let mut content_len = 0usize;
+                loop {
+                    let n = stream.read(&mut buf).unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    raw.extend_from_slice(&buf[..n]);
+                    if header_end.is_none() {
+                        if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                            header_end = Some(pos + 4);
+                            let hdr_str = String::from_utf8_lossy(&raw[..pos]);
+                            for line in hdr_str.lines() {
+                                if let Some(rest) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                                    content_len = rest.trim().parse().unwrap_or(0);
+                                }
+                            }
+                        }
+                    }
+                    if let Some(he) = header_end {
+                        if raw.len() >= he + content_len {
+                            break;
+                        }
+                    }
+                }
+                let req = String::from_utf8_lossy(&raw);
+                let first_line = req.lines().next().unwrap_or("");
+                let body = if first_line.starts_with("POST /storage/v1/object/list/noticas-images") {
+                    json!([
+                        { "name": fresh_id, "created_at": "2026-12-13T12:00:00Z" },
+                        { "name": old_id, "created_at": "2026-12-11T12:00:00Z" }
+                    ])
+                    .to_string()
+                } else if first_line.starts_with("DELETE /storage/v1/object/noticas-images") {
+                    if let Some((_, payload)) = req.split_once("\r\n\r\n") {
+                        if let Ok(v) = serde_json::from_str::<Value>(payload) {
+                            if let Some(arr) = v.get("prefixes").and_then(|p| p.as_array()) {
+                                let mut lock = removed_srv.lock().unwrap();
+                                for p in arr {
+                                    if let Some(s) = p.as_str() {
+                                        lock.push(s.to_string());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    "[]".to_string()
+                } else {
+                    "[]".to_string()
+                };
+                let hdr = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(hdr.as_bytes());
+                let _ = stream.write_all(body.as_bytes());
+            }
+        });
+
+        let dir = std::env::temp_dir().join(format!("noticas-clock-ahead-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let client = SupabaseClient::new(&format!("http://{addr}"), "key");
+
+        // Local device clock is 48 hours ahead of real server time.
+        let clock_ahead = server_now_ms + 2 * UNREFERENCED_IMAGE_MS;
+        let ok = clear_folder(
+            &dir,
+            &client,
+            &jwt,
+            "folder-1",
+            "",
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+            clock_ahead,
+        );
+        noticas_core::crypto::reset_trusted_time();
+        let _ = fs::remove_dir_all(&dir);
+
+        assert!(ok);
+        let deleted = removed.lock().unwrap().clone();
+        assert_eq!(
+            deleted,
+            vec![format!("folder-1/{old_id}")],
+            "clock-ahead device must not delete freshly uploaded image"
+        );
     }
 }

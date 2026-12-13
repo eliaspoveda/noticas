@@ -101,6 +101,17 @@ final class UiStyle {
         }
     }
 
+    /** CSS line boxes: every line, the first and last too, takes the line height in dp, its text in the middle. */
+    static void cssLines(android.widget.TextView t, float lineHeightDp) {
+        float px = lineHeightDp * t.getResources().getDisplayMetrics().density;
+        t.setIncludeFontPadding(false);
+        Paint.FontMetrics fm = t.getPaint().getFontMetrics();
+        float half = (px - (fm.descent - fm.ascent)) / 2f;
+        t.setLineHeight(Math.round(px));
+        t.setFirstBaselineToTopHeight(Math.max(0, Math.round(half - fm.ascent)));
+        t.setLastBaselineToBottomHeight(Math.max(0, Math.round(half + fm.descent)));
+    }
+
     /** Shows a dialog with its text drawn as the web's (exactText). */
     static void show(Dialog d) {
         d.show();
@@ -535,10 +546,15 @@ final class UiStyle {
             bodyView.setTextColor(p.muted);
             bodyView.setPadding(dp(ctx, 16), dp(ctx, 3), dp(ctx, 16), dp(ctx, 16));
             if (discard) {
-                bodyView.setLineSpacing(0, 1.45f);
-                bodyView.setPadding(dp(ctx, 24), 0, dp(ctx, 24), dp(ctx, 16));
+                // cssLines owns the vertical padding, so the 16 under the text is a margin.
+                cssLines(bodyView, 13 * 1.45f);
+                bodyView.setPadding(dp(ctx, 24), bodyView.getPaddingTop(), dp(ctx, 24), bodyView.getPaddingBottom());
+                LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                bl.bottomMargin = dp(ctx, 16);
+                root.addView(bodyView, bl);
+            } else {
+                root.addView(bodyView);
             }
-            root.addView(bodyView);
         }
 
         LinearLayout actions = new LinearLayout(ctx);

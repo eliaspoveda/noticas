@@ -143,6 +143,7 @@ public final class MainActivity extends Activity
     private String accountName = "";
     private String accountId = "";
     private String syncStatus = "local";
+    private boolean sessionEnded;
     private boolean hasPendingSync = false;
     // What keeps sync from going on until the person acts (sync.js attention), said in the notice at the top.
     private String syncError = "";
@@ -434,6 +435,7 @@ public final class MainActivity extends Activity
             syncStatus = obj.optString("syncStatus", syncStatus);
             hasPendingSync = obj.optBoolean("hasPendingSync", hasPendingSync);
             if (obj.has("syncError")) syncError = obj.optString("syncError", "");
+            if (obj.has("sessionEnded")) sessionEnded = obj.optBoolean("sessionEnded");
 
             if (obj.has("confirmEmail") && obj.optBoolean("confirmEmail")) {
                 Toast.makeText(this, obj.optString("message", "Confirm your email."), Toast.LENGTH_LONG).show();
@@ -1014,7 +1016,12 @@ public final class MainActivity extends Activity
         if (noticeBanner == null) return;
         // The sync notice comes first, as on the web's board (#board-notices: sync, recovery reminder, sound).
         if (!syncError.isEmpty()) {
-            bindNotice("error", null, null, syncError, null, new String[0], new Runnable[0], null);
+            if (sessionEnded) {
+                bindNotice("error", null, null, syncError, null,
+                        new String[]{"Sign in again"}, new Runnable[]{this::requestSignOut}, null);
+            } else {
+                bindNotice("error", null, null, syncError, null, new String[0], new Runnable[0], null);
+            }
             // #sync-notice asking for attention: .banner-warning, as the review notice below.
             noticeBanner.setBackground(UiStyle.sharpBox(
                     androidx.core.graphics.ColorUtils.blendARGB(palette.background, palette.yellow, .2f), palette.selection, UiStyle.dp(this, 1)));
@@ -1027,6 +1034,10 @@ public final class MainActivity extends Activity
                     androidx.core.graphics.ColorUtils.blendARGB(palette.background, palette.yellow, .2f), palette.selection, UiStyle.dp(this, 1)));
         } else if (BuildConfig.AUTHENTICATED && signedIn && "offline".equals(syncStatus)) {
             bindNotice("offline", null, null, "Saved on this device. Changes will sync when you reconnect.", null,
+                    new String[0], new Runnable[0], this::requestSync);
+        } else if (BuildConfig.AUTHENTICATED && signedIn && "unavailable".equals(syncStatus)) {
+            // Connected, but the server isn't answering: not the person's connection (text.js loadingListsRetry).
+            bindNotice("offline", null, null, "Can’t reach Noticas right now. Changes are saved on this device and will sync when it’s back.", null,
                     new String[0], new Runnable[0], this::requestSync);
         } else if (showingRecoveryReminder) {
             bindNotice("recovery", null, null,

@@ -194,6 +194,24 @@ final class UiStyle {
                 .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start();
     }
 
+    /** Icon buttons light a --hover square while pressed. */
+    static android.graphics.drawable.Drawable pressedSquare(ThemePalette p) {
+        android.graphics.drawable.StateListDrawable d = new android.graphics.drawable.StateListDrawable();
+        d.setExitFadeDuration(150);
+        d.addState(new int[]{android.R.attr.state_pressed}, new ColorDrawable(p.card));
+        d.addState(new int[]{}, new ColorDrawable(0x00000000));
+        return d;
+    }
+
+    /** A filled button that darkens to --primary-fill-pressed (86% fill, 14% ink) while pressed. */
+    static android.graphics.drawable.Drawable pressedFill(int fill, int ink) {
+        android.graphics.drawable.StateListDrawable d = new android.graphics.drawable.StateListDrawable();
+        d.addState(new int[]{android.R.attr.state_pressed},
+                new ColorDrawable(androidx.core.graphics.ColorUtils.blendARGB(fill, ink, .14f)));
+        d.addState(new int[]{}, new ColorDrawable(fill));
+        return d;
+    }
+
     static View lineView(Context ctx, int color) {
         View v = new View(ctx);
         v.setBackgroundColor(color);

@@ -76,6 +76,7 @@ public final class ListTabBarView extends LinearLayout {
 
         menuBtn = new NoticasIcons.IconView(ctx, "dots-vertical", 20f, palette.muted);
         menuBtn.setContentDescription("List options");
+        menuBtn.setBackground(UiStyle.pressedSquare(palette));
         menuBtn.setOnClickListener(v -> {
             if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             listener.onOpenCurrentListMenu(v);
@@ -123,6 +124,7 @@ public final class ListTabBarView extends LinearLayout {
         this.hapticsEnabled = haptics;
         this.hairlinePaint.setColor(palette.selection);
         this.menuBtn.setTint(palette.muted);
+        this.menuBtn.setBackground(UiStyle.pressedSquare(palette));
         this.menuBtn.setVisibility(showMenuButton ? VISIBLE : GONE);
         setBackgroundColor(palette.background);
 
@@ -198,6 +200,7 @@ public final class ListTabBarView extends LinearLayout {
         // Inline '+' button immediately after the last list tab
         NoticasIcons.IconView addBtn = new NoticasIcons.IconView(ctx, "plus", 20f, palette.muted);
         addBtn.setContentDescription("Add list");
+        addBtn.setBackground(UiStyle.pressedSquare(palette));
         addBtn.setOnClickListener(v -> {
             if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             listener.onAddList();

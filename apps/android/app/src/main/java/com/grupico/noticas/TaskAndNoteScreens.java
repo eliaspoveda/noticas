@@ -449,7 +449,7 @@ final class TaskAndNoteScreens {
         addSubtaskDraftRow[0].run();
 
         Runnable syncMode = () -> {
-            placeText.setText(formatPlaceSpan(destCatName[0], destList[0].optString("name", "List"), p));
+            placeText.setText(formatPlaceSpan(destCatName[0], destList[0].optString("name", "List"), p, fonts, false));
             boolean isNote = noteDraft[0];
             int ime = isNote ? EditorInfo.IME_ACTION_NEXT : EditorInfo.IME_ACTION_DONE;
             if (titleInput.getImeOptions() != ime) {
@@ -636,7 +636,7 @@ final class TaskAndNoteScreens {
         placeText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         placeText.setSingleLine(true);
         placeText.setEllipsize(TextUtils.TruncateAt.END);
-        placeText.setText(formatPlaceSpan(curCatName[0], curList[0].optString("name", "List"), p));
+        placeText.setText(formatPlaceSpan(curCatName[0], curList[0].optString("name", "List"), p, fonts, false));
         placeBtn.addView(placeText);
         NoticasIcons.IconView placeChev = new NoticasIcons.IconView(ctx, "chevron-down", 16f, p.muted);
         LinearLayout.LayoutParams pclp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16));
@@ -704,6 +704,10 @@ final class TaskAndNoteScreens {
 
         EditText titleInput = borderlessInput(ctx, p, fonts, "Title", 22, true);
         titleInput.setText(savedTitle[0]);
+        // The title: 22px on 28.6px lines, no padding, at least 44px tall; it wraps with no line cap.
+        titleInput.setPadding(0, 0, 0, 0);
+        titleInput.setMinHeight(UiStyle.dp(ctx, 44));
+        if (android.os.Build.VERSION.SDK_INT >= 28) titleInput.setLineHeight(Math.round(UiStyle.dp(ctx, 1) * 28.6f));
         titleRow.addView(titleInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         panel.addView(titleRow, trlp);
 
@@ -719,11 +723,16 @@ final class TaskAndNoteScreens {
                 savedDetails[0].trim().isEmpty() ? p.quietIcon : p.foreground);
         LinearLayout.LayoutParams nilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
         nilp.topMargin = UiStyle.dp(ctx, 10);
-        nilp.rightMargin = UiStyle.dp(ctx, 14);
+        nilp.rightMargin = UiStyle.dp(ctx, 18);
         detailsRow.addView(notesIcon, nilp);
 
         EditText detailsInput = borderlessInput(ctx, p, fonts, "Add description", 15, false);
         detailsInput.setText(savedDetails[0]);
+        // One 44px line (24px lines, 8/12 padding) that grows with the text.
+        detailsInput.setMinLines(1);
+        detailsInput.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 12));
+        detailsInput.setMinHeight(UiStyle.dp(ctx, 44));
+        if (android.os.Build.VERSION.SDK_INT >= 28) detailsInput.setLineHeight(UiStyle.dp(ctx, 24));
         attachBulletContinuation(detailsInput);
         detailsRow.addView(detailsInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         panel.addView(detailsRow, drlp);
@@ -815,6 +824,11 @@ final class TaskAndNoteScreens {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             sclp.leftMargin = UiStyle.dp(ctx, 34);
             sclp.topMargin = UiStyle.dp(ctx, 10);
+            // The handles reach to 8dp from the page's edge, and a lifted row may spill past the column.
+            sclp.rightMargin = -UiStyle.dp(ctx, 12);
+            subtasksCol.setClipChildren(false);
+            panel.setClipChildren(false);
+            panel.setClipToPadding(false);
             panel.addView(subtasksCol, sclp);
 
             final Runnable[] renderSubtasks = new Runnable[1];
@@ -824,6 +838,11 @@ final class TaskAndNoteScreens {
                 JSONObject freshList = findListInBoard(host.currentBoard(), curList[0].optString("id"));
                 if (freshList != null) curList[0] = freshList;
                 JSONArray tasks = curList[0].optJSONArray("tasks");
+                // Subtasks of a list in manual order carry a handle to drag them into a new order (task-screen.js).
+                final boolean reorderable = "manual".equals(curList[0].optString("sortOrder", "manual"))
+                        || curList[0].optString("sortOrder", "").isEmpty();
+                final List<View> subRows = new ArrayList<>();
+                final List<String> subIds = new ArrayList<>();
                 if (tasks != null) {
                     for (int i = 0; i < tasks.length(); i++) {
                         JSONObject sub = tasks.optJSONObject(i);
@@ -834,6 +853,7 @@ final class TaskAndNoteScreens {
                         sRow.setOrientation(LinearLayout.HORIZONTAL);
                         sRow.setGravity(Gravity.CENTER_VERTICAL);
                         sRow.setMinimumHeight(UiStyle.dp(ctx, 48));
+                        if (!reorderable) sRow.setPadding(0, 0, UiStyle.dp(ctx, 12), 0);
 
                         TaskCheckboxView scb = new TaskCheckboxView(ctx, true);
                         scb.bind(sub.optBoolean("done"), p, false, host.hapticsEnabled());
@@ -866,7 +886,32 @@ final class TaskAndNoteScreens {
                                 }
                             }
                         });
-                        sRow.addView(sEdit, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                        LinearLayout.LayoutParams selp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                        if (reorderable) selp.rightMargin = UiStyle.dp(ctx, 10);
+                        sRow.addView(sEdit, selp);
+                        if (reorderable) {
+                            NoticasIcons.IconView grip = new NoticasIcons.IconView(ctx, "grip", 20f, p.fieldLine);
+                            grip.setContentDescription("Drag " + subTitleOrig + " to reorder");
+                            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48));
+                            glp.gravity = Gravity.TOP;
+                            sRow.addView(grip, glp);
+                            attachSubtaskDrag(grip, sRow, subRows, p, host.hapticsEnabled(), (from, to) -> {
+                                if (from == to) return;
+                                List<String> order = new ArrayList<>(subIds);
+                                String moved = order.remove((int) from);
+                                order.add((int) to, moved);
+                                try {
+                                    JSONObject act = new JSONObject().put("type", "task.move").put("id", moved)
+                                            .put("listId", curList[0].optString("id")).put("parentId", taskId);
+                                    if (to + 1 < order.size()) act.put("before", order.get(to + 1));
+                                    else act.put("after", order.get(to - 1));
+                                    host.dispatch(act);
+                                } catch (JSONException ignored) {}
+                                subtasksCol.postDelayed(renderSubtasks[0], 60);
+                            });
+                        }
+                        subRows.add(sRow);
+                        subIds.add(subId);
                         subtasksCol.addView(sRow);
                     }
                 }
@@ -876,6 +921,7 @@ final class TaskAndNoteScreens {
                 addSubRow.setOrientation(LinearLayout.HORIZONTAL);
                 addSubRow.setGravity(Gravity.CENTER_VERTICAL);
                 addSubRow.setMinimumHeight(UiStyle.dp(ctx, 48));
+                addSubRow.setPadding(0, 0, UiStyle.dp(ctx, 12), 0);
 
                 View qSq = new View(ctx);
                 qSq.setBackground(UiStyle.sharpBox(0x00000000, p.quietIcon, UiStyle.dp(ctx, 1.4f)));
@@ -976,7 +1022,7 @@ final class TaskAndNoteScreens {
                         }
                         curCatName[0] = catName;
                         curList[0] = pickedList;
-                        placeText.setText(formatPlaceSpan(catName, pickedList.optString("name", "List"), p));
+                        placeText.setText(formatPlaceSpan(catName, pickedList.optString("name", "List"), p, fonts, false));
                     }
                 }));
 
@@ -1066,7 +1112,7 @@ final class TaskAndNoteScreens {
         placeText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         placeText.setSingleLine(true);
         placeText.setEllipsize(TextUtils.TruncateAt.END);
-        placeText.setText(formatPlaceSpan(curCatName[0], curList[0].optString("name", "List"), p));
+        placeText.setText(formatPlaceSpan(curCatName[0], curList[0].optString("name", "List"), p, fonts, true));
         placeBtn.addView(placeText);
         NoticasIcons.IconView placeChev = new NoticasIcons.IconView(ctx, "chevron-down", 16f, p.muted);
         LinearLayout.LayoutParams pclp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16));
@@ -1214,7 +1260,7 @@ final class TaskAndNoteScreens {
                         }
                         curCatName[0] = catName;
                         curList[0] = pickedList;
-                        placeText.setText(formatPlaceSpan(catName, pickedList.optString("name", "List"), p));
+                        placeText.setText(formatPlaceSpan(catName, pickedList.optString("name", "List"), p, fonts, true));
                     }
                 }));
 
@@ -1362,6 +1408,87 @@ final class TaskAndNoteScreens {
 
     // ---- Shared helpers ----
 
+    /**
+     * Dragging a subtask by its handle: the row lifts (1.04, 2px accent outline) and follows the finger, the others
+     * make room in 160ms, and on release it settles into its slot before onDrop(from, to) saves the order.
+     */
+    private static void attachSubtaskDrag(View handle, View row, List<View> rows, ThemePalette p, boolean haptics,
+                                          java.util.function.BiConsumer<Integer, Integer> onDrop) {
+        final android.view.animation.Interpolator move = new android.view.animation.PathInterpolator(.4f, 0f, .2f, 1f);
+        handle.setOnTouchListener(new View.OnTouchListener() {
+            float startY;
+            int from = -1, target = -1;
+            android.graphics.drawable.Drawable oldBg;
+
+            @Override
+            public boolean onTouch(View v, android.view.MotionEvent ev) {
+                switch (ev.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN: {
+                        from = rows.indexOf(row);
+                        if (from < 0) return false;
+                        target = from;
+                        startY = ev.getRawY();
+                        v.getParent().requestDisallowInterceptTouchEvent(true);
+                        if (haptics) v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                        oldBg = row.getBackground();
+                        row.setBackground(UiStyle.sharpBox(p.background, p.accent, UiStyle.dp(v.getContext(), 2)));
+                        row.setElevation(UiStyle.dp(v.getContext(), 6));
+                        row.animate().scaleX(1.04f).scaleY(1.04f).setDuration(160).setInterpolator(move).start();
+                        return true;
+                    }
+                    case android.view.MotionEvent.ACTION_MOVE: {
+                        if (from < 0) return false;
+                        float dy = ev.getRawY() - startY;
+                        row.setTranslationY(dy);
+                        float center = row.getTop() + dy + row.getHeight() / 2f;
+                        int t = 0;
+                        for (int i = 0; i < rows.size(); i++) {
+                            if (i == from) continue;
+                            View o = rows.get(i);
+                            if (o.getTop() + o.getHeight() / 2f < center) t++;
+                        }
+                        if (t != target) {
+                            target = t;
+                            if (haptics) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                            int h = row.getHeight();
+                            for (int i = 0; i < rows.size(); i++) {
+                                if (i == from) continue;
+                                float shift = 0;
+                                if (from < target && i > from && i <= target) shift = -h;
+                                else if (target < from && i >= target && i < from) shift = h;
+                                View o = rows.get(i);
+                                if (o.getTranslationY() != shift) {
+                                    o.animate().translationY(shift).setDuration(160).setInterpolator(move).start();
+                                }
+                            }
+                        }
+                        return true;
+                    }
+                    case android.view.MotionEvent.ACTION_UP:
+                    case android.view.MotionEvent.ACTION_CANCEL: {
+                        if (from < 0) return false;
+                        int f = from, to = target;
+                        from = -1;
+                        float slot = 0;
+                        if (to > f) for (int i = f + 1; i <= to; i++) slot += rows.get(i).getHeight();
+                        else for (int i = to; i < f; i++) slot -= rows.get(i).getHeight();
+                        row.animate().translationY(slot).scaleX(1f).scaleY(1f).setDuration(160).setInterpolator(move)
+                                .withEndAction(() -> {
+                                    row.setElevation(0);
+                                    row.setBackground(oldBg);
+                                    if (to == f) {
+                                        for (View o : rows) o.setTranslationY(0);
+                                    }
+                                    onDrop.accept(f, to);
+                                }).start();
+                        return true;
+                    }
+                }
+                return false;
+            }
+        });
+    }
+
     private static EditText borderlessInput(
             Context ctx, ThemePalette p, UiStyle.Fonts fonts, String hint, int textSp, boolean singleLineTitle) {
         EditText et = new EditText(ctx);
@@ -1418,12 +1545,18 @@ final class TaskAndNoteScreens {
         });
     }
 
-    private static SpannableString formatPlaceSpan(String catName, String listName, ThemePalette p) {
+    /** "Category / List": the category muted and regular; on a task's page the list in ink at 600, on a note's muted. */
+    private static SpannableString formatPlaceSpan(String catName, String listName, ThemePalette p, UiStyle.Fonts fonts, boolean note) {
         String s = catName + " / " + listName;
         SpannableString span = new SpannableString(s);
-        int sepEnd = catName.length() + 3;
-        span.setSpan(new ForegroundColorSpan(p.muted), 0, Math.min(sepEnd, s.length()), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-        span.setSpan(new ForegroundColorSpan(p.foreground), Math.min(sepEnd, s.length()), s.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        int sepEnd = Math.min(catName.length() + 3, s.length());
+        span.setSpan(new ForegroundColorSpan(p.muted), 0, sepEnd, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        span.setSpan(new ForegroundColorSpan(note ? p.muted : p.foreground), sepEnd, s.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            span.setSpan(new android.text.style.TypefaceSpan(fonts.regular), 0, sepEnd, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            span.setSpan(new android.text.style.TypefaceSpan(note ? fonts.regular : fonts.semiBold), sepEnd, s.length(),
+                    Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
         return span;
     }
 
@@ -1438,7 +1571,7 @@ final class TaskAndNoteScreens {
 
         NoticasIcons.IconView bell = new NoticasIcons.IconView(ctx, "bell", 20f, tint);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
-        blp.rightMargin = UiStyle.dp(ctx, 14);
+        blp.rightMargin = UiStyle.dp(ctx, 18);
         row.addView(bell, blp);
 
         TextView label = new TextView(ctx);

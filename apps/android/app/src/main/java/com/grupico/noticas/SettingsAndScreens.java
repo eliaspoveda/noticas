@@ -2152,37 +2152,43 @@ final class SettingsAndScreens {
         UiStyle.Fonts fonts = host.fonts();
         Dialog dlg = UiStyle.createFullScreenDialog(ctx, p.background, WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
 
+        // #task-search-screen: 12px gutter, 8px above, a 48px back button, 8px gap, a borderless 48px field.
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(p.background);
+        root.setPadding(0, UiStyle.dp(ctx, 8), 0, 0);
 
-        // Search bar header
         LinearLayout header = new LinearLayout(ctx);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 10));
+        header.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 12), 0);
 
-        NoticasIcons.IconView back = new NoticasIcons.IconView(ctx, "chevron-left", 24f, p.muted);
+        NoticasIcons.IconView back = new NoticasIcons.IconView(ctx, "chevron-left", 28f, p.muted);
         back.setContentDescription("Back");
+        back.setBackground(pressedBackground(p));
         back.setOnClickListener(v -> dlg.dismiss());
-        header.addView(back, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 48)));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48));
+        blp.rightMargin = UiStyle.dp(ctx, 8);
+        header.addView(back, blp);
 
         FrameLayout inputWrap = new FrameLayout(ctx);
-        inputWrap.setBackground(UiStyle.sharpBox(p.surface, p.selection, UiStyle.dp(ctx, 1)));
+        inputWrap.setBackgroundColor(p.surface);
         EditText queryInput = new EditText(ctx);
-        queryInput.setHint("Search tasks and notes");
+        queryInput.setHint("Search");
         queryInput.setHintTextColor(p.subtle);
         queryInput.setTextColor(p.foreground);
         queryInput.setTypeface(fonts.regular);
         queryInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         queryInput.setBackground(null);
         queryInput.setSingleLine(true);
-        queryInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        queryInput.setPadding(UiStyle.dp(ctx, 14), 0, UiStyle.dp(ctx, 44), 0);
+        queryInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(10000)});
+        queryInput.setImeOptions(EditorInfo.IME_ACTION_GO);
+        queryInput.setPadding(UiStyle.dp(ctx, 10), 0, UiStyle.dp(ctx, 44), 0);
         inputWrap.addView(queryInput, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 48)));
 
         NoticasIcons.IconView clearBtn = new NoticasIcons.IconView(ctx, "close", 16f, p.muted);
+        clearBtn.setContentDescription("Clear");
         clearBtn.setVisibility(View.GONE);
         clearBtn.setOnClickListener(v -> queryInput.setText(""));
         inputWrap.addView(clearBtn, new FrameLayout.LayoutParams(
@@ -2190,147 +2196,157 @@ final class SettingsAndScreens {
 
         header.addView(inputWrap, new LinearLayout.LayoutParams(0, UiStyle.dp(ctx, 48), 1f));
         root.addView(header);
-        root.addView(divider(ctx, p.selection));
 
         ScrollView scroll = new ScrollView(ctx);
         LinearLayout content = new LinearLayout(ctx);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 24));
+        content.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
         scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        // The query kept on close, as the web keeps it: only one that found something.
+        final String[] matchedQuery = {null};
+        final JSONObject[] firstResult = {null};
         final Runnable[] renderRef = new Runnable[1];
+        java.util.function.Consumer<JSONObject> open = r -> {
+            dlg.dismiss();
+            host.jumpToItem(r.optString("categoryId"), r.optString("listId"), r.optString("taskId"), r.optBoolean("isNote"));
+        };
         renderRef[0] = () -> {
             content.removeAllViews();
             String q = queryInput.getText().toString().trim();
             clearBtn.setVisibility(q.isEmpty() ? View.GONE : View.VISIBLE);
+            matchedQuery[0] = null;
+            firstResult[0] = null;
 
             if (q.isEmpty()) {
                 List<String> recents = host.recentSearches();
-                if (recents.isEmpty()) {
-                    TextView hint = new TextView(ctx);
-                    hint.setText("Type to search across all categories and lists.");
-                    hint.setTypeface(fonts.regular);
-                    hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-                    hint.setTextColor(p.subtle);
-                    hint.setPadding(UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 16), 0, 0);
-                    content.addView(hint);
-                    return;
-                }
-                LinearLayout rh = new LinearLayout(ctx);
-                rh.setOrientation(LinearLayout.HORIZONTAL);
-                rh.setGravity(Gravity.CENTER_VERTICAL);
-                TextView lbl = new TextView(ctx);
-                lbl.setText("Recent searches");
-                lbl.setTypeface(fonts.medium);
-                lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-                lbl.setTextColor(p.subtle);
-                rh.addView(lbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                Button clearAll = new Button(ctx);
-                clearAll.setText("Clear all");
-                UiStyle.styleTextButton(clearAll, ctx, p.muted, fonts);
-                clearAll.setOnClickListener(v -> {
-                    host.clearRecentSearches();
-                    renderRef[0].run();
-                });
-                rh.addView(clearAll);
-                content.addView(rh);
-
-                for (String rec : recents) {
+                if (recents.isEmpty()) return;
+                // .search-history-row: the query as a result row, a 48px remove button; Clear all under a line.
+                for (int i = 0; i < recents.size(); i++) {
+                    String rec = recents.get(i);
                     LinearLayout row = new LinearLayout(ctx);
                     row.setOrientation(LinearLayout.HORIZONTAL);
                     row.setGravity(Gravity.CENTER_VERTICAL);
-                    row.setMinimumHeight(UiStyle.dp(ctx, 46));
-                    NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, "clock", 16f, p.quietIcon);
-                    LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 18), UiStyle.dp(ctx, 18));
-                    ilp.rightMargin = UiStyle.dp(ctx, 12);
-                    row.addView(ic, ilp);
+                    row.setPadding(0, UiStyle.dp(ctx, i == 0 ? 0 : 4), UiStyle.dp(ctx, 12),
+                            UiStyle.dp(ctx, i == recents.size() - 1 ? 0 : 4));
                     TextView tv = new TextView(ctx);
                     tv.setText(rec);
                     tv.setTypeface(fonts.regular);
-                    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+                    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
                     tv.setTextColor(p.foreground);
-                    row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                    row.setOnClickListener(v -> {
+                    tv.setSingleLine(true);
+                    tv.setEllipsize(TextUtils.TruncateAt.END);
+                    tv.setGravity(Gravity.CENTER_VERTICAL);
+                    tv.setMinHeight(UiStyle.dp(ctx, 44));
+                    tv.setPadding(UiStyle.dp(ctx, 18), 0, UiStyle.dp(ctx, 6), 0);
+                    tv.setBackground(pressedBackground(p));
+                    tv.setOnClickListener(v -> {
                         queryInput.setText(rec);
                         queryInput.setSelection(rec.length());
                     });
-                    NoticasIcons.IconView rm = new NoticasIcons.IconView(ctx, "close", 14f, p.quietIcon);
+                    LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    tlp.rightMargin = UiStyle.dp(ctx, 4);
+                    row.addView(tv, tlp);
+                    NoticasIcons.IconView rm = new NoticasIcons.IconView(ctx, "close", 16f, p.muted);
+                    rm.setContentDescription("Remove recent search");
+                    rm.setBackground(pressedBackground(p));
                     rm.setOnClickListener(v -> {
                         host.removeRecentSearch(rec);
                         renderRef[0].run();
                     });
-                    row.addView(rm, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 40), UiStyle.dp(ctx, 40)));
+                    row.addView(rm, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
                     content.addView(row);
                 }
+                LinearLayout footer = new LinearLayout(ctx);
+                footer.setOrientation(LinearLayout.VERTICAL);
+                footer.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 12), 0);
+                footer.addView(divider(ctx, p.selection));
+                TextView clearAll = new TextView(ctx);
+                clearAll.setText("Clear all");
+                clearAll.setContentDescription("Clear all recent searches");
+                clearAll.setTypeface(fonts.regular);
+                clearAll.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                clearAll.setTextColor(p.muted);
+                clearAll.setGravity(Gravity.CENTER);
+                clearAll.setMinHeight(UiStyle.dp(ctx, 44));
+                clearAll.setPadding(UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8), 0);
+                clearAll.setBackground(pressedBackground(p));
+                clearAll.setOnClickListener(v -> {
+                    host.clearRecentSearches();
+                    renderRef[0].run();
+                });
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                clp.gravity = Gravity.END;
+                footer.addView(clearAll, clp);
+                content.addView(footer);
                 return;
             }
 
             JSONArray results = host.searchSync(q);
             if (results == null || results.length() == 0) {
                 TextView empty = new TextView(ctx);
-                empty.setText("No matches for “" + q + "”.");
+                empty.setText("Nothing matches.");
                 empty.setTypeface(fonts.regular);
-                empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-                empty.setTextColor(p.subtle);
-                empty.setPadding(UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 20), 0, 0);
+                empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                empty.setTextColor(p.muted);
+                empty.setPadding(UiStyle.dp(ctx, 22), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 22), UiStyle.dp(ctx, 8));
                 content.addView(empty);
                 return;
             }
+            matchedQuery[0] = q;
+            firstResult[0] = results.optJSONObject(0);
 
-            for (int i = 0; i < results.length(); i++) {
+            int n = results.length();
+            for (int i = 0; i < n; i++) {
                 JSONObject r = results.optJSONObject(i);
                 if (r == null) continue;
-                String title = r.optString("title", "(untitled)");
-                String notes = r.optString("notes", "");
-                String catName = r.optString("categoryName", "");
-                String listName = r.optString("listName", "");
+                String title = r.optString("title", "");
+                String excerpt = r.optString("excerpt", "");
                 boolean done = r.optBoolean("done");
-                boolean isNote = "notes".equals(r.optString("listKind"));
 
-                LinearLayout card = new LinearLayout(ctx);
-                card.setOrientation(LinearLayout.VERTICAL);
-                card.setPadding(UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 12));
-                card.setBackground(UiStyle.sharpBox(p.surface, p.selection, UiStyle.dp(ctx, 1)));
+                // .search-result: full-width rows, 1px --panel-line between, 3px gaps, 18px in from the edges.
+                LinearLayout item = new LinearLayout(ctx);
+                item.setOrientation(LinearLayout.VERTICAL);
+                item.setMinimumHeight(UiStyle.dp(ctx, 44));
+                item.setPadding(UiStyle.dp(ctx, 18), UiStyle.dp(ctx, i == 0 ? 10 : 14),
+                        UiStyle.dp(ctx, 18), UiStyle.dp(ctx, i == n - 1 ? 10 : 14));
+                item.setBackground(pressedBackground(p));
 
                 TextView tv = new TextView(ctx);
                 tv.setText(highlightMatches(title, q, p.yellow, p.yellowInk));
                 tv.setTypeface(fonts.semiBold);
-                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-                tv.setTextColor(done ? p.subtle : p.foreground);
-                card.addView(tv);
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                tv.setLineSpacing(0, 1.15f);
+                tv.setTextColor(p.foreground);
+                item.addView(tv);
 
-                if (!notes.trim().isEmpty()) {
+                if (!excerpt.isEmpty()) {
                     TextView nv = new TextView(ctx);
-                    nv.setText(highlightMatches(notes.trim().replace('\n', ' '), q, p.yellow, p.yellowInk));
+                    nv.setText(highlightMatches(excerpt.replace('\n', ' '), q, p.yellow, p.yellowInk));
                     nv.setTypeface(fonts.regular);
                     nv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-                    nv.setTextColor(p.detailInk);
+                    nv.setLineSpacing(0, 1.15f);
+                    nv.setTextColor(p.muted);
                     nv.setMaxLines(2);
                     nv.setEllipsize(TextUtils.TruncateAt.END);
-                    nv.setPadding(0, UiStyle.dp(ctx, 4), 0, 0);
-                    card.addView(nv);
+                    nv.setPadding(0, UiStyle.dp(ctx, 3), 0, 0);
+                    item.addView(nv);
                 }
 
-                String crumb = catName + " › " + listName + (done ? " · Completed" : "");
                 TextView cv = new TextView(ctx);
-                cv.setText(crumb);
+                cv.setText(r.optString("categoryName", "") + " › " + r.optString("listName", "") + (done ? " · Completed" : ""));
                 cv.setTypeface(fonts.regular);
-                cv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-                cv.setTextColor(p.subtle);
-                cv.setPadding(0, UiStyle.dp(ctx, 6), 0, 0);
-                card.addView(cv);
+                cv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                cv.setTextColor(p.muted);
+                cv.setPadding(0, UiStyle.dp(ctx, 3), 0, 0);
+                item.addView(cv);
 
-                card.setOnClickListener(v -> {
-                    host.saveRecentSearch(q);
-                    dlg.dismiss();
-                    host.jumpToItem(r.optString("categoryId"), r.optString("listId"), r.optString("taskId"), isNote);
-                });
-
-                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                if (i > 0) clp.topMargin = UiStyle.dp(ctx, 8);
-                content.addView(card, clp);
+                item.setOnClickListener(v -> open.accept(r));
+                if (i > 0) content.addView(divider(ctx, p.selection));
+                content.addView(item, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             }
         };
 
@@ -2339,31 +2355,37 @@ final class SettingsAndScreens {
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
             @Override public void afterTextChanged(Editable s) { renderRef[0].run(); }
         });
+        // Enter opens the first result.
         queryInput.setOnEditorActionListener((v, actionId, ev) -> {
-            String q = queryInput.getText().toString().trim();
-            if (!q.isEmpty()) host.saveRecentSearch(q);
+            if (firstResult[0] != null) open.accept(firstResult[0]);
             return true;
         });
 
         renderRef[0].run();
         dlg.setContentView(root);
         Sounds.play("searchOpen");
-        dlg.setOnDismissListener(d -> Sounds.play("searchClose"));
+        dlg.setOnDismissListener(d -> {
+            if (matchedQuery[0] != null) host.saveRecentSearch(matchedQuery[0]);
+            Sounds.play("searchClose");
+        });
         dlg.show();
         queryInput.requestFocus();
     }
 
+    // Each word of the query is marked wherever it appears, as searchMatchRanges does.
     private static CharSequence highlightMatches(String text, String query, int bg, int fg) {
-        if (text == null || query == null || query.isEmpty()) return text == null ? "" : text;
+        if (text == null || query == null || query.trim().isEmpty()) return text == null ? "" : text;
         SpannableString ss = new SpannableString(text);
         String lowerText = text.toLowerCase(Locale.ROOT);
-        String lowerQuery = query.toLowerCase(Locale.ROOT);
-        int idx = 0;
-        while ((idx = lowerText.indexOf(lowerQuery, idx)) >= 0) {
-            int end = idx + lowerQuery.length();
-            ss.setSpan(new BackgroundColorSpan(bg), idx, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-            ss.setSpan(new ForegroundColorSpan(fg), idx, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-            idx = end;
+        for (String word : query.trim().toLowerCase(Locale.ROOT).split("\\s+")) {
+            if (word.isEmpty()) continue;
+            int idx = 0;
+            while ((idx = lowerText.indexOf(word, idx)) >= 0) {
+                int end = idx + word.length();
+                ss.setSpan(new BackgroundColorSpan(bg), idx, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                ss.setSpan(new ForegroundColorSpan(fg), idx, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                idx = end;
+            }
         }
         return ss;
     }

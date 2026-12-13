@@ -1475,9 +1475,10 @@ public final class MainActivity extends Activity
         if (query == null || query.trim().isEmpty()) return;
         String q = query.trim();
         List<String> list = recentSearches();
-        list.remove(q);
+        // Keep the last 10, a query once whatever its case.
+        list.removeIf(s -> s.equalsIgnoreCase(q));
         list.add(0, q);
-        while (list.size() > 8) list.remove(list.size() - 1);
+        while (list.size() > 10) list.remove(list.size() - 1);
         JSONArray arr = new JSONArray();
         for (String s : list) arr.put(s);
         uiPrefs.edit().putString("recent_searches", arr.toString()).apply();

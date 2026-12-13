@@ -59,7 +59,7 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
       discard prompt, no "Share category…" in it.
 - [ ] New list page: 17px/500 header, no placeholder, auto-width kind options, Create disabled until a name, discard
       wording "Discard these changes?", arrival animation.
-- [ ] Search: placeholder "Search", "Nothing matches.", no hint/heading/clock icons, flat result rows with separators,
+- [x] Search: placeholder "Search", "Nothing matches.", no hint/heading/clock icons, flat result rows with separators,
       Enter opens first result, save query on close only with matches, keep 10 case-insensitively.
 - [x] Settings root: no section headers (1px lines), profile row (avatar muted, name-or-email 15px), Appearance value
       theme name + swatches on the right, no category count, rows 56px/15px with pressed highlight, body padding
@@ -94,6 +94,7 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
 - Date-only reminders turn overdue at 09:00 as on the web, not at midnight; the task page shows the long date
   ("Fri, 18 Dec") and the repeat summary names its weekdays.
 - Completed shows "Show more" past 100 instead of cutting the list off.
+- Search read fields the core doesn't send, so excerpts never showed and note results opened as tasks.
 
 ## Left as is, on purpose
 - Sign-out: the native app deletes this device's copy when signing out, so unsynced changes are lost; the web keeps

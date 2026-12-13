@@ -428,3 +428,36 @@ test('a replaced text whose task is gone comes back as a task of its own', async
   assert.deepEqual(his.titles('Groceries'), ['Oat milk']);
   assert.deepEqual(his.board.trash.map(entry => [entry.entity.title, entry.replaced]), [['Soy milk', undefined]]);
 });
+
+test('overflowing edits to existing items create a recovery copy and notify the user', async t => {
+  const server = sharedListsServer();
+  const [pat, sam] = await Promise.all([server.account('pat@example.com'), server.account('sam@example.com')]);
+  const big = (id, ch = 'x') => ({ id, title: id, details: ch.repeat(9_000), done: false });
+  const list = await makeSharedList(server, pat, [sam], {
+    tasks: Array.from({ length: 20 }, (_, i) => big(`a${i}`)),
+  });
+  let clock = Date.now();
+  const [hers, his] = await Promise.all([device(t, server, pat, { now: () => clock }), device(t, server, sam, { now: () => clock })]);
+  for (const each of [hers, his]) { pin(each, list); await each.round(); }
+
+  // Pat fills the list close to 384 KB and syncs.
+  const hersListId = hers.list('Groceries').id;
+  const hersCatId = hers.board.categories[0].id;
+  for (let i = 0; i < 23; i++) {
+    hers.act({ type: 'task.add', categoryId: hersCatId, listId: hersListId, id: `c${i}`, title: `c${i}`, details: 'c'.repeat(9_000) });
+  }
+  await hers.round();
+
+  // Offline, Sam edits existing items so the merged list exceeds 384 KB.
+  clock += 1000;
+  const hisListId = his.list('Groceries').id;
+  const hisCatId = his.board.categories[0].id;
+  for (let i = 0; i < 10; i++) {
+    his.act({ type: 'task.edit', categoryId: hisCatId, listId: hisListId, taskId: `a${i}`, title: `edited-${i}`, details: 'e'.repeat(10_000) });
+  }
+  await his.round();
+
+  assert.ok(his.notices.some(notice => notice.kind === 'lost' && notice.kept === true), 'user is told their edits went to Recovery copies');
+  assert.equal(his.sync.recoveries().length, 1, 'recovery copy is saved');
+  assert.ok(his.sync.recoveries()[0].backup.includes('edited-0'), 'recovery copy preserves edited existing items');
+});

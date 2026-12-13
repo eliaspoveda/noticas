@@ -309,3 +309,38 @@ test('changing a shared list’s kind merges with concurrent edits and newer cha
   assert.equal(merge(base, backToTasks, toNotes).content.kind, undefined);
   assert.equal(merge(base, toNotes, backToTasks).content.kind, undefined);
 });
+
+test('mergeSharedList returns content: null on overflow when existing items or list metadata were edited', () => {
+  const big = (id, ch = 'x') => task(id, { details: ch.repeat(9_000) });
+  // Base has 20 items (~180 KB); cloud adds 23 items so cloud is right under the 384 KB cap.
+  const base = list(Array.from({ length: 20 }, (_, index) => big(`a${index}`)));
+  const cloud = edit(base, next => {
+    for (let index = 0; index < 23; index++) next.tasks.push(big(`c${index}`));
+    return next;
+  }, T + 5);
+
+  // Case 1: device only edits existing items (growing details past 384 KB) — no new items at all.
+  const editedOnly = edit(base, next => {
+    for (let index = 0; index < 10; index++) next.tasks[index].details = 'e'.repeat(10_000);
+    return next;
+  }, T + 6);
+  assert.deepEqual(merge(base, editedOnly, cloud), { content: null });
+
+  // Case 2: device both edits an existing item AND adds new items that overflow the 500-item cap.
+  const crowded = list(Array.from({ length: 499 }, (_, index) => task(`t${index}`)));
+  const cloudOne = edit(crowded, next => { next.tasks.push(task('theirs')); return next; }, T + 5);
+  const editedAndAdded = edit(crowded, next => {
+    next.tasks[0].title = 'Important edit';
+    next.tasks.push(task('mine'));
+    return next;
+  }, T + 6);
+  assert.deepEqual(merge(crowded, editedAndAdded, cloudOne), { content: null });
+
+  // Case 3: device renames the list AND adds new items that overflow.
+  const renamedAndAdded = edit(crowded, next => {
+    next.name = 'Renamed';
+    next.tasks.push(task('mine'));
+    return next;
+  }, T + 6);
+  assert.deepEqual(merge(crowded, renamedAndAdded, cloudOne), { content: null });
+});

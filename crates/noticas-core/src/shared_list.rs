@@ -811,10 +811,30 @@ pub fn merge_shared_list(
 
     let final_val = Value::Object(out);
     if !shared_list_fits(&final_val) {
+        let edited_existing = dev_list.iter().any(|item| {
+            let before = base_tasks.get(&item.id);
+            let theirs = cloud_map.get(&item.id);
+            if before.is_none() && theirs.is_none() {
+                return false;
+            }
+            let changed_locally = match before {
+                Some(b) => items_edited(item, b),
+                None => true,
+            };
+            changed_locally && theirs.is_none_or(|t| items_edited(item, t))
+        });
+        let edited_meta = final_val.get("name") != cloud_name || final_val.get("kind") != cloud_kind;
         let overflow: Vec<Item> = dev_list
             .into_iter()
             .filter(|t| !base_tasks.contains_key(&t.id) && !cloud_map.contains_key(&t.id))
             .collect();
+        if overflow.is_empty() || edited_existing || edited_meta {
+            return MergedSharedList {
+                content: None,
+                clashes: Vec::new(),
+                overflow: Vec::new(),
+            };
+        }
         return MergedSharedList {
             content: Some(cloud.clone()),
             clashes: Vec::new(),
@@ -889,4 +909,70 @@ pub fn read_shared_category(raw: &Value) -> CoreResult<Value> {
     let mut cloned = obj.clone();
     cloned.insert("name".to_string(), Value::String(truncate_utf16(name, 400)));
     Ok(Value::Object(cloned))
+}
+
+#[cfg(test)]
+mod overflow_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn make_item(id: &str, details: &str) -> Value {
+        json!({ "id": id, "title": id, "details": details, "done": false })
+    }
+
+    #[test]
+    fn overflow_with_edited_existing_items_returns_none_content() {
+        let now = 1_800_000_000_000i64;
+        let big = "x".repeat(9_000);
+        let base_tasks: Vec<Value> = (0..20).map(|i| make_item(&format!("a{i}"), &big)).collect();
+        let base = json!({ "version": 1, "name": "Groceries", "tasks": base_tasks, "trash": [] });
+
+        let mut cloud_tasks = base_tasks.clone();
+        for i in 0..23 {
+            cloud_tasks.push(make_item(&format!("c{i}"), &big));
+        }
+        let cloud_list: List = serde_json::from_value(json!({ "id": "l", "name": "Groceries", "tasks": cloud_tasks })).unwrap();
+        let cloud = stamp_shared_list(Some(&base), &cloud_list, &[], now + 5);
+
+        // Device only edits existing items (growing details past 384 KiB).
+        let big_edit = "e".repeat(10_000);
+        let mut dev_tasks = base_tasks.clone();
+        for i in 0..10 {
+            dev_tasks[i] = make_item(&format!("a{i}"), &big_edit);
+        }
+        let dev_list: List = serde_json::from_value(json!({ "id": "l", "name": "Groceries", "tasks": dev_tasks })).unwrap();
+        let device = stamp_shared_list(Some(&base), &dev_list, &[], now + 6);
+
+        let merged = merge_shared_list(Some(&base), &device, &cloud, now + 10);
+        assert!(merged.content.is_none(), "existing-item edits overflowing must return content: None");
+        assert!(merged.overflow.is_empty());
+
+        // Crowded 500-item list: editing an existing item + adding a new item returns content: None.
+        let crowded_tasks: Vec<Value> = (0..499).map(|i| make_item(&format!("t{i}"), "")).collect();
+        let crowded = json!({ "version": 1, "name": "Groceries", "tasks": crowded_tasks, "trash": [] });
+        let mut c1_tasks = crowded_tasks.clone();
+        c1_tasks.push(make_item("theirs", ""));
+        let c1_list: List = serde_json::from_value(json!({ "id": "l", "name": "Groceries", "tasks": c1_tasks })).unwrap();
+        let cloud_one = stamp_shared_list(Some(&crowded), &c1_list, &[], now + 5);
+
+        let mut d1_tasks = crowded_tasks.clone();
+        d1_tasks[0] = json!({ "id": "t0", "title": "Edited!", "details": "", "done": false });
+        d1_tasks.push(make_item("mine", ""));
+        let d1_list: List = serde_json::from_value(json!({ "id": "l", "name": "Groceries", "tasks": d1_tasks })).unwrap();
+        let dev_edited = stamp_shared_list(Some(&crowded), &d1_list, &[], now + 6);
+
+        let merged2 = merge_shared_list(Some(&crowded), &dev_edited, &cloud_one, now + 10);
+        assert!(merged2.content.is_none());
+        assert!(merged2.overflow.is_empty());
+
+        // Purely newly added items without existing edits still return content: Some(cloud) + overflow.
+        let mut d2_tasks = crowded_tasks;
+        d2_tasks.push(make_item("only-added", ""));
+        let d2_list: List = serde_json::from_value(json!({ "id": "l", "name": "Groceries", "tasks": d2_tasks })).unwrap();
+        let dev_added_only = stamp_shared_list(Some(&crowded), &d2_list, &[], now + 6);
+        let merged3 = merge_shared_list(Some(&crowded), &dev_added_only, &cloud_one, now + 10);
+        assert_eq!(merged3.content.as_ref(), Some(&cloud_one));
+        assert_eq!(merged3.overflow.len(), 1);
+        assert_eq!(merged3.overflow[0].id, "only-added");
+    }
 }

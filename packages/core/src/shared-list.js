@@ -256,8 +256,20 @@ export function mergeSharedList(base, device, cloud, now = Date.now()) {
   // The oldest deletions give way first.
   while (!sharedListFits(content) && content.trash.length) content = { ...content, trash: content.trash.slice(Math.ceil(content.trash.length / 4)) };
   if (!sharedListFits(content)) {
-    // The saved list stays as it is, and what this device added is handed back for a list of the person's own.
-    return { content: cloud, overflow: device.tasks.filter(item => !original.has(item.id) && !remote.has(item.id)) };
+    // The saved list stays as it is. When this device only added new items, hand them back for a personal list
+    // next to it; when it also edited existing items (or the list's name/kind), return `content: null` so the
+    // caller preserves the full local list in Recovery copies and notifies the user instead of dropping edits.
+    const overflow = device.tasks.filter(item => !original.has(item.id) && !remote.has(item.id));
+    const editedExisting = device.tasks.some(item => {
+      const before = original.get(item.id);
+      const theirs = remote.get(item.id);
+      if (!before && !theirs) return false;
+      const changedLocally = before ? edited(item, before) : true;
+      return changedLocally && (!theirs || edited(item, theirs));
+    });
+    const editedMeta = name !== cloud.name || kind !== cloud.kind;
+    if (!overflow.length || editedExisting || editedMeta) return { content: null };
+    return { content: cloud, overflow };
   }
   const list = { id: 'list', name: content.name, tasks: content.tasks, ...(content.kind && { kind: content.kind }) };
   if (!validateList(list, content.trash)) return { content: null };

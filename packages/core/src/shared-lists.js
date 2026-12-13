@@ -1457,7 +1457,7 @@ export function createSharedLists({
     else {
       const merged = mergeSharedList(base, edited, latest, now());
       if (merged.content && !same(merged.content, latest)) entry.container.save(merged.content, entry.container.known ? undefined : base);
-      settle(sharedId, { notes: merged });
+      settle(sharedId, { notes: merged, lost: merged.content ? undefined : edited });
     }
     if (pointer && Object.keys(reminders).length) {
       edit(workspace => changeList(workspace, sharedId, list => ({ ...list, reminders: { ...reminders, ...list.reminders } })));

@@ -1,4 +1,5 @@
 import { fitWorkspaceLimits, itemName, stampVersion, TRASH_LIMIT, trashExpired, validateState } from './model.js';
+import { nextReminder } from './reminders.js';
 import { WorkspaceLimitError } from './workspace-backup.js';
 
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -333,22 +334,72 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = D
   // cloud's was worked on since. A copy that was edited or completed is never dropped, so two such copies both stay.
   const nextCopies = new Map();
   const duplicates = new Set();
+  const sameRepeat = (a, b) => Boolean(a && b)
+    && a.every === b.every && a.unit === b.unit
+    && (a.start ?? undefined) === (b.start ?? undefined)
+    && (a.until ?? undefined) === (b.until ?? undefined)
+    && (a.count ?? undefined) === (b.count ?? undefined)
+    && JSON.stringify(a.weekdays ?? null) === JSON.stringify(b.weekdays ?? null);
+  const sameReminder = (a, b) => {
+    if (!a && !b) return true;
+    if (!a || !b) return false;
+    return a.date === b.date
+      && (a.time ?? undefined) === (b.time ?? undefined)
+      && (a.next ?? undefined) === (b.next ?? undefined)
+      && JSON.stringify(a.occurrence ?? null) === JSON.stringify(b.occurrence ?? null)
+      && (a.repeat || b.repeat ? sameRepeat(a.repeat, b.repeat) : true);
+  };
+  const matchesSpawnedReminder = (taskRem, copyRem, otherCopyRem) => {
+    if (!taskRem?.repeat || !copyRem || copyRem.next !== undefined || copyRem.occurrence !== undefined) return false;
+    if ((copyRem.time ?? undefined) !== (taskRem.time ?? undefined)) return false;
+    if (taskRem.repeat.count !== undefined && taskRem.repeat.count <= 1) return false;
+    const expectedRepeat = {
+      ...taskRem.repeat,
+      start: taskRem.repeat.start ?? taskRem.date,
+      ...(taskRem.repeat.count !== undefined ? { count: taskRem.repeat.count - 1 } : {}),
+    };
+    if (!sameRepeat(copyRem.repeat, expectedRepeat)) return false;
+    if (copyRem.date <= taskRem.date) return false;
+    if (taskRem.repeat.until && copyRem.date > taskRem.repeat.until) return false;
+    return sameReminder(copyRem, otherCopyRem) || sameReminder(copyRem, nextReminder(withoutNext(taskRem), new Date(0)));
+  };
   for (const id of ids) {
     const fromDevice = local.records.get(id);
     const fromCloud = remote.records.get(id);
     const mine = fromDevice?.fields.reminder?.next;
     const theirs = fromCloud?.fields.reminder?.next;
     if (!mine || !theirs || mine === theirs || overrides.has(id) || movedOut.has(id)) continue;
-    const copyOf = (index, task, copyId) => {
+    const copyOf = (index, task, copyId, otherCopyRem) => {
       const copy = !original.records.has(copyId) && !overrides.has(copyId) && index.records.get(copyId);
       if (!copy || copy.kind !== 'task') return null;
-      const children = index.orders.get(copy.parent).filter(child => index.records.get(child).fields.parentId === copyId);
-      const untouched = !copy.fields.done && copy.fields.title === task.fields.title && copy.fields.details === task.fields.details
-        && children.every(child => !original.records.has(child) && !index.records.get(child).fields.done);
+      const children = (index.orders.get(copy.parent) ?? []).filter(child => index.records.get(child)?.fields.parentId === copyId);
+      const origChildren = (index.orders.get(task.parent) ?? []).filter(child => index.records.get(child)?.fields.parentId === id);
+      const subtasksUntouched = children.length === origChildren.length
+        && children.every((childId, i) => {
+          if (original.records.has(childId)) return false;
+          const child = index.records.get(childId);
+          const orig = index.records.get(origChildren[i]);
+          return Boolean(child && orig)
+            && !child.fields.done
+            && child.fields.title === orig.fields.title
+            && child.fields.details === orig.fields.details
+            && same(child.fields.images ?? null, orig.fields.images ?? null)
+            && child.fields.reminder === undefined;
+        });
+      const untouched = copy.parent === task.parent
+        && (copy.fields.parentId ?? undefined) === (task.fields.parentId ?? undefined)
+        && !copy.fields.done
+        && copy.fields.title === task.fields.title
+        && copy.fields.details === task.fields.details
+        && same(copy.fields.images ?? null, task.fields.images ?? null)
+        && matchesSpawnedReminder(task.fields.reminder, copy.fields.reminder, otherCopyRem)
+        && subtasksUntouched;
       return { ids: [copyId, ...children], untouched };
     };
-    const deviceCopy = copyOf(local, fromDevice, mine);
-    const cloudCopy = copyOf(remote, fromCloud, theirs);
+    const devCopyRem = local.records.get(mine)?.fields.reminder;
+    const cloudCopyRem = remote.records.get(theirs)?.fields.reminder;
+    const deviceCopy = copyOf(local, fromDevice, mine, cloudCopyRem);
+    const cloudCopy = copyOf(remote, fromCloud, theirs, devCopyRem);
     if (!deviceCopy || !cloudCopy || local.records.has(theirs) || remote.records.has(mine)) continue;
     const dropped = cloudCopy.untouched ? cloudCopy : deviceCopy.untouched ? deviceCopy : null;
     if (dropped) for (const copyId of dropped.ids) duplicates.add(copyId);

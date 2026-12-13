@@ -3,6 +3,7 @@ use crate::model::{
     fit_workspace_limits, stamp_version, trash_expired, validate_state, TrashEntry,
     Workspace, TRASH_LIMIT,
 };
+use crate::reminders::{next_reminder, Reminder};
 use crate::unicode_tables::js_trim;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -915,7 +916,58 @@ pub fn merge_workspace(
         if mine == theirs || overrides.contains_key(id) || moved_out.contains_key(id) {
             continue;
         }
-        let copy_of = |idx: &WorkspaceIndex, task: &Record, copy_id: &str| -> Option<(Vec<String>, bool)> {
+        let matches_spawned_reminder =
+            |task_rem_val: Option<&Value>, copy_rem_val: Option<&Value>, other_rem_val: Option<&Value>| -> bool {
+                let (Some(trv), Some(crv)) = (task_rem_val, copy_rem_val) else {
+                    return false;
+                };
+                let (Ok(mut task_rem), Ok(copy_rem)) = (
+                    serde_json::from_value::<Reminder>(trv.clone()),
+                    serde_json::from_value::<Reminder>(crv.clone()),
+                ) else {
+                    return false;
+                };
+                task_rem.next = None;
+                let Some(ref tr_rep) = task_rem.repeat else {
+                    return false;
+                };
+                if copy_rem.next.is_some() || copy_rem.occurrence.is_some() {
+                    return false;
+                }
+                if copy_rem.time != task_rem.time {
+                    return false;
+                }
+                if tr_rep.count.is_some_and(|c| c <= 1) {
+                    return false;
+                }
+                let mut expected_rep = tr_rep.clone();
+                if expected_rep.start.is_none() {
+                    expected_rep.start = Some(task_rem.date.clone());
+                }
+                if let Some(c) = expected_rep.count {
+                    expected_rep.count = Some(c - 1);
+                }
+                if copy_rem.repeat.as_ref() != Some(&expected_rep) {
+                    return false;
+                }
+                if copy_rem.date <= task_rem.date {
+                    return false;
+                }
+                if let Some(ref until) = tr_rep.until {
+                    if copy_rem.date > *until {
+                        return false;
+                    }
+                }
+                let other_matches = other_rem_val
+                    .and_then(|v| serde_json::from_value::<Reminder>(v.clone()).ok())
+                    .is_some_and(|or| or == copy_rem);
+                other_matches || next_reminder(&task_rem, 0).as_ref() == Some(&copy_rem)
+            };
+        let copy_of = |idx: &WorkspaceIndex,
+                       task: &Record,
+                       copy_id: &str,
+                       other_copy_rem: Option<&Value>|
+         -> Option<(Vec<String>, bool)> {
             if original.records.contains_key(copy_id) || overrides.contains_key(copy_id) {
                 return None;
             }
@@ -936,26 +988,58 @@ pub fn merge_workspace(
                 })
                 .cloned()
                 .collect();
-            let untouched = copy.fields.get("done").and_then(|v| v.as_bool()) != Some(true)
+            let orig_children: Vec<String> = idx
+                .orders
+                .get(&task.parent)
+                .map(|ord| {
+                    ord.iter()
+                        .filter(|child| {
+                            idx.records
+                                .get(child.as_str())
+                                .and_then(|r| r.fields.get("parentId"))
+                                .and_then(|v| v.as_str())
+                                == Some(id.as_str())
+                        })
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default();
+            let subtasks_untouched = children.len() == orig_children.len()
+                && children.iter().zip(orig_children.iter()).all(|(c, o)| {
+                    if original.records.contains_key(c) {
+                        return false;
+                    }
+                    let (Some(cr), Some(or)) = (idx.records.get(c), idx.records.get(o)) else {
+                        return false;
+                    };
+                    cr.fields.get("done").and_then(|v| v.as_bool()) != Some(true)
+                        && cr.fields.get("title") == or.fields.get("title")
+                        && cr.fields.get("details") == or.fields.get("details")
+                        && json_same(cr.fields.get("images"), or.fields.get("images"))
+                        && cr.fields.get("reminder").is_none()
+                });
+            let untouched = copy.parent == task.parent
+                && copy.fields.get("parentId") == task.fields.get("parentId")
+                && copy.fields.get("done").and_then(|v| v.as_bool()) != Some(true)
                 && copy.fields.get("title") == task.fields.get("title")
                 && copy.fields.get("details") == task.fields.get("details")
-                && children.iter().all(|c| {
-                    !original.records.contains_key(c)
-                        && idx
-                            .records
-                            .get(c)
-                            .and_then(|r| r.fields.get("done"))
-                            .and_then(|v| v.as_bool())
-                            != Some(true)
-                });
+                && json_same(copy.fields.get("images"), task.fields.get("images"))
+                && matches_spawned_reminder(
+                    task.fields.get("reminder"),
+                    copy.fields.get("reminder"),
+                    other_copy_rem,
+                )
+                && subtasks_untouched;
             let mut all = vec![copy_id.to_string()];
             all.extend(children);
             Some((all, untouched))
         };
-        let Some((dev_ids, dev_untouched)) = copy_of(&local, from_dev.unwrap(), mine) else {
+        let dev_copy_rem = local.records.get(mine).and_then(|r| r.fields.get("reminder"));
+        let cloud_copy_rem = remote.records.get(theirs).and_then(|r| r.fields.get("reminder"));
+        let Some((dev_ids, dev_untouched)) = copy_of(&local, from_dev.unwrap(), mine, cloud_copy_rem) else {
             continue;
         };
-        let Some((cloud_ids, cloud_untouched)) = copy_of(&remote, from_cloud.unwrap(), theirs) else {
+        let Some((cloud_ids, cloud_untouched)) = copy_of(&remote, from_cloud.unwrap(), theirs, dev_copy_rem) else {
             continue;
         };
         if local.records.contains_key(theirs) || remote.records.contains_key(mine) {
@@ -1520,5 +1604,65 @@ pub fn merge_workspace(
         MergeOutcome::Merged(workspace)
     } else {
         MergeOutcome::Unmergeable
+    }
+}
+
+#[cfg(test)]
+mod repeat_merge_tests {
+    use super::*;
+    use crate::model::{initial_state, transition};
+    use serde_json::json;
+
+    #[test]
+    fn merge_workspace_preserves_modified_or_moved_repeating_copies() {
+        let now_ms = crate::reminders::ymd_hm_to_epoch_ms(2026, 12, 6, 10, 0);
+        let repeat = json!({ "every": 1, "unit": "week" });
+        let img = json!({
+            "id": "22222222-2222-4222-8222-222222222222",
+            "key": "k".repeat(43),
+            "width": 100,
+            "height": 100
+        });
+        let mut base = initial_state(Some("me"));
+        let list0 = base.categories[0].lists[0].id.clone();
+        let list1 = base.categories[0].lists[1].id.clone();
+        base.categories[0].lists[0].tasks.clear();
+        base = transition(&base, &json!({
+            "type": "task.add", "listId": list0, "id": "draft", "title": "Draft",
+            "reminder": { "date": "2026-12-01", "time": "09:00", "repeat": repeat }
+        }), now_ms).unwrap();
+        base = transition(&base, &json!({
+            "type": "task.subtask.add", "listId": list0, "parentId": "draft", "id": "sub-0", "title": "Step"
+        }), now_ms).unwrap();
+
+        let phone = transition(&base, &json!({
+            "type": "task.toggle", "id": "draft", "nextId": "next-phone", "nextSubtaskIds": ["sub-phone"]
+        }), now_ms).unwrap();
+        let laptop = transition(&base, &json!({
+            "type": "task.toggle", "id": "draft", "nextId": "next-laptop", "nextSubtaskIds": ["sub-laptop"]
+        }), now_ms).unwrap();
+
+        // 1. Cloud copy with image survives.
+        let with_img = transition(&laptop, &json!({ "type": "task.images", "id": "next-laptop", "images": [img] }), now_ms).unwrap();
+        let MergeOutcome::Merged(m1) = merge_workspace(&base, &phone, &with_img, &HashMap::new(), now_ms) else { panic!("expected merge") };
+        assert!(m1.categories[0].lists[0].tasks.iter().any(|t| t.id == "next-laptop" && t.images.as_ref().is_some_and(|v| v.len() == 1)));
+
+        // 2. Cloud copy with edited subtask survives.
+        let with_sub = transition(&laptop, &json!({ "type": "task.edit", "id": "sub-laptop", "title": "Edited step", "details": "" }), now_ms).unwrap();
+        let MergeOutcome::Merged(m2) = merge_workspace(&base, &phone, &with_sub, &HashMap::new(), now_ms) else { panic!("expected merge") };
+        assert!(m2.categories[0].lists[0].tasks.iter().any(|t| t.id == "sub-laptop" && t.title == "Edited step"));
+
+        // 3. Cloud copy with edited reminder survives.
+        let with_rem = transition(&laptop, &json!({
+            "type": "task.reminder", "id": "next-laptop",
+            "reminder": { "date": "2026-12-15", "time": "14:00", "repeat": repeat }
+        }), now_ms).unwrap();
+        let MergeOutcome::Merged(m3) = merge_workspace(&base, &phone, &with_rem, &HashMap::new(), now_ms) else { panic!("expected merge") };
+        assert!(m3.categories[0].lists[0].tasks.iter().any(|t| t.id == "next-laptop" && t.reminder.as_ref().and_then(|r| r.time.as_deref()) == Some("14:00")));
+
+        // 4. Cloud copy moved to another list survives in the destination list.
+        let moved = transition(&laptop, &json!({ "type": "task.move", "id": "next-laptop", "listId": list1, "index": 0 }), now_ms).unwrap();
+        let MergeOutcome::Merged(m4) = merge_workspace(&base, &phone, &moved, &HashMap::new(), now_ms) else { panic!("expected merge") };
+        assert!(m4.categories[0].lists[1].tasks.iter().any(|t| t.id == "next-laptop"));
     }
 }

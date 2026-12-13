@@ -199,3 +199,58 @@ test('reminder dates show month and day without the day of the week', () => {
     formatDay('2027-01-05', { day: 'numeric', month: 'short', year: 'numeric' }),
   );
 });
+
+test('reopening a completed repeating task never deletes a next occurrence whose images, subtasks, or reminder were edited', async () => {
+  const { newImage } = await import('../src/core.js');
+  const repeat = { every: 1, unit: 'week' };
+  const baseNow = at('2026-12-08', '12:00').getTime();
+  const base = () => {
+    let { state, listId } = workspaceWithTask({ date: '2026-12-08', time: '09:00', repeat });
+    state = act(state, { type: 'task.subtask.add', listId, taskId: 'task-1', id: 'sub-1', title: 'Step 1' });
+    state = act(state, { type: 'task.toggle', listId, taskId: 'task-1', nextId: 'task-2', now: baseNow });
+    const sub2 = state.categories[0].lists[0].tasks.find(t => t.parentId === 'task-2');
+    return { state, listId, sub2Id: sub2.id };
+  };
+  const reopen = (state, listId) => act(state, { type: 'task.toggle', listId, taskId: 'task-1', now: baseNow });
+  const has = (state, id) => state.categories[0].lists[0].tasks.some(t => t.id === id);
+
+  // 1. Image attached to next occurrence.
+  {
+    const { state, listId } = base();
+    const withImg = act(state, { type: 'task.images', listId, taskId: 'task-2', images: [newImage(100, 100)] });
+    const reopened = reopen(withImg, listId);
+    assert.ok(has(reopened, 'task-2'), 'next occurrence with attached image must not be deleted');
+    assert.equal(reopened.categories[0].lists[0].tasks.find(t => t.id === 'task-1').reminder.repeat, undefined);
+  }
+  // 2. New subtask added to next occurrence.
+  {
+    const { state, listId } = base();
+    const withSub = act(state, { type: 'task.subtask.add', listId, taskId: 'task-2', id: 'sub-extra', title: 'Extra step' });
+    const reopened = reopen(withSub, listId);
+    assert.ok(has(reopened, 'task-2') && has(reopened, 'sub-extra'), 'next occurrence with added subtask must not be deleted');
+  }
+  // 3. Existing subtask text edited on next occurrence.
+  {
+    const { state, listId, sub2Id } = base();
+    const editedSub = act(state, { type: 'task.edit', listId, taskId: sub2Id, title: 'Step 1 edited', details: '' });
+    const reopened = reopen(editedSub, listId);
+    assert.ok(has(reopened, 'task-2') && has(reopened, sub2Id), 'next occurrence with edited subtask must not be deleted');
+  }
+  // 4. Image attached to a subtask of next occurrence.
+  {
+    const { state, listId, sub2Id } = base();
+    const imgSub = act(state, { type: 'task.images', listId, taskId: sub2Id, images: [newImage(100, 100)] });
+    const reopened = reopen(imgSub, listId);
+    assert.ok(has(reopened, 'task-2') && has(reopened, sub2Id), 'next occurrence with subtask image must not be deleted');
+  }
+  // 5. Reminder edited, snoozed, or cleared on next occurrence.
+  {
+    const { state, listId } = base();
+    const editedRem = act(state, { type: 'task.reminder', listId, taskId: 'task-2', reminder: { date: '2026-12-22', time: '14:00', repeat } });
+    assert.ok(has(reopen(editedRem, listId), 'task-2'), 'next occurrence with edited reminder must not be deleted');
+    const snoozed = act(state, { type: 'task.later', listId, taskId: 'task-2', date: '2026-12-16', time: '11:00' });
+    assert.ok(has(reopen(snoozed, listId), 'task-2'), 'next occurrence snoozed with Later must not be deleted');
+    const cleared = act(state, { type: 'task.reminder', listId, taskId: 'task-2', reminder: null });
+    assert.ok(has(reopen(cleared, listId), 'task-2'), 'next occurrence with cleared reminder must not be deleted');
+  }
+});

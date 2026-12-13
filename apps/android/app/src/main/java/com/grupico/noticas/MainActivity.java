@@ -562,6 +562,7 @@ public final class MainActivity extends Activity
 
     private void renderBoard() {
         ensureBoardShell();
+        for (Runnable r : new ArrayList<>(boardWatchers)) r.run();
         boolean tabletMode = isTabletMode();
         long nowMs = System.currentTimeMillis();
 
@@ -2037,6 +2038,10 @@ public final class MainActivity extends Activity
     @Override public Typeface monoFont() { return monoFont; }
     @Override public String accountId() { return accountId; }
     @Override public JSONObject currentBoard() { return board; }
+
+    private final List<Runnable> boardWatchers = new ArrayList<>();
+    @Override public void watchBoard(Runnable r) { boardWatchers.add(r); }
+    @Override public void unwatchBoard(Runnable r) { boardWatchers.remove(r); }
 
     @Override
     public void runShareAction(JSONObject action, Consumer<JSONObject> onResult) {

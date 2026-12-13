@@ -55,8 +55,8 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
       a 1px --panel-line top border.
 - [x] Manage categories: title, separators, 13px names, muted icons, trash always, drag from handle, refresh in place
       (native closes and reopens the dialog), New category button with plus icon, floats only on overflow.
-- [ ] New/Edit category dialog: above the keyboard, auto-fill icon grid 40px/4px gap/20px icons, "Save changes",
-      discard prompt, no "Share category…" in it.
+- [x] New/Edit category dialog: above the keyboard, auto-fill icon grid 40px/4px gap/20px icons, "Save changes",
+      discard prompt, no "Share category…" in it. The manager now redraws when the core has answered, not after 140ms.
 - [x] New list page: 17px/500 header, no placeholder, auto-width kind options, Create disabled until a name, discard
       wording "Discard these changes?", arrival animation.
 - [x] Search: placeholder "Search", "Nothing matches.", no hint/heading/clock icons, flat result rows with separators,

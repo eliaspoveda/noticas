@@ -1842,8 +1842,25 @@ fn sync_and_return_board(
     store: &mut LocalStore,
     extra: &[(&str, Value)],
 ) -> String {
-    let now = now_unix_ms();
     let snap = capture_local_shared_snapshot(&store.workspace);
+    sync_and_return_board_from(dir, acc, ws_key, client, token, store, snap, extra)
+}
+
+/// As sync_and_return_board, with the shared lists as they were before the workspace was last uploaded. Uploading
+/// it leaves shared lists without their tasks in the store, so a snapshot taken after that would read as every task
+/// of every other shared list deleted, and push those lists empty.
+#[allow(clippy::too_many_arguments)]
+fn sync_and_return_board_from(
+    dir: &Path,
+    acc: &AccountState,
+    ws_key: &[u8; 32],
+    client: &SupabaseClient,
+    token: &str,
+    store: &mut LocalStore,
+    snap: LocalSharedSnapshot,
+    extra: &[(&str, Value)],
+) -> String {
+    let now = now_unix_ms();
     let _ = sync_workspace_row(acc, ws_key, client, token, store, now);
     let dirty = hydrate_and_sync_shared(dir, acc, ws_key, client, token, store, &snap, now);
     if dirty {
@@ -2444,13 +2461,15 @@ pub fn execute_share_action(
             store.shared_lists.remove(sid);
             store.pending = true;
 
-            // Upload workspace first so the owner never loses data, then remove shared list on server
+            // Upload workspace first so the owner never loses data, then remove shared list on server. The other
+            // shared lists are read before the upload strips their tasks from the store (sync_and_return_board_from).
+            let others = capture_local_shared_snapshot(&store.workspace);
             let _ = sync_workspace_row(acc, ws_key, client, token, store, now);
             empty_image_folder(client, token, sid);
             if let Err(e) = client.rpc(token, "noticas_delete_shared_list", &json!({ "p_id": sid })) {
                 return err_json(&format_share_http_error(&e));
             }
-            sync_and_return_board(dir, acc, ws_key, client, token, store, &[])
+            sync_and_return_board_from(dir, acc, ws_key, client, token, store, others, &[])
         }
 
         "request_handover" => {
@@ -3156,6 +3175,8 @@ pub fn execute_share_action(
             store.shared_categories.remove(sc_id);
             store.pending = true;
 
+            // The other shared lists are read before the upload strips their tasks (sync_and_return_board_from).
+            let others = capture_local_shared_snapshot(&store.workspace);
             let _ = sync_workspace_row(acc, ws_key, client, token, store, now);
             for sid in &sids_to_empty {
                 empty_image_folder(client, token, sid);
@@ -3163,7 +3184,7 @@ pub fn execute_share_action(
             if let Err(e) = client.rpc(token, "noticas_delete_shared_category", &json!({ "p_id": sc_id })) {
                 return err_json(&format_share_http_error(&e));
             }
-            sync_and_return_board(dir, acc, ws_key, client, token, store, &[])
+            sync_and_return_board_from(dir, acc, ws_key, client, token, store, others, &[])
         }
 
         "delete_category_list" => {

@@ -1751,7 +1751,12 @@ public final class MainActivity extends Activity
                         "This will remove the list and " + n + " " + (n == 1 ? "task" : "tasks") + " inside it. You can undo this deletion.",
                         "Cancel", "Delete", true, remove);
                 },
-                () -> openListSharing(listId));
+                () -> {
+                    // A list shared with this account is deleted for it alone; its owner is asked how (list.leave).
+                    boolean own = sh != null && accountId.equals(sh.optString("owner"));
+                    if (own) SharedListDelete.owned(this, this, listName, sid);
+                    else SharedListDelete.leave(this, this, listName, sid);
+                });
     }
 
     private Object renameBack;

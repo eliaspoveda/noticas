@@ -228,6 +228,18 @@ impl SupabaseClient {
         Ok(arr.into_iter().next())
     }
 
+    /// Only the cloud copy's revision: a few bytes, enough to tell whether it changed (sync.js remoteRevision).
+    /// `Ok(None)` when there is no row.
+    pub fn get_workspace_revision(&self, token: &str, user_id: &str) -> Result<Option<String>, HttpError> {
+        let path = format!("/rest/v1/noticas_workspaces?user_id=eq.{user_id}&select=revision");
+        let (_, text) = self.send_json("GET", &path, Some(token), None, &[])?;
+        let arr: Vec<Value> = serde_json::from_str(&text).unwrap_or_default();
+        Ok(arr
+            .into_iter()
+            .next()
+            .map(|row| row.get("revision").and_then(|v| v.as_str()).unwrap_or("").to_string()))
+    }
+
     pub fn insert_workspace_row(
         &self,
         token: &str,

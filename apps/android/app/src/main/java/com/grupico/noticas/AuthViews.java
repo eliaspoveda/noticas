@@ -304,6 +304,14 @@ final class AuthViews {
         col.addView(pwBox, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 46)));
 
+        // A new password's live length hint (.signin-hint.password-length), not shown for signing in.
+        TextView lengthHint = new TextView(ctx);
+        lengthHint.setTypeface(fonts.regular);
+        lengthHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        lengthHint.setPadding(0, UiStyle.dp(ctx, 8), 0, 0);
+        col.addView(lengthHint);
+        UiStyle.bindPasswordHint(password, lengthHint, palette);
+
         // Inline error message
         TextView status = new TextView(ctx);
         status.setTypeface(fonts.regular);
@@ -348,6 +356,7 @@ final class AuthViews {
                 recLabel.setVisibility(View.GONE);
                 recoveryCode.setVisibility(View.GONE);
                 pwLabel.setText("Password");
+                lengthHint.setVisibility(View.GONE);
                 recoverLink.setVisibility(View.VISIBLE);
                 primary.setText("Sign in");
                 switchMode.setText("New to Noticas? Create account");
@@ -357,7 +366,8 @@ final class AuthViews {
                 hint.setVisibility(View.VISIBLE);
                 recLabel.setVisibility(View.GONE);
                 recoveryCode.setVisibility(View.GONE);
-                pwLabel.setText("Password (8+ characters)");
+                pwLabel.setText("Password");
+                lengthHint.setVisibility(View.VISIBLE);
                 recoverLink.setVisibility(View.GONE);
                 primary.setText("Create account");
                 switchMode.setText("Already have an account? Sign in");
@@ -367,7 +377,8 @@ final class AuthViews {
                 hint.setVisibility(View.VISIBLE);
                 recLabel.setVisibility(View.VISIBLE);
                 recoveryCode.setVisibility(View.VISIBLE);
-                pwLabel.setText("New password (8+ characters)");
+                pwLabel.setText("New password");
+                lengthHint.setVisibility(View.VISIBLE);
                 recoverLink.setVisibility(View.GONE);
                 primary.setText("Recover account");
                 switchMode.setText("Back to sign in");
@@ -389,6 +400,12 @@ final class AuthViews {
             String pw = password.getText().toString();
             if (em.isEmpty() || pw.isEmpty()) {
                 status.setText("Enter your email and password.");
+                status.setVisibility(View.VISIBLE);
+                return;
+            }
+            String short_ = mode[0] != 0 ? UiStyle.passwordProblem(pw) : null;
+            if (short_ != null) {
+                status.setText(short_);
                 status.setVisibility(View.VISIBLE);
                 return;
             }

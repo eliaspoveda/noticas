@@ -163,11 +163,22 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
   while this device had unsent changes to it is kept as a recovery copy. The notice says so and its Show opens
   Recovery copies (in Data & backups while there are some), with Add to my lists, Download and Remove, as on the web.
 - A single hardware Enter on the new task page saved the task twice.
+- Sync conflicts are asked about as on the web. When this device's unsent workspace and the cloud's both changed,
+  the device merges what it can; what it can't shows the web's banner (Edits from another device need review, or
+  The cloud has an older copy of your workspace) with Review changes. The dialog offers a choice per change with a
+  combined version for details, or, with no common base, Use this device / Use cloud workspace with the
+  differences listed and Export device copy / Export cloud copy. The version not kept is saved in Recovery copies.
+- Recovery copies also hold Device and Cloud copies, with Restore (Restore recovery copy? and the web's warning) in
+  place of Add to my lists, and the web's help text for each mix.
+- Shared lists: a clash with someone else's edit gives the web's notice with Review (Yours / Theirs / Keep both),
+  an edit of yours that a newer one replaced gives its notice with Show (Recently deleted), a list that is full
+  puts what you added in a list of your own beside it, a change that can't be merged and one that removes more than
+  the trash holds keep a recovery copy, each with the web's words.
+- Recently deleted shows deletions made in shared lists after a sync, as on the web. Before, the phone dropped them,
+  and its next upload of that list removed them from the list's Recently deleted for everyone.
 
 ## Matches by being absent, as on the web
 - Share category: main's web in Android mode opens it only from a category's right-click or keyboard menu on the
   sidebar's tabs, which the phone layout doesn't draw, and hides the board's Shared category button; the native app
   has no entry either. A category shared with you arrives and is accepted as on the web.
-- Recovery copies of whole workspaces (device or cloud copies) and of lists the web keeps for other reasons (a list
-  that came back full, emptied or unmergeable) come from web-only sync paths the native core doesn't take.
 - Toasts show on the board; ones raised inside a full-screen page (task page, category manager) show once it closes.

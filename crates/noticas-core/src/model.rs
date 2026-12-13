@@ -2630,7 +2630,57 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                     .checked_sub(1)
                     .ok_or_else(|| CoreError::NotFound("The trash is empty.".to_string()))?
             };
-            let entry = next.trash.remove(entry_idx);
+            let mut entry = next.trash.remove(entry_idx);
+            if let Some(rep) = entry.replaced.take() {
+                // A text that lost a clash in a shared list goes back into the item it was the text of, in place of
+                // the text there now (model.js undo); `values` gives other text instead, as when both are kept.
+                let rid = rep.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let field = rep.get("field").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let list_id = entry.list_id.clone().unwrap_or_default();
+                if let Ok(list) = find_list_mut(&mut next, &list_id) {
+                    let notes = is_notes_list(list);
+                    if let Some(live) = list.tasks.iter_mut().find(|t| t.id == rid) {
+                        let mut title = live.title.clone();
+                        let mut details = live.details.clone();
+                        let given = action.get("values").and_then(|v| v.as_object()).cloned();
+                        let pick = |k: &str| -> Option<String> {
+                            match &given {
+                                Some(g) => g.get(k).and_then(|v| v.as_str()).map(str::to_string),
+                                None if k == field => entry.entity.get(k).and_then(|v| v.as_str()).map(str::to_string),
+                                None => None,
+                            }
+                        };
+                        if let Some(t) = pick("title") {
+                            title = t;
+                        }
+                        if let Some(d) = pick("details") {
+                            details = d;
+                        }
+                        let title = js_trim(&one_line(&title)).to_string();
+                        let details = js_trim(&details).to_string();
+                        let has_image = live.images.as_ref().is_some_and(|i| !i.is_empty());
+                        let valid = if notes { !(title.is_empty() && details.is_empty() && !has_image) } else { !title.is_empty() };
+                        if !valid || title.encode_utf16().count() > TITLE_LIMIT || details.encode_utf16().count() > DETAILS_LIMIT {
+                            return Err(CoreError::InvalidInput(if notes {
+                                "Write a note of up to 10,000 characters, with a title of up to 1,024.".to_string()
+                            } else {
+                                "Add a title (up to 1,024 characters) and details (up to 10,000 characters).".to_string()
+                            }));
+                        }
+                        if title != live.title || details != live.details {
+                            live.title = title;
+                            live.details = details;
+                            if notes {
+                                live.edited = Some(now_ms);
+                            }
+                        }
+                        fit_workspace_limits(&mut next, now_ms)?;
+                        stamp_version(&mut next);
+                        return normalize_workspace(next);
+                    }
+                }
+                // The item is gone: the text comes back as an item of its own.
+            }
             match entry.kind.as_str() {
                 "category" => {
                     let cat: Category = serde_json::from_value(entry.entity)
@@ -2738,4 +2788,49 @@ fn find_task_mut<'a>(ws: &'a mut Workspace, task_id: &str) -> CoreResult<(&'a mu
 
 pub fn reminder_key(r: &Reminder) -> String {
     format!("{}T{}", r.date, r.time.as_deref().unwrap_or(DEFAULT_REMINDER_TIME))
+}
+
+#[cfg(test)]
+mod replaced_undo_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn with_replaced(field: &str, lost: &str) -> (Workspace, String) {
+        let mut ws = initial_state(Some("me"));
+        let cat = ws.categories[0].id.clone();
+        let list = ws.categories[0].lists[0].id.clone();
+        let task = ws.categories[0].lists[0].tasks[0].clone();
+        let mut entity = json!({ "id": "lost-1", "title": "", "details": "", "done": false });
+        entity[field] = json!(lost);
+        ws.trash.push(TrashEntry {
+            kind: "task".into(),
+            entity,
+            index: 0,
+            category_id: Some(cat),
+            list_id: Some(list),
+            children: None,
+            deleted: Some(1),
+            shared: None,
+            replaced: Some(json!({ "id": task.id, "field": field, "at": 1 })),
+        });
+        (ws, task.id)
+    }
+
+    #[test]
+    fn replaced_text_goes_back_into_its_item() {
+        let (ws, id) = with_replaced("title", "Their title");
+        let next = transition(&ws, &json!({ "type": "undo", "id": "lost-1" }), 10).unwrap();
+        let t = next.categories[0].lists[0].tasks.iter().find(|t| t.id == id).unwrap();
+        assert_eq!(t.title, "Their title");
+        assert!(next.trash.is_empty());
+        assert_eq!(next.categories[0].lists[0].tasks.len(), ws.categories[0].lists[0].tasks.len());
+    }
+
+    #[test]
+    fn both_kept_puts_the_given_details() {
+        let (ws, id) = with_replaced("details", "Theirs");
+        let next = transition(&ws, &json!({ "type": "undo", "id": "lost-1", "values": { "details": "  Mine\n\nTheirs " } }), 10).unwrap();
+        let t = next.categories[0].lists[0].tasks.iter().find(|t| t.id == id).unwrap();
+        assert_eq!(t.details, "Mine\n\nTheirs");
+    }
 }

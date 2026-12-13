@@ -166,6 +166,11 @@ final class SettingsAndScreens {
         showSettingsAt(ctx, host, "account.recovery");
     }
 
+    /** Settings open on Recently deleted, where a replaced text waits (the web's shared.show-replaced). */
+    static void showRecentlyDeleted(Context ctx, Host host) {
+        showSettingsAt(ctx, host, "trash");
+    }
+
     /** Settings open on Recovery copies, as a shared list's notice opens it (the web's shared.show-copies). */
     static void showRecoveryCopies(Context ctx, Host host) {
         showSettingsAt(ctx, host, "data.recovery");
@@ -366,6 +371,9 @@ final class SettingsAndScreens {
                 break;
             case "data.recovery.remove":
                 view = buildRemoveRecoveryPage(ctx, host, container, stack, dlg);
+                break;
+            case "data.recovery.restore":
+                view = buildRestoreRecoveryPage(ctx, host, container, stack, dlg);
                 break;
             case "about":
                 view = buildAboutPage(ctx, host, container, stack, dlg);
@@ -2481,7 +2489,15 @@ final class SettingsAndScreens {
     // The copy the Remove recovery copy page is about.
     private static JSONObject recoveryToRemove;
 
+    private static boolean isListCopy(JSONObject copy) {
+        return "list".equals(copy.optString("side", "list"));
+    }
+
+    // The web's recoveryName.
     private static String recoveryTitle(JSONObject copy) {
+        String side = copy.optString("side", "list");
+        if ("cloud".equals(side)) return "Cloud copy";
+        if (!"list".equals(side)) return "Device copy";
         String name = copy.optString("name", "");
         return "Shared list “" + (name.isEmpty() ? "List" : name) + "”";
     }
@@ -2520,8 +2536,17 @@ final class SettingsAndScreens {
         if (copies.length() == 0) {
             body.addView(dataText(ctx, p, fonts, "There are no recovery copies on this device.", 13, 0));
         } else {
-            body.addView(dataText(ctx, p, fonts,
+            boolean lists = false, workspaces = false;
+            for (int i = 0; i < copies.length(); i++) {
+                JSONObject c = copies.optJSONObject(i);
+                if (c == null) continue;
+                if (isListCopy(c)) lists = true; else workspaces = true;
+            }
+            if (lists) body.addView(dataText(ctx, p, fonts,
                     "A copy of a shared list can go back on your board as a list of your own. It is not shared with anyone.", 13, 0));
+            if (workspaces) body.addView(dataText(ctx, p, fonts, lists
+                    ? "For a device or cloud copy, restore it directly to replace your current workspace, or download it as a backup file."
+                    : "A device or cloud copy can be restored directly, replacing your current workspace, or downloaded as a backup file.", 13, lists ? 8 : 0));
             TextView error = dataText(ctx, p, fonts, "", 13, 8);
             error.setTextColor(p.danger);
             error.setVisibility(View.GONE);
@@ -2553,10 +2578,15 @@ final class SettingsAndScreens {
                 LinearLayout actions = new LinearLayout(ctx);
                 actions.setOrientation(LinearLayout.HORIZONTAL);
                 actions.setGravity(Gravity.END);
-                TextView add = recoveryAction(ctx, p, fonts, "Add to my lists");
+                boolean listCopy = isListCopy(copy);
+                TextView add = recoveryAction(ctx, p, fonts, listCopy ? "Add to my lists" : "Restore");
                 TextView download = recoveryAction(ctx, p, fonts, "Download");
                 TextView remove = recoveryAction(ctx, p, fonts, "Remove");
-                add.setOnClickListener(v -> {
+                if (!listCopy) add.setOnClickListener(v -> {
+                    recoveryToRemove = copy;
+                    pushPage(ctx, host, container, stack, dlg, "data.recovery.restore");
+                });
+                else add.setOnClickListener(v -> {
                     error.setVisibility(View.GONE);
                     add.setEnabled(false);
                     host.recoveryAction(req("type", "recovery.add", "id", copy.optString("id")), res -> {
@@ -2593,6 +2623,61 @@ final class SettingsAndScreens {
             }
         }
         shell.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        return shell;
+    }
+
+    /** The web's Restore recovery copy? (confirmRecoveryRestore). */
+    private static View buildRestoreRecoveryPage(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
+        ThemePalette p = host.palette();
+        UiStyle.Fonts fonts = host.fonts();
+        LinearLayout shell = buildSettingsPageShell(ctx, host, "Restore recovery copy?", true,
+                () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
+        LinearLayout body = settingsBody(ctx);
+        JSONObject copy = recoveryToRemove != null ? recoveryToRemove : new JSONObject();
+        body.addView(dataText(ctx, p, fonts, recoveryTitle(copy) + " · " + recoverySavedAt(copy), 13, 0));
+        // .restore-warning: a 3px danger edge on the danger tint, what happens in bold danger, then the detail.
+        LinearLayout warning = new LinearLayout(ctx);
+        warning.setOrientation(LinearLayout.VERTICAL);
+        warning.setPadding(UiStyle.dp(ctx, 14 + 3), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 12));
+        android.graphics.drawable.GradientDrawable edge = new android.graphics.drawable.GradientDrawable();
+        edge.setColor(p.danger);
+        android.graphics.drawable.GradientDrawable tint = new android.graphics.drawable.GradientDrawable();
+        tint.setColor(androidx.core.graphics.ColorUtils.compositeColors(p.dangerTint, p.background));
+        android.graphics.drawable.LayerDrawable wbg = new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{edge, tint});
+        wbg.setLayerInset(1, UiStyle.dp(ctx, 3), 0, 0, 0);
+        warning.setBackground(wbg);
+        TextView strong = dataText(ctx, p, fonts, "Replaces your current workspace", 13, 0);
+        strong.setTypeface(fonts.bold);
+        strong.setTextColor(p.danger);
+        warning.addView(strong);
+        String email = host.accountEmail();
+        warning.addView(dataText(ctx, p, fonts, (email != null && !email.isEmpty() ? "The workspace for " + email : "The workspace on this device")
+                + ", including its undo history, will be replaced. Export a backup first if you want to keep a copy.", 13, 4));
+        LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wl.topMargin = UiStyle.dp(ctx, 12);
+        body.addView(warning, wl);
+        TextView error = dataText(ctx, p, fonts, "", 13, 8);
+        error.setTextColor(p.danger);
+        error.setVisibility(View.GONE);
+        body.addView(error);
+        Button restore = new Button(ctx);
+        restore.setText("Restore backup");
+        UiStyle.styleDangerButton(restore, ctx, p, fonts);
+        restore.setOnClickListener(v -> host.recoveryAction(req("type", "recovery.restore", "id", copy.optString("id")), res -> {
+            if (!res.optBoolean("ok")) {
+                error.setText(res.optString("error", "This backup couldn’t be read."));
+                error.setVisibility(View.VISIBLE);
+                return;
+            }
+            dlg.dismiss();
+        }));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.gravity = Gravity.END;
+        blp.topMargin = UiStyle.dp(ctx, 16);
+        body.addView(restore, blp);
+        shell.addView(body);
         return shell;
     }
 

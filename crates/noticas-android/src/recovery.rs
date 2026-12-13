@@ -3,7 +3,7 @@
 //! that it never sent, those changes are kept here, beside the workspace, for the person to put back on the board
 //! as a list of their own, download, or remove. They stay on this device only.
 
-use noticas_core::model::List;
+use noticas_core::model::{List, Workspace};
 use noticas_core::seeded::random_uuid;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -14,10 +14,21 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RecoveryCopy {
     pub id: String,
+    /// "list" for a shared list's copy; "device" or "cloud" for a whole workspace kept from a sync conflict.
+    #[serde(default = "list_side")]
+    pub side: String,
+    #[serde(default)]
     pub name: String,
     #[serde(rename = "savedAt")]
     pub saved_at: i64,
-    pub list: List,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list: Option<List>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<Workspace>,
+}
+
+fn list_side() -> String {
+    "list".to_string()
 }
 
 fn path(dir: &Path, account: &str) -> PathBuf {
@@ -49,7 +60,33 @@ pub fn keep(dir: &Path, account: &str, list: &List, now: i64) -> bool {
     kept.shared = None;
     kept.sharing = None;
     kept.unavailable = None;
-    copies.push(RecoveryCopy { id: random_uuid(), name: list.name.clone(), saved_at: now, list: kept });
+    copies.push(RecoveryCopy {
+        id: random_uuid(),
+        side: list_side(),
+        name: list.name.clone(),
+        saved_at: now,
+        list: Some(kept),
+        workspace: None,
+    });
+    write(dir, account, &copies)
+}
+
+/// Keeps a whole workspace, the side of a sync conflict that wasn't kept (sync.js archive). One copy per side and
+/// revision: keeping the same one again changes nothing.
+pub fn keep_workspace(dir: &Path, account: &str, side: &str, revision: &str, ws: &Workspace, now: i64) -> bool {
+    let mut copies = read(dir, account);
+    let id = format!("{side}.{revision}");
+    if copies.iter().any(|c| c.id == id) {
+        return true;
+    }
+    copies.push(RecoveryCopy {
+        id,
+        side: side.to_string(),
+        name: String::new(),
+        saved_at: now,
+        list: None,
+        workspace: Some(ws.clone()),
+    });
     write(dir, account, &copies)
 }
 
@@ -59,7 +96,7 @@ pub fn summaries(dir: &Path, account: &str) -> Vec<Value> {
     copies.sort_by(|a, b| b.saved_at.cmp(&a.saved_at));
     copies
         .iter()
-        .map(|c| json!({ "id": c.id, "name": c.name, "savedAt": c.saved_at, "side": "list" }))
+        .map(|c| json!({ "id": c.id, "name": c.name, "savedAt": c.saved_at, "side": c.side }))
         .collect()
 }
 
@@ -75,9 +112,10 @@ pub fn remove(dir: &Path, account: &str, id: &str) -> bool {
 }
 
 /// The copy as a list of the person's own, with new IDs, as the web's listFromCopy makes it.
-pub fn as_own_list(copy: &RecoveryCopy) -> List {
-    let ids: HashMap<String, String> = copy.list.tasks.iter().map(|t| (t.id.clone(), random_uuid())).collect();
-    let mut list = copy.list.clone();
+pub fn as_own_list(copy: &RecoveryCopy) -> Option<List> {
+    let source = copy.list.as_ref()?;
+    let ids: HashMap<String, String> = source.tasks.iter().map(|t| (t.id.clone(), random_uuid())).collect();
+    let mut list = source.clone();
     list.id = random_uuid();
     list.name = if copy.name.trim().is_empty() { "List".to_string() } else { copy.name.clone() };
     list.reminders = None;
@@ -85,7 +123,7 @@ pub fn as_own_list(copy: &RecoveryCopy) -> List {
         t.id = ids[&t.id].clone();
         t.parent_id = t.parent_id.as_ref().and_then(|p| ids.get(p).cloned());
     }
-    list
+    Some(list)
 }
 
 #[cfg(test)]
@@ -104,7 +142,7 @@ mod tests {
         assert_eq!(all.len(), 1);
         let id = all[0]["id"].as_str().unwrap().to_string();
         let copy = find(&dir, "me", &id).unwrap();
-        let own = as_own_list(&copy);
+        let own = as_own_list(&copy).unwrap();
         assert!(own.shared_id.is_none());
         assert_ne!(own.id, list.id);
         assert_eq!(own.tasks.len(), list.tasks.len());

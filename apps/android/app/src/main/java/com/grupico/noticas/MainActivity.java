@@ -212,6 +212,7 @@ public final class MainActivity extends Activity
             return insets;
         });
         setContentView(rootContainer);
+        UiStyle.exactText(getWindow().getDecorView());
         rootContainer.getViewTreeObserver().addOnGlobalFocusChangeListener((was, now) -> applyTypingState());
 
         pendingIntent = getIntent();

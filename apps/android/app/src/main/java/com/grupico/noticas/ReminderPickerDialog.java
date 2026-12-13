@@ -753,7 +753,7 @@ final class ReminderPickerDialog {
             w.setBackgroundDrawable(new ColorDrawable(0x00000000));
             w.setDimAmount(0.44f);
         }
-        dialog.show();
+        UiStyle.show(dialog);
     }
 
     // A section label in the repeat view (.reminder-repeat-view .reminder-section-label): 15sp, 500.
@@ -944,6 +944,7 @@ final class ReminderPickerDialog {
         private final Paint handPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint selPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        { UiStyle.exactPaint(textPaint); }
 
         private int hour24;
         private int minute;

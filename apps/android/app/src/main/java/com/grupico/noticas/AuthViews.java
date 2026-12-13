@@ -68,8 +68,42 @@ final class AuthViews {
         };
         page[0] = new AuthPage(ctx, palette, fonts, listener, host, showLanding[0], back);
         listener.setBack(() -> back[0] != null && back[0].getAsBoolean());
-        showLanding[0].run();
+        // An email code screen survives the app closing while someone checks their email, while its code is valid.
+        String[] pending = pendingCode(ctx);
+        if (pending != null) page[0].enterCode(pending[0], "recovery".equals(pending[1]), null, true);
+        else showLanding[0].run();
         return host;
+    }
+
+    private static final String PENDING_CODE = "pending_email_code";
+    private static final long CODE_LIFETIME_MS = 10 * 60 * 1000;
+
+    /** rememberPendingCode: the address and kind of code only, never the password, while the code is valid. */
+    static void rememberPendingCode(Context ctx, String email, boolean recovery) {
+        try {
+            ctx.getSharedPreferences("noticas_ui", Context.MODE_PRIVATE).edit().putString(PENDING_CODE,
+                    new org.json.JSONObject().put("email", email).put("type", recovery ? "recovery" : "signup")
+                            .put("at", System.currentTimeMillis()).toString()).apply();
+        } catch (org.json.JSONException ignored) { /* Literal keys. */ }
+    }
+
+    static void forgetPendingCode(Context ctx) {
+        ctx.getSharedPreferences("noticas_ui", Context.MODE_PRIVATE).edit().remove(PENDING_CODE).apply();
+    }
+
+    private static String[] pendingCode(Context ctx) {
+        String raw = ctx.getSharedPreferences("noticas_ui", Context.MODE_PRIVATE).getString(PENDING_CODE, null);
+        if (raw == null) return null;
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(raw);
+            if (System.currentTimeMillis() - o.optLong("at") > CODE_LIFETIME_MS || o.optString("email").isEmpty()) {
+                forgetPendingCode(ctx);
+                return null;
+            }
+            return new String[]{o.optString("email"), o.optString("type")};
+        } catch (org.json.JSONException e) {
+            return null;
+        }
     }
 
     private static View buildLanding(
@@ -819,7 +853,13 @@ final class AuthViews {
 
         /** enterCode: the code a sign-up or a reset sent, and a way to send another. */
         void enterCode(String email, boolean recovering, String password) {
-            begin(() -> { signIn(email, null); return true; });
+            enterCode(email, recovering, password, false);
+        }
+
+        void enterCode(String email, boolean recovering, String password, boolean resumed) {
+            // A resumed screen keeps the time its code was sent, so it still expires when the code does.
+            if (!resumed) rememberPendingCode(ctx, email, recovering);
+            begin(() -> { forgetPendingCode(ctx); signIn(email, null); return true; });
             heading(recovering ? "Reset your password" : "Verify your email");
             description(recovering ? "If an account exists for " + email + ", you’ll receive a password reset code."
                     : "Enter the verification code sent to " + email + ".");
@@ -837,6 +877,8 @@ final class AuthViews {
                 }
                 run(submit[0], "Please wait…", "step", step, r -> {
                     if (!r.optBoolean("ok")) { setAlert(r.optString("error")); return; }
+                    // The code is used up either way, so coming back can't return to this screen.
+                    forgetPendingCode(ctx);
                     if (r.optBoolean("signedIn")) return;
                     if (r.has("notice")) { signIn(email, r.optString("notice")); return; }
                     org.json.JSONObject session = r.optJSONObject("session");
@@ -848,11 +890,11 @@ final class AuthViews {
             submit[0] = primary("Verify code", go);
             submitOnDone(code, go);
             TextView[] resend = new TextView[1];
-            resend[0] = actions("Back to sign in", () -> signIn(email, null), () ->
+            resend[0] = actions("Back to sign in", () -> { forgetPendingCode(ctx); signIn(email, null); }, () ->
                     run(resend[0], "Please wait…", "step",
                             json("type", recovering ? "send_reset" : "resend_signup", "email", email), r -> {
                                 if (!r.optBoolean("ok")) setAlert(r.optString("error"));
-                                else setStatus(CODE_RESENT);
+                                else { setStatus(CODE_RESENT); rememberPendingCode(ctx, email, recovering); }
                             }));
             finish();
         }
@@ -916,17 +958,13 @@ final class AuthViews {
             prefText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             prefText.setTextColor(p.foreground);
             pref.addView(prefText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            android.widget.CheckBox check = new android.widget.CheckBox(ctx);
-            check.setButtonTintList(android.content.res.ColorStateList.valueOf(p.foreground));
-            check.setMinWidth(0);
-            check.setMinimumWidth(0);
-            check.setMinHeight(0);
-            check.setMinimumHeight(0);
-            check.setPadding(0, 0, 0, 0);
+            SquareCheck check = new SquareCheck(ctx, p.foreground, p.fieldLine, p.background);
+            check.setContentDescription("Reset sign-in only and leave my notes locked");
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(20), dp(20));
             clp.leftMargin = dp(20);
+            clp.topMargin = dp(3);
             pref.addView(check, clp);
-            pref.setOnClickListener(v -> check.toggle());
+            pref.setOnClickListener(v -> check.setChecked(!check.isChecked()));
             LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             plp.topMargin = dp(20);
             fields().addView(pref, plp);
@@ -1001,6 +1039,12 @@ final class AuthViews {
         void submitOnDone(EditText et, Runnable go) {
             et.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
             et.setOnEditorActionListener((v, id, ev) -> {
+                // A hardware Enter comes as a key down and up: acting on the up keeps it from reaching the next screen.
+                if (ev != null) {
+                    if (ev.getKeyCode() != android.view.KeyEvent.KEYCODE_ENTER) return false;
+                    if (ev.getAction() == android.view.KeyEvent.ACTION_UP && !busy) go.run();
+                    return true;
+                }
                 if (id == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
                     if (!busy) go.run();
                     return true;

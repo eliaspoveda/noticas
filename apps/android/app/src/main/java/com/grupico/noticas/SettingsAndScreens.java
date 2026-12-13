@@ -239,7 +239,7 @@ final class SettingsAndScreens {
             frame.setClickable(true);
             dlg.setContentView(scrim);
             renderSettingsTop(ctx, host, container, pageStack, dlg, 0);
-            dlg.show();
+            UiStyle.show(dlg);
             UiStyle.dialogIn(dlg, frame);
             return;
         }
@@ -260,7 +260,7 @@ final class SettingsAndScreens {
         View content = w != null ? w.getDecorView().findViewById(android.R.id.content) : null;
         dlg.setContentView(container);
         renderSettingsTop(ctx, host, container, pageStack, dlg, 0);
-        dlg.show();
+        UiStyle.show(dlg);
         View slider = content != null ? content : container;
         if (content != null) content.setBackgroundColor(host.palette().background);
         final View panel = slider;
@@ -308,6 +308,30 @@ final class SettingsAndScreens {
         switch (page) {
             case "account":
                 view = buildAccountPage(ctx, host, container, stack, dlg);
+                break;
+            case "account.name":
+                view = buildAccountNamePage(ctx, host, container, stack, dlg);
+                break;
+            case "account.email":
+                view = buildChangeEmailPage(ctx, host, container, stack, dlg);
+                break;
+            case "account.emailCodes":
+                view = buildEmailCodesPage(ctx, host, container, stack, dlg);
+                break;
+            case "account.finishEmail":
+                view = buildFinishEmailPage(ctx, host, container, stack, dlg);
+                break;
+            case "account.password":
+                view = buildChangePasswordPage(ctx, host, container, stack, dlg);
+                break;
+            case "account.reset":
+                view = buildResetPasswordPage(ctx, host, container, stack, dlg);
+                break;
+            case "account.recovery":
+                view = buildRecoveryCodePage(ctx, host, container, stack, dlg);
+                break;
+            case "account.delete":
+                view = buildDeleteAccountPage(ctx, host, container, stack, dlg);
                 break;
             case "appearance":
                 view = buildAppearancePage(ctx, host, container, stack, dlg);
@@ -382,7 +406,8 @@ final class SettingsAndScreens {
                 if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 if (onNav != null) onNav.run();
             });
-            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44));
+            // .compact-dialog-heading's icon buttons: 44 wide, 48 tall.
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 48));
             blp.rightMargin = UiStyle.dp(ctx, 8);
             header.addView(back, blp);
         }
@@ -405,7 +430,7 @@ final class SettingsAndScreens {
                 if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 onClose.run();
             });
-            header.addView(close, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, buildingModal ? 48 : 44)));
+            header.addView(close, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 48)));
         }
 
         root.addView(header);
@@ -629,7 +654,12 @@ final class SettingsAndScreens {
         return shell;
     }
 
-    // ---- Account Sub-Page ----
+    // ---- Account (settings.js accountMenuHTML, credential-settings.js, recovery-code-settings.js) ----
+
+    // Whether the account has a recovery code, as last read (null before the first answer).
+    private static Boolean recoveryCodeSetUp;
+    // An email change whose codes are confirmed but whose sign-in details weren't saved (emailChangeUnfinished).
+    private static boolean emailChangeUnfinished;
 
     private static View buildAccountPage(
             Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
@@ -637,293 +667,780 @@ final class SettingsAndScreens {
         UiStyle.Fonts fonts = host.fonts();
         LinearLayout shell = buildSettingsPageShell(ctx, host, "Account", true,
                 () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
-
         ScrollView scroll = new ScrollView(ctx);
-        LinearLayout body = new LinearLayout(ctx);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 32));
+        LinearLayout body = settingsBody(ctx);
         scroll.addView(body);
 
-        // Display name
-        body.addView(fieldLabel(ctx, p, fonts, "Display name"));
-        LinearLayout nameRow = new LinearLayout(ctx);
-        nameRow.setOrientation(LinearLayout.HORIZONTAL);
-        nameRow.setGravity(Gravity.CENTER_VERTICAL);
-        EditText nameInput = styledInput(ctx, p, fonts, "Your name", host.accountName(), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
-        nameRow.addView(nameInput, new LinearLayout.LayoutParams(0, UiStyle.dp(ctx, 44), 1f));
-
-        Button saveName = new Button(ctx);
-        saveName.setText("Save");
-        UiStyle.stylePrimaryButton(saveName, ctx, p, fonts);
-        LinearLayout.LayoutParams snlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 44));
-        snlp.leftMargin = UiStyle.dp(ctx, 8);
-        saveName.setOnClickListener(v -> {
-            String n = nameInput.getText().toString().trim();
-            saveName.setEnabled(false);
-            try {
-                host.runShareAction(new JSONObject().put("type", "account_set_name").put("name", n), res -> {
-                    saveName.setEnabled(true);
-                    if (res.optBoolean("ok")) {
-                        Toast.makeText(ctx, "Name updated", Toast.LENGTH_SHORT).show();
-                    } else {
-                        Toast.makeText(ctx, res.optString("error", "Could not update name"), Toast.LENGTH_LONG).show();
-                    }
-                });
-            } catch (JSONException ignored) {}
-        });
-        nameRow.addView(saveName, snlp);
-        body.addView(nameRow);
-
-        // Email (read-only)
-        body.addView(fieldLabel(ctx, p, fonts, "Email"));
-        TextView emailVal = new TextView(ctx);
-        emailVal.setText(host.accountEmail());
-        emailVal.setTypeface(fonts.regular);
-        emailVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        emailVal.setTextColor(p.muted);
-        emailVal.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 10));
-        emailVal.setBackground(UiStyle.sharpBox(p.surface, p.selection, UiStyle.dp(ctx, 1)));
-        body.addView(emailVal);
-
-        // Sharing invites
-        body.addView(sectionHeader(ctx, p, fonts, "Sharing"));
-        int invites = host.pendingOffersCount();
-        body.addView(navRow(ctx, p, fonts, "Sharing invites", invites > 0 ? String.valueOf(invites) : "None", () -> {
-            dlg.dismiss();
-            host.openSharingOffers();
-        }));
-
-        // Recovery code
-        body.addView(sectionHeader(ctx, p, fonts, "Recovery code"));
-        TextView recoveryStatus = new TextView(ctx);
-        recoveryStatus.setText("Checking recovery code status…");
-        recoveryStatus.setTypeface(fonts.regular);
-        recoveryStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        recoveryStatus.setTextColor(p.muted);
-        body.addView(recoveryStatus);
-
-        Button genRecovery = new Button(ctx);
-        genRecovery.setText("Generate recovery code");
-        UiStyle.styleSecondaryButton(genRecovery, ctx, p, fonts);
-        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        glp.topMargin = UiStyle.dp(ctx, 10);
-        body.addView(genRecovery, glp);
+        String name = host.accountName();
+        boolean hasName = name != null && !name.trim().isEmpty();
+        body.addView(settingsRow(ctx, p, fonts, "Name", settingsValue(ctx, p, fonts, hasName ? name.trim() : "Not set"), true,
+                () -> pushPage(ctx, host, container, stack, dlg, "account.name")));
+        TextView emailValue = settingsValue(ctx, p, fonts, emailChangeUnfinished ? "Finish email change" : host.accountEmail());
+        if (emailChangeUnfinished) emailValue.setTextColor(p.danger);
+        emailValue.setSingleLine(true);
+        emailValue.setEllipsize(TextUtils.TruncateAt.END);
+        body.addView(settingsRow(ctx, p, fonts, "Email", emailValue, true,
+                () -> pushPage(ctx, host, container, stack, dlg, emailChangeUnfinished ? "account.finishEmail" : "account.email")));
+        body.addView(settingsRow(ctx, p, fonts, "Change password", null, true,
+                () -> pushPage(ctx, host, container, stack, dlg, "account.password")));
+        TextView recoveryValue = settingsValue(ctx, p, fonts,
+                recoveryCodeSetUp == null ? "" : recoveryCodeSetUp ? "Set up" : "Not set up");
+        body.addView(settingsRow(ctx, p, fonts, "Recovery code", recoveryValue, true,
+                () -> pushPage(ctx, host, container, stack, dlg, "account.recovery")));
+        settingsBreak(ctx, p, body);
+        body.addView(settingsRow(ctx, p, fonts, "Sign out", null, true, () -> confirmSignOut(ctx, host, dlg)));
+        LinearLayout delete = settingsRow(ctx, p, fonts, "Delete account", null, true,
+                () -> pushPage(ctx, host, container, stack, dlg, "account.delete"));
+        ((TextView) delete.getChildAt(0)).setTextColor(p.danger);
+        body.addView(delete);
 
         try {
             host.runShareAction(new JSONObject().put("type", "account_recovery_status"), res -> {
-                if (res.optBoolean("ok")) {
-                    boolean has = res.optBoolean("hasRecoveryCode");
-                    recoveryStatus.setText(has
-                            ? "A recovery code is set for this account. Generating a new one replaces the old code."
-                            : "No recovery code set yet. Generate one so you can recover your encrypted data if you forget your password.");
-                    genRecovery.setText(has ? "Replace recovery code" : "Generate recovery code");
-                } else {
-                    recoveryStatus.setText("Could not check recovery code status while offline.");
-                }
+                if (!res.optBoolean("ok")) return;
+                recoveryCodeSetUp = res.optBoolean("hasRecoveryCode");
+                recoveryValue.setText(recoveryCodeSetUp ? "Set up" : "Not set up");
             });
-        } catch (JSONException ignored) {}
-
-        genRecovery.setOnClickListener(v -> {
-            genRecovery.setEnabled(false);
-            host.requestGenerateRecoveryCode(res -> {
-                genRecovery.setEnabled(true);
-                if (res.optBoolean("ok")) {
-                    String code = res.optString("code", "");
-                    recoveryStatus.setText("A recovery code is set for this account.");
-                    genRecovery.setText("Replace recovery code");
-                    showRecoveryCodeModal(ctx, p, fonts, code);
-                } else {
-                    Toast.makeText(ctx, res.optString("error", "Could not generate recovery code"), Toast.LENGTH_LONG).show();
-                }
+            host.runShareAction(new JSONObject().put("type", "account_email_status"), res -> {
+                if (!res.optBoolean("ok")) return;
+                emailChangeUnfinished = res.optBoolean("unfinished");
+                emailValue.setText(emailChangeUnfinished ? "Finish email change" : res.optString("email", host.accountEmail()));
+                emailValue.setTextColor(emailChangeUnfinished ? p.danger : p.muted);
             });
-        });
-
-        // Change password
-        body.addView(sectionHeader(ctx, p, fonts, "Password"));
-        EditText curPw = styledInput(ctx, p, fonts, "Current password", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        body.addView(curPw, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 44)));
-
-        EditText newPw = styledInput(ctx, p, fonts, "New password", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        LinearLayout.LayoutParams nplp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 44));
-        nplp.topMargin = UiStyle.dp(ctx, 8);
-        body.addView(newPw, nplp);
-        TextView newPwHint = new TextView(ctx);
-        newPwHint.setTypeface(fonts.regular);
-        newPwHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        newPwHint.setPadding(0, UiStyle.dp(ctx, 6), 0, 0);
-        body.addView(newPwHint);
-        UiStyle.bindPasswordHint(newPw, newPwHint, p);
-
-        Button changePwBtn = new Button(ctx);
-        changePwBtn.setText("Change password");
-        UiStyle.styleSecondaryButton(changePwBtn, ctx, p, fonts);
-        LinearLayout.LayoutParams cplp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cplp.topMargin = UiStyle.dp(ctx, 10);
-        changePwBtn.setOnClickListener(v -> {
-            String cp = curPw.getText().toString();
-            String np = newPw.getText().toString();
-            if (cp.isEmpty()) {
-                Toast.makeText(ctx, "Enter your current password.", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            String tooShort = UiStyle.passwordProblem(np);
-            if (tooShort != null) {
-                Toast.makeText(ctx, tooShort, Toast.LENGTH_SHORT).show();
-                return;
-            }
-            changePwBtn.setEnabled(false);
-            try {
-                host.runShareAction(new JSONObject()
-                        .put("type", "account_change_password")
-                        .put("currentPassword", cp)
-                        .put("newPassword", np), res -> {
-                    changePwBtn.setEnabled(true);
-                    if (res.optBoolean("ok")) {
-                        curPw.setText("");
-                        newPw.setText("");
-                        Toast.makeText(ctx, "Password updated", Toast.LENGTH_SHORT).show();
-                    } else {
-                        Toast.makeText(ctx, res.optString("error", "Could not change password"), Toast.LENGTH_LONG).show();
-                    }
-                });
-            } catch (JSONException ignored) {}
-        });
-        body.addView(changePwBtn, cplp);
-
-        // Sign out & Delete account
-        body.addView(sectionHeader(ctx, p, fonts, "Session"));
-        Button signOutBtn = new Button(ctx);
-        signOutBtn.setText("Sign out");
-        UiStyle.styleSecondaryButton(signOutBtn, ctx, p, fonts);
-        signOutBtn.setOnClickListener(v -> {
-            // Web wording (signOutTitle, signOutDetail). Unlike the web, signing out here deletes this device's copy,
-            // so unsynced changes are lost and the warning says so.
-            boolean pending = host.hasPendingSync();
-            String msg = pending
-                    ? "Some changes on this device haven’t synced yet. Signing out deletes them from this device."
-                    : "You’ll need to sign in again to see your tasks.";
-            UiStyle.showConfirmDialog(ctx, p, fonts, "Sign out?", msg, "Cancel", pending ? "Sign out anyway" : "Sign out", pending, () -> {
-                dlg.dismiss();
-                host.requestSignOut();
-            });
-        });
-        body.addView(signOutBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 44)));
-
-        Button deleteAccBtn = new Button(ctx);
-        deleteAccBtn.setText("Delete account");
-        UiStyle.styleDangerButton(deleteAccBtn, ctx, p, fonts);
-        LinearLayout.LayoutParams dalp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 44));
-        dalp.topMargin = UiStyle.dp(ctx, 12);
-        deleteAccBtn.setOnClickListener(v -> UiStyle.showConfirmDialog(
-                ctx, p, fonts,
-                "Delete account",
-                "This permanently deletes your Noticas account and all encrypted data in the cloud. This cannot be undone.",
-                "Cancel", "Delete account", true, () -> {
-                    try {
-                        host.runShareAction(new JSONObject().put("type", "account_delete"), res -> {
-                            if (res.optBoolean("ok")) {
-                                dlg.dismiss();
-                                Toast.makeText(ctx, "Account deleted", Toast.LENGTH_LONG).show();
-                            } else {
-                                Toast.makeText(ctx, res.optString("error", "Could not delete account"), Toast.LENGTH_LONG).show();
-                            }
-                        });
-                    } catch (JSONException ignored) {}
-                }));
-        body.addView(deleteAccBtn, dalp);
+        } catch (JSONException ignored) { /* Literal keys. */ }
 
         shell.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         return shell;
     }
 
-    private static void showRecoveryCodeModal(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String code) {
-        Dialog d = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
-        d.setCancelable(false);
+    /** confirmSignOut: the web's Sign out? dialog. Signing out here deletes this device's copy, so unsynced changes go. */
+    private static void confirmSignOut(Context ctx, Host host, Dialog dlg) {
+        ThemePalette p = host.palette();
+        boolean pending = host.hasPendingSync();
+        String msg = pending
+                ? "Some changes on this device haven’t synced yet. Signing out deletes them from this device."
+                : "You’ll need to sign in again to see your tasks.";
+        UiStyle.showConfirmDialog(ctx, p, host.fonts(), "Sign out?", msg, "Cancel",
+                pending ? "Sign out anyway" : "Sign out", true, () -> {
+                    dlg.dismiss();
+                    host.requestSignOut();
+                });
+    }
 
-        LinearLayout root = new LinearLayout(ctx);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(UiStyle.sharpBox(p.background, p.accent, UiStyle.dp(ctx, 2)));
-        root.setPadding(UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 20));
+    /** A form page of the account (accountForm): its fields, an alert, and the one action in a bar at the bottom. */
+    private static final class AccountForm {
+        final Context ctx;
+        final Host host;
+        final ThemePalette p;
+        final UiStyle.Fonts fonts;
+        final LinearLayout shell;
+        final LinearLayout body;
+        final TextView alert;
+        final TextView submit;
+        final View back;
+        final List<Object[]> checked = new ArrayList<>();
+        final List<View> controls = new ArrayList<>();
+        View last;
+        boolean busy;
+        Runnable action;
 
-        TextView title = new TextView(ctx);
-        title.setText("Save your recovery code");
-        title.setTypeface(fonts.bold);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-        title.setTextColor(p.foreground);
-        root.addView(title);
+        AccountForm(Context ctx, Host host, String title, String submitLabel, boolean danger, Runnable goBack, Runnable close) {
+            this.ctx = ctx;
+            this.host = host;
+            p = host.palette();
+            fonts = host.fonts();
+            shell = buildSettingsPageShell(ctx, host, title, true, () -> { if (!busy) goBack.run(); }, close);
+            back = ((ViewGroup) shell.getChildAt(0)).getChildAt(0);
+            ScrollView scroll = new ScrollView(ctx);
+            body = new LinearLayout(ctx);
+            body.setOrientation(LinearLayout.VERTICAL);
+            // .compact-dialog-body: 3px above, 16px around.
+            body.setPadding(dp(16), dp(3), dp(16), dp(16));
+            scroll.addView(body);
+            shell.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            alert = text("", 13, p.danger, 1.5f);
+            alert.setVisibility(View.GONE);
+            alert.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE);
+            // .dialog-actions: a rule above, 12/16 around, the action at the end.
+            LinearLayout bar = new LinearLayout(ctx);
+            bar.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            bar.setPadding(dp(16), dp(12), dp(16), dp(12));
+            bar.setBackground(topRule(p.selection));
+            submit = new TextView(ctx);
+            submit.setText(submitLabel);
+            submit.setTypeface(danger ? fonts.regular : fonts.bold);
+            submit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            submit.setGravity(Gravity.CENTER);
+            submit.setPadding(dp(20), 0, dp(20), 0);
+            submit.setTextColor(danger ? p.background : p.foreground);
+            submit.setBackground(danger ? UiStyle.sharpBox(p.danger, p.danger, dp(1))
+                    : UiStyle.sharpBox(p.accentTint, p.accent, dp(1)));
+            submit.setForeground(pressedBackground(p));
+            submit.setClickable(true);
+            submit.setFocusable(true);
+            submit.setOnClickListener(v -> submit());
+            bar.addView(submit, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
+            shell.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            controls.add(submit);
+        }
 
-        TextView desc = new TextView(ctx);
-        desc.setText("Store this code somewhere safe. It is only shown once and lets you recover your encrypted tasks if you forget your password.");
-        desc.setTypeface(fonts.regular);
-        desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        desc.setTextColor(p.muted);
-        desc.setPadding(0, UiStyle.dp(ctx, 10), 0, UiStyle.dp(ctx, 14));
-        root.addView(desc);
+        int dp(float v) { return Math.round(v * ctx.getResources().getDisplayMetrics().density); }
 
-        TextView codeBox = new TextView(ctx);
-        codeBox.setText(code);
-        codeBox.setTypeface(fonts.bold);
-        codeBox.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        codeBox.setTextColor(p.foreground);
-        codeBox.setTextIsSelectable(true);
-        codeBox.setBackground(UiStyle.sharpBox(p.surface, p.accent, UiStyle.dp(ctx, 1)));
-        codeBox.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 12));
-        root.addView(codeBox);
+        TextView text(String s, int sp, int color, float line) {
+            TextView t = new TextView(ctx);
+            t.setText(s);
+            t.setTypeface(fonts.regular);
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+            t.setTextColor(color);
+            t.setIncludeFontPadding(false);
+            float px = sp * line * ctx.getResources().getDisplayMetrics().density;
+            Paint.FontMetrics fm = t.getPaint().getFontMetrics();
+            float half = (px - (fm.descent - fm.ascent)) / 2f;
+            t.setLineHeight(Math.round(px));
+            t.setFirstBaselineToTopHeight(Math.max(0, Math.round(half - fm.ascent)));
+            t.setLastBaselineToBottomHeight(Math.max(0, Math.round(half + fm.descent)));
+            return t;
+        }
 
-        Button copyBtn = new Button(ctx);
-        copyBtn.setText("Copy code");
-        UiStyle.styleSecondaryButton(copyBtn, ctx, p, fonts);
-        copyBtn.setOnClickListener(v -> {
-            ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
-            if (cm != null) {
-                cm.setPrimaryClip(ClipData.newPlainText("Noticas recovery code", code));
-                Toast.makeText(ctx, "Recovery code copied", Toast.LENGTH_SHORT).show();
+        void add(View v, int height, int top) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height);
+            lp.topMargin = top;
+            body.addView(v, lp);
+            last = v;
+        }
+
+        /** .signin-hint as the form's first line: 4px below it, and the first label 24px. */
+        TextView hint(String s) {
+            TextView t = text(s, 13, p.muted, 1.5f);
+            add(t, ViewGroup.LayoutParams.WRAP_CONTENT, last == null ? 0 : dp(8));
+            return t;
+        }
+
+        TextView label(String s) {
+            TextView t = text(s, 13, p.foreground, 1.3f);
+            t.setTypeface(fonts.medium);
+            add(t, ViewGroup.LayoutParams.WRAP_CONTENT, last == null ? 0 : dp(24));
+            return t;
+        }
+
+        EditText input(int type) {
+            EditText et = new EditText(ctx);
+            et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            et.setSingleLine(true);
+            et.setInputType(type);
+            et.setTypeface(fonts.regular);
+            et.setTextColor(p.foreground);
+            et.setPadding(dp(12), 0, dp(12), 0);
+            et.setBackground(UiStyle.sharpBox(0, p.fieldLine, dp(1)));
+            et.addTextChangedListener(new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
+                @Override public void onTextChanged(CharSequence c, int a, int b, int d) {}
+                @Override public void afterTextChanged(android.text.Editable e) { mark(et, false); }
+            });
+            controls.add(et);
+            return et;
+        }
+
+        void mark(EditText et, boolean invalid) {
+            if (invalid == Boolean.TRUE.equals(et.getTag())) return;
+            et.setTag(invalid);
+            et.setBackground(UiStyle.sharpBox(0, invalid ? p.danger : p.fieldLine, dp(invalid ? 2 : 1)));
+        }
+
+        EditText field(int type, String kind, int top) {
+            EditText et = input(type);
+            add(et, dp(49), top);
+            checked.add(new Object[]{et, kind});
+            return et;
+        }
+
+        /** passwordField: the field and its eye, after its label (or a label row with an action). */
+        EditText password(String labelText, String kind, TextView action, int labelGap) {
+            if (action == null) {
+                label(labelText);
+            } else {
+                LinearLayout row = new LinearLayout(ctx);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                TextView l = text(labelText, 13, p.foreground, 1.3f);
+                l.setTypeface(fonts.medium);
+                row.addView(l, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                row.addView(action, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+                lp.topMargin = (last == null ? 0 : dp(24)) - dp(13.5f);
+                lp.bottomMargin = -dp(13.5f);
+                body.addView(row, lp);
+                last = row;
+                controls.add(action);
+            }
+            FrameLayout box = new FrameLayout(ctx);
+            EditText et = input(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            et.setPadding(dp(12), 0, dp(48), 0);
+            box.addView(et, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(49)));
+            final boolean[] shown = {false};
+            NoticasIcons.IconView eye = new NoticasIcons.IconView(ctx, "eye", 20f, p.muted);
+            eye.setContentDescription("Show password");
+            eye.setOnClickListener(v -> {
+                shown[0] = !shown[0];
+                int sel = et.getSelectionEnd();
+                et.setInputType(InputType.TYPE_CLASS_TEXT | (shown[0]
+                        ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD : InputType.TYPE_TEXT_VARIATION_PASSWORD));
+                et.setTypeface(fonts.regular);
+                if (sel >= 0) et.setSelection(Math.min(sel, et.length()));
+                eye.setIcon(shown[0] ? "eye-off" : "eye");
+                eye.setContentDescription(shown[0] ? "Hide password" : "Show password");
+            });
+            FrameLayout.LayoutParams elp = new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END | Gravity.CENTER_VERTICAL);
+            elp.rightMargin = dp(2);
+            box.addView(eye, elp);
+            add(box, dp(49), labelGap);
+            checked.add(new Object[]{et, kind});
+            if ("newPassword".equals(kind)) {
+                TextView h = text("", 12, p.muted, 1.5f);
+                add(h, ViewGroup.LayoutParams.WRAP_CONTENT, dp(8));
+                UiStyle.bindPasswordHint(et, h, p);
+            }
+            return et;
+        }
+
+        EditText[] newPasswords(String labelText) {
+            EditText pw = password(labelText, "newPassword", null, dp(8));
+            EditText confirm = password("Confirm password", "confirm", null, dp(8));
+            TextView match = text("", 12, p.muted, 1.5f);
+            add(match, ViewGroup.LayoutParams.WRAP_CONTENT, dp(8));
+            match.setVisibility(View.GONE);
+            android.text.TextWatcher w = new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
+                @Override public void onTextChanged(CharSequence c, int a, int b, int d) {}
+                @Override public void afterTextChanged(android.text.Editable e) {
+                    String typed = confirm.getText().toString(), first = pw.getText().toString();
+                    boolean matches = !typed.isEmpty() && typed.equals(first);
+                    boolean wrong = !matches && !typed.isEmpty()
+                            && typed.codePointCount(0, typed.length()) >= first.codePointCount(0, first.length());
+                    match.setText(matches ? "✓ The passwords match." : wrong ? "The passwords don’t match." : "");
+                    match.setTextColor(matches ? p.success : wrong ? p.danger : p.muted);
+                    match.setVisibility(matches || wrong ? View.VISIBLE : View.GONE);
+                }
+            };
+            pw.addTextChangedListener(w);
+            confirm.addTextChangedListener(w);
+            return new EditText[]{pw, confirm};
+        }
+
+        /** The alert under the fields, then the page is done being built. */
+        View build() {
+            add(alert, ViewGroup.LayoutParams.WRAP_CONTENT, dp(12));
+            return shell;
+        }
+
+        void setAlert(String s) {
+            alert.setText(s == null ? "" : s);
+            alert.setVisibility(s == null || s.isEmpty() ? View.GONE : View.VISIBLE);
+        }
+
+        String fieldProblem() {
+            for (Object[] c : checked) {
+                EditText et = (EditText) c[0];
+                if (!et.isEnabled()) continue;
+                String kind = (String) c[1];
+                boolean isPassword = !"email".equals(kind) && !"code".equals(kind) && !"text".equals(kind);
+                String v = isPassword ? et.getText().toString() : et.getText().toString().trim();
+                String problem = null;
+                if ("text".equals(kind)) continue;
+                if (v.isEmpty()) {
+                    problem = "email".equals(kind) ? "Enter your email address."
+                            : "code".equals(kind) ? "Enter the code from the email."
+                            : "confirm".equals(kind) ? "Enter the password again to confirm it." : "Enter your password.";
+                } else if ("email".equals(kind) && !android.util.Patterns.EMAIL_ADDRESS.matcher(v).matches()) {
+                    problem = "Enter a valid email address, like name@example.com.";
+                } else if ("code".equals(kind) && !v.matches("[0-9]{6}([0-9]{2})?")) {
+                    problem = "Enter the whole code from the email, digits only.";
+                } else if ("newPassword".equals(kind) || "confirm".equals(kind)) {
+                    problem = UiStyle.passwordProblem(v);
+                }
+                if (problem != null) {
+                    mark(et, true);
+                    et.requestFocus();
+                    return problem;
+                }
+            }
+            return null;
+        }
+
+        String mismatch(EditText[] pw) {
+            boolean differ = !pw[0].getText().toString().equals(pw[1].getText().toString());
+            mark(pw[1], differ);
+            if (differ) pw[1].requestFocus();
+            return differ ? "The passwords don’t match." : null;
+        }
+
+        void submit() {
+            if (busy) return;
+            String problem = fieldProblem();
+            setAlert(problem);
+            if (problem == null && action != null) action.run();
+        }
+
+        /** Runs an account action with every control locked and the button saying it is working. */
+        void run(String working, JSONObject request, Consumer<JSONObject> then) {
+            busy = true;
+            CharSequence label = submit.getText();
+            for (View c : controls) c.setEnabled(false);
+            back.setEnabled(false);
+            submit.setAlpha(.4f);
+            submit.setText(working);
+            setAlert(null);
+            host.runShareAction(request, res -> {
+                busy = false;
+                for (View c : controls) c.setEnabled(!"locked".equals(c.getContentDescription()));
+                back.setEnabled(true);
+                submit.setAlpha(1f);
+                submit.setText(label);
+                then.accept(res);
+            });
+        }
+
+        void submitOnDone(EditText et) {
+            et.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+            et.setOnEditorActionListener((v, id, ev) -> {
+                // A hardware Enter comes as a key down and up: acting on the up keeps it from reaching the next page.
+                if (ev != null) {
+                    if (ev.getKeyCode() != android.view.KeyEvent.KEYCODE_ENTER) return false;
+                    if (ev.getAction() == android.view.KeyEvent.ACTION_UP) submit();
+                    return true;
+                }
+                if (id != android.view.inputmethod.EditorInfo.IME_ACTION_DONE) return false;
+                submit();
+                return true;
+            });
+        }
+    }
+
+    static android.graphics.drawable.Drawable topRule(int color) {
+        android.graphics.drawable.ShapeDrawable rule = new android.graphics.drawable.ShapeDrawable();
+        rule.getPaint().setColor(color);
+        android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{rule});
+        ld.setLayerGravity(0, Gravity.TOP | Gravity.FILL_HORIZONTAL);
+        ld.setLayerHeight(0, 1);
+        return ld;
+    }
+
+    static JSONObject req(Object... kv) {
+        JSONObject o = new JSONObject();
+        try {
+            for (int i = 0; i + 1 < kv.length; i += 2) o.put((String) kv[i], kv[i + 1]);
+        } catch (JSONException ignored) { /* Keys are strings. */ }
+        return o;
+    }
+
+    /** done: back to the account's rows, with a toast saying what changed. */
+    private static void accountDone(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg, String message) {
+        while (stack.size() > 1 && !"account".equals(stack.get(stack.size() - 1))) stack.remove(stack.size() - 1);
+        renderSettingsTop(ctx, host, container, stack, dlg, -1);
+        ToastStack toast = new ToastStack(ctx, container);
+        toast.setTheme(host.palette(), host.fonts());
+        int w = ctx.getResources().getDisplayMetrics().widthPixels;
+        toast.place(UiStyle.dp(ctx, 16), w);
+        toast.showTimed(message, true);
+    }
+
+    private static View buildAccountNamePage(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
+        AccountForm f = new AccountForm(ctx, host, "Name", "Save", false, () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
+        f.hint("Optional. It is shown in place of your email address.");
+        f.label("Name");
+        EditText name = f.field(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS, "text", f.dp(8));
+        name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(50)});
+        String current = host.accountName();
+        if (current != null) name.setText(current.trim());
+        f.submitOnDone(name);
+        f.action = () -> {
+            String value = name.getText().toString().trim();
+            String before = current == null ? "" : current.trim();
+            if (value.equals(before)) {
+                accountDone(ctx, host, container, stack, dlg, value.isEmpty() ? "Name removed." : "Name saved.");
+                return;
+            }
+            f.run("Please wait…", req("type", "account_set_name", "name", value), res -> {
+                if (!res.optBoolean("ok")) { f.setAlert(res.optString("error", "Couldn’t save your name. Try again.")); return; }
+                accountDone(ctx, host, container, stack, dlg, value.isEmpty() ? "Name removed." : "Name saved.");
+            });
+        };
+        return f.build();
+    }
+
+    private static TextView forgotButton(Context ctx, ThemePalette p, UiStyle.Fonts fonts) {
+        TextView b = new TextView(ctx);
+        b.setText("Forgot password?");
+        b.setTypeface(fonts.regular);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        b.setTextColor(p.muted);
+        b.setGravity(Gravity.CENTER);
+        b.setPaintFlags(b.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
+        b.setClickable(true);
+        return b;
+    }
+
+    private static View buildChangePasswordPage(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
+        AccountForm f = new AccountForm(ctx, host, "Change password", "Change password", false,
+                () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
+        f.hint("Your notes stay encrypted with the same key. Other devices will be signed out and need your new password.");
+        TextView forgot = forgotButton(ctx, f.p, f.fonts);
+        forgot.setOnClickListener(v -> { if (!f.busy) pushPage(ctx, host, container, stack, dlg, "account.reset"); });
+        EditText current = f.password("Current password", "password", forgot, f.dp(16));
+        EditText[] next = f.newPasswords("New password");
+        f.submitOnDone(next[1]);
+        f.action = () -> {
+            String mismatch = f.mismatch(next);
+            if (mismatch != null) { f.setAlert(mismatch); return; }
+            f.run("Please wait…", req("type", "account_change_password", "currentPassword", current.getText().toString(),
+                    "newPassword", next[0].getText().toString()), res -> {
+                if (!res.optBoolean("ok")) {
+                    f.setAlert(res.optString("error"));
+                    if ("Incorrect password.".equals(res.optString("error"))) { f.mark(current, true); current.requestFocus(); current.selectAll(); }
+                    return;
+                }
+                accountDone(ctx, host, container, stack, dlg, "Password changed. Other devices will need your new password.");
+            });
+        };
+        return f.build();
+    }
+
+    /** showResetPassword: from Settings, a reset code goes out and this device signs out to the code screen. */
+    private static View buildResetPasswordPage(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
+        AccountForm f = new AccountForm(ctx, host, "Reset your password", "Send reset code", false,
+                () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
+        f.hint("We’ll email a reset code to " + host.accountEmail() + " and sign you out on this device. Enter the code to choose a new password.");
+        // This device keeps no key of its own once signed out, so the notes need the recovery code.
+        f.hint("To keep access to your notes, you’ll need your recovery code or a device that can still open them.");
+        f.action = () -> f.run("Please wait…", req("type", "account_reset_password"), res -> {
+            if (!res.optBoolean("ok")) { f.setAlert(res.optString("error")); return; }
+            AuthViews.rememberPendingCode(ctx, res.optString("pendingCode"), true);
+            dlg.dismiss();
+            host.requestSignOut();
+        });
+        return f.build();
+    }
+
+    private static View buildChangeEmailPage(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
+        AccountForm f = new AccountForm(ctx, host, "Change email", "Send codes", false,
+                () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
+        f.hint("You’ll get a code at your current and your new email. Other devices will be signed out and need your new email.");
+        f.label("New email");
+        EditText email = f.field(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, "email", f.dp(8));
+        EditText password = f.password("Password", "password", null, f.dp(8));
+        f.submitOnDone(password);
+        f.action = () -> f.run("Please wait…", req("type", "email_change_request",
+                "email", email.getText().toString().trim(), "password", password.getText().toString()), res -> {
+            if (!res.optBoolean("ok")) { f.setAlert(res.optString("error")); return; }
+            pendingEmailChange = res.optJSONObject("pending");
+            stack.set(stack.size() - 1, "account.emailCodes");
+            renderSettingsTop(ctx, host, container, stack, dlg, 1);
+        });
+        return f.build();
+    }
+
+    // The email change waiting for its codes, while its screen is open.
+    private static JSONObject pendingEmailChange;
+
+    private static View buildEmailCodesPage(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
+        AccountForm f = new AccountForm(ctx, host, "Change email", "Confirm email", false,
+                () -> { pendingEmailChange = null; popPage(ctx, host, container, stack, dlg); }, dlg::dismiss);
+        JSONObject pending = pendingEmailChange != null ? pendingEmailChange : new JSONObject();
+        String current = pending.optString("current"), next = pending.optString("email");
+        f.hint("Enter the codes sent to " + current + " and " + next + ". If " + next + " is already used by another account, no code is sent to it.");
+        String[] addresses = {current, next};
+        EditText[] codes = new EditText[2];
+        TextView[] labels = new TextView[2];
+        for (int i = 0; i < 2; i++) {
+            labels[i] = f.label("Code sent to " + addresses[i]);
+            codes[i] = f.field(InputType.TYPE_CLASS_NUMBER, "code", f.dp(8));
+            codes[i].setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(8)});
+        }
+        f.submitOnDone(codes[1]);
+        f.action = () -> {
+            JSONObject byAddress = req(addresses[0], codes[0].getText().toString(), addresses[1], codes[1].getText().toString());
+            f.run("Please wait…", req("type", "email_change_confirm", "pending", pending, "codes", byAddress), res -> {
+                JSONObject now = res.optJSONObject("pending");
+                org.json.JSONArray confirmed = now != null ? now.optJSONArray("confirmed") : null;
+                for (int i = 0; i < 2; i++) {
+                    boolean done = false;
+                    for (int k = 0; confirmed != null && k < confirmed.length(); k++) done |= addresses[i].equals(confirmed.optString(k));
+                    if (done) {
+                        codes[i].setEnabled(false);
+                        codes[i].setContentDescription("locked");
+                        f.mark(codes[i], false);
+                        labels[i].setText("Code sent to " + addresses[i] + " · Confirmed");
+                    } else if (res.optString("error").startsWith("This code is incorrect")) {
+                        f.mark(codes[i], true);
+                    }
+                }
+                if (now != null) {
+                    try { pending.put("confirmed", now.optJSONArray("confirmed")); } catch (JSONException ignored) { /* A key. */ }
+                }
+                if (res.optBoolean("ok")) {
+                    pendingEmailChange = null;
+                    emailChangeUnfinished = false;
+                    accountDone(ctx, host, container, stack, dlg, "Email changed. Sign in with your new email on other devices.");
+                    return;
+                }
+                if (res.optBoolean("unfinished")) {
+                    emailChangeUnfinished = true;
+                    pendingEmailError = res.optString("error");
+                    stack.set(stack.size() - 1, "account.finishEmail");
+                    renderSettingsTop(ctx, host, container, stack, dlg, 1);
+                    return;
+                }
+                f.setAlert(res.optString("error"));
+            });
+        };
+        return f.build();
+    }
+
+    private static String pendingEmailError;
+
+    private static View buildFinishEmailPage(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
+        AccountForm f = new AccountForm(ctx, host, "Finish email change", "Finish email change", false,
+                () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
+        f.hint("Your email changed, but the sign-in details for it weren’t saved. Enter your password to finish, or you won’t be able to sign in on other devices.");
+        EditText password = f.password("Password", "password", null, f.dp(8));
+        f.submitOnDone(password);
+        f.action = () -> f.run("Please wait…", req("type", "email_change_finish", "password", password.getText().toString()), res -> {
+            if (!res.optBoolean("ok")) { f.setAlert(res.optString("error")); return; }
+            emailChangeUnfinished = false;
+            accountDone(ctx, host, container, stack, dlg, "Email changed. Sign in with your new email on other devices.");
+        });
+        View page = f.build();
+        if (pendingEmailError != null) { f.setAlert(pendingEmailError); pendingEmailError = null; }
+        return page;
+    }
+
+    private static View buildDeleteAccountPage(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
+        AccountForm f = new AccountForm(ctx, host, "Delete account?", "Delete account", true,
+                () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
+        // The detail with its inline "Export a backup first" (.delete-account-export).
+        String detail = "Your account and tasks will be permanently deleted. ";
+        String export = "Export a backup first";
+        android.text.SpannableString s = new android.text.SpannableString(detail + export);
+        s.setSpan(new android.text.style.ClickableSpan() {
+            @Override public void onClick(View w) { if (!f.busy) host.requestExportBackup("json"); }
+            @Override public void updateDrawState(android.text.TextPaint ds) {
+                ds.setColor(f.p.accentText);
+                ds.setUnderlineText(true);
+            }
+        }, detail.length(), detail.length() + export.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        TextView desc = f.text("", 13, f.p.muted, 1.45f);
+        desc.setText(s);
+        desc.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+        desc.setHighlightColor(0);
+        f.add(desc, ViewGroup.LayoutParams.WRAP_CONTENT, 0);
+        TextView label = f.text("Password", 13, f.p.foreground, 1.3f);
+        label.setTypeface(f.fonts.medium);
+        f.add(label, ViewGroup.LayoutParams.WRAP_CONTENT, f.dp(12));
+        EditText password = f.password(null, "password", null, f.dp(16));
+        f.submitOnDone(password);
+        f.action = () -> f.run("Deleting…", req("type", "account_delete", "password", password.getText().toString()), res -> {
+            if (!res.optBoolean("ok")) {
+                f.setAlert(res.optString("error"));
+                password.selectAll();
+                password.requestFocus();
+                return;
+            }
+            dlg.dismiss();
+            host.requestSignOut();
+        });
+        return f.build();
+    }
+
+    /** showRecoveryCodeSettings: the code is made and shown here, and saved once the person says they kept it. */
+    private static View buildRecoveryCodePage(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
+        AccountForm f = new AccountForm(ctx, host, "Recovery code", "Save recovery code", false,
+                () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
+        ThemePalette p = f.p;
+        int dp12 = f.dp(12);
+        // .recovery-saved: a success card in place of the intro once a code is set up.
+        LinearLayout saved = new LinearLayout(ctx);
+        saved.setPadding(f.dp(16), f.dp(14), f.dp(16), f.dp(14));
+        saved.setBackground(UiStyle.sharpBox(p.successFill, (p.success & 0x00FFFFFF) | 0x59000000, f.dp(1)));
+        NoticasIcons.IconView mark = new NoticasIcons.IconView(ctx, "check", 20f, p.background);
+        mark.setBackgroundColor(p.success);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(f.dp(36), f.dp(36));
+        mlp.rightMargin = f.dp(14);
+        saved.addView(mark, mlp);
+        LinearLayout copy = new LinearLayout(ctx);
+        copy.setOrientation(LinearLayout.VERTICAL);
+        TextView savedTitle = f.text("", 15, p.success, 1.35f);
+        savedTitle.setTypeface(f.fonts.semiBold);
+        TextView savedText = f.text("", 13, p.foreground, 1.45f);
+        copy.addView(savedTitle);
+        LinearLayout.LayoutParams stl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stl.topMargin = f.dp(4);
+        copy.addView(savedText, stl);
+        saved.addView(copy, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        f.add(saved, ViewGroup.LayoutParams.WRAP_CONTENT, dp12);
+        saved.setVisibility(View.GONE);
+        TextView intro = f.text("A recovery code can unlock your notes if you forget your password and lose access to your devices.", 13, p.muted, 1.45f);
+        f.add(intro, ViewGroup.LayoutParams.WRAP_CONTENT, dp12);
+        TextView error = f.text("", 13, p.danger, 1.5f);
+        f.add(error, ViewGroup.LayoutParams.WRAP_CONTENT, dp12);
+        error.setVisibility(View.GONE);
+        // .secondary-button
+        TextView generate = new TextView(ctx);
+        generate.setText("Create recovery code");
+        generate.setTypeface(f.fonts.regular);
+        generate.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        generate.setTextColor(p.muted);
+        generate.setGravity(Gravity.CENTER);
+        generate.setBackground(UiStyle.sharpBox(0, p.line, f.dp(1)));
+        generate.setForeground(pressedBackground(p));
+        generate.setEnabled(false);
+        generate.setAlpha(.4f);
+        f.add(generate, f.dp(40), dp12);
+        // The new code, with Copy code beside it, and "I saved my recovery code".
+        LinearLayout fields = new LinearLayout(ctx);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        TextView save = f.text("Save this code in your password manager before continuing.", 13, p.muted, 1.6f);
+        fields.addView(save);
+        TextView codeLabel = f.text("New recovery code", 13, p.foreground, 1.3f);
+        codeLabel.setTypeface(f.fonts.medium);
+        LinearLayout.LayoutParams cll = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cll.topMargin = f.dp(13);
+        cll.bottomMargin = f.dp(4);
+        fields.addView(codeLabel, cll);
+        LinearLayout codeRow = new LinearLayout(ctx);
+        codeRow.setGravity(Gravity.CENTER_VERTICAL);
+        EditText code = new EditText(ctx);
+        code.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        code.setSingleLine(true);
+        code.setKeyListener(null);
+        code.setTextIsSelectable(true);
+        code.setTypeface(f.fonts.regular);
+        code.setTextColor(p.foreground);
+        code.setPadding(f.dp(12), 0, f.dp(12), 0);
+        code.setBackground(UiStyle.sharpBox(0, p.fieldLine, f.dp(1)));
+        codeRow.addView(code, new LinearLayout.LayoutParams(0, f.dp(50), 1f));
+        TextView copyCode = new TextView(ctx);
+        copyCode.setText("Copy code");
+        copyCode.setTypeface(f.fonts.regular);
+        copyCode.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        copyCode.setTextColor(p.foreground);
+        copyCode.setPaintFlags(copyCode.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
+        copyCode.setGravity(Gravity.CENTER);
+        copyCode.setPadding(f.dp(4), 0, f.dp(4), 0);
+        LinearLayout.LayoutParams ccl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, f.dp(44));
+        ccl.leftMargin = f.dp(8);
+        codeRow.addView(copyCode, ccl);
+        fields.addView(codeRow);
+        // .preference: a rule above, the text and its box.
+        LinearLayout pref = new LinearLayout(ctx);
+        pref.setPadding(0, f.dp(12), 0, 0);
+        pref.setBackground(topRule(p.line));
+        TextView prefText = f.text("I saved my recovery code", 13, p.foreground, 1.3f);
+        pref.addView(prefText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        SquareCheck savedBox = new SquareCheck(ctx, p.foreground, p.fieldLine, p.background);
+        savedBox.setContentDescription("I saved my recovery code");
+        LinearLayout.LayoutParams sbl = new LinearLayout.LayoutParams(f.dp(20), f.dp(20));
+        sbl.leftMargin = f.dp(20);
+        sbl.topMargin = f.dp(3);
+        sbl.bottomMargin = f.dp(3);
+        sbl.rightMargin = f.dp(3);
+        pref.addView(savedBox, sbl);
+        pref.setOnClickListener(v -> savedBox.setChecked(!savedBox.isChecked()));
+        fields.addView(pref, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // The fields sit 12px under the button, and their first line 13px more.
+        f.add(fields, ViewGroup.LayoutParams.WRAP_CONTENT, f.dp(25));
+        fields.setVisibility(View.GONE);
+        // The bar's button shows only while a new code waits to be saved.
+        View bar = (View) f.submit.getParent();
+        bar.setVisibility(View.GONE);
+        final String[] envelope = {null};
+        Consumer<String[]> showSaved = t -> {
+            savedTitle.setText(t[0]);
+            savedText.setText(t[1]);
+            saved.setVisibility(View.VISIBLE);
+            intro.setVisibility(View.GONE);
+        };
+        Consumer<String> showError = msg -> {
+            error.setText(msg == null ? "" : msg);
+            error.setVisibility(msg == null || msg.isEmpty() ? View.GONE : View.VISIBLE);
+        };
+        host.runShareAction(req("type", "account_recovery_status"), res -> {
+            if (!res.optBoolean("ok")) {
+                showError.accept("Couldn’t check your recovery code settings. Check your connection and try again.");
+                return;
+            }
+            generate.setEnabled(true);
+            generate.setAlpha(1f);
+            recoveryCodeSetUp = res.optBoolean("hasRecoveryCode");
+            if (recoveryCodeSetUp) {
+                showSaved.accept(new String[]{"Recovery code is set up",
+                        "You can use your saved code to unlock your notes. Creating a new code replaces it."});
+                generate.setText("Replace recovery code");
             }
         });
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clp.topMargin = UiStyle.dp(ctx, 10);
-        root.addView(copyBtn, clp);
-
-        CheckBox ack = new CheckBox(ctx);
-        ack.setText("I have saved this recovery code");
-        ack.setTypeface(fonts.regular);
-        ack.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        ack.setTextColor(p.foreground);
-        LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        klp.topMargin = UiStyle.dp(ctx, 14);
-        root.addView(ack, klp);
-
-        Button doneBtn = new Button(ctx);
-        doneBtn.setText("Done");
-        UiStyle.stylePrimaryButton(doneBtn, ctx, p, fonts);
-        doneBtn.setEnabled(false);
-        doneBtn.setAlpha(0.45f);
-        ack.setOnCheckedChangeListener((b, isChecked) -> {
-            doneBtn.setEnabled(isChecked);
-            doneBtn.setAlpha(isChecked ? 1f : 0.45f);
+        generate.setOnClickListener(v -> {
+            generate.setEnabled(false);
+            showError.accept(null);
+            host.runShareAction(req("type", "recovery_prepare"), res -> {
+                if (!res.optBoolean("ok")) {
+                    showError.accept(res.optString("error"));
+                    generate.setEnabled(true);
+                    return;
+                }
+                envelope[0] = res.optString("envelope");
+                code.setText(res.optString("code"));
+                saved.setVisibility(View.GONE);
+                intro.setVisibility(View.VISIBLE);
+                // As on the web, the button stays, greyed, while the new code waits to be saved.
+                generate.setAlpha(.4f);
+                fields.setVisibility(View.VISIBLE);
+                bar.setVisibility(View.VISIBLE);
+                code.requestFocus();
+                code.selectAll();
+            });
         });
-        doneBtn.setOnClickListener(v -> d.dismiss());
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        dlp.gravity = Gravity.END;
-        dlp.topMargin = UiStyle.dp(ctx, 14);
-        root.addView(doneBtn, dlp);
-
-        d.setContentView(root);
-        Window w = d.getWindow();
-        if (w != null) {
-            int maxW = Math.min(ctx.getResources().getDisplayMetrics().widthPixels - UiStyle.dp(ctx, 40), UiStyle.dp(ctx, 360));
-            w.setLayout(maxW, ViewGroup.LayoutParams.WRAP_CONTENT);
-            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
-            w.setDimAmount(0.5f);
-        }
-        d.show();
+        copyCode.setOnClickListener(v -> {
+            ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(ClipData.newPlainText("Noticas recovery code", code.getText().toString()));
+                copyCode.setText("Code copied");
+            }
+        });
+        savedBox.setOnChange(on -> {
+            if (!on) return;
+            prefText.setTextColor(p.foreground);
+            savedBox.setColors(p.foreground, p.fieldLine);
+        });
+        f.submit.setOnClickListener(v -> {
+            if (!savedBox.isChecked()) {
+                // .needs-attention
+                prefText.setTextColor(p.danger);
+                savedBox.setColors(p.danger, p.danger);
+                return;
+            }
+            if (envelope[0] == null || f.submit.getAlpha() < 1f) return;
+            f.submit.setAlpha(.4f);
+            showError.accept(null);
+            host.runShareAction(req("type", "recovery_save", "envelope", envelope[0]), res -> {
+                f.submit.setAlpha(1f);
+                if (!res.optBoolean("ok")) { showError.accept(res.optString("error")); return; }
+                envelope[0] = null;
+                code.setText("");
+                savedBox.setChecked(false);
+                copyCode.setText("Copy code");
+                fields.setVisibility(View.GONE);
+                bar.setVisibility(View.GONE);
+                generate.setAlpha(1f);
+                generate.setEnabled(true);
+                generate.setText("Replace recovery code");
+                recoveryCodeSetUp = true;
+                showSaved.accept(new String[]{"Recovery code saved",
+                        "Keep it in your password manager. You’ll need it to unlock your notes if you forget your password."});
+                saved.setAlpha(0f);
+                saved.setTranslationY(f.dp(8));
+                saved.animate().alpha(1f).translationY(0).setDuration(320).setInterpolator(EASE).start();
+                Sounds.play("confirm");
+            });
+        });
+        return f.build();
     }
 
     // ---- Appearance Sub-Page (Mode + 25 Mini-Board Preview Cards + Tablet List Width) ----
@@ -2039,7 +2556,7 @@ final class SettingsAndScreens {
             host.unwatchBoard(onBoard);
             Sounds.play("bladeClose");
         });
-        dlg.show();
+        UiStyle.show(dlg);
         if (w != null) {
             View decor = w.getDecorView();
             decor.setTranslationY(ctx.getResources().getDisplayMetrics().heightPixels);
@@ -2527,7 +3044,7 @@ final class SettingsAndScreens {
             w.clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
         }
         UiStyle.dialogIn(d, root);
-        d.show();
+        UiStyle.show(d);
         nameInput.requestFocus();
     }
 
@@ -2806,7 +3323,7 @@ final class SettingsAndScreens {
             if (matchedQuery[0] != null) host.saveRecentSearch(matchedQuery[0]);
             Sounds.play("searchClose");
         });
-        dlg.show();
+        UiStyle.show(dlg);
         queryInput.requestFocus();
     }
 
@@ -2956,7 +3473,7 @@ final class SettingsAndScreens {
         shell.addView(footer);
 
         dlg.setContentView(shell);
-        dlg.show();
+        UiStyle.show(dlg);
         nameInput.requestFocus();
     }
 

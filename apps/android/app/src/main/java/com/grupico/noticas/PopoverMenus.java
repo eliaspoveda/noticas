@@ -511,7 +511,7 @@ final class PopoverMenus {
         // It rises from the bottom edge, 200ms --ease (task-list-picker-in).
         if (w != null) w.setWindowAnimations(0);
         sheet.setTranslationY(ctx.getResources().getDisplayMetrics().heightPixels);
-        d.show();
+        UiStyle.show(d);
         sheet.post(() -> {
             sheet.setTranslationY(sheet.getHeight());
             sheet.animate().translationY(0).setDuration(200)
@@ -661,6 +661,6 @@ final class PopoverMenus {
             w.setBackgroundDrawable(new ColorDrawable(0x00000000));
             w.setDimAmount(0.44f);
         }
-        d.show();
+        UiStyle.show(d);
     }
 }

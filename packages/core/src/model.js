@@ -212,19 +212,68 @@ function addNextOccurrence(list, item, children, reminder, id = uid()) {
   item.reminder = { ...item.reminder, next: id };
 }
 
-function withdrawNextOccurrence(list, item) {
+const sameImages = (a, b) => {
+  const left = a ?? [];
+  const right = b ?? [];
+  return left.length === right.length && left.every((img, i) => img.id === right[i].id && img.key === right[i].key
+    && img.width === right[i].width && img.height === right[i].height);
+};
+const sameRepeat = (a, b) => Boolean(a && b)
+  && a.every === b.every && a.unit === b.unit
+  && (a.start ?? undefined) === (b.start ?? undefined)
+  && (a.until ?? undefined) === (b.until ?? undefined)
+  && (a.count ?? undefined) === (b.count ?? undefined)
+  && JSON.stringify(a.weekdays ?? null) === JSON.stringify(b.weekdays ?? null);
+const sameReminder = (a, b) => {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return a.date === b.date
+    && (a.time ?? undefined) === (b.time ?? undefined)
+    && (a.next ?? undefined) === (b.next ?? undefined)
+    && JSON.stringify(a.occurrence ?? null) === JSON.stringify(b.occurrence ?? null)
+    && (a.repeat || b.repeat ? sameRepeat(a.repeat, b.repeat) : true);
+};
+
+function withdrawNextOccurrence(list, item, actionNow) {
   const { next: nextId, ...reminder } = item.reminder;
   const copy = list.tasks.find(task => task.id === nextId);
+  const origChildren = taskChildren(list.tasks, item.id);
   const copies = copy ? taskChildren(list.tasks, copy.id) : [];
-  const untouched = copy && !copy.done && copy.title === item.title && copy.details === item.details
-    && copies.every(child => !child.done);
+  const reminderUntouched = Boolean(
+    copy?.reminder
+    && copy.reminder.next === undefined
+    && copy.reminder.occurrence === undefined
+    && reminder.repeat
+    && (sameReminder(copy.reminder, nextReminder(reminder, actionNow))
+      || sameReminder(copy.reminder, nextReminder(reminder, new Date(0)))),
+  );
+  const subtasksUntouched = copies.length === origChildren.length
+    && copies.every((child, index) => {
+      const orig = origChildren[index];
+      return !child.done
+        && child.title === orig.title
+        && child.details === orig.details
+        && sameImages(child.images, orig.images)
+        && child.reminder === undefined;
+    });
+  const untouched = Boolean(
+    copy
+    && !copy.done
+    && copy.title === item.title
+    && copy.details === item.details
+    && (copy.parentId ?? undefined) === (item.parentId ?? undefined)
+    && sameImages(copy.images, item.images)
+    && reminderUntouched
+    && subtasksUntouched,
+  );
   if (untouched) {
     const removed = new Set([copy, ...copies]);
     list.tasks = list.tasks.filter(task => !removed.has(task));
     item.reminder = reminder;
   } else {
-    // The next occurrence was already edited or completed, so it carries the series on.
+    // The next occurrence was already edited, moved, or completed, so it carries the series on.
     delete reminder.repeat;
+    delete reminder.occurrence;
     item.reminder = reminder;
   }
 }
@@ -989,15 +1038,16 @@ export function transition(current, action, report) {
       if (!item || isNotesList(list)) break;
       if (item.done) {
         const children = taskChildren(list.tasks, item.id);
+        const actionNow = action.now ? new Date(action.now) : new Date(now);
         item.done = false;
         delete item.completedOrder;
-        if (item.reminder?.next) withdrawNextOccurrence(list, item);
+        if (item.reminder?.next) withdrawNextOccurrence(list, item, actionNow);
         // A done parent has every subtask done, so reopening one of them reopens the parent as well.
         const parent = doneParent(list.tasks, item);
         if (parent) {
           parent.done = false;
           delete parent.completedOrder;
-          if (parent.reminder?.next) withdrawNextOccurrence(list, parent);
+          if (parent.reminder?.next) withdrawNextOccurrence(list, parent, actionNow);
         }
         // Undo supplies the IDs that were open before completion.
         for (const child of children) {

@@ -353,3 +353,45 @@ test('a repeating task completed on both devices gets one next occurrence, and n
   assert.deepEqual(differing.issues.map(issue => issue.field), ['Reminder']);
   assert.notEqual(differing.issues[0].device, differing.issues[0].cloud);
 });
+
+test('merging a repeating task completed on both devices preserves copies with added images, subtask edits, reminder edits, or moves', async () => {
+  const { newImage } = await import('../src/core.js');
+  const reminder = { date: '2026-12-01', time: '09:00', repeat: { every: 1, unit: 'week' } };
+  let base = act(exampleWorkspace(), 'task.reminder', { listId: 'today', taskId: 'draft', reminder });
+  base = act(base, 'task.subtask.add', { listId: 'today', taskId: 'draft', id: 'sub-base', title: 'Step' });
+  const now = '2026-12-06T10:00:00';
+  const phone = toggle(base, 'draft', { now, nextId: 'next-phone' });
+  const laptopDone = toggle(base, 'draft', { now, nextId: 'next-laptop' });
+  const laptopSubId = today(laptopDone).find(t => t.parentId === 'next-laptop').id;
+
+  // 1. Cloud copy has an attached image -> must be kept (phone's untouched copy dropped instead).
+  const withImg = act(laptopDone, 'task.images', { listId: 'today', taskId: 'next-laptop', images: [newImage(100, 100)] });
+  const m1 = mergeWorkspace(base, phone, withImg);
+  assert.equal(m1.issues, undefined);
+  assert.ok(today(m1.workspace).some(t => t.id === 'next-laptop' && t.images?.length === 1), 'cloud copy with image must survive');
+
+  // 2. Cloud copy has an added subtask -> must be kept.
+  const withSub = act(laptopDone, 'task.subtask.add', { listId: 'today', taskId: 'next-laptop', id: 'sub-new', title: 'New step' });
+  const m2 = mergeWorkspace(base, phone, withSub);
+  assert.equal(m2.issues, undefined);
+  assert.ok(today(m2.workspace).some(t => t.id === 'sub-new'), 'cloud copy with added subtask must survive');
+
+  // 3. Cloud copy has an edited subtask -> must be kept.
+  const withEditedSub = act(laptopDone, 'task.edit', { listId: 'today', taskId: laptopSubId, title: 'Edited step', details: '' });
+  const m3 = mergeWorkspace(base, phone, withEditedSub);
+  assert.equal(m3.issues, undefined);
+  assert.ok(today(m3.workspace).some(t => t.id === laptopSubId && t.title === 'Edited step'), 'cloud copy with edited subtask must survive');
+
+  // 4. Cloud copy has an edited reminder (date/time/repeat or snooze) -> must be kept.
+  const withEditedRem = act(laptopDone, 'task.reminder', { listId: 'today', taskId: 'next-laptop', reminder: { date: '2026-12-15', time: '14:00', repeat: reminder.repeat } });
+  const m4 = mergeWorkspace(base, phone, withEditedRem);
+  assert.equal(m4.issues, undefined);
+  assert.ok(today(m4.workspace).some(t => t.id === 'next-laptop' && t.reminder?.time === '14:00'), 'cloud copy with edited reminder must survive');
+
+  // 5. Cloud copy was moved to another list -> must be kept in that destination list.
+  const moved = act(laptopDone, 'task.move', { listId: 'today', taskId: 'next-laptop', toListId: 'later', index: 0 });
+  const m5 = mergeWorkspace(base, phone, moved);
+  assert.equal(m5.issues, undefined);
+  const laterTasks = m5.workspace.categories[0].lists.find(l => l.id === 'later').tasks;
+  assert.ok(laterTasks.some(t => t.id === 'next-laptop'), 'cloud copy moved to another list must survive');
+});

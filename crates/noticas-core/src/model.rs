@@ -2536,6 +2536,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                             .unwrap_or_else(random_uuid);
                         c.done = false;
                         c.completed_order = None;
+                        c.reminder = None;
                         c.parent_id = Some(copy_id.clone());
                         copies.push(c);
                     }
@@ -2558,12 +2559,12 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 list.tasks[tidx].done = false;
                 list.tasks[tidx].completed_order = None;
                 let parent_id = list.tasks[tidx].parent_id.clone();
-                withdraw_next_occurrence(&mut list.tasks, tidx);
+                withdraw_next_occurrence(&mut list.tasks, tidx, now_ms);
                 if let Some(pid) = parent_id {
                     if let Some(pidx) = list.tasks.iter().position(|t| t.id == pid && t.done) {
                         list.tasks[pidx].done = false;
                         list.tasks[pidx].completed_order = None;
-                        withdraw_next_occurrence(&mut list.tasks, pidx);
+                        withdraw_next_occurrence(&mut list.tasks, pidx, now_ms);
                     }
                 }
                 for t in list.tasks.iter_mut() {
@@ -2819,7 +2820,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
     Ok(next)
 }
 
-fn withdraw_next_occurrence(tasks: &mut Vec<Item>, tidx: usize) {
+fn withdraw_next_occurrence(tasks: &mut Vec<Item>, tidx: usize, now_ms: i64) {
     let next_id = match tasks[tidx].reminder.as_ref().and_then(|r| r.next.clone()) {
         Some(id) => id,
         None => return,
@@ -2827,16 +2828,45 @@ fn withdraw_next_occurrence(tasks: &mut Vec<Item>, tidx: usize) {
     if let Some(rem) = tasks[tidx].reminder.as_mut() {
         rem.next = None;
     }
-    let Some(cidx) = tasks.iter().position(|t| t.id == next_id) else {
-        return;
+    let series_rem = match tasks[tidx].reminder.clone() {
+        Some(r) => r,
+        None => return,
     };
-    let copy_untouched = !tasks[cidx].done
-        && tasks[cidx].title == tasks[tidx].title
-        && tasks[cidx].details == tasks[tidx].details
-        && tasks
+    let copy_untouched = if let Some(cidx) = tasks.iter().position(|t| t.id == next_id) {
+        let item_id = tasks[tidx].id.as_str();
+        let orig_children: Vec<&Item> = tasks
+            .iter()
+            .filter(|t| t.parent_id.as_deref() == Some(item_id))
+            .collect();
+        let copies: Vec<&Item> = tasks
             .iter()
             .filter(|t| t.parent_id.as_deref() == Some(next_id.as_str()))
-            .all(|c| !c.done);
+            .collect();
+        let reminder_untouched = tasks[cidx].reminder.as_ref().is_some_and(|cr| {
+            cr.next.is_none()
+                && cr.occurrence.is_none()
+                && series_rem.repeat.is_some()
+                && (next_reminder(&series_rem, now_ms).as_ref() == Some(cr)
+                    || next_reminder(&series_rem, 0).as_ref() == Some(cr))
+        });
+        let subtasks_untouched = copies.len() == orig_children.len()
+            && copies.iter().zip(orig_children.iter()).all(|(child, orig)| {
+                !child.done
+                    && child.title == orig.title
+                    && child.details == orig.details
+                    && child.images == orig.images
+                    && child.reminder.is_none()
+            });
+        !tasks[cidx].done
+            && tasks[cidx].title == tasks[tidx].title
+            && tasks[cidx].details == tasks[tidx].details
+            && tasks[cidx].parent_id == tasks[tidx].parent_id
+            && tasks[cidx].images == tasks[tidx].images
+            && reminder_untouched
+            && subtasks_untouched
+    } else {
+        false
+    };
     if copy_untouched {
         tasks.retain(|t| t.id != next_id && t.parent_id.as_deref() != Some(next_id.as_str()));
     } else if let Some(rem) = tasks[tidx].reminder.as_mut() {
@@ -2934,5 +2964,66 @@ mod toggle_parent_tests {
         assert!(done.categories[0].lists[0].tasks.iter().all(|t| t.done));
         let open = transition(&done, &json!({ "type": "task.toggle", "id": parent }), 3).unwrap();
         assert!(open.categories[0].lists[0].tasks.iter().all(|t| !t.done));
+    }
+
+    #[test]
+    fn withdraw_next_occurrence_preserves_images_subtasks_and_reminder_edits() {
+        let base_now = crate::reminders::ymd_hm_to_epoch_ms(2026, 12, 8, 12, 0);
+        let img = json!({
+            "id": "11111111-1111-4111-8111-111111111111",
+            "key": "k".repeat(43),
+            "width": 100,
+            "height": 100
+        });
+        let repeat = json!({ "every": 1, "unit": "week" });
+        let make_done = || {
+            let mut ws = initial_state(Some("me"));
+            let list_id = ws.categories[0].lists[0].id.clone();
+            ws.categories[0].lists[0].tasks.clear();
+            ws = transition(&ws, &json!({
+                "type": "task.add", "listId": list_id, "id": "t1", "title": "Water",
+                "reminder": { "date": "2026-12-08", "time": "09:00", "repeat": repeat }
+            }), base_now).unwrap();
+            ws = transition(&ws, &json!({
+                "type": "task.subtask.add", "listId": list_id, "parentId": "t1", "id": "s1", "title": "Step 1"
+            }), base_now).unwrap();
+            ws = transition(&ws, &json!({
+                "type": "task.toggle", "id": "t1", "nextId": "t2", "nextSubtaskIds": ["s2"]
+            }), base_now).unwrap();
+            (ws, list_id)
+        };
+
+        // Untouched next occurrence IS withdrawn on reopen.
+        let (done, _) = make_done();
+        let reopened = transition(&done, &json!({ "type": "task.toggle", "id": "t1" }), base_now).unwrap();
+        assert!(!reopened.categories[0].lists[0].tasks.iter().any(|t| t.id == "t2"));
+
+        // Attached image on next occurrence => kept on reopen.
+        let (done, _) = make_done();
+        let with_img = transition(&done, &json!({ "type": "task.images", "id": "t2", "images": [img.clone()] }), base_now).unwrap();
+        let reopened = transition(&with_img, &json!({ "type": "task.toggle", "id": "t1" }), base_now).unwrap();
+        assert!(reopened.categories[0].lists[0].tasks.iter().any(|t| t.id == "t2"));
+
+        // Added subtask on next occurrence => kept on reopen.
+        let (done, list_id) = make_done();
+        let with_sub = transition(&done, &json!({ "type": "task.subtask.add", "listId": list_id, "parentId": "t2", "id": "s-extra", "title": "Extra" }), base_now).unwrap();
+        let reopened = transition(&with_sub, &json!({ "type": "task.toggle", "id": "t1" }), base_now).unwrap();
+        assert!(reopened.categories[0].lists[0].tasks.iter().any(|t| t.id == "t2"));
+        assert!(reopened.categories[0].lists[0].tasks.iter().any(|t| t.id == "s-extra"));
+
+        // Edited subtask text on next occurrence => kept on reopen.
+        let (done, _) = make_done();
+        let edited_sub = transition(&done, &json!({ "type": "task.edit", "id": "s2", "title": "Step 1 edited", "details": "" }), base_now).unwrap();
+        let reopened = transition(&edited_sub, &json!({ "type": "task.toggle", "id": "t1" }), base_now).unwrap();
+        assert!(reopened.categories[0].lists[0].tasks.iter().any(|t| t.id == "s2"));
+
+        // Edited reminder on next occurrence => kept on reopen.
+        let (done, _) = make_done();
+        let edited_rem = transition(&done, &json!({
+            "type": "task.reminder", "id": "t2",
+            "reminder": { "date": "2026-12-22", "time": "14:00", "repeat": repeat }
+        }), base_now).unwrap();
+        let reopened = transition(&edited_rem, &json!({ "type": "task.toggle", "id": "t1" }), base_now).unwrap();
+        assert!(reopened.categories[0].lists[0].tasks.iter().any(|t| t.id == "t2"));
     }
 }

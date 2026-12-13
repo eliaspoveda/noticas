@@ -203,7 +203,7 @@ final class ReminderPickerDialog {
 
             // Repeat row (hidden on shared lists)
             if (!isSharedList) {
-                String repLabel = selectedRepeat[0] == null ? "Repeat" : formatRepeatSummary(selectedRepeat[0]);
+                String repLabel = selectedRepeat[0] == null ? "Repeat" : ReminderFormatter.describeRepeat(selectedRepeat[0]);
                 root.addView(pickerRow(ctx, palette, fonts, "repeat", repLabel, selectedRepeat[0] != null,
                         () -> showRepeatView[0].run(),
                         () -> {
@@ -468,129 +468,192 @@ final class ReminderPickerDialog {
         };
 
         showRepeatView[0] = () -> {
+            // reminder-picker.js showRepeatView: Repeats every [n][unit], weekdays for weeks, Starts, Ends.
             stage.removeAllViews();
             ScrollView scroll = new ScrollView(ctx);
             LinearLayout root = new LinearLayout(ctx);
             root.setOrientation(LinearLayout.VERTICAL);
+            root.setPadding(UiStyle.dp(ctx, 6), 0, UiStyle.dp(ctx, 6), 0);
             scroll.addView(root);
 
-            int initEvery = selectedRepeat[0] != null ? Math.max(1, selectedRepeat[0].optInt("every", 1)) : 1;
-            final String[] unit = {selectedRepeat[0] != null ? selectedRepeat[0].optString("unit", "week") : "week"};
+            JSONObject rep0 = selectedRepeat[0];
+            final String[] unit = {rep0 != null ? rep0.optString("unit", "day") : "day"};
             final Set<Integer> weekdays = new HashSet<>();
-            if (selectedRepeat[0] != null && selectedRepeat[0].optJSONArray("days") != null) {
-                JSONArray arr = selectedRepeat[0].optJSONArray("days");
-                for (int i = 0; i < arr.length(); i++) weekdays.add(arr.optInt(i));
+            JSONArray wd0 = rep0 != null ? rep0.optJSONArray("weekdays") : null;
+            if (wd0 != null) for (int i = 0; i < wd0.length(); i++) weekdays.add(wd0.optInt(i));
+            else weekdays.add(selectedDate[0].getDayOfWeek().getValue() % 7);
+            final LocalDate[] start = {selectedDate[0]};
+            final LocalDate[] until = {selectedDate[0].plusDays(30)};
+            if (rep0 != null && !rep0.optString("until", "").isEmpty()) {
+                try { until[0] = LocalDate.parse(rep0.optString("until")); } catch (RuntimeException ignored) {}
             }
-            if (weekdays.isEmpty()) {
-                // JS weekday numbering: 0=Sun..6=Sat
-                weekdays.add(selectedDate[0].getDayOfWeek().getValue() % 7);
-            }
+            final String[] ends = {rep0 != null && !rep0.optString("until", "").isEmpty() ? "until"
+                    : rep0 != null && rep0.optInt("count", 0) > 0 ? "count" : "never"};
 
-            TextView hdr = new TextView(ctx);
-            hdr.setText("Repeats every");
-            hdr.setTypeface(fonts.medium);
-            hdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-            hdr.setTextColor(palette.foreground);
-            hdr.setPadding(0, 0, 0, UiStyle.dp(ctx, 8));
-            root.addView(hdr);
-
+            root.addView(repeatLabel(ctx, palette, fonts, "Repeats every", true));
             LinearLayout everyRow = new LinearLayout(ctx);
             everyRow.setOrientation(LinearLayout.HORIZONTAL);
-            EditText everyInput = new EditText(ctx);
-            everyInput.setText(String.valueOf(initEvery));
+            EditText everyInput = repeatField(ctx, palette, fonts);
+            everyInput.setText(String.valueOf(rep0 != null ? Math.max(1, rep0.optInt("every", 1)) : 1));
             everyInput.setInputType(InputType.TYPE_CLASS_NUMBER);
-            everyInput.setTypeface(fonts.regular);
-            everyInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-            everyInput.setTextColor(palette.foreground);
-            everyInput.setGravity(Gravity.CENTER);
-            everyInput.setBackgroundColor(palette.card);
-            LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 84), UiStyle.dp(ctx, 48));
+            LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 96), UiStyle.dp(ctx, 48));
             elp.rightMargin = UiStyle.dp(ctx, 8);
             everyRow.addView(everyInput, elp);
-
-            Button unitBtn = new Button(ctx);
-            UiStyle.styleSecondaryButton(unitBtn, ctx, palette, fonts);
-            unitBtn.setBackgroundColor(palette.card);
-            unitBtn.setTextColor(palette.foreground);
-            unitBtn.setText(unit[0]);
-            everyRow.addView(unitBtn, new LinearLayout.LayoutParams(0, UiStyle.dp(ctx, 48), 1f));
+            TextView unitField = repeatSelect(ctx, palette, fonts);
+            everyRow.addView(unitField, new LinearLayout.LayoutParams(0, UiStyle.dp(ctx, 48), 1f));
             root.addView(everyRow);
 
             LinearLayout wdRow = new LinearLayout(ctx);
             wdRow.setOrientation(LinearLayout.HORIZONTAL);
-            wdRow.setGravity(Gravity.CENTER);
             LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             wlp.topMargin = UiStyle.dp(ctx, 12);
             root.addView(wdRow, wlp);
-
             int[] wdOrder = weekStartsMonday ? new int[]{1, 2, 3, 4, 5, 6, 0} : new int[]{0, 1, 2, 3, 4, 5, 6};
-            String[] wdLabels = {"S", "M", "T", "W", "T", "F", "S"};
-            Runnable renderWeekdays = () -> {
-                wdRow.removeAllViews();
-                wdRow.setVisibility("week".equals(unit[0]) ? View.VISIBLE : View.GONE);
-                for (int dVal : wdOrder) {
-                    boolean active = weekdays.contains(dVal);
-                    TextView b = new TextView(ctx);
-                    b.setText(wdLabels[dVal]);
-                    b.setTypeface(fonts.medium);
-                    b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-                    b.setGravity(Gravity.CENTER);
-                    b.setBackgroundColor(active ? palette.primaryFill : palette.card);
-                    b.setTextColor(active ? palette.primaryInk : palette.foreground);
-                    b.setOnClickListener(v -> {
-                        if (weekdays.contains(dVal) && weekdays.size() > 1) weekdays.remove(dVal);
-                        else weekdays.add(dVal);
-                        b.setBackgroundColor(weekdays.contains(dVal) ? palette.primaryFill : palette.card);
-                        b.setTextColor(weekdays.contains(dVal) ? palette.primaryInk : palette.foreground);
-                    });
-                    LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, UiStyle.dp(ctx, 38), 1f);
-                    blp.setMargins(UiStyle.dp(ctx, 2), 0, UiStyle.dp(ctx, 2), 0);
-                    wdRow.addView(b, blp);
+            for (int k = 0; k < wdOrder.length; k++) {
+                int dVal = wdOrder[k];
+                TextView b = new TextView(ctx);
+                DayOfWeek dow = DayOfWeek.of(dVal == 0 ? 7 : dVal);
+                b.setText(dow.getDisplayName(java.time.format.TextStyle.NARROW, Locale.getDefault()));
+                b.setContentDescription(dow.getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault()));
+                b.setTypeface(fonts.medium);
+                b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                b.setGravity(Gravity.CENTER);
+                Runnable paint = () -> {
+                    boolean on = weekdays.contains(dVal);
+                    b.setBackgroundColor(on ? palette.primaryFill : palette.card);
+                    b.setTextColor(on ? palette.primaryInk : palette.foreground);
+                };
+                paint.run();
+                b.setOnClickListener(v -> {
+                    if (!weekdays.remove(dVal)) weekdays.add(dVal);
+                    paint.run();
+                });
+                wdRow.addView(b, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 38), UiStyle.dp(ctx, 38)));
+                if (k < wdOrder.length - 1) {
+                    wdRow.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
                 }
-            };
-            renderWeekdays.run();
+            }
 
-            unitBtn.setOnClickListener(v -> {
+            Runnable syncUnit = () -> {
+                int n = 1;
+                try { n = Integer.parseInt(everyInput.getText().toString().trim()); } catch (NumberFormatException ignored) {}
+                unitField.setText(unit[0] + (n > 1 ? "s" : ""));
+                wdRow.setVisibility("week".equals(unit[0]) ? View.VISIBLE : View.GONE);
+            };
+            syncUnit.run();
+            everyInput.addTextChangedListener(new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence c, int a, int b2, int d) {}
+                @Override public void onTextChanged(CharSequence c, int a, int b2, int d) {}
+                @Override public void afterTextChanged(android.text.Editable e) { syncUnit.run(); }
+            });
+            unitField.setOnClickListener(v -> {
+                android.widget.PopupMenu menu = new android.widget.PopupMenu(ctx, unitField);
                 String[] units = {"day", "week", "month", "year"};
-                int idx = 0;
-                for (int i = 0; i < units.length; i++) if (units[i].equals(unit[0])) idx = i;
-                unit[0] = units[(idx + 1) % units.length];
-                unitBtn.setText(unit[0]);
-                renderWeekdays.run();
+                int n = 1;
+                try { n = Integer.parseInt(everyInput.getText().toString().trim()); } catch (NumberFormatException ignored) {}
+                for (int k = 0; k < units.length; k++) menu.getMenu().add(0, k, k, units[k] + (n > 1 ? "s" : ""));
+                menu.setOnMenuItemClickListener(item -> {
+                    unit[0] = units[item.getItemId()];
+                    syncUnit.run();
+                    return true;
+                });
+                menu.show();
             });
 
-            // Ends section
-            TextView endsHdr = new TextView(ctx);
-            endsHdr.setText("Ends");
-            endsHdr.setTypeface(fonts.medium);
-            endsHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-            endsHdr.setTextColor(palette.foreground);
-            endsHdr.setPadding(0, UiStyle.dp(ctx, 16), 0, UiStyle.dp(ctx, 6));
-            root.addView(endsHdr);
+            root.addView(repeatLabel(ctx, palette, fonts, "Starts", false));
+            TextView startField = repeatSelect(ctx, palette, fonts);
+            root.addView(startField, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 48)));
+            DateTimeFormatter dateFmt = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.getDefault());
+            startField.setText(start[0].format(dateFmt));
+            startField.setOnClickListener(v -> new android.app.DatePickerDialog(ctx, (dp, y, m, d) -> {
+                start[0] = LocalDate.of(y, m + 1, d);
+                startField.setText(start[0].format(dateFmt));
+            }, start[0].getYear(), start[0].getMonthValue() - 1, start[0].getDayOfMonth()).show());
 
-            RadioGroup endsGroup = new RadioGroup(ctx);
-            endsGroup.setOrientation(RadioGroup.VERTICAL);
-            RadioButton neverRb = styledRadio(ctx, palette, fonts, "Never", 1);
-            RadioButton afterRb = styledRadio(ctx, palette, fonts, "After occurrences", 2);
-            endsGroup.addView(neverRb);
-            endsGroup.addView(afterRb);
-
-            EditText countInput = new EditText(ctx);
+            root.addView(repeatLabel(ctx, palette, fonts, "Ends", false));
+            final android.widget.RadioButton[] radios = new android.widget.RadioButton[3];
+            String[] endKeys = {"never", "until", "count"};
+            TextView untilField = repeatSelect(ctx, palette, fonts);
+            untilField.setText(until[0].format(dateFmt));
+            untilField.setOnClickListener(v -> new android.app.DatePickerDialog(ctx, (dp, y, m, d) -> {
+                until[0] = LocalDate.of(y, m + 1, d);
+                untilField.setText(until[0].format(dateFmt));
+            }, until[0].getYear(), until[0].getMonthValue() - 1, until[0].getDayOfMonth()).show());
+            EditText countInput = repeatField(ctx, palette, fonts);
             countInput.setInputType(InputType.TYPE_CLASS_NUMBER);
-            countInput.setTypeface(fonts.regular);
-            countInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-            countInput.setTextColor(palette.foreground);
-            countInput.setBackgroundColor(palette.card);
-            countInput.setPadding(UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 8));
-            int existingCount = selectedRepeat[0] != null ? selectedRepeat[0].optInt("count", 0) : 0;
-            countInput.setText(String.valueOf(existingCount > 0 ? existingCount : 30));
-            if (existingCount > 0) afterRb.setChecked(true);
-            else neverRb.setChecked(true);
-            countInput.setVisibility(existingCount > 0 ? View.VISIBLE : View.GONE);
-            endsGroup.setOnCheckedChangeListener((g, id) -> countInput.setVisibility(id == 2 ? View.VISIBLE : View.GONE));
-            root.addView(endsGroup);
-            root.addView(countInput, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 110), UiStyle.dp(ctx, 44)));
+            int c0 = rep0 != null ? rep0.optInt("count", 0) : 0;
+            countInput.setText(String.valueOf(c0 > 0 ? c0 : 30));
+            Runnable syncEnds = () -> {
+                for (int k = 0; k < 3; k++) radios[k].setChecked(endKeys[k].equals(ends[0]));
+                boolean u = "until".equals(ends[0]), c = "count".equals(ends[0]);
+                untilField.setEnabled(u);
+                untilField.setAlpha(u ? 1f : 0.5f);
+                countInput.setEnabled(c);
+                countInput.setAlpha(c ? 1f : 0.5f);
+            };
+            for (int k = 0; k < 3; k++) {
+                final int idx = k;
+                LinearLayout line = new LinearLayout(ctx);
+                line.setOrientation(LinearLayout.HORIZONTAL);
+                line.setGravity(Gravity.CENTER_VERTICAL);
+                line.setMinimumHeight(UiStyle.dp(ctx, 48));
+                android.widget.RadioButton rb = new android.widget.RadioButton(ctx);
+                rb.setButtonTintList(android.content.res.ColorStateList.valueOf(palette.accentText));
+                rb.setPadding(0, 0, 0, 0);
+                rb.setMinWidth(0);
+                rb.setMinimumWidth(0);
+                radios[k] = rb;
+                line.addView(rb, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 24)));
+                TextView label = new TextView(ctx);
+                label.setText(k == 0 ? "Never" : k == 1 ? "On" : "After");
+                label.setTypeface(fonts.regular);
+                label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                label.setTextColor(palette.foreground);
+                LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                        k == 0 ? 0 : UiStyle.dp(ctx, 52), ViewGroup.LayoutParams.WRAP_CONTENT, k == 0 ? 1f : 0f);
+                llp.leftMargin = UiStyle.dp(ctx, 10);
+                line.addView(label, llp);
+                if (k == 1) {
+                    LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(0, UiStyle.dp(ctx, 48), 1f);
+                    ulp.leftMargin = UiStyle.dp(ctx, 10);
+                    line.addView(untilField, ulp);
+                } else if (k == 2) {
+                    LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 84), UiStyle.dp(ctx, 48));
+                    clp.leftMargin = UiStyle.dp(ctx, 10);
+                    line.addView(countInput, clp);
+                    TextView occ = new TextView(ctx);
+                    occ.setText("occurrences");
+                    occ.setTypeface(fonts.regular);
+                    occ.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                    occ.setTextColor(palette.muted);
+                    LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    olp.leftMargin = UiStyle.dp(ctx, 10);
+                    line.addView(occ, olp);
+                }
+                View.OnClickListener pick = v -> {
+                    ends[0] = endKeys[idx];
+                    syncEnds.run();
+                };
+                rb.setOnClickListener(pick);
+                label.setOnClickListener(pick);
+                LinearLayout.LayoutParams lnp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lnp.topMargin = UiStyle.dp(ctx, k == 0 ? 6 : 8);
+                root.addView(line, lnp);
+            }
+            syncEnds.run();
+
+            TextView error = new TextView(ctx);
+            error.setTypeface(fonts.regular);
+            error.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            error.setTextColor(palette.danger);
+            error.setVisibility(View.GONE);
+            LinearLayout.LayoutParams erp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            erp.setMargins(UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8), 0);
+            root.addView(error, erp);
 
             LinearLayout footer = new LinearLayout(ctx);
             footer.setOrientation(LinearLayout.HORIZONTAL);
@@ -609,29 +672,50 @@ final class ReminderPickerDialog {
             doneBtn.setText("Done");
             UiStyle.stylePrimaryButton(doneBtn, ctx, palette, fonts);
             doneBtn.setOnClickListener(v -> {
-                int every = 1;
-                try { every = Math.max(1, Math.min(999, Integer.parseInt(everyInput.getText().toString().trim()))); }
-                catch (NumberFormatException ignored) {}
+                String problem = null;
+                int every = -1;
+                try { every = Integer.parseInt(everyInput.getText().toString().trim()); } catch (NumberFormatException ignored) {}
+                JSONObject rep = new JSONObject();
                 try {
-                    JSONObject rep = new JSONObject()
-                            .put("every", every)
-                            .put("unit", unit[0]);
-                    if ("week".equals(unit[0]) && !weekdays.isEmpty()) {
-                        List<Integer> sorted = new ArrayList<>(weekdays);
-                        sorted.sort(Integer::compareTo);
-                        JSONArray arr = new JSONArray();
-                        for (int dVal : sorted) arr.put(dVal);
-                        rep.put("days", arr);
+                    if (every < 1 || every > 999) problem = "Repeat every 1 to 999.";
+                    else {
+                        rep.put("every", every).put("unit", unit[0]).put("start", start[0].toString());
+                        if ("week".equals(unit[0])) {
+                            if (weekdays.isEmpty()) problem = "Choose at least one day of the week.";
+                            else {
+                                JSONArray arr = new JSONArray();
+                                for (int dVal : wdOrder) if (weekdays.contains(dVal)) arr.put(dVal);
+                                rep.put("weekdays", arr);
+                            }
+                        }
+                        if (problem == null && "until".equals(ends[0])) {
+                            if (until[0].isBefore(start[0])) problem = "Choose an end date after the start date.";
+                            else rep.put("until", until[0].toString());
+                        } else if (problem == null && "count".equals(ends[0])) {
+                            int cnt = -1;
+                            try { cnt = Integer.parseInt(countInput.getText().toString().trim()); } catch (NumberFormatException ignored) {}
+                            if (cnt < 1 || cnt > 999) problem = "End after 1 to 999 occurrences.";
+                            else rep.put("count", cnt);
+                        }
                     }
-                    if (endsGroup.getCheckedRadioButtonId() == 2) {
-                        int cnt = 30;
-                        try { cnt = Math.max(1, Math.min(999, Integer.parseInt(countInput.getText().toString().trim()))); }
-                        catch (NumberFormatException ignored) {}
-                        rep.put("count", cnt);
-                    }
-                    selectedRepeat[0] = rep;
-                    commitAndClose.run();
                 } catch (JSONException ignored) {}
+                if (problem != null) {
+                    error.setText(problem);
+                    error.setVisibility(View.VISIBLE);
+                    return;
+                }
+                // The first occurrence is the first matching day on or after the start date.
+                LocalDate first = start[0];
+                if ("week".equals(unit[0])) {
+                    for (int k = 0; k < 7; k++) {
+                        LocalDate d = start[0].plusDays(k);
+                        if (weekdays.contains(d.getDayOfWeek().getValue() % 7)) { first = d; break; }
+                    }
+                }
+                try { rep.put("start", first.toString()); } catch (JSONException ignored) {}
+                selectedDate[0] = first;
+                selectedRepeat[0] = rep;
+                commitAndClose.run();
             });
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -652,6 +736,52 @@ final class ReminderPickerDialog {
             w.setDimAmount(0.44f);
         }
         dialog.show();
+    }
+
+    // A section label in the repeat view (.reminder-repeat-view .reminder-section-label): 15sp, 500.
+    private static TextView repeatLabel(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String text, boolean first) {
+        TextView tv = new TextView(ctx);
+        tv.setText(text);
+        tv.setTypeface(fonts.medium);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        tv.setTextColor(p.foreground);
+        tv.setPadding(0, first ? 0 : UiStyle.dp(ctx, 14), 0, UiStyle.dp(ctx, 8));
+        return tv;
+    }
+
+    // .reminder-picker input: --hover fill, 15sp, 10/14 padding, an accent line under it while focused.
+    private static EditText repeatField(Context ctx, ThemePalette p, UiStyle.Fonts fonts) {
+        EditText et = new EditText(ctx);
+        et.setTypeface(fonts.regular);
+        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        et.setTextColor(p.foreground);
+        et.setPadding(UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 10));
+        et.setSingleLine(true);
+        android.graphics.drawable.StateListDrawable bg = new android.graphics.drawable.StateListDrawable();
+        bg.addState(new int[]{android.R.attr.state_focused}, underlined(ctx, p.card, p.accentText));
+        bg.addState(new int[]{}, new ColorDrawable(p.card));
+        et.setBackground(bg);
+        return et;
+    }
+
+    // A select or date field: the same box, tapped to choose.
+    private static TextView repeatSelect(Context ctx, ThemePalette p, UiStyle.Fonts fonts) {
+        TextView tv = new TextView(ctx);
+        tv.setTypeface(fonts.regular);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        tv.setTextColor(p.foreground);
+        tv.setGravity(Gravity.CENTER_VERTICAL);
+        tv.setPadding(UiStyle.dp(ctx, 14), 0, UiStyle.dp(ctx, 14), 0);
+        tv.setBackgroundColor(p.card);
+        return tv;
+    }
+
+    private static android.graphics.drawable.Drawable underlined(Context ctx, int fill, int line) {
+        android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                new ColorDrawable(fill), new ColorDrawable(line)});
+        ld.setLayerGravity(1, Gravity.BOTTOM);
+        ld.setLayerHeight(1, UiStyle.dp(ctx, 2));
+        return ld;
     }
 
     private static LinearLayout pickerRow(
@@ -778,18 +908,6 @@ final class ReminderPickerDialog {
         } catch (RuntimeException e) {
             return hhmm;
         }
-    }
-
-    private static String formatRepeatSummary(JSONObject rep) {
-        int every = Math.max(1, rep.optInt("every", 1));
-        String unit = rep.optString("unit", "week");
-        if (every == 1) {
-            if ("day".equals(unit)) return "Daily";
-            if ("week".equals(unit)) return "Weekly";
-            if ("month".equals(unit)) return "Monthly";
-            if ("year".equals(unit)) return "Yearly";
-        }
-        return "Every " + every + " " + unit + (every > 1 ? "s" : "");
     }
 
     /** Touch-draggable circular analog clock dial (`.reminder-dial`, Section 4.2). */

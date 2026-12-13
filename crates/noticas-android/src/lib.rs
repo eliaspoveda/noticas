@@ -171,11 +171,20 @@ fn share_targets_json(ws: &Workspace) -> Value {
 
 pub(crate) fn ok_board_response(dir: &Path, store: &LocalStore, acc: Option<&AccountState>, sync_status: &str) -> String {
     let theme = read_theme(dir);
+    let account_name = acc
+        .and_then(|a| a.session.get("user"))
+        .and_then(|u| u.get("user_metadata"))
+        .and_then(|m| m.get("noticas_name"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim())
+        .unwrap_or("");
     json!({
         "ok": true,
         "signedIn": acc.is_some(),
         "email": acc.map(|a| a.email.as_str()).unwrap_or(""),
+        "accountName": account_name,
         "accountId": acc.map(|a| a.id.as_str()).unwrap_or(""),
+        "hasPendingSync": store.pending,
         "syncStatus": sync_status,
         "board": store.workspace,
         "theme": theme,
@@ -785,7 +794,8 @@ fn generate_recovery_code_impl(storage_dir: &str, supabase_url: &str, pub_key: &
         Ok(w) => w,
         Err(e) => return err_json(&e.to_string()),
     };
-    let sealed = match seal_workspace_key(&ws_key, &wrap, "noticas.recovery.v1") {
+    let ctx = format!("noticas.recovery.v1:{}", acc.id);
+    let sealed = match seal_workspace_key(&ws_key, &wrap, &ctx) {
         Ok(s) => s,
         Err(e) => return err_json(&e.to_string()),
     };
@@ -795,7 +805,7 @@ fn generate_recovery_code_impl(storage_dir: &str, supabase_url: &str, pub_key: &
             Ok(t) => t,
             Err(e) => return err_json(&e),
         };
-        if let Err(e) = client.update_user(&token, &json!({ "data": { "noticas_recovery_key": sealed } })) {
+        if let Err(e) = client.save_recovery_code(&token, &acc.id, &sealed) {
             return err_json(&format!("Could not save recovery key: {e:?}"));
         }
     }
@@ -822,14 +832,29 @@ fn recover_account_impl(
     let Some(mut acc) = read_account(&dir) else {
         return err_json("Sign in with your recovery link first, then apply the recovery code.");
     };
-    let rec_env = acc
-        .session
-        .get("user")
-        .and_then(|u| u.get("user_metadata"))
-        .and_then(|m| m.get("noticas_recovery_key"))
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
-    let ws_key = match open_workspace_key(rec_env, &wrap, "noticas.recovery.v1") {
+    let mut rec_env = String::new();
+    if !supabase_url.is_empty() {
+        let client = SupabaseClient::new(supabase_url, pub_key);
+        if let Ok(token) = ensure_valid_token(&dir, &client, &mut acc) {
+            if let Ok(Some(w)) = client.get_recovery_code(&token, &acc.id) {
+                rec_env = w;
+            }
+        }
+    }
+    if rec_env.is_empty() {
+        rec_env = acc
+            .session
+            .get("user")
+            .and_then(|u| u.get("user_metadata"))
+            .and_then(|m| m.get("noticas_recovery_key"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+    }
+    let owner_ctx = format!("noticas.recovery.v1:{}", acc.id);
+    let ws_key = match open_workspace_key(&rec_env, &wrap, &owner_ctx)
+        .or_else(|_| open_workspace_key(&rec_env, &wrap, "noticas.recovery.v1"))
+    {
         Ok(k) => k,
         Err(_) => return err_json("Recovery code did not unlock this account."),
     };
@@ -877,6 +902,105 @@ fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, actio
         Ok(t) => t,
         Err(e) => return err_json(&e),
     };
+    let kind = action.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    if kind == "account_recovery_status" {
+        let has = client.get_recovery_code(&token, &acc.id).ok().flatten().is_some();
+        return json!({ "ok": true, "hasRecoveryCode": has }).to_string();
+    }
+    if kind == "account_set_name" {
+        let raw_name = action.get("name").and_then(|v| v.as_str()).unwrap_or("").trim();
+        let trimmed: String = raw_name.chars().take(50).collect();
+        if let Err(e) = client.update_user(&token, &json!({ "data": { "noticas_name": trimmed } })) {
+            return err_json(&format!("Could not save name: {e:?}"));
+        }
+        if let Some(user_obj) = acc.session.get_mut("user").and_then(|v| v.as_object_mut()) {
+            let meta = user_obj.entry("user_metadata").or_insert_with(|| json!({}));
+            if let Some(m) = meta.as_object_mut() {
+                m.insert("noticas_name".to_string(), Value::String(trimmed));
+            }
+        }
+        let _ = write_account(&dir, &acc);
+        let store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
+            workspace: initial_state(Some(&acc.id)),
+            revision: None,
+            generation: 0,
+            pending: false,
+            base: None,
+            shared_lists: HashMap::new(),
+            shared_categories: HashMap::new(),
+        });
+        return ok_board_response(&dir, &store, Some(&acc), "synced");
+    }
+    if kind == "account_change_password" {
+        let current_pw = action.get("currentPassword").and_then(|v| v.as_str()).unwrap_or("");
+        let new_pw = action.get("newPassword").and_then(|v| v.as_str()).unwrap_or("");
+        if new_pw.len() < 12 {
+            return err_json("Use at least 12 characters.");
+        }
+        let pw_email = acc
+            .session
+            .get("user")
+            .and_then(|u| u.get("user_metadata"))
+            .and_then(|m| m.get("noticas_password_email"))
+            .and_then(|v| v.as_str())
+            .map(normalize_account_email)
+            .unwrap_or_else(|| normalize_account_email(&acc.email));
+        let old_derived = derive_account_keys(&pw_email, current_pw);
+        if client.sign_in_with_password(&pw_email, &old_derived.credential).is_err() {
+            return err_json("Current password is not right.");
+        }
+        let address = normalize_account_email(&acc.email);
+        let new_derived = derive_account_keys(&address, new_pw);
+        let ctx = format!("noticas.password.v1:{address}");
+        let new_sealed = match seal_workspace_key(&ws_key, &new_derived.wrapping_key, &ctx) {
+            Ok(s) => s,
+            Err(e) => return err_json(&e.to_string()),
+        };
+        if let Err(e) = client.update_user(
+            &token,
+            &json!({
+                "password": new_derived.credential,
+                "data": { "noticas_password_key": new_sealed, "noticas_password_email": address }
+            }),
+        ) {
+            return err_json(&format!("Could not change password: {e:?}"));
+        }
+        if let Ok(fresh) = client.sign_in_with_password(&address, &new_derived.credential) {
+            acc.session = fresh;
+            let _ = write_account(&dir, &acc);
+        }
+        return json!({ "ok": true }).to_string();
+    }
+    if kind == "account_delete" {
+        let pw = action.get("password").and_then(|v| v.as_str()).unwrap_or("");
+        let pw_email = acc
+            .session
+            .get("user")
+            .and_then(|u| u.get("user_metadata"))
+            .and_then(|m| m.get("noticas_password_email"))
+            .and_then(|v| v.as_str())
+            .map(normalize_account_email)
+            .unwrap_or_else(|| normalize_account_email(&acc.email));
+        let derived = derive_account_keys(&pw_email, pw);
+        let fresh = match client.sign_in_with_password(&pw_email, &derived.credential) {
+            Ok(s) => s,
+            Err(_) => return err_json("That password is not right."),
+        };
+        let fresh_tok = fresh
+            .get("access_token")
+            .and_then(|v| v.as_str())
+            .unwrap_or(&token);
+        match client.invoke_function(fresh_tok, "delete-account", &json!({})) {
+            Ok(resp) if resp.get("deleted").and_then(|v| v.as_bool()) == Some(true) => {
+                let _ = fs::remove_file(dir.join("account.json"));
+                let _ = fs::remove_file(dir.join("workspace.json"));
+                let _ = fs::remove_dir_all(dir.join("images"));
+                return json!({ "ok": true, "signedIn": false }).to_string();
+            }
+            Ok(_) => return err_json("Could not delete account. Please try again."),
+            Err(e) => return err_json(&format!("Could not delete account: {e:?}")),
+        }
+    }
     let mut store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
         workspace: initial_state(Some(&acc.id)),
         revision: None,

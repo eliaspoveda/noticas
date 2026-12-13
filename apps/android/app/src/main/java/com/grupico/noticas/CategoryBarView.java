@@ -26,7 +26,7 @@ import java.util.List;
 final class CategoryBarView extends LinearLayout {
     interface Listener {
         void onSelectCategory(String categoryId);
-        void onMoreCategories(List<JSONObject> overflowCategories);
+        void onMoreCategories(View anchor, List<JSONObject> overflowCategories);
         void onManageCategories();
     }
 
@@ -212,7 +212,7 @@ final class CategoryBarView extends LinearLayout {
             final List<JSONObject> overflowCopy = new ArrayList<>(hidden);
             moreSlot.setOnClickListener(v -> {
                 if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                listener.onMoreCategories(overflowCopy);
+                listener.onMoreCategories(v, overflowCopy);
             });
             moreSlot.setOnLongClickListener(v -> {
                 if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);

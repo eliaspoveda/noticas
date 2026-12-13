@@ -47,7 +47,7 @@ import java.util.function.Consumer;
  */
 final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
     interface Listener {
-        void onListMenu(String listId, String listName, boolean isNotes, boolean isShared);
+        void onListMenu(View anchor, String listId, String listName, boolean isNotes, boolean isShared);
         void onListShare(String listId);
         void onQuickAdd(String listId, boolean isNotes);
         void onToggleTask(String taskId);
@@ -62,6 +62,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
     private ThemePalette palette;
     private boolean hapticsEnabled = true;
     private boolean tabletMode = false;
+    private boolean wideColumns = false;
+    private boolean use24Hour = false;
     private boolean workspaceHasAnyTasks = true;
     private final List<JSONObject> lists = new ArrayList<>();
     private final Set<String> expandedCompleted = new HashSet<>();
@@ -75,9 +77,11 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
     }
 
     void update(
-            JSONArray categoryLists, boolean tabletMode, boolean workspaceHasAnyTasks,
-            ThemePalette palette, boolean haptics) {
+            JSONArray categoryLists, boolean tabletMode, boolean wideColumns, boolean use24Hour,
+            boolean workspaceHasAnyTasks, ThemePalette palette, boolean haptics) {
         this.tabletMode = tabletMode;
+        this.wideColumns = wideColumns;
+        this.use24Hour = use24Hour;
         this.workspaceHasAnyTasks = workspaceHasAnyTasks;
         this.palette = palette;
         this.hapticsEnabled = haptics;
@@ -162,7 +166,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
         ViewGroup.LayoutParams lp = h.page.getLayoutParams();
         if (tabletMode) {
-            lp.width = UiStyle.dp(ctx, 334);
+            lp.width = UiStyle.dp(ctx, wideColumns ? 438 : 334);
             h.page.setPadding(UiStyle.dp(ctx, 9), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 9), 0);
         } else {
             lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
@@ -185,7 +189,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             h.rv.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 96));
         }
 
-        h.listAdapter.bindList(list, DateFormat.is24HourFormat(ctx));
+        h.listAdapter.bindList(list, use24Hour);
     }
 
     private void bindTabletHeader(
@@ -218,7 +222,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         menu.setContentDescription("List options");
         menu.setOnClickListener(v -> {
             if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            listener.onListMenu(listId, listName, isNotes, isShared);
+            listener.onListMenu(v, listId, listName, isNotes, isShared);
         });
         titleRow.addView(menu, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
         head.addView(titleRow);

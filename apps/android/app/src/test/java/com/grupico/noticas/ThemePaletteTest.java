@@ -31,6 +31,12 @@ public final class ThemePaletteTest {
             assertNotEquals(0, p.quietIcon);
             assertEquals(p.accentText, p.primaryFill);
             assertEquals(p.background, p.primaryInk);
+            assertNotEquals(0, p.accentTint);
+            assertNotEquals(0, p.accentTintStrong);
+            assertNotEquals(0, p.dangerTint);
+            assertNotEquals(0, p.successFill);
+            assertNotEquals(0, p.yellow);
+            assertNotEquals(0, p.yellowInk);
         }
         for (String id : ThemePalette.DARK_IDS) {
             ThemePalette p = ThemePalette.byId(id);
@@ -44,6 +50,12 @@ public final class ThemePaletteTest {
             assertNotEquals(0, p.quietIcon);
             assertEquals(p.accentText, p.primaryFill);
             assertEquals(p.background, p.primaryInk);
+            assertNotEquals(0, p.accentTint);
+            assertNotEquals(0, p.accentTintStrong);
+            assertNotEquals(0, p.dangerTint);
+            assertNotEquals(0, p.successFill);
+            assertNotEquals(0, p.yellow);
+            assertNotEquals(0, p.yellowInk);
         }
     }
 

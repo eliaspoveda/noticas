@@ -1,0 +1,1474 @@
+package com.grupico.noticas;
+
+import android.app.Dialog;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.Spannable;
+import android.text.SpannableString;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.text.style.ForegroundColorSpan;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Full 1:1 Noticas task & note entry/editing screens matching `packages/board/src/task-screen.js`,
+ * `note-screen.js`, and `image-views.js`:
+ * - `.task-sheet`: keyboard-riding bottom sheet for new tasks & new notes (live switches kind with destination list).
+ * - `#task-screen.task-sheet-full`: full-screen auto-saving task editor with inline subtasks, links, images, reminder.
+ * - `#note-screen`: full-screen reading/editing note screen with 120dp image gallery above title and auto-save/auto-delete.
+ * - `dialog.image-viewer`: 97% black full-screen image viewer with counter, prev/next, and remove.
+ */
+final class TaskAndNoteScreens {
+    private static final Pattern URL_PATTERN =
+            Pattern.compile("(https?://[^\\s<>()\"']+|www\\.[^\\s<>()\"']+)");
+
+    interface Host {
+        ThemePalette palette();
+        UiStyle.Fonts fonts();
+        JSONObject currentBoard();
+        boolean hapticsEnabled();
+        boolean weekStartsMonday();
+        boolean is24Hour();
+        boolean isTabletMode();
+        void dispatch(JSONObject action);
+        void attachStagedImages(String taskId, List<ImageShrinker.Shrunk> images, Runnable onDone);
+        void loadImageAsync(String listSharedId, JSONObject imageRef, Consumer<byte[]> onLoaded);
+        void pickImagesForEditor(boolean takePhoto, int maxCount, Consumer<List<ImageShrinker.Shrunk>> onPicked);
+        void openTaskById(String taskId);
+    }
+
+    private TaskAndNoteScreens() {}
+
+    // =========================================================================
+    // 1. NEW TASK / NEW NOTE BOTTOM SHEET (`.task-sheet`, Section 2.1)
+    // =========================================================================
+    static void showNewItemSheet(
+            Context ctx, String initialCategoryName, JSONObject initialList, Host host) {
+        if (initialList == null) return;
+        ThemePalette p = host.palette();
+        UiStyle.Fonts fonts = host.fonts();
+
+        final String[] destCatName = {initialCategoryName != null ? initialCategoryName : "Category"};
+        final JSONObject[] destList = {initialList};
+        final boolean[] noteDraft = {"notes".equals(initialList.optString("kind"))};
+        final JSONObject[] draftReminder = {null};
+        final List<ImageShrinker.Shrunk> stagedImages = new ArrayList<>();
+        final List<EditText> subtaskInputs = new ArrayList<>();
+
+        Dialog dialog = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        LinearLayout surface = new LinearLayout(ctx);
+        surface.setOrientation(LinearLayout.VERTICAL);
+        surface.setBackgroundColor(p.background);
+
+        ScrollView scroll = new ScrollView(ctx);
+        scroll.setFillViewport(false);
+        LinearLayout panel = new LinearLayout(ctx);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 4));
+        scroll.addView(panel);
+
+        // Top row: Category / List destination picker + Add image icon
+        LinearLayout topRow = new LinearLayout(ctx);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout placeBtn = new LinearLayout(ctx);
+        placeBtn.setOrientation(LinearLayout.HORIZONTAL);
+        placeBtn.setGravity(Gravity.CENTER_VERTICAL);
+        placeBtn.setMinimumHeight(UiStyle.dp(ctx, 44));
+        TextView placeText = new TextView(ctx);
+        placeText.setTypeface(fonts.regular);
+        placeText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        placeText.setSingleLine(true);
+        placeText.setEllipsize(TextUtils.TruncateAt.END);
+        placeBtn.addView(placeText, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        NoticasIcons.IconView placeChev = new NoticasIcons.IconView(ctx, "chevron-down", 16f, p.muted);
+        LinearLayout.LayoutParams pclp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16));
+        pclp.leftMargin = UiStyle.dp(ctx, 6);
+        placeBtn.addView(placeChev, pclp);
+        topRow.addView(placeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        NoticasIcons.IconView addImgBtn = new NoticasIcons.IconView(ctx, "image", 22f, p.quietIcon);
+        addImgBtn.setContentDescription("Add image");
+        topRow.addView(addImgBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
+        panel.addView(topRow);
+
+        // Title row: decorative checkbox + 22sp borderless title
+        LinearLayout titleRow = new LinearLayout(ctx);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.TOP);
+        LinearLayout.LayoutParams trlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        trlp.topMargin = UiStyle.dp(ctx, 4);
+
+        View decoCheck = new View(ctx);
+        decoCheck.setBackground(UiStyle.sharpBox(0x00000000, p.foreground, UiStyle.dp(ctx, 1.6f)));
+        LinearLayout.LayoutParams dclp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 17), UiStyle.dp(ctx, 17));
+        dclp.topMargin = UiStyle.dp(ctx, 10);
+        dclp.rightMargin = UiStyle.dp(ctx, 16);
+        titleRow.addView(decoCheck, dclp);
+
+        EditText titleInput = borderlessInput(ctx, p, fonts, "Title", 22, true);
+        titleInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        titleRow.addView(titleInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        panel.addView(titleRow, trlp);
+
+        // Details row: notes icon + 15sp borderless details
+        LinearLayout detailsRow = new LinearLayout(ctx);
+        detailsRow.setOrientation(LinearLayout.HORIZONTAL);
+        detailsRow.setGravity(Gravity.TOP);
+        LinearLayout.LayoutParams drlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        drlp.topMargin = UiStyle.dp(ctx, 6);
+
+        NoticasIcons.IconView notesIcon = new NoticasIcons.IconView(ctx, "notes", 20f, p.quietIcon);
+        LinearLayout.LayoutParams nilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
+        nilp.topMargin = UiStyle.dp(ctx, 10);
+        nilp.rightMargin = UiStyle.dp(ctx, 14);
+        detailsRow.addView(notesIcon, nilp);
+
+        EditText detailsInput = borderlessInput(ctx, p, fonts, "Add description", 15, false);
+        attachBulletContinuation(detailsInput);
+        detailsRow.addView(detailsInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        panel.addView(detailsRow, drlp);
+
+        // Staged images strip
+        LinearLayout imgStrip = new LinearLayout(ctx);
+        imgStrip.setOrientation(LinearLayout.HORIZONTAL);
+        imgStrip.setVisibility(View.GONE);
+        LinearLayout.LayoutParams islp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        islp.topMargin = UiStyle.dp(ctx, 8);
+        panel.addView(imgStrip, islp);
+
+        // Reminder row (hidden in noteDraft)
+        LinearLayout remRow = new LinearLayout(ctx);
+        remRow.setOrientation(LinearLayout.HORIZONTAL);
+        remRow.setGravity(Gravity.CENTER_VERTICAL);
+        remRow.setMinimumHeight(UiStyle.dp(ctx, 44));
+        LinearLayout.LayoutParams rrlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rrlp.topMargin = UiStyle.dp(ctx, 8);
+        panel.addView(remRow, rrlp);
+
+        // Subtasks draft container (hidden in noteDraft)
+        LinearLayout subtasksCol = new LinearLayout(ctx);
+        subtasksCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams sclp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sclp.leftMargin = UiStyle.dp(ctx, 34);
+        sclp.topMargin = UiStyle.dp(ctx, 4);
+        panel.addView(subtasksCol, sclp);
+
+        // Footer with right-aligned Save (.primary-button)
+        LinearLayout footer = new LinearLayout(ctx);
+        footer.setOrientation(LinearLayout.HORIZONTAL);
+        footer.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        footer.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 14));
+
+        Button saveBtn = new Button(ctx);
+        saveBtn.setText("Save");
+        UiStyle.stylePrimaryButton(saveBtn, ctx, p, fonts);
+        footer.addView(saveBtn);
+
+        surface.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        surface.addView(footer, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        Runnable syncSaveEnabled = () -> {
+            boolean hasTitle = !titleInput.getText().toString().trim().isEmpty();
+            boolean hasDetails = !detailsInput.getText().toString().trim().isEmpty();
+            boolean valid = noteDraft[0] ? (hasTitle || hasDetails || !stagedImages.isEmpty()) : hasTitle;
+            saveBtn.setEnabled(valid);
+            saveBtn.setAlpha(valid ? 1f : 0.4f);
+            notesIcon.setTint(hasDetails ? p.foreground : p.quietIcon);
+        };
+
+        final Runnable[] renderStagedImages = new Runnable[1];
+        renderStagedImages[0] = () -> {
+            imgStrip.removeAllViews();
+            if (stagedImages.isEmpty()) {
+                imgStrip.setVisibility(View.GONE);
+                addImgBtn.setVisibility(View.VISIBLE);
+                syncSaveEnabled.run();
+                return;
+            }
+            imgStrip.setVisibility(View.VISIBLE);
+            imgStrip.setPadding(noteDraft[0] ? 0 : UiStyle.dp(ctx, 34), 0, 0, 0);
+            addImgBtn.setVisibility(stagedImages.size() >= 10 ? View.GONE : View.VISIBLE);
+            int size = UiStyle.dp(ctx, 84);
+            for (int i = 0; i < stagedImages.size(); i++) {
+                final int idx = i;
+                ImageShrinker.Shrunk sh = stagedImages.get(i);
+                FrameLayout tile = new FrameLayout(ctx);
+                tile.setBackgroundColor(p.card);
+                ImageView iv = new ImageView(ctx);
+                iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                Bitmap bmp = BitmapFactory.decodeByteArray(sh.jpeg, 0, sh.jpeg.length);
+                if (bmp != null) iv.setImageBitmap(bmp);
+                tile.addView(iv, new FrameLayout.LayoutParams(size, size));
+                tile.addView(circularRemoveBadge(ctx, () -> {
+                    stagedImages.remove(idx);
+                    renderStagedImages[0].run();
+                }));
+                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(size, size);
+                tlp.rightMargin = UiStyle.dp(ctx, 8);
+                imgStrip.addView(tile, tlp);
+            }
+            syncSaveEnabled.run();
+        };
+
+        final Runnable[] renderReminderRow = new Runnable[1];
+        renderReminderRow[0] = () -> {
+            remRow.removeAllViews();
+            boolean isShared = !destList[0].optString("sharedId").isEmpty();
+            buildReminderRowContent(ctx, remRow, p, fonts, draftReminder[0], false, host.is24Hour(),
+                    () -> ReminderPickerDialog.show(ctx, draftReminder[0], isShared,
+                            host.weekStartsMonday(), host.is24Hour(), host.hapticsEnabled(), p, fonts,
+                            chosen -> {
+                                draftReminder[0] = chosen;
+                                renderReminderRow[0].run();
+                            }),
+                    () -> {
+                        draftReminder[0] = null;
+                        renderReminderRow[0].run();
+                    });
+        };
+
+        final Runnable[] addSubtaskDraftRow = new Runnable[1];
+        addSubtaskDraftRow[0] = () -> {
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(UiStyle.dp(ctx, 44));
+
+            View sq = new View(ctx);
+            sq.setBackground(UiStyle.sharpBox(0x00000000, p.quietIcon, UiStyle.dp(ctx, 1.4f)));
+            LinearLayout.LayoutParams sqlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 15), UiStyle.dp(ctx, 15));
+            sqlp.rightMargin = UiStyle.dp(ctx, 12);
+            row.addView(sq, sqlp);
+
+            EditText st = borderlessInput(ctx, p, fonts, "Add subtask", 15, true);
+            st.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+                @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+                @Override
+                public void afterTextChanged(Editable s) {
+                    if (!s.toString().trim().isEmpty()
+                            && subtaskInputs.get(subtaskInputs.size() - 1) == st
+                            && subtaskInputs.size() < 20) {
+                        addSubtaskDraftRow[0].run();
+                    }
+                }
+            });
+            row.addView(st, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            subtaskInputs.add(st);
+            subtasksCol.addView(row);
+        };
+        addSubtaskDraftRow[0].run();
+
+        Runnable syncMode = () -> {
+            placeText.setText(formatPlaceSpan(destCatName[0], destList[0].optString("name", "List"), p));
+            boolean isNote = noteDraft[0];
+            decoCheck.setVisibility(isNote ? View.GONE : View.VISIBLE);
+            notesIcon.setVisibility(isNote ? View.GONE : View.VISIBLE);
+            remRow.setVisibility(isNote ? View.GONE : View.VISIBLE);
+            subtasksCol.setVisibility(isNote ? View.GONE : View.VISIBLE);
+            renderStagedImages[0].run();
+            if (!isNote) renderReminderRow[0].run();
+            syncSaveEnabled.run();
+        };
+        syncMode.run();
+
+        placeBtn.setOnClickListener(v -> PopoverMenus.showListPickerSheet(
+                ctx, "Add to", host.currentBoard(), destList[0].optString("id"), p, fonts,
+                (catName, pickedList) -> {
+                    destCatName[0] = catName;
+                    destList[0] = pickedList;
+                    noteDraft[0] = "notes".equals(pickedList.optString("kind"));
+                    syncMode.run();
+                }));
+
+        addImgBtn.setOnClickListener(v -> PopoverMenus.showImageSourceMenu(v, p, fonts,
+                () -> host.pickImagesForEditor(true, 10 - stagedImages.size(), picked -> {
+                    stagedImages.addAll(picked);
+                    renderStagedImages[0].run();
+                }),
+                () -> host.pickImagesForEditor(false, 10 - stagedImages.size(), picked -> {
+                    stagedImages.addAll(picked);
+                    renderStagedImages[0].run();
+                })));
+
+        TextWatcher watcher = new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) { syncSaveEnabled.run(); }
+        };
+        titleInput.addTextChangedListener(watcher);
+        detailsInput.addTextChangedListener(watcher);
+
+        Runnable doSave = () -> {
+            String t = titleInput.getText().toString().trim();
+            String d = detailsInput.getText().toString();
+            if (!noteDraft[0] && t.isEmpty()) {
+                titleInput.animate().translationX(UiStyle.dp(ctx, 5)).setDuration(60)
+                        .withEndAction(() -> titleInput.animate().translationX(0).setDuration(60).start()).start();
+                decoCheck.setBackground(UiStyle.sharpBox(0x00000000, p.danger, UiStyle.dp(ctx, 1.6f)));
+                titleInput.setHintTextColor(p.danger);
+                return;
+            }
+            if (noteDraft[0] && t.isEmpty() && d.trim().isEmpty() && stagedImages.isEmpty()) return;
+
+            String newId = UUID.randomUUID().toString();
+            String listId = destList[0].optString("id");
+            try {
+                JSONObject addAct = new JSONObject()
+                        .put("type", "task.add")
+                        .put("id", newId)
+                        .put("listId", listId)
+                        .put("title", t)
+                        .put("details", d);
+                if (!noteDraft[0] && draftReminder[0] != null) {
+                    addAct.put("reminder", draftReminder[0]);
+                }
+                host.dispatch(addAct);
+                if (!noteDraft[0]) {
+                    for (EditText st : subtaskInputs) {
+                        String subTitle = st.getText().toString().trim();
+                        if (!subTitle.isEmpty()) {
+                            host.dispatch(new JSONObject()
+                                    .put("type", "task.subtask.add")
+                                    .put("listId", listId)
+                                    .put("parentId", newId)
+                                    .put("title", subTitle));
+                        }
+                    }
+                }
+                if (!stagedImages.isEmpty()) {
+                    host.attachStagedImages(newId, new ArrayList<>(stagedImages), null);
+                }
+            } catch (JSONException ignored) {}
+            if (host.hapticsEnabled()) saveBtn.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
+            dialog.dismiss();
+        };
+
+        saveBtn.setOnClickListener(v -> doSave.run());
+        titleInput.setOnEditorActionListener((v, actionId, ev) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                if (noteDraft[0]) detailsInput.requestFocus();
+                else doSave.run();
+                return true;
+            }
+            return false;
+        });
+
+        Runnable requestClose = () -> {
+            boolean dirty = !titleInput.getText().toString().trim().isEmpty()
+                    || !detailsInput.getText().toString().trim().isEmpty()
+                    || !stagedImages.isEmpty()
+                    || draftReminder[0] != null;
+            if (!dirty) {
+                for (EditText st : subtaskInputs) {
+                    if (!st.getText().toString().trim().isEmpty()) { dirty = true; break; }
+                }
+            }
+            if (!dirty) {
+                dialog.dismiss();
+                return;
+            }
+            UiStyle.showConfirmDialog(ctx, p, fonts,
+                    noteDraft[0] ? "Discard current note?" : "Discard current task?",
+                    "Are you sure that you want to discard the current draft?",
+                    "Cancel", "Discard", true, dialog::dismiss);
+        };
+
+        dialog.setCancelable(true);
+        dialog.setOnCancelListener(d -> {
+            // Re-open discard guard if dirty
+        });
+        dialog.setOnKeyListener((d, keyCode, event) -> {
+            if (keyCode == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP) {
+                requestClose.run();
+                return true;
+            }
+            return false;
+        });
+
+        dialog.setContentView(surface);
+        Window w = dialog.getWindow();
+        if (w != null) {
+            int maxW = Math.min(ctx.getResources().getDisplayMetrics().widthPixels, UiStyle.dp(ctx, 640));
+            w.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            w.setLayout(maxW, ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+            w.setDimAmount(0.44f);
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                    | WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        }
+        dialog.show();
+        if (noteDraft[0]) detailsInput.requestFocus();
+        else titleInput.requestFocus();
+    }
+
+    // =========================================================================
+    // 2. FULL-SCREEN TASK EDITOR (`#task-screen.task-sheet-full`, Section 2.2)
+    // =========================================================================
+    static void showTaskScreen(
+            Context ctx, String initialCategoryName, JSONObject initialList, JSONObject taskObj, Host host) {
+        if (initialList == null || taskObj == null) return;
+        ThemePalette p = host.palette();
+        UiStyle.Fonts fonts = host.fonts();
+
+        final String taskId = taskObj.optString("id");
+        final String parentId = taskObj.optString("parentId", "");
+        final boolean isSubtask = !parentId.isEmpty();
+        final String[] curCatName = {initialCategoryName != null ? initialCategoryName : "Category"};
+        final JSONObject[] curList = {initialList};
+        final String[] savedTitle = {taskObj.optString("title", "")};
+        final String[] savedDetails = {taskObj.optString("details", "")};
+        final JSONObject[] curReminder = {taskObj.optJSONObject("reminder")};
+        final JSONArray[] curImages = {copyJsonArray(taskObj.optJSONArray("images"))};
+        final boolean[] deletedOrClosed = {false};
+
+        Dialog dialog = UiStyle.createFullScreenDialog(ctx, p.surface,
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                        | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
+
+        LinearLayout root = new LinearLayout(ctx);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(p.surface);
+
+        // Sticky Header
+        LinearLayout header = new LinearLayout(ctx);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 4), 0);
+
+        NoticasIcons.IconView backBtn = new NoticasIcons.IconView(ctx, "back", 22f, p.muted);
+        backBtn.setContentDescription("Back");
+        header.addView(backBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
+
+        LinearLayout placeBtn = new LinearLayout(ctx);
+        placeBtn.setOrientation(LinearLayout.HORIZONTAL);
+        placeBtn.setGravity(Gravity.CENTER_VERTICAL);
+        placeBtn.setMinimumHeight(UiStyle.dp(ctx, 44));
+        placeBtn.setPadding(UiStyle.dp(ctx, 6), 0, UiStyle.dp(ctx, 6), 0);
+        TextView placeText = new TextView(ctx);
+        placeText.setTypeface(fonts.regular);
+        placeText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        placeText.setSingleLine(true);
+        placeText.setEllipsize(TextUtils.TruncateAt.END);
+        placeText.setText(formatPlaceSpan(curCatName[0], curList[0].optString("name", "List"), p));
+        placeBtn.addView(placeText);
+        NoticasIcons.IconView placeChev = new NoticasIcons.IconView(ctx, "chevron-down", 16f, p.muted);
+        LinearLayout.LayoutParams pclp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16));
+        pclp.leftMargin = UiStyle.dp(ctx, 6);
+        placeBtn.addView(placeChev, pclp);
+        if (isSubtask) placeBtn.setVisibility(View.INVISIBLE);
+        header.addView(placeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        NoticasIcons.IconView addImgBtn = new NoticasIcons.IconView(ctx, "image", 22f, p.quietIcon);
+        addImgBtn.setContentDescription("Add image");
+        header.addView(addImgBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
+
+        NoticasIcons.IconView menuBtn = new NoticasIcons.IconView(ctx, "dots-vertical", 22f, p.muted);
+        menuBtn.setContentDescription("Task options");
+        header.addView(menuBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
+        root.addView(header);
+
+        // Scrollable Body
+        ScrollView scroll = new ScrollView(ctx);
+        LinearLayout panel = new LinearLayout(ctx);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 32));
+        scroll.addView(panel);
+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // Subtask parent breadcrumb (if subtask)
+        if (isSubtask) {
+            String parentTitle = findTaskTitle(curList[0], parentId);
+            LinearLayout parentLink = new LinearLayout(ctx);
+            parentLink.setOrientation(LinearLayout.HORIZONTAL);
+            parentLink.setGravity(Gravity.CENTER_VERTICAL);
+            parentLink.setMinimumHeight(UiStyle.dp(ctx, 44));
+            NoticasIcons.IconView cl = new NoticasIcons.IconView(ctx, "chevron-left", 16f, p.muted);
+            LinearLayout.LayoutParams cllp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16));
+            cllp.rightMargin = UiStyle.dp(ctx, 6);
+            parentLink.addView(cl, cllp);
+            TextView pt = new TextView(ctx);
+            pt.setText("Subtask of " + (parentTitle.isEmpty() ? "task" : parentTitle));
+            pt.setTypeface(fonts.semiBold);
+            pt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            pt.setTextColor(p.muted);
+            parentLink.addView(pt);
+            parentLink.setOnClickListener(v -> {
+                dialog.dismiss();
+                host.openTaskById(parentId);
+            });
+            panel.addView(parentLink);
+        }
+
+        // Title row with interactive checkbox
+        LinearLayout titleRow = new LinearLayout(ctx);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.TOP);
+        LinearLayout.LayoutParams trlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        trlp.topMargin = UiStyle.dp(ctx, 8);
+
+        TaskCheckboxView cb = new TaskCheckboxView(ctx, isSubtask);
+        cb.bind(taskObj.optBoolean("done"), p, false, host.hapticsEnabled());
+        LinearLayout.LayoutParams cblp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cblp.leftMargin = -UiStyle.dp(ctx, 10);
+        cblp.rightMargin = UiStyle.dp(ctx, 6);
+        titleRow.addView(cb, cblp);
+
+        EditText titleInput = borderlessInput(ctx, p, fonts, "Title", 22, true);
+        titleInput.setText(savedTitle[0]);
+        titleRow.addView(titleInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        panel.addView(titleRow, trlp);
+
+        // Details row
+        LinearLayout detailsRow = new LinearLayout(ctx);
+        detailsRow.setOrientation(LinearLayout.HORIZONTAL);
+        detailsRow.setGravity(Gravity.TOP);
+        LinearLayout.LayoutParams drlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        drlp.topMargin = UiStyle.dp(ctx, 8);
+
+        NoticasIcons.IconView notesIcon = new NoticasIcons.IconView(ctx, "notes", 20f,
+                savedDetails[0].trim().isEmpty() ? p.quietIcon : p.foreground);
+        LinearLayout.LayoutParams nilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
+        nilp.topMargin = UiStyle.dp(ctx, 10);
+        nilp.rightMargin = UiStyle.dp(ctx, 14);
+        detailsRow.addView(notesIcon, nilp);
+
+        EditText detailsInput = borderlessInput(ctx, p, fonts, "Add description", 15, false);
+        detailsInput.setText(savedDetails[0]);
+        attachBulletContinuation(detailsInput);
+        detailsRow.addView(detailsInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        panel.addView(detailsRow, drlp);
+
+        // URL links row
+        LinearLayout linksRow = new LinearLayout(ctx);
+        linksRow.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams lrlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lrlp.leftMargin = UiStyle.dp(ctx, 34);
+        lrlp.topMargin = UiStyle.dp(ctx, 4);
+        panel.addView(linksRow, lrlp);
+
+        Runnable refreshLinks = () -> populateLinkPills(ctx, linksRow, p, fonts,
+                titleInput.getText().toString() + "\n" + detailsInput.getText().toString());
+        refreshLinks.run();
+
+        // Image gallery
+        LinearLayout imgRow = new LinearLayout(ctx);
+        imgRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams irlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        irlp.leftMargin = UiStyle.dp(ctx, 34);
+        irlp.topMargin = UiStyle.dp(ctx, 8);
+        panel.addView(imgRow, irlp);
+
+        final Runnable[] refreshImages = new Runnable[1];
+        refreshImages[0] = () -> {
+            String shId = curList[0].optString("sharedId", "");
+            populateImageGallery(ctx, imgRow, shId, curImages[0], 88, p, host, idx -> {
+                curImages[0] = removeAtIndex(curImages[0], idx);
+                try {
+                    host.dispatch(new JSONObject()
+                            .put("type", "task.images")
+                            .put("id", taskId)
+                            .put("images", curImages[0]));
+                } catch (JSONException ignored) {}
+                refreshImages[0].run();
+            });
+            addImgBtn.setVisibility(curImages[0].length() >= 10 ? View.GONE : View.VISIBLE);
+        };
+        refreshImages[0].run();
+
+        // Reminder row
+        LinearLayout remRow = new LinearLayout(ctx);
+        remRow.setOrientation(LinearLayout.HORIZONTAL);
+        remRow.setGravity(Gravity.CENTER_VERTICAL);
+        remRow.setMinimumHeight(UiStyle.dp(ctx, 44));
+        LinearLayout.LayoutParams rrlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rrlp.topMargin = UiStyle.dp(ctx, 10);
+        panel.addView(remRow, rrlp);
+
+        final Runnable[] refreshReminder = new Runnable[1];
+        refreshReminder[0] = () -> {
+            remRow.removeAllViews();
+            boolean isShared = !curList[0].optString("sharedId").isEmpty();
+            buildReminderRowContent(ctx, remRow, p, fonts, curReminder[0], taskObj.optBoolean("done"), host.is24Hour(),
+                    () -> ReminderPickerDialog.show(ctx, curReminder[0], isShared,
+                            host.weekStartsMonday(), host.is24Hour(), host.hapticsEnabled(), p, fonts,
+                            chosen -> {
+                                curReminder[0] = chosen;
+                                try {
+                                    host.dispatch(new JSONObject()
+                                            .put("type", "task.reminder")
+                                            .put("id", taskId)
+                                            .put("reminder", chosen != null ? chosen : JSONObject.NULL));
+                                } catch (JSONException ignored) {}
+                                refreshReminder[0].run();
+                            }),
+                    () -> {
+                        curReminder[0] = null;
+                        try {
+                            host.dispatch(new JSONObject()
+                                    .put("type", "task.reminder")
+                                    .put("id", taskId)
+                                    .put("reminder", JSONObject.NULL));
+                        } catch (JSONException ignored) {}
+                        refreshReminder[0].run();
+                    });
+        };
+        refreshReminder[0].run();
+
+        // Inline Subtasks section (for top-level tasks)
+        if (!isSubtask) {
+            LinearLayout subtasksCol = new LinearLayout(ctx);
+            subtasksCol.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams sclp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            sclp.leftMargin = UiStyle.dp(ctx, 34);
+            sclp.topMargin = UiStyle.dp(ctx, 10);
+            panel.addView(subtasksCol, sclp);
+
+            final Runnable[] renderSubtasks = new Runnable[1];
+            renderSubtasks[0] = () -> {
+                subtasksCol.removeAllViews();
+                JSONObject freshList = findListInBoard(host.currentBoard(), curList[0].optString("id"));
+                if (freshList != null) curList[0] = freshList;
+                JSONArray tasks = curList[0].optJSONArray("tasks");
+                if (tasks != null) {
+                    for (int i = 0; i < tasks.length(); i++) {
+                        JSONObject sub = tasks.optJSONObject(i);
+                        if (sub == null || !taskId.equals(sub.optString("parentId"))) continue;
+                        final String subId = sub.optString("id");
+                        final String subTitleOrig = sub.optString("title", "");
+                        LinearLayout sRow = new LinearLayout(ctx);
+                        sRow.setOrientation(LinearLayout.HORIZONTAL);
+                        sRow.setGravity(Gravity.CENTER_VERTICAL);
+                        sRow.setMinimumHeight(UiStyle.dp(ctx, 48));
+
+                        TaskCheckboxView scb = new TaskCheckboxView(ctx, true);
+                        scb.bind(sub.optBoolean("done"), p, false, host.hapticsEnabled());
+                        scb.setOnClickListener(v -> {
+                            scb.animateToggleFeedback();
+                            try {
+                                host.dispatch(new JSONObject().put("type", "task.toggle").put("id", subId));
+                            } catch (JSONException ignored) {}
+                            sRow.postDelayed(renderSubtasks[0], 180L);
+                        });
+                        LinearLayout.LayoutParams scblp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        scblp.leftMargin = -UiStyle.dp(ctx, 10);
+                        scblp.rightMargin = UiStyle.dp(ctx, 4);
+                        sRow.addView(scb, scblp);
+
+                        EditText sEdit = borderlessInput(ctx, p, fonts, "Subtask", 15, true);
+                        sEdit.setText(subTitleOrig);
+                        sEdit.setOnFocusChangeListener((v, hasFocus) -> {
+                            if (!hasFocus) {
+                                String nt = sEdit.getText().toString().trim();
+                                if (nt.isEmpty()) {
+                                    sEdit.setText(subTitleOrig);
+                                } else if (!nt.equals(subTitleOrig)) {
+                                    try {
+                                        host.dispatch(new JSONObject()
+                                                .put("type", "task.edit").put("id", subId).put("title", nt));
+                                    } catch (JSONException ignored) {}
+                                }
+                            }
+                        });
+                        sRow.addView(sEdit, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                        subtasksCol.addView(sRow);
+                    }
+                }
+
+                // Inline '+ Add subtask' row
+                LinearLayout addSubRow = new LinearLayout(ctx);
+                addSubRow.setOrientation(LinearLayout.HORIZONTAL);
+                addSubRow.setGravity(Gravity.CENTER_VERTICAL);
+                addSubRow.setMinimumHeight(UiStyle.dp(ctx, 48));
+
+                View qSq = new View(ctx);
+                qSq.setBackground(UiStyle.sharpBox(0x00000000, p.quietIcon, UiStyle.dp(ctx, 1.4f)));
+                LinearLayout.LayoutParams qslp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 15), UiStyle.dp(ctx, 15));
+                qslp.rightMargin = UiStyle.dp(ctx, 12);
+                addSubRow.addView(qSq, qslp);
+
+                EditText newSub = borderlessInput(ctx, p, fonts, "Add subtask", 15, true);
+                newSub.setImeOptions(EditorInfo.IME_ACTION_DONE);
+                newSub.setOnEditorActionListener((v, actionId, ev) -> {
+                    if (actionId == EditorInfo.IME_ACTION_DONE) {
+                        String st = newSub.getText().toString().trim();
+                        if (!st.isEmpty()) {
+                            try {
+                                host.dispatch(new JSONObject()
+                                        .put("type", "task.subtask.add")
+                                        .put("listId", curList[0].optString("id"))
+                                        .put("parentId", taskId)
+                                        .put("title", st));
+                            } catch (JSONException ignored) {}
+                            newSub.setText("");
+                            subtasksCol.postDelayed(renderSubtasks[0], 120L);
+                        }
+                        return true;
+                    }
+                    return false;
+                });
+                addSubRow.addView(newSub, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                subtasksCol.addView(addSubRow);
+            };
+            renderSubtasks[0].run();
+        }
+
+        // Auto-save helper
+        Runnable flushEdits = () -> {
+            if (deletedOrClosed[0]) return;
+            String nt = titleInput.getText().toString().trim();
+            if (nt.isEmpty()) nt = savedTitle[0];
+            String nd = detailsInput.getText().toString();
+            if (!nt.equals(savedTitle[0]) || !nd.equals(savedDetails[0])) {
+                savedTitle[0] = nt;
+                savedDetails[0] = nd;
+                try {
+                    host.dispatch(new JSONObject()
+                            .put("type", "task.edit")
+                            .put("id", taskId)
+                            .put("title", nt)
+                            .put("details", nd));
+                } catch (JSONException ignored) {}
+            }
+        };
+
+        TextWatcher linkWatcher = new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) {
+                notesIcon.setTint(detailsInput.getText().toString().trim().isEmpty() ? p.quietIcon : p.foreground);
+                refreshLinks.run();
+            }
+        };
+        titleInput.addTextChangedListener(linkWatcher);
+        detailsInput.addTextChangedListener(linkWatcher);
+
+        cb.setOnClickListener(v -> {
+            flushEdits.run();
+            deletedOrClosed[0] = true;
+            cb.animateToggleFeedback();
+            dialog.dismiss();
+            try {
+                host.dispatch(new JSONObject().put("type", "task.toggle").put("id", taskId));
+            } catch (JSONException ignored) {}
+        });
+
+        placeBtn.setOnClickListener(v -> PopoverMenus.showListPickerSheet(
+                ctx, "Move to", host.currentBoard(), curList[0].optString("id"), p, fonts,
+                (catName, pickedList) -> {
+                    flushEdits.run();
+                    String targetId = pickedList.optString("id");
+                    if (!targetId.equals(curList[0].optString("id"))) {
+                        try {
+                            host.dispatch(new JSONObject()
+                                    .put("type", "task.move")
+                                    .put("id", taskId)
+                                    .put("listId", targetId)
+                                    .put("first", true));
+                        } catch (JSONException ignored) {}
+                        if ("notes".equals(pickedList.optString("kind"))) {
+                            deletedOrClosed[0] = true;
+                            dialog.dismiss();
+                            Toast.makeText(ctx, "Moved to “" + pickedList.optString("name") + "” as a note.", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        curCatName[0] = catName;
+                        curList[0] = pickedList;
+                        placeText.setText(formatPlaceSpan(catName, pickedList.optString("name", "List"), p));
+                    }
+                }));
+
+        addImgBtn.setOnClickListener(v -> PopoverMenus.showImageSourceMenu(v, p, fonts,
+                () -> host.pickImagesForEditor(true, 10 - curImages[0].length(), picked ->
+                        host.attachStagedImages(taskId, picked, () -> {
+                            JSONObject fresh = findTaskInBoard(host.currentBoard(), taskId);
+                            if (fresh != null) {
+                                curImages[0] = copyJsonArray(fresh.optJSONArray("images"));
+                                refreshImages[0].run();
+                            }
+                        })),
+                () -> host.pickImagesForEditor(false, 10 - curImages[0].length(), picked ->
+                        host.attachStagedImages(taskId, picked, () -> {
+                            JSONObject fresh = findTaskInBoard(host.currentBoard(), taskId);
+                            if (fresh != null) {
+                                curImages[0] = copyJsonArray(fresh.optJSONArray("images"));
+                                refreshImages[0].run();
+                            }
+                        }))));
+
+        menuBtn.setOnClickListener(v -> PopoverMenus.showSingleDeleteMenu(v, "Delete task", p, fonts, () -> {
+            deletedOrClosed[0] = true;
+            dialog.dismiss();
+            try {
+                host.dispatch(new JSONObject().put("type", "task.delete").put("id", taskId));
+            } catch (JSONException ignored) {}
+        }));
+
+        backBtn.setOnClickListener(v -> {
+            flushEdits.run();
+            deletedOrClosed[0] = true;
+            dialog.dismiss();
+        });
+        dialog.setOnDismissListener(d -> flushEdits.run());
+
+        dialog.setContentView(root);
+        dialog.show();
+    }
+
+    // =========================================================================
+    // 3. FULL-SCREEN NOTE EDITOR (`#note-screen`, Section 3)
+    // =========================================================================
+    static void showNoteScreen(
+            Context ctx, String initialCategoryName, JSONObject initialList, JSONObject noteObj, Host host) {
+        if (initialList == null || noteObj == null) return;
+        ThemePalette p = host.palette();
+        UiStyle.Fonts fonts = host.fonts();
+
+        final String noteId = noteObj.optString("id");
+        final String[] curCatName = {initialCategoryName != null ? initialCategoryName : "Category"};
+        final JSONObject[] curList = {initialList};
+        final String[] savedTitle = {noteObj.optString("title", "")};
+        final String[] savedDetails = {noteObj.optString("details", "")};
+        final JSONArray[] curImages = {copyJsonArray(noteObj.optJSONArray("images"))};
+        final boolean[] deletedOrClosed = {false};
+
+        Dialog dialog = host.isTabletMode()
+                ? new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
+                : UiStyle.createFullScreenDialog(ctx, p.surface,
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                        | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
+
+        LinearLayout root = new LinearLayout(ctx);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackground(host.isTabletMode()
+                ? UiStyle.sharpBox(p.surface, p.accent, UiStyle.dp(ctx, 2))
+                : new ColorDrawable(p.surface));
+
+        // Sticky Header
+        LinearLayout header = new LinearLayout(ctx);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4));
+
+        NoticasIcons.IconView backBtn = new NoticasIcons.IconView(ctx, "back", 20f, p.muted);
+        backBtn.setContentDescription("Back");
+        header.addView(backBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
+
+        LinearLayout placeBtn = new LinearLayout(ctx);
+        placeBtn.setOrientation(LinearLayout.HORIZONTAL);
+        placeBtn.setGravity(Gravity.CENTER_VERTICAL);
+        placeBtn.setMinimumHeight(UiStyle.dp(ctx, 44));
+        placeBtn.setPadding(UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8), 0);
+        TextView placeText = new TextView(ctx);
+        placeText.setTypeface(fonts.regular);
+        placeText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        placeText.setSingleLine(true);
+        placeText.setEllipsize(TextUtils.TruncateAt.END);
+        placeText.setText(formatPlaceSpan(curCatName[0], curList[0].optString("name", "List"), p));
+        placeBtn.addView(placeText);
+        NoticasIcons.IconView placeChev = new NoticasIcons.IconView(ctx, "chevron-down", 16f, p.muted);
+        LinearLayout.LayoutParams pclp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16));
+        pclp.leftMargin = UiStyle.dp(ctx, 4);
+        placeBtn.addView(placeChev, pclp);
+        header.addView(placeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        NoticasIcons.IconView addImgBtn = new NoticasIcons.IconView(ctx, "image", 20f, p.muted);
+        addImgBtn.setContentDescription("Add image");
+        header.addView(addImgBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
+
+        NoticasIcons.IconView menuBtn = new NoticasIcons.IconView(ctx, "dots-vertical", 20f, p.muted);
+        menuBtn.setContentDescription("Note options");
+        header.addView(menuBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
+        root.addView(header);
+
+        // Scrollable Body: 1) 120dp Image Gallery ABOVE Title, 2) 17sp semibold Title, 3) 15sp Body, 4) URL links
+        ScrollView scroll = new ScrollView(ctx);
+        scroll.setFillViewport(true);
+        LinearLayout body = new LinearLayout(ctx);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 28));
+        scroll.addView(body);
+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        LinearLayout imgRow = new LinearLayout(ctx);
+        imgRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams irlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        irlp.bottomMargin = UiStyle.dp(ctx, 16);
+        body.addView(imgRow, irlp);
+
+        final Runnable[] refreshImages = new Runnable[1];
+        refreshImages[0] = () -> {
+            String shId = curList[0].optString("sharedId", "");
+            populateImageGallery(ctx, imgRow, shId, curImages[0], 120, p, host, idx -> {
+                curImages[0] = removeAtIndex(curImages[0], idx);
+                if (curImages[0].length() == 0
+                        && savedTitle[0].trim().isEmpty()
+                        && savedDetails[0].trim().isEmpty()) {
+                    deletedOrClosed[0] = true;
+                    dialog.dismiss();
+                    try {
+                        host.dispatch(new JSONObject().put("type", "task.delete").put("id", noteId));
+                    } catch (JSONException ignored) {}
+                    return;
+                }
+                try {
+                    host.dispatch(new JSONObject()
+                            .put("type", "task.images")
+                            .put("id", noteId)
+                            .put("images", curImages[0]));
+                } catch (JSONException ignored) {}
+                refreshImages[0].run();
+            });
+            addImgBtn.setVisibility(curImages[0].length() >= 10 ? View.GONE : View.VISIBLE);
+        };
+        refreshImages[0].run();
+
+        EditText titleInput = borderlessInput(ctx, p, fonts, "Title", 17, true);
+        titleInput.setTypeface(fonts.semiBold);
+        titleInput.setText(savedTitle[0]);
+        titleInput.setImeOptions(EditorInfo.IME_ACTION_NEXT);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.bottomMargin = UiStyle.dp(ctx, 10);
+        body.addView(titleInput, tlp);
+
+        EditText detailsInput = borderlessInput(ctx, p, fonts, "Add description", 15, false);
+        detailsInput.setLineSpacing(UiStyle.dp(ctx, 6), 1f);
+        detailsInput.setText(savedDetails[0]);
+        attachBulletContinuation(detailsInput);
+        body.addView(detailsInput, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout linksRow = new LinearLayout(ctx);
+        linksRow.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams lrlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lrlp.topMargin = UiStyle.dp(ctx, 8);
+        body.addView(linksRow, lrlp);
+
+        Runnable refreshLinks = () -> populateLinkPills(ctx, linksRow, p, fonts,
+                titleInput.getText().toString() + "\n" + detailsInput.getText().toString());
+        refreshLinks.run();
+
+        TextWatcher watcher = new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) { refreshLinks.run(); }
+        };
+        titleInput.addTextChangedListener(watcher);
+        detailsInput.addTextChangedListener(watcher);
+
+        titleInput.setOnEditorActionListener((v, actionId, ev) -> {
+            if (actionId == EditorInfo.IME_ACTION_NEXT) {
+                detailsInput.requestFocus();
+                return true;
+            }
+            return false;
+        });
+
+        Runnable flushOrDelete = () -> {
+            if (deletedOrClosed[0]) return;
+            String nt = titleInput.getText().toString().trim();
+            String nd = detailsInput.getText().toString();
+            if (nt.isEmpty() && nd.trim().isEmpty() && curImages[0].length() == 0) {
+                deletedOrClosed[0] = true;
+                try {
+                    host.dispatch(new JSONObject().put("type", "task.delete").put("id", noteId));
+                } catch (JSONException ignored) {}
+                return;
+            }
+            if (!nt.equals(savedTitle[0]) || !nd.equals(savedDetails[0])) {
+                savedTitle[0] = nt;
+                savedDetails[0] = nd;
+                try {
+                    host.dispatch(new JSONObject()
+                            .put("type", "task.edit")
+                            .put("id", noteId)
+                            .put("title", nt)
+                            .put("details", nd));
+                } catch (JSONException ignored) {}
+            }
+        };
+
+        placeBtn.setOnClickListener(v -> PopoverMenus.showListPickerSheet(
+                ctx, "Move to", host.currentBoard(), curList[0].optString("id"), p, fonts,
+                (catName, pickedList) -> {
+                    flushOrDelete.run();
+                    String targetId = pickedList.optString("id");
+                    if (!targetId.equals(curList[0].optString("id"))) {
+                        try {
+                            host.dispatch(new JSONObject()
+                                    .put("type", "task.move")
+                                    .put("id", noteId)
+                                    .put("listId", targetId)
+                                    .put("first", true));
+                        } catch (JSONException ignored) {}
+                        if (!"notes".equals(pickedList.optString("kind"))) {
+                            deletedOrClosed[0] = true;
+                            dialog.dismiss();
+                            Toast.makeText(ctx, "Moved to “" + pickedList.optString("name") + "” as a task.", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        curCatName[0] = catName;
+                        curList[0] = pickedList;
+                        placeText.setText(formatPlaceSpan(catName, pickedList.optString("name", "List"), p));
+                    }
+                }));
+
+        addImgBtn.setOnClickListener(v -> PopoverMenus.showImageSourceMenu(v, p, fonts,
+                () -> host.pickImagesForEditor(true, 10 - curImages[0].length(), picked ->
+                        host.attachStagedImages(noteId, picked, () -> {
+                            JSONObject fresh = findTaskInBoard(host.currentBoard(), noteId);
+                            if (fresh != null) {
+                                curImages[0] = copyJsonArray(fresh.optJSONArray("images"));
+                                refreshImages[0].run();
+                            }
+                        })),
+                () -> host.pickImagesForEditor(false, 10 - curImages[0].length(), picked ->
+                        host.attachStagedImages(noteId, picked, () -> {
+                            JSONObject fresh = findTaskInBoard(host.currentBoard(), noteId);
+                            if (fresh != null) {
+                                curImages[0] = copyJsonArray(fresh.optJSONArray("images"));
+                                refreshImages[0].run();
+                            }
+                        }))));
+
+        menuBtn.setOnClickListener(v -> PopoverMenus.showSingleDeleteMenu(v, "Delete note", p, fonts, () -> {
+            deletedOrClosed[0] = true;
+            dialog.dismiss();
+            try {
+                host.dispatch(new JSONObject().put("type", "task.delete").put("id", noteId));
+            } catch (JSONException ignored) {}
+        }));
+
+        backBtn.setOnClickListener(v -> {
+            flushOrDelete.run();
+            deletedOrClosed[0] = true;
+            dialog.dismiss();
+        });
+        dialog.setOnDismissListener(d -> flushOrDelete.run());
+
+        dialog.setContentView(root);
+        if (host.isTabletMode() && dialog.getWindow() != null) {
+            Window w = dialog.getWindow();
+            int maxW = Math.min(ctx.getResources().getDisplayMetrics().widthPixels - UiStyle.dp(ctx, 32), UiStyle.dp(ctx, 600));
+            int maxH = ctx.getResources().getDisplayMetrics().heightPixels - UiStyle.dp(ctx, 64);
+            w.setLayout(maxW, maxH);
+            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+            w.setDimAmount(0.44f);
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
+        }
+        dialog.show();
+    }
+
+    // =========================================================================
+    // 4. FULL-SCREEN IMAGE VIEWER (`dialog.image-viewer`, Section 2.3)
+    // =========================================================================
+    static void showImageViewer(
+            Context ctx, String listSharedId, JSONArray images, int startIndex,
+            Host host, Consumer<Integer> onRemoveAt) {
+        if (images == null || images.length() == 0) return;
+        final int[] curIdx = {Math.max(0, Math.min(startIndex, images.length() - 1))};
+        final JSONArray[] curArr = {copyJsonArray(images)};
+
+        Dialog d = UiStyle.createFullScreenDialog(ctx, 0xF7000000, WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
+        LinearLayout root = new LinearLayout(ctx);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(0xF7000000);
+
+        LinearLayout hdr = new LinearLayout(ctx);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        hdr.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8));
+
+        NoticasIcons.IconView closeBtn = new NoticasIcons.IconView(ctx, "close", 22f, 0xFFFFFFFF);
+        closeBtn.setContentDescription("Close");
+        closeBtn.setOnClickListener(v -> d.dismiss());
+        hdr.addView(closeBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
+
+        TextView counter = new TextView(ctx);
+        counter.setTypeface(host.fonts().regular);
+        counter.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        counter.setTextColor(0xFFFFFFFF);
+        counter.setGravity(Gravity.CENTER);
+        hdr.addView(counter, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        NoticasIcons.IconView trashBtn = new NoticasIcons.IconView(ctx, "trash", 22f, 0xFFFFFFFF);
+        trashBtn.setContentDescription("Remove image");
+        hdr.addView(trashBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
+        root.addView(hdr);
+
+        FrameLayout stage = new FrameLayout(ctx);
+        ImageView photo = new ImageView(ctx);
+        photo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        stage.addView(photo, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        NoticasIcons.IconView prevBtn = new NoticasIcons.IconView(ctx, "chevron-left", 24f, 0xFFFFFFFF);
+        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48));
+        plp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
+        stage.addView(prevBtn, plp);
+
+        NoticasIcons.IconView nextBtn = new NoticasIcons.IconView(ctx, "chevron-right", 24f, 0xFFFFFFFF);
+        FrameLayout.LayoutParams nlp = new FrameLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48));
+        nlp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+        stage.addView(nextBtn, nlp);
+        root.addView(stage, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        Runnable render = () -> {
+            int total = curArr[0].length();
+            if (total == 0) {
+                d.dismiss();
+                return;
+            }
+            curIdx[0] = Math.max(0, Math.min(curIdx[0], total - 1));
+            counter.setText(total > 1 ? ((curIdx[0] + 1) + " / " + total) : "");
+            prevBtn.setVisibility(total > 1 ? View.VISIBLE : View.GONE);
+            nextBtn.setVisibility(total > 1 ? View.VISIBLE : View.GONE);
+            prevBtn.setAlpha(curIdx[0] > 0 ? 1f : 0.35f);
+            nextBtn.setAlpha(curIdx[0] < total - 1 ? 1f : 0.35f);
+            photo.setImageDrawable(null);
+            JSONObject ref = curArr[0].optJSONObject(curIdx[0]);
+            if (ref != null) {
+                host.loadImageAsync(listSharedId, ref, bytes -> {
+                    if (bytes != null && bytes.length > 0) {
+                        Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                        if (bmp != null) photo.setImageBitmap(bmp);
+                    }
+                });
+            }
+        };
+
+        prevBtn.setOnClickListener(v -> {
+            if (curIdx[0] > 0) { curIdx[0]--; render.run(); }
+        });
+        nextBtn.setOnClickListener(v -> {
+            if (curIdx[0] < curArr[0].length() - 1) { curIdx[0]++; render.run(); }
+        });
+        trashBtn.setOnClickListener(v -> {
+            int removed = curIdx[0];
+            curArr[0] = removeAtIndex(curArr[0], removed);
+            if (onRemoveAt != null) onRemoveAt.accept(removed);
+            render.run();
+        });
+
+        render.run();
+        d.setContentView(root);
+        d.show();
+    }
+
+    // ---- Shared helpers ----
+
+    private static EditText borderlessInput(
+            Context ctx, ThemePalette p, UiStyle.Fonts fonts, String hint, int textSp, boolean singleLineTitle) {
+        EditText et = new EditText(ctx);
+        et.setHint(hint);
+        et.setHintTextColor(p.quietIcon);
+        et.setTextColor(p.foreground);
+        et.setTypeface(fonts.regular);
+        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp);
+        et.setBackground(null);
+        et.setPadding(0, UiStyle.dp(ctx, 6), 0, UiStyle.dp(ctx, 6));
+        et.setGravity(Gravity.TOP | Gravity.START);
+        if (singleLineTitle) {
+            et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+            et.setHorizontallyScrolling(false);
+            et.setMaxLines(6);
+        } else {
+            et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+            et.setMinLines(2);
+        }
+        return et;
+    }
+
+    private static void attachBulletContinuation(EditText et) {
+        et.setOnKeyListener((v, keyCode, event) -> {
+            if (keyCode == KeyEvent.KEYCODE_ENTER && event.getAction() == KeyEvent.ACTION_DOWN) {
+                int pos = et.getSelectionStart();
+                Editable text = et.getText();
+                if (pos >= 0 && text != null) {
+                    int lineStart = text.toString().lastIndexOf('\n', Math.max(0, pos - 1)) + 1;
+                    String line = text.subSequence(lineStart, pos).toString();
+                    if (line.equals("• ") || line.equals("- ") || line.equals("* ")) {
+                        text.delete(lineStart, pos);
+                        return true;
+                    } else if (line.startsWith("• ") || line.startsWith("- ") || line.startsWith("* ")) {
+                        text.insert(pos, "\n• ");
+                        return true;
+                    }
+                }
+            }
+            return false;
+        });
+    }
+
+    private static SpannableString formatPlaceSpan(String catName, String listName, ThemePalette p) {
+        String s = catName + " / " + listName;
+        SpannableString span = new SpannableString(s);
+        int sepEnd = catName.length() + 3;
+        span.setSpan(new ForegroundColorSpan(p.muted), 0, Math.min(sepEnd, s.length()), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        span.setSpan(new ForegroundColorSpan(p.foreground), Math.min(sepEnd, s.length()), s.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return span;
+    }
+
+    private static void buildReminderRowContent(
+            Context ctx, LinearLayout row, ThemePalette p, UiStyle.Fonts fonts,
+            JSONObject reminder, boolean done, boolean is24h,
+            Runnable onPick, Runnable onClear) {
+        boolean hasRem = reminder != null && !reminder.optString("date").isEmpty();
+        long nowMs = System.currentTimeMillis();
+        boolean overdue = hasRem && ReminderFormatter.isOverdue(reminder, done, nowMs);
+        int tint = !hasRem ? p.quietIcon : (overdue ? p.danger : p.foreground);
+
+        NoticasIcons.IconView bell = new NoticasIcons.IconView(ctx, "bell", 20f, tint);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
+        blp.rightMargin = UiStyle.dp(ctx, 14);
+        row.addView(bell, blp);
+
+        TextView label = new TextView(ctx);
+        label.setTypeface(fonts.regular);
+        if (hasRem) {
+            label.setText(ReminderFormatter.format(reminder, nowMs, is24h));
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            label.setTextColor(tint);
+            label.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 5), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 5));
+            label.setBackground(UiStyle.sharpBox(0x00000000, overdue ? p.danger : p.line, UiStyle.dp(ctx, 1)));
+        } else {
+            label.setText("Add reminder");
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            label.setTextColor(p.quietIcon);
+        }
+        label.setOnClickListener(v -> onPick.run());
+        row.addView(label);
+
+        if (hasRem && reminder.optJSONObject("repeat") != null) {
+            NoticasIcons.IconView rep = new NoticasIcons.IconView(ctx, "repeat", 18f, tint);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 18), UiStyle.dp(ctx, 18));
+            rlp.leftMargin = UiStyle.dp(ctx, 10);
+            row.addView(rep, rlp);
+        }
+
+        if (hasRem) {
+            NoticasIcons.IconView clr = new NoticasIcons.IconView(ctx, "close", 20f, tint);
+            clr.setContentDescription("Remove reminder");
+            clr.setOnClickListener(v -> onClear.run());
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44));
+            clp.leftMargin = UiStyle.dp(ctx, 4);
+            row.addView(clr, clp);
+        }
+    }
+
+    private static void populateLinkPills(
+            Context ctx, LinearLayout container, ThemePalette p, UiStyle.Fonts fonts, String text) {
+        container.removeAllViews();
+        Set<String> urls = new LinkedHashSet<>();
+        Matcher m = URL_PATTERN.matcher(text != null ? text : "");
+        while (m.find()) urls.add(m.group(1));
+        if (urls.isEmpty()) {
+            container.setVisibility(View.GONE);
+            return;
+        }
+        container.setVisibility(View.VISIBLE);
+        for (String raw : urls) {
+            String href = raw.startsWith("http") ? raw : ("https://" + raw);
+            String label = raw.replaceFirst("^https?://", "").replaceFirst("^www\\.", "").replaceFirst("[?#].*$", "");
+            if (label.length() > 40) label = label.substring(0, 39) + "…";
+
+            LinearLayout pill = new LinearLayout(ctx);
+            pill.setOrientation(LinearLayout.HORIZONTAL);
+            pill.setGravity(Gravity.CENTER_VERTICAL);
+            pill.setMinimumHeight(UiStyle.dp(ctx, 44));
+            NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, "link", 18f, p.accentText);
+            ic.setBaseStrokeWidth(2f);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 18), UiStyle.dp(ctx, 18));
+            ilp.rightMargin = UiStyle.dp(ctx, 8);
+            pill.addView(ic, ilp);
+
+            TextView tv = new TextView(ctx);
+            tv.setText(label);
+            tv.setTypeface(fonts.semiBold);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            tv.setTextColor(p.accentText);
+            tv.setSingleLine(true);
+            tv.setEllipsize(TextUtils.TruncateAt.END);
+            pill.addView(tv);
+
+            pill.setOnClickListener(v -> {
+                try {
+                    ctx.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(href)));
+                } catch (RuntimeException ignored) {}
+            });
+            container.addView(pill);
+        }
+    }
+
+    private static void populateImageGallery(
+            Context ctx, LinearLayout strip, String listSharedId, JSONArray images, int sizeDp,
+            ThemePalette p, Host host, Consumer<Integer> onRemoveAt) {
+        strip.removeAllViews();
+        if (images == null || images.length() == 0) {
+            strip.setVisibility(View.GONE);
+            return;
+        }
+        strip.setVisibility(View.VISIBLE);
+        int size = UiStyle.dp(ctx, sizeDp);
+        for (int i = 0; i < images.length(); i++) {
+            final int idx = i;
+            JSONObject ref = images.optJSONObject(i);
+            if (ref == null) continue;
+            FrameLayout tile = new FrameLayout(ctx);
+            tile.setBackgroundColor(p.card);
+            ImageView iv = new ImageView(ctx);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            tile.addView(iv, new FrameLayout.LayoutParams(size, size));
+            host.loadImageAsync(listSharedId, ref, bytes -> {
+                if (bytes != null && bytes.length > 0) {
+                    Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                    if (bmp != null) iv.setImageBitmap(bmp);
+                }
+            });
+            tile.setOnClickListener(v -> showImageViewer(ctx, listSharedId, images, idx, host, onRemoveAt));
+            tile.addView(circularRemoveBadge(ctx, () -> onRemoveAt.accept(idx)));
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(size, size);
+            tlp.rightMargin = UiStyle.dp(ctx, 8);
+            strip.addView(tile, tlp);
+        }
+    }
+
+    private static View circularRemoveBadge(Context ctx, Runnable onRemove) {
+        FrameLayout badge = new FrameLayout(ctx);
+        int s = UiStyle.dp(ctx, 24);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(0x9E000000);
+        badge.setBackground(bg);
+        NoticasIcons.IconView x = new NoticasIcons.IconView(ctx, "close", 13f, 0xFFFFFFFF);
+        badge.addView(x, new FrameLayout.LayoutParams(s, s, Gravity.CENTER));
+        badge.setOnClickListener(v -> onRemove.run());
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(s, s, Gravity.TOP | Gravity.END);
+        lp.topMargin = UiStyle.dp(ctx, 4);
+        lp.rightMargin = UiStyle.dp(ctx, 4);
+        badge.setLayoutParams(lp);
+        return badge;
+    }
+
+    private static JSONArray copyJsonArray(JSONArray src) {
+        JSONArray out = new JSONArray();
+        if (src != null) {
+            for (int i = 0; i < src.length(); i++) out.put(src.opt(i));
+        }
+        return out;
+    }
+
+    private static JSONArray removeAtIndex(JSONArray src, int removeIdx) {
+        JSONArray out = new JSONArray();
+        if (src != null) {
+            for (int i = 0; i < src.length(); i++) {
+                if (i != removeIdx) out.put(src.opt(i));
+            }
+        }
+        return out;
+    }
+
+    private static String findTaskTitle(JSONObject list, String taskId) {
+        JSONArray tasks = list != null ? list.optJSONArray("tasks") : null;
+        if (tasks == null) return "";
+        for (int i = 0; i < tasks.length(); i++) {
+            JSONObject t = tasks.optJSONObject(i);
+            if (t != null && taskId.equals(t.optString("id"))) return t.optString("title", "");
+        }
+        return "";
+    }
+
+    private static JSONObject findListInBoard(JSONObject board, String listId) {
+        if (board == null) return null;
+        JSONArray cats = board.optJSONArray("categories");
+        if (cats == null) return null;
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.optJSONObject(i);
+            JSONArray ls = c != null ? c.optJSONArray("lists") : null;
+            if (ls == null) continue;
+            for (int j = 0; j < ls.length(); j++) {
+                JSONObject l = ls.optJSONObject(j);
+                if (l != null && listId.equals(l.optString("id"))) return l;
+            }
+        }
+        return null;
+    }
+
+    private static JSONObject findTaskInBoard(JSONObject board, String taskId) {
+        if (board == null) return null;
+        JSONArray cats = board.optJSONArray("categories");
+        if (cats == null) return null;
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.optJSONObject(i);
+            JSONArray ls = c != null ? c.optJSONArray("lists") : null;
+            if (ls == null) continue;
+            for (int j = 0; j < ls.length(); j++) {
+                JSONObject l = ls.optJSONObject(j);
+                JSONArray ts = l != null ? l.optJSONArray("tasks") : null;
+                if (ts == null) continue;
+                for (int k = 0; k < ts.length(); k++) {
+                    JSONObject t = ts.optJSONObject(k);
+                    if (t != null && taskId.equals(t.optString("id"))) return t;
+                }
+            }
+        }
+        return null;
+    }
+}

@@ -77,6 +77,7 @@ final class MockSupabaseServer implements AutoCloseable {
     final Map<String, Account> accountsByToken = new HashMap<>();
 
     final Map<String, JSONObject> workspaces = new HashMap<>();
+    final Map<String, JSONObject> recoveryCodes = new HashMap<>();
     final Map<String, JSONObject> sharedLists = new HashMap<>();
     final List<JSONObject> listMembers = new ArrayList<>();
     final List<JSONObject> listInvites = new ArrayList<>();
@@ -246,6 +247,23 @@ final class MockSupabaseServer implements AutoCloseable {
                 return;
             }
 
+            if ("PUT".equals(method) && "/auth/v1/user".equals(path)) {
+                JSONObject req = bodyStr.isEmpty() ? new JSONObject() : new JSONObject(bodyStr);
+                JSONObject data = req.optJSONObject("data");
+                if (data != null) {
+                    java.util.Iterator<String> it = data.keys();
+                    while (it.hasNext()) {
+                        String k = it.next();
+                        actor.metadata.put(k, data.get(k));
+                    }
+                }
+                sendJson(ex, 200, new JSONObject()
+                        .put("id", actor.id)
+                        .put("email", actor.email)
+                        .put("user_metadata", actor.metadata).toString());
+                return;
+            }
+
             if (path.startsWith("/functions/v1/")) {
                 sendJson(ex, 200, new JSONObject().put("sent", true).toString());
                 return;
@@ -313,6 +331,24 @@ final class MockSupabaseServer implements AutoCloseable {
     }
 
     private void handleRest(Exchange ex, Account actor, String method, String table, Map<String, String> q, String body) throws Exception {
+        if ("noticas_recovery_codes".equals(table)) {
+            if ("GET".equals(method)) {
+                String uid = eq(q, "user_id");
+                JSONArray arr = new JSONArray();
+                JSONObject row = recoveryCodes.get(uid != null ? uid : actor.id);
+                if (row != null) arr.put(row);
+                sendJson(ex, 200, arr.toString());
+                return;
+            }
+            if ("POST".equals(method) || "PATCH".equals(method)) {
+                JSONObject row = new JSONObject(body);
+                String uid = row.optString("user_id", actor.id);
+                row.put("user_id", uid);
+                recoveryCodes.put(uid, row);
+                sendJson(ex, 200, new JSONArray().put(row).toString());
+                return;
+            }
+        }
         if ("noticas_workspaces".equals(table)) {
             if ("GET".equals(method)) {
                 String uid = eq(q, "user_id");

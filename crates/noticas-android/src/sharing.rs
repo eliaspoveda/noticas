@@ -1,6 +1,6 @@
 use crate::http::{HttpError, SupabaseClient};
 use crate::{
-    err_json, ok_board_response, sync_workspace_row, write_local_store, AccountState, LocalStore,
+    err_json, ok_board_response, sync_workspace_row, AccountState, LocalStore,
 };
 use noticas_core::crypto::{
     is_account_public_key, is_uuid_lower, normalize_account_email, open_account_private_key,
@@ -2671,7 +2671,7 @@ fn sync_and_return_board_from(
         store.pending = true;
         let _ = sync_workspace_row(acc, ws_key, client, token, store, now);
     }
-    let _ = write_local_store(dir, store);
+    let _ = crate::commit_store(dir, store);
     let base = ok_board_response(dir, store, Some(acc), "synced");
     if extra.is_empty() {
         return base;

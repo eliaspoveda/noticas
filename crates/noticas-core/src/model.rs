@@ -2382,11 +2382,26 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
         }
         "task.images" => {
             let task_id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
-            let imgs: Vec<ImageRef> = action
+            let add_img: Option<ImageRef> = action
+                .get("add")
+                .and_then(|v| serde_json::from_value(v.clone()).ok());
+            let given_imgs: Vec<ImageRef> = action
                 .get("images")
                 .and_then(|v| serde_json::from_value(v.clone()).ok())
                 .unwrap_or_default();
             let (list, tidx) = find_task_mut(&mut next, task_id)?;
+            let imgs: Vec<ImageRef> = if let Some(added) = add_img {
+                let mut cur = list.tasks[tidx].images.clone().unwrap_or_default();
+                if !cur.iter().any(|x| x.id == added.id) {
+                    if cur.len() >= MAX_IMAGES_PER_ITEM {
+                        return Err(CoreError::InvalidInput("Too many images on this item.".to_string()));
+                    }
+                    cur.push(added);
+                }
+                cur
+            } else {
+                given_imgs
+            };
             let notes = is_notes_list(list);
             if imgs.is_empty()
                 && notes
@@ -2469,16 +2484,30 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 }
                 prepend_completed_tasks(&mut list.tasks, &group_ids);
                 if let Some(next_rem) = spawned_rem {
-                    let copy_id = random_uuid();
+                    let copy_id = action
+                        .get("nextId")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                        .unwrap_or_else(random_uuid);
+                    let given_child_ids: Option<Vec<String>> = action
+                        .get("nextSubtaskIds")
+                        .and_then(|v| v.as_array())
+                        .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect());
                     let mut copy = list.tasks[tidx].clone();
                     copy.id = copy_id.clone();
                     copy.done = false;
                     copy.completed_order = None;
                     copy.reminder = Some(next_rem);
                     let mut copies = vec![copy];
-                    for &ci in &child_indices {
+                    for (idx, &ci) in child_indices.iter().enumerate() {
                         let mut c = list.tasks[ci].clone();
-                        c.id = random_uuid();
+                        c.id = given_child_ids
+                            .as_ref()
+                            .and_then(|ids| ids.get(idx))
+                            .filter(|s| !s.is_empty())
+                            .cloned()
+                            .unwrap_or_else(random_uuid);
                         c.done = false;
                         c.completed_order = None;
                         c.parent_id = Some(copy_id.clone());

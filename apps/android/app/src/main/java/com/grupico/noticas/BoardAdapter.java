@@ -87,6 +87,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
     private final java.util.Map<String, Integer> completedShown = new java.util.HashMap<>();
     private static final int COMPLETED_BATCH = 100;
     private final Set<SwipeRefreshLayout> activeRefreshers = new HashSet<>();
+    private final Set<RecyclerView> activeListRecyclers = new HashSet<>();
     private final LruCache<String, Bitmap> imageCache = new LruCache<>(48);
 
     BoardAdapter(ThemePalette palette, UiStyle.Fonts fonts, Listener listener) {
@@ -118,6 +119,15 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         for (SwipeRefreshLayout srl : activeRefreshers) {
             srl.setRefreshing(false);
         }
+    }
+
+    boolean isListScrolling() {
+        for (RecyclerView rv : activeListRecyclers) {
+            if (rv.isAttachedToWindow() && rv.getScrollState() != RecyclerView.SCROLL_STATE_IDLE) {
+                return true;
+            }
+        }
+        return false;
     }
 
     JSONObject getListAt(int position) {
@@ -183,6 +193,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         // (sharing a list, a sync) rebound the page mid-fade, and crash the app.
         rowAnimator.setSupportsChangeAnimations(false);
         rv.setItemAnimator(rowAnimator);
+        activeListRecyclers.add(rv);
         liveLists.add(listAdapter);
         ItemTouchHelper dragHelper = listAdapter.createDragHelper();
         dragHelper.attachToRecyclerView(rv);

@@ -229,6 +229,7 @@ public final class MainActivity extends Activity
         rootContainer.getViewTreeObserver().addOnGlobalFocusChangeListener((was, now) -> applyTypingState());
 
         pendingIntent = getIntent();
+        intentWhileAway = true;
         loadLocalAndRender(true);
     }
 
@@ -304,12 +305,14 @@ public final class MainActivity extends Activity
         super.onNewIntent(intent);
         setIntent(intent);
         pendingIntent = intent;
+        intentWhileAway = !inView;
         if (board != null) handlePendingIntent();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        inView = true;
         drainReminderActions();
         if (toasts != null) toasts.resume();
         if (BuildConfig.AUTHENTICATED && signedIn) {
@@ -329,6 +332,16 @@ public final class MainActivity extends Activity
     };
 
     private boolean started;
+    // Whether Noticas was out of view when the latest intent came: something shared from another app then goes back
+    // to that app once it is saved or discarded (shareFinished's returnAfter).
+    private boolean intentWhileAway;
+    private boolean inView;
+
+    @Override
+    protected void onPause() {
+        inView = false;
+        super.onPause();
+    }
 
     @Override
     protected void onStart() {
@@ -502,7 +515,7 @@ public final class MainActivity extends Activity
             JSONArray copies = obj.optJSONArray("recoveries");
             recoveryCopies = copies != null ? copies : new JSONArray();
             JSONArray targets = obj.optJSONArray("shareTargets");
-            if (targets != null) ShareTargets.replace(this, targets);
+            if (targets != null) ShareTargets.replace(this, orderedShareTargets(obj.optJSONObject("board"), targets));
 
             renderBoard();
             if (boardAdapter != null) boardAdapter.stopAllRefreshIndicators();
@@ -1796,26 +1809,198 @@ public final class MainActivity extends Activity
             return;
         }
         if (Intent.ACTION_SEND.equals(action) || Intent.ACTION_SEND_MULTIPLE.equals(action)) {
-            String shortcutId = intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID);
-            String targetListId = ShareTargets.listId(shortcutId);
-            if (targetListId != null) ShareTargets.reportUsed(this, targetListId);
-            String subject = intent.getStringExtra(Intent.EXTRA_SUBJECT);
-            String text = intent.getStringExtra(Intent.EXTRA_TEXT);
-            ioPool.execute(() -> {
-                String raw = NoticasCore.nativeIngestShare(
-                        storageDir,
-                        targetListId != null ? targetListId : "",
-                        subject != null ? subject : "",
-                        text != null ? text : "",
-                        "[]",
-                        System.currentTimeMillis());
-                mainHandler.post(() -> {
-                    applyCoreResponse(raw);
-                    Toast.makeText(this, "Saved to Noticas", Toast.LENGTH_SHORT).show();
-                    if (BuildConfig.AUTHENTICATED && signedIn) requestSync();
-                });
-            });
+            receiveShare(intent, intentWhileAway);
         }
+    }
+
+    // ---- Something shared to Noticas (main's MainActivity acceptShare and app.js showSharedTask) ----
+
+    private static final int MAX_SHARED_IMAGES = 10;
+
+    private void receiveShare(Intent intent, boolean returnAfter) {
+        String type = intent.getType();
+        boolean images = type != null && type.startsWith("image/");
+        if (type == null || !type.startsWith("text/") && !images) return;
+        String targetListId = ShareTargets.listId(intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID));
+        if (targetListId != null) ShareTargets.reportUsed(this, targetListId);
+        String text = sharedText(intent);
+        ArrayList<Uri> files = sharedFiles(intent);
+        if (!images) {
+            if (!text.isEmpty()) showSharedItem(text, targetListId, null, returnAfter);
+            return;
+        }
+        // Pictures are read away from the main thread, as they may come from a slow provider. A caption shared with
+        // them fills the new item.
+        List<Uri> pictures = files.subList(0, Math.min(files.size(), MAX_SHARED_IMAGES));
+        if (files.size() > MAX_SHARED_IMAGES) {
+            Toast.makeText(this, "A note or task holds up to " + MAX_SHARED_IMAGES + " images.", Toast.LENGTH_LONG).show();
+        }
+        List<Uri> chosen = new ArrayList<>(pictures);
+        ioPool.execute(() -> {
+            List<ImageShrinker.Shrunk> shrunk = new ArrayList<>();
+            for (Uri u : chosen) {
+                try {
+                    shrunk.add(ImageShrinker.shrink(getContentResolver(), u));
+                } catch (IOException | RuntimeException ignored) {}
+            }
+            mainHandler.post(() -> {
+                if (isDestroyed()) return;
+                if (shrunk.isEmpty()) {
+                    Toast.makeText(this, chosen.size() == 1 ? "This image couldn’t be added to Noticas."
+                            : "These images couldn’t be added to Noticas.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                if (shrunk.size() < chosen.size()) {
+                    Toast.makeText(this, "Some of these images couldn’t be added to Noticas.", Toast.LENGTH_LONG).show();
+                }
+                showSharedItem(text, targetListId, shrunk, returnAfter);
+            });
+        });
+    }
+
+    private static String sharedText(Intent intent) {
+        StringBuilder text = new StringBuilder();
+        if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
+            ArrayList<CharSequence> items = intent.getCharSequenceArrayListExtra(Intent.EXTRA_TEXT);
+            if (items != null) for (CharSequence item : items) {
+                if (item != null && !item.toString().trim().isEmpty()) {
+                    text.append(text.length() > 0 ? "\n" : "").append(item.toString().trim());
+                }
+            }
+            return text.toString();
+        }
+        CharSequence body = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        if (body == null || body.toString().trim().isEmpty()) return "";
+        // Browsers share a page's link as the text and its title as the subject.
+        CharSequence subject = intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT);
+        String title = subject == null ? "" : subject.toString().trim();
+        return title.isEmpty() || body.toString().contains(title) ? body.toString().trim() : title + "\n" + body.toString().trim();
+    }
+
+    @SuppressWarnings("deprecation") // The typed getters need Android 13.
+    private static ArrayList<Uri> sharedFiles(Intent intent) {
+        ArrayList<Uri> files = new ArrayList<>();
+        if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
+            ArrayList<Uri> streams = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (streams != null) for (Uri stream : streams) if (stream != null) files.add(stream);
+        } else {
+            Uri stream = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (stream != null) files.add(stream);
+        }
+        return files;
+    }
+
+    /**
+     * Opens the new item filled in with what was shared, in the list it was shared to, the last list a share was saved
+     * to, the list on screen, or the first category with a list; the person can pick another list in the sheet.
+     */
+    private void showSharedItem(String text, String pickedListId, List<ImageShrinker.Shrunk> images, boolean returnAfter) {
+        if (board == null) return;
+        String listId = pickedListId != null && findListObj(pickedListId) != null ? pickedListId : null;
+        if (listId == null) {
+            for (String id : SharedTask.recentLists(this)) {
+                if (findListObj(id) != null) { listId = id; break; }
+            }
+        }
+        if (listId == null) listId = listOnScreen();
+        JSONObject list = listId != null ? findListObj(listId) : null;
+        if (list == null) {
+            Toast.makeText(this, "Add a list first, then share to it.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String categoryId = categoryIdOfList(listId);
+        if (categoryId != null && board != null && !categoryId.equals(board.optString("selectedId"))) onSelectCategory(categoryId);
+        TaskAndNoteScreens.showNewItemSheet(this, findCategoryNameForList(listId), list, this,
+                SharedTask.fromText(text), images, added -> {
+                    if (added != null) {
+                        SharedTask.rememberList(this, added);
+                        if (board != null) {
+                            ShareTargets.replace(this, orderedShareTargets(board, null));
+                        }
+                    }
+                    if (returnAfter) {
+                        // Shared from another app: go back to it once the item is saved or discarded.
+                        JSONObject l = added != null ? findListObj(added) : null;
+                        if (l != null) Toast.makeText(this, "Added to " + l.optString("name") + ".", Toast.LENGTH_SHORT).show();
+                        moveTaskToBack(true);
+                    }
+                });
+    }
+
+    private String listOnScreen() {
+        if (board == null) return null;
+        JSONArray cats = board.optJSONArray("categories");
+        if (cats == null) return null;
+        String sel = board.optString("selectedId");
+        JSONObject firstWithLists = null;
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.optJSONObject(i);
+            JSONArray lists = c != null ? c.optJSONArray("lists") : null;
+            if (lists == null || lists.length() == 0) continue;
+            if (firstWithLists == null) firstWithLists = c;
+            if (sel.equals(c.optString("id"))) {
+                JSONObject l = lists.optJSONObject(Math.max(0, Math.min(currentListIndex, lists.length() - 1)));
+                return l != null ? l.optString("id") : null;
+            }
+        }
+        JSONObject l = firstWithLists != null ? firstWithLists.optJSONArray("lists").optJSONObject(0) : null;
+        return l != null ? l.optString("id") : null;
+    }
+
+    private String categoryIdOfList(String listId) {
+        JSONArray cats = board != null ? board.optJSONArray("categories") : null;
+        if (cats == null) return null;
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.optJSONObject(i);
+            JSONArray lists = c != null ? c.optJSONArray("lists") : null;
+            if (lists == null) continue;
+            for (int j = 0; j < lists.length(); j++) {
+                JSONObject l = lists.optJSONObject(j);
+                if (l != null && listId.equals(l.optString("id"))) return c.optString("id");
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The share sheet's list shortcuts: the lists shared to most recently, then each category's first list, then the
+     * rest, four in all (app.js updateShareTargets).
+     */
+    private JSONArray orderedShareTargets(JSONObject ws, JSONArray fallback) {
+        JSONArray cats = ws != null ? ws.optJSONArray("categories") : null;
+        if (cats == null) return fallback != null ? fallback : new JSONArray();
+        java.util.LinkedHashMap<String, String[]> byId = new java.util.LinkedHashMap<>();
+        List<String> firsts = new ArrayList<>();
+        java.util.Map<String, Integer> nameCount = new java.util.HashMap<>();
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.optJSONObject(i);
+            JSONArray lists = c != null ? c.optJSONArray("lists") : null;
+            if (lists == null) continue;
+            for (int j = 0; j < lists.length(); j++) {
+                JSONObject l = lists.optJSONObject(j);
+                if (l == null || l.has("unavailable") && !l.isNull("unavailable")) continue;
+                String name = l.optString("name");
+                byId.put(l.optString("id"), new String[]{name, c.optString("name")});
+                nameCount.merge(name, 1, Integer::sum);
+                if (j == 0) firsts.add(l.optString("id"));
+            }
+        }
+        java.util.LinkedHashSet<String> ids = new java.util.LinkedHashSet<>();
+        for (String id : SharedTask.recentLists(this)) if (byId.containsKey(id)) ids.add(id);
+        ids.addAll(firsts);
+        ids.addAll(byId.keySet());
+        JSONArray out = new JSONArray();
+        for (String id : ids) {
+            if (out.length() >= 4) break;
+            String[] nc = byId.get(id);
+            boolean dup = nameCount.getOrDefault(nc[0], 0) > 1;
+            try {
+                out.put(new JSONObject().put("id", id)
+                        .put("label", dup ? nc[1] + " › " + nc[0] : nc[0])
+                        .put("longLabel", nc[0] + " · " + nc[1]));
+            } catch (JSONException ignored) {}
+        }
+        return out;
     }
 
     @Override
@@ -2772,6 +2957,7 @@ public final class MainActivity extends Activity
                 mainHandler.removeCallbacks(showHeldSync);
                 pendingOffersCount = 0;
                 lastOffersCheck = 0;
+                SharedTask.forget(this);
                 imageBytes.evictAll();
                 imageFailedAt.clear();
                 showingRecoveryReminder = false;

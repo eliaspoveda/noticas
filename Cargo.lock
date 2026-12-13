@@ -687,6 +687,7 @@ dependencies = [
  "base64 0.22.1",
  "noticas-core",
  "oxitls-rustcrypto-provider",
+ "p256",
  "rustls",
  "serde",
  "serde_json",

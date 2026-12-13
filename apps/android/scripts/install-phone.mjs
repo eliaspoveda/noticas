@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const android = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const web = resolve(android, '../web');
 const windows = process.platform === 'win32';
-const apk = join(android, 'app/build/outputs/apk/personal/release/app-personal-release.apk');
+const apkDir = join(android, 'app/build/outputs/apk/personal/release');
 
 // The production project; the publishable key is public. Set both variables to build against another project.
 const env = {
@@ -42,6 +42,17 @@ run('npm', ['run', 'build:hosted'], web);
 run(windows ? 'gradlew.bat' : './gradlew', [':app:assemblePersonalRelease'], android);
 
 const adb = findAdb();
+let deviceAbi = '';
+try {
+  deviceAbi = execFileSync(adb, ['shell', 'getprop', 'ro.product.cpu.abi'], { cwd: android, env, encoding: 'utf8', shell: windows }).trim();
+} catch { /* fall back to universal APK */ }
+const apkCandidates = [
+  deviceAbi ? join(apkDir, `app-personal-${deviceAbi}-release.apk`) : null,
+  join(apkDir, 'app-personal-arm64-v8a-release.apk'),
+  join(apkDir, 'app-personal-universal-release.apk'),
+  join(apkDir, 'app-personal-release.apk'),
+].filter(Boolean);
+const apk = apkCandidates.find(path => existsSync(path)) ?? join(apkDir, 'app-personal-universal-release.apk');
 // More than one device connected: set ANDROID_SERIAL to the one to install on (`adb devices` lists them).
 try {
   run(adb, ['install', '-r', apk], android);

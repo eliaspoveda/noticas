@@ -23,6 +23,7 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Lean native platform AlertDialogs for task/note/subtask editing, reminders, search,
@@ -38,9 +39,11 @@ final class TaskDialogs {
         void requestGenerateRecoveryCode();
         void requestSync();
         void requestSignOut();
-        byte[] loadImageSync(String listSharedId, JSONObject imageRef);
+        void loadImageAsync(String listSharedId, JSONObject imageRef, Consumer<byte[]> onLoaded);
         JSONArray searchSync(String query);
-        JSONObject shareActionSync(JSONObject action);
+        void openSharingOffers();
+        void openListSharing(String listId);
+        void deleteListInSharedCategory(String sharedCategoryId, String sharedId);
         void jumpToItem(String categoryId, String listId, String taskId, boolean isNote);
     }
 
@@ -140,7 +143,7 @@ final class TaskDialogs {
             }
         }
 
-        // Images strip
+        // Images strip (loaded asynchronously off the main thread)
         JSONArray imgs = item.optJSONArray("images");
         if (imgs != null && imgs.length() > 0) {
             HorizontalScrollView hscroll = new HorizontalScrollView(ctx);
@@ -149,18 +152,17 @@ final class TaskDialogs {
             for (int i = 0; i < imgs.length(); i++) {
                 JSONObject ref = imgs.optJSONObject(i);
                 if (ref == null) continue;
-                byte[] bytes = actions.loadImageSync(listSharedId, ref);
-                if (bytes != null && bytes.length > 0) {
-                    Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-                    if (bmp != null) {
-                        ImageView iv = new ImageView(ctx);
-                        iv.setImageBitmap(bmp);
-                        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(96 * dp, 96 * dp);
-                        lp.rightMargin = 8 * dp;
-                        strip.addView(iv, lp);
+                ImageView iv = new ImageView(ctx);
+                iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(96 * dp, 96 * dp);
+                lp.rightMargin = 8 * dp;
+                strip.addView(iv, lp);
+                actions.loadImageAsync(listSharedId, ref, bytes -> {
+                    if (bytes != null && bytes.length > 0) {
+                        Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                        if (bmp != null) iv.setImageBitmap(bmp);
                     }
-                }
+                });
             }
             hscroll.addView(strip);
             box.addView(hscroll);
@@ -224,19 +226,28 @@ final class TaskDialogs {
                 .show();
     }
 
-    static void showListMenu(Context ctx, String listId, String listName, boolean isNotes, boolean isShared, Actions actions) {
+    static void showListMenu(
+            Context ctx, String listId, String listName, boolean isNotes,
+            boolean isShared, boolean authenticated, String inSharedCategoryId, String sharedId, Actions actions) {
         List<String> labels = new ArrayList<>();
+        if (authenticated) labels.add(isShared ? "Sharing & people…" : "Share list…");
         labels.add("Rename list");
         labels.add(isNotes ? "Switch to tasks list" : "Switch to notes list");
         labels.add("Sort: manual / name / reminder");
         if (!isNotes) labels.add("Clear completed tasks");
-        if (!isShared) labels.add("Delete list");
+        if (!isShared) {
+            labels.add("Delete list");
+        } else if (!inSharedCategoryId.isEmpty() && !sharedId.isEmpty()) {
+            labels.add("Delete list in category");
+        }
 
         new AlertDialog.Builder(ctx)
                 .setTitle(listName)
                 .setItems(labels.toArray(new String[0]), (d, which) -> {
                     String choice = labels.get(which);
-                    if (choice.startsWith("Rename")) {
+                    if (choice.startsWith("Share") || choice.startsWith("Sharing")) {
+                        actions.openListSharing(listId);
+                    } else if (choice.startsWith("Rename")) {
                         EditText et = new EditText(ctx);
                         et.setText(listName);
                         new AlertDialog.Builder(ctx)
@@ -276,6 +287,8 @@ final class TaskDialogs {
                         try {
                             actions.dispatch(new JSONObject().put("type", "list.delete-completed").put("id", listId));
                         } catch (JSONException ignored) {}
+                    } else if (choice.startsWith("Delete list in category")) {
+                        actions.deleteListInSharedCategory(inSharedCategoryId, sharedId);
                     } else if (choice.startsWith("Delete")) {
                         try {
                             actions.dispatch(new JSONObject().put("type", "list.delete").put("id", listId));
@@ -338,10 +351,12 @@ final class TaskDialogs {
     static void showSettings(
             Context ctx, String email, boolean authenticated,
             String themeMode, String lightTheme, String darkTheme, JSONObject board, Actions actions) {
+        boolean haptics = board == null || board.optBoolean("haptics", true);
         List<String> items = new ArrayList<>();
         items.add("Theme mode (" + themeMode + ")");
         items.add("Light theme (" + ThemePalette.byId(lightTheme).label + ")");
         items.add("Dark theme (" + ThemePalette.byId(darkTheme).label + ")");
+        items.add("Haptics (" + (haptics ? "on" : "off") + ")");
         items.add("Recently deleted (Trash)");
         items.add("Export backup (.zip / .json)");
         items.add("Export Markdown");
@@ -393,6 +408,10 @@ final class TaskDialogs {
                                     } catch (JSONException ignored) {}
                                 })
                                 .show();
+                    } else if (sel.startsWith("Haptics")) {
+                        try {
+                            actions.dispatch(new JSONObject().put("type", "haptics").put("enabled", !haptics));
+                        } catch (JSONException ignored) {}
                     } else if (sel.startsWith("Recently deleted")) {
                         showTrash(ctx, board, actions);
                     } else if (sel.startsWith("Export backup")) {
@@ -404,16 +423,7 @@ final class TaskDialogs {
                     } else if (sel.startsWith("Sync now")) {
                         actions.requestSync();
                     } else if (sel.startsWith("Shared offers")) {
-                        try {
-                            JSONObject resp = actions.shareActionSync(new JSONObject().put("type", "offers"));
-                            int lo = resp.optJSONArray("listOffers") != null ? resp.optJSONArray("listOffers").length() : 0;
-                            int co = resp.optJSONArray("categoryOffers") != null ? resp.optJSONArray("categoryOffers").length() : 0;
-                            new AlertDialog.Builder(ctx)
-                                    .setTitle("Sharing")
-                                    .setMessage("Pending list offers: " + lo + "\nPending category offers: " + co)
-                                    .setPositiveButton("OK", null)
-                                    .show();
-                        } catch (JSONException ignored) {}
+                        actions.openSharingOffers();
                     } else if (sel.startsWith("Generate recovery")) {
                         actions.requestGenerateRecoveryCode();
                     } else if (sel.startsWith("Sign out")) {

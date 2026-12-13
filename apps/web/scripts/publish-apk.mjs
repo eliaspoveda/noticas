@@ -4,6 +4,7 @@
 //   npm run publish:apk -- --check      only check the APK
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -11,7 +12,11 @@ import { androidRelease, checkPublishable, readRelease, releaseUrl, repository }
 
 const args = process.argv.slice(2);
 const checkOnly = args.includes('--check');
-const file = args.find(arg => !arg.startsWith('--')) ?? '../android/app/build/outputs/apk/personal/release/app-personal-release.apk';
+const defaultApk = [
+  '../android/app/build/outputs/apk/personal/release/app-personal-universal-release.apk',
+  '../android/app/build/outputs/apk/personal/release/app-personal-release.apk',
+].find(path => existsSync(path)) ?? '../android/app/build/outputs/apk/personal/release/app-personal-universal-release.apk';
+const file = args.find(arg => !arg.startsWith('--')) ?? defaultApk;
 const git = (...command) => execFileSync('git', command, { encoding: 'utf8' }).trim();
 
 const version = (await readFile(new URL('../../../VERSION', import.meta.url), 'utf8')).trim();

@@ -49,7 +49,7 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
 - [x] Pressed states: icon buttons --hover square, + button --primary-fill-pressed.
 
 ## P2: different flows and layout
-- [ ] Rename list inline at the top of the list, not a dialog.
+- [x] Rename list inline at the top of the list, not a dialog (Enter or a tap elsewhere keeps it, Back cancels).
 - [x] Delete list/category: empty ones at once; "Delete list “X”?" / "This will remove the list and N tasks inside it.
       You can undo this deletion."; filled red Delete; compact dialog paddings 16/16/12, 3/16/16, actions 12/16 with
       a 1px --panel-line top border.

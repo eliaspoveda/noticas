@@ -67,6 +67,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
     private boolean workspaceHasAnyTasks = true;
     private final List<JSONObject> lists = new ArrayList<>();
     private final Set<String> expandedCompleted = new HashSet<>();
+    // How many completed tasks an open Completed section draws, beyond the first batch (view.js COMPLETED_BATCH).
+    private final java.util.Map<String, Integer> completedShown = new java.util.HashMap<>();
+    private static final int COMPLETED_BATCH = 100;
     private final Set<SwipeRefreshLayout> activeRefreshers = new HashSet<>();
     private final LruCache<String, Bitmap> imageCache = new LruCache<>(48);
 
@@ -279,6 +282,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
     private static final int ITEM_NOTE = 2;
     private static final int ITEM_COMPLETED_HEADER = 3;
     private static final int ITEM_EMPTY = 4;
+    private static final int ITEM_SHOW_MORE = 5;
 
     private static final class Row {
         final int type;
@@ -359,17 +363,11 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     next.add(new Row(ITEM_EMPTY, "unav:" + listId, listId, listSharedId, isViewer,
                             true, true, false, "", msg, "", false, false, "", false, false, null, 0, false));
                 } else {
-                    JSONArray tasks = currentList.optJSONArray("tasks");
-                    List<JSONObject> open = new ArrayList<>();
-                    List<JSONObject> completed = new ArrayList<>();
-                    if (tasks != null) {
-                        for (int i = 0; i < tasks.length(); i++) {
-                            JSONObject t = tasks.optJSONObject(i);
-                            if (t == null) continue;
-                            if (!isNotes && t.optBoolean("done")) completed.add(t);
-                            else open.add(t);
-                        }
-                    }
+                    // In the list's own order (TaskOrder mirrors the web's sortedTaskGroups and notesInOrder).
+                    TaskOrder.Groups groups = isNotes ? null : TaskOrder.sortedTaskGroups(currentList);
+                    List<JSONObject> open = isNotes ? TaskOrder.notesInOrder(currentList) : groups.active;
+                    List<JSONObject> completed = isNotes ? new ArrayList<>() : groups.completed;
+                    java.util.Map<String, String> parents = isNotes ? new java.util.HashMap<>() : groups.parents;
 
                     if (open.isEmpty() && completed.isEmpty()) {
                         String emptyMsg;
@@ -389,7 +387,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     } else {
                         for (int i = 0; i < open.size(); i++) {
                             next.add(buildTaskRow(listId, listSharedId, isViewer,
-                                    i == 0, i == open.size() - 1, false, open.get(i), nowMs));
+                                    i == 0, i == open.size() - 1, false, open.get(i), nowMs, parents));
                         }
                         if (!completed.isEmpty()) {
                             boolean expanded = expandedCompleted.contains(listId);
@@ -397,10 +395,20 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                                     true, !expanded, !open.isEmpty(), "", "", "", false, false,
                                     "", false, false, null, completed.size(), expanded));
                             if (expanded) {
-                                int limit = Math.min(completed.size(), 100);
+                                int want = completedShown.containsKey(listId) ? completedShown.get(listId) : COMPLETED_BATCH;
+                                int limit = Math.min(completed.size(), want);
+                                // Subtasks stay with their parent, so a few more than the batch can be drawn.
+                                while (limit > 0 && limit < completed.size()
+                                        && parents.containsKey(completed.get(limit).optString("id"))) limit++;
                                 for (int i = 0; i < limit; i++) {
                                     next.add(buildTaskRow(listId, listSharedId, isViewer,
-                                            false, i == limit - 1, false, completed.get(i), nowMs));
+                                            false, i == limit - 1, false, completed.get(i), nowMs, parents));
+                                }
+                                if (limit < completed.size()) {
+                                    final int drawn = limit;
+                                    next.add(new Row(ITEM_SHOW_MORE, "more:" + listId + ":" + drawn, listId, listSharedId, isViewer,
+                                            false, true, false, "", "Show more", "", false, false,
+                                            "", false, false, null, drawn, true));
                                 }
                             }
                         }
@@ -441,7 +449,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
         private Row buildTaskRow(
                 String listId, String listSharedId, boolean isViewer,
-                boolean first, boolean last, boolean topGap, JSONObject t, long nowMs) {
+                boolean first, boolean last, boolean topGap, JSONObject t, long nowMs, java.util.Map<String, String> parents) {
             boolean done = t.optBoolean("done");
             JSONObject rem = t.optJSONObject("reminder");
             String remText = ReminderFormatter.format(rem, nowMs, is24Hour);
@@ -450,7 +458,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             return new Row(ITEM_TASK, "tsk:" + t.optString("id"), listId, listSharedId, isViewer,
                     first, last, topGap, t.optString("id"),
                     t.optString("title", ""), t.optString("details", ""),
-                    done, !t.optString("parentId").isEmpty(),
+                    done, parents.containsKey(t.optString("id")),
                     remText, overdue, repeats, t.optJSONArray("images"), 0, false);
         }
 
@@ -490,6 +498,21 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 bindNoteCard(ctx, h.root, row);
             } else if (row.type == ITEM_COMPLETED_HEADER) {
                 bindCompletedHeader(ctx, h.root, row);
+            } else if (row.type == ITEM_SHOW_MORE) {
+                // .completed-more: 40px, muted 13px, text in line with the task titles.
+                TextView more = new TextView(ctx);
+                more.setText(row.title);
+                more.setTypeface(fonts.regular);
+                more.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                more.setTextColor(palette.muted);
+                more.setGravity(Gravity.CENTER_VERTICAL);
+                more.setBackgroundColor(palette.surface);
+                more.setPadding(UiStyle.dp(ctx, 54), 0, UiStyle.dp(ctx, 15), 0);
+                more.setOnClickListener(v -> {
+                    completedShown.put(row.listId, row.completedCount + COMPLETED_BATCH);
+                    rebuild();
+                });
+                h.root.addView(more, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 40)));
             } else {
                 bindTaskRow(ctx, h.root, row);
             }
@@ -658,8 +681,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
             hdr.setOnClickListener(v -> {
                 if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                if (expandedCompleted.contains(row.listId)) expandedCompleted.remove(row.listId);
-                else expandedCompleted.add(row.listId);
+                if (expandedCompleted.contains(row.listId)) {
+                    expandedCompleted.remove(row.listId);
+                    completedShown.remove(row.listId);
+                } else expandedCompleted.add(row.listId);
                 rebuild();
             });
 

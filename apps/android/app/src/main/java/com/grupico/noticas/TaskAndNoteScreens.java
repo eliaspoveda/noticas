@@ -75,6 +75,10 @@ final class TaskAndNoteScreens {
 
     private TaskAndNoteScreens() {}
 
+    // The core's limits (crates/noticas-core model.rs TITLE_LIMIT, DETAILS_LIMIT), counted in UTF-16 units as Java does.
+    static final int TITLE_LIMIT = 1024;
+    static final int DETAILS_LIMIT = 10_000;
+
     // =========================================================================
     // 1. NEW TASK / NEW NOTE BOTTOM SHEET (`.task-sheet`, Section 2.1)
     // =========================================================================
@@ -91,7 +95,34 @@ final class TaskAndNoteScreens {
         final List<ImageShrinker.Shrunk> stagedImages = new ArrayList<>();
         final List<EditText> subtaskInputs = new ArrayList<>();
 
-        Dialog dialog = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        // A tap above the sheet or Back asks before a draft with anything in it goes, as the web sheet does.
+        final Runnable[] closeRequest = {null};
+        Dialog dialog = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar) {
+            @Override
+            public boolean onTouchEvent(android.view.MotionEvent ev) {
+                if (ev.getAction() == android.view.MotionEvent.ACTION_OUTSIDE
+                        || (ev.getAction() == android.view.MotionEvent.ACTION_UP && isOutside(ev))) {
+                    if (closeRequest[0] != null) closeRequest[0].run();
+                    return true;
+                }
+                return super.onTouchEvent(ev);
+            }
+
+            private boolean isOutside(android.view.MotionEvent ev) {
+                View decor = getWindow() != null ? getWindow().getDecorView() : null;
+                if (decor == null) return false;
+                int slop = android.view.ViewConfiguration.get(ctx).getScaledWindowTouchSlop();
+                float x = ev.getX(), y = ev.getY();
+                return x < -slop || y < -slop || x > decor.getWidth() + slop || y > decor.getHeight() + slop;
+            }
+
+            @Override
+            public void onBackPressed() {
+                if (closeRequest[0] != null) closeRequest[0].run();
+                else super.onBackPressed();
+            }
+        };
+        dialog.setCanceledOnTouchOutside(false);
         LinearLayout surface = new LinearLayout(ctx);
         surface.setOrientation(LinearLayout.VERTICAL);
         surface.setBackgroundColor(p.background);
@@ -308,6 +339,13 @@ final class TaskAndNoteScreens {
         Runnable syncMode = () -> {
             placeText.setText(formatPlaceSpan(destCatName[0], destList[0].optString("name", "List"), p));
             boolean isNote = noteDraft[0];
+            int ime = isNote ? EditorInfo.IME_ACTION_NEXT : EditorInfo.IME_ACTION_DONE;
+            if (titleInput.getImeOptions() != ime) {
+                titleInput.setImeOptions(ime);
+                android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
+                        ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null && titleInput.hasFocus()) imm.restartInput(titleInput);
+            }
             decoCheck.setVisibility(isNote ? View.GONE : View.VISIBLE);
             notesIcon.setVisibility(isNote ? View.GONE : View.VISIBLE);
             remRow.setVisibility(isNote ? View.GONE : View.VISIBLE);
@@ -392,7 +430,7 @@ final class TaskAndNoteScreens {
 
         saveBtn.setOnClickListener(v -> doSave.run());
         titleInput.setOnEditorActionListener((v, actionId, ev) -> {
-            if (actionId == EditorInfo.IME_ACTION_DONE) {
+            if (actionId == EditorInfo.IME_ACTION_DONE || actionId == EditorInfo.IME_ACTION_NEXT) {
                 if (noteDraft[0]) detailsInput.requestFocus();
                 else doSave.run();
                 return true;
@@ -420,17 +458,7 @@ final class TaskAndNoteScreens {
                     "Cancel", "Discard", true, dialog::dismiss);
         };
 
-        dialog.setCancelable(true);
-        dialog.setOnCancelListener(d -> {
-            // Re-open discard guard if dirty
-        });
-        dialog.setOnKeyListener((d, keyCode, event) -> {
-            if (keyCode == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP) {
-                requestClose.run();
-                return true;
-            }
-            return false;
-        });
+        closeRequest[0] = requestClose;
 
         dialog.setContentView(surface);
         Window w = dialog.getWindow();
@@ -678,6 +706,7 @@ final class TaskAndNoteScreens {
             panel.addView(subtasksCol, sclp);
 
             final Runnable[] renderSubtasks = new Runnable[1];
+            final boolean[] refocusAddSubtask = {false};
             renderSubtasks[0] = () -> {
                 subtasksCol.removeAllViews();
                 JSONObject freshList = findListInBoard(host.currentBoard(), curList[0].optString("id"));
@@ -755,6 +784,7 @@ final class TaskAndNoteScreens {
                                         .put("title", st));
                             } catch (JSONException ignored) {}
                             newSub.setText("");
+                            refocusAddSubtask[0] = true;
                             subtasksCol.postDelayed(renderSubtasks[0], 120L);
                         }
                         return true;
@@ -763,6 +793,10 @@ final class TaskAndNoteScreens {
                 });
                 addSubRow.addView(newSub, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 subtasksCol.addView(addSubRow);
+                if (refocusAddSubtask[0]) {
+                    refocusAddSubtask[0] = false;
+                    newSub.requestFocus();
+                }
             };
             renderSubtasks[0].run();
         }
@@ -1226,12 +1260,25 @@ final class TaskAndNoteScreens {
         et.setPadding(0, UiStyle.dp(ctx, 6), 0, UiStyle.dp(ctx, 6));
         et.setGravity(Gravity.TOP | Gravity.START);
         if (singleLineTitle) {
-            et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+            // One line of text that wraps: no newline key, so the keyboard shows Done or Next as the web input does.
+            et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
             et.setHorizontallyScrolling(false);
-            et.setMaxLines(6);
+            et.setMaxLines(Integer.MAX_VALUE);
+            et.setFilters(new android.text.InputFilter[]{
+                    new android.text.InputFilter.LengthFilter(TITLE_LIMIT),
+                    (source, start, end, dest, dstart, dend) -> {
+                        for (int i = start; i < end; i++) {
+                            char c = source.charAt(i);
+                            if (c == '\n' || c == '\r') {
+                                return source.subSequence(start, end).toString().replaceAll("[\\r\\n]+", " ");
+                            }
+                        }
+                        return null;
+                    }});
         } else {
             et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
             et.setMinLines(2);
+            et.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(DETAILS_LIMIT)});
         }
         return et;
     }
@@ -1283,7 +1330,7 @@ final class TaskAndNoteScreens {
         TextView label = new TextView(ctx);
         label.setTypeface(fonts.regular);
         if (hasRem) {
-            label.setText(ReminderFormatter.format(reminder, nowMs, is24h));
+            label.setText(ReminderFormatter.format(reminder, nowMs, is24h, true));
             label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             label.setTextColor(tint);
             label.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 5), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 5));

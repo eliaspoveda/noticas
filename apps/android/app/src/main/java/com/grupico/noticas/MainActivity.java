@@ -1551,15 +1551,34 @@ public final class MainActivity extends Activity
         requestNotificationsForReminder(action);
         Runnable toast = undoToastFor(action);
         if (toast != null) mainHandler.postDelayed(toast, 60);
+        final java.util.Set<String> before = "task.add".equals(action.optString("type")) ? allTaskIds() : null;
         ioPool.execute(() -> {
             String raw = NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis());
             mainHandler.post(() -> {
                 applyCoreResponse(raw);
+                if (before != null && boardAdapter != null) {
+                    java.util.Set<String> added = allTaskIds();
+                    added.removeAll(before);
+                    boardAdapter.markAdded(added);
+                }
                 if (BuildConfig.AUTHENTICATED && signedIn && !"theme".equals(action.optString("type"))) {
                     requestSync();
                 }
             });
         });
+    }
+
+    private java.util.Set<String> allTaskIds() {
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        JSONArray cats = board != null ? board.optJSONArray("categories") : null;
+        for (int c = 0; cats != null && c < cats.length(); c++) {
+            JSONArray ls = cats.optJSONObject(c).optJSONArray("lists");
+            for (int l = 0; ls != null && l < ls.length(); l++) {
+                JSONArray ts = ls.optJSONObject(l).optJSONArray("tasks");
+                for (int t = 0; ts != null && t < ts.length(); t++) ids.add(ts.optJSONObject(t).optString("id"));
+            }
+        }
+        return ids;
     }
 
     // The toast a change shows, with its Undo, as the web board stages it for the same action (app.js banners).

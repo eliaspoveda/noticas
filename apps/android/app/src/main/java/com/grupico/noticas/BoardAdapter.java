@@ -200,6 +200,17 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
     private final java.util.Map<String, SingleListAdapter> pagesByList = new java.util.HashMap<>();
 
+    /** Tasks that just landed from the new-task sheet, highlighted when their rows next show (markAddedTasks). */
+    private final java.util.Set<String> addedTasks = new java.util.HashSet<>();
+
+    void markAdded(java.util.Collection<String> ids) {
+        if (ids.isEmpty()) return;
+        addedTasks.addAll(ids);
+        for (SingleListAdapter page : pagesByList.values()) page.playAddedIfShown();
+        // A row that never shows soon after isn't new any more.
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> addedTasks.removeAll(ids), 1500);
+    }
+
     /** The cleared list's celebration, on its open tasks' card while the last row waits to move. */
     void celebrateCleared(String listId) {
         SingleListAdapter page = pagesByList.get(listId);
@@ -567,6 +578,49 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             return last;
         }
 
+        void playAddedIfShown() {
+            for (String id : new ArrayList<>(addedTasks)) {
+                View rowView = rowViews.get(id);
+                TaskCheckboxView box = boxes.get(id);
+                if (rowView != null && box != null && rowView.isAttachedToWindow()) {
+                    addedTasks.remove(id);
+                    playAdded(rowView, box);
+                }
+            }
+        }
+
+        // task-saved-settle: the row holds 22% accent over the highlight for 45% of 1400ms, then eases back; the box
+        // pops to 1.12 at 35% of 260ms after a 150ms wait for the sheet to be gone.
+        private void playAdded(View slice, TaskCheckboxView box) {
+            int base = palette.surface;
+            int lit = androidx.core.graphics.ColorUtils.blendARGB(
+                    androidx.core.graphics.ColorUtils.blendARGB(base, palette.foreground, .10f), palette.accent, .22f);
+            android.animation.ValueAnimator glow = android.animation.ValueAnimator.ofFloat(0f, 1f);
+            glow.setDuration(1400);
+            glow.addUpdateListener(a -> {
+                float f = (float) a.getAnimatedValue();
+                float w = f < .45f ? 1f : 1f - (f - .45f) / .55f;
+                w = w * w * (3f - 2f * w);
+                slice.setBackgroundColor(androidx.core.graphics.ColorUtils.blendARGB(base, lit, w));
+            });
+            glow.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(android.animation.Animator a) { slice.setBackgroundColor(base); }
+            });
+            glow.start();
+            android.animation.ValueAnimator pop = android.animation.ValueAnimator.ofFloat(0f, 1f);
+            pop.setDuration(260);
+            pop.setStartDelay(150);
+            pop.addUpdateListener(a -> {
+                float f = (float) a.getAnimatedValue();
+                float k = f < .35f ? f / .35f : 1f - (f - .35f) / .65f;
+                k = 1f - (1f - k) * (1f - k);
+                float sc = 1f + .12f * k;
+                box.setScaleX(sc);
+                box.setScaleY(sc);
+            });
+            pop.start();
+        }
+
         // completion-glow: the row warms to 5% ink at 27% of 540ms and back.
         private void glowRow(View slice, long delay) {
             int base = palette.surface;
@@ -670,6 +724,11 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             cb.bind(row.done, palette, row.isViewer, hapticsEnabled);
             boxes.put(row.taskId, cb);
             rowViews.put(row.taskId, slice);
+            if (addedTasks.contains(row.taskId)) {
+                slice.post(() -> {
+                    if (addedTasks.remove(row.taskId)) playAdded(slice, cb);
+                });
+            }
             if (!row.isViewer) {
                 cb.setOnClickListener(v -> {
                     boolean completing = !cb.isChecked();

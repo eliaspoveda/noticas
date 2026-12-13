@@ -116,13 +116,53 @@ fn write_account(dir: &Path, acc: &AccountState) -> Result<(), String> {
     write_atomic(&dir.join("account.json"), text.as_bytes())
 }
 
+// Why this device's saved copy can't be opened, while it can't: it is then left as it is (sync.js readOnly), never
+// written over, uploaded or replaced by a fresh workspace.
+static LOCAL_UNREADABLE: std::sync::Mutex<Option<&'static str>> = std::sync::Mutex::new(None);
+const SAVED_UNREADABLE: &str = "Saved data could not be read. Your workspace has been left on this device.";
+const SAVED_BY_NEWER: &str =
+    "This workspace was saved by a newer version of Noticas. Update Noticas on this device to open it. Your workspace has been left on this device.";
+
+fn set_local_unreadable(why: Option<&'static str>) {
+    if let Ok(mut v) = LOCAL_UNREADABLE.lock() {
+        *v = why;
+    }
+}
+
+pub(crate) fn local_unreadable() -> Option<&'static str> {
+    LOCAL_UNREADABLE.lock().ok().and_then(|v| *v)
+}
+
 fn read_local_store(dir: &Path) -> Option<LocalStore> {
-    fs::read_to_string(dir.join("workspace.json"))
+    let Ok(text) = fs::read_to_string(dir.join("workspace.json")) else {
+        // No saved copy: a fresh one may be started.
+        set_local_unreadable(None);
+        return None;
+    };
+    let newer = serde_json::from_str::<Value>(&text)
         .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
+        .and_then(|v| v.get("workspace")?.get("version")?.as_u64())
+        .is_some_and(|v| v > noticas_core::model::WORKSPACE_VERSION);
+    if newer {
+        set_local_unreadable(Some(SAVED_BY_NEWER));
+        return None;
+    }
+    match serde_json::from_str::<LocalStore>(&text) {
+        Ok(store) => {
+            set_local_unreadable(None);
+            Some(store)
+        }
+        Err(_) => {
+            set_local_unreadable(Some(SAVED_UNREADABLE));
+            None
+        }
+    }
 }
 
 pub(crate) fn write_local_store(dir: &Path, store: &LocalStore) -> Result<(), String> {
+    if let Some(why) = local_unreadable() {
+        return Err(why.to_string());
+    }
     let text = serde_json::to_string(store).map_err(|e| e.to_string())?;
     write_atomic(&dir.join("workspace.json"), text.as_bytes())
 }
@@ -189,7 +229,8 @@ pub(crate) fn ok_board_response(dir: &Path, store: &LocalStore, acc: Option<&Acc
         "accountId": acc.map(|a| a.id.as_str()).unwrap_or(""),
         // Pictures waiting to go up keep the offline notice up, like changes that haven't synced.
         "hasPendingSync": store.pending || crate::images::waiting(dir) > 0,
-        "syncStatus": sync_status,
+        "syncStatus": if local_unreadable().is_some() { "error" } else { sync_status },
+        "syncError": local_unreadable().unwrap_or(""),
         "board": store.workspace,
         "theme": theme,
         "pendingReminders": pending_reminders_json(&store.workspace),
@@ -963,7 +1004,9 @@ fn sign_out_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String
                 let _ = client.sign_out(tok);
             }
         }
-        if is_uuid_lower(&acc.id) && read_local_store(&dir).is_some_and(|s| s.pending) {
+        // Unsent changes, or a copy this version couldn't read, are kept for the next sign-in to this account.
+        let unsent = read_local_store(&dir).is_some_and(|s| s.pending) || local_unreadable().is_some();
+        if is_uuid_lower(&acc.id) && unsent {
             let (kept, kept_images) = kept_paths(&dir, &acc.id);
             let _ = fs::remove_dir_all(&kept_images);
             if fs::rename(dir.join("workspace.json"), &kept).is_ok() {
@@ -976,6 +1019,7 @@ fn sign_out_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String
     let _ = fs::remove_file(dir.join("reminders_published"));
     crate::images::forget(&dir);
     let _ = fs::remove_dir_all(dir.join("images"));
+    set_local_unreadable(None);
     json!({ "ok": true, "signedIn": false }).to_string()
 }
 
@@ -1035,7 +1079,21 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
     };
 
     let now = now_unix_ms();
-    let mut store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
+    let read = read_local_store(&dir);
+    if read.is_none() && local_unreadable().is_some() {
+        // Nothing is synced while this device's copy can't be read: a fresh workspace would overwrite it.
+        let blank = LocalStore {
+            workspace: initial_state(Some(&acc.id)),
+            revision: None,
+            generation: 0,
+            pending: false,
+            base: None,
+            shared_lists: HashMap::new(),
+            shared_categories: HashMap::new(),
+        };
+        return ok_board_response(&dir, &blank, Some(&acc), "error");
+    }
+    let mut store = read.unwrap_or_else(|| LocalStore {
         workspace: initial_state(Some(&acc.id)),
         revision: None,
         generation: 0,

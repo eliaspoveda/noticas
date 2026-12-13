@@ -38,7 +38,7 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
       paging 650ms; haptics pickup/slot/confirm. List tabs draggable (tabs shift 190ms).
 - [x] Tapping a list tab glides straight to it (190-310ms); native passed every list.
 - [x] Swipe between lists: 30% or 0.3px/ms fling, one list at most; step haptic on landing.
-- [ ] Completed section opens 300ms cubic(.2,0,0,1) / closes 240ms, triangle rotates, "Show more" after 100.
+- [x] Completed section opens 300ms cubic(.2,0,0,1) / closes 240ms, triangle rotates, "Show more" after 100.
 - [ ] Category bar pulse: highlight .6→1.08→1 with fade, icon 1→1.16→1 (340ms); pressed --hover on other tabs.
 - [ ] Banners: share invite at the top under the tabs with Accept/Decline, pulse + chime; recovery reminder,
       What's new, notification prompt, storage warning, sync/update notices.

@@ -2592,6 +2592,32 @@ public final class MainActivity extends Activity
     @Override public void watchBoard(Runnable r) { boardWatchers.add(r); }
     @Override public void unwatchBoard(Runnable r) { boardWatchers.remove(r); }
 
+    @Override public long lastImageUsage() {
+        return uiPrefs.getLong(imageUsageKey(), -1L);
+    }
+    @Override public void refreshImageUsage(java.util.function.LongConsumer onUsage) {
+        String key = imageUsageKey();
+        ioPool.execute(() -> {
+            String raw = NoticasCore.nativeImageUsage(
+                    storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
+            try {
+                JSONObject obj = new JSONObject(raw);
+                if (!obj.optBoolean("ok")) return;
+                long used = obj.optLong("used", 0L);
+                mainHandler.post(() -> {
+                    uiPrefs.edit().putLong(key, used).apply();
+                    onUsage.accept(used);
+                });
+            } catch (JSONException ignored) {}
+        });
+    }
+
+    // image-library.js usageKey: the usage this device last learned, kept for each account.
+    private String imageUsageKey() {
+        String email = accountEmail;
+        return "image_bytes_" + (email != null ? email : "");
+    }
+
     @Override
     public void runShareAction(JSONObject action, Consumer<JSONObject> onResult) {
         ioPool.execute(() -> {

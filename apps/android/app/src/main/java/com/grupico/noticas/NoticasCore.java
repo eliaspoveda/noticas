@@ -38,6 +38,10 @@ public final class NoticasCore {
     public static native String nativeSync(
             String storageDir, String supabaseUrl, String publishableKey);
 
+    /** {"ok":true,"used":bytes} for the account's images on the server, or {"error":...}. */
+    public static native String nativeImageUsage(
+            String storageDir, String supabaseUrl, String publishableKey);
+
     public static native String nativeGenerateRecoveryCode(
             String storageDir, String supabaseUrl, String publishableKey);
 

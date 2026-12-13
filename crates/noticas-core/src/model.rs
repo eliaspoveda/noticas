@@ -2450,7 +2450,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                     .tasks
                     .iter()
                     .enumerate()
-                    .filter(|(_, t)| !t.done && t.parent_id.as_deref() == Some(tid.as_str()))
+                    .filter(|(_, t)| t.parent_id.as_deref() == Some(tid.as_str()))
                     .map(|(i, _)| i)
                     .collect();
                 for &ci in &child_indices {
@@ -2493,7 +2493,13 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                     }
                 }
             } else {
-                // Reopening
+                // Reopening. A done parent has every subtask done, so reopening one of them reopens the parent as
+                // well; reopening a parent reopens its subtasks (model.js task.toggle). Undo supplies the IDs that
+                // were open before completion.
+                let reopen_ids: Option<Vec<String>> = action
+                    .get("reopenSubtaskIds")
+                    .and_then(|v| v.as_array())
+                    .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect());
                 list.tasks[tidx].done = false;
                 list.tasks[tidx].completed_order = None;
                 let parent_id = list.tasks[tidx].parent_id.clone();
@@ -2504,6 +2510,16 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                         list.tasks[pidx].completed_order = None;
                         withdraw_next_occurrence(&mut list.tasks, pidx);
                     }
+                }
+                for t in list.tasks.iter_mut() {
+                    if t.parent_id.as_deref() != Some(tid.as_str()) {
+                        continue;
+                    }
+                    if reopen_ids.as_ref().is_some_and(|ids| !ids.contains(&t.id)) {
+                        continue;
+                    }
+                    t.done = false;
+                    t.completed_order = None;
                 }
             }
         }
@@ -2832,5 +2848,26 @@ mod replaced_undo_tests {
         let next = transition(&ws, &json!({ "type": "undo", "id": "lost-1", "values": { "details": "  Mine\n\nTheirs " } }), 10).unwrap();
         let t = next.categories[0].lists[0].tasks.iter().find(|t| t.id == id).unwrap();
         assert_eq!(t.details, "Mine\n\nTheirs");
+    }
+}
+
+#[cfg(test)]
+mod toggle_parent_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_parent_ticks_and_reopens_with_all_its_subtasks() {
+        let ws = initial_state(Some("me"));
+        let parent = ws.categories[0].lists[0].tasks[0].id.clone();
+        let children: Vec<String> = ws.categories[0].lists[0].tasks.iter()
+            .filter(|t| t.parent_id.as_deref() == Some(parent.as_str())).map(|t| t.id.clone()).collect();
+        assert!(children.len() >= 2);
+        // One subtask already done: ticking the parent takes it along too.
+        let ws = transition(&ws, &json!({ "type": "task.toggle", "id": children[0] }), 1).unwrap();
+        let done = transition(&ws, &json!({ "type": "task.toggle", "id": parent }), 2).unwrap();
+        assert!(done.categories[0].lists[0].tasks.iter().all(|t| t.done));
+        let open = transition(&done, &json!({ "type": "task.toggle", "id": parent }), 3).unwrap();
+        assert!(open.categories[0].lists[0].tasks.iter().all(|t| !t.done));
     }
 }

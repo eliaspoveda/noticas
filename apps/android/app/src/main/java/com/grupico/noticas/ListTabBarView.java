@@ -51,6 +51,7 @@ public final class ListTabBarView extends LinearLayout {
     private UiStyle.Fonts fonts;
     private boolean hapticsEnabled = true;
     private int activeIndex = 0;
+    private String builtKey;
 
     ListTabBarView(Context ctx, ThemePalette palette, UiStyle.Fonts fonts, Listener listener) {
         super(ctx);
@@ -65,14 +66,11 @@ public final class ListTabBarView extends LinearLayout {
         hairlinePaint.setStyle(Paint.Style.FILL);
         hairlinePaint.setColor(palette.selection);
 
-        scrollView = new HorizontalScrollView(ctx);
+        scrollView = new FadingTabScroll(ctx);
         scrollView.setHorizontalScrollBarEnabled(false);
         scrollView.setOverScrollMode(OVER_SCROLL_NEVER);
         scrollView.setClipToPadding(false);
         scrollView.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 4), 0);
-        // The strip fades out at an edge it can scroll past, over 24px (--tab-fade-width).
-        scrollView.setHorizontalFadingEdgeEnabled(true);
-        scrollView.setFadingEdgeLength(UiStyle.dp(ctx, 24));
 
         strip = new TabStripLayout(ctx);
         scrollView.addView(strip, new FrameLayout.LayoutParams(
@@ -133,6 +131,23 @@ public final class ListTabBarView extends LinearLayout {
         this.menuBtn.setBackground(UiStyle.pressedSquare(palette));
         this.menuBtn.setVisibility(showMenuButton ? VISIBLE : GONE);
         setBackgroundColor(palette.background);
+
+        // A redraw that changes nothing here (a task ticked, say) keeps the tabs as they are: rebuilding them showed a
+        // frame of cut-short labels.
+        StringBuilder key = new StringBuilder();
+        key.append(selectedIndex).append('|').append(showMenuButton).append('|').append(palette.foreground)
+                .append(',').append(palette.muted).append(',').append(palette.accent).append(',')
+                .append(palette.danger).append(',').append(palette.hoverHighlight).append('|')
+                .append(System.identityHashCode(fonts));
+        for (int i = 0; lists != null && i < lists.length(); i++) {
+            JSONObject list = lists.optJSONObject(i);
+            if (list == null) continue;
+            key.append('\n').append(list.optString("id")).append('\t').append(list.optString("name", "List"))
+                    .append('\t').append(ReminderFormatter.listHasOverdue(list, nowMs));
+        }
+        String built = key.toString();
+        if (built.equals(builtKey) && !tabViews.isEmpty() && dropTargetId == null && !strip.dragging) return;
+        builtKey = built;
 
         strip.removeAllViews();
         tabViews.clear();
@@ -437,6 +452,63 @@ public final class ListTabBarView extends LinearLayout {
                 float barH = 3f * density;
                 canvas.drawRect(left, getHeight() - barH, right, getHeight(), indicatorPaint);
             }
+        }
+    }
+
+    /**
+     * The tab strip, masked at its edges as `.list-tabs` is (styles.css mask-image): the whole strip, padding
+     * included, fades out over 24px (--tab-fade-width) at an edge it can scroll past, and each fade comes in over
+     * the first 36px scrolled (list-navigation.js updateEdges), so a strip at rest at its start shows no fade there.
+     */
+    private static final class FadingTabScroll extends HorizontalScrollView {
+        private final android.graphics.Paint maskPaint = new android.graphics.Paint();
+        private final float fadeWidth;
+        private final float fadeDistance;
+        private final float onePx;
+
+        FadingTabScroll(Context ctx) {
+            super(ctx);
+            float d = ctx.getResources().getDisplayMetrics().density;
+            fadeWidth = 24f * d;
+            fadeDistance = 36f * d;
+            onePx = d;
+            maskPaint.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT));
+        }
+
+        // How much of the content shows at an edge `distance` from the end of scrolling: 1 at the end, 0 past 36px.
+        private float edgeAlpha(float distance) {
+            return 1f - Math.min(1f, Math.max(0f, distance - onePx) / (fadeDistance - onePx));
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            View child = getChildCount() > 0 ? getChildAt(0) : null;
+            int scrollRange = child == null ? 0
+                    : Math.max(0, child.getWidth() + getPaddingLeft() + getPaddingRight() - w);
+            int sx = getScrollX();
+            float left = edgeAlpha(sx);
+            float right = edgeAlpha(scrollRange - sx);
+            if (w == 0 || h == 0 || (left >= 1f && right >= 1f)) {
+                super.draw(canvas);
+                return;
+            }
+            int saved = canvas.saveLayer(sx, 0, sx + w, h, null);
+            super.draw(canvas);
+            if (left < 1f) {
+                maskPaint.setShader(new android.graphics.LinearGradient(sx, 0, sx + fadeWidth, 0,
+                        android.graphics.Color.argb(Math.round(255 * (1f - left)), 0, 0, 0), 0,
+                        android.graphics.Shader.TileMode.CLAMP));
+                canvas.drawRect(sx, 0, sx + fadeWidth, h, maskPaint);
+            }
+            if (right < 1f) {
+                maskPaint.setShader(new android.graphics.LinearGradient(sx + w - fadeWidth, 0, sx + w, 0,
+                        0, android.graphics.Color.argb(Math.round(255 * (1f - right)), 0, 0, 0),
+                        android.graphics.Shader.TileMode.CLAMP));
+                canvas.drawRect(sx + w - fadeWidth, 0, sx + w, h, maskPaint);
+            }
+            canvas.restoreToCount(saved);
         }
     }
 }

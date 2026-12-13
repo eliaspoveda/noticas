@@ -28,7 +28,7 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
 - [x] Cleared list celebration: light band 480ms, edge glow 700ms at 244ms (W .list-cleared).
 - [x] Themed toasts with Undo (6s undo / 3s timed, rise-in 260ms, above the + button) for task/note/list/category
       delete, delete completed, move, kind change, image and reminder removal. Native has system Toasts only.
-- [ ] New task highlighted after saving (task-added: 22% accent glow 1400ms, box pop 1.12).
+- [x] New task highlighted after saving (task-added: 22% accent glow 1400ms, box pop 1.12).
 - [ ] New-task sheet: slides up with the keyboard (keyboard-sheet.js), slides down 200ms cubic(.3,0,1,1); backdrop fade;
       swipe down to dismiss (sheet-swipe.js: 10px start, close past 30% or 0.4px/ms); Back with keyboard open closes.
 - [ ] Card-to-page morph for saved tasks/notes (card-page-motion.js, 340ms cubic(.3,0,.1,1)).
@@ -36,8 +36,8 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
 - [ ] Drag and drop: 350ms hold, ghost 1.04 + 2px accent outline, placeholder gap, rows move 160ms, parent carries
       subtasks, sideways indent/outdent, drop into/out of Completed, hold over a tab/category 500ms to open it, edge
       paging 650ms; haptics pickup/slot/confirm. List tabs draggable (tabs shift 190ms).
-- [ ] Tapping a list tab glides straight to it (190-310ms) with the indicator morphing; native passes every list.
-- [ ] Swipe between lists: 30% or 0.3px/ms fling; native needs ~50%. Step haptic on landing.
+- [x] Tapping a list tab glides straight to it (190-310ms); native passed every list.
+- [x] Swipe between lists: 30% or 0.3px/ms fling, one list at most; step haptic on landing.
 - [ ] Completed section opens 300ms cubic(.2,0,0,1) / closes 240ms, triangle rotates, "Show more" after 100.
 - [ ] Category bar pulse: highlight .6→1.08→1 with fade, icon 1→1.16→1 (340ms); pressed --hover on other tabs.
 - [ ] Banners: share invite at the top under the tabs with Accept/Decline, pulse + chime; recovery reminder,

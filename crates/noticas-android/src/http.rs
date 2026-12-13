@@ -366,7 +366,7 @@ impl SupabaseClient {
             .header("apikey", &self.apikey)
             .header("Authorization", &auth)
             .header("Content-Type", "application/octet-stream")
-            .header("Cache-Control", "31536000")
+            .header("Cache-Control", "max-age=31536000")
             .header("x-upsert", "false")
             .send(encrypted_bytes)
             .map_err(|e| HttpError::Unreachable(e.to_string()))?;

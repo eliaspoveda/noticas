@@ -3,6 +3,7 @@ mod jni_abi;
 mod conflict;
 mod recovery;
 mod sharing;
+mod images;
 
 use crate::http::{HttpError, SupabaseClient};
 use crate::jni_abi::{
@@ -186,7 +187,8 @@ pub(crate) fn ok_board_response(dir: &Path, store: &LocalStore, acc: Option<&Acc
         "email": acc.map(|a| a.email.as_str()).unwrap_or(""),
         "accountName": account_name,
         "accountId": acc.map(|a| a.id.as_str()).unwrap_or(""),
-        "hasPendingSync": store.pending,
+        // Pictures waiting to go up keep the offline notice up, like changes that haven't synced.
+        "hasPendingSync": store.pending || crate::images::waiting(dir) > 0,
         "syncStatus": sync_status,
         "board": store.workspace,
         "theme": theme,
@@ -298,6 +300,7 @@ fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64) -> String 
             Ok(w) => w,
             Err(e) => return err_json(&e.to_string()),
         };
+        crate::images::note_change(&dir, &store.workspace, &restored);
         store.workspace = restored;
         store.pending = true;
         if let Err(e) = write_local_store(&dir, &store) {
@@ -363,6 +366,7 @@ fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64) -> String 
             });
         }
     }
+    crate::images::note_change(&dir, &store.workspace, &next_ws);
     store.workspace = next_ws;
     store.pending = true;
     if let Err(e) = write_local_store(&dir, &store) {
@@ -970,6 +974,7 @@ fn sign_out_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String
     let _ = fs::remove_file(dir.join("account.json"));
     let _ = fs::remove_file(dir.join("workspace.json"));
     let _ = fs::remove_file(dir.join("reminders_published"));
+    crate::images::forget(&dir);
     let _ = fs::remove_dir_all(dir.join("images"));
     json!({ "ok": true, "signedIn": false }).to_string()
 }
@@ -1137,6 +1142,9 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
             }
         }
     }
+
+    // 4. Pictures still owed to the server.
+    crate::images::upload_pending(&dir, &acc, &client, &token, &store.workspace);
 
     let _ = write_local_store(&dir, &store);
     ok_board_response(&dir, &store, Some(&acc), "synced")
@@ -1715,6 +1723,7 @@ fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, actio
                 let _ = fs::remove_file(dir.join("account.json"));
                 let _ = fs::remove_file(dir.join("workspace.json"));
                 let _ = fs::remove_file(dir.join("reminders_published"));
+                crate::images::forget(&dir);
                 let _ = fs::remove_dir_all(dir.join("images"));
                 return json!({ "ok": true, "signedIn": false }).to_string();
             }
@@ -1778,17 +1787,9 @@ fn attach_image_impl(
         }
     }
     existing_imgs.push(img.clone());
-
-    // Best-effort immediate upload if signed in
-    if !supabase_url.is_empty() {
-        if let Some(mut acc) = read_account(&dir) {
-            let client = SupabaseClient::new(supabase_url, pub_key);
-            if let Ok(token) = ensure_valid_token(&dir, &client, &mut acc) {
-                let folder = list_shared_id.as_deref().unwrap_or(&acc.id);
-                let _ = client.upload_image(&token, folder, &img.id, &enc);
-            }
-        }
-    }
+    // The picture goes up with the sync that follows, from the queue the change below adds it to, and again at
+    // each sync until the server has it.
+    let _ = (supabase_url, pub_key, list_shared_id);
 
     let act = json!({
         "type": "task.images",
@@ -1950,6 +1951,7 @@ fn import_backup_impl(storage_dir: &str, bytes: &[u8]) -> String {
             Ok(w) => w,
             Err(e) => return err_json(&e.to_string()),
         };
+        crate::images::note_change(&dir, &store.workspace, &merged);
         store.workspace = merged;
         store.pending = true;
         if let Err(e) = write_local_store(&dir, &store) {

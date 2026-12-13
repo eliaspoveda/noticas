@@ -579,6 +579,77 @@ mod chrono_tests {
         assert_eq!(super::chrono_ms("2026-12-13T15:20:00+01:00"), Some(1_797_171_600_000));
         assert_eq!(super::chrono_ms("2026-12-13T14:20:00Z"), Some(1_797_171_600_000));
     }
+
+    #[test]
+    fn pick_promoted_category_list_id_avoids_soft_deleted_collisions() {
+        use serde_json::json;
+        use std::collections::HashMap;
+        let sc_id = "11111111-1111-4111-8111-111111111111";
+        let own_id = "chores";
+        let deterministic = noticas_core::shared_crypto::category_list_id(sc_id, own_id);
+
+        // Fresh category: deterministic ID is chosen.
+        let clean = json!({ "lists": [], "deleted": [] });
+        assert_eq!(
+            super::pick_promoted_category_list_id(sc_id, own_id, &clean, &HashMap::new()),
+            Some(deterministic.clone())
+        );
+
+        // Already live in category lists: returns None (skip duplicate promotion).
+        let live_clean = json!({ "lists": [{ "id": deterministic }], "deleted": [] });
+        let mut live_rows = HashMap::new();
+        live_rows.insert(deterministic.clone(), false);
+        assert_eq!(
+            super::pick_promoted_category_list_id(sc_id, own_id, &live_clean, &live_rows),
+            None
+        );
+
+        // Soft-deleted in clean["deleted"]: mints a fresh UUID distinct from deterministic ID.
+        let deleted_clean = json!({ "lists": [], "deleted": [{ "id": deterministic }] });
+        let fresh1 = super::pick_promoted_category_list_id(sc_id, own_id, &deleted_clean, &HashMap::new())
+            .expect("should mint fresh ID when soft-deleted in category content");
+        assert_ne!(fresh1, deterministic);
+
+        // Soft-deleted on server row (even if not yet in clean["deleted"]): mints a fresh UUID.
+        let mut deleted_rows = HashMap::new();
+        deleted_rows.insert(deterministic.clone(), true);
+        let fresh2 = super::pick_promoted_category_list_id(sc_id, own_id, &clean, &deleted_rows)
+            .expect("should mint fresh ID when soft-deleted on server");
+        assert_ne!(fresh2, deterministic);
+    }
+}
+
+/// Picks the shared list ID for promoting a personal list into a shared category.
+/// Normally deterministic (`category_list_id(sc_id, own_list_id)`), but when that ID collides with a
+/// soft-deleted list in `clean["deleted"]` or a soft-deleted server row (`cat_rows[id] == true`),
+/// mints a fresh UUID so re-adding a list within 30 days cannot collide with the soft-deleted row.
+/// Returns `None` when the list is already present as a live entry in `clean["lists"]`.
+fn pick_promoted_category_list_id(
+    sc_id: &str,
+    own_list_id: &str,
+    clean: &Value,
+    cat_rows: &HashMap<String, bool>,
+) -> Option<String> {
+    let in_arr = |field: &str, id: &str| {
+        clean
+            .get(field)
+            .and_then(|v| v.as_array())
+            .is_some_and(|arr| arr.iter().any(|e| e.get("id").and_then(|v| v.as_str()) == Some(id)))
+    };
+    let candidate = category_list_id(sc_id, own_list_id);
+    let is_deleted = in_arr("deleted", &candidate) || cat_rows.get(&candidate).copied() == Some(true);
+    if !is_deleted {
+        if in_arr("lists", &candidate) {
+            return None;
+        }
+        return Some(candidate);
+    }
+    loop {
+        let fresh = random_uuid();
+        if !in_arr("lists", &fresh) && !in_arr("deleted", &fresh) && !cat_rows.contains_key(&fresh) {
+            return Some(fresh);
+        }
+    }
 }
 
 // How often an owner's device looks at invites still waiting for an account (shared-lists.js ASK_AGAIN), and
@@ -957,6 +1028,23 @@ pub fn hydrate_and_sync_shared(
             continue;
         };
 
+        // Fetch all list rows for this category (live and soft-deleted) before promoting local lists so a
+        // soft-deleted row from the past 30 days is never collided with.
+        let cat_rows_q = format!(
+            "/rest/v1/noticas_shared_lists?category_id=eq.{sc_id}&select=id,epoch,revision,deleted_at"
+        );
+        let mut cat_rows: HashMap<String, bool> = match client.rest_get(token, &cat_rows_q) {
+            Ok(Value::Array(arr)) => arr
+                .into_iter()
+                .filter_map(|r| {
+                    let id = r.get("id").and_then(|v| v.as_str())?.to_string();
+                    let is_deleted = r.get("deleted_at").is_some_and(|v| !v.is_null());
+                    Some((id, is_deleted))
+                })
+                .collect(),
+            _ => HashMap::new(),
+        };
+
         // Propagate local shared-category rename/icon/order or newly added lists
         if let Some((loc_name, loc_icon, _loc_order, new_own_lists)) = snapshot.categories.get(&sc_id) {
             let prev_cached = store.shared_categories.get(&sc_id);
@@ -995,14 +1083,9 @@ pub fn hydrate_and_sync_shared(
             // Promote any newly added personal lists inside this shared category
             let mut promoted_lists: Vec<(String, String, Value, Zeroizing<[u8; 32]>, List)> = Vec::new();
             for own_list in new_own_lists {
-                let sid = category_list_id(&sc_id, &own_list.id);
-                let already_in = clean
-                    .get("lists")
-                    .and_then(|v| v.as_array())
-                    .is_some_and(|arr| arr.iter().any(|e| e.get("id").and_then(|v| v.as_str()) == Some(sid.as_str())));
-                if already_in {
+                let Some(sid) = pick_promoted_category_list_id(&sc_id, &own_list.id, &clean, &cat_rows) else {
                     continue;
-                }
+                };
                 let content = stamp_shared_list(None, own_list, &[], now);
                 if !shared_list_fits(&content) {
                     continue;
@@ -1060,6 +1143,7 @@ pub fn hydrate_and_sync_shared(
                                     )
                                     .is_ok()
                                 {
+                                    cat_rows.insert(sid.clone(), false);
                                     copy_task_images(dir, client, token, &own_list.tasks, &acc.id, &sid);
                                     store.shared_lists.insert(
                                         sid.clone(),
@@ -1091,18 +1175,10 @@ pub fn hydrate_and_sync_shared(
             }
         }
 
-        // Fetch live list rows for this category (excluding deleted_at != null)
-        let cat_rows_q = format!(
-            "/rest/v1/noticas_shared_lists?category_id=eq.{sc_id}&select=id,epoch,revision,deleted_at"
-        );
-        let live_cat_rows: HashSet<String> = match client.rest_get(token, &cat_rows_q) {
-            Ok(Value::Array(arr)) => arr
-                .into_iter()
-                .filter(|r| r.get("deleted_at").is_none_or(|v| v.is_null()))
-                .filter_map(|r| r.get("id").and_then(|v| v.as_str()).map(|s| s.to_string()))
-                .collect(),
-            _ => HashSet::new(),
-        };
+        let live_cat_rows: HashSet<String> = cat_rows
+            .iter()
+            .filter_map(|(id, is_deleted)| (!*is_deleted).then(|| id.clone()))
+            .collect();
 
         store.shared_categories.insert(sc_id.clone(), clean.clone());
         let cat = &mut store.workspace.categories[cat_idx];

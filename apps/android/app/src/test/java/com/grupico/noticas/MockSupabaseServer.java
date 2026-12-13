@@ -805,13 +805,29 @@ final class MockSupabaseServer implements AutoCloseable {
             case "noticas_create_category_list": {
                 String cid = p.getString("p_category_id");
                 String lid = p.getString("p_list_id");
+                String rev = p.getString("p_revision");
+                JSONObject existing = sharedLists.get(lid);
+                if (existing != null) {
+                    boolean sameCat = cid.equals(existing.optString("category_id"));
+                    boolean sameRev = rev.equals(existing.optString("revision"));
+                    boolean live = existing.isNull("deleted_at");
+                    if (sameCat && sameRev && live) {
+                        sendJson(ex, 200, "null");
+                        return;
+                    }
+                    sendJson(ex, 409, new JSONObject()
+                            .put("code", "23505")
+                            .put("message", "Shared list already exists")
+                            .toString());
+                    return;
+                }
                 JSONObject catRow = sharedCategories.get(cid);
                 sharedLists.put(lid, new JSONObject()
                         .put("id", lid)
                         .put("category_id", cid)
                         .put("owner_id", catRow.getString("owner_id"))
                         .put("epoch", p.getInt("p_epoch"))
-                        .put("revision", p.getString("p_revision"))
+                        .put("revision", rev)
                         .put("generation", 1)
                         .put("ciphertext", p.getString("p_ciphertext"))
                         .put("deleted_at", JSONObject.NULL));

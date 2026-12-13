@@ -836,9 +836,25 @@ export function createSharedCategories(env) {
       if (!list) return null;
       const content = env.contentOf(list);
       if (!sharedListFits(content)) throw env.error('too-large');
-      const sharedId = await categoryListId(categoryId, listId);
-      arriving.set(`${categoryId}:${listId}`, sharedId);
+      let sharedId = await categoryListId(categoryId, listId);
       const entry = entryOf(categoryId);
+      const isSoftDeleted = id => Boolean(
+        entry.content?.deleted.some(each => each.id === id)
+        || entry.rows?.get(id)?.deleted_at,
+      );
+      const freshId = () => {
+        let candidate;
+        do {
+          candidate = uid();
+        } while (
+          entry.content?.lists.some(each => each.id === candidate)
+          || entry.content?.deleted.some(each => each.id === candidate)
+          || entry.rows?.has(candidate)
+        );
+        return candidate;
+      };
+      if (isSoftDeleted(sharedId)) sharedId = freshId();
+      arriving.set(`${categoryId}:${listId}`, sharedId);
       /** @type {any} */
       let seeded = null;
       // The key, written into the content before the list exists anywhere else. An entry that was taken out
@@ -855,23 +871,47 @@ export function createSharedCategories(env) {
         return { ...current, lists: [...current.lists, { id: sharedId, at: now(), keys: row ? { [kept.epoch]: kept.key } : { [entry.epoch]: fresh } }] };
       };
       try {
-        const known = entry.content && [...entry.content.lists, ...entry.content.deleted].some(each => each.id === sharedId);
-        if (!known) await commit(categoryId, note);
-        else if (!await refresh(categoryId, { round: {} })) throw env.error('closed');
-        if (!entry.rows?.has(sharedId)) {
-          const key = await listKey(categoryId, sharedId, entry.epoch);
-          if (!key) throw env.error('not-ready');
-          const revision = uid();
-          await ask(client.rpc('noticas_create_category_list', {
-            p_category_id: categoryId, p_list_id: sharedId, p_revision: revision, p_epoch: entry.epoch,
-            p_ciphertext: await encryptSharedList(key.key, { listId: sharedId, revision, generation: 1, epoch: entry.epoch }, content),
-          }));
-          seeded = { content, revision, generation: 1 };
-          entry.rows?.set(sharedId, { epoch: entry.epoch, revision, deleted_at: null });
-          // The key this device made the list with is the first it keeps for it.
-          keyOpened(categoryId, sharedId, entry.epoch, key.key, revision);
-          // The content is looked at once more, in case the entry was taken out meanwhile.
-          await commit(categoryId, note);
+        for (let attempt = 0; ; attempt++) {
+          if (isSoftDeleted(sharedId)) {
+            sharedId = freshId();
+            arriving.set(`${categoryId}:${listId}`, sharedId);
+          }
+          const known = entry.content && [...entry.content.lists, ...entry.content.deleted].some(each => each.id === sharedId);
+          if (!known) await commit(categoryId, note);
+          else if (!await refresh(categoryId, { round: {} })) throw env.error('closed');
+          if (isSoftDeleted(sharedId)) {
+            if (attempt >= 1) throw env.error('failed');
+            continue;
+          }
+          const existingRow = entry.rows?.get(sharedId);
+          if (!existingRow) {
+            const key = await listKey(categoryId, sharedId, entry.epoch);
+            if (!key) throw env.error('not-ready');
+            const revision = uid();
+            try {
+              await ask(client.rpc('noticas_create_category_list', {
+                p_category_id: categoryId, p_list_id: sharedId, p_revision: revision, p_epoch: entry.epoch,
+                p_ciphertext: await encryptSharedList(key.key, { listId: sharedId, revision, generation: 1, epoch: entry.epoch }, content),
+              }));
+            } catch (/** @type {any} */ createError) {
+              if (createError?.code === 'already' && attempt < 1) {
+                if (!await refresh(categoryId, { round: {} })) throw env.error('closed');
+                if (isSoftDeleted(sharedId)) {
+                  await commit(categoryId, current => ({ ...current, lists: current.lists.filter(each => each.id !== sharedId) })).catch(() => {});
+                  continue;
+                }
+                if (entry.rows?.get(sharedId) && !entry.rows.get(sharedId).deleted_at) break;
+              }
+              throw createError;
+            }
+            seeded = { content, revision, generation: 1 };
+            entry.rows?.set(sharedId, { epoch: entry.epoch, revision, deleted_at: null });
+            // The key this device made the list with is the first it keeps for it.
+            keyOpened(categoryId, sharedId, entry.epoch, key.key, revision);
+            // The content is looked at once more, in case the entry was taken out meanwhile.
+            await commit(categoryId, note);
+          }
+          break;
         }
       } catch (/** @type {any} */ error) {
         if (error?.code !== 'category-lists-full') throw error;
@@ -934,7 +974,7 @@ export function createSharedCategories(env) {
     if (!content) throw env.error('not-ready');
     if (images?.take) await images.take(content.tasks, sharedId);
     const tasks = content.tasks.map(({ at: _, ...item }) => pointer.reminders?.[item.id] && !item.done ? { ...item, reminder: pointer.reminders[item.id] } : item);
-    const own = { id: pointer.id, name: content.name || pointer.name, ...(content.kind ? { kind: content.kind } : {}), ...(pointer.sortOrder ? { sortOrder: pointer.sortOrder } : {}), tasks };
+    const own = { id: uid(), name: content.name || pointer.name, ...(content.kind ? { kind: content.kind } : {}), ...(pointer.sortOrder ? { sortOrder: pointer.sortOrder } : {}), tasks };
     await deleteList(categoryId, sharedId);
     if (!edit(workspace => ({
       ...workspace,

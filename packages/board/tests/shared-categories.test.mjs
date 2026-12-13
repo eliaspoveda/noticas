@@ -1567,3 +1567,81 @@ test('anyone in a shared category can turn an existing list between tasks and no
   await his.round();
   assert.equal(sharedCategory(his).lists.find(list => list.name === 'Groceries').kind, undefined);
 });
+
+test('moving a list out of a shared category, editing it, and moving it back in within 30 days keeps the list and its edits', async t => {
+  const { server, hers, his, categoryId } = await shared(t);
+  hers.act({ type: 'category.add', name: 'Own', id: 'own' });
+  const chores = sharedCategory(hers).lists.find(list => list.name === 'Chores');
+  const oldSharedId = chores.sharedId;
+
+  // Move Chores out into a personal category, edit it, and move it right back into Home.
+  const ownListId = await hers.shared.moveOutOfCategory(categoryId, oldSharedId, 'own');
+  await hers.round();
+  hers.act({ type: 'task.add', categoryId: 'own', listId: ownListId, id: 'sweep', title: 'Sweep floor' });
+  const home = sharedCategory(hers);
+  hers.act({ type: 'list.move', categoryId: 'own', listId: ownListId, toCategoryId: home.id, index: home.lists.length });
+  for (let turn = 0; turn < 3; turn++) await hers.round();
+
+  const back = sharedCategory(hers).lists.find(list => list.name === 'Chores');
+  assert.ok(back?.sharedId, 'Chores stays on the board as a shared list');
+  assert.notEqual(back.sharedId, oldSharedId, 're-added list gets a fresh shared ID distinct from the soft-deleted row');
+  assert.deepEqual(hers.titles('Chores'), ['Sweep floor', 'Dishes']);
+
+  for (let turn = 0; turn < 3; turn++) await his.round();
+  assert.deepEqual(his.titles('Chores'), ['Sweep floor', 'Dishes']);
+  const deletedRow = server.tables.noticas_shared_lists.find(row => row.id === oldSharedId);
+  assert.ok(deletedRow?.deleted_at, 'the previous soft-deleted row remains intact');
+});
+
+test('re-adding a personal list whose deterministic categoryListId collides with a soft-deleted row keeps its edits', async t => {
+  const { server, hers, his } = await shared(t);
+  const chores = sharedCategory(hers).lists.find(list => list.name === 'Chores');
+  const oldSharedId = chores.sharedId;
+  const oldLocalId = chores.id;
+
+  // Delete Chores in the shared category (leaves a soft-deleted row for oldSharedId = categoryListId(categoryId, oldLocalId)).
+  hers.act({ type: 'list.delete', categoryId: 'home', listId: oldLocalId });
+  for (let turn = 0; turn < 2; turn++) await hers.round();
+  assert.ok(server.tables.noticas_shared_lists.find(row => row.id === oldSharedId)?.deleted_at);
+
+  // Add a personal list carrying the exact same local workspace ID (as from an older client's moveOut or trash restore).
+  hers.act({ type: 'list.add', categoryId: 'home', id: oldLocalId, name: 'Chores v2' });
+  hers.act({ type: 'task.add', categoryId: 'home', listId: oldLocalId, id: 'mop', title: 'Mop kitchen' });
+  for (let turn = 0; turn < 3; turn++) await hers.round();
+
+  const added = sharedCategory(hers).lists.find(list => list.name === 'Chores v2');
+  assert.ok(added?.sharedId, 'list is promoted instead of disappearing into the soft-deleted row');
+  assert.notEqual(added.sharedId, oldSharedId);
+  assert.deepEqual(hers.titles('Chores v2'), ['Mop kitchen']);
+  for (let turn = 0; turn < 3; turn++) await his.round();
+  assert.deepEqual(his.titles('Chores v2'), ['Mop kitchen']);
+});
+
+test('noticas_create_category_list only treats a matching live revision as an idempotent retry', async t => {
+  const { server, pat, hers, categoryId } = await shared(t);
+  const chores = sharedCategory(hers).lists.find(list => list.name === 'Chores');
+  const existing = server.tables.noticas_shared_lists.find(row => row.id === chores.sharedId);
+  assert.ok(existing);
+
+  // Same category + same revision + live row => idempotent retry succeeds.
+  const retry = await pat.client.rpc('noticas_create_category_list', {
+    p_category_id: categoryId, p_list_id: existing.id, p_revision: existing.revision,
+    p_epoch: existing.epoch, p_ciphertext: existing.ciphertext,
+  });
+  assert.equal(retry.error, null);
+
+  // Same category + different revision => rejected with 23505.
+  const diffRev = await pat.client.rpc('noticas_create_category_list', {
+    p_category_id: categoryId, p_list_id: existing.id, p_revision: crypto.randomUUID(),
+    p_epoch: existing.epoch, p_ciphertext: existing.ciphertext,
+  });
+  assert.equal(diffRev.error?.code, '23505');
+
+  // Soft-deleted row (even with same revision) => rejected with 23505.
+  await pat.client.rpc('noticas_delete_category_list', { p_list_id: existing.id });
+  const deletedRetry = await pat.client.rpc('noticas_create_category_list', {
+    p_category_id: categoryId, p_list_id: existing.id, p_revision: existing.revision,
+    p_epoch: existing.epoch, p_ciphertext: existing.ciphertext,
+  });
+  assert.equal(deletedRetry.error?.code, '23505');
+});

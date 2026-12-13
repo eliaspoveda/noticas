@@ -2244,6 +2244,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   markOverdueReminders();
   refreshStatus();
   paintSelection();
+  restoreAddedTaskPulses();
   if (focus) requestAnimationFrame(() => document.querySelector(focus)?.focus());
 }
 // The open menu's task keeps its highlight; a class avoids a :has() check on every card.
@@ -2700,21 +2701,54 @@ function positionFullScreenDialogs() {
   if (activeTaskScreen) positionFullScreenDialog(taskScreen);
   if (activeNote) positionFullScreenDialog(noteScreen);
 }
+// Active new-item pulses, kept across a board redraw so a sync or re-render doesn't cut a landing glow short.
+const addedTaskPulses = new Map();
+const TASK_ADDED_DURATION = 420;
+const TASK_SAVED_DURATION = 1400;
+function applyAddedTaskPulse(card, id, pulse, elapsed = 0) {
+  const { saved } = pulse;
+  const settle = saved ? 'task-saved-settle' : 'task-added-settle';
+  card.classList.add('task-added');
+  card.classList.toggle('task-saved', saved);
+  const highlight = card.querySelector(':scope > .task-highlight');
+  const check = card.querySelector('.task-check > span');
+  if (elapsed > 0) {
+    if (highlight) highlight.style.animationDelay = `-${elapsed}ms`;
+    if (check) check.style.animationDelay = saved ? `calc(var(--duration-quick) - ${elapsed}ms)` : `-${elapsed}ms`;
+  }
+  card.addEventListener('animationend', function done(event) {
+    if (event.animationName !== settle) return;
+    card.classList.remove('task-added', 'task-saved');
+    if (highlight) highlight.style.animationDelay = '';
+    if (check) check.style.animationDelay = '';
+    if (addedTaskPulses.get(id) === pulse) addedTaskPulses.delete(id);
+    card.removeEventListener('animationend', done);
+  });
+}
 // A new task lands with the add sound's pop: its box springs in and the row glows for a moment.
 // `saved` holds the glow longer, for a task whose sheet just closed: the eye is still coming back to the board.
 function markAddedTasks(ids, { saved = false } = {}) {
   if (reduce.matches) return;
-  const settle = saved ? 'task-saved-settle' : 'task-added-settle';
+  const now = performance.now();
+  const duration = saved ? TASK_SAVED_DURATION : TASK_ADDED_DURATION;
   for (const id of ids) {
+    const pulse = { saved, startedAt: now, duration };
+    addedTaskPulses.set(id, pulse);
     const card = app.querySelector(`[data-task="${CSS.escape(id)}"]`);
-    if (!card) continue;
-    card.classList.add('task-added');
-    card.classList.toggle('task-saved', saved);
-    card.addEventListener('animationend', function done(event) {
-      if (event.animationName !== settle) return;
-      card.classList.remove('task-added', 'task-saved');
-      card.removeEventListener('animationend', done);
-    });
+    if (card) applyAddedTaskPulse(card, id, pulse, 0);
+  }
+}
+function restoreAddedTaskPulses() {
+  if (reduce.matches || !addedTaskPulses.size) return;
+  const now = performance.now();
+  for (const [id, pulse] of [...addedTaskPulses]) {
+    const elapsed = now - pulse.startedAt;
+    if (elapsed >= pulse.duration) {
+      addedTaskPulses.delete(id);
+      continue;
+    }
+    const card = app.querySelector(`[data-task="${CSS.escape(id)}"]`);
+    if (card && !card.classList.contains('task-added')) applyAddedTaskPulse(card, id, pulse, elapsed);
   }
 }
 function revealTask(card, block = 'nearest') {
@@ -3292,11 +3326,15 @@ function addTask(listId, { after = '' } = {}) {
       }
       refreshSortedTaskCards(listId);
       markAddedTasks([id, ...children.map(child => child.id)]);
-      const saved = activeTasks.querySelector(`[data-task="${id}"] ${taskOpenSelector()}`);
+      const savedCard = activeTasks.querySelector(`[data-task="${id}"]`);
+      const saved = savedCard?.querySelector(taskOpenSelector());
       // Enter saves the task and starts the next one, as it does for subtasks.
       if (submit) addTask(listId, { after: id });
-      else if (escape) focusQuietly(saved);
-      else if (focus) saved?.focus({ preventScroll: true });
+      else {
+        if (savedCard && isSortedList(current()?.lists.find(item => item.id === listId))) revealTask(savedCard);
+        if (escape) focusQuietly(saved);
+        else if (focus) saved?.focus({ preventScroll: true });
+      }
     } else {
       draftCard.classList.remove('task-editing', 'task-edit-panel');
       collapseInlinePanel(draft, () => draft.remove());
@@ -4438,7 +4476,10 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
       else if (parentId) { /* The parent opens below. */ }
       else if (isNew) {
         // Point out the task the sheet just saved, now that the board is back in view.
-        if (action === 'save' && restored && addedId) markAddedTasks([addedId], { saved: true });
+        if (action === 'save' && restored && addedId) {
+          revealTask(restored);
+          markAddedTasks([addedId], { saved: true });
+        }
         app.querySelector(addTaskSelector(restored?.dataset.listId ?? listId))?.focus({ preventScroll: true });
       } else restored?.querySelector(taskOpenSelector())?.focus({ preventScroll: true });
       if (!android && !historyBackPending) {

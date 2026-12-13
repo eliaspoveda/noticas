@@ -118,6 +118,7 @@ public final class MainActivity extends Activity
     private RecyclerView boardRecycler;
     private LinearLayout emptyCategoryView;
     private LinearLayout noticeBanner;
+    private ToastStack toasts;
     private String noticeKey = "";
     private FrameLayout fabView;
     private NoticasIcons.IconView fabIcon;
@@ -199,7 +200,14 @@ public final class MainActivity extends Activity
 
         pendingIntent = getIntent();
         loadLocalAndRender(true);
+    }
 
+    // Notifications are asked for when a reminder is first set, as the web board's reminderSaved does, not at launch.
+    private void requestNotificationsForReminder(JSONObject action) {
+        String type = action.optString("type");
+        boolean setsReminder = ("task.reminder".equals(type) || "task.add".equals(type))
+                && action.optJSONObject("reminder") != null;
+        if (!setsReminder) return;
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
@@ -291,7 +299,9 @@ public final class MainActivity extends Activity
         try {
             JSONObject obj = new JSONObject(raw);
             if (!obj.optBoolean("ok")) {
-                Toast.makeText(this, obj.optString("error", "Operation failed"), Toast.LENGTH_LONG).show();
+                String error = obj.optString("error", "Operation failed");
+                if (toasts != null && boardOverlay != null && boardOverlay.isAttachedToWindow()) toasts.showTimed(error, true);
+                else Toast.makeText(this, error, Toast.LENGTH_LONG).show();
                 if (boardAdapter != null) boardAdapter.stopAllRefreshIndicators();
                 return;
             }
@@ -530,6 +540,8 @@ public final class MainActivity extends Activity
         });
         boardOverlay.addView(fabView, new FrameLayout.LayoutParams(
                 UiStyle.dp(this, 56), UiStyle.dp(this, 56), Gravity.BOTTOM | Gravity.END));
+        toasts = new ToastStack(this, boardOverlay);
+        toasts.setTheme(palette, fonts);
 
         rootContainer.addView(boardOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -541,6 +553,7 @@ public final class MainActivity extends Activity
         long nowMs = System.currentTimeMillis();
 
         boardOverlay.setBackgroundColor(palette.background);
+        if (toasts != null) toasts.setTheme(palette, fonts);
         boardColumn.setBackgroundColor(palette.background);
         boardRecycler.setBackgroundColor(palette.background);
         syncBar.setBackgroundColor(palette.accent);
@@ -928,6 +941,11 @@ public final class MainActivity extends Activity
         int bannerRoom = bannerVisible ? noticeBanner.getHeight() + UiStyle.dp(this, 12) : 0;
         flp.bottomMargin = baseBottom + UiStyle.dp(this, 16) + bannerRoom;
         fabView.setLayoutParams(flp);
+        // Toasts float 12dp above the + button (styles.css: --fab-bottom + --fab-height + 12px).
+        if (toasts != null) {
+            toasts.place(flp.bottomMargin + UiStyle.dp(this, 56) + UiStyle.dp(this, 12),
+                    getResources().getDisplayMetrics().widthPixels);
+        }
     }
 
     private JSONObject getCurrentVisibleList() {
@@ -1401,6 +1419,9 @@ public final class MainActivity extends Activity
     @Override
     public void dispatch(JSONObject action) {
         playActionSound(action);
+        requestNotificationsForReminder(action);
+        Runnable toast = undoToastFor(action);
+        if (toast != null) mainHandler.postDelayed(toast, 60);
         ioPool.execute(() -> {
             String raw = NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis());
             mainHandler.post(() -> {
@@ -1410,6 +1431,116 @@ public final class MainActivity extends Activity
                 }
             });
         });
+    }
+
+    // The toast a change shows, with its Undo, as the web board stages it for the same action (app.js banners).
+    private Runnable undoToastFor(JSONObject action) {
+        if (toasts == null) return null;
+        String type = action.optString("type");
+        String id = action.optString("id");
+        try {
+            switch (type) {
+                case "task.delete": {
+                    JSONObject task = findTaskObj(id, null);
+                    if (task == null) return null;
+                    String name = TaskOrder.itemName(task);
+                    return () -> toasts.showUndo("“" + name + "” deleted.", () -> undoDelete(id));
+                }
+                case "list.delete": {
+                    JSONObject list = findListObj(id);
+                    if (list == null) return null;
+                    String name = list.optString("name");
+                    return () -> toasts.showUndo("“" + name + "” deleted.", () -> undoDelete(id));
+                }
+                case "category.delete": {
+                    JSONObject cat = findCategoryObj(id);
+                    if (cat == null) return null;
+                    String name = cat.optString("name");
+                    return () -> toasts.showUndo("“" + name + "” deleted.", () -> undoDelete(id));
+                }
+                case "task.reminder": {
+                    JSONObject task = findTaskObj(id, null);
+                    JSONObject previous = task != null ? task.optJSONObject("reminder") : null;
+                    if (previous == null || action.optJSONObject("reminder") != null) return null;
+                    JSONObject restore = new JSONObject().put("type", "task.reminder").put("id", id).put("reminder", previous);
+                    return () -> toasts.showUndo("Reminder removed.", () -> undoWith(restore));
+                }
+                case "task.images": {
+                    JSONObject task = findTaskObj(id, null);
+                    JSONArray before = task != null ? task.optJSONArray("images") : null;
+                    JSONArray after = action.optJSONArray("images");
+                    if (before == null || (after != null && after.length() >= before.length())) return null;
+                    JSONObject restore = new JSONObject().put("type", "task.images").put("id", id)
+                            .put("images", new JSONArray(before.toString()));
+                    return () -> toasts.showUndo("Image removed.", () -> undoWith(restore));
+                }
+                case "list.delete-completed": {
+                    JSONObject list = findListObj(id);
+                    JSONArray tasks = list != null ? list.optJSONArray("tasks") : null;
+                    if (tasks == null) return null;
+                    JSONArray items = new JSONArray();
+                    for (int i = 0; i < tasks.length(); i++) {
+                        JSONObject t = tasks.optJSONObject(i);
+                        if (t != null && t.optBoolean("done")) {
+                            items.put(new JSONObject().put("index", i).put("task", new JSONObject(t.toString())));
+                        }
+                    }
+                    int n = items.length();
+                    if (n == 0) return null;
+                    JSONObject restore = new JSONObject().put("type", "list.restore-completed").put("id", id).put("items", items);
+                    return () -> toasts.showUndo("Deleted " + n + " completed " + (n == 1 ? "task" : "tasks") + ".",
+                            () -> undoWith(restore));
+                }
+                case "list.kind": {
+                    JSONObject list = findListObj(id);
+                    if (list == null) return null;
+                    String name = list.optString("name");
+                    String kind = action.optString("kind");
+                    String was = "notes".equals(list.optString("kind")) ? "notes" : "tasks";
+                    JSONObject restore = new JSONObject().put("type", "list.kind").put("id", id).put("kind", was);
+                    String message = "notes".equals(kind) ? "“" + name + "” now holds notes." : "“" + name + "” now holds tasks.";
+                    return () -> toasts.showUndo(message, () -> undoWith(restore));
+                }
+                default:
+                    return null;
+            }
+        } catch (JSONException e) {
+            return null;
+        }
+    }
+
+    private void undoDelete(String entityId) {
+        try {
+            undoWith(new JSONObject().put("type", "undo").put("id", entityId));
+        } catch (JSONException ignored) {}
+    }
+
+    private void undoWith(JSONObject restore) {
+        if (hapticsEnabled && boardOverlay != null) boardOverlay.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
+        Sounds.play("undo");
+        String type = restore.optString("type");
+        if ("undo".equals(type)) {
+            dispatch(restore);
+            return;
+        }
+        // Not "undo" itself, so the action's own sound is skipped: undo already played.
+        ioPool.execute(() -> {
+            String raw = NoticasCore.nativeTransition(storageDir, restore.toString(), System.currentTimeMillis());
+            mainHandler.post(() -> {
+                applyCoreResponse(raw);
+                if (BuildConfig.AUTHENTICATED && signedIn) requestSync();
+            });
+        });
+    }
+
+    private JSONObject findCategoryObj(String id) {
+        JSONArray cats = board != null ? board.optJSONArray("categories") : null;
+        if (cats == null) return null;
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.optJSONObject(i);
+            if (c != null && id.equals(c.optString("id"))) return c;
+        }
+        return null;
     }
 
     private static int countTasks(JSONObject list, boolean done) {
@@ -1482,7 +1613,7 @@ public final class MainActivity extends Activity
             }
             case "task.add": Sounds.play("add"); return;
             case "task.delete": Sounds.play("delete"); return;
-            case "undo": Sounds.play("undo"); return;
+            case "undo": return; // undoWith plays it
             case "list.delete-completed": case "workspace.delete-completed": Sounds.play("delete"); return;
             case "task.move": Sounds.play("drop"); return;
             case "list.add": Sounds.play("listAdd"); return;

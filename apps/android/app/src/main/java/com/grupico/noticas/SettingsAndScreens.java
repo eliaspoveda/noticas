@@ -689,10 +689,13 @@ final class SettingsAndScreens {
         signOutBtn.setText("Sign out");
         UiStyle.styleSecondaryButton(signOutBtn, ctx, p, fonts);
         signOutBtn.setOnClickListener(v -> {
-            String msg = host.hasPendingSync()
-                    ? "You have local changes that have not synced yet. Signing out will discard unsynced changes on this device."
-                    : "Sign out of " + host.accountEmail() + " on this device?";
-            UiStyle.showConfirmDialog(ctx, p, fonts, "Sign out", msg, "Cancel", "Sign out", host.hasPendingSync(), () -> {
+            // Web wording (signOutTitle, signOutDetail). Unlike the web, signing out here deletes this device's copy,
+            // so unsynced changes are lost and the warning says so.
+            boolean pending = host.hasPendingSync();
+            String msg = pending
+                    ? "Some changes on this device haven’t synced yet. Signing out deletes them from this device."
+                    : "You’ll need to sign in again to see your tasks.";
+            UiStyle.showConfirmDialog(ctx, p, fonts, "Sign out?", msg, "Cancel", pending ? "Sign out anyway" : "Sign out", pending, () -> {
                 dlg.dismiss();
                 host.requestSignOut();
             });
@@ -1324,6 +1327,7 @@ final class SettingsAndScreens {
                 }
                 restore.setOnClickListener(v -> {
                     try {
+                        Sounds.play("undo");
                         host.dispatch(new JSONObject().put("type", "undo").put("id", id));
                         redraw.run();
                     } catch (JSONException ignored) {}

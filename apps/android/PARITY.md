@@ -92,7 +92,10 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
       note text at 13px in ink; the tab strip's 48px tabs, gap under the title, 12px right inset and edge fade.
 - [x] Haptics: confirm only on complete; step (SEGMENT_TICK) on list landing and category change; pickup and slot
       in drags, as the WebView bridge mapped them.
-- [ ] Back button order (W app.js:7239-7256): cancel drag, dialog dirty check, sign-in → landing.
+- [~] Back button order (W app.js:7239-7256): with nothing open, Back sends the app to the background (moveTaskToBack)
+      as the WebView app did, instead of closing it; a list's rename takes Back first; pages, dialogs, menus, the
+      reminder picker, search and the category editor's dirty check each handle their own Back. Open: Back during a
+      drag (rare with a finger down), sign-in → landing (auth build).
 
 ## Also fixed on the way
 - Actions the Rust core rejected, so the change silently did nothing: `haptics.set` (now `haptics`), `list.sort` with

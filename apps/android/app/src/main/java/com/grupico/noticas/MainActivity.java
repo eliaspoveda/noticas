@@ -169,6 +169,12 @@ public final class MainActivity extends Activity
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Back with nothing open sends the app to the background instead of closing it, as the WebView app did, so it
+        // comes back where it was. Callbacks registered later (a list's rename) take Back first.
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> moveTaskToBack(true));
+        }
         storageDir = getFilesDir().getAbsolutePath();
         uiPrefs = getSharedPreferences("noticas_ui", MODE_PRIVATE);
         // Sound stays off until the person turns it on; with no choice yet the board asks once (sounds.js).
@@ -1384,7 +1390,7 @@ public final class MainActivity extends Activity
             boardAdapter.finishRename(true);
             return;
         }
-        super.onBackPressed();
+        moveTaskToBack(true);
     }
 
     @Override

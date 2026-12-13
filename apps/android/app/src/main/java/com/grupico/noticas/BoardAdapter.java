@@ -53,6 +53,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         /** A box was ticked or unticked; its motion has started, and the last subtask ticks `lastTickMs` from now. */
         void onToggleTask(String taskId, boolean completing, long lastTickMs);
         void onOpenItem(String listId, String taskId, boolean isNotes);
+        /** The reminder chip on a task opens the reminder picker (reminderChipHTML's task.reminder). */
+        void onReminderChip(String taskId);
         void onReorderTask(String taskId, String targetListId, String afterTaskId, boolean first);
         void onRefreshSync();
         void loadImageAsync(String listSharedId, JSONObject imageRef, Consumer<byte[]> onLoaded);
@@ -683,6 +685,13 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             pop.start();
         }
 
+        private android.graphics.drawable.Drawable pressedBackground() {
+            android.graphics.drawable.StateListDrawable d = new android.graphics.drawable.StateListDrawable();
+            d.addState(new int[]{android.R.attr.state_pressed}, new android.graphics.drawable.ColorDrawable(palette.selection));
+            d.addState(new int[]{}, new android.graphics.drawable.ColorDrawable(0x00000000));
+            return d;
+        }
+
         // completion-glow: the row warms to 5% ink at 27% of 540ms and back.
         private void glowRow(View slice, long delay) {
             int base = palette.surface;
@@ -849,7 +858,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 det.setTypeface(fonts.regular);
                 det.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
                 det.setLineSpacing(UiStyle.dp(ctx, 2), 1f);
-                det.setMaxLines(3);
+                // A long description shows its first 6 lines on the card (note-text-lines), as a note's text does.
+                det.setMaxLines(6);
                 det.setEllipsize(TextUtils.TruncateAt.END);
                 det.setTextColor(palette.detailInk);
                 det.setPadding(0, UiStyle.dp(ctx, 2), 0, 0);
@@ -890,7 +900,14 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     rlp.leftMargin = UiStyle.dp(ctx, 6);
                     remRow.addView(rep, rlp);
                 }
-                textCol.addView(remRow);
+                if (!row.isViewer) {
+                    remRow.setBackground(pressedBackground());
+                    remRow.setMinimumHeight(UiStyle.dp(ctx, 32));
+                    remRow.setOnClickListener(v -> listener.onReminderChip(row.taskId));
+                    LinearLayout.LayoutParams rrlp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    textCol.addView(remRow, rrlp);
+                } else textCol.addView(remRow);
             }
 
             slice.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));

@@ -1435,6 +1435,21 @@ public final class MainActivity extends Activity
     }
 
     @Override
+    public void onReminderChip(String taskId) {
+        JSONObject[] listOut = new JSONObject[1];
+        JSONObject task = findTaskObj(taskId, listOut);
+        if (task == null) return;
+        boolean shared = listOut[0] != null && !listOut[0].optString("sharedId").isEmpty();
+        ReminderPickerDialog.show(this, task.optJSONObject("reminder"), shared, weekStartsMonday, use24Hour,
+                hapticsEnabled, palette, fonts, chosen -> {
+                    try {
+                        dispatch(new JSONObject().put("type", "task.reminder").put("id", taskId)
+                                .put("reminder", chosen != null ? chosen : JSONObject.NULL));
+                    } catch (JSONException ignored) {}
+                });
+    }
+
+    @Override
     public void onOpenItem(String listId, String taskId, boolean isNotes) {
         openTaskById(taskId);
     }

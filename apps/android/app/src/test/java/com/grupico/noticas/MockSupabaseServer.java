@@ -759,6 +759,8 @@ final class MockSupabaseServer implements AutoCloseable {
                         .put("payload", p.getString("p_payload"))
                         .put("signature", p.getString("p_signature")));
                 handoverRequests.remove(lid);
+                // As the migration: the owner before is no longer on the list.
+                listMembers.removeIf(m -> lid.equals(m.optString("list_id")) && oldOwner.equals(m.optString("user_id")));
                 sendJson(ex, 200, JSONObject.quote("taken"));
                 return;
             }

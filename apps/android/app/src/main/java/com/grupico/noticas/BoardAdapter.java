@@ -720,6 +720,87 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             rows.clear();
             rows.addAll(next);
             diff.dispatchUpdatesTo(this);
+            if (recycler != null) recycler.post(this::updateNoteClamps);
+        }
+
+        // note-clamp.js: a notes list shares its height among its notes' text. Notes that fit show whole; when they
+        // don't all fit, the taller ones share what's left equally, never below 6 lines. -1 means unclamped.
+        private java.util.Map<String, Integer> noteLines = new java.util.HashMap<>();
+        private boolean watchingSize;
+
+        private void updateNoteClamps() {
+            RecyclerView rv = recycler;
+            if (rv == null || currentList == null || !"notes".equals(currentList.optString("kind"))) return;
+            if (!watchingSize) {
+                watchingSize = true;
+                rv.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                    if (r - l != or - ol || b - t != ob - ot) v.post(this::updateNoteClamps);
+                });
+            }
+            Context ctx = rv.getContext();
+            int w = rv.getWidth() - rv.getPaddingLeft() - rv.getPaddingRight() - UiStyle.dp(ctx, 24);
+            int budget = rv.getHeight() - rv.getPaddingTop() - rv.getPaddingBottom();
+            if (w <= 0 || budget <= 0) return;
+            float density = ctx.getResources().getDisplayMetrics().scaledDensity;
+            android.text.TextPaint titlePaint = new android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            titlePaint.setTypeface(fonts.semiBold);
+            titlePaint.setTextSize(15 * density);
+            android.text.TextPaint bodyPaint = new android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            bodyPaint.setTypeface(fonts.regular);
+            bodyPaint.setTextSize(13 * density);
+            float lineHeight = bodyPaint.getFontSpacing() + UiStyle.dp(ctx, 2);
+            final int minLines = 6;
+            List<String> ids = new ArrayList<>();
+            List<Integer> textHeights = new ArrayList<>();
+            int total = 0, totalText = 0;
+            for (Row row : rows) {
+                if (row.type != ITEM_NOTE) continue;
+                int card = UiStyle.dp(ctx, 32) + (row.topGap ? UiStyle.dp(ctx, 8) : 0);
+                if (!row.title.isEmpty()) card += layoutHeight(row.title, titlePaint, w, UiStyle.dp(ctx, 3));
+                if (row.images != null && row.images.length() > 0) card += UiStyle.dp(ctx, 128);
+                if (row.details.isEmpty()) {
+                    total += card;
+                    continue;
+                }
+                int h = layoutHeight(formatBullets(row.details), bodyPaint, w, UiStyle.dp(ctx, 2));
+                card += h + (row.title.isEmpty() ? 0 : UiStyle.dp(ctx, 4));
+                total += card;
+                totalText += h;
+                ids.add(row.taskId);
+                textHeights.add(h);
+            }
+            java.util.Map<String, Integer> next = new java.util.HashMap<>();
+            if (total > budget) {
+                int remaining = budget - (total - totalText);
+                Integer[] order = new Integer[ids.size()];
+                for (int i = 0; i < order.length; i++) order[i] = i;
+                java.util.Arrays.sort(order, (a, b) -> Integer.compare(textHeights.get(a), textHeights.get(b)));
+                int left = order.length;
+                for (int k = 0; k < order.length; k++) {
+                    int i = order[k];
+                    if (remaining <= 0) { next.put(ids.get(i), minLines); continue; }
+                    float fair = remaining / (float) left;
+                    if (textHeights.get(i) <= fair) {
+                        next.put(ids.get(i), -1);
+                        remaining -= textHeights.get(i);
+                        left--;
+                    } else {
+                        int limit = Math.max(minLines, (int) Math.floor(fair / lineHeight));
+                        for (int j = k; j < order.length; j++) next.put(ids.get(order[j]), limit);
+                        break;
+                    }
+                }
+            } else {
+                for (String id : ids) next.put(id, -1);
+            }
+            if (next.equals(noteLines)) return;
+            noteLines = next;
+            for (int i = 0; i < rows.size(); i++) if (rows.get(i).type == ITEM_NOTE) notifyItemChanged(i);
+        }
+
+        private int layoutHeight(CharSequence text, android.text.TextPaint paint, int width, int spacingAdd) {
+            return android.text.StaticLayout.Builder.obtain(text, 0, text.length(), paint, width)
+                    .setLineSpacing(spacingAdd, 1f).setIncludePad(true).build().getHeight();
         }
 
         // The task's open subtasks tick in turn from the top, 70ms apart, closer for many so all fit in 400ms
@@ -1041,10 +1122,12 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 TextView body = new TextView(ctx);
                 body.setText(formatBullets(row.details));
                 body.setTypeface(fonts.regular);
+                // With no title the text names the note, in the title's ink but at the text's size (13px).
                 boolean promoted = row.title.isEmpty();
-                body.setTextSize(TypedValue.COMPLEX_UNIT_SP, promoted ? 15 : 13);
-                body.setLineSpacing(UiStyle.dp(ctx, promoted ? 3 : 2), 1f);
-                body.setMaxLines(promoted ? 8 : 6);
+                body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                body.setLineSpacing(UiStyle.dp(ctx, 2), 1f);
+                Integer lines = noteLines.get(row.taskId);
+                body.setMaxLines(lines == null ? 6 : lines < 0 ? Integer.MAX_VALUE : lines);
                 body.setEllipsize(TextUtils.TruncateAt.END);
                 body.setTextColor(promoted ? palette.foreground : palette.detailInk);
                 if (!promoted) body.setPadding(0, UiStyle.dp(ctx, 4), 0, 0);

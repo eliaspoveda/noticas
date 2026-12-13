@@ -617,10 +617,27 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         }
 
         void bindList(JSONObject list, boolean is24Hour) {
+            // A page given another list, as when the lists are reordered, is drawn afresh: its rows' animations
+            // wouldn't run while it is off screen and would leave the old list's rows showing.
+            boolean otherList = currentList != null && list != null
+                    && !currentList.optString("id").equals(list.optString("id"));
             this.currentList = list;
             this.is24Hour = is24Hour;
+            if (otherList && recycler != null && recycler.getItemAnimator() != null) {
+                recycler.getItemAnimator().endAnimations();
+            }
+            freshRebuild = otherList;
             rebuild();
+            freshRebuild = false;
+            // An off-screen page told of the change lays itself out again once it is back on screen.
+            if (otherList && recycler != null) {
+                RecyclerView rv = recycler;
+                rv.requestLayout();
+                rv.post(rv::requestLayout);
+            }
         }
+
+        private boolean freshRebuild;
 
         private boolean inCompletedSection(int position) {
             for (int i = position - 1; i >= 0; i--) {
@@ -736,6 +753,13 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 }
             }
 
+            if (freshRebuild) {
+                rows.clear();
+                rows.addAll(next);
+                notifyDataSetChanged();
+                if (recycler != null) recycler.post(this::updateNoteClamps);
+                return;
+            }
             DiffUtil.DiffResult diff = DiffUtil.calculateDiff(new DiffUtil.Callback() {
                 @Override public int getOldListSize() { return rows.size(); }
                 @Override public int getNewListSize() { return next.size(); }

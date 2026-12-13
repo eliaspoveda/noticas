@@ -59,7 +59,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         void onReminderChip(String taskId);
         /** An image on a card opens the viewer at that image. */
         void onOpenImage(String taskId, String listSharedId, JSONArray images, int index);
-        void onReorderTask(String taskId, String targetListId, String afterTaskId, boolean first);
+        /** parentId: the task it becomes a subtask of, "" for the top level, null to leave as is (notes). */
+        void onReorderTask(String taskId, String targetListId, String afterTaskId, boolean first, String parentId);
         void onRefreshSync();
         void loadImageAsync(String listSharedId, JSONObject imageRef, Consumer<byte[]> onLoaded);
     }
@@ -1289,6 +1290,40 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0) {
                 private int dragFrom = -1;
                 private int dragTo = -1;
+                private Row dragRow;
+                // task-drag.js: a task dragged 40px right nests under the task above, 20px left comes out to the top.
+                private float dragDx;
+                private String origParent;
+                private String targetParent;
+                private float shownOffset;
+                // A parent's subtasks travel drawn under it and come back where it lands.
+                private final List<Row> carried = new ArrayList<>();
+                private final List<android.graphics.Bitmap> carriedShots = new ArrayList<>();
+
+                private boolean isOpenTask(int i) {
+                    return i >= 0 && i < rows.size() && rows.get(i).type == ITEM_TASK && !rows.get(i).done;
+                }
+
+                // The top-level task a row belongs to: itself, or the parent above a subtask.
+                private String rootOf(int i) {
+                    for (int k = i; k >= 0; k--) {
+                        Row r = rows.get(k);
+                        if (r == dragRow) continue;
+                        if (r.type != ITEM_TASK) return null;
+                        if (!r.isSubtask) return r.taskId;
+                    }
+                    return null;
+                }
+
+                private String computeTarget(int at, Context ctx) {
+                    if (dragRow == null || dragRow.type != ITEM_TASK || !carried.isEmpty()) return null;
+                    String root = isOpenTask(at - 1) && rows.get(at - 1).listId.equals(dragRow.listId) ? rootOf(at - 1) : null;
+                    if (root == null || root.equals(dragRow.taskId)) return null;
+                    boolean belowInGroup = isOpenTask(at + 1) && rows.get(at + 1).isSubtask && root.equals(rootOf(at + 1));
+                    float distance = UiStyle.dp(ctx, dragDx > 0 ? 40 : 20);
+                    int indent = Math.abs(dragDx) < distance ? 0 : (dragDx > 0 ? 1 : -1);
+                    return belowInGroup || indent > 0 || (indent == 0 && root.equals(origParent)) ? root : null;
+                }
 
                 @Override
                 public int getMovementFlags(@NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder vh) {
@@ -1296,7 +1331,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     if (pos < 0 || pos >= rows.size()) return 0;
                     Row r = rows.get(pos);
                     if ((r.type != ITEM_TASK && r.type != ITEM_NOTE) || r.done || r.isViewer) return 0;
-                    return makeMovementFlags(ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0);
+                    int sideways = r.type == ITEM_TASK ? ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT : 0;
+                    return makeMovementFlags(ItemTouchHelper.UP | ItemTouchHelper.DOWN | sideways, 0);
                 }
 
                 @Override
@@ -1311,6 +1347,79 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         outline.setStroke(UiStyle.dp(v.getContext(), 2), palette.accent);
                         v.setForeground(outline);
                         v.animate().scaleX(1.04f).scaleY(1.04f).setDuration(160).setInterpolator(EASE_MOVE).start();
+                        int pos = viewHolder.getAdapterPosition();
+                        dragRow = pos >= 0 && pos < rows.size() ? rows.get(pos) : null;
+                        dragDx = 0;
+                        shownOffset = 0;
+                        origParent = dragRow != null && dragRow.isSubtask ? rootOf(pos) : null;
+                        targetParent = origParent;
+                        carried.clear();
+                        carriedShots.clear();
+                        if (dragRow != null && dragRow.type == ITEM_TASK && !dragRow.isSubtask
+                                && v.getParent() instanceof RecyclerView) {
+                            RecyclerView rv = (RecyclerView) v.getParent();
+                            int n = 0;
+                            while (pos + 1 + n < rows.size() && rows.get(pos + 1 + n).type == ITEM_TASK
+                                    && rows.get(pos + 1 + n).isSubtask) {
+                                Row child = rows.get(pos + 1 + n);
+                                carried.add(child);
+                                RecyclerView.ViewHolder cvh = rv.findViewHolderForAdapterPosition(pos + 1 + n);
+                                if (cvh != null && cvh.itemView.getWidth() > 0) {
+                                    View cv = cvh.itemView;
+                                    android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(
+                                            cv.getWidth(), cv.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
+                                    cv.draw(new Canvas(b));
+                                    carriedShots.add(b);
+                                }
+                                n++;
+                            }
+                            if (n > 0) {
+                                rows.subList(pos + 1, pos + 1 + n).clear();
+                                notifyItemRangeRemoved(pos + 1, n);
+                            }
+                        }
+                    }
+                }
+
+                @Override
+                public void onChildDraw(@NonNull Canvas c, @NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder vh,
+                                        float dX, float dY, int actionState, boolean isActive) {
+                    if (actionState != ItemTouchHelper.ACTION_STATE_DRAG || dragRow == null || !isActive) {
+                        super.onChildDraw(c, rv, vh, dX, dY, actionState, isActive);
+                        return;
+                    }
+                    Context ctx = rv.getContext();
+                    dragDx = dX;
+                    int at = vh.getAdapterPosition();
+                    if (at >= 0) {
+                        String t = computeTarget(at, ctx);
+                        if (!java.util.Objects.equals(t, targetParent)) {
+                            targetParent = t;
+                            if (hapticsEnabled) rv.performHapticFeedback(UiStyle.haptic("slot"));
+                        }
+                    }
+                    // The row snaps to where it will land, a subtask's indent or the top level's, and leans a little
+                    // toward the finger.
+                    float indent = UiStyle.dp(ctx, 38);
+                    float goal = (targetParent != null ? indent : 0) - (dragRow.isSubtask ? indent : 0);
+                    shownOffset += (goal - shownOffset) * .35f;
+                    if (Math.abs(goal - shownOffset) < 1f) shownOffset = goal;
+                    else rv.postInvalidateOnAnimation();
+                    float lean = Math.max(-UiStyle.dp(ctx, 12), Math.min(UiStyle.dp(ctx, 12), dX * .25f));
+                    super.onChildDraw(c, rv, vh, shownOffset + lean, dY, actionState, isActive);
+                }
+
+                @Override
+                public void onChildDrawOver(@NonNull Canvas c, @NonNull RecyclerView rv, RecyclerView.ViewHolder vh,
+                                            float dX, float dY, int actionState, boolean isActive) {
+                    super.onChildDrawOver(c, rv, vh, dX, dY, actionState, isActive);
+                    if (actionState != ItemTouchHelper.ACTION_STATE_DRAG || vh == null || carriedShots.isEmpty()) return;
+                    View v = vh.itemView;
+                    float x = v.getLeft() + v.getTranslationX();
+                    float y = v.getBottom() + v.getTranslationY();
+                    for (android.graphics.Bitmap b : carriedShots) {
+                        c.drawBitmap(b, x, y, null);
+                        y += b.getHeight();
                     }
                 }
 
@@ -1337,20 +1446,53 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     super.clearView(rv, vh);
                     vh.itemView.setForeground(null);
                     vh.itemView.animate().scaleX(1f).scaleY(1f).setDuration(160).setInterpolator(EASE_MOVE).start();
-                    if (dragFrom != -1 && dragTo != -1 && dragFrom != dragTo && dragTo < rows.size()) {
-                        if (hapticsEnabled) {
-                            vh.itemView.performHapticFeedback(HapticFeedbackConstants.GESTURE_END);
-                        }
-                        Row moved = rows.get(dragTo);
-                        Row prev = dragTo > 0 ? rows.get(dragTo - 1) : null;
-                        if (prev != null && (prev.type == ITEM_TASK || prev.type == ITEM_NOTE) && !prev.done) {
-                            listener.onReorderTask(moved.taskId, moved.listId, prev.taskId, false);
+                    int at = vh.getAdapterPosition();
+                    Row moved = dragRow;
+                    if (at < 0 || moved == null || at >= rows.size() || rows.get(at) != moved) {
+                        resetDrag();
+                        return;
+                    }
+                    String parent = computeTarget(at, rv.getContext());
+                    // A parent moves as a group: dropped between another parent and its subtasks, it goes past them.
+                    int anchor = at - 1;
+                    if (!carried.isEmpty() && isOpenTask(at + 1) && rows.get(at + 1).isSubtask) {
+                        boolean down = dragFrom != -1 && at > dragFrom;
+                        if (down) {
+                            anchor = at + 1;
+                            while (isOpenTask(anchor + 1) && rows.get(anchor + 1).isSubtask) anchor++;
                         } else {
-                            listener.onReorderTask(moved.taskId, moved.listId, null, true);
+                            while (anchor >= 0 && isOpenTask(anchor) && rows.get(anchor).isSubtask) anchor--;
+                            anchor--;
                         }
                     }
+                    if (!carried.isEmpty()) {
+                        rows.addAll(at + 1, carried);
+                        notifyItemRangeInserted(at + 1, carried.size());
+                    }
+                    boolean placeChanged = dragFrom != -1 && dragTo != -1 && dragFrom != dragTo;
+                    boolean parentChanged = moved.type == ITEM_TASK && !java.util.Objects.equals(parent, origParent);
+                    if (placeChanged || parentChanged) {
+                        if (hapticsEnabled) vh.itemView.performHapticFeedback(HapticFeedbackConstants.GESTURE_END);
+                        String parentArg = moved.type == ITEM_TASK ? (parent != null ? parent : "") : null;
+                        Row prev = anchor >= 0 && anchor < rows.size() ? rows.get(anchor) : null;
+                        if (prev != null && prev != moved && (prev.type == ITEM_TASK || prev.type == ITEM_NOTE) && !prev.done) {
+                            listener.onReorderTask(moved.taskId, moved.listId, prev.taskId, false, parentArg);
+                        } else {
+                            listener.onReorderTask(moved.taskId, moved.listId, null, true, parentArg);
+                        }
+                    }
+                    resetDrag();
+                }
+
+                private void resetDrag() {
                     dragFrom = -1;
                     dragTo = -1;
+                    dragRow = null;
+                    origParent = null;
+                    targetParent = null;
+                    carried.clear();
+                    for (android.graphics.Bitmap b : carriedShots) b.recycle();
+                    carriedShots.clear();
                 }
             });
         }

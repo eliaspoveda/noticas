@@ -1528,12 +1528,13 @@ public final class MainActivity extends Activity
     }
 
     @Override
-    public void onReorderTask(String taskId, String targetListId, String afterTaskId, boolean first) {
+    public void onReorderTask(String taskId, String targetListId, String afterTaskId, boolean first, String parentId) {
         try {
             JSONObject act = new JSONObject()
                     .put("type", "task.move")
                     .put("id", taskId)
                     .put("listId", targetListId);
+            if (parentId != null) act.put("parentId", parentId);
             if (first) act.put("first", true);
             else if (afterTaskId != null) act.put("after", afterTaskId);
             dispatch(act);

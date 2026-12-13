@@ -603,7 +603,15 @@ public final class MainActivity extends Activity
         boolean categoryChanged = !activeCatId.equals(lastRenderedCategoryId);
         lastRenderedCategoryId = activeCatId;
 
-        if (listCount > 0) {
+        boolean showingNewList = false;
+        if (listCount > 0 && pendingShowListId != null && indexOfListOrMinus(lists, pendingShowListId) >= 0) {
+            // A list just made on the New list page is shown, as the web's showList does.
+            currentListIndex = indexOfListOrMinus(lists, pendingShowListId);
+            activeListByCategory.put(activeCatId, pendingShowListId);
+            uiPrefs.edit().putString("active_list_" + activeCatId, pendingShowListId).apply();
+            pendingShowListId = null;
+            showingNewList = true;
+        } else if (listCount > 0) {
             String savedListId = getSavedActiveListId(activeCatId);
             if (categoryChanged) {
                 currentListIndex = indexOfList(lists, savedListId);
@@ -628,7 +636,7 @@ public final class MainActivity extends Activity
         } else {
             emptyCategoryView.setVisibility(View.GONE);
             boardRecycler.setVisibility(View.VISIBLE);
-            if (!tabletMode && categoryChanged) {
+            if (!tabletMode && (categoryChanged || showingNewList)) {
                 final int target = currentListIndex;
                 boardRecycler.post(() -> {
                     boardLayoutManager.scrollToPositionWithOffset(target, 0);
@@ -975,6 +983,21 @@ public final class MainActivity extends Activity
             activeListByCategory.put(catId, listId);
             uiPrefs.edit().putString("active_list_" + catId, listId).apply();
         }
+    }
+
+    private String pendingShowListId;
+
+    @Override
+    public void showListWhenAdded(String listId) {
+        pendingShowListId = listId;
+    }
+
+    private static int indexOfListOrMinus(JSONArray lists, String listId) {
+        for (int i = 0; lists != null && i < lists.length(); i++) {
+            JSONObject l = lists.optJSONObject(i);
+            if (l != null && listId.equals(l.optString("id"))) return i;
+        }
+        return -1;
     }
 
     private static int indexOfList(JSONArray lists, String listId) {

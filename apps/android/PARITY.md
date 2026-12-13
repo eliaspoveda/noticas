@@ -57,7 +57,7 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
       (native closes and reopens the dialog), New category button with plus icon, floats only on overflow.
 - [ ] New/Edit category dialog: above the keyboard, auto-fill icon grid 40px/4px gap/20px icons, "Save changes",
       discard prompt, no "Share category…" in it.
-- [ ] New list page: 17px/500 header, no placeholder, auto-width kind options, Create disabled until a name, discard
+- [x] New list page: 17px/500 header, no placeholder, auto-width kind options, Create disabled until a name, discard
       wording "Discard these changes?", arrival animation.
 - [x] Search: placeholder "Search", "Nothing matches.", no hint/heading/clock icons, flat result rows with separators,
       Enter opens first result, save query on close only with matches, keep 10 case-insensitively.

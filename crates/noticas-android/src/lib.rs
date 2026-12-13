@@ -133,6 +133,26 @@ pub(crate) fn local_unreadable() -> Option<&'static str> {
     LOCAL_UNREADABLE.lock().ok().and_then(|v| *v)
 }
 
+// What stopped the last sync, shown as a lasting notice until a sync goes through (app.js attentionNotice), in place
+// of the same message as a toast every 20 seconds. `ended` asks the person to sign in again.
+static SYNC_TROUBLE: std::sync::Mutex<Option<(String, bool)>> = std::sync::Mutex::new(None);
+// The cloud revision another device saved with a newer version of Noticas: it isn't downloaded again until the
+// cloud moves on, since this version can't read it (sync.js pausedForRelease).
+static NEWER_CLOUD: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+const SYNC_PAUSED: &str =
+    "Sync is paused because another device uses a newer version of Noticas. Update Noticas on this device to resume. Your changes here are kept.";
+const SESSION_ENDED: &str = "This session has ended. Sign in again to use this account. Your changes here are kept.";
+
+fn set_sync_trouble(t: Option<(String, bool)>) {
+    if let Ok(mut v) = SYNC_TROUBLE.lock() {
+        *v = t;
+    }
+}
+
+fn sync_trouble() -> Option<(String, bool)> {
+    SYNC_TROUBLE.lock().ok().and_then(|v| v.clone())
+}
+
 fn read_local_store(dir: &Path) -> Option<LocalStore> {
     let Ok(text) = fs::read_to_string(dir.join("workspace.json")) else {
         // No saved copy: a fresh one may be started.
@@ -229,8 +249,9 @@ pub(crate) fn ok_board_response(dir: &Path, store: &LocalStore, acc: Option<&Acc
         "accountId": acc.map(|a| a.id.as_str()).unwrap_or(""),
         // Pictures waiting to go up keep the offline notice up, like changes that haven't synced.
         "hasPendingSync": store.pending || crate::images::waiting(dir) > 0,
-        "syncStatus": if local_unreadable().is_some() { "error" } else { sync_status },
-        "syncError": local_unreadable().unwrap_or(""),
+        "syncStatus": if local_unreadable().is_some() || sync_trouble().is_some() { "error" } else { sync_status },
+        "syncError": local_unreadable().map(str::to_string).or_else(|| sync_trouble().map(|t| t.0)).unwrap_or_default(),
+        "sessionEnded": local_unreadable().is_none() && sync_trouble().is_some_and(|t| t.1),
         "board": store.workspace,
         "theme": theme,
         "pendingReminders": pending_reminders_json(&store.workspace),
@@ -1020,15 +1041,25 @@ fn sign_out_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String
     crate::images::forget(&dir);
     let _ = fs::remove_dir_all(dir.join("images"));
     set_local_unreadable(None);
+    set_sync_trouble(None);
+    if let Ok(mut v) = NEWER_CLOUD.lock() {
+        *v = None;
+    }
     json!({ "ok": true, "signedIn": false }).to_string()
 }
 
 fn ensure_valid_token(dir: &Path, client: &SupabaseClient, acc: &mut AccountState) -> Result<String, String> {
+    valid_token(dir, client, acc, false)
+}
+
+/// The session's access token, refreshed first when it is about to run out, or when `force`: the server turned it
+/// down before its time.
+fn valid_token(dir: &Path, client: &SupabaseClient, acc: &mut AccountState, force: bool) -> Result<String, String> {
     let sess_str = serde_json::to_string(&acc.session).unwrap_or_default();
     trust_saved_session(Some(&sess_str));
     let now_sec = now_unix_ms() / 1000;
     let exp_sec = acc.session.get("expires_at").and_then(|v| v.as_i64()).unwrap_or(0);
-    if exp_sec > 0 && exp_sec <= now_sec + 90 {
+    if force || (exp_sec > 0 && exp_sec <= now_sec + 90) {
         if let Some(rt) = acc.session.get("refresh_token").and_then(|v| v.as_str()).map(|s| s.to_string()) {
             match client.refresh_token(&rt) {
                 Ok(refreshed) => {
@@ -1061,7 +1092,7 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
         Err(e) => return err_json(&e),
     };
     let client = SupabaseClient::new(supabase_url, pub_key);
-    let token = match ensure_valid_token(&dir, &client, &mut acc) {
+    let mut token = match ensure_valid_token(&dir, &client, &mut acc) {
         Ok(t) => t,
         Err(e) if e == "offline" => {
             let store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
@@ -1075,7 +1106,19 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
             });
             return ok_board_response(&dir, &store, Some(&acc), "offline");
         }
-        Err(e) => return err_json(&e),
+        Err(_) => {
+            set_sync_trouble(Some((SESSION_ENDED.to_string(), true)));
+            let store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
+                workspace: initial_state(Some(&acc.id)),
+                revision: None,
+                generation: 0,
+                pending: false,
+                base: None,
+                shared_lists: HashMap::new(),
+                shared_categories: HashMap::new(),
+            });
+            return ok_board_response(&dir, &store, Some(&acc), "error");
+        }
     };
 
     let now = now_unix_ms();
@@ -1108,12 +1151,39 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
     let local_shared_snap = sharing::capture_local_shared_snapshot(&store.workspace);
 
     // 1. Sync personal workspace row (with 3-way merge on concurrent edits)
-    match sync_workspace_row(&acc, &ws_key, &client, &token, &mut store, now) {
-        Ok(()) => crate::conflict::clear(&dir),
+    let mut first = sync_workspace_row(&acc, &ws_key, &client, &token, &mut store, now);
+    if matches!(first, Err(SyncRowError::Unauthorized)) {
+        // Turned down before its time: the session is refreshed once and the sync tried again.
+        match valid_token(&dir, &client, &mut acc, true) {
+            Ok(t) => {
+                token = t;
+                first = sync_workspace_row(&acc, &ws_key, &client, &token, &mut store, now);
+            }
+            Err(e) if e == "offline" => first = Err(SyncRowError::Offline),
+            Err(_) => first = Err(SyncRowError::Unauthorized),
+        }
+    }
+    match first {
+        Ok(()) => {
+            crate::conflict::clear(&dir);
+            set_sync_trouble(None);
+        }
         Err(SyncRowError::Offline) => {
             return ok_board_response(&dir, &store, Some(&acc), "offline");
         }
-        Err(SyncRowError::Fatal(msg)) => return err_json(&msg),
+        Err(SyncRowError::ServerDown) => {
+            return ok_board_response(&dir, &store, Some(&acc), "unavailable");
+        }
+        Err(SyncRowError::Unauthorized) => {
+            set_sync_trouble(Some((SESSION_ENDED.to_string(), true)));
+            let _ = write_local_store(&dir, &store);
+            return ok_board_response(&dir, &store, Some(&acc), "error");
+        }
+        Err(SyncRowError::Fatal(msg)) => {
+            set_sync_trouble(Some((msg, false)));
+            let _ = write_local_store(&dir, &store);
+            return ok_board_response(&dir, &store, Some(&acc), "error");
+        }
         Err(SyncRowError::Conflict(c)) => {
             // Choices made in an earlier round of the same review carry over.
             let mut c = *c;
@@ -1218,7 +1288,12 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
 }
 
 pub(crate) enum SyncRowError {
+    /// No connection.
     Offline,
+    /// Connected, but the server isn't answering properly.
+    ServerDown,
+    /// The server turned the session down.
+    Unauthorized,
     Fatal(String),
     /// This device and the cloud changed in ways that need the person (sync.js reviewCloud).
     Conflict(Box<crate::conflict::Conflict>),
@@ -1268,10 +1343,9 @@ pub(crate) fn sync_workspace_row(
 ) -> Result<(), SyncRowError> {
     fn row_error(e: HttpError) -> SyncRowError {
         match e {
-            HttpError::Unreachable(_) | HttpError::Status { status: 500..=599, .. } => SyncRowError::Offline,
-            HttpError::Status { status: 401 | 403, .. } => {
-                SyncRowError::Fatal("Session expired. Sign in again.".to_string())
-            }
+            HttpError::Unreachable(_) => SyncRowError::Offline,
+            HttpError::Status { status: 500..=599, .. } => SyncRowError::ServerDown,
+            HttpError::Status { status: 401, .. } => SyncRowError::Unauthorized,
             HttpError::Status { status, body } => SyncRowError::Fatal(format!("Sync error ({status}): {body}")),
         }
     }
@@ -1286,6 +1360,10 @@ pub(crate) fn sync_workspace_row(
         // copy is neither downloaded nor decrypted. Nothing changed anywhere ends the check there; a change made
         // here goes straight up.
         let cloud_rev = client.get_workspace_revision(token, &acc.id).map_err(row_error)?;
+        let known_newer = NEWER_CLOUD.lock().ok().and_then(|v| v.clone());
+        if known_newer.is_some() && known_newer == cloud_rev {
+            return Err(SyncRowError::Fatal(SYNC_PAUSED.to_string()));
+        }
         if let (Some(crev), Some(lrev)) = (cloud_rev.as_deref(), store.revision.as_deref()) {
             if crev == lrev && !crev.is_empty() {
                 if !store.pending {
@@ -1343,8 +1421,16 @@ pub(crate) fn sync_workspace_row(
             Some(row) => {
                 let crev = row.get("revision").and_then(|v| v.as_str()).unwrap_or("").to_string();
                 let cct = row.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
-                let (cws, cgen) = decrypt_workspace_snapshot(ws_key, &acc.id, &crev, cct)
-                    .map_err(|e| SyncRowError::Fatal(e.to_string()))?;
+                let (cws, cgen) = match decrypt_workspace_snapshot(ws_key, &acc.id, &crev, cct) {
+                    Ok(v) => v,
+                    Err(noticas_core::error::CoreError::NewerWorkspace) => {
+                        if let Ok(mut v) = NEWER_CLOUD.lock() {
+                            *v = Some(crev.clone());
+                        }
+                        return Err(SyncRowError::Fatal(SYNC_PAUSED.to_string()));
+                    }
+                    Err(e) => return Err(SyncRowError::Fatal(e.to_string())),
+                };
                 // A cloud copy older than one this device has seen is reviewed, not applied: newer tasks would look
                 // deleted (sync.js: `record.pending || generation < record.generation` goes to reviewCloud).
                 if !store.pending && cgen >= store.generation {

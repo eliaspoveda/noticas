@@ -719,8 +719,8 @@ final class SettingsAndScreens {
         String msg = pending
                 ? "Some changes on this device haven’t synced yet. Signing out deletes them from this device."
                 : "You’ll need to sign in again to see your tasks.";
-        UiStyle.showConfirmDialog(ctx, p, host.fonts(), "Sign out?", msg, "Cancel",
-                pending ? "Sign out anyway" : "Sign out", true, () -> {
+        UiStyle.showDiscardDialog(ctx, p, host.fonts(), "Sign out?", msg, "Cancel",
+                pending ? "Sign out anyway" : "Sign out", () -> {
                     dlg.dismiss();
                     host.requestSignOut();
                 });
@@ -855,7 +855,9 @@ final class SettingsAndScreens {
 
         /** passwordField: the field and its eye, after its label (or a label row with an action). */
         EditText password(String labelText, String kind, TextView action, int labelGap) {
-            if (action == null) {
+            if (labelText == null) {
+                // The caller has put its own label above (the delete page's, under its description).
+            } else if (action == null) {
                 label(labelText);
             } else {
                 LinearLayout row = new LinearLayout(ctx);
@@ -1863,11 +1865,11 @@ final class SettingsAndScreens {
                 Button emptyAll = new Button(ctx);
                 emptyAll.setText("Empty Recently deleted");
                 smallSecondary(emptyAll, ctx, p, fonts, p.danger);
-                emptyAll.setOnClickListener(v -> UiStyle.showConfirmDialog(
+                emptyAll.setOnClickListener(v -> UiStyle.showDiscardDialog(
                         ctx, p, fonts,
                         count == 1 ? "Delete 1 item forever?" : "Delete " + count + " items forever?",
                         "They can’t be restored afterwards, on any of your devices.",
-                        "Cancel", "Delete forever", true, () -> {
+                        "Cancel", "Delete forever", () -> {
                             try {
                                 host.dispatch(new JSONObject().put("type", "trash.purge"));
                                 Sounds.play("delete");
@@ -1965,11 +1967,11 @@ final class SettingsAndScreens {
                     NoticasIcons.IconView del = new NoticasIcons.IconView(ctx, "trash", 20f, p.muted);
                     del.setContentDescription("Delete “" + name + "” forever");
                     del.setBackground(pressedBackground(p));
-                    del.setOnClickListener(v -> UiStyle.showConfirmDialog(
+                    del.setOnClickListener(v -> UiStyle.showDiscardDialog(
                             ctx, p, fonts,
                             "Delete “" + name + "” forever?",
                             "It can’t be restored afterwards, on any of your devices.",
-                            "Cancel", "Delete forever", true, () -> {
+                            "Cancel", "Delete forever", () -> {
                                 try {
                                     host.dispatch(new JSONObject().put("type", "trash.purge").put("id", id));
                                     Sounds.play("delete");
@@ -2242,9 +2244,9 @@ final class SettingsAndScreens {
             Button del = new Button(ctx);
             del.setText("Delete completed tasks");
             storageButton(del, ctx, p, fonts);
-            del.setOnClickListener(v -> UiStyle.showConfirmDialog(ctx, p, fonts, "Delete completed tasks?",
+            del.setOnClickListener(v -> UiStyle.showDiscardDialog(ctx, p, fonts, "Delete completed tasks?",
                     "This permanently deletes " + completedCount + " completed " + (completedCount == 1 ? "task" : "tasks") + ".",
-                    "Cancel", "Delete", true, () -> {
+                    "Cancel", "Delete", () -> {
                         clearAllCompleted(host);
                         body.postDelayed(() -> renderSettingsTop(ctx, host, container, stack, dlg, 0), 140);
                     }));
@@ -2254,10 +2256,10 @@ final class SettingsAndScreens {
             Button empty = new Button(ctx);
             empty.setText("Empty Recently deleted");
             storageButton(empty, ctx, p, fonts);
-            empty.setOnClickListener(v -> UiStyle.showConfirmDialog(ctx, p, fonts,
+            empty.setOnClickListener(v -> UiStyle.showDiscardDialog(ctx, p, fonts,
                     purgeable == 1 ? "Delete 1 item forever?" : "Delete " + purgeable + " items forever?",
                     "They can’t be restored afterwards, on any of your devices.",
-                    "Cancel", "Delete forever", true, () -> {
+                    "Cancel", "Delete forever", () -> {
                         try {
                             host.dispatch(new JSONObject().put("type", "trash.purge"));
                             body.postDelayed(() -> renderSettingsTop(ctx, host, container, stack, dlg, 0), 140);
@@ -3019,8 +3021,8 @@ final class SettingsAndScreens {
             if (!dirty) { d.dismiss(); return; }
             if (confirming[0]) return;
             confirming[0] = true;
-            Dialog c = UiStyle.showConfirmDialog(ctx, p, fonts, "Discard these changes?",
-                    "Your unsaved edits will be lost.", "Keep editing", "Discard", true, d::dismiss);
+            Dialog c = UiStyle.showDiscardDialog(ctx, p, fonts, "Discard these changes?",
+                    "Your unsaved edits will be lost.", "Keep editing", "Discard", d::dismiss);
             c.setOnDismissListener(x -> confirming[0] = false);
         };
         closeRef[0] = tryClose;
@@ -3359,8 +3361,8 @@ final class SettingsAndScreens {
             @Override
             public void onBackPressed() {
                 if (nameRef[0] != null && !nameRef[0].getText().toString().trim().isEmpty()) {
-                    UiStyle.showConfirmDialog(ctx, p, fonts,
-                            "Discard these changes?", "Your unsaved edits will be lost.", "Keep editing", "Discard", true, this::dismiss);
+                    UiStyle.showDiscardDialog(ctx, p, fonts,
+                            "Discard these changes?", "Your unsaved edits will be lost.", "Keep editing", "Discard", this::dismiss);
                 } else {
                     dismiss();
                 }

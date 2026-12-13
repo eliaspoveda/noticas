@@ -487,6 +487,24 @@ final class UiStyle {
             Context ctx, ThemePalette p, Fonts fonts,
             String title, String body, String cancelText, String confirmText,
             boolean danger, Runnable onConfirm) {
+        return buildConfirmDialog(ctx, p, fonts, title, body, cancelText, confirmText, danger, false, onConfirm);
+    }
+
+    /**
+     * The web's `.discard-confirmation`: asked over a screen before something is lost (a draft, unsaved edits, the
+     * trash, completed tasks, signing out). Roomier than a compact dialog, no rule above its actions, and the action
+     * a `.danger-text` button: red words, no fill.
+     */
+    static Dialog showDiscardDialog(
+            Context ctx, ThemePalette p, Fonts fonts,
+            String title, String body, String cancelText, String confirmText, Runnable onConfirm) {
+        return buildConfirmDialog(ctx, p, fonts, title, body, cancelText, confirmText, true, true, onConfirm);
+    }
+
+    private static Dialog buildConfirmDialog(
+            Context ctx, ThemePalette p, Fonts fonts,
+            String title, String body, String cancelText, String confirmText,
+            boolean danger, boolean discard, Runnable onConfirm) {
         Dialog d = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -499,6 +517,13 @@ final class UiStyle {
         titleView.setTextColor(p.foreground);
         // .compact-dialog: h2 16/16/12, body 3/16/16, actions 12/16 under a 1px --panel-line.
         titleView.setPadding(dp(ctx, 16), dp(ctx, 16), dp(ctx, 16), dp(ctx, 12));
+        if (discard) {
+            // h2 24/24/16 on a 21.25px line.
+            titleView.setIncludeFontPadding(false);
+            titleView.setPadding(dp(ctx, 24), dp(ctx, 24), dp(ctx, 24), dp(ctx, 16));
+            titleView.setHeight(dp(ctx, 24 + 16) + Math.round(21.25f * ctx.getResources().getDisplayMetrics().density));
+            titleView.setGravity(Gravity.CENTER_VERTICAL);
+        }
         root.addView(titleView);
 
         if (body != null && !body.isEmpty()) {
@@ -509,6 +534,10 @@ final class UiStyle {
             bodyView.setLineSpacing(0, 1.3f);
             bodyView.setTextColor(p.muted);
             bodyView.setPadding(dp(ctx, 16), dp(ctx, 3), dp(ctx, 16), dp(ctx, 16));
+            if (discard) {
+                bodyView.setLineSpacing(0, 1.45f);
+                bodyView.setPadding(dp(ctx, 24), 0, dp(ctx, 24), dp(ctx, 16));
+            }
             root.addView(bodyView);
         }
 
@@ -516,7 +545,8 @@ final class UiStyle {
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         actions.setPadding(dp(ctx, 16), dp(ctx, 12), dp(ctx, 16), dp(ctx, 12));
-        root.addView(lineView(ctx, p.selection));
+        if (discard) actions.setPadding(dp(ctx, 20), dp(ctx, 8), dp(ctx, 20), dp(ctx, 14));
+        else root.addView(lineView(ctx, p.selection));
 
         Button cancelBtn = new Button(ctx);
         cancelBtn.setText(cancelText != null ? cancelText : "Cancel");
@@ -551,6 +581,16 @@ final class UiStyle {
         LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         olp.leftMargin = dp(ctx, 8);
+        if (discard) {
+            styleTextButton(okBtn, ctx, p.danger, fonts);
+            for (Button b : new Button[] {cancelBtn, okBtn}) {
+                b.setTypeface(fonts.regular);
+                b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                b.setPadding(dp(ctx, 14), 0, dp(ctx, 14), 0);
+                b.setMinHeight(dp(ctx, 44));
+                b.setMinimumHeight(dp(ctx, 44));
+            }
+        }
         okBtn.setOnClickListener(v -> {
             d.dismiss();
             if (onConfirm != null) onConfirm.run();

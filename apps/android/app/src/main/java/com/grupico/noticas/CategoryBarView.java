@@ -138,8 +138,11 @@ final class CategoryBarView extends LinearLayout {
             slot.setContentDescription(cname);
 
             FrameLayout pill = new FrameLayout(ctx);
+            View highlight = new View(ctx);
             if (isActive) {
-                pill.setBackgroundColor(palette.selection);
+                highlight.setBackgroundColor(palette.selection);
+                pill.addView(highlight, new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
             }
             NoticasIcons.IconView icon = new NoticasIcons.IconView(
                     ctx, NoticasIcons.resolveCategoryIcon(cat), 22f,
@@ -160,14 +163,7 @@ final class CategoryBarView extends LinearLayout {
 
             slot.addView(pill, new FrameLayout.LayoutParams(pillW, pillH, Gravity.CENTER));
 
-            if (isActive && selectionChanged) {
-                pill.setScaleX(0.84f);
-                pill.setScaleY(0.84f);
-                pill.animate().scaleX(1f).scaleY(1f)
-                        .setDuration(220L)
-                        .setInterpolator(new OvershootInterpolator(1.4f))
-                        .start();
-            }
+            if (isActive && selectionChanged) pulse(highlight, icon);
 
             slot.setOnClickListener(v -> {
                 if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
@@ -231,5 +227,40 @@ final class CategoryBarView extends LinearLayout {
         super.onDraw(canvas);
         float h = Math.max(1f, density);
         canvas.drawRect(0, 0, getWidth(), h, hairlinePaint);
+    }
+
+    // category-bar.js select: the new tab's highlight swells in from the middle (.6 → 1.08 → 1, fading in) while its
+    // icon grows (1 → 1.16 → 1), both peaking at 90ms of 340ms, then settling.
+    private static final android.view.animation.Interpolator PULSE_OUT =
+            new android.view.animation.PathInterpolator(.2f, .7f, .3f, 1f);
+    private static final android.view.animation.Interpolator PULSE_SETTLE =
+            new android.view.animation.PathInterpolator(.4f, 0f, .2f, 1f);
+
+    private static void pulse(View highlight, View icon) {
+        final float peak = 90f / 340f;
+        android.animation.ValueAnimator a = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        a.setDuration(340);
+        a.setInterpolator(null);
+        a.addUpdateListener(v -> {
+            float t = (float) v.getAnimatedValue();
+            float hs, is, alpha;
+            if (t < peak) {
+                float k = PULSE_OUT.getInterpolation(t / peak);
+                hs = .6f + (1.08f - .6f) * k;
+                is = 1f + .16f * k;
+                alpha = k;
+            } else {
+                float k = PULSE_SETTLE.getInterpolation((t - peak) / (1f - peak));
+                hs = 1.08f + (1f - 1.08f) * k;
+                is = 1.16f + (1f - 1.16f) * k;
+                alpha = 1f;
+            }
+            highlight.setScaleX(hs);
+            highlight.setScaleY(hs);
+            highlight.setAlpha(alpha);
+            icon.setScaleX(is);
+            icon.setScaleY(is);
+        });
+        a.start();
     }
 }

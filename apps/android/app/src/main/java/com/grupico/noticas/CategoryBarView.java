@@ -1,0 +1,235 @@
+package com.grupico.noticas;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.View;
+import android.view.animation.OvershootInterpolator;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Thumb-friendly bottom category icon bar (`nav.category-bar` from `packages/board/src/category-bar.js`):
+ * - Hidden when there are fewer than 2 categories or on wide tablet screens.
+ * - 56dp height (+ system bottom gesture-bar inset) in `--paper`, 1dp top hairline in `--panel-line`.
+ * - Icon-only 22x22dp slots (min 56dp/slot); overflow categories move behind `⋯` while keeping the active category visible.
+ * - Active tab shows a sharp 46x40dp `--selected` fill; long-pressing any tab opens Manage categories.
+ */
+final class CategoryBarView extends LinearLayout {
+    interface Listener {
+        void onSelectCategory(String categoryId);
+        void onMoreCategories(List<JSONObject> overflowCategories);
+        void onManageCategories();
+    }
+
+    private final float density;
+    private final Listener listener;
+    private final LinearLayout row;
+    private final Paint hairlinePaint = new Paint();
+
+    private ThemePalette palette;
+    private boolean hapticsEnabled = true;
+    private int bottomInsetPx = 0;
+    private String lastSelectedId = "";
+
+    CategoryBarView(Context ctx, ThemePalette palette, Listener listener) {
+        super(ctx);
+        this.density = ctx.getResources().getDisplayMetrics().density;
+        this.palette = palette;
+        this.listener = listener;
+
+        setOrientation(VERTICAL);
+        setWillNotDraw(false);
+        hairlinePaint.setStyle(Paint.Style.FILL);
+        hairlinePaint.setColor(palette.selection);
+
+        row = new LinearLayout(ctx);
+        row.setOrientation(HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        int sidePad = UiStyle.dp(ctx, 4);
+        row.setPadding(sidePad, 0, sidePad, 0);
+        addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 56)));
+    }
+
+    void setBottomInset(int insetPx) {
+        if (this.bottomInsetPx != insetPx) {
+            this.bottomInsetPx = insetPx;
+            setPadding(0, 0, 0, insetPx);
+        }
+    }
+
+    boolean isShownOnPhone(JSONArray categories, boolean tabletMode) {
+        return !tabletMode && categories != null && categories.length() >= 2;
+    }
+
+    void update(
+            JSONArray categories, String selectedId, int screenWidthDp, boolean tabletMode,
+            ThemePalette palette, boolean haptics, long nowMs) {
+        this.palette = palette;
+        this.hapticsEnabled = haptics;
+        this.hairlinePaint.setColor(palette.selection);
+        setBackgroundColor(palette.background);
+
+        if (!isShownOnPhone(categories, tabletMode)) {
+            setVisibility(GONE);
+            row.removeAllViews();
+            return;
+        }
+        setVisibility(VISIBLE);
+        row.removeAllViews();
+
+        int total = categories.length();
+        int slots = Math.max(2, (screenWidthDp - 8) / 56);
+        boolean overflow = total > slots;
+        int visibleCount = overflow ? Math.max(1, slots - 1) : total;
+
+        int selectedIdx = 0;
+        for (int i = 0; i < total; i++) {
+            JSONObject c = categories.optJSONObject(i);
+            if (c != null && selectedId != null && selectedId.equals(c.optString("id"))) {
+                selectedIdx = i;
+                break;
+            }
+        }
+
+        List<JSONObject> visible = new ArrayList<>();
+        List<JSONObject> hidden = new ArrayList<>();
+        for (int i = 0; i < total; i++) {
+            JSONObject c = categories.optJSONObject(i);
+            if (c == null) continue;
+            if (i < visibleCount) visible.add(c);
+            else hidden.add(c);
+        }
+        // Keep the active category visible in the last slot when overflowed.
+        if (overflow && selectedIdx >= visibleCount && !visible.isEmpty()) {
+            JSONObject active = categories.optJSONObject(selectedIdx);
+            if (active != null) {
+                JSONObject displaced = visible.set(visible.size() - 1, active);
+                hidden.remove(active);
+                hidden.add(0, displaced);
+            }
+        }
+
+        boolean selectionChanged = selectedId != null && !selectedId.equals(lastSelectedId);
+        lastSelectedId = selectedId != null ? selectedId : "";
+
+        Context ctx = getContext();
+        int slotH = UiStyle.dp(ctx, 56);
+        int pillW = UiStyle.dp(ctx, 46);
+        int pillH = UiStyle.dp(ctx, 40);
+
+        for (JSONObject cat : visible) {
+            final String cid = cat.optString("id");
+            final String cname = cat.optString("name", "Category");
+            boolean isActive = cid.equals(lastSelectedId);
+            boolean overdue = ReminderFormatter.categoryHasOverdue(cat, nowMs);
+
+            FrameLayout slot = new FrameLayout(ctx);
+            slot.setClickable(true);
+            slot.setFocusable(true);
+            slot.setContentDescription(cname);
+
+            FrameLayout pill = new FrameLayout(ctx);
+            if (isActive) {
+                pill.setBackgroundColor(palette.selection);
+            }
+            NoticasIcons.IconView icon = new NoticasIcons.IconView(
+                    ctx, NoticasIcons.resolveCategoryIcon(cat), 22f,
+                    isActive ? palette.foreground : palette.muted);
+            FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+            pill.addView(icon, ilp);
+
+            if (overdue) {
+                View dot = new View(ctx);
+                dot.setBackgroundColor(palette.danger);
+                FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 6));
+                dlp.gravity = Gravity.TOP | Gravity.START;
+                dlp.leftMargin = UiStyle.dp(ctx, 4);
+                dlp.topMargin = UiStyle.dp(ctx, 4);
+                pill.addView(dot, dlp);
+            }
+
+            slot.addView(pill, new FrameLayout.LayoutParams(pillW, pillH, Gravity.CENTER));
+
+            if (isActive && selectionChanged) {
+                pill.setScaleX(0.84f);
+                pill.setScaleY(0.84f);
+                pill.animate().scaleX(1f).scaleY(1f)
+                        .setDuration(220L)
+                        .setInterpolator(new OvershootInterpolator(1.4f))
+                        .start();
+            }
+
+            slot.setOnClickListener(v -> {
+                if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                listener.onSelectCategory(cid);
+            });
+            slot.setOnLongClickListener(v -> {
+                if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                listener.onManageCategories();
+                return true;
+            });
+
+            row.addView(slot, new LayoutParams(0, slotH, 1f));
+        }
+
+        if (overflow) {
+            boolean hiddenOverdue = false;
+            for (JSONObject hc : hidden) {
+                if (ReminderFormatter.categoryHasOverdue(hc, nowMs)) {
+                    hiddenOverdue = true;
+                    break;
+                }
+            }
+            FrameLayout moreSlot = new FrameLayout(ctx);
+            moreSlot.setClickable(true);
+            moreSlot.setFocusable(true);
+            moreSlot.setContentDescription("More categories");
+
+            NoticasIcons.IconView dots = new NoticasIcons.IconView(ctx, "dots", 22f, palette.muted);
+            moreSlot.addView(dots, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+
+            if (hiddenOverdue) {
+                View dot = new View(ctx);
+                dot.setBackgroundColor(palette.danger);
+                FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 6));
+                dlp.gravity = Gravity.TOP | Gravity.START;
+                dlp.leftMargin = UiStyle.dp(ctx, 12);
+                dlp.topMargin = UiStyle.dp(ctx, 12);
+                moreSlot.addView(dot, dlp);
+            }
+
+            final List<JSONObject> overflowCopy = new ArrayList<>(hidden);
+            moreSlot.setOnClickListener(v -> {
+                if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                listener.onMoreCategories(overflowCopy);
+            });
+            moreSlot.setOnLongClickListener(v -> {
+                if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                listener.onManageCategories();
+                return true;
+            });
+
+            row.addView(moreSlot, new LayoutParams(0, slotH, 1f));
+        }
+
+        invalidate();
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        super.onDraw(canvas);
+        float h = Math.max(1f, density);
+        canvas.drawRect(0, 0, getWidth(), h, hairlinePaint);
+    }
+}

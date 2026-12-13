@@ -119,7 +119,7 @@ pub fn format_share_http_error(err: &HttpError) -> String {
 /// Each is `{ "message", "copies" }`: `copies` when a recovery copy was kept, for the toast's Show.
 static GONE_NOTICES: std::sync::Mutex<Vec<Value>> = std::sync::Mutex::new(Vec::new());
 
-fn push_notice(n: Value) {
+pub(crate) fn push_notice(n: Value) {
     if let Ok(mut v) = GONE_NOTICES.lock() {
         v.push(n);
     }

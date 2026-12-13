@@ -653,7 +653,7 @@ public final class MainActivity extends Activity
         refreshNotices();
 
         // Update sharp 56x56dp FAB (phone mode with >= 1 list)
-        fabView.setBackgroundColor(palette.primaryFill);
+        fabView.setBackground(UiStyle.pressedFill(palette.primaryFill, palette.foreground));
         fabIcon.setTint(palette.primaryInk);
         fabView.setVisibility(!tabletMode && listCount > 0 ? View.VISIBLE : View.GONE);
 
@@ -751,6 +751,7 @@ public final class MainActivity extends Activity
 
         NoticasIcons.IconView searchBtn = new NoticasIcons.IconView(this, "search", 20f, palette.muted);
         searchBtn.setContentDescription("Search");
+        searchBtn.setBackground(UiStyle.pressedSquare(palette));
         searchBtn.setOnClickListener(v -> {
             if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             SettingsAndScreens.showSearchScreen(this, this);
@@ -759,6 +760,7 @@ public final class MainActivity extends Activity
 
         NoticasIcons.IconView settingsBtn = new NoticasIcons.IconView(this, "gear", 20f, palette.muted);
         settingsBtn.setContentDescription("Settings");
+        settingsBtn.setBackground(UiStyle.pressedSquare(palette));
         settingsBtn.setOnClickListener(v -> {
             if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             SettingsAndScreens.showSettingsPanel(this, this);

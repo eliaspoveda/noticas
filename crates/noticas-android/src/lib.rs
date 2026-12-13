@@ -969,6 +969,7 @@ fn sign_out_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String
     }
     let _ = fs::remove_file(dir.join("account.json"));
     let _ = fs::remove_file(dir.join("workspace.json"));
+    let _ = fs::remove_file(dir.join("reminders_published"));
     let _ = fs::remove_dir_all(dir.join("images"));
     json!({ "ok": true, "signedIn": false }).to_string()
 }
@@ -1079,9 +1080,9 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
         let _ = sync_workspace_row(&acc, &ws_key, &client, &token, &mut store, now);
     }
 
-    // 3. Publish reminder schedule RPC
+    // 3. Publish reminder schedule RPC, only when it differs from the last one published from here.
     if let Some(ref rev) = store.revision {
-        let mut entries = Vec::new();
+        let mut planned = Vec::new();
         for cat in &store.workspace.categories {
             for list in &cat.lists {
                 for task in &list.tasks {
@@ -1105,17 +1106,36 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
                         "time": tstr,
                     }))
                     .unwrap_or_default();
-                    if let Ok(sealed) = seal_reminder(&ws_key, &acc.id, &eid, due, &payload) {
-                        entries.push(json!({ "id": eid, "due": due, "payload": sealed }));
-                    }
+                    planned.push((eid, due, payload));
                 }
             }
         }
-        let _ = client.rpc(
-            &token,
-            "noticas_replace_reminder_schedule",
-            &json!({ "p_revision": rev, "p_reminders": entries }),
-        );
+        let fingerprint = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            rev.hash(&mut h);
+            planned.hash(&mut h);
+            format!("{:016x}", h.finish())
+        };
+        let published = dir.join("reminders_published");
+        if std::fs::read_to_string(&published).ok().as_deref() != Some(fingerprint.as_str()) {
+            let entries: Vec<Value> = planned
+                .iter()
+                .filter_map(|(eid, due, payload)| {
+                    seal_reminder(&ws_key, &acc.id, eid, *due, payload)
+                        .ok()
+                        .map(|sealed| json!({ "id": eid, "due": due, "payload": sealed }))
+                })
+                .collect();
+            let sent = client.rpc(
+                &token,
+                "noticas_replace_reminder_schedule",
+                &json!({ "p_revision": rev, "p_reminders": entries }),
+            );
+            if sent.is_ok() {
+                let _ = write_atomic(&published, fingerprint.as_bytes());
+            }
+        }
     }
 
     let _ = write_local_store(&dir, &store);
@@ -1171,18 +1191,53 @@ pub(crate) fn sync_workspace_row(
     store: &mut LocalStore,
     now: i64,
 ) -> Result<(), SyncRowError> {
-    let cloud_row = match client.get_workspace_row(token, &acc.id) {
-        Ok(r) => r,
-        Err(HttpError::Unreachable(_)) | Err(HttpError::Status { status: 500..=599, .. }) => {
-            return Err(SyncRowError::Offline);
+    fn row_error(e: HttpError) -> SyncRowError {
+        match e {
+            HttpError::Unreachable(_) | HttpError::Status { status: 500..=599, .. } => SyncRowError::Offline,
+            HttpError::Status { status: 401 | 403, .. } => {
+                SyncRowError::Fatal("Session expired. Sign in again.".to_string())
+            }
+            HttpError::Status { status, body } => SyncRowError::Fatal(format!("Sync error ({status}): {body}")),
         }
-        Err(HttpError::Status { status: 401 | 403, .. }) => {
-            return Err(SyncRowError::Fatal("Session expired. Sign in again.".to_string()));
+    }
+
+    // First only the cloud's revision, as sync.js remoteRevision: when it is the one this device holds, the
+    // copy is neither downloaded nor decrypted. Nothing changed anywhere ends the check there; a change made
+    // here goes straight up.
+    let cloud_rev = client.get_workspace_revision(token, &acc.id).map_err(row_error)?;
+    if let (Some(crev), Some(lrev)) = (cloud_rev.as_deref(), store.revision.as_deref()) {
+        if crev == lrev && !crev.is_empty() {
+            if !store.pending {
+                return Ok(());
+            }
+            let mut local_split = split_board(&store.workspace).0;
+            stamp_version(&mut local_split);
+            let crev = crev.to_string();
+            let new_rev = random_uuid();
+            let next_gen = store.generation + 1;
+            if let Ok(ct) = encrypt_workspace(ws_key, &acc.id, &new_rev, &local_split, next_gen) {
+                match client.update_workspace_row(token, &acc.id, &crev, &new_rev, &ct) {
+                    Ok(true) => {
+                        let mut to_upload = local_split;
+                        carry_shared_contents(&store.workspace, &mut to_upload);
+                        store.workspace = to_upload;
+                        store.revision = Some(new_rev);
+                        store.generation = next_gen;
+                        store.pending = false;
+                        store.base = None;
+                        return Ok(());
+                    }
+                    // Another device saved in between: the full round below merges with its copy.
+                    Ok(false) => {}
+                    Err(e) => return Err(row_error(e)),
+                }
+            } else {
+                return Ok(());
+            }
         }
-        Err(HttpError::Status { status, body }) => {
-            return Err(SyncRowError::Fatal(format!("Sync error ({status}): {body}")));
-        }
-    };
+    }
+
+    let cloud_row = client.get_workspace_row(token, &acc.id).map_err(row_error)?;
 
     match cloud_row {
         None => {
@@ -1659,6 +1714,7 @@ fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, actio
             Ok(resp) if resp.get("deleted").and_then(|v| v.as_bool()) == Some(true) => {
                 let _ = fs::remove_file(dir.join("account.json"));
                 let _ = fs::remove_file(dir.join("workspace.json"));
+                let _ = fs::remove_file(dir.join("reminders_published"));
                 let _ = fs::remove_dir_all(dir.join("images"));
                 return json!({ "ok": true, "signedIn": false }).to_string();
             }

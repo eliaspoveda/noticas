@@ -1349,7 +1349,8 @@ public final class MainActivity extends Activity
             finishCarry(true);
             return true;
         }
-        if (boardAdapter == null || !boardAdapter.cancelDrag()) return false;
+        boolean tabDrag = listTabBar != null && listTabBar.isTabDragging();
+        if (!tabDrag && (boardAdapter == null || !boardAdapter.cancelDrag())) return false;
         clearCarryHover();
         listTabBar.setDropTarget(null);
         long t = android.os.SystemClock.uptimeMillis();

@@ -215,6 +215,9 @@ public final class ListTabBarView extends LinearLayout {
         post(() -> scrollTabIntoView(activeIndex));
     }
 
+    /** A list tab is lifted and following the finger. */
+    boolean isTabDragging() { return strip.dragging; }
+
     // ---- A task dragged over a list tab (task-drag.js listTabAt / .list-tab.task-drop-target) ----
     private String dropTargetId;
 

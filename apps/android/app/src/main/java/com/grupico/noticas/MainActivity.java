@@ -144,6 +144,8 @@ public final class MainActivity extends Activity
     private String accountId = "";
     private String syncStatus = "local";
     private boolean hasPendingSync = false;
+    // What keeps sync from going on until the person acts (sync.js attention), said in the notice at the top.
+    private String syncError = "";
     private int pendingOffersCount = 0;
     private InviteBanner inviteBanner;
     // recovery-reminder.js: a week in, an account without a recovery code is reminded once until it dismisses it.
@@ -431,6 +433,7 @@ public final class MainActivity extends Activity
             accountId = obj.optString("accountId", accountId);
             syncStatus = obj.optString("syncStatus", syncStatus);
             hasPendingSync = obj.optBoolean("hasPendingSync", hasPendingSync);
+            if (obj.has("syncError")) syncError = obj.optString("syncError", "");
 
             if (obj.has("confirmEmail") && obj.optBoolean("confirmEmail")) {
                 Toast.makeText(this, obj.optString("message", "Confirm your email."), Toast.LENGTH_LONG).show();
@@ -1010,7 +1013,12 @@ public final class MainActivity extends Activity
     private void refreshNotices() {
         if (noticeBanner == null) return;
         // The sync notice comes first, as on the web's board (#board-notices: sync, recovery reminder, sound).
-        if (BuildConfig.AUTHENTICATED && signedIn && "conflict".equals(syncStatus) && syncConflict != null) {
+        if (!syncError.isEmpty()) {
+            bindNotice("error", null, null, syncError, null, new String[0], new Runnable[0], null);
+            // #sync-notice asking for attention: .banner-warning, as the review notice below.
+            noticeBanner.setBackground(UiStyle.sharpBox(
+                    androidx.core.graphics.ColorUtils.blendARGB(palette.background, palette.yellow, .2f), palette.selection, UiStyle.dp(this, 1)));
+        } else if (BuildConfig.AUTHENTICATED && signedIn && "conflict".equals(syncStatus) && syncConflict != null) {
             bindNotice("conflict", null, null, syncConflict.optBoolean("older")
                             ? "The cloud has an older copy of your workspace." : "Edits from another device need review.", null,
                     new String[]{"Review changes"}, new Runnable[]{() -> SyncConflictDialog.show(this, this)}, null);

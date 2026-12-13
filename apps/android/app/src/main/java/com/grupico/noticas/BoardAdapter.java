@@ -393,6 +393,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
     /** Tasks that just landed from the new-task sheet, highlighted when their rows next show (markAddedTasks). */
     private final java.util.Set<String> addedTasks = new java.util.HashSet<>();
+    // When each one's highlight started, so a row drawn again mid-highlight (a redraw, a sync) carries it on.
+    private final java.util.Map<String, Long> addedAt = new java.util.HashMap<>();
+    private static final long ADDED_GLOW_MS = 1400;
 
     void markAdded(java.util.Collection<String> ids) {
         if (ids.isEmpty()) return;
@@ -1092,21 +1095,38 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             for (String id : new ArrayList<>(addedTasks)) {
                 View rowView = rowViews.get(id);
                 TaskCheckboxView box = boxes.get(id);
-                if (rowView != null && box != null && rowView.isAttachedToWindow()) {
+                if (rowView != null && rowView.isAttachedToWindow()) {
                     addedTasks.remove(id);
-                    playAdded(rowView, box);
+                    playAdded(id, rowView, box);
                 }
             }
         }
 
         // task-saved-settle: the row holds 22% accent over the highlight for 45% of 1400ms, then eases back; the box
         // pops to 1.12 at 35% of 260ms after a 150ms wait for the sheet to be gone.
-        private void playAdded(View slice, TaskCheckboxView box) {
+        private void playAdded(String id, View slice, TaskCheckboxView box) {
+            addedAt.put(id, android.os.SystemClock.uptimeMillis());
+            glowAdded(slice, 0);
+            if (box != null) popAdded(box);
+        }
+
+        private void resumeAdded(String id, View slice) {
+            Long at = addedAt.get(id);
+            if (at == null) return;
+            long elapsed = android.os.SystemClock.uptimeMillis() - at;
+            if (elapsed >= ADDED_GLOW_MS) {
+                addedAt.remove(id);
+                return;
+            }
+            glowAdded(slice, elapsed);
+        }
+
+        private void glowAdded(View slice, long elapsed) {
             int base = palette.surface;
             int lit = androidx.core.graphics.ColorUtils.blendARGB(
                     androidx.core.graphics.ColorUtils.blendARGB(base, palette.foreground, .10f), palette.accent, .22f);
             android.animation.ValueAnimator glow = android.animation.ValueAnimator.ofFloat(0f, 1f);
-            glow.setDuration(1400);
+            glow.setDuration(ADDED_GLOW_MS);
             glow.addUpdateListener(a -> {
                 float f = (float) a.getAnimatedValue();
                 float w = f < .45f ? 1f : 1f - (f - .45f) / .55f;
@@ -1117,6 +1137,11 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 @Override public void onAnimationEnd(android.animation.Animator a) { slice.setBackgroundColor(base); }
             });
             glow.start();
+            if (elapsed > 0) glow.setCurrentPlayTime(elapsed);
+        }
+
+        // A note has no box to pop: its card only glows.
+        private void popAdded(TaskCheckboxView box) {
             android.animation.ValueAnimator pop = android.animation.ValueAnimator.ofFloat(0f, 1f);
             pop.setDuration(260);
             pop.setStartDelay(150);
@@ -1266,8 +1291,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             rowViews.put(row.taskId, slice);
             if (addedTasks.contains(row.taskId)) {
                 slice.post(() -> {
-                    if (addedTasks.remove(row.taskId)) playAdded(slice, cb);
+                    if (addedTasks.remove(row.taskId)) playAdded(row.taskId, slice, cb);
                 });
+            } else {
+                resumeAdded(row.taskId, slice);
             }
             if (!row.isViewer) {
                 cb.setOnClickListener(v -> {
@@ -1391,6 +1418,15 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             card.setOrientation(LinearLayout.VERTICAL);
             card.setBackgroundColor(palette.surface);
             card.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16));
+            // A note just saved from its sheet glows as a new task does (markAddedTasks applies to every card).
+            rowViews.put(row.taskId, card);
+            if (addedTasks.contains(row.taskId)) {
+                card.post(() -> {
+                    if (addedTasks.remove(row.taskId)) playAdded(row.taskId, card, null);
+                });
+            } else {
+                resumeAdded(row.taskId, card);
+            }
 
             if (!row.title.isEmpty()) {
                 TextView title = new TextView(ctx);

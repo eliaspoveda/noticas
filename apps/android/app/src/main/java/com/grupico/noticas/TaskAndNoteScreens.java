@@ -346,12 +346,25 @@ final class TaskAndNoteScreens {
         LinearLayout footer = new LinearLayout(ctx);
         footer.setOrientation(LinearLayout.HORIZONTAL);
         footer.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        footer.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 14));
+        // .task-screen-footer: 4/12/16/20; a compact 36px Save with 20px sides, its tap area 6px taller each way.
+        footer.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16));
 
         Button saveBtn = new Button(ctx);
         saveBtn.setText("Save");
         UiStyle.stylePrimaryButton(saveBtn, ctx, p, fonts);
-        footer.addView(saveBtn);
+        saveBtn.setMinHeight(0);
+        saveBtn.setMinimumHeight(0);
+        saveBtn.setMinWidth(0);
+        saveBtn.setMinimumWidth(0);
+        saveBtn.setPadding(UiStyle.dp(ctx, 20), 0, UiStyle.dp(ctx, 20), 0);
+        footer.addView(saveBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 36)));
+        footer.setTouchDelegate(null);
+        footer.post(() -> {
+            android.graphics.Rect hit = new android.graphics.Rect();
+            saveBtn.getHitRect(hit);
+            hit.inset(-UiStyle.dp(ctx, 4), -UiStyle.dp(ctx, 6));
+            footer.setTouchDelegate(new android.view.TouchDelegate(hit, saveBtn));
+        });
 
         surface.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));

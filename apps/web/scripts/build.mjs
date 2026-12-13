@@ -240,7 +240,7 @@ if (hosted) {
   await mkdir(join(output, release), { recursive: true });
   await cp(join(output, 'favicon.svg'), join(output, releaseFavicon));
   await rename(join(output, 'src'), join(output, release, 'src'));
-  const home = minifyHTML(withPageInfo(hostedPage('home'), { path: '/', title: 'Noticas – Notes & Tasks', socialCard, app: true }));
+  const home = minifyHTML(withPageInfo(hostedPage('home'), { path: '/', title: 'Noticas – Encrypted Notes & Tasks', socialCard, app: true }));
   await writeFile(join(output, 'index.html'), home);
   // The same shell at /download opens the download page.
   await writeFile(join(output, 'download.html'), minifyHTML(withPageInfo(hostedPage('download'), { path: '/download', title: 'Get Noticas · Noticas', socialCard })));

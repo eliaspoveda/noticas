@@ -104,5 +104,20 @@ public final class ThemePaletteTest {
         JSONObject remYesterday = new JSONObject().put("date", "2026-12-12");
         assertEquals("Yesterday", ReminderFormatter.format(remYesterday, nowMs, true));
         assertTrue(ReminderFormatter.isOverdue(remYesterday, false, nowMs));
+
+        JSONObject remThisWeek = new JSONObject().put("date", "2026-12-17").put("time", "13:30");
+        String expectedThisWeek = LocalDate.of(2026, 12, 17)
+                .format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.getDefault())) + ", 13:30";
+        assertEquals(expectedThisWeek, ReminderFormatter.format(remThisWeek, nowMs, true));
+
+        JSONObject remPast = new JSONObject().put("date", "2026-12-08").put("time", "21:00");
+        String expectedPast = LocalDate.of(2026, 12, 8)
+                .format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.getDefault())) + ", 21:00";
+        assertEquals(expectedPast, ReminderFormatter.format(remPast, nowMs, true));
+
+        JSONObject remNextYear = new JSONObject().put("date", "2027-01-05");
+        String expectedNextYear = LocalDate.of(2027, 1, 5)
+                .format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.getDefault()));
+        assertEquals(expectedNextYear, ReminderFormatter.format(remNextYear, nowMs, true));
     }
 }

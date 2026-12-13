@@ -1878,7 +1878,7 @@ final class TaskAndNoteScreens {
         TextView label = new TextView(ctx);
         label.setTypeface(fonts.regular);
         if (hasRem) {
-            label.setText(ReminderFormatter.format(reminder, nowMs, is24h, true));
+            label.setText(ReminderFormatter.format(reminder, nowMs, is24h));
             label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             label.setTextColor(tint);
             label.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 5), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 5));

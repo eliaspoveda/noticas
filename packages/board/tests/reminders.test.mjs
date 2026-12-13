@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { transition as act, validateState, nextReminder, reminderMoment, isReminder } from '../src/core.js';
+import { formatDay, formatReminder } from '../src/reminder-format.js';
 import { blankStarter } from './fixtures.mjs';
 import { mergeWorkspace } from '../../core/src/workspace-merge.js';
 
@@ -184,4 +185,17 @@ test('an occurrence is only valid on a repeating reminder and holds a day and ma
   assert.ok(!isReminder({ date: '2026-12-09', repeat, occurrence: { date: '2026-12-08', time: '9:00' } }));
   assert.ok(!isReminder({ date: '2026-12-09', repeat, occurrence: { date: '2026-12-08', extra: 1 } }));
   assert.ok(!isReminder({ date: '2026-12-09', repeat, occurrence: '2026-12-08' }));
+});
+
+test('reminder dates show month and day without the day of the week', () => {
+  const now = at('2026-12-13', '12:00');
+  assert.equal(formatReminder({ date: '2026-12-13' }, { now }), 'Today');
+  assert.equal(formatReminder({ date: '2026-12-14' }, { now }), 'Tomorrow');
+  assert.equal(formatReminder({ date: '2026-12-12' }, { now }), 'Yesterday');
+  assert.equal(formatReminder({ date: '2026-12-17' }, { now }), formatDay('2026-12-17', { day: 'numeric', month: 'short' }));
+  assert.equal(formatReminder({ date: '2026-12-08' }, { now }), formatDay('2026-12-08', { day: 'numeric', month: 'short' }));
+  assert.equal(
+    formatReminder({ date: '2027-01-05' }, { now }),
+    formatDay('2027-01-05', { day: 'numeric', month: 'short', year: 'numeric' }),
+  );
 });

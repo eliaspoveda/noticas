@@ -504,6 +504,34 @@ fn open_my_list_grant(
     Some(opened)
 }
 
+// How long a change of key that didn't go through waits before a sync tries it again (shared-lists.js ROTATE_AGAIN).
+const ROTATE_AGAIN_MS: i64 = 10_000;
+static LAST_ROTATION: std::sync::Mutex<Option<HashMap<String, i64>>> = std::sync::Mutex::new(None);
+
+/// Whether a change of key for `id` may be tried now, noting the try.
+fn rotation_may_run(id: &str, now: i64) -> bool {
+    let Ok(mut guard) = LAST_ROTATION.lock() else { return true };
+    let map = guard.get_or_insert_with(HashMap::new);
+    if map.get(id).is_some_and(|t| now - t < ROTATE_AGAIN_MS) {
+        return false;
+    }
+    map.insert(id.to_string(), now);
+    true
+}
+
+/// The people the owner's record marks as being removed (`removing`), whom a change of key leaves out.
+fn removing_ids(pin: &Value) -> Vec<String> {
+    pin.get("members")
+        .and_then(|v| v.as_array())
+        .map(|ms| {
+            ms.iter()
+                .filter(|m| m.get("removing").is_some_and(|v| !v.is_null()))
+                .filter_map(|m| m.get("id").and_then(|v| v.as_str()).map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 pub fn hydrate_and_sync_shared(
     dir: &Path,
     acc: &AccountState,
@@ -522,6 +550,7 @@ pub fn hydrate_and_sync_shared(
     // 1. Hydrate and propagate edits for shared categories
     let mut cat_list_keys: HashMap<String, HashMap<String, String>> = HashMap::new();
     let mut cat_epochs: HashMap<String, i64> = HashMap::new();
+    let mut category_rotations: Vec<(String, Vec<String>)> = Vec::new();
     let sc_ids: Vec<String> = store
         .workspace
         .categories
@@ -542,7 +571,7 @@ pub fn hydrate_and_sync_shared(
             continue;
         };
         let crow_q = format!(
-            "/rest/v1/noticas_shared_categories?id=eq.{sc_id}&select=id,owner_id,epoch,revision,generation,ciphertext"
+            "/rest/v1/noticas_shared_categories?id=eq.{sc_id}&select=id,owner_id,epoch,revision,generation,ciphertext,rotation_due"
         );
         let mrow_q = format!(
             "/rest/v1/noticas_category_members?category_id=eq.{sc_id}&user_id=eq.{}&select=category_id,user_id,epoch,role,wrapped_key,signature,accepted_at",
@@ -559,6 +588,15 @@ pub fn hydrate_and_sync_shared(
         let epoch = crow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
         let floor = pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
         let owner = pin.get("owner").and_then(|v| v.as_str()).unwrap_or("");
+        // Someone went from a category of this account's (the server marks it), or the record says someone is to
+        // be removed: it gets a new key, with them left out (shared-categories.js considerRotation).
+        if owner == acc.id {
+            let removed = removing_ids(&pin);
+            let due = crow.get("rotation_due").and_then(|v| v.as_bool()) == Some(true) || !removed.is_empty();
+            if due && rotation_may_run(&sc_id, now) {
+                category_rotations.push((sc_id.clone(), removed));
+            }
+        }
         let skey = pin.get("signingKey").and_then(|v| v.as_str()).unwrap_or("");
         let role = mrow.get("role").and_then(|v| v.as_str()).unwrap_or("editor");
         let wk = mrow.get("wrapped_key").and_then(|v| v.as_str()).unwrap_or("");
@@ -817,6 +855,7 @@ pub fn hydrate_and_sync_shared(
 
     // 2. Hydrate & 3-way merge all shared lists
     let mut needs_rotation_after_handover: Vec<String> = Vec::new();
+    let mut list_rotations: Vec<(String, Vec<String>)> = Vec::new();
     let mut gone_lists: Vec<String> = Vec::new();
     // Lists of the person's own to go beside a full shared list, with what didn't fit (settle() on the web).
     let mut beside_lists: Vec<(String, List)> = Vec::new();
@@ -883,6 +922,16 @@ pub fn hydrate_and_sync_shared(
             let epoch = lrow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
             let row_owner = lrow.get("owner_id").and_then(|v| v.as_str()).unwrap_or("");
             let in_cat = in_shared_category(list);
+            // Someone went from a list of this account's (the server marks it), or the record says someone is to be
+            // removed: it gets a new key with them left out, so they can't read what is written from now on
+            // (shared-lists.js considerRotation). A list in a shared category changes key with its category.
+            if !in_cat && row_owner == acc.id && pin.get("owner").and_then(|v| v.as_str()) == Some(acc.id.as_str()) {
+                let removed = removing_ids(&pin);
+                let due = lrow.get("rotation_due").and_then(|v| v.as_bool()) == Some(true) || !removed.is_empty();
+                if due && rotation_may_run(&sid, now) {
+                    list_rotations.push((sid.clone(), removed));
+                }
+            }
 
             if !in_cat {
                 let pinned_owner = pin.get("owner").and_then(|v| v.as_str()).unwrap_or("");
@@ -1246,6 +1295,16 @@ pub fn hydrate_and_sync_shared(
         let _ = rotate_shared_list_key(acc, &keys, client, token, store, &sid, &[], now);
         workspace_dirty = true;
     }
+    for (sid, removed) in list_rotations {
+        if rotate_shared_list_key(acc, &keys, client, token, store, &sid, &removed, now).is_ok() {
+            workspace_dirty = true;
+        }
+    }
+    for (sc_id, removed) in category_rotations {
+        if rotate_shared_category_key(acc, &keys, client, token, store, &sc_id, &removed, now).is_ok() {
+            workspace_dirty = true;
+        }
+    }
 
     workspace_dirty
 }
@@ -1298,12 +1357,14 @@ fn rotate_shared_list_key(
     let content = read_shared_list(&raw, now).map_err(|e| e.to_string())?;
 
     let m_q = format!("/rest/v1/noticas_list_members?list_id=eq.{sid}&select=user_id");
+    // Unread, the list's people are unknown: the change waits rather than leave everyone out.
     let on_server: HashSet<String> = match client.rest_get(token, &m_q) {
         Ok(Value::Array(arr)) => arr
             .into_iter()
             .filter_map(|r| r.get("user_id").and_then(|v| v.as_str()).map(|s| s.to_string()))
             .collect(),
-        _ => HashSet::new(),
+        Ok(_) => return Err("Could not read the list's people.".to_string()),
+        Err(e) => return Err(format_share_http_error(&e)),
     };
 
     let removed_set: HashSet<&str> = removed_ids.iter().map(|s| s.as_str()).collect();
@@ -1312,6 +1373,12 @@ fn rotate_shared_list_key(
         .and_then(|v| v.as_array())
         .cloned()
         .unwrap_or_default();
+    // Someone on the server's list the record doesn't know was added by another of the owner's devices a moment
+    // ago: the change waits for that record to arrive, rather than leave them out (shared-lists.js rotate).
+    let in_record: HashSet<&str> = record.iter().filter_map(|m| m.get("id").and_then(|v| v.as_str())).collect();
+    if on_server.iter().any(|id| id != &acc.id && !in_record.contains(id.as_str())) {
+        return Err("The list's record of its people is behind; the change of key waits for it.".to_string());
+    }
 
     let next_epoch = cur_epoch + 1;
     let (next_key, _) = new_list_key(next_epoch).map_err(|e| e.to_string())?;
@@ -1398,9 +1465,12 @@ fn rotate_shared_list_key(
         if let Some(obj) = list_mut.shared.as_mut().and_then(|v| v.as_object_mut()) {
             obj.insert("epoch".to_string(), Value::from(next_epoch));
             if let Some(Value::Array(arr)) = obj.get_mut("members") {
+                // Those removed are gone, and so are people neither on the list nor invited to it: they went on
+                // their own.
                 arr.retain(|m| {
                     let mid = m.get("id").and_then(|v| v.as_str()).unwrap_or("");
-                    !removed_set.contains(mid)
+                    let pending = m.get("pending").is_some_and(|v| !v.is_null());
+                    !removed_set.contains(mid) && (pending || on_server.contains(mid))
                 });
             }
         }

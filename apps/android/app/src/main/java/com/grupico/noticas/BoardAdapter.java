@@ -171,7 +171,48 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         // Rows make way for a dragged one in 160ms, as the web's do.
         rowAnimator.setMoveDuration(160);
         rv.setItemAnimator(rowAnimator);
-        listAdapter.createDragHelper().attachToRecyclerView(rv);
+        ItemTouchHelper dragHelper = listAdapter.createDragHelper();
+        dragHelper.attachToRecyclerView(rv);
+        // drag-input.js: a touch held still for 350ms picks the card up, whatever the phone's long-press delay.
+        final int slop = android.view.ViewConfiguration.get(ctx).getScaledTouchSlop();
+        rv.addOnItemTouchListener(new RecyclerView.SimpleOnItemTouchListener() {
+            private float downX, downY;
+            private Runnable hold;
+
+            private void cancelHold() {
+                if (hold != null) rv.removeCallbacks(hold);
+                hold = null;
+            }
+
+            @Override
+            public boolean onInterceptTouchEvent(@NonNull RecyclerView view, @NonNull android.view.MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN: {
+                        cancelHold();
+                        downX = e.getX();
+                        downY = e.getY();
+                        View child = view.findChildViewUnder(e.getX(), e.getY());
+                        RecyclerView.ViewHolder vh = child != null ? view.getChildViewHolder(child) : null;
+                        if (vh == null || !listAdapter.isDraggable(vh.getAdapterPosition())) break;
+                        hold = () -> {
+                            hold = null;
+                            if (vh.getAdapterPosition() != RecyclerView.NO_POSITION) dragHelper.startDrag(vh);
+                        };
+                        view.postDelayed(hold, 350);
+                        break;
+                    }
+                    case android.view.MotionEvent.ACTION_MOVE:
+                        if (Math.abs(e.getX() - downX) > slop || Math.abs(e.getY() - downY) > slop) cancelHold();
+                        break;
+                    case android.view.MotionEvent.ACTION_UP:
+                    case android.view.MotionEvent.ACTION_CANCEL:
+                    case android.view.MotionEvent.ACTION_POINTER_DOWN:
+                        cancelHold();
+                        break;
+                }
+                return false;
+            }
+        });
 
         srl.addView(rv, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -1285,9 +1326,17 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             return sb.toString();
         }
 
+        boolean isDraggable(int pos) {
+            if (pos < 0 || pos >= rows.size()) return false;
+            Row r = rows.get(pos);
+            return (r.type == ITEM_TASK || r.type == ITEM_NOTE) && !r.done && !r.isViewer;
+        }
+
         ItemTouchHelper createDragHelper() {
             return new ItemTouchHelper(new ItemTouchHelper.SimpleCallback(
                     ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0) {
+                @Override public boolean isLongPressDragEnabled() { return false; }
+
                 private int dragFrom = -1;
                 private int dragTo = -1;
                 private Row dragRow;

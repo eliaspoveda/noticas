@@ -1,5 +1,5 @@
 import {
-  GoogleTasksFileError, MAX_BACKUP_FILE_BYTES, MAX_WORKSPACE_BYTES, createBackupFile, createMarkdownExport, isZip, parseGoogleTasks,
+  GoogleTasksFileError, MAX_BACKUP_FILE_BYTES, MAX_BACKUP_JSON_BYTES, backupImages, createBackupFile, createMarkdownExport, isZip, parseGoogleTasks,
   parseBackup, readBackupFile, readGoogleTasksFile, serializeBackup, workspaceImages,
 } from './core.js';
 import { describeRepeat } from './reminder-format.js';
@@ -77,17 +77,18 @@ export function createBackups({
 
   // A workspace with images is exported with its pictures, which may first have to be downloaded.
   let exporting = false;
-  function exportWorkspace(workspace) {
+  // `shared` is the board's shared lists, kept beside the person's own (backup-shared.js).
+  function exportWorkspace(workspace, shared = []) {
     const error = dialog.querySelector('#backup-export-error');
     const available = canExport();
     error.hidden = available;
     error.textContent = available ? '' : t.backupExportUnavailable;
     if (!available || exporting) return;
-    if (workspaceImages(workspace).size) void exportWithPictures(workspace, error);
-    else download(serializeBackup(workspace), '', recordExport);
+    if (backupImages(workspace, shared).size) void exportWithPictures(workspace, error, shared);
+    else download(serializeBackup(workspace, shared), '', recordExport);
   }
 
-  async function exportWithPictures(workspace, error) {
+  async function exportWithPictures(workspace, error, shared) {
     const button = dialog.querySelector('[data-action="backup.export"]');
     const status = dialog.querySelector('#backup-last-export');
     exporting = true;
@@ -95,7 +96,7 @@ export function createBackups({
       const file = await createBackupFile(workspace, picture, (done, total) => {
         if (button?.isConnected) button.disabled = true;
         if (status?.isConnected) status.textContent = p.backupGathering(done, total);
-      });
+      }, shared);
       if (status?.isConnected) status.textContent = lastExport();
       // Pictures that couldn't be had are named, so a backup is never taken for more than it holds.
       if (file.missing && error.isConnected) {
@@ -205,8 +206,8 @@ export function createBackups({
         return;
       }
       // A backup without pictures is the workspace alone, which is never larger than this.
-      if (!isZip(bytes) && bytes.length > MAX_WORKSPACE_BYTES) {
-        error.textContent = 'Choose a backup file of 1 MiB or smaller.';
+      if (!isZip(bytes) && bytes.length > MAX_BACKUP_JSON_BYTES) {
+        error.textContent = 'Choose a backup file of 4 MiB or smaller.';
         return;
       }
       let read;
@@ -218,15 +219,15 @@ export function createBackups({
         return;
       }
       backup = read;
-      const images = workspaceImages(backup.workspace).size;
-      show(file, summarize(backup.workspace, images, backup.pictures.size), 'ready');
+      const images = backupImages(backup.workspace, backup.shared).size;
+      show(file, summarize(backup.workspace, images, backup.pictures.size, backup.shared.length), 'ready');
       // Pictures the file doesn't hold come back only if Noticas still keeps them.
       if (images > backup.pictures.size) error.textContent = p.backupLacksImages(images - backup.pictures.size);
       confirm.disabled = false;
     };
     confirm.onclick = () => {
       if (!backup) return;
-      const message = restore(backup.workspace, backup.pictures);
+      const message = restore(backup.workspace, backup.pictures, backup.shared);
       if (message) error.textContent = message;
     };
   }
@@ -308,11 +309,12 @@ export function reminderText({ date, time, repeat }) {
 const TAKEOUT_URL = 'https://takeout.google.com/settings/takeout/custom/tasks';
 export const count = (n, one, many = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
 
-function summarize({ categories }, images = 0, pictures = 0) {
+function summarize({ categories }, images = 0, pictures = 0, shared = 0) {
   const lists = categories.flatMap(category => category.lists);
   const tasks = lists.reduce((total, list) => total + list.tasks.length, 0);
   return [
     count(categories.length, 'category', 'categories'), count(lists.length, 'list'), count(tasks, 'task'),
+    ...(shared ? [count(shared, 'shared list')] : []),
     ...(images ? [pictures === images ? count(images, 'image') : `${pictures.toLocaleString('en')} of ${count(images, 'image')}`] : []),
   ].join(' · ');
 }

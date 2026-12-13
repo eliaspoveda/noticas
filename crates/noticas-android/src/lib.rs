@@ -11,7 +11,8 @@ use crate::jni_abi::{
     JLong, JString, JniEnv,
 };
 use noticas_core::backup::{
-    create_backup_file, own_workspace, parse_backup, read_backup_file, restored_workspace,
+    backup_images, create_backup_file_with_shared, own_workspace, parse_backup_with_shared, read_backup_file, restored_workspace,
+    shared_lists_for_backup, with_backup_shared_lists,
 };
 use noticas_core::crypto::{
     base64url, decrypt_image, decrypt_workspace_snapshot, derive_account_keys, encrypt_image,
@@ -21,7 +22,7 @@ use noticas_core::crypto::{
 };
 use noticas_core::model::{
     initial_state, is_notes_list, normalize_workspace, search_tasks, split_board, stamp_version,
-    transition, workspace_images, List, Workspace,
+    transition, List, Workspace,
 };
 use noticas_core::reminders::{
     date_from_day, day_number, epoch_ms_to_ymd_hm, now_unix_ms, reminder_moment_ms,
@@ -2438,6 +2439,11 @@ fn export_backup_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, form
         return Vec::new();
     };
     let mut own = own_workspace(&store.workspace);
+    // A backup keeps the board's shared lists beside the person's own; a copy of a conflict or a recovery doesn't.
+    let mut shared = shared_lists_for_backup(&store.workspace);
+    if format.starts_with("conflict:") || format.starts_with("recovery:") {
+        shared.clear();
+    }
     if let Some(side) = format.strip_prefix("conflict:") {
         // Either copy of a sync conflict, as the web's Export device copy and Export cloud copy.
         if side == "cloud" {
@@ -2490,9 +2496,9 @@ fn export_backup_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, form
         }
         return md.into_bytes();
     }
-    let refs = workspace_images(&own);
+    let refs = backup_images(&own, &shared);
     let now = now_unix_ms();
-    match create_backup_file(&own, now, |id| {
+    match create_backup_file_with_shared(&own, &shared, now, |id| {
         refs.get(id).and_then(|img| {
             let b = load_image_impl(
                 storage_dir,
@@ -2532,7 +2538,7 @@ fn import_backup_impl(storage_dir: &str, bytes: &[u8]) -> String {
 
     // Try Noticas .zip / .json backup first
     if let Ok(restored) = read_backup_file(bytes) {
-        let refs = workspace_images(&restored.workspace);
+        let refs = backup_images(&restored.workspace, &restored.shared);
         for (id, plain) in &restored.pictures {
             if let Some(img) = refs.get(id) {
                 if !is_starter_image(img) {
@@ -2546,6 +2552,8 @@ fn import_backup_impl(storage_dir: &str, bytes: &[u8]) -> String {
             Ok(w) => w,
             Err(e) => return err_json(&e.to_string()),
         };
+        // The shared lists the backup keeps come back as lists of the person's own, never into the shared lists.
+        let (merged, _, _) = with_backup_shared_lists(merged, &restored.shared, &store.workspace);
         crate::images::note_change(&dir, &store.workspace, &merged);
         store.workspace = merged;
         store.pending = true;
@@ -2557,11 +2565,12 @@ fn import_backup_impl(storage_dir: &str, bytes: &[u8]) -> String {
 
     // Fallback: raw JSON backup or Google Tasks export
     if let Ok(text) = std::str::from_utf8(bytes) {
-        if let Ok(ws) = parse_backup(text) {
+        if let Ok((ws, shared)) = parse_backup_with_shared(text) {
             let merged = match restored_workspace(&ws, &store.workspace) {
                 Ok(w) => w,
                 Err(e) => return err_json(&e.to_string()),
             };
+            let (merged, _, _) = with_backup_shared_lists(merged, &shared, &store.workspace);
             store.workspace = merged;
             store.pending = true;
             let _ = write_local_store(&dir, &store);

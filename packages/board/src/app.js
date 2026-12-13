@@ -2,7 +2,7 @@ import {
   transition, completedTasks, groupTasks, isSortedList, sortOrderOf, sortedTaskGroups, taskChildren, previewTaskGroupMove, taskCount, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, WorkspaceLimitError, hasListTitleText, importGoogleTasks, isNotesList, itemName, listTabLabel,
   createImageFiles, hasImages, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, MAX_IMAGES_PER_ITEM, workspaceFill, workspaceSpace, WORKSPACE_NEARLY_FULL,
-  createSharedLists, deviceKey, isSharedList, isSharedCategory, inSharedCategory, listFromCopy, ownWorkspace, parseBackup, restoredWorkspace, isReminderDate, isReminderTime,
+  createSharedLists, deviceKey, isSharedList, isSharedCategory, inSharedCategory, listFromCopy, ownWorkspace, parseBackup, restoredWorkspace, sharedListsForBackup, withBackupSharedLists, isReminderDate, isReminderTime,
 } from './core.js';
 import { createRecordStore } from './list-records.js';
 import { LISTS_PER_CATEGORY, accountSharedCategories, accountSharedLists, clearSharedLists, moveWithoutRoom, ownedUnseen, sharedListChoices, takeOverUnderWay } from './category-delete.js';
@@ -4010,12 +4010,15 @@ function confirmDeleteAccount() {
     password.focus();
   };
 }
-function restoreWorkspace(workspace, pictures) {
+function restoreWorkspace(workspace, pictures, shared = []) {
   if (behindOtherTab()) takeOtherTabWorkspace();
   takeSharedLists();
   // A backup holds the person's own lists. The lists shared with others stay on the board where they are, or in
-  // the first category when theirs is not in the backup.
+  // the first category when theirs is not in the backup. The shared lists the backup holds come back beside them
+  // as lists of the person's own, never into the shared lists (backup-shared.js).
   workspace = restoredWorkspace(workspace, state);
+  const copies = withBackupSharedLists(workspace, shared, state);
+  workspace = copies.workspace;
   let result;
   try { result = writeWorkspace(workspace); } catch { return t.restoreFailed; }
   if (!result.ok) {
@@ -4033,7 +4036,7 @@ function restoreWorkspace(workspace, pictures) {
   closeDialog(true);
   renderApp();
   focusCategory();
-  confirmChange(t.backupRestored);
+  confirmChange(copies.added || copies.skipped ? p.backupRestoredShared(copies.added, copies.skipped) : t.backupRestored);
   // The pictures that came with the backup are kept here and uploaded where the server lacks them.
   if (pictures?.size) void images.restore(pictures).then(() => imageViews.refresh());
 }
@@ -5841,7 +5844,7 @@ document.addEventListener('click', event => {
     case 'toast.close': toasts.dismiss(toasts.forTarget(target)); break;
     case 'backup.export':
       activeInlineEdit?.();
-      backups.exportWorkspace(ownLists(state));
+      backups.exportWorkspace(ownLists(state), sharedListsForBackup(state));
       break;
     case 'backup.restore':
       activeInlineEdit?.();
@@ -6410,7 +6413,7 @@ async function addRecoveredList(recovery) {
   announce(message);
   return '';
 }
-// The board without its shared lists, for backups and exports, which hold the person's own lists for now.
+// The board without its shared lists: a backup's workspace, beside which it keeps those lists' contents.
 function ownLists(board) {
   return ownWorkspace(board);
 }

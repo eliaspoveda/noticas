@@ -5,7 +5,7 @@ use crate::files::{
 use crate::format::{short_ids, short_of, FormatAbout, UNAVAILABLE_MSG};
 use crate::secrets::{SecretBackend, SecretStore};
 use crate::supabase::{HttpError, ServerConfig, SupabaseClient};
-use noticas_core::backup::{own_workspace, restored_workspace, serialize_backup};
+use noticas_core::backup::{own_workspace, restored_workspace, serialize_backup, serialize_backup_with_shared, shared_lists_for_backup};
 use noticas_core::crypto::{
     base64url, decrypt_image, decrypt_workspace_snapshot, derive_account_keys, encrypt_image,
     encrypt_workspace, from_base64url, is_uuid_lower, normalize_account_email,
@@ -1202,7 +1202,9 @@ impl OpenWorkspace {
 
         // Rolling pre-change backup
         let now = now_unix_ms();
-        let pre_backup = serialize_backup(&own_workspace(&prev_board)).map_err(|e| e.to_string())?;
+        // With scope shared on, the copy from before a change keeps the shared lists too, as the apps' backups do.
+        let pre_shared = if scope.shared_lists { shared_lists_for_backup(&prev_board) } else { Vec::new() };
+        let pre_backup = serialize_backup_with_shared(&own_workspace(&prev_board), &pre_shared).map_err(|e| e.to_string())?;
         let _ = save_rolling_backup(folder, None, &pre_backup, now);
 
         let ids_map = short_ids(&next_full);

@@ -4,39 +4,37 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.RectF;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.animation.OvershootInterpolator;
 
 /**
- * Custom anti-aliased themed rounded checkbox View with vector checkmark and tactile pop animation.
- * Replaces stock OEM CheckBox for crisp visual alignment across all 25 Noticas themes.
+ * Omarchy-style task checkbox matching `packages/board/src/styles.css`:
+ * - Unchecked: sharp 0dp square (16.8x16.8dp) with 1.6dp mitered stroke in `--task-ink`.
+ * - Checked: square disappears completely, replaced by an enlarged 2.2dp `--accent` checkmark.
  */
 final class TaskCheckboxView extends View {
     private final float density;
-    private final float boxDp;
     private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint checkPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF boxRect = new RectF();
     private final Path checkPath = new Path();
 
     private boolean checked;
-    private boolean readOnly;
     private boolean hapticsEnabled = true;
 
     TaskCheckboxView(Context ctx, boolean subtask) {
         super(ctx);
         this.density = ctx.getResources().getDisplayMetrics().density;
-        this.boxDp = subtask ? 17f : 20f;
         borderPaint.setStyle(Paint.Style.STROKE);
-        borderPaint.setStrokeWidth(1.75f * density);
-        fillPaint.setStyle(Paint.Style.FILL);
+        borderPaint.setStrokeWidth(1.6f * density);
+        borderPaint.setStrokeCap(Paint.Cap.SQUARE);
+        borderPaint.setStrokeJoin(Paint.Join.MITER);
+
         checkPaint.setStyle(Paint.Style.STROKE);
-        checkPaint.setStrokeWidth(2.1f * density);
-        checkPaint.setStrokeCap(Paint.Cap.ROUND);
-        checkPaint.setStrokeJoin(Paint.Join.ROUND);
+        checkPaint.setStrokeWidth(2.2f * density);
+        checkPaint.setStrokeCap(Paint.Cap.SQUARE);
+        checkPaint.setStrokeJoin(Paint.Join.MITER);
+
         setClickable(true);
         setFocusable(true);
         setContentDescription("Toggle task");
@@ -44,11 +42,9 @@ final class TaskCheckboxView extends View {
 
     void bind(boolean isChecked, ThemePalette palette, boolean isReadOnly, boolean haptics) {
         this.checked = isChecked;
-        this.readOnly = isReadOnly;
         this.hapticsEnabled = haptics;
-        borderPaint.setColor(palette.muted);
-        fillPaint.setColor(palette.accent);
-        checkPaint.setColor(palette.dark ? 0xFF0a0b0c : 0xFFffffff);
+        borderPaint.setColor(palette.foreground);
+        checkPaint.setColor(palette.accent);
         setAlpha(isReadOnly ? 0.55f : 1f);
         setEnabled(!isReadOnly);
         setContentDescription(isChecked ? "Completed task" : "Incomplete task");
@@ -65,35 +61,38 @@ final class TaskCheckboxView extends View {
         animate()
                 .scaleX(1f)
                 .scaleY(1f)
-                .setDuration(140L)
-                .setInterpolator(new OvershootInterpolator(1.8f))
+                .setDuration(150L)
+                .setInterpolator(new OvershootInterpolator(1.6f))
                 .start();
     }
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        int size = Math.round((boxDp + 18f) * density);
-        setMeasuredDimension(size, size);
+        int w = Math.round(40f * density);
+        int h = Math.round(44f * density);
+        setMeasuredDimension(w, h);
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        float boxPx = boxDp * density;
-        float left = (getWidth() - boxPx) * 0.5f;
-        float top = (getHeight() - boxPx) * 0.5f;
-        float radius = 6f * density;
-        boxRect.set(left, top, left + boxPx, top + boxPx);
+        float cx = getWidth() * 0.5f;
+        float cy = getHeight() * 0.5f;
 
         if (checked) {
-            canvas.drawRoundRect(boxRect, radius, radius, fillPaint);
+            // Enlarged 25x25dp checkmark on 24x24 grid: M5 12 L9 16 L19 6
+            float scale = (25f * density) / 24f;
+            float ox = cx - 12f * scale;
+            float oy = cy - 12f * scale;
             checkPath.reset();
-            checkPath.moveTo(left + boxPx * 0.25f, top + boxPx * 0.52f);
-            checkPath.lineTo(left + boxPx * 0.44f, top + boxPx * 0.70f);
-            checkPath.lineTo(left + boxPx * 0.76f, top + boxPx * 0.32f);
+            checkPath.moveTo(ox + 5f * scale, oy + 12f * scale);
+            checkPath.lineTo(ox + 9f * scale, oy + 16f * scale);
+            checkPath.lineTo(ox + 19f * scale, oy + 6f * scale);
             canvas.drawPath(checkPath, checkPaint);
         } else {
-            canvas.drawRoundRect(boxRect, radius, radius, borderPaint);
+            // Sharp 0dp square: 16.8dp x 16.8dp
+            float half = (16.8f * density) * 0.5f;
+            canvas.drawRect(cx - half, cy - half, cx + half, cy + half, borderPaint);
         }
     }
 }

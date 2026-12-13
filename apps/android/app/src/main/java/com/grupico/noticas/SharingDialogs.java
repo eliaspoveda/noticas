@@ -55,7 +55,7 @@ final class SharingDialogs {
                 .setView(scroll)
                 .setNegativeButton("Close", null)
                 .create();
-        dialog.show();
+        UiStyle.showStyled(dialog, host.palette(), new UiStyle.Fonts(host.monoFont()));
 
         try {
             host.runShareAction(new JSONObject().put("type", "offers"), resp -> {
@@ -279,7 +279,7 @@ final class SharingDialogs {
                 .setView(scroll)
                 .setNegativeButton("Done", null)
                 .create();
-        dialog.show();
+        UiStyle.showStyled(dialog, host.palette(), new UiStyle.Fonts(host.monoFont()));
 
         try {
             host.runShareAction(new JSONObject().put("type", "list_members").put("sharedId", sharedId), resp -> {
@@ -553,7 +553,7 @@ final class SharingDialogs {
                 .setView(scroll)
                 .setNegativeButton("Done", null)
                 .create();
-        dialog.show();
+        UiStyle.showStyled(dialog, host.palette(), new UiStyle.Fonts(host.monoFont()));
 
         try {
             host.runShareAction(new JSONObject()
@@ -729,7 +729,7 @@ final class SharingDialogs {
         card.setPadding(12 * dp, 10 * dp, 12 * dp, 10 * dp);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(p.card);
-        bg.setCornerRadius(10 * dp);
+        bg.setCornerRadius(0f);
         bg.setStroke(dp, p.muted & 0x33FFFFFF);
         card.setBackground(bg);
 
@@ -865,7 +865,7 @@ final class SharingDialogs {
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         btn.setTextColor(danger ? 0xFFffffff : (p.dark ? 0xFF0a0b0c : 0xFFffffff));
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(8 * dp);
+        bg.setCornerRadius(0f);
         bg.setColor(danger ? p.danger : p.accent);
         btn.setBackground(bg);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(

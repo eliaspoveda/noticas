@@ -1,6 +1,10 @@
 package com.grupico.noticas;
 
+import org.json.JSONObject;
 import org.junit.Test;
+
+import java.time.LocalDate;
+import java.time.ZoneId;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -10,7 +14,7 @@ import static org.junit.Assert.assertTrue;
 
 public final class ThemePaletteTest {
     @Test
-    public void all25PalettesResolveWithValidContrast() {
+    public void all25PalettesResolveWithValidContrastAndOmarchyRoles() {
         assertEquals(6, ThemePalette.LIGHT_IDS.length);
         assertEquals(19, ThemePalette.DARK_IDS.length);
         assertEquals(25, ThemePalette.all().size());
@@ -20,12 +24,26 @@ public final class ThemePaletteTest {
             assertNotNull(p);
             assertFalse(id + " should be light", p.dark);
             assertNotEquals(p.background, p.foreground);
+            assertNotEquals(0, p.selection);
+            assertNotEquals(0, p.fieldLine);
+            assertNotEquals(0, p.detailInk);
+            assertNotEquals(0, p.subtle);
+            assertNotEquals(0, p.quietIcon);
+            assertEquals(p.accentText, p.primaryFill);
+            assertEquals(p.background, p.primaryInk);
         }
         for (String id : ThemePalette.DARK_IDS) {
             ThemePalette p = ThemePalette.byId(id);
             assertNotNull(p);
             assertTrue(id + " should be dark", p.dark);
             assertNotEquals(p.background, p.foreground);
+            assertNotEquals(0, p.selection);
+            assertNotEquals(0, p.fieldLine);
+            assertNotEquals(0, p.detailInk);
+            assertNotEquals(0, p.subtle);
+            assertNotEquals(0, p.quietIcon);
+            assertEquals(p.accentText, p.primaryFill);
+            assertEquals(p.background, p.primaryInk);
         }
     }
 
@@ -35,5 +53,44 @@ public final class ThemePaletteTest {
         assertEquals("tokyo-night", ThemePalette.resolve("auto", "catppuccin-latte", "tokyo-night", true).id);
         assertEquals("miri-rosa", ThemePalette.resolve("light", "miri-rosa", "nord", true).id);
         assertEquals("nord", ThemePalette.resolve("dark", "miri-rosa", "nord", false).id);
+    }
+
+    @Test
+    public void listTabLabelStripsEmojisAndPreservesEmojiOnlyFallback() {
+        assertEquals("Groceries", ListTabBarView.listTabLabel("🛒 Groceries"));
+        assertEquals("Work Tasks", ListTabBarView.listTabLabel("💼  Work   Tasks ✨"));
+        assertEquals("🔥", ListTabBarView.listTabLabel("🔥"));
+        assertEquals("", ListTabBarView.listTabLabel("   "));
+    }
+
+    @Test
+    public void categoryIconSuggestionsAndAll50IconsAreValid() {
+        assertEquals(50, NoticasIcons.CATEGORY_ICONS.length);
+        for (String id : NoticasIcons.CATEGORY_ICONS) {
+            assertTrue("Expected valid category icon: " + id, NoticasIcons.isValidCategoryIcon(id));
+        }
+        assertEquals("home", NoticasIcons.suggestCategoryIcon("Personal"));
+        assertEquals("briefcase", NoticasIcons.suggestCategoryIcon("Work Projects"));
+        assertEquals("cart", NoticasIcons.suggestCategoryIcon("Weekly Groceries"));
+        assertEquals("folder", NoticasIcons.suggestCategoryIcon("Xyzzy Unrelated"));
+    }
+
+    @Test
+    public void reminderFormatterFormatsRelativeDaysAndDetectsOverdue() throws Exception {
+        LocalDate today = LocalDate.of(2026, 12, 13);
+        long nowMs = today.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
+
+        JSONObject remToday = new JSONObject().put("date", "2026-12-13").put("time", "09:30");
+        assertEquals("Today, 09:30", ReminderFormatter.format(remToday, nowMs, true));
+        assertTrue(ReminderFormatter.isOverdue(remToday, false, nowMs));
+        assertFalse(ReminderFormatter.isOverdue(remToday, true, nowMs));
+
+        JSONObject remTomorrow = new JSONObject().put("date", "2026-12-14");
+        assertEquals("Tomorrow", ReminderFormatter.format(remTomorrow, nowMs, true));
+        assertFalse(ReminderFormatter.isOverdue(remTomorrow, false, nowMs));
+
+        JSONObject remYesterday = new JSONObject().put("date", "2026-12-12");
+        assertEquals("Yesterday", ReminderFormatter.format(remYesterday, nowMs, true));
+        assertTrue(ReminderFormatter.isOverdue(remYesterday, false, nowMs));
     }
 }

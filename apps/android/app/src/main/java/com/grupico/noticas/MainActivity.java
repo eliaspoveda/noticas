@@ -3,19 +3,19 @@ package com.grupico.noticas;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.ClipData;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Insets;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
@@ -23,18 +23,19 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.annotation.NonNull;
 import androidx.core.content.FileProvider;
 import androidx.core.content.res.ResourcesCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.PagerSnapHelper;
 import androidx.recyclerview.widget.RecyclerView;
-import androidx.recyclerview.widget.StaggeredGridLayoutManager;
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -45,7 +46,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -55,10 +56,16 @@ import java.util.function.Consumer;
 
 /**
  * Native Android Activity for Noticas — zero WebView, zero Chromium runtime overhead.
- * Directly drives platform Views + RecyclerView backed by `libnoticas_core.so` via JNI.
+ * Faithfully matches Noticas's Omarchy phone & tablet UX (`packages/board/`):
+ * - Phone mode: active category heading top-left, Search/Settings icons top-right, horizontal list tab bar
+ *   with live sliding 3dp accent indicator, horizontal swipe paging between lists, sharp 56x56dp '+' FAB,
+ *   and thumb-friendly bottom category icon bar (hidden when there is only 1 category).
+ * - Tablet mode: solid 68dp topbar with horizontal category icon+name tabs, list tab bar, and side-by-side
+ *   316dp list columns.
  */
 public final class MainActivity extends Activity
-        implements BoardAdapter.Listener, TaskDialogs.Actions, SharingDialogs.Host {
+        implements BoardAdapter.Listener, TaskDialogs.Actions, SharingDialogs.Host,
+        ListTabBarView.Listener, CategoryBarView.Listener {
     private static final int REQ_OPEN_BACKUP = 1;
     private static final int REQ_SAVE_BACKUP = 2;
     private static final int REQ_NOTIFICATIONS = 3;
@@ -96,19 +103,32 @@ public final class MainActivity extends Activity
     private final ExecutorService ioPool = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Runnable reminderListener = this::drainReminderActions;
+    private final Map<String, String> activeListByCategory = new HashMap<>();
 
     private FrameLayout rootContainer;
-    private LinearLayout boardShell;
-    private LinearLayout headerBar;
-    private View headerDivider;
-    private LinearLayout categoryStrip;
-    private TextView offersBanner;
-    private TextView syncStatusView;
-    private SwipeRefreshLayout refreshLayout;
+    private FrameLayout boardOverlay;
+    private LinearLayout boardColumn;
+    private View syncBar;
+    private LinearLayout topBar;
+    private ListTabBarView listTabBar;
+    private FrameLayout boardArea;
     private RecyclerView boardRecycler;
-    private BoardAdapter adapter;
+    private LinearLayout emptyCategoryView;
+    private TextView noticeBanner;
+    private FrameLayout fabView;
+    private NoticasIcons.IconView fabIcon;
+    private CategoryBarView categoryBar;
+
+    private BoardAdapter boardAdapter;
+    private LinearLayoutManager boardLayoutManager;
+    private PagerSnapHelper snapHelper;
+    private boolean snapAttached = false;
+    private boolean lastTabletMode = false;
+
+    private SharedPreferences uiPrefs;
     private Typeface monoFont;
-    private int currentSpanCount = 1;
+    private UiStyle.Fonts fonts;
+    private int insetLeft, insetTop, insetRight, insetBottom;
 
     private String storageDir;
     private boolean signedIn;
@@ -116,12 +136,19 @@ public final class MainActivity extends Activity
     private String accountId = "";
     private String syncStatus = "local";
     private int pendingOffersCount = 0;
+    private boolean syncInFlight = false;
+    private final Runnable showSyncBarRunnable = () -> {
+        if (syncInFlight && syncBar != null) syncBar.setVisibility(View.VISIBLE);
+    };
     private boolean hapticsEnabled = true;
     private String themeMode = "auto";
     private String lightTheme = "catppuccin-latte";
     private String darkTheme = "tokyo-night";
     private ThemePalette palette = ThemePalette.byId("catppuccin-latte");
     private JSONObject board;
+    private JSONObject currentCategory;
+    private int currentListIndex = 0;
+    private String lastRenderedCategoryId = "";
     private String pendingImageTaskId;
     private String pendingExportFormat = "backup";
     private File pendingPhotoFile;
@@ -131,15 +158,21 @@ public final class MainActivity extends Activity
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         storageDir = getFilesDir().getAbsolutePath();
+        uiPrefs = getSharedPreferences("noticas_ui", MODE_PRIVATE);
         monoFont = ResourcesCompat.getFont(this, R.font.jetbrains_mono);
         if (monoFont == null) monoFont = Typeface.MONOSPACE;
+        fonts = new UiStyle.Fonts(monoFont);
 
         Reminders.actionsListener = reminderListener;
         rootContainer = new FrameLayout(this);
         rootContainer.setFitsSystemWindows(false);
         rootContainer.setOnApplyWindowInsetsListener((v, insets) -> {
             Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            insetLeft = bars.left;
+            insetTop = bars.top;
+            insetRight = bars.right;
+            insetBottom = bars.bottom;
+            applyCurrentInsets();
             return insets;
         });
         setContentView(rootContainer);
@@ -173,16 +206,19 @@ public final class MainActivity extends Activity
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        if (board != null) {
-            palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark());
-            applyWindowTheme();
+        palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark());
+        applyWindowTheme(BuildConfig.AUTHENTICATED && !signedIn);
+        if (board != null && (!BuildConfig.AUTHENTICATED || signedIn)) {
             renderBoard();
+        } else if (BuildConfig.AUTHENTICATED && !signedIn) {
+            renderAuthScreen();
         }
     }
 
     @Override
     protected void onDestroy() {
         if (Reminders.actionsListener == reminderListener) Reminders.actionsListener = null;
+        mainHandler.removeCallbacks(showSyncBarRunnable);
         ioPool.shutdownNow();
         super.onDestroy();
     }
@@ -190,6 +226,24 @@ public final class MainActivity extends Activity
     private boolean isSystemDark() {
         int mask = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
         return mask == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private boolean isTabletMode() {
+        Configuration cfg = getResources().getConfiguration();
+        return cfg.screenWidthDp > 720 && cfg.screenHeightDp > 540;
+    }
+
+    private void applyCurrentInsets() {
+        if (boardOverlay != null && boardOverlay.getParent() == rootContainer) {
+            boolean catVisible = categoryBar != null && categoryBar.getVisibility() == View.VISIBLE;
+            rootContainer.setPadding(insetLeft, insetTop, insetRight, catVisible ? 0 : insetBottom);
+            if (categoryBar != null) {
+                categoryBar.setBottomInset(catVisible ? insetBottom : 0);
+            }
+            positionFloatingControls();
+        } else {
+            rootContainer.setPadding(insetLeft, insetTop, insetRight, insetBottom);
+        }
     }
 
     private void loadLocalAndRender(boolean triggerSync) {
@@ -209,7 +263,7 @@ public final class MainActivity extends Activity
             JSONObject obj = new JSONObject(raw);
             if (!obj.optBoolean("ok")) {
                 Toast.makeText(this, obj.optString("error", "Operation failed"), Toast.LENGTH_LONG).show();
-                if (refreshLayout != null) refreshLayout.setRefreshing(false);
+                if (boardAdapter != null) boardAdapter.stopAllRefreshIndicators();
                 return;
             }
             JSONObject th = obj.optJSONObject("theme");
@@ -219,7 +273,6 @@ public final class MainActivity extends Activity
                 darkTheme = th.optString("dark", darkTheme);
             }
             palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark());
-            applyWindowTheme();
 
             signedIn = obj.optBoolean("signedIn", !BuildConfig.AUTHENTICATED);
             accountEmail = obj.optString("email", accountEmail);
@@ -231,10 +284,12 @@ public final class MainActivity extends Activity
             }
 
             if (BuildConfig.AUTHENTICATED && !signedIn) {
+                applyWindowTheme(true);
                 renderAuthScreen();
                 return;
             }
 
+            applyWindowTheme(false);
             if (obj.has("board")) {
                 board = obj.optJSONObject("board");
                 hapticsEnabled = board == null || board.optBoolean("haptics", true);
@@ -245,20 +300,21 @@ public final class MainActivity extends Activity
             if (targets != null) ShareTargets.replace(this, targets);
 
             renderBoard();
-            if (refreshLayout != null) refreshLayout.setRefreshing(false);
+            if (boardAdapter != null) boardAdapter.stopAllRefreshIndicators();
             handlePendingIntent();
         } catch (JSONException e) {
             Toast.makeText(this, "Invalid state response", Toast.LENGTH_SHORT).show();
         }
     }
 
-    private void applyWindowTheme() {
+    private void applyWindowTheme(boolean authScreen) {
         Integer overlay = THEME_OVERLAYS.get(palette.id);
         if (overlay != null) {
             getTheme().applyStyle(overlay, true);
         }
-        getWindow().setStatusBarColor(palette.surface);
-        getWindow().setNavigationBarColor(palette.background);
+        int barColor = (authScreen || isTabletMode()) ? palette.surface : palette.background;
+        getWindow().setStatusBarColor(barColor);
+        getWindow().setNavigationBarColor(authScreen ? palette.surface : palette.background);
         WindowInsetsController ctrl = getWindow().getInsetsController();
         if (ctrl != null) {
             int lightFlags = palette.dark ? 0
@@ -268,13 +324,13 @@ public final class MainActivity extends Activity
                     WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                             | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
         }
-        rootContainer.setBackgroundColor(palette.background);
+        rootContainer.setBackgroundColor(authScreen ? palette.surface : palette.background);
     }
 
     private void renderAuthScreen() {
-        boardShell = null;
+        boardOverlay = null;
         rootContainer.removeAllViews();
-        View authView = AuthViews.build(this, palette, monoFont, new AuthViews.Listener() {
+        View authView = AuthViews.build(this, palette, fonts, new AuthViews.Listener() {
             @Override
             public void onSignIn(String email, String password, AuthViews.DoneCallback done) {
                 ioPool.execute(() -> {
@@ -302,9 +358,16 @@ public final class MainActivity extends Activity
                     mainHandler.post(() -> handleAuthResponse(raw, done));
                 });
             }
+
+            @Override
+            public void onOpenAppearance() {
+                TaskDialogs.showAppearanceDialog(
+                        MainActivity.this, themeMode, lightTheme, darkTheme, palette, fonts, MainActivity.this);
+            }
         });
         rootContainer.addView(authView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        applyCurrentInsets();
     }
 
     private void handleAuthResponse(String raw, AuthViews.DoneCallback done) {
@@ -312,7 +375,6 @@ public final class MainActivity extends Activity
             JSONObject obj = new JSONObject(raw);
             if (!obj.optBoolean("ok")) {
                 done.onDone(obj.optString("error", "Operation failed"));
-                if (refreshLayout != null) refreshLayout.setRefreshing(false);
                 return;
             }
             done.onDone(null);
@@ -323,295 +385,511 @@ public final class MainActivity extends Activity
     }
 
     private void ensureBoardShell() {
-        if (boardShell != null) return;
-        int dp = Math.round(getResources().getDisplayMetrics().density);
+        if (boardOverlay != null) return;
         rootContainer.removeAllViews();
 
-        boardShell = new LinearLayout(this);
-        boardShell.setOrientation(LinearLayout.VERTICAL);
+        boardOverlay = new FrameLayout(this);
 
-        // Top bar
-        headerBar = new LinearLayout(this);
-        headerBar.setOrientation(LinearLayout.HORIZONTAL);
-        headerBar.setGravity(Gravity.CENTER_VERTICAL);
-        headerBar.setPadding(14 * dp, 10 * dp, 10 * dp, 8 * dp);
+        boardColumn = new LinearLayout(this);
+        boardColumn.setOrientation(LinearLayout.VERTICAL);
 
-        TextView title = new TextView(this);
-        title.setText(BuildConfig.AUTHENTICATED ? "Noticas" : "Noticas Demo");
-        title.setTypeface(monoFont, Typeface.BOLD);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-        title.setTag("brand");
-        headerBar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        syncStatusView = new TextView(this);
-        syncStatusView.setTypeface(monoFont);
-        syncStatusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        syncStatusView.setPadding(8 * dp, 4 * dp, 8 * dp, 4 * dp);
-        syncStatusView.setOnClickListener(v -> requestSync());
-        headerBar.addView(syncStatusView);
-
-        TextView searchBtn = new TextView(this);
-        searchBtn.setText("⌕");
-        searchBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
-        searchBtn.setPadding(10 * dp, 4 * dp, 10 * dp, 4 * dp);
-        searchBtn.setTag("icon");
-        searchBtn.setOnClickListener(v -> TaskDialogs.showSearch(this, this));
-        headerBar.addView(searchBtn);
-
-        TextView addListBtn = new TextView(this);
-        addListBtn.setText("+ List");
-        addListBtn.setTypeface(monoFont, Typeface.BOLD);
-        addListBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        addListBtn.setPadding(10 * dp, 5 * dp, 10 * dp, 5 * dp);
-        addListBtn.setTag("add_pill");
-        addListBtn.setOnClickListener(v -> {
-            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            promptAddList();
-        });
-        headerBar.addView(addListBtn);
-
-        TextView menuBtn = new TextView(this);
-        menuBtn.setText("⋮");
-        menuBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
-        menuBtn.setPadding(10 * dp, 4 * dp, 8 * dp, 4 * dp);
-        menuBtn.setTag("icon");
-        menuBtn.setContentDescription("Settings");
-        menuBtn.setOnClickListener(v -> TaskDialogs.showSettings(
-                this, accountEmail, BuildConfig.AUTHENTICATED, themeMode, lightTheme, darkTheme, board, this));
-        headerBar.addView(menuBtn);
-
-        boardShell.addView(headerBar, new LinearLayout.LayoutParams(
+        // Top bar (rebuilt cleanly for phone vs tablet mode)
+        topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        boardColumn.addView(topBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Category strip
-        HorizontalScrollView catScroll = new HorizontalScrollView(this);
-        catScroll.setHorizontalScrollBarEnabled(false);
-        categoryStrip = new LinearLayout(this);
-        categoryStrip.setOrientation(LinearLayout.HORIZONTAL);
-        categoryStrip.setPadding(12 * dp, 6 * dp, 12 * dp, 10 * dp);
-        catScroll.addView(categoryStrip);
-        boardShell.addView(catScroll, new LinearLayout.LayoutParams(
+        // List tab navigation bar (.list-navigation)
+        listTabBar = new ListTabBarView(this, palette, fonts, this);
+        boardColumn.addView(listTabBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        headerDivider = new View(this);
-        boardShell.addView(headerDivider, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp)));
-
-        offersBanner = new TextView(this);
-        offersBanner.setTypeface(monoFont, Typeface.BOLD);
-        offersBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        offersBanner.setPadding(16 * dp, 9 * dp, 16 * dp, 9 * dp);
-        offersBanner.setVisibility(View.GONE);
-        offersBanner.setOnClickListener(v -> openSharingOffers());
-        boardShell.addView(offersBanner, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        // SwipeRefreshLayout + RecyclerView (responsive 1/2/3 columns)
-        refreshLayout = new SwipeRefreshLayout(this);
-        refreshLayout.setOnRefreshListener(this::requestSync);
-
+        // Main board area: horizontal list pager (phone) or side-by-side columns (tablet) + empty state
+        boardArea = new FrameLayout(this);
         boardRecycler = new RecyclerView(this);
-        boardRecycler.setClipToPadding(false);
-        boardRecycler.setPadding(0, 4 * dp, 0, 24 * dp);
-        currentSpanCount = 1;
-        boardRecycler.setLayoutManager(new LinearLayoutManager(this));
-        adapter = new BoardAdapter(palette, monoFont, this);
-        boardRecycler.setAdapter(adapter);
-        adapter.createDragHelper().attachToRecyclerView(boardRecycler);
+        boardLayoutManager = new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false);
+        boardRecycler.setLayoutManager(boardLayoutManager);
+        boardRecycler.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        boardAdapter = new BoardAdapter(palette, fonts, this);
+        boardRecycler.setAdapter(boardAdapter);
+        snapHelper = new PagerSnapHelper();
 
-        refreshLayout.addView(boardRecycler, new ViewGroup.LayoutParams(
+        boardRecycler.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
+                if (isTabletMode() || boardAdapter.getItemCount() == 0) return;
+                int first = boardLayoutManager.findFirstVisibleItemPosition();
+                if (first == RecyclerView.NO_POSITION) return;
+                View firstView = boardLayoutManager.findViewByPosition(first);
+                if (firstView == null || firstView.getWidth() <= 0) return;
+                float offset = Math.max(0f, Math.min(1f, -firstView.getLeft() / (float) firstView.getWidth()));
+                listTabBar.setScrollPosition(first, offset);
+            }
+
+            @Override
+            public void onScrollStateChanged(@NonNull RecyclerView rv, int newState) {
+                if (newState == RecyclerView.SCROLL_STATE_IDLE && !isTabletMode() && snapAttached) {
+                    View snapped = snapHelper.findSnapView(boardLayoutManager);
+                    if (snapped != null) {
+                        int pos = boardLayoutManager.getPosition(snapped);
+                        if (pos >= 0 && pos < boardAdapter.getItemCount()) {
+                            if (pos != currentListIndex && hapticsEnabled) {
+                                rv.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                            }
+                            currentListIndex = pos;
+                            saveActiveListForCurrentCategory();
+                            listTabBar.setScrollPosition(pos, 0f);
+                        }
+                    }
+                }
+            }
+        });
+        boardArea.addView(boardRecycler, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        boardShell.addView(refreshLayout, new LinearLayout.LayoutParams(
+
+        emptyCategoryView = new LinearLayout(this);
+        emptyCategoryView.setOrientation(LinearLayout.VERTICAL);
+        emptyCategoryView.setGravity(Gravity.CENTER);
+        emptyCategoryView.setPadding(UiStyle.dp(this, 24), UiStyle.dp(this, 24), UiStyle.dp(this, 24), UiStyle.dp(this, 24));
+        emptyCategoryView.setVisibility(View.GONE);
+        boardArea.addView(emptyCategoryView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        boardColumn.addView(boardArea, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        rootContainer.addView(boardShell, new FrameLayout.LayoutParams(
+        // Bottom category icon bar (phone mode, >= 2 categories)
+        categoryBar = new CategoryBarView(this, palette, this);
+        boardColumn.addView(categoryBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        boardOverlay.addView(boardColumn, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Thin 2dp top sync progress bar
+        syncBar = new View(this);
+        syncBar.setVisibility(View.GONE);
+        boardOverlay.addView(syncBar, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(this, 2), Gravity.TOP));
+
+        // Floating notice banner (sharing invites or offline notice)
+        noticeBanner = new TextView(this);
+        noticeBanner.setTypeface(fonts.regular);
+        noticeBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        noticeBanner.setPadding(UiStyle.dp(this, 14), UiStyle.dp(this, 10), UiStyle.dp(this, 14), UiStyle.dp(this, 10));
+        noticeBanner.setVisibility(View.GONE);
+        boardOverlay.addView(noticeBanner, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+
+        // Sharp 56x56dp Floating Action Button (.add-task-fab, 0dp corners, 0 elevation)
+        fabView = new FrameLayout(this);
+        fabView.setClickable(true);
+        fabView.setFocusable(true);
+        fabView.setElevation(0f);
+        fabView.setContentDescription("Add task");
+        fabIcon = new NoticasIcons.IconView(this, "plus", 24f, palette.primaryInk);
+        fabIcon.setBaseStrokeWidth(2.2f);
+        fabView.addView(fabIcon, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+        fabView.setOnClickListener(v -> {
+            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            JSONObject activeList = getCurrentVisibleList();
+            if (activeList != null) {
+                onQuickAdd(activeList.optString("id"), "notes".equals(activeList.optString("kind")));
+            }
+        });
+        boardOverlay.addView(fabView, new FrameLayout.LayoutParams(
+                UiStyle.dp(this, 56), UiStyle.dp(this, 56), Gravity.BOTTOM | Gravity.END));
+
+        rootContainer.addView(boardOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
     private void renderBoard() {
         ensureBoardShell();
-        int dp = Math.round(getResources().getDisplayMetrics().density);
+        boolean tabletMode = isTabletMode();
+        long nowMs = System.currentTimeMillis();
 
-        boardShell.setBackgroundColor(palette.background);
-        headerBar.setBackgroundColor(palette.surface);
-        categoryStrip.setBackgroundColor(palette.surface);
-        headerDivider.setBackgroundColor(palette.muted & 0x26FFFFFF);
+        boardOverlay.setBackgroundColor(palette.background);
+        boardColumn.setBackgroundColor(palette.background);
         boardRecycler.setBackgroundColor(palette.background);
-        refreshLayout.setColorSchemeColors(palette.accent);
-        refreshLayout.setProgressBackgroundColorSchemeColor(palette.card);
+        syncBar.setBackgroundColor(palette.accent);
 
-        for (int i = 0; i < headerBar.getChildCount(); i++) {
-            View child = headerBar.getChildAt(i);
-            if (child instanceof TextView) {
-                TextView tv = (TextView) child;
-                Object tag = tv.getTag();
-                if ("add_pill".equals(tag)) {
-                    tv.setTextColor(palette.accentText);
-                    GradientDrawable pillBg = new GradientDrawable();
-                    pillBg.setCornerRadius(14 * dp);
-                    pillBg.setColor(palette.accent & 0x22FFFFFF);
-                    pillBg.setStroke(dp, palette.accent & 0x55FFFFFF);
-                    tv.setBackground(pillBg);
-                } else if ("accent".equals(tag)) tv.setTextColor(palette.accentText);
-                else if ("brand".equals(tag) || "icon".equals(tag)) tv.setTextColor(palette.foreground);
+        // Resolve active category
+        JSONArray cats = board != null ? board.optJSONArray("categories") : null;
+        String selectedCatId = board != null ? board.optString("selectedId", "") : "";
+        JSONObject activeCat = null;
+        if (cats != null) {
+            for (int i = 0; i < cats.length(); i++) {
+                JSONObject c = cats.optJSONObject(i);
+                if (c != null && selectedCatId.equals(c.optString("id"))) {
+                    activeCat = c;
+                    break;
+                }
+            }
+            if (activeCat == null && cats.length() > 0) {
+                activeCat = cats.optJSONObject(0);
             }
         }
-        String statusDot = "synced".equals(syncStatus) ? "● " : ("pending".equals(syncStatus) ? "◐ " : "○ ");
-        syncStatusView.setTextColor("synced".equals(syncStatus) ? palette.success : palette.muted);
-        syncStatusView.setText(BuildConfig.AUTHENTICATED ? (statusDot + syncStatus) : "demo");
+        currentCategory = activeCat;
+        String activeCatId = activeCat != null ? activeCat.optString("id") : "";
+        String activeCatName = activeCat != null ? activeCat.optString("name", "Noticas") : "Noticas";
 
-        if (BuildConfig.AUTHENTICATED && signedIn && pendingOffersCount > 0) {
-            offersBanner.setText("● " + pendingOffersCount + " sharing " + (pendingOffersCount == 1 ? "invite" : "invites") + " — Tap to review");
-            offersBanner.setTextColor(palette.accentText);
-            offersBanner.setBackgroundColor(palette.accent & 0x1EFFFFFF);
-            offersBanner.setVisibility(View.VISIBLE);
+        // Rebuild top bar for phone vs tablet
+        buildTopBar(tabletMode, cats, activeCatId, activeCatName);
+
+        // Attach/detach PagerSnapHelper based on phone vs tablet mode
+        if (!tabletMode && !snapAttached) {
+            snapHelper.attachToRecyclerView(boardRecycler);
+            snapAttached = true;
+        } else if (tabletMode && snapAttached) {
+            snapHelper.attachToRecyclerView(null);
+            snapAttached = false;
+        }
+        lastTabletMode = tabletMode;
+
+        JSONArray lists = activeCat != null ? activeCat.optJSONArray("lists") : null;
+        int listCount = lists != null ? lists.length() : 0;
+
+        boolean categoryChanged = !activeCatId.equals(lastRenderedCategoryId);
+        lastRenderedCategoryId = activeCatId;
+
+        if (listCount > 0) {
+            String savedListId = getSavedActiveListId(activeCatId);
+            if (categoryChanged) {
+                currentListIndex = indexOfList(lists, savedListId);
+            } else {
+                currentListIndex = Math.max(0, Math.min(currentListIndex, listCount - 1));
+            }
         } else {
-            offersBanner.setVisibility(View.GONE);
+            currentListIndex = 0;
         }
 
-        // Rebuild category chips
-        categoryStrip.removeAllViews();
-        JSONObject activeCategory = null;
-        if (board != null) {
-            String selId = board.optString("selectedId", "");
-            JSONArray cats = board.optJSONArray("categories");
+        // Update list tabs (.list-navigation)
+        listTabBar.update(lists, currentListIndex, !tabletMode, palette, fonts, hapticsEnabled, nowMs);
+
+        // Update board pages / columns
+        boolean anyTasks = workspaceHasAnyTasks();
+        boardAdapter.update(lists, tabletMode, anyTasks, palette, hapticsEnabled);
+
+        if (listCount == 0) {
+            boardRecycler.setVisibility(View.GONE);
+            emptyCategoryView.setVisibility(View.VISIBLE);
+            bindEmptyCategoryState(activeCatId, activeCatName);
+        } else {
+            emptyCategoryView.setVisibility(View.GONE);
+            boardRecycler.setVisibility(View.VISIBLE);
+            if (!tabletMode && categoryChanged) {
+                final int target = currentListIndex;
+                boardRecycler.post(() -> {
+                    boardLayoutManager.scrollToPositionWithOffset(target, 0);
+                    listTabBar.setScrollPosition(target, 0f);
+                });
+            }
+        }
+
+        // Update bottom category bar (phone mode, >= 2 categories)
+        int widthDp = getResources().getConfiguration().screenWidthDp;
+        categoryBar.update(cats, activeCatId, widthDp, tabletMode, palette, hapticsEnabled, nowMs);
+
+        // Update notice banner (pending sharing offers or offline status)
+        if (BuildConfig.AUTHENTICATED && signedIn && pendingOffersCount > 0) {
+            noticeBanner.setText(pendingOffersCount + " sharing " + (pendingOffersCount == 1 ? "invite" : "invites") + " — Tap to review");
+            noticeBanner.setTextColor(palette.accentText);
+            noticeBanner.setBackground(UiStyle.sharpBox(palette.surface, palette.accent, UiStyle.dp(this, 1)));
+            noticeBanner.setOnClickListener(v -> openSharingOffers());
+            noticeBanner.setVisibility(View.VISIBLE);
+        } else if (BuildConfig.AUTHENTICATED && signedIn && "offline".equals(syncStatus)) {
+            noticeBanner.setText("Saved on this device. Changes will sync when you reconnect.");
+            noticeBanner.setTextColor(palette.muted);
+            noticeBanner.setBackground(UiStyle.sharpBox(palette.card, palette.selection, UiStyle.dp(this, 1)));
+            noticeBanner.setOnClickListener(v -> requestSync());
+            noticeBanner.setVisibility(View.VISIBLE);
+        } else {
+            noticeBanner.setVisibility(View.GONE);
+        }
+
+        // Update sharp 56x56dp FAB (phone mode with >= 1 list)
+        fabView.setBackgroundColor(palette.primaryFill);
+        fabIcon.setTint(palette.primaryInk);
+        fabView.setVisibility(!tabletMode && listCount > 0 ? View.VISIBLE : View.GONE);
+
+        applyCurrentInsets();
+    }
+
+    private void buildTopBar(boolean tabletMode, JSONArray cats, String activeCatId, String activeCatName) {
+        topBar.removeAllViews();
+        if (tabletMode) {
+            topBar.setBackgroundColor(palette.surface);
+            topBar.setMinimumHeight(UiStyle.dp(this, 68));
+            topBar.setPadding(UiStyle.dp(this, 18), UiStyle.dp(this, 10), UiStyle.dp(this, 12), UiStyle.dp(this, 10));
+
+            HorizontalScrollView catScroll = new HorizontalScrollView(this);
+            catScroll.setHorizontalScrollBarEnabled(false);
+            LinearLayout catRow = new LinearLayout(this);
+            catRow.setOrientation(LinearLayout.HORIZONTAL);
+            catRow.setGravity(Gravity.CENTER_VERTICAL);
+            catScroll.addView(catRow);
+
             if (cats != null) {
                 for (int i = 0; i < cats.length(); i++) {
-                    JSONObject cat = cats.optJSONObject(i);
-                    if (cat == null) continue;
-                    String cid = cat.optString("id");
-                    String cname = cat.optString("name", "Category");
-                    boolean isSharedCat = !cat.optString("sharedCategoryId").isEmpty();
-                    boolean selected = cid.equals(selId) || (activeCategory == null && i == 0 && selId.isEmpty());
-                    if (selected) activeCategory = cat;
+                    JSONObject c = cats.optJSONObject(i);
+                    if (c == null) continue;
+                    String cid = c.optString("id");
+                    String cname = c.optString("name", "Category");
+                    boolean active = cid.equals(activeCatId);
 
-                    TextView chip = new TextView(this);
-                    chip.setText(cname + (isSharedCat ? " ⇄" : ""));
-                    chip.setTypeface(monoFont, selected ? Typeface.BOLD : Typeface.NORMAL);
-                    chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-                    chip.setPadding(13 * dp, 7 * dp, 13 * dp, 7 * dp);
-                    GradientDrawable bg = new GradientDrawable();
-                    bg.setCornerRadius(16 * dp);
-                    bg.setColor(selected ? palette.accent : palette.card);
-                    if (!selected) bg.setStroke(dp, palette.muted & 0x2AFFFFFF);
-                    chip.setBackground(bg);
-                    chip.setTextColor(selected ? (palette.dark ? 0xFF0a0b0c : 0xFFffffff) : palette.foreground);
-                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout tab = new LinearLayout(this);
+                    tab.setOrientation(LinearLayout.HORIZONTAL);
+                    tab.setGravity(Gravity.CENTER_VERTICAL);
+                    tab.setMinimumHeight(UiStyle.dp(this, 44));
+                    tab.setPadding(UiStyle.dp(this, 12), UiStyle.dp(this, 6), UiStyle.dp(this, 12), UiStyle.dp(this, 6));
+                    if (active) tab.setBackgroundColor(palette.selection);
+
+                    NoticasIcons.IconView ic = new NoticasIcons.IconView(
+                            this, NoticasIcons.resolveCategoryIcon(c), 18f,
+                            active ? palette.foreground : palette.muted);
+                    LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(this, 18), UiStyle.dp(this, 18));
+                    ilp.rightMargin = UiStyle.dp(this, 8);
+                    tab.addView(ic, ilp);
+
+                    TextView lbl = new TextView(this);
+                    lbl.setText(cname);
+                    lbl.setTypeface(active ? fonts.bold : fonts.regular);
+                    lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                    lbl.setTextColor(active ? palette.foreground : palette.muted);
+                    lbl.setSingleLine(true);
+                    lbl.setEllipsize(TextUtils.TruncateAt.END);
+                    lbl.setMaxWidth(UiStyle.dp(this, 220));
+                    tab.addView(lbl);
+
+                    tab.setOnClickListener(v -> onSelectCategory(cid));
+                    LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    lp.rightMargin = 8 * dp;
-                    chip.setOnClickListener(v -> {
-                        if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                        try {
-                            dispatch(new JSONObject().put("type", "category.select").put("id", cid));
-                        } catch (JSONException ignored) {}
-                    });
-                    final JSONObject catFinal = cat;
-                    chip.setOnLongClickListener(v -> {
-                        if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                        showCategoryMenu(catFinal);
-                        return true;
-                    });
-                    categoryStrip.addView(chip, lp);
-                }
-                if (activeCategory == null && cats.length() > 0) {
-                    activeCategory = cats.optJSONObject(0);
+                    tlp.rightMargin = UiStyle.dp(this, 6);
+                    catRow.addView(tab, tlp);
                 }
             }
-        }
-        TextView addCat = new TextView(this);
-        addCat.setText("+");
-        addCat.setTypeface(monoFont, Typeface.BOLD);
-        addCat.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        addCat.setTextColor(palette.accentText);
-        addCat.setPadding(12 * dp, 7 * dp, 12 * dp, 7 * dp);
-        addCat.setContentDescription("Add category");
-        addCat.setOnClickListener(v -> TaskDialogs.showTextPrompt(this, "New category", "Category name", "", name -> {
-            if (!name.trim().isEmpty()) {
-                try {
-                    dispatch(new JSONObject().put("type", "category.add").put("name", name));
-                } catch (JSONException ignored) {}
-            }
-        }));
-        categoryStrip.addView(addCat);
 
-        // Responsive tablet / landscape multi-column board layout
-        int widthDp = getResources().getConfiguration().screenWidthDp;
-        int listCount = activeCategory != null && activeCategory.optJSONArray("lists") != null
-                ? activeCategory.optJSONArray("lists").length() : 0;
-        int targetSpans = 1;
-        if (widthDp >= 960 && listCount >= 2) targetSpans = Math.min(3, listCount);
-        else if (widthDp >= 600 && listCount >= 2) targetSpans = 2;
-
-        if (targetSpans != currentSpanCount) {
-            currentSpanCount = targetSpans;
-            if (targetSpans > 1) {
-                boardRecycler.setPadding(8 * dp, 6 * dp, 8 * dp, 24 * dp);
-                boardRecycler.setLayoutManager(new StaggeredGridLayoutManager(targetSpans, StaggeredGridLayoutManager.VERTICAL));
-            } else {
-                boardRecycler.setPadding(0, 4 * dp, 0, 24 * dp);
-                boardRecycler.setLayoutManager(new LinearLayoutManager(this));
-            }
-        }
-        adapter.setHapticsEnabled(hapticsEnabled);
-        adapter.setMultiColumn(targetSpans > 1);
-        adapter.setPalette(palette);
-        adapter.submitCategory(activeCategory);
-    }
-
-    private void showCategoryMenu(JSONObject cat) {
-        if (cat == null) return;
-        String catId = cat.optString("id");
-        String catName = cat.optString("name", "Category");
-        boolean shared = !cat.optString("sharedCategoryId").isEmpty();
-        List<String> opts = new ArrayList<>();
-        if (BuildConfig.AUTHENTICATED && signedIn) {
-            opts.add(shared ? "Sharing & people…" : "Share category…");
-        }
-        opts.add("Rename category");
-        opts.add("Move to first");
-        if (!shared) opts.add("Delete category");
-        new AlertDialog.Builder(this)
-                .setTitle(catName)
-                .setItems(opts.toArray(new String[0]), (d, which) -> {
-                    String sel = opts.get(which);
-                    if (sel.startsWith("Share") || sel.startsWith("Sharing")) {
-                        SharingDialogs.showCategorySharingDialog(this, cat, this);
-                    } else if (sel.startsWith("Rename")) {
-                        TaskDialogs.showTextPrompt(this, "Rename category", "Name", catName, name -> {
+            NoticasIcons.IconView addCat = new NoticasIcons.IconView(this, "plus", 18f, palette.subtle);
+            addCat.setContentDescription("New category");
+            addCat.setOnClickListener(v -> TaskDialogs.showTextPrompt(
+                    this, "New category", "Category name", "", palette, fonts, name -> {
+                        if (!name.trim().isEmpty()) {
                             try {
-                                dispatch(new JSONObject().put("type", "category.rename").put("id", catId).put("name", name));
+                                dispatch(new JSONObject().put("type", "category.add").put("name", name));
                             } catch (JSONException ignored) {}
-                        });
-                    } else if (sel.startsWith("Move")) {
-                        try {
-                            dispatch(new JSONObject().put("type", "category.move").put("id", catId).put("first", true));
-                        } catch (JSONException ignored) {}
-                    } else if (sel.startsWith("Delete")) {
-                        try {
-                            dispatch(new JSONObject().put("type", "category.delete").put("id", catId));
-                        } catch (JSONException ignored) {}
-                    }
-                })
-                .show();
+                        }
+                    }));
+            catRow.addView(addCat, new LinearLayout.LayoutParams(UiStyle.dp(this, 44), UiStyle.dp(this, 44)));
+
+            NoticasIcons.IconView editCats = new NoticasIcons.IconView(this, "edit", 18f, palette.subtle);
+            editCats.setContentDescription("Manage categories");
+            editCats.setOnClickListener(v -> onManageCategories());
+            catRow.addView(editCats, new LinearLayout.LayoutParams(UiStyle.dp(this, 44), UiStyle.dp(this, 44)));
+
+            topBar.addView(catScroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        } else {
+            // Phone top bar: transparent on --paper, active category heading top-left, Search + Settings top-right
+            topBar.setBackgroundColor(palette.background);
+            topBar.setMinimumHeight(UiStyle.dp(this, 52));
+            topBar.setPadding(UiStyle.dp(this, 12), UiStyle.dp(this, 2), UiStyle.dp(this, 8), 0);
+
+            TextView heading = new TextView(this);
+            heading.setText(activeCatName);
+            heading.setTypeface(fonts.bold);
+            heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+            heading.setTextColor(palette.foreground);
+            heading.setSingleLine(true);
+            heading.setEllipsize(TextUtils.TruncateAt.END);
+            heading.setGravity(Gravity.CENTER_VERTICAL);
+            heading.setPadding(UiStyle.dp(this, 12), 0, UiStyle.dp(this, 8), 0);
+            heading.setOnLongClickListener(v -> {
+                if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                onManageCategories();
+                return true;
+            });
+            topBar.addView(heading, new LinearLayout.LayoutParams(0, UiStyle.dp(this, 44), 1f));
+        }
+
+        NoticasIcons.IconView searchBtn = new NoticasIcons.IconView(this, "search", 20f, palette.muted);
+        searchBtn.setContentDescription("Search");
+        searchBtn.setOnClickListener(v -> {
+            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            TaskDialogs.showSearch(this, palette, fonts, this);
+        });
+        topBar.addView(searchBtn, new LinearLayout.LayoutParams(UiStyle.dp(this, 48), UiStyle.dp(this, 48)));
+
+        NoticasIcons.IconView settingsBtn = new NoticasIcons.IconView(this, "gear", 20f, palette.muted);
+        settingsBtn.setContentDescription("Settings");
+        settingsBtn.setOnClickListener(v -> {
+            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            TaskDialogs.showSettings(
+                    this, accountEmail, BuildConfig.AUTHENTICATED, themeMode, lightTheme, darkTheme,
+                    board, palette, fonts, this);
+        });
+        topBar.addView(settingsBtn, new LinearLayout.LayoutParams(UiStyle.dp(this, 48), UiStyle.dp(this, 48)));
     }
 
-    private void promptAddList() {
-        if (board == null) return;
-        String catId = board.optString("selectedId", "");
-        JSONArray cats = board.optJSONArray("categories");
-        if (catId.isEmpty() && cats != null && cats.length() > 0) {
-            catId = cats.optJSONObject(0).optString("id", "");
-        }
-        if (catId.isEmpty()) return;
-        final String targetCat = catId;
-        TaskDialogs.showTextPrompt(this, "New list", "List name", "", name -> {
-            if (!name.trim().isEmpty()) {
-                try {
-                    dispatch(new JSONObject().put("type", "list.add").put("categoryId", targetCat).put("name", name));
-                } catch (JSONException ignored) {}
-            }
+    private void bindEmptyCategoryState(String catId, String catName) {
+        emptyCategoryView.removeAllViews();
+        TextView msg = new TextView(this);
+        msg.setText("No lists in “" + catName + "” yet.");
+        msg.setTypeface(fonts.regular);
+        msg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        msg.setTextColor(palette.muted);
+        msg.setGravity(Gravity.CENTER);
+        emptyCategoryView.addView(msg);
+
+        Button add = new Button(this);
+        add.setText("New list");
+        add.setTypeface(fonts.semiBold);
+        add.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        add.setAllCaps(false);
+        add.setTextColor(palette.primaryInk);
+        add.setBackgroundColor(palette.primaryFill);
+        add.setStateListAnimator(null);
+        add.setElevation(0f);
+        add.setPadding(UiStyle.dp(this, 24), 0, UiStyle.dp(this, 24), 0);
+        add.setOnClickListener(v -> {
+            if (!catId.isEmpty()) TaskDialogs.showNewListDialog(this, catId, palette, fonts, this);
         });
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(this, 46));
+        blp.topMargin = UiStyle.dp(this, 16);
+        emptyCategoryView.addView(add, blp);
     }
+
+    private void positionFloatingControls() {
+        if (fabView == null || noticeBanner == null) return;
+        boolean catVisible = categoryBar != null && categoryBar.getVisibility() == View.VISIBLE;
+        int baseBottom = catVisible ? (UiStyle.dp(this, 56) + insetBottom) : 0;
+
+        boolean bannerVisible = noticeBanner.getVisibility() == View.VISIBLE;
+        if (bannerVisible) {
+            FrameLayout.LayoutParams blp = (FrameLayout.LayoutParams) noticeBanner.getLayoutParams();
+            blp.leftMargin = UiStyle.dp(this, 12);
+            blp.rightMargin = UiStyle.dp(this, 12);
+            blp.bottomMargin = baseBottom + UiStyle.dp(this, 12);
+            noticeBanner.setLayoutParams(blp);
+        }
+
+        FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) fabView.getLayoutParams();
+        flp.rightMargin = UiStyle.dp(this, 24);
+        flp.bottomMargin = baseBottom + UiStyle.dp(this, bannerVisible ? 68 : 16);
+        fabView.setLayoutParams(flp);
+    }
+
+    private JSONObject getCurrentVisibleList() {
+        return boardAdapter != null ? boardAdapter.getListAt(currentListIndex) : null;
+    }
+
+    private String getSavedActiveListId(String catId) {
+        if (catId == null || catId.isEmpty()) return "";
+        String mem = activeListByCategory.get(catId);
+        if (mem != null) return mem;
+        return uiPrefs.getString("active_list_" + catId, "");
+    }
+
+    private void saveActiveListForCurrentCategory() {
+        if (currentCategory == null) return;
+        JSONObject activeList = getCurrentVisibleList();
+        if (activeList == null) return;
+        String catId = currentCategory.optString("id");
+        String listId = activeList.optString("id");
+        if (!catId.isEmpty() && !listId.isEmpty()) {
+            activeListByCategory.put(catId, listId);
+            uiPrefs.edit().putString("active_list_" + catId, listId).apply();
+        }
+    }
+
+    private static int indexOfList(JSONArray lists, String listId) {
+        if (lists == null || listId == null || listId.isEmpty()) return 0;
+        for (int i = 0; i < lists.length(); i++) {
+            JSONObject l = lists.optJSONObject(i);
+            if (l != null && listId.equals(l.optString("id"))) return i;
+        }
+        return 0;
+    }
+
+    private boolean workspaceHasAnyTasks() {
+        if (board == null) return false;
+        JSONArray cats = board.optJSONArray("categories");
+        if (cats == null) return false;
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.optJSONObject(i);
+            JSONArray ls = c != null ? c.optJSONArray("lists") : null;
+            if (ls == null) continue;
+            for (int j = 0; j < ls.length(); j++) {
+                JSONObject l = ls.optJSONObject(j);
+                JSONArray ts = l != null ? l.optJSONArray("tasks") : null;
+                if (ts != null && ts.length() > 0) return true;
+            }
+        }
+        return false;
+    }
+
+    // ---- ListTabBarView.Listener ----
+
+    @Override
+    public void onSelectList(int index, String listId) {
+        currentListIndex = index;
+        saveActiveListForCurrentCategory();
+        if (!isTabletMode()) {
+            boardRecycler.smoothScrollToPosition(index);
+        } else {
+            boardLayoutManager.scrollToPositionWithOffset(index, 0);
+            listTabBar.setScrollPosition(index, 0f);
+        }
+    }
+
+    @Override
+    public void onAddList() {
+        if (currentCategory == null) return;
+        String catId = currentCategory.optString("id");
+        if (!catId.isEmpty()) {
+            TaskDialogs.showNewListDialog(this, catId, palette, fonts, this);
+        }
+    }
+
+    @Override
+    public void onOpenCurrentListMenu() {
+        JSONObject activeList = getCurrentVisibleList();
+        if (activeList == null) return;
+        onListMenu(
+                activeList.optString("id"),
+                activeList.optString("name", "List"),
+                "notes".equals(activeList.optString("kind")),
+                !activeList.optString("sharedId").isEmpty());
+    }
+
+    @Override
+    public void onReorderLists() {
+        TaskDialogs.showListReorderDialog(this, currentCategory, palette, fonts, this);
+    }
+
+    // ---- CategoryBarView.Listener ----
+
+    @Override
+    public void onSelectCategory(String categoryId) {
+        try {
+            dispatch(new JSONObject().put("type", "category.select").put("id", categoryId));
+        } catch (JSONException ignored) {}
+    }
+
+    @Override
+    public void onMoreCategories(List<JSONObject> overflowCategories) {
+        TaskDialogs.showOverflowCategoriesMenu(
+                this, overflowCategories, palette, fonts, this::onSelectCategory, this::onManageCategories);
+    }
+
+    @Override
+    public void onManageCategories() {
+        TaskDialogs.showCategoryManager(this, board, BuildConfig.AUTHENTICATED && signedIn, palette, fonts, this);
+    }
+
+    // ---- Reminders & Share Intents ----
 
     private void drainReminderActions() {
         JSONArray actions = Reminders.actions(this);
@@ -696,7 +974,8 @@ public final class MainActivity extends Activity
                 for (int k = 0; k < tasks.length(); k++) {
                     JSONObject t = tasks.optJSONObject(k);
                     if (t != null && taskId.equals(t.optString("id"))) {
-                        TaskDialogs.showItemEditor(this, l, t, "notes".equals(l.optString("kind")), this);
+                        TaskDialogs.showItemEditor(
+                                this, l, t, "notes".equals(l.optString("kind")), board, palette, fonts, this);
                         return;
                     }
                 }
@@ -730,7 +1009,8 @@ public final class MainActivity extends Activity
         String sid = l != null ? l.optString("sharedId", "") : "";
         TaskDialogs.showListMenu(
                 this, listId, listName, isNotes, isShared,
-                BuildConfig.AUTHENTICATED && signedIn, inCat, sid, this);
+                BuildConfig.AUTHENTICATED && signedIn, inCat, sid,
+                currentCategory, palette, fonts, this);
     }
 
     @Override
@@ -742,7 +1022,7 @@ public final class MainActivity extends Activity
 
     @Override
     public void onQuickAdd(String listId, boolean isNotes) {
-        TaskDialogs.showQuickAdd(this, listId, isNotes, this);
+        TaskDialogs.showQuickAdd(this, listId, isNotes, palette, fonts, this);
     }
 
     @Override
@@ -768,6 +1048,11 @@ public final class MainActivity extends Activity
             else if (afterTaskId != null) act.put("after", afterTaskId);
             dispatch(act);
         } catch (JSONException ignored) {}
+    }
+
+    @Override
+    public void onRefreshSync() {
+        requestSync();
     }
 
     // ---- TaskDialogs.Actions ----
@@ -833,11 +1118,12 @@ public final class MainActivity extends Activity
                 try {
                     JSONObject obj = new JSONObject(raw);
                     if (obj.optBoolean("ok")) {
-                        new AlertDialog.Builder(this)
+                        AlertDialog d = new AlertDialog.Builder(this)
                                 .setTitle("Recovery code")
                                 .setMessage("Store this code safely:\n\n" + obj.optString("code"))
                                 .setPositiveButton("OK", null)
-                                .show();
+                                .create();
+                        UiStyle.showStyled(d, palette, fonts);
                     } else {
                         Toast.makeText(this, obj.optString("error", "Failed"), Toast.LENGTH_LONG).show();
                     }
@@ -849,13 +1135,19 @@ public final class MainActivity extends Activity
     @Override
     public void requestSync() {
         if (!BuildConfig.AUTHENTICATED || !signedIn) {
-            if (refreshLayout != null) refreshLayout.setRefreshing(false);
+            if (boardAdapter != null) boardAdapter.stopAllRefreshIndicators();
             return;
         }
+        syncInFlight = true;
+        mainHandler.removeCallbacks(showSyncBarRunnable);
+        mainHandler.postDelayed(showSyncBarRunnable, 600L);
         ioPool.execute(() -> {
             String raw = NoticasCore.nativeSync(
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
             mainHandler.post(() -> {
+                syncInFlight = false;
+                mainHandler.removeCallbacks(showSyncBarRunnable);
+                if (syncBar != null) syncBar.setVisibility(View.GONE);
                 applyCoreResponse(raw);
                 refreshOffersCount();
             });
@@ -907,6 +1199,11 @@ public final class MainActivity extends Activity
     }
 
     @Override
+    public void openCategorySharing(JSONObject category) {
+        if (category != null) SharingDialogs.showCategorySharingDialog(this, category, this);
+    }
+
+    @Override
     public void deleteListInSharedCategory(String sharedCategoryId, String sharedId) {
         try {
             runShareAction(new JSONObject()
@@ -922,25 +1219,10 @@ public final class MainActivity extends Activity
 
     // ---- SharingDialogs.Host ----
 
-    @Override
-    public ThemePalette palette() {
-        return palette;
-    }
-
-    @Override
-    public Typeface monoFont() {
-        return monoFont;
-    }
-
-    @Override
-    public String accountId() {
-        return accountId;
-    }
-
-    @Override
-    public JSONObject currentBoard() {
-        return board;
-    }
+    @Override public ThemePalette palette() { return palette; }
+    @Override public Typeface monoFont() { return monoFont; }
+    @Override public String accountId() { return accountId; }
+    @Override public JSONObject currentBoard() { return board; }
 
     @Override
     public void runShareAction(JSONObject action, Consumer<JSONObject> onResult) {
@@ -986,6 +1268,10 @@ public final class MainActivity extends Activity
 
     @Override
     public void jumpToItem(String categoryId, String listId, String taskId, boolean isNote) {
+        if (categoryId != null && !categoryId.isEmpty() && listId != null && !listId.isEmpty()) {
+            activeListByCategory.put(categoryId, listId);
+            uiPrefs.edit().putString("active_list_" + categoryId, listId).apply();
+        }
         try {
             dispatch(new JSONObject().put("type", "category.select").put("id", categoryId));
         } catch (JSONException ignored) {}

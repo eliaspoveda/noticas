@@ -93,6 +93,11 @@ final class ToastStack {
         show(message, null, null, false, wrap);
     }
 
+    /** A notice with an action, which stays until acted on or dismissed (the web's kept, untimed toasts). */
+    void showKept(String message, String actionLabel, Runnable onAction) {
+        show(message, actionLabel, onAction, false, true, true);
+    }
+
     /** Adding a task dismisses the Undo toasts (toasts.dismissUndo). */
     void clearUndo() {
         for (Entry e : new ArrayList<>(entries)) if (e.undo) remove(e, true);
@@ -103,6 +108,10 @@ final class ToastStack {
     }
 
     private void show(String message, String actionLabel, Runnable onAction, boolean undo, boolean wrap) {
+        show(message, actionLabel, onAction, undo, wrap, false);
+    }
+
+    private void show(String message, String actionLabel, Runnable onAction, boolean undo, boolean wrap, boolean stays) {
         if (palette == null) return;
         Entry entry = new Entry();
         entry.undo = undo;
@@ -182,7 +191,7 @@ final class ToastStack {
         box.setTranslationY(UiStyle.dp(ctx, 6));
         box.animate().alpha(1f).translationY(0f).setDuration(260).setInterpolator(EASE).start();
         entry.expire = () -> remove(entry, true);
-        handler.postDelayed(entry.expire, undo ? UNDO_MS : TIMED_MS);
+        if (!stays) handler.postDelayed(entry.expire, undo ? UNDO_MS : TIMED_MS);
     }
 
     private void remove(Entry entry, boolean animate) {

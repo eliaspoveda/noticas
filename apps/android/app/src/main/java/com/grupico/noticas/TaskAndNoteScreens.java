@@ -512,7 +512,10 @@ final class TaskAndNoteScreens {
         titleInput.addTextChangedListener(watcher);
         detailsInput.addTextChangedListener(watcher);
 
+        final boolean[] saved = new boolean[1];
         Runnable doSave = () -> {
+            // The draft is saved once: a hardware Enter, or Save tapped while the page slides away, adds nothing more.
+            if (saved[0]) return;
             String t = titleInput.getText().toString().trim();
             String d = detailsInput.getText().toString();
             if (!noteDraft[0] && t.isEmpty()) {
@@ -524,6 +527,7 @@ final class TaskAndNoteScreens {
             }
             if (noteDraft[0] && t.isEmpty() && d.trim().isEmpty() && stagedImages.isEmpty()) return;
 
+            saved[0] = true;
             String newId = UUID.randomUUID().toString();
             String listId = destList[0].optString("id");
             try {
@@ -559,7 +563,10 @@ final class TaskAndNoteScreens {
 
         saveBtn.setOnClickListener(v -> doSave.run());
         titleInput.setOnEditorActionListener((v, actionId, ev) -> {
-            if (actionId == EditorInfo.IME_ACTION_DONE || actionId == EditorInfo.IME_ACTION_NEXT) {
+            // A hardware Enter comes as a key down and up; only the up acts.
+            if (ev != null && ev.getAction() != android.view.KeyEvent.ACTION_UP) return true;
+            if (actionId == EditorInfo.IME_ACTION_DONE || actionId == EditorInfo.IME_ACTION_NEXT
+                    || (ev != null && ev.getKeyCode() == android.view.KeyEvent.KEYCODE_ENTER)) {
                 if (noteDraft[0]) detailsInput.requestFocus();
                 else doSave.run();
                 return true;

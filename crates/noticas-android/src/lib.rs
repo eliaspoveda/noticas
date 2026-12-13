@@ -1,5 +1,6 @@
 mod http;
 mod jni_abi;
+mod recovery;
 mod sharing;
 
 use crate::http::{HttpError, SupabaseClient};
@@ -191,6 +192,7 @@ pub(crate) fn ok_board_response(dir: &Path, store: &LocalStore, acc: Option<&Acc
         "pendingReminders": pending_reminders_json(&store.workspace),
         "shareTargets": share_targets_json(&store.workspace),
         "notices": crate::sharing::take_gone_notices(),
+        "recoveries": acc.map(|a| crate::recovery::summaries(dir, &a.id)).unwrap_or_default(),
     })
     .to_string()
 }
@@ -278,6 +280,49 @@ fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64) -> String 
     });
 
     let now = if now_ms > 0 { now_ms } else { now_unix_ms() };
+    let kind = action.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    if kind == "recovery.remove" {
+        let (Some(a), Some(id)) = (acc.as_ref(), action.get("id").and_then(|v| v.as_str())) else {
+            return err_json("Couldn’t remove the recovery copy. Try again.");
+        };
+        if !crate::recovery::remove(&dir, &a.id, id) {
+            return err_json("Couldn’t remove the recovery copy. Try again.");
+        }
+        return ok_board_response(&dir, &store, acc.as_ref(), "local");
+    }
+    if kind == "recovery.add" {
+        // As the web's addRecoveredList: the copy goes into the category that is open as a list of the person's
+        // own, and is let go of once the list is on the board.
+        let (Some(a), Some(id)) = (acc.as_ref(), action.get("id").and_then(|v| v.as_str())) else {
+            return err_json("Couldn’t add this list. Try again.");
+        };
+        let Some(copy) = crate::recovery::find(&dir, &a.id, id) else {
+            return err_json("Couldn’t add this list. Try again.");
+        };
+        let cat_id = action.get("categoryId").and_then(|v| v.as_str()).unwrap_or("");
+        let Some(ci) = store
+            .workspace
+            .categories
+            .iter()
+            .position(|c| c.id == cat_id)
+            .or(if store.workspace.categories.is_empty() { None } else { Some(0) })
+        else {
+            return err_json("Add a category first, then add this list to it.");
+        };
+        if store.base.is_none() {
+            if let Some(ref rev) = store.revision {
+                store.base = Some(SyncBase { revision: rev.clone(), workspace: split_board(&store.workspace).0 });
+            }
+        }
+        store.workspace.categories[ci].lists.push(crate::recovery::as_own_list(&copy));
+        stamp_version(&mut store.workspace);
+        store.pending = true;
+        if let Err(e) = write_local_store(&dir, &store) {
+            return err_json(&e);
+        }
+        let _ = crate::recovery::remove(&dir, &a.id, id);
+        return ok_board_response(&dir, &store, acc.as_ref(), "pending");
+    }
     let next_ws = match transition(&store.workspace, &action, now) {
         Ok(w) => w,
         Err(e) => return err_json(&e.to_string()),
@@ -1584,7 +1629,18 @@ fn export_backup_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, form
     let Some(store) = read_local_store(&dir) else {
         return Vec::new();
     };
-    let own = own_workspace(&store.workspace);
+    let mut own = own_workspace(&store.workspace);
+    if let Some(id) = format.strip_prefix("recovery:") {
+        // A recovery copy downloads as a backup holding that one list, as the web's backups.downloadCopy does.
+        let Some(acc) = read_account(&dir) else { return Vec::new() };
+        let Some(copy) = crate::recovery::find(&dir, &acc.id, id) else { return Vec::new() };
+        let mut ws = initial_state(Some(&acc.id));
+        ws.categories.truncate(1);
+        ws.categories[0].name = "Recovery copies".to_string();
+        ws.categories[0].lists = vec![crate::recovery::as_own_list(&copy)];
+        ws.trash.clear();
+        own = ws;
+    }
     if format == "markdown" {
         let mut md = String::from("# Noticas\n\n");
         for cat in &own.categories {

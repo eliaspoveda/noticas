@@ -101,6 +101,9 @@ final class SettingsAndScreens {
         void openSharingOffers();
         void openCategorySharing(JSONObject category);
         void requestExportBackup(String format);
+        JSONArray recoveryCopies();
+        /** Runs recovery.add or recovery.remove in the core; the result has ok and error. */
+        void recoveryAction(JSONObject action, Consumer<JSONObject> onResult);
         void requestImportBackup();
         void requestSignOut();
         void requestGenerateRecoveryCode(Consumer<JSONObject> onResult);
@@ -161,6 +164,11 @@ final class SettingsAndScreens {
     /** Settings open on Recovery code, as the board's recovery reminder opens it. */
     static void showRecoveryCodeSettings(Context ctx, Host host) {
         showSettingsAt(ctx, host, "account.recovery");
+    }
+
+    /** Settings open on Recovery copies, as a shared list's notice opens it (the web's shared.show-copies). */
+    static void showRecoveryCopies(Context ctx, Host host) {
+        showSettingsAt(ctx, host, "data.recovery");
     }
 
     private static void showSettingsAt(Context ctx, Host host, String initialSubpage) {
@@ -352,6 +360,12 @@ final class SettingsAndScreens {
                 break;
             case "data":
                 view = buildDataPage(ctx, host, container, stack, dlg);
+                break;
+            case "data.recovery":
+                view = buildRecoveryCopiesPage(ctx, host, container, stack, dlg);
+                break;
+            case "data.recovery.remove":
+                view = buildRemoveRecoveryPage(ctx, host, container, stack, dlg);
                 break;
             case "about":
                 view = buildAboutPage(ctx, host, container, stack, dlg);
@@ -2373,6 +2387,11 @@ final class SettingsAndScreens {
                             dlg.dismiss();
                             host.requestImportBackup();
                         })));
+        // Recovery copies shows only while this device has some (settings.js hasRecoveryCopies).
+        if (host.recoveryCopies().length() > 0) {
+            navs.addView(settingsRow(ctx, p, fonts, "Recovery copies", null, true,
+                    () -> pushPage(ctx, host, container, stack, dlg, "data.recovery")));
+        }
         body.addView(insetLine(ctx, p));
 
         // .storage-section: how much of the 1 MB workspace each part takes, as a bar and a row for each part.
@@ -2456,6 +2475,158 @@ final class SettingsAndScreens {
         body.addView(storage);
 
         shell.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        return shell;
+    }
+
+    // The copy the Remove recovery copy page is about.
+    private static JSONObject recoveryToRemove;
+
+    private static String recoveryTitle(JSONObject copy) {
+        String name = copy.optString("name", "");
+        return "Shared list “" + (name.isEmpty() ? "List" : name) + "”";
+    }
+
+    // new Date(savedAt).toLocaleString() in the web's en-US.
+    private static String recoverySavedAt(JSONObject copy) {
+        return new java.text.SimpleDateFormat("M/d/yyyy, h:mm:ss a", java.util.Locale.US)
+                .format(new java.util.Date(copy.optLong("savedAt")));
+    }
+
+    private static TextView recoveryAction(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String label) {
+        TextView b = new TextView(ctx);
+        b.setText(label);
+        b.setTypeface(fonts.regular);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        b.setTextColor(p.foreground);
+        b.setGravity(Gravity.CENTER);
+        b.setPaintFlags(b.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
+        b.setMinHeight(UiStyle.dp(ctx, 40));
+        b.setPadding(UiStyle.dp(ctx, 4), 0, UiStyle.dp(ctx, 4), 0);
+        b.setBackground(pressedBackground(p));
+        b.setClickable(true);
+        return b;
+    }
+
+    /** The web's Recovery copies page (sync-dialog.js showRecoveryCopies), with copies of shared lists only. */
+    private static View buildRecoveryCopiesPage(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
+        ThemePalette p = host.palette();
+        UiStyle.Fonts fonts = host.fonts();
+        LinearLayout shell = buildSettingsPageShell(ctx, host, "Recovery copies", true,
+                () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
+        ScrollView scroll = new ScrollView(ctx);
+        LinearLayout body = settingsBody(ctx);
+        scroll.addView(body);
+        JSONArray copies = host.recoveryCopies();
+        if (copies.length() == 0) {
+            body.addView(dataText(ctx, p, fonts, "There are no recovery copies on this device.", 13, 0));
+        } else {
+            body.addView(dataText(ctx, p, fonts,
+                    "A copy of a shared list can go back on your board as a list of your own. It is not shared with anyone.", 13, 0));
+            TextView error = dataText(ctx, p, fonts, "", 13, 8);
+            error.setTextColor(p.danger);
+            error.setVisibility(View.GONE);
+            body.addView(error);
+            for (int i = 0; i < copies.length(); i++) {
+                JSONObject copy = copies.optJSONObject(i);
+                if (copy == null) continue;
+                // .sync-copy: its name and when it was saved, then its actions, a line under each.
+                LinearLayout row = new LinearLayout(ctx);
+                row.setOrientation(LinearLayout.VERTICAL);
+                row.setPadding(0, UiStyle.dp(ctx, 10), 0, UiStyle.dp(ctx, 10));
+                android.graphics.drawable.GradientDrawable fill = new android.graphics.drawable.GradientDrawable();
+                fill.setColor(p.background);
+                android.graphics.drawable.GradientDrawable rule = new android.graphics.drawable.GradientDrawable();
+                rule.setColor(p.line);
+                android.graphics.drawable.LayerDrawable bg = new android.graphics.drawable.LayerDrawable(
+                        new android.graphics.drawable.Drawable[]{rule, fill});
+                bg.setLayerInset(1, 0, 0, 0, Math.max(1, UiStyle.dp(ctx, 1)));
+                row.setBackground(bg);
+                TextView name = new TextView(ctx);
+                name.setText(recoveryTitle(copy));
+                name.setTypeface(fonts.bold);
+                name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                name.setTextColor(p.foreground);
+                row.addView(name);
+                TextView when = dataText(ctx, p, fonts, recoverySavedAt(copy), 12, 4);
+                when.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13 * 5f / 6f);
+                row.addView(when);
+                LinearLayout actions = new LinearLayout(ctx);
+                actions.setOrientation(LinearLayout.HORIZONTAL);
+                actions.setGravity(Gravity.END);
+                TextView add = recoveryAction(ctx, p, fonts, "Add to my lists");
+                TextView download = recoveryAction(ctx, p, fonts, "Download");
+                TextView remove = recoveryAction(ctx, p, fonts, "Remove");
+                add.setOnClickListener(v -> {
+                    error.setVisibility(View.GONE);
+                    add.setEnabled(false);
+                    host.recoveryAction(req("type", "recovery.add", "id", copy.optString("id")), res -> {
+                        if (res.optBoolean("ok")) {
+                            dlg.dismiss();
+                            if (host instanceof SharingDialogs.Host) ((SharingDialogs.Host) host).notice(
+                                    "“" + copy.optString("name", "List") + "” is on your board again, as a list of your own.");
+                            return;
+                        }
+                        add.setEnabled(true);
+                        error.setText(res.optString("error", "Couldn’t add this list. Try again."));
+                        error.setVisibility(View.VISIBLE);
+                    });
+                });
+                download.setOnClickListener(v -> host.requestExportBackup("recovery:" + copy.optString("id")));
+                remove.setOnClickListener(v -> {
+                    recoveryToRemove = copy;
+                    pushPage(ctx, host, container, stack, dlg, "data.recovery.remove");
+                });
+                for (TextView b : new TextView[]{add, download, remove}) {
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 40));
+                    lp.leftMargin = UiStyle.dp(ctx, 4);
+                    actions.addView(b, lp);
+                }
+                LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                alp.topMargin = UiStyle.dp(ctx, 4);
+                row.addView(actions, alp);
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rlp.topMargin = UiStyle.dp(ctx, 8);
+                body.addView(row, rlp);
+            }
+        }
+        shell.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        return shell;
+    }
+
+    /** The web's Remove recovery copy? (confirmRecoveryRemoval). */
+    private static View buildRemoveRecoveryPage(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
+        ThemePalette p = host.palette();
+        UiStyle.Fonts fonts = host.fonts();
+        LinearLayout shell = buildSettingsPageShell(ctx, host, "Remove recovery copy?", true,
+                () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
+        LinearLayout body = settingsBody(ctx);
+        JSONObject copy = recoveryToRemove != null ? recoveryToRemove : new JSONObject();
+        body.addView(dataText(ctx, p, fonts, recoveryTitle(copy) + " · " + recoverySavedAt(copy), 13, 0));
+        body.addView(dataText(ctx, p, fonts, "This removes the recovery copy from this device.", 13, 8));
+        TextView error = dataText(ctx, p, fonts, "", 13, 8);
+        error.setTextColor(p.danger);
+        error.setVisibility(View.GONE);
+        body.addView(error);
+        Button remove = new Button(ctx);
+        remove.setText("Remove");
+        UiStyle.styleDangerButton(remove, ctx, p, fonts);
+        remove.setOnClickListener(v -> host.recoveryAction(req("type", "recovery.remove", "id", copy.optString("id")), res -> {
+            if (!res.optBoolean("ok")) {
+                error.setText("Couldn’t remove the recovery copy. Try again.");
+                error.setVisibility(View.VISIBLE);
+                return;
+            }
+            popPage(ctx, host, container, stack, dlg);
+        }));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.gravity = Gravity.END;
+        blp.topMargin = UiStyle.dp(ctx, 16);
+        body.addView(remove, blp);
+        shell.addView(body);
         return shell;
     }
 

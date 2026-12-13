@@ -116,20 +116,28 @@ pub fn format_share_http_error(err: &HttpError) -> String {
 
 /// What the board says when a shared list goes from it (the web's sharedListNotice), taken by the next board
 /// response as its `notices`.
-static GONE_NOTICES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+/// Each is `{ "message", "copies" }`: `copies` when a recovery copy was kept, for the toast's Show.
+static GONE_NOTICES: std::sync::Mutex<Vec<Value>> = std::sync::Mutex::new(Vec::new());
 
-pub(crate) fn take_gone_notices() -> Vec<String> {
+pub(crate) fn take_gone_notices() -> Vec<Value> {
     GONE_NOTICES.lock().map(|mut v| std::mem::take(&mut *v)).unwrap_or_default()
 }
 
 /// The web's words for a shared list that went from the board, from the server's note of why.
-fn gone_message(name: &str, own: bool, reason: &str, taker: &str) -> Option<String> {
+/// `kept` says this device's unsent changes to a list of this account's own were kept as a recovery copy.
+fn gone_message(name: &str, own: bool, reason: &str, taker: &str, kept: bool) -> Option<String> {
+    const KEPT: &str = " A copy with the changes this device had not sent is in Recovery copies.";
     if own {
         // A list this account owns goes from its board when someone took it over, or another of its devices
-        // deleted it or took it back, which needs no word.
-        return (reason == "handed_over").then(|| {
-            format!("{} took over “{name}”, so it is no longer on your board.", if taker.is_empty() { "Someone" } else { taker })
-        });
+        // deleted it or took it back, which needs no word unless changes of this device's were kept.
+        if reason == "handed_over" {
+            return Some(format!(
+                "{} took over “{name}”, so it is no longer on your board.{}",
+                if taker.is_empty() { "Someone" } else { taker },
+                if kept { KEPT } else { "" }
+            ));
+        }
+        return kept.then(|| format!("You no longer have access to “{name}”.{KEPT}"));
     }
     Some(match reason {
         "list_deleted" => format!("“{name}” was deleted by the person who shared it."),
@@ -825,9 +833,21 @@ pub fn hydrate_and_sync_shared(
                     .and_then(|x| x.get("email").and_then(|v| v.as_str()))
                     .unwrap_or("")
                     .to_string();
-                if let Some(msg) = gone_message(&list.name, own, reason, &taker) {
+                // What this device changed in a list of its own and never sent is kept as a recovery copy
+                // (shared-lists.js gone()); of a list shared with this person nothing is kept.
+                let unsent = own
+                    && match (store.shared_lists.get(&sid).map(|v| v.get("content").unwrap_or(v)), snapshot.lists.get(&sid)) {
+                        (Some(prev), Some((local, trash))) => stamp_shared_list(Some(prev), local, trash, now) != *prev,
+                        _ => false,
+                    };
+                let kept = unsent
+                    && snapshot
+                        .lists
+                        .get(&sid)
+                        .is_some_and(|(local, _)| crate::recovery::keep(dir, &acc.id, local, now));
+                if let Some(msg) = gone_message(&list.name, own, reason, &taker, kept) {
                     if let Ok(mut v) = GONE_NOTICES.lock() {
-                        v.push(msg);
+                        v.push(json!({ "message": msg, "copies": kept }));
                     }
                 }
                 gone_lists.push(list.id.clone());

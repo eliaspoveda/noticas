@@ -159,8 +159,15 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
   web's message; before, it stayed as an empty list.
 - Delete list's Who to ask uses the web's radio, row height and rule.
 
-## Left as is, on purpose
-- Recovery copies: when a shared list is gone while this device had unsent changes to it, the web keeps them as a
-  Recovery list; the native app drops them. Rare (offline edits to a list that then vanished), and a new feature.
-- Share category opens from the category menu on a keyboard only, as on the web's phone layout.
+- Recovery copies: a list of your own that goes from the board (taken over, or deleted or taken back elsewhere)
+  while this device had unsent changes to it is kept as a recovery copy. The notice says so and its Show opens
+  Recovery copies (in Data & backups while there are some), with Add to my lists, Download and Remove, as on the web.
+- A single hardware Enter on the new task page saved the task twice.
+
+## Matches by being absent, as on the web
+- Share category: main's web in Android mode opens it only from a category's right-click or keyboard menu on the
+  sidebar's tabs, which the phone layout doesn't draw, and hides the board's Shared category button; the native app
+  has no entry either. A category shared with you arrives and is accepted as on the web.
+- Recovery copies of whole workspaces (device or cloud copies) and of lists the web keeps for other reasons (a list
+  that came back full, emptied or unmergeable) come from web-only sync paths the native core doesn't take.
 - Toasts show on the board; ones raised inside a full-screen page (task page, category manager) show once it closes.

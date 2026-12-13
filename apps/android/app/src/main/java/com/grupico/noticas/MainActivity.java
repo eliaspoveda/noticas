@@ -164,6 +164,7 @@ public final class MainActivity extends Activity
     private ThemePalette palette = ThemePalette.byId("catppuccin-latte");
     private JSONObject board;
     private JSONObject currentCategory;
+    private JSONArray recoveryCopies = new JSONArray();
     private int currentListIndex = 0;
     private String lastRenderedCategoryId = "";
     private Consumer<List<ImageShrinker.Shrunk>> pendingEditorImageCallback;
@@ -427,6 +428,8 @@ public final class MainActivity extends Activity
             }
             JSONArray rems = obj.optJSONArray("pendingReminders");
             if (rems != null) Reminders.replace(this, rems);
+            JSONArray copies = obj.optJSONArray("recoveries");
+            recoveryCopies = copies != null ? copies : new JSONArray();
             JSONArray targets = obj.optJSONArray("shareTargets");
             if (targets != null) ShareTargets.replace(this, targets);
 
@@ -435,8 +438,15 @@ public final class MainActivity extends Activity
             // A shared list that went from the board says why, as the web's sharedListNotice does.
             JSONArray notices = obj.optJSONArray("notices");
             for (int i = 0; notices != null && i < notices.length(); i++) {
-                String n = notices.optString(i);
-                if (!n.isEmpty()) notice(n);
+                JSONObject n = notices.optJSONObject(i);
+                String message = n != null ? n.optString("message") : notices.optString(i);
+                if (message.isEmpty() || toasts == null) continue;
+                // One that kept a recovery copy leads to it, and stays until acted on, as on the web.
+                if (n != null && n.optBoolean("copies")) {
+                    toasts.showKept(message, "Show", () -> SettingsAndScreens.showRecoveryCopies(this, this));
+                } else {
+                    notice(message);
+                }
             }
             handlePendingIntent();
         } catch (JSONException e) {
@@ -2387,11 +2397,35 @@ public final class MainActivity extends Activity
         });
     }
 
+    @Override public JSONArray recoveryCopies() { return recoveryCopies; }
+
+    @Override
+    public void recoveryAction(JSONObject action, Consumer<JSONObject> onResult) {
+        try {
+            if ("recovery.add".equals(action.optString("type")) && currentCategory != null) {
+                action.put("categoryId", currentCategory.optString("id"));
+            }
+        } catch (JSONException ignored) { }
+        ioPool.execute(() -> {
+            String raw = NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis());
+            mainHandler.post(() -> {
+                JSONObject res;
+                try { res = new JSONObject(raw); } catch (JSONException e) { res = new JSONObject(); }
+                if (res.optBoolean("ok")) {
+                    applyCoreResponse(raw);
+                    if ("recovery.add".equals(action.optString("type")) && BuildConfig.AUTHENTICATED && signedIn) requestSync();
+                }
+                onResult.accept(res);
+            });
+        });
+    }
+
     @Override
     public void requestExportBackup(String format) {
         pendingExportFormat = format;
         String mime = "markdown".equals(format) ? "text/markdown" : "application/zip";
-        String name = "markdown".equals(format) ? "noticas-notes.md" : "noticas-backup.zip";
+        String name = "markdown".equals(format) ? "noticas-notes.md"
+                : format.startsWith("recovery:") ? "noticas-recovery.zip" : "noticas-backup.zip";
         Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
                 .setType(mime)
@@ -2621,7 +2655,7 @@ public final class MainActivity extends Activity
                         storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, fmt);
                 try (OutputStream out = getContentResolver().openOutputStream(uri)) {
                     if (out != null && bytes != null) out.write(bytes);
-                    if (!"markdown".equals(fmt)) uiPrefs.edit().putLong("last_export_ms", System.currentTimeMillis()).apply();
+                    if (!"markdown".equals(fmt) && !fmt.startsWith("recovery:")) uiPrefs.edit().putLong("last_export_ms", System.currentTimeMillis()).apply();
                     mainHandler.post(() -> Toast.makeText(this, "Backup exported", Toast.LENGTH_SHORT).show());
                 } catch (IOException e) {
                     mainHandler.post(() -> Toast.makeText(this, "Export failed", Toast.LENGTH_SHORT).show());

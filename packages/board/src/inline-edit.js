@@ -169,7 +169,7 @@ export function foldSavedReminderRow(card, task, height) {
 }
 // A set reminder shows a remove button right after it.
 export function renderReminderButton(button, reminder, clear) {
-  const label = reminder ? formatReminder(reminder, { long: true }) : 'Add reminder';
+  const label = reminder ? formatReminder(reminder) : 'Add reminder';
   button.querySelector('span').textContent = label;
   button.classList.toggle('has-value', Boolean(reminder));
   button.classList.toggle('is-overdue', isOverdue({ reminder }));

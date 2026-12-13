@@ -17,7 +17,6 @@ import java.util.Locale;
  * Pure java.time (API 30+) so it runs identically in host JVM unit tests and on Android devices.
  */
 public final class ReminderFormatter {
-    private static final DateTimeFormatter SHORT_WEEKDAY = DateTimeFormatter.ofPattern("EEE", Locale.getDefault());
     private static final DateTimeFormatter DAY_MONTH = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault());
     private static final DateTimeFormatter DAY_MONTH_YEAR = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.getDefault());
     private static final DateTimeFormatter TIME_24H = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault());
@@ -26,11 +25,6 @@ public final class ReminderFormatter {
     private ReminderFormatter() {}
 
     public static String format(JSONObject reminder, long nowMs, boolean is24Hour) {
-        return format(reminder, nowMs, is24Hour, false);
-    }
-
-    /** The long form (task page) always names the date, with its weekday: "Fri, 18 Dec". */
-    public static String format(JSONObject reminder, long nowMs, boolean is24Hour, boolean longForm) {
         if (reminder == null) return "";
         String dateStr = reminder.optString("date", "").trim();
         if (dateStr.isEmpty()) return "";
@@ -46,11 +40,7 @@ public final class ReminderFormatter {
         if (diff == 0) dayLabel = "Today";
         else if (diff == 1) dayLabel = "Tomorrow";
         else if (diff == -1) dayLabel = "Yesterday";
-        else if (diff >= 2 && diff <= 6 && !longForm) dayLabel = date.format(SHORT_WEEKDAY);
-        else {
-            dayLabel = date.format(date.getYear() == today.getYear() ? DAY_MONTH : DAY_MONTH_YEAR);
-            if (longForm) dayLabel = date.format(SHORT_WEEKDAY) + ", " + dayLabel;
-        }
+        else dayLabel = date.format(date.getYear() == today.getYear() ? DAY_MONTH : DAY_MONTH_YEAR);
 
         String timeStr = reminder.optString("time", "").trim();
         if (timeStr.isEmpty()) return dayLabel;

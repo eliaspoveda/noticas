@@ -22,25 +22,24 @@ export const formatDay = (date, options) => asDate(date).toLocaleDateString(unde
 export const weekdayName = (day, width = 'long') => new Date(2023, 0, 1 + day).toLocaleDateString(undefined, { weekday: width });
 
 /**
- * Short date for chips: Today, Tomorrow, Fri, 27 Nov, or 27 Nov 2027. The long form always names the date.
- * @param {string} date @param {Date} [now] @param {boolean} [long]
+ * Date for reminders: Today, Tomorrow, Yesterday, 27 Nov, or 27 Nov 2027 (never a weekday).
+ * @param {string} date @param {Date} [now]
  */
-function formatReminderDate(date, now = new Date(), long = false) {
+function formatReminderDate(date, now = new Date()) {
   const today = localDate(now);
   const offset = daysBetween(today, date);
   if (offset === 0) return 'Today';
   if (offset === 1) return 'Tomorrow';
   if (offset === -1) return 'Yesterday';
-  if (offset > 1 && offset < 7 && !long) return formatDay(date, { weekday: 'short' });
   /** @type {Intl.DateTimeFormatOptions} */
-  const options = { day: 'numeric', month: 'short', ...(long ? { weekday: 'short' } : {}) };
+  const options = { day: 'numeric', month: 'short' };
   if (date.slice(0, 4) !== today.slice(0, 4)) options.year = 'numeric';
   return formatDay(date, options);
 }
 
-/** @param {Reminder} reminder @param {{ now?: Date, long?: boolean }} [options] */
-export function formatReminder(reminder, { now = new Date(), long = false } = {}) {
-  const date = formatReminderDate(reminder.date, now, long);
+/** @param {Reminder} reminder @param {{ now?: Date }} [options] */
+export function formatReminder(reminder, { now = new Date() } = {}) {
+  const date = formatReminderDate(reminder.date, now);
   return reminder.time ? `${date}, ${formatTime(reminder.time)}` : date;
 }
 

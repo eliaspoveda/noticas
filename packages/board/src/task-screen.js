@@ -198,7 +198,7 @@ export function showTaskScreen({
 
   function renderReminder() {
     const label = reminderButton.querySelector('.task-screen-reminder-label');
-    label.textContent = reminder ? formatReminder(reminder, { long: true }) : 'Add reminder';
+    label.textContent = reminder ? formatReminder(reminder) : 'Add reminder';
     const repeat = reminder?.repeat ? describeRepeat(reminder.repeat) : '';
     reminderButton.classList.toggle('has-value', Boolean(reminder));
     reminderButton.classList.toggle('is-overdue', Boolean(reminder) && isOverdue({ ...task, reminder }));

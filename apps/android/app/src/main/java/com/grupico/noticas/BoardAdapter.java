@@ -1100,7 +1100,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             }
 
             slice.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            slice.setOnClickListener(v -> listener.onOpenItem(row.listId, row.taskId, false));
+            slice.setOnClickListener(v -> {
+                UiStyle.noteCard(v);
+                listener.onOpenItem(row.listId, row.taskId, false);
+            });
             root.addView(slice, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
@@ -1141,7 +1144,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 card.addView(buildImageStrip(ctx, row.taskId, row.listSharedId, row.images, 120, 1f));
             }
 
-            card.setOnClickListener(v -> listener.onOpenItem(row.listId, row.taskId, true));
+            card.setOnClickListener(v -> {
+                UiStyle.noteCard(v);
+                listener.onOpenItem(row.listId, row.taskId, true);
+            });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             if (row.topGap) lp.topMargin = UiStyle.dp(ctx, 8);

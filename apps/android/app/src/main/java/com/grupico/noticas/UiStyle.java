@@ -136,8 +136,99 @@ final class UiStyle {
     }
 
     /** Full-screen edge-to-edge Dialog (100% x 100%, no title bar, 0 elevation). */
+    /** A full-screen page whose Back can be given to the page (onBack), so it can close with its own motion. */
+    static final class PageDialog extends Dialog {
+        Runnable onBack;
+
+        PageDialog(Context ctx) { super(ctx, android.R.style.Theme_NoTitleBar); }
+
+        @Override
+        public void onBackPressed() {
+            if (onBack != null) onBack.run();
+            else super.onBackPressed();
+        }
+    }
+
+    // ---- card-page-motion.js, simplified: a saved task's or note's page grows out of the card tapped on the board
+    // and shrinks back into it, 340ms cubic(.3,0,.1,1), its face fading in over the card as it grows. ----
+
+    /** The screen rectangle of the card just tapped, taken by the page that opens next. */
+    static android.graphics.Rect pendingCard;
+    private static final java.util.WeakHashMap<Dialog, android.graphics.Rect> pageCards = new java.util.WeakHashMap<>();
+    private static final android.view.animation.Interpolator CARD_PAGE_EASE =
+            new android.view.animation.PathInterpolator(.3f, 0f, .1f, 1f);
+
+    static void noteCard(View card) {
+        int[] loc = new int[2];
+        card.getLocationOnScreen(loc);
+        pendingCard = new android.graphics.Rect(loc[0], loc[1], loc[0] + card.getWidth(), loc[1] + card.getHeight());
+    }
+
+    /** Call before show(): the page grows out of the card noted last, if one was. */
+    static void growFromCard(Dialog d) {
+        android.graphics.Rect card = pendingCard;
+        pendingCard = null;
+        Window w = d.getWindow();
+        if (w == null || card == null) return;
+        pageCards.put(d, card);
+        w.setWindowAnimations(0);
+        w.setFormat(android.graphics.PixelFormat.TRANSLUCENT);
+        View decor = w.getDecorView();
+        decor.setAlpha(0f);
+        decor.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                decor.getViewTreeObserver().removeOnPreDrawListener(this);
+                cardPageMotion(decor, card, true, null);
+                return true;
+            }
+        });
+    }
+
+    /** Closes the page into the card it came from, or at once if it came from none. */
+    static void shrinkIntoCard(Dialog d, Runnable dismiss) {
+        android.graphics.Rect card = pageCards.remove(d);
+        Window w = d.getWindow();
+        if (card == null || w == null || !d.isShowing()) { dismiss.run(); return; }
+        View focus = d.getCurrentFocus();
+        if (focus != null) {
+            android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
+                    focus.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(focus.getWindowToken(), 0);
+        }
+        cardPageMotion(w.getDecorView(), card, false, dismiss);
+    }
+
+    private static void cardPageMotion(View decor, android.graphics.Rect card, boolean opening, Runnable end) {
+        int[] loc = new int[2];
+        decor.getLocationOnScreen(loc);
+        android.graphics.Rect from = new android.graphics.Rect(card);
+        from.offset(-loc[0], -loc[1]);
+        android.graphics.Rect full = new android.graphics.Rect(0, 0, decor.getWidth(), decor.getHeight());
+        android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        va.setDuration(340);
+        va.setInterpolator(CARD_PAGE_EASE);
+        android.graphics.Rect clip = new android.graphics.Rect();
+        va.addUpdateListener(a -> {
+            float t = (float) a.getAnimatedValue();
+            float f = opening ? t : 1f - t;
+            clip.set(Math.round(from.left + (full.left - from.left) * f), Math.round(from.top + (full.top - from.top) * f),
+                    Math.round(from.right + (full.right - from.right) * f), Math.round(from.bottom + (full.bottom - from.bottom) * f));
+            decor.setClipBounds(clip);
+            decor.setAlpha(Math.min(1f, f * 2.5f));
+        });
+        va.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                decor.setClipBounds(null);
+                if (opening) decor.setAlpha(1f);
+                if (end != null) end.run();
+            }
+        });
+        va.start();
+    }
+
     static Dialog createFullScreenDialog(Context ctx, int bgColor, int softInputMode) {
-        Dialog d = new Dialog(ctx, android.R.style.Theme_NoTitleBar);
+        Dialog d = new PageDialog(ctx);
         Window w = d.getWindow();
         if (w != null) {
             w.setBackgroundDrawable(new ColorDrawable(bgColor));

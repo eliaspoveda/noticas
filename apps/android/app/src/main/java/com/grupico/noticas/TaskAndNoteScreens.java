@@ -1199,6 +1199,7 @@ final class TaskAndNoteScreens {
         if (dialog instanceof UiStyle.PageDialog) ((UiStyle.PageDialog) dialog).onBack = backBtn::performClick;
 
         dialog.setContentView(root);
+        UiStyle.cardPageParts(dialog, cb, titleInput, detailsInput);
         UiStyle.growFromCard(dialog);
         dialog.show();
     }
@@ -1448,7 +1449,10 @@ final class TaskAndNoteScreens {
             w.setDimAmount(0.44f);
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
         }
-        if (!host.isTabletMode()) UiStyle.growFromCard(dialog);
+        if (!host.isTabletMode()) {
+            UiStyle.cardPageParts(dialog, null, titleInput, detailsInput);
+            UiStyle.growFromCard(dialog);
+        }
         else UiStyle.pendingCard = null;
         dialog.show();
     }

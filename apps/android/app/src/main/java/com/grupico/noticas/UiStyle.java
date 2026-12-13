@@ -155,6 +155,36 @@ final class UiStyle {
     /** The screen rectangle of the card just tapped, taken by the page that opens next. */
     static android.graphics.Rect pendingCard;
     private static final java.util.WeakHashMap<Dialog, android.graphics.Rect> pageCards = new java.util.WeakHashMap<>();
+
+    // The parts that travel on their own from the card to the page: checkbox, title and text (card-page-motion.js
+    // PARTS). Each is kept as left, top, width, height, padding left, padding top and text size on the screen.
+    static final String PART_CHECK = "card-page-check", PART_TITLE = "card-page-title", PART_TEXT = "card-page-text";
+    private static java.util.Map<String, float[]> pendingParts = new java.util.HashMap<>();
+    private static final java.util.WeakHashMap<Dialog, java.util.Map<String, float[]>> cardParts = new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<Dialog, View[]> pageParts = new java.util.WeakHashMap<>();
+
+    private static float[] box(View v) {
+        int[] loc = new int[2];
+        v.getLocationOnScreen(loc);
+        float size = v instanceof android.widget.TextView ? ((android.widget.TextView) v).getTextSize() : 0f;
+        return new float[]{loc[0], loc[1], v.getWidth(), v.getHeight(), v.getPaddingLeft(), v.getPaddingTop(), size};
+    }
+
+    private static void collectParts(View v, java.util.Map<String, float[]> into) {
+        Object tag = v.getTag();
+        if ((PART_CHECK.equals(tag) || PART_TITLE.equals(tag) || PART_TEXT.equals(tag)) && v.getWidth() > 0) {
+            into.put((String) tag, box(v));
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) collectParts(g.getChildAt(i), into);
+        }
+    }
+
+    /** Names the page's own checkbox, title and text, so each travels from its place on the card. Before show(). */
+    static void cardPageParts(Dialog d, View check, View title, View text) {
+        pageParts.put(d, new View[]{check, title, text});
+    }
     private static final android.view.animation.Interpolator CARD_PAGE_EASE =
             new android.view.animation.PathInterpolator(.3f, 0f, .1f, 1f);
 
@@ -162,6 +192,8 @@ final class UiStyle {
         int[] loc = new int[2];
         card.getLocationOnScreen(loc);
         pendingCard = new android.graphics.Rect(loc[0], loc[1], loc[0] + card.getWidth(), loc[1] + card.getHeight());
+        pendingParts = new java.util.HashMap<>();
+        collectParts(card, pendingParts);
     }
 
     /** Call before show(): the page grows out of the card noted last, if one was. */
@@ -171,6 +203,8 @@ final class UiStyle {
         Window w = d.getWindow();
         if (w == null || card == null) return;
         pageCards.put(d, card);
+        cardParts.put(d, pendingParts);
+        pendingParts = new java.util.HashMap<>();
         w.setWindowAnimations(0);
         w.setFormat(android.graphics.PixelFormat.TRANSLUCENT);
         View decor = w.getDecorView();
@@ -179,7 +213,7 @@ final class UiStyle {
             @Override
             public boolean onPreDraw() {
                 decor.getViewTreeObserver().removeOnPreDrawListener(this);
-                cardPageMotion(decor, card, true, null);
+                cardPageMotion(d, decor, card, true, null);
                 return true;
             }
         });
@@ -196,10 +230,36 @@ final class UiStyle {
                     focus.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
             if (imm != null) imm.hideSoftInputFromWindow(focus.getWindowToken(), 0);
         }
-        cardPageMotion(w.getDecorView(), card, false, dismiss);
+        cardPageMotion(d, w.getDecorView(), card, false, dismiss);
     }
 
-    private static void cardPageMotion(View decor, android.graphics.Rect card, boolean opening, Runnable end) {
+    private static void cardPageMotion(Dialog d, View decor, android.graphics.Rect card, boolean opening, Runnable end) {
+        // Each part's start on the card, as an offset and scale from where it sits on the page.
+        java.util.List<View> movers = new java.util.ArrayList<>();
+        java.util.List<float[]> offsets = new java.util.ArrayList<>();
+        java.util.Map<String, float[]> onCard = cardParts.get(d);
+        View[] onPage = pageParts.get(d);
+        String[] names = {PART_CHECK, PART_TITLE, PART_TEXT};
+        if (onCard != null && onPage != null) {
+            for (int i = 0; i < names.length; i++) {
+                float[] from = onCard.get(names[i]);
+                View to = i < onPage.length ? onPage[i] : null;
+                if (from == null || to == null || to.getWidth() == 0 || !to.isShown()) continue;
+                if (to instanceof android.widget.EditText && ((android.widget.EditText) to).getText().length() == 0) continue;
+                to.setTranslationX(0);
+                to.setTranslationY(0);
+                to.setScaleX(1);
+                to.setScaleY(1);
+                float[] at = box(to);
+                float scale = from[6] > 0 && at[6] > 0 ? from[6] / at[6] : (at[2] > 0 ? from[2] / at[2] : 1f);
+                float dx = from[0] + from[4] - (at[0] + at[4] * scale);
+                float dy = from[1] + from[5] - (at[1] + at[5] * scale);
+                to.setPivotX(0);
+                to.setPivotY(0);
+                movers.add(to);
+                offsets.add(new float[]{dx, dy, scale});
+            }
+        }
         int[] loc = new int[2];
         decor.getLocationOnScreen(loc);
         android.graphics.Rect from = new android.graphics.Rect(card);
@@ -216,11 +276,28 @@ final class UiStyle {
                     Math.round(from.right + (full.right - from.right) * f), Math.round(from.bottom + (full.bottom - from.bottom) * f));
             decor.setClipBounds(clip);
             decor.setAlpha(Math.min(1f, f * 2.5f));
+            for (int i = 0; i < movers.size(); i++) {
+                float[] o = offsets.get(i);
+                View m = movers.get(i);
+                m.setTranslationX(o[0] * (1f - f));
+                m.setTranslationY(o[1] * (1f - f));
+                float sc = o[2] + (1f - o[2]) * f;
+                m.setScaleX(sc);
+                m.setScaleY(sc);
+            }
         });
         va.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(android.animation.Animator a) {
                 decor.setClipBounds(null);
-                if (opening) decor.setAlpha(1f);
+                if (opening) {
+                    decor.setAlpha(1f);
+                    for (View m : movers) {
+                        m.setTranslationX(0);
+                        m.setTranslationY(0);
+                        m.setScaleX(1);
+                        m.setScaleY(1);
+                    }
+                }
                 if (end != null) end.run();
             }
         });

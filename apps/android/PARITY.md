@@ -33,8 +33,9 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
       (keyboard-sheet.js): a full-height window, the sheet waits below the screen and follows the IME inset frame by
       frame, 400ms fallback, Back hiding the keyboard closes it. Checked on the emulator only with its floating keyboard
       bar; the full keyboard's slide needs a look on a phone.
-- [~] Card-to-page morph for saved tasks/notes (card-page-motion.js, 340ms cubic(.3,0,.1,1)): the page grows out of
-      its card and shrinks back into it on Back. Open: the checkbox, title and text travelling on their own.
+- [x] Card-to-page morph for saved tasks/notes (card-page-motion.js, 340ms cubic(.3,0,.1,1)): the page grows out of
+      its card and shrinks back into it on Back, its checkbox, title and text each travelling and scaling between their
+      place on the card and on the page (a note with pictures keeps its text in the face).
 - [x] List picker and category manager slide up from the bottom (200ms/260ms --ease).
 - [~] Drag and drop: done: ghost 1.04 + 2px accent outline, rows move 160ms, pickup/slot haptics, subtask handles on
       the task page, a parent carries its subtasks drawn under it, sideways indent (40px) / outdent (20px) with the

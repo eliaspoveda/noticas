@@ -1068,6 +1068,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             slice.setMinimumHeight(UiStyle.dp(ctx, 48));
 
             TaskCheckboxView cb = new TaskCheckboxView(ctx, row.isSubtask);
+            cb.setTag(UiStyle.PART_CHECK);
             cb.bind(row.done, palette, row.isViewer, hapticsEnabled);
             boxes.put(row.taskId, cb);
             rowViews.put(row.taskId, slice);
@@ -1112,11 +1113,13 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 title.setEllipsize(TextUtils.TruncateAt.END);
                 // Noticas completed tasks keep full foreground ink with NO strikethrough.
                 title.setTextColor(palette.foreground);
+                if (!row.title.isEmpty()) title.setTag(UiStyle.PART_TITLE);
                 textCol.addView(title);
             }
 
             if (!row.details.isEmpty() && !row.title.isEmpty()) {
                 TextView det = new TextView(ctx);
+                det.setTag(UiStyle.PART_TEXT);
                 det.setText(formatBullets(row.details));
                 det.setTypeface(fonts.regular);
                 det.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
@@ -1195,6 +1198,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
                 title.setLineSpacing(UiStyle.dp(ctx, 3), 1f);
                 title.setTextColor(palette.foreground);
+                title.setTag(UiStyle.PART_TITLE);
                 card.addView(title);
             }
 
@@ -1211,6 +1215,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 body.setEllipsize(TextUtils.TruncateAt.END);
                 body.setTextColor(promoted ? palette.foreground : palette.detailInk);
                 if (!promoted) body.setPadding(0, UiStyle.dp(ctx, 4), 0, 0);
+                // A note with pictures keeps its text in its face: on the page the pictures sit above it.
+                if (row.images == null || row.images.length() == 0) body.setTag(UiStyle.PART_TEXT);
                 card.addView(body);
             }
 

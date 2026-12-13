@@ -2635,6 +2635,8 @@ public final class MainActivity extends Activity
                 board = null;
                 pendingOffersCount = 0;
                 lastOffersCheck = 0;
+                imageBytes.evictAll();
+                imageFailedAt.clear();
                 showingRecoveryReminder = false;
                 recoveryReminderChecked = false;
                 if (inviteBanner != null) inviteBanner.clear();
@@ -2643,13 +2645,41 @@ public final class MainActivity extends Activity
         });
     }
 
+    // Pictures this session has opened, shared by the board and the task and note screens, and when each that
+    // couldn't be fetched last failed: it isn't asked for again within 30 s (image-library.js FAILED_RETRY_MS).
+    private final android.util.LruCache<String, byte[]> imageBytes = new android.util.LruCache<String, byte[]>(24 * 1024 * 1024) {
+        @Override protected int sizeOf(String key, byte[] value) { return value.length; }
+    };
+    private final java.util.Map<String, Long> imageFailedAt = new java.util.HashMap<>();
+
     @Override
     public void loadImageAsync(String listSharedId, JSONObject imageRef, Consumer<byte[]> onLoaded) {
+        String id = imageRef.optString("id");
+        byte[] cached = id.isEmpty() ? null : imageBytes.get(id);
+        if (cached != null) {
+            onLoaded.accept(cached);
+            return;
+        }
+        Long failed = imageFailedAt.get(id);
+        if (failed != null && System.currentTimeMillis() - failed < 30_000L) {
+            onLoaded.accept(null);
+            return;
+        }
         ioPool.execute(() -> {
             byte[] bytes = NoticasCore.nativeLoadImage(
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY,
                     listSharedId, imageRef.toString());
-            mainHandler.post(() -> onLoaded.accept(bytes));
+            mainHandler.post(() -> {
+                if (!id.isEmpty()) {
+                    if (bytes != null && bytes.length > 0) {
+                        imageBytes.put(id, bytes);
+                        imageFailedAt.remove(id);
+                    } else {
+                        imageFailedAt.put(id, System.currentTimeMillis());
+                    }
+                }
+                onLoaded.accept(bytes);
+            });
         });
     }
 

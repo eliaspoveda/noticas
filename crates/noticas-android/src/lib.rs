@@ -1200,7 +1200,8 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
                 "noticas_replace_reminder_schedule",
                 &json!({ "p_revision": rev, "p_reminders": entries }),
             );
-            if sent.is_ok() {
+            // The server answers false when the workspace moved on meanwhile: the schedule is sent again next time.
+            if matches!(sent, Ok(Value::Bool(true))) {
                 let _ = write_atomic(&published, fingerprint.as_bytes());
             }
         }

@@ -1502,7 +1502,8 @@ pub fn hydrate_and_sync_shared(
                             let _ = crate::recovery::keep(dir, &acc.id, local_list, now);
                             push_notice(json!({ "message": format!("Your changes to “{shown_name}” couldn’t be combined with the others’. Your version is in Recovery copies.") }));
                         }
-                        if let Some(mc) = merged.content {
+                        // A merge that comes out as the server's copy has nothing to send (shared-lists.js settle).
+                        if let Some(mc) = merged.content.filter(|mc| *mc != clean || save_epoch > epoch) {
                             let nrev = random_uuid();
                             if let Ok(nct) = encrypt_shared_list(
                                 &save_key,

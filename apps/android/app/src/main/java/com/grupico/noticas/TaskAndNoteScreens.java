@@ -734,7 +734,7 @@ final class TaskAndNoteScreens {
         LinearLayout header = new LinearLayout(ctx);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 4), 0);
+        header.setPadding(UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 3), 0);
 
         NoticasIcons.IconView backBtn = new NoticasIcons.IconView(ctx, "back", 22f, p.muted);
         backBtn.setContentDescription("Back");
@@ -744,7 +744,8 @@ final class TaskAndNoteScreens {
         placeBtn.setOrientation(LinearLayout.HORIZONTAL);
         placeBtn.setGravity(Gravity.CENTER_VERTICAL);
         placeBtn.setMinimumHeight(UiStyle.dp(ctx, 44));
-        placeBtn.setPadding(UiStyle.dp(ctx, 6), 0, UiStyle.dp(ctx, 6), 0);
+        // main's header: the list button 4px after Back, its words 8px into it (at 64px), the chevron 8px after them.
+        placeBtn.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 6), 0);
         TextView placeText = new TextView(ctx);
         placeText.setTypeface(fonts.regular);
         placeText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
@@ -754,14 +755,16 @@ final class TaskAndNoteScreens {
         placeBtn.addView(placeText);
         NoticasIcons.IconView placeChev = new NoticasIcons.IconView(ctx, "chevron-down", 16f, p.muted);
         LinearLayout.LayoutParams pclp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16));
-        pclp.leftMargin = UiStyle.dp(ctx, 6);
+        pclp.leftMargin = UiStyle.dp(ctx, 8);
         placeBtn.addView(placeChev, pclp);
         if (isSubtask) placeBtn.setVisibility(View.INVISIBLE);
         header.addView(placeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         NoticasIcons.IconView addImgBtn = new NoticasIcons.IconView(ctx, "image", 22f, p.quietIcon);
         addImgBtn.setContentDescription("Add image");
-        header.addView(addImgBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
+        LinearLayout.LayoutParams aiLp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48));
+        aiLp.rightMargin = UiStyle.dp(ctx, 4);
+        header.addView(addImgBtn, aiLp);
 
         NoticasIcons.IconView menuBtn = new NoticasIcons.IconView(ctx, "dots-vertical", 22f, p.muted);
         menuBtn.setContentDescription("Task options");
@@ -806,14 +809,16 @@ final class TaskAndNoteScreens {
         titleRow.setGravity(Gravity.TOP);
         LinearLayout.LayoutParams trlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        trlp.topMargin = UiStyle.dp(ctx, 8);
+        // main's task page: the title row 12px under the header, its box centred 16.5px down the row, the title at 58px.
+        trlp.topMargin = UiStyle.dp(ctx, 4);
 
         TaskCheckboxView cb = new TaskCheckboxView(ctx, isSubtask);
         cb.bind(taskObj.optBoolean("done"), p, false, host.hapticsEnabled());
         LinearLayout.LayoutParams cblp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cblp.leftMargin = -UiStyle.dp(ctx, 10);
-        cblp.rightMargin = UiStyle.dp(ctx, 6);
+        cblp.topMargin = -UiStyle.dp(ctx, 5.5f);
+        cblp.rightMargin = UiStyle.dp(ctx, 8);
         titleRow.addView(cb, cblp);
 
         EditText titleInput = borderlessInput(ctx, p, fonts, "Title", 22, true);
@@ -939,7 +944,7 @@ final class TaskAndNoteScreens {
             LinearLayout.LayoutParams sclp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             sclp.leftMargin = UiStyle.dp(ctx, 34);
-            sclp.topMargin = UiStyle.dp(ctx, 10);
+            sclp.topMargin = UiStyle.dp(ctx, 8);
             // The handles reach to 8dp from the page's edge, and a lifted row may spill past the column.
             sclp.rightMargin = -UiStyle.dp(ctx, 12);
             subtasksCol.setClipChildren(false);
@@ -983,8 +988,9 @@ final class TaskAndNoteScreens {
                         });
                         LinearLayout.LayoutParams scblp = new LinearLayout.LayoutParams(
                                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                        scblp.leftMargin = -UiStyle.dp(ctx, 10);
-                        scblp.rightMargin = UiStyle.dp(ctx, 4);
+                        // The box 12.5px in from the column (its centre at 66.5px), the title at 88px.
+                        scblp.leftMargin = -UiStyle.dp(ctx, 7.5f);
+                        scblp.rightMargin = UiStyle.dp(ctx, 1.5f);
                         sRow.addView(scb, scblp);
 
                         EditText sEdit = borderlessInput(ctx, p, fonts, "Subtask", 15, true);
@@ -1040,9 +1046,11 @@ final class TaskAndNoteScreens {
                 addSubRow.setPadding(0, 0, UiStyle.dp(ctx, 12), 0);
 
                 View qSq = new View(ctx);
-                qSq.setBackground(UiStyle.sharpBox(0x00000000, p.quietIcon, UiStyle.dp(ctx, 1.4f)));
-                LinearLayout.LayoutParams qslp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 15), UiStyle.dp(ctx, 15));
-                qslp.rightMargin = UiStyle.dp(ctx, 12);
+                qSq.setBackground(UiStyle.sharpBox(0x00000000, p.quietIcon, UiStyle.dp(ctx, 1.6f)));
+                // A 17px box in line with the subtasks' boxes, the words at 88px.
+                LinearLayout.LayoutParams qslp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 17), UiStyle.dp(ctx, 17));
+                qslp.leftMargin = UiStyle.dp(ctx, 4);
+                qslp.rightMargin = UiStyle.dp(ctx, 13);
                 addSubRow.addView(qSq, qslp);
 
                 EditText newSub = borderlessInput(ctx, p, fonts, "Add subtask", 15, true);
@@ -1082,9 +1090,11 @@ final class TaskAndNoteScreens {
                 nextRow.setGravity(Gravity.CENTER_VERTICAL);
                 nextRow.setMinimumHeight(UiStyle.dp(ctx, 48));
                 View nSq = new View(ctx);
-                nSq.setBackground(UiStyle.sharpBox(0x00000000, p.quietIcon, UiStyle.dp(ctx, 1.4f)));
-                LinearLayout.LayoutParams nslp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 15), UiStyle.dp(ctx, 15));
-                nslp.rightMargin = UiStyle.dp(ctx, 12);
+                nSq.setBackground(UiStyle.sharpBox(0x00000000, p.quietIcon, UiStyle.dp(ctx, 1.6f)));
+                // A 17px box in line with the subtasks' boxes, the words at 88px.
+                LinearLayout.LayoutParams nslp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 17), UiStyle.dp(ctx, 17));
+                nslp.leftMargin = UiStyle.dp(ctx, 4);
+                nslp.rightMargin = UiStyle.dp(ctx, 13);
                 nextRow.addView(nSq, nslp);
                 TextView nText = new TextView(ctx);
                 nText.setText("Add subtask");
@@ -1776,6 +1786,13 @@ final class TaskAndNoteScreens {
         int sepEnd = Math.min(catName.length() + 3, s.length());
         span.setSpan(new ForegroundColorSpan(p.muted), 0, sepEnd, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         span.setSpan(new ForegroundColorSpan(note ? p.muted : p.foreground), sepEnd, s.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        // .task-screen-list sets its three parts 6px apart (gap), narrower than a 13px monospace space (7.8px).
+        if (sepEnd == catName.length() + 3) {
+            span.setSpan(new android.text.style.ScaleXSpan(6f / 7.8f), catName.length(), catName.length() + 1,
+                    Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            span.setSpan(new android.text.style.ScaleXSpan(6f / 7.8f), catName.length() + 2, catName.length() + 3,
+                    Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
         if (android.os.Build.VERSION.SDK_INT >= 28) {
             span.setSpan(new android.text.style.TypefaceSpan(fonts.regular), 0, sepEnd, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
             span.setSpan(new android.text.style.TypefaceSpan(note ? fonts.regular : fonts.semiBold), sepEnd, s.length(),

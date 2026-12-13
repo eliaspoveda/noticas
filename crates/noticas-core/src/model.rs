@@ -2177,6 +2177,33 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             let list = find_list_mut(&mut next, id)?;
             list.tasks.retain(|t| !t.done);
         }
+        "list.restore-completed" => {
+            // Undo for Delete completed tasks puts saved copies back where each was, `items` being
+            // { index, task } in order (core/src/model.js).
+            let id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let items = action
+                .get("items")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .ok_or_else(|| CoreError::InvalidInput("Missing items.".to_string()))?;
+            let list = find_list_mut(&mut next, id)?;
+            let mut present: HashSet<String> = list.tasks.iter().map(|t| t.id.clone()).collect();
+            for entry in items {
+                let Some(index) = entry.get("index").and_then(|v| v.as_u64()) else { continue };
+                let Some(task) = entry.get("task").and_then(|v| serde_json::from_value::<Item>(v.clone()).ok()) else {
+                    continue;
+                };
+                if present.contains(&task.id) {
+                    continue;
+                }
+                let at = (index as usize).min(list.tasks.len());
+                present.insert(task.id.clone());
+                list.tasks.insert(at, task);
+            }
+            if !validate_state(&next) {
+                return Err(CoreError::InvalidInput("Those tasks could not be put back.".to_string()));
+            }
+        }
         "workspace.delete-completed" => {
             for cat in &mut next.categories {
                 for list in &mut cat.lists {

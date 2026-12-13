@@ -421,7 +421,8 @@ final class PopoverMenus {
         hdr.setTypeface(fonts.bold);
         hdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         hdr.setTextColor(p.foreground);
-        hdr.setPadding(UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 12));
+        // .list-picker h2: 28/24/12 padding, 17px.
+        hdr.setPadding(UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 28), UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 12));
         sheet.addView(hdr);
 
         ScrollView scroll = new ScrollView(ctx);
@@ -507,7 +508,15 @@ final class PopoverMenus {
                 }
             });
         }
+        // It rises from the bottom edge, 200ms --ease (task-list-picker-in).
+        if (w != null) w.setWindowAnimations(0);
+        sheet.setTranslationY(ctx.getResources().getDisplayMetrics().heightPixels);
         d.show();
+        sheet.post(() -> {
+            sheet.setTranslationY(sheet.getHeight());
+            sheet.animate().translationY(0).setDuration(200)
+                    .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start();
+        });
     }
 
     /** Bottom drag-to-reorder lists sheet (`.list-reorder`, Section 6.4). */

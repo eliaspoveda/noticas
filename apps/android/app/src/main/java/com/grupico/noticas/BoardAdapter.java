@@ -501,6 +501,46 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
     private static final android.view.animation.Interpolator EASE_MOVE =
             new android.view.animation.PathInterpolator(.4f, 0f, .2f, 1f);
     private static final Object REVEAL_TAG = new Object();
+    // motion.js ease (--ease), the CSS keywords ease, ease-out and ease-in, and TASK_LANDING_EASING.
+    private static final android.view.animation.Interpolator EASE =
+            new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f);
+    private static final android.view.animation.Interpolator CSS_EASE =
+            new android.view.animation.PathInterpolator(.25f, .1f, .25f, 1f);
+    private static final android.view.animation.Interpolator CSS_EASE_OUT =
+            new android.view.animation.PathInterpolator(0f, 0f, .58f, 1f);
+    private static final android.view.animation.Interpolator CSS_EASE_IN =
+            new android.view.animation.PathInterpolator(.42f, 0f, 1f, 1f);
+    private static final android.view.animation.Interpolator LANDING =
+            new android.view.animation.PathInterpolator(.25f, 0f, .3f, 1f);
+
+    // The lifted card's 2px accent outline, which starts where the card does: a subtask's at its check.
+    static final class CardOutline extends android.graphics.drawable.Drawable {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final float stroke;
+        private int left;
+
+        CardOutline(float stroke, int color) {
+            this.stroke = stroke;
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(stroke);
+            paint.setColor(color);
+        }
+
+        void setLeft(int left) {
+            if (this.left == left) return;
+            this.left = left;
+            invalidateSelf();
+        }
+
+        @Override public void draw(@NonNull Canvas c) {
+            android.graphics.Rect b = getBounds();
+            float h = stroke / 2f;
+            c.drawRect(b.left + left + h, b.top + h, b.right - h, b.bottom - h, paint);
+        }
+        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
+        @Override public void setColorFilter(android.graphics.ColorFilter filter) { paint.setColorFilter(filter); }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
     private static final int ITEM_COMPLETED_HEADER = 3;
     private static final int ITEM_EMPTY = 4;
     private static final int ITEM_SHOW_MORE = 5;
@@ -1635,7 +1675,18 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 private float dragDx;
                 private String origParent;
                 private String targetParent;
-                private float shownOffset;
+                // task-drag.js: the lifted card follows the finger both ways; the slot keeps its place and indent.
+                // Let go, the card glides from where the finger left it to the indent it lands at, taking that
+                // indent's shape on the way, in 160ms (settleDragGhost, TASK_LAYOUT_MOTION).
+                private long landStart = -1;
+                private boolean landNests;
+                private float landFromX, landGoalX, landShapeFrom, landShapeTo;
+                // How much the card has a subtask's shape (.task-drag-ghost[data-parent-task]): 0, a top-level
+                // task's, the card's full width; 1, a subtask's, starting at its check.
+                private float shape;
+                private int shownCut = -1;
+                private CardOutline outline;
+                private android.animation.ObjectAnimator scaleSettle;
                 // A parent's subtasks travel drawn under it and come back where it lands.
                 private final List<Row> carried = new ArrayList<>();
                 private final List<android.graphics.Bitmap> carriedShots = new ArrayList<>();
@@ -1644,7 +1695,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 // .task-drop-nesting-arrow: shown, in muted, at the parent's check column while a sideways drag nests.
                 private NoticasIcons.IconView nestArrow;
                 private final Paint slotPaint = new Paint();
-                private float arrowShown;
+                // When the arrow began to show, or -1 while it is hidden; and where it was last drawn.
+                private long arrowStart = -1;
+                private float arrowLeft, arrowTop;
                 private View draggedView;
                 private boolean handedOff;
                 private boolean cancelled;
@@ -1722,9 +1775,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         // The held row lifts like the web's drag ghost: 1.04, a 2px accent outline, over the others.
                         View v = viewHolder.itemView;
                         if (hapticsEnabled) v.performHapticFeedback(UiStyle.haptic("pickup"));
-                        android.graphics.drawable.GradientDrawable outline = new android.graphics.drawable.GradientDrawable();
-                        outline.setColor(0x00000000);
-                        outline.setStroke(UiStyle.dp(v.getContext(), 2), palette.accent);
+                        outline = new CardOutline(UiStyle.dp(v.getContext(), 2), palette.accent);
                         v.setForeground(outline);
                         v.animate().scaleX(1.04f).scaleY(1.04f).setDuration(160).setInterpolator(EASE_MOVE).start();
                         int pos = viewHolder.getAdapterPosition();
@@ -1735,7 +1786,11 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         handOff = this::doHandOff;
                         cancelDrag = () -> cancelled = true;
                         dragDx = 0;
-                        shownOffset = 0;
+                        landStart = -1;
+                        arrowStart = -1;
+                        shownCut = -1;
+                        shape = dragRow != null && dragRow.isSubtask ? 1f : 0f;
+                        applyShape(v);
                         origParent = dragRow != null && dragRow.isSubtask ? rootOf(pos) : null;
                         targetParent = origParent;
                         carried.clear();
@@ -1771,18 +1826,32 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                                         float dX, float dY, int actionState, boolean isActive) {
                     if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && dragRow != null && !isActive
                             && !handedOff) {
-                        // Let go, the row settles into the indent it lands at, a subtask's or the top level's, not
-                        // the one it was picked up at, so the list drawn again afterwards doesn't move it.
+                        // Let go, the card glides into the indent it lands at, a subtask's or the top level's, not the
+                        // one it was picked up at, so the list drawn again afterwards doesn't move it.
                         Context ctx = rv.getContext();
-                        float indent = UiStyle.dp(ctx, 38);
-                        float goal = cancelled ? 0f
-                                : (targetParent != null ? indent : 0) - (dragRow.isSubtask ? indent : 0);
-                        shownOffset += (goal - shownOffset) * .35f;
-                        if (Math.abs(goal - shownOffset) < 1f) shownOffset = goal;
-                        else rv.postInvalidateOnAnimation();
-                        float lean = Math.max(-UiStyle.dp(ctx, 12), Math.min(UiStyle.dp(ctx, 12), dX * .25f));
+                        View v = vh.itemView;
+                        long now = android.view.animation.AnimationUtils.currentAnimationTimeMillis();
+                        if (landStart < 0) {
+                            landStart = now;
+                            landFromX = dragDx;
+                            float indent = UiStyle.dp(ctx, 38);
+                            boolean nested = !cancelled && targetParent != null;
+                            landNests = nested && !targetParent.equals(origParent);
+                            landGoalX = cancelled ? 0f : (nested ? indent : 0) - (dragRow.isSubtask ? indent : 0);
+                            landShapeFrom = shape;
+                            landShapeTo = cancelled ? (dragRow.isSubtask ? 1f : 0f) : (nested ? 1f : 0f);
+                            // Only a drop that nests keeps the arrow through the landing.
+                            if (!landNests) arrowStart = -1;
+                            // The lift settles as it lands, as the web's ghost scales down on its way into the slot.
+                            settleScale(v);
+                        }
+                        float f = Math.min(1f, (now - landStart) / 160f);
+                        float e = LANDING.getInterpolation(f);
+                        shape = landShapeFrom + (landShapeTo - landShapeFrom) * e;
+                        applyShape(v);
+                        if (f < 1f) rv.postInvalidateOnAnimation();
                         fillCard(c, rv);
-                        super.onChildDraw(c, rv, vh, shownOffset + lean, dY, actionState, isActive);
+                        super.onChildDraw(c, rv, vh, landFromX + (landGoalX - landFromX) * e, dY, actionState, isActive);
                         return;
                     }
                     if (actionState != ItemTouchHelper.ACTION_STATE_DRAG || dragRow == null || !isActive) {
@@ -1808,14 +1877,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                             if (hapticsEnabled) rv.performHapticFeedback(UiStyle.haptic("slot"));
                         }
                     }
-                    // The row snaps to where it will land, a subtask's indent or the top level's, and leans a little
-                    // toward the finger.
-                    float indent = UiStyle.dp(ctx, 38);
-                    float goal = (targetParent != null ? indent : 0) - (dragRow.isSubtask ? indent : 0);
-                    shownOffset += (goal - shownOffset) * .35f;
-                    if (Math.abs(goal - shownOffset) < 1f) shownOffset = goal;
-                    else rv.postInvalidateOnAnimation();
-                    float lean = Math.max(-UiStyle.dp(ctx, 12), Math.min(UiStyle.dp(ctx, 12), dX * .25f));
                     // .task-drop-placeholder: the slot it will land in stays in the card's surface, only emptied.
                     View item = vh.itemView;
                     View face = item instanceof ViewGroup && ((ViewGroup) item).getChildCount() > 0
@@ -1825,7 +1886,124 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     float fl = face == item ? item.getLeft() : item.getLeft() + face.getLeft();
                     float ft = face == item ? item.getTop() : item.getTop() + face.getTop();
                     c.drawRect(fl, ft, fl + face.getWidth(), ft + face.getHeight(), slotPaint);
-                    super.onChildDraw(c, rv, vh, shownOffset + lean, dY, actionState, isActive);
+                    // The card stays under the finger, sideways too, and keeps the shape it was picked up with until
+                    // it lands; the arrow in the slot shows where it will nest.
+                    super.onChildDraw(c, rv, vh, dX, dY, actionState, isActive);
+                }
+
+                // The card's left edge, a subtask's at its check or a top-level task's at the card's edge, clips the
+                // row and its outline.
+                private void applyShape(View v) {
+                    if (dragRow == null || dragRow.type != ITEM_TASK) return;
+                    View cb = v.findViewWithTag(UiStyle.PART_CHECK);
+                    if (cb == null) return;
+                    int cut = Math.max(0, Math.round(leftIn(v, cb) - UiStyle.dp(v.getContext(), 4) * (1f - shape)));
+                    if (cut == shownCut && v.getWidth() > 0) return;
+                    shownCut = cut;
+                    if (outline != null) outline.setLeft(cut);
+                    v.setClipBounds(cut > 0 ? new android.graphics.Rect(cut, 0, v.getWidth(), v.getHeight()) : null);
+                }
+
+                private int leftIn(View root, View part) {
+                    int x = 0;
+                    for (View p = part; p != null && p != root; p = (View) p.getParent()) x += p.getLeft();
+                    return x;
+                }
+
+                private int topIn(View root, View part) {
+                    int y = 0;
+                    for (View p = part; p != null && p != root; p = (View) p.getParent()) y += p.getTop();
+                    return y;
+                }
+
+                private void settleScale(View v) {
+                    if (scaleSettle != null && scaleSettle.isRunning()) return;
+                    // Its own animator, so the row's move animation (view.animate()) can't cut the settle short.
+                    scaleSettle = android.animation.ObjectAnimator.ofPropertyValuesHolder(v,
+                            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1f),
+                            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f));
+                    scaleSettle.setDuration(160);
+                    scaleSettle.setInterpolator(LANDING);
+                    scaleSettle.start();
+                }
+
+                // .task-drop-nesting-arrow sits in the slot, in the top level's check column, level with the row's
+                // check, whatever the indent of the row.
+                private void placeArrow(View v, int size) {
+                    Context ctx = v.getContext();
+                    View face = v instanceof ViewGroup && ((ViewGroup) v).getChildCount() > 0 ? ((ViewGroup) v).getChildAt(0) : v;
+                    View cb = v.findViewWithTag(UiStyle.PART_CHECK);
+                    arrowLeft = v.getLeft() + leftIn(v, face) + UiStyle.dp(ctx, 4 + 20) - size / 2f;
+                    arrowTop = cb != null ? v.getTop() + topIn(v, cb) + (cb.getHeight() - size) / 2f
+                            : v.getTop() + (Math.min(v.getHeight(), UiStyle.dp(ctx, 48)) - size) / 2f;
+                }
+
+                private void drawArrow(Canvas c, Context ctx, float left, float top, float alpha) {
+                    int size = UiStyle.dp(ctx, 22);
+                    if (nestArrow == null) {
+                        nestArrow = new NoticasIcons.IconView(ctx, "subtask", 22f, palette.muted);
+                        nestArrow.measure(View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY),
+                                View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY));
+                        nestArrow.layout(0, 0, size, size);
+                    }
+                    int save = c.save();
+                    c.translate(left, top);
+                    c.saveLayerAlpha(0, 0, size, size, Math.round(255 * alpha));
+                    nestArrow.draw(c);
+                    c.restoreToCount(save);
+                }
+
+                // confirmNesting: dropped as a subtask, the arrow turns to ink, dips, and fades out in 420ms. It is drawn
+                // over the window, as the list is drawn again, in a new view, while it plays.
+                private void confirmNesting(RecyclerView rv, float listLeft, float listTop) {
+                    Context ctx = rv.getContext();
+                    View window = rv.getRootView();
+                    int[] at = new int[2], origin = new int[2];
+                    rv.getLocationInWindow(at);
+                    window.getLocationInWindow(origin);
+                    float left = listLeft + at[0] - origin[0], top = listTop + at[1] - origin[1];
+                    int size = UiStyle.dp(ctx, 22);
+                    NoticasIcons.IconView icon = new NoticasIcons.IconView(ctx, "subtask", 22f, palette.foreground);
+                    icon.measure(View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY));
+                    icon.layout(0, 0, size, size);
+                    float dip = UiStyle.dp(ctx, 3);
+                    final float[] now = {1f, 0f, 1f};
+                    android.graphics.drawable.Drawable mark = new android.graphics.drawable.Drawable() {
+                        @Override public void draw(@NonNull Canvas c) {
+                            int save = c.save();
+                            c.translate(left, top + now[1]);
+                            c.scale(now[0], now[0], size / 2f, size / 2f);
+                            c.saveLayerAlpha(0, 0, size, size, Math.round(255 * now[2]));
+                            icon.draw(c);
+                            c.restoreToCount(save);
+                        }
+                        @Override public void setAlpha(int alpha) {}
+                        @Override public void setColorFilter(android.graphics.ColorFilter filter) {}
+                        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+                    };
+                    mark.setBounds(0, 0, window.getWidth(), window.getHeight());
+                    window.getOverlay().add(mark);
+                    android.animation.ValueAnimator run = android.animation.ValueAnimator.ofFloat(0f, 1f);
+                    run.setDuration(420);
+                    run.setInterpolator(new android.view.animation.LinearInterpolator());
+                    run.addUpdateListener(a -> {
+                        float t = a.getAnimatedFraction();
+                        float dipped;
+                        if (t < .17f) dipped = CSS_EASE_OUT.getInterpolation(t / .17f);
+                        else if (t < .46f) dipped = 1f - CSS_EASE_OUT.getInterpolation((t - .17f) / .29f);
+                        else dipped = 0f;
+                        now[0] = 1f - .12f * dipped;
+                        now[1] = dip * dipped;
+                        now[2] = t < .64f ? 1f : 1f - CSS_EASE_IN.getInterpolation((t - .64f) / .36f);
+                        mark.invalidateSelf();
+                    });
+                    run.addListener(new android.animation.AnimatorListenerAdapter() {
+                        @Override public void onAnimationEnd(android.animation.Animator a) {
+                            window.getOverlay().remove(mark);
+                        }
+                    });
+                    run.start();
                 }
 
                 // The rows making way slide apart for a moment; the card's surface stays under them, so the page
@@ -1859,29 +2037,20 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     if (actionState != ItemTouchHelper.ACTION_STATE_DRAG || vh == null) return;
                     View v = vh.itemView;
                     Context ctx = rv.getContext();
-                    boolean nesting = targetParent != null && dragDx >= UiStyle.dp(ctx, 40);
-                    float goal = nesting ? 1f : 0f;
-                    if (arrowShown != goal) {
-                        arrowShown += Math.signum(goal - arrowShown) * .12f;
-                        if (Math.abs(goal - arrowShown) < .12f) arrowShown = goal;
-                        rv.postInvalidateOnAnimation();
-                    }
-                    if (arrowShown > 0f) {
-                        int size = UiStyle.dp(ctx, 22);
-                        if (nestArrow == null) {
-                            nestArrow = new NoticasIcons.IconView(ctx, "subtask", 22f, palette.muted);
-                            nestArrow.measure(View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY),
-                                    View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY));
-                            nestArrow.layout(0, 0, size, size);
-                        }
-                        int save = c.save();
-                        float rowH = Math.min(v.getHeight(), UiStyle.dp(ctx, 48));
-                        c.translate(v.getLeft() + UiStyle.dp(ctx, 4) - UiStyle.dp(ctx, 4) * (1f - arrowShown),
-                                v.getTop() + v.getTranslationY() + (rowH - size) / 2f);
-                        nestArrow.setAlpha(arrowShown);
-                        c.saveLayerAlpha(0, 0, size, size, Math.round(255 * arrowShown));
-                        nestArrow.draw(c);
-                        c.restoreToCount(save);
+                    // Shown while a sideways drag nests, and through the landing of a drop that nests; it hides at
+                    // once, as the web's transition runs only as it shows.
+                    boolean nesting = landStart >= 0 ? arrowStart >= 0
+                            : !cancelled && targetParent != null && dragDx >= UiStyle.dp(ctx, 40);
+                    long now = android.view.animation.AnimationUtils.currentAnimationTimeMillis();
+                    if (!nesting) arrowStart = -1;
+                    else if (arrowStart < 0) arrowStart = now;
+                    if (arrowStart >= 0) {
+                        // Fades in over 150ms as it slides 4px in (--duration-fast, ease for opacity, --ease to move).
+                        float f = Math.min(1f, (now - arrowStart) / 150f);
+                        if (f < 1f) rv.postInvalidateOnAnimation();
+                        placeArrow(v, UiStyle.dp(ctx, 22));
+                        float slide = -UiStyle.dp(ctx, 4) * (1f - EASE.getInterpolation(f));
+                        drawArrow(c, ctx, arrowLeft + slide, arrowTop, CSS_EASE.getInterpolation(f));
                     }
                     if (carriedShots.isEmpty()) return;
                     float x = v.getLeft() + v.getTranslationX();
@@ -1918,21 +2087,17 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 // Handed off, the row doesn't glide back to its place: it is already the floating card.
                 @Override
                 public long getAnimationDuration(@NonNull RecyclerView rv, int type, float dx, float dy) {
-                    return handedOff ? 0 : super.getAnimationDuration(rv, type, dx, dy);
+                    if (handedOff) return 0;
+                    return type == ItemTouchHelper.ANIMATION_TYPE_DRAG ? 160 : super.getAnimationDuration(rv, type, dx, dy);
                 }
 
                 @Override
                 public void clearView(@NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder vh) {
                     super.clearView(rv, vh);
                     vh.itemView.setForeground(null);
-                    // Its own animator, so the row's move animation (view.animate()) can't cut the settle short.
-                    android.animation.ObjectAnimator settle = android.animation.ObjectAnimator.ofPropertyValuesHolder(
-                            vh.itemView,
-                            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1f),
-                            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f));
-                    settle.setDuration(160);
-                    settle.setInterpolator(EASE_MOVE);
-                    settle.start();
+                    vh.itemView.setClipBounds(null);
+                    outline = null;
+                    settleScale(vh.itemView);
                     if (cancelled) {
                         resetDrag();
                         rebuild();
@@ -2021,13 +2186,28 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         // first. Should the new indent not come, they slide back.
                         float indent = UiStyle.dp(rv.getContext(), 38);
                         float landed = (parent != null ? indent : 0) - (moved.isSubtask ? indent : 0);
+                        // A row's surface stays put, so the card's colour fills the indent the contents leave.
                         ViewGroup row = (ViewGroup) vh.itemView;
+                        List<View> parts = new ArrayList<>();
                         for (int k = 0; k < row.getChildCount(); k++) {
                             View part = row.getChildAt(k);
+                            if (part instanceof ViewGroup && part.getBackground() != null) {
+                                // Coming out to the top level, the check moves into the row's padding.
+                                ((ViewGroup) part).setClipToPadding(false);
+                                for (int j = 0; j < ((ViewGroup) part).getChildCount(); j++) parts.add(((ViewGroup) part).getChildAt(j));
+                            } else {
+                                parts.add(part);
+                            }
+                        }
+                        for (View part : parts) {
                             part.setTranslationX(landed);
                             part.animate().translationX(0f).setStartDelay(1500).setDuration(160)
                                     .setInterpolator(EASE_MOVE).start();
                         }
+                    }
+                    if (parentChanged && parent != null) {
+                        placeArrow(vh.itemView, UiStyle.dp(rv.getContext(), 22));
+                        confirmNesting(rv, arrowLeft, arrowTop);
                     }
                     if (placeChanged || parentChanged) {
                         if (hapticsEnabled) vh.itemView.performHapticFeedback(HapticFeedbackConstants.GESTURE_END);
@@ -2043,7 +2223,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 }
 
                 private void resetDrag() {
-                    arrowShown = 0f;
+                    arrowStart = -1;
+                    landStart = -1;
+                    shownCut = -1;
+                    scaleSettle = null;
                     handedOff = false;
                     cancelled = false;
                     draggedView = null;

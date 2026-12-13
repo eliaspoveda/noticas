@@ -92,6 +92,7 @@ public final class NoticasIcons {
         add("notes", ShapeSpec.p("M4 6h16M4 12h16M4 18h10"));
         add("bell", ShapeSpec.p("M18 14.5v-5a6 6 0 0 0-12 0v5l-1.5 2h15z"), ShapeSpec.p("M10 19a2.2 2.2 0 0 0 4 0"));
         add("clock", ShapeSpec.c(12f, 12f, 8.5f), ShapeSpec.p("M12 7.5V12l3 2"));
+        add("keyboard", ShapeSpec.r(3f, 6.5f, 18f, 11f, 0f), ShapeSpec.p("M7 10h.01M10.5 10h.01M14 10h.01M17 10h.01M7 13.5h.01M17 13.5h.01M10 14h4"));
         add("repeat", ShapeSpec.p("m17 3 3 3-3 3"), ShapeSpec.p("M4 11V9.5A3.5 3.5 0 0 1 7.5 6H20M7 21l-3-3 3-3"), ShapeSpec.p("M20 13v1.5a3.5 3.5 0 0 1-3.5 3.5H4"));
         add("image", ShapeSpec.r(3.5f, 4.5f, 17f, 15f, 0f), ShapeSpec.c(9f, 10f, 1.5f), ShapeSpec.p("m4 17 5-4 4 3 3-2.5 4.5 3.5"));
         add("file", ShapeSpec.p("M6 3h8l4 4v14H6z"), ShapeSpec.p("M14 3v4h4M9 13h6M9 17h6"));

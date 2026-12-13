@@ -258,6 +258,39 @@ impl SupabaseClient {
         serde_json::from_str(&text).map_err(|e| HttpError::Unreachable(e.to_string()))
     }
 
+    pub fn get_recovery_code(&self, token: &str, user_id: &str) -> Result<Option<String>, HttpError> {
+        let path = format!("/rest/v1/noticas_recovery_codes?user_id=eq.{user_id}&select=wrapped_key");
+        let (_, text) = self.send_json("GET", &path, Some(token), None, &[])?;
+        let arr: Vec<Value> = serde_json::from_str(&text).unwrap_or_default();
+        Ok(arr
+            .into_iter()
+            .next()
+            .and_then(|v| v.get("wrapped_key").and_then(|k| k.as_str()).map(|s| s.to_string())))
+    }
+
+    pub fn save_recovery_code(&self, token: &str, user_id: &str, wrapped_key: &str) -> Result<(), HttpError> {
+        let existing = self.get_recovery_code(token, user_id)?;
+        if existing.is_some() {
+            let path = format!("/rest/v1/noticas_recovery_codes?user_id=eq.{user_id}");
+            let _ = self.send_json(
+                "PATCH",
+                &path,
+                Some(token),
+                Some(&json!({ "wrapped_key": wrapped_key })),
+                &[("Prefer", "return=minimal")],
+            )?;
+        } else {
+            let _ = self.send_json(
+                "POST",
+                "/rest/v1/noticas_recovery_codes",
+                Some(token),
+                Some(&json!({ "user_id": user_id, "wrapped_key": wrapped_key })),
+                &[("Prefer", "return=minimal")],
+            )?;
+        }
+        Ok(())
+    }
+
     pub fn rpc(&self, token: &str, name: &str, params: &Value) -> Result<Value, HttpError> {
         let path = format!("/rest/v1/rpc/{name}");
         let (_, text) = self.send_json("POST", &path, Some(token), Some(params), &[])?;

@@ -315,6 +315,42 @@ public final class NoticasCoreJniTest {
     }
 
     @Test
+    public void accountNameAndRecoveryCodeTableWorkOverJni() throws Exception {
+        try (MockSupabaseServer cloud = new MockSupabaseServer()) {
+            String url = cloud.baseUrl();
+            String pk = "sb_publishable_test";
+            String dir = java.nio.file.Files.createTempDirectory("noticas-acc-test-").toFile().getAbsolutePath();
+
+            JSONObject su = new JSONObject(NoticasCore.nativeSignUp(dir, url, pk, "elias@noticas.test", "secret-pass-123"));
+            assertTrue(su.optString("error"), su.getBoolean("ok"));
+
+            // Set display name
+            JSONObject setName = new JSONObject(NoticasCore.nativeShareAction(
+                    dir, url, pk, new JSONObject().put("type", "account_set_name").put("name", "Elias").toString()));
+            assertTrue(setName.optString("error"), setName.getBoolean("ok"));
+            assertEquals("Elias", setName.optString("accountName"));
+
+            // Recovery status initially false
+            JSONObject st0 = new JSONObject(NoticasCore.nativeShareAction(
+                    dir, url, pk, new JSONObject().put("type", "account_recovery_status").toString()));
+            assertTrue(st0.getBoolean("ok"));
+            assertFalse(st0.getBoolean("hasRecoveryCode"));
+
+            // Generate recovery code -> stored in noticas_recovery_codes table
+            JSONObject gen = new JSONObject(NoticasCore.nativeGenerateRecoveryCode(dir, url, pk));
+            assertTrue(gen.optString("error"), gen.getBoolean("ok"));
+            assertFalse(gen.optString("code").isEmpty());
+            assertEquals(1, cloud.recoveryCodes.size());
+
+            // Recovery status now true
+            JSONObject st1 = new JSONObject(NoticasCore.nativeShareAction(
+                    dir, url, pk, new JSONObject().put("type", "account_recovery_status").toString()));
+            assertTrue(st1.getBoolean("ok"));
+            assertTrue(st1.getBoolean("hasRecoveryCode"));
+        }
+    }
+
+    @Test
     public void httpsClientInitializesWebPkiRootsAndReturnsCleanUnreachableError() throws Exception {
         int closedPort;
         try (java.net.ServerSocket probe = new java.net.ServerSocket(0)) {

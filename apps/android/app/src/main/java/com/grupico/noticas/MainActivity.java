@@ -2,7 +2,7 @@ package com.grupico.noticas;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -16,6 +16,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
 import android.text.TextUtils;
+import android.text.format.DateFormat;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
@@ -46,6 +47,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -64,8 +66,9 @@ import java.util.function.Consumer;
  *   316dp list columns.
  */
 public final class MainActivity extends Activity
-        implements BoardAdapter.Listener, TaskDialogs.Actions, SharingDialogs.Host,
-        ListTabBarView.Listener, CategoryBarView.Listener {
+        implements BoardAdapter.Listener, SharingDialogs.Host,
+        ListTabBarView.Listener, CategoryBarView.Listener,
+        TaskAndNoteScreens.Host, SettingsAndScreens.Host {
     private static final int REQ_OPEN_BACKUP = 1;
     private static final int REQ_SAVE_BACKUP = 2;
     private static final int REQ_NOTIFICATIONS = 3;
@@ -133,14 +136,20 @@ public final class MainActivity extends Activity
     private String storageDir;
     private boolean signedIn;
     private String accountEmail = "";
+    private String accountName = "";
     private String accountId = "";
     private String syncStatus = "local";
+    private boolean hasPendingSync = false;
     private int pendingOffersCount = 0;
     private boolean syncInFlight = false;
     private final Runnable showSyncBarRunnable = () -> {
         if (syncInFlight && syncBar != null) syncBar.setVisibility(View.VISIBLE);
     };
     private boolean hapticsEnabled = true;
+    private boolean soundsEnabled = true;
+    private boolean weekStartsMonday = true;
+    private boolean use24Hour = false;
+    private String listWidth = "standard";
     private String themeMode = "auto";
     private String lightTheme = "catppuccin-latte";
     private String darkTheme = "tokyo-night";
@@ -149,7 +158,8 @@ public final class MainActivity extends Activity
     private JSONObject currentCategory;
     private int currentListIndex = 0;
     private String lastRenderedCategoryId = "";
-    private String pendingImageTaskId;
+    private Consumer<List<ImageShrinker.Shrunk>> pendingEditorImageCallback;
+    private int pendingEditorImageMaxCount = 4;
     private String pendingExportFormat = "backup";
     private File pendingPhotoFile;
     private Intent pendingIntent;
@@ -159,6 +169,12 @@ public final class MainActivity extends Activity
         super.onCreate(savedInstanceState);
         storageDir = getFilesDir().getAbsolutePath();
         uiPrefs = getSharedPreferences("noticas_ui", MODE_PRIVATE);
+        soundsEnabled = uiPrefs.getBoolean("sounds_enabled", true);
+        weekStartsMonday = uiPrefs.getBoolean("week_starts_monday", true);
+        use24Hour = uiPrefs.contains("time_format_24h")
+                ? uiPrefs.getBoolean("time_format_24h", false)
+                : DateFormat.is24HourFormat(this);
+        listWidth = uiPrefs.getString("list_width", "standard");
         monoFont = ResourcesCompat.getFont(this, R.font.jetbrains_mono);
         if (monoFont == null) monoFont = Typeface.MONOSPACE;
         fonts = new UiStyle.Fonts(monoFont);
@@ -228,11 +244,6 @@ public final class MainActivity extends Activity
         return mask == Configuration.UI_MODE_NIGHT_YES;
     }
 
-    private boolean isTabletMode() {
-        Configuration cfg = getResources().getConfiguration();
-        return cfg.screenWidthDp > 720 && cfg.screenHeightDp > 540;
-    }
-
     private void applyCurrentInsets() {
         if (boardOverlay != null && boardOverlay.getParent() == rootContainer) {
             boolean catVisible = categoryBar != null && categoryBar.getVisibility() == View.VISIBLE;
@@ -276,8 +287,10 @@ public final class MainActivity extends Activity
 
             signedIn = obj.optBoolean("signedIn", !BuildConfig.AUTHENTICATED);
             accountEmail = obj.optString("email", accountEmail);
+            accountName = obj.optString("accountName", accountName);
             accountId = obj.optString("accountId", accountId);
             syncStatus = obj.optString("syncStatus", syncStatus);
+            hasPendingSync = obj.optBoolean("hasPendingSync", hasPendingSync);
 
             if (obj.has("confirmEmail") && obj.optBoolean("confirmEmail")) {
                 Toast.makeText(this, obj.optString("message", "Confirm your email."), Toast.LENGTH_LONG).show();
@@ -361,8 +374,7 @@ public final class MainActivity extends Activity
 
             @Override
             public void onOpenAppearance() {
-                TaskDialogs.showAppearanceDialog(
-                        MainActivity.this, themeMode, lightTheme, darkTheme, palette, fonts, MainActivity.this);
+                SettingsAndScreens.showAppearanceStandalone(MainActivity.this, MainActivity.this);
             }
         });
         rootContainer.addView(authView, new FrameLayout.LayoutParams(
@@ -571,7 +583,7 @@ public final class MainActivity extends Activity
 
         // Update board pages / columns
         boolean anyTasks = workspaceHasAnyTasks();
-        boardAdapter.update(lists, tabletMode, anyTasks, palette, hapticsEnabled);
+        boardAdapter.update(lists, tabletMode, "wide".equals(listWidth), use24Hour, anyTasks, palette, hapticsEnabled);
 
         if (listCount == 0) {
             boardRecycler.setVisibility(View.GONE);
@@ -674,14 +686,8 @@ public final class MainActivity extends Activity
 
             NoticasIcons.IconView addCat = new NoticasIcons.IconView(this, "plus", 18f, palette.subtle);
             addCat.setContentDescription("New category");
-            addCat.setOnClickListener(v -> TaskDialogs.showTextPrompt(
-                    this, "New category", "Category name", "", palette, fonts, name -> {
-                        if (!name.trim().isEmpty()) {
-                            try {
-                                dispatch(new JSONObject().put("type", "category.add").put("name", name));
-                            } catch (JSONException ignored) {}
-                        }
-                    }));
+            addCat.setOnClickListener(v -> SettingsAndScreens.showCategoryEditorDialog(
+                    this, this, null, null, null));
             catRow.addView(addCat, new LinearLayout.LayoutParams(UiStyle.dp(this, 44), UiStyle.dp(this, 44)));
 
             NoticasIcons.IconView editCats = new NoticasIcons.IconView(this, "edit", 18f, palette.subtle);
@@ -717,7 +723,7 @@ public final class MainActivity extends Activity
         searchBtn.setContentDescription("Search");
         searchBtn.setOnClickListener(v -> {
             if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            TaskDialogs.showSearch(this, palette, fonts, this);
+            SettingsAndScreens.showSearchScreen(this, this);
         });
         topBar.addView(searchBtn, new LinearLayout.LayoutParams(UiStyle.dp(this, 48), UiStyle.dp(this, 48)));
 
@@ -725,9 +731,7 @@ public final class MainActivity extends Activity
         settingsBtn.setContentDescription("Settings");
         settingsBtn.setOnClickListener(v -> {
             if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            TaskDialogs.showSettings(
-                    this, accountEmail, BuildConfig.AUTHENTICATED, themeMode, lightTheme, darkTheme,
-                    board, palette, fonts, this);
+            SettingsAndScreens.showSettingsPanel(this, this);
         });
         topBar.addView(settingsBtn, new LinearLayout.LayoutParams(UiStyle.dp(this, 48), UiStyle.dp(this, 48)));
     }
@@ -753,7 +757,7 @@ public final class MainActivity extends Activity
         add.setElevation(0f);
         add.setPadding(UiStyle.dp(this, 24), 0, UiStyle.dp(this, 24), 0);
         add.setOnClickListener(v -> {
-            if (!catId.isEmpty()) TaskDialogs.showNewListDialog(this, catId, palette, fonts, this);
+            if (!catId.isEmpty()) SettingsAndScreens.showNewListScreen(this, this, catId);
         });
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(this, 46));
@@ -849,15 +853,16 @@ public final class MainActivity extends Activity
         if (currentCategory == null) return;
         String catId = currentCategory.optString("id");
         if (!catId.isEmpty()) {
-            TaskDialogs.showNewListDialog(this, catId, palette, fonts, this);
+            SettingsAndScreens.showNewListScreen(this, this, catId);
         }
     }
 
     @Override
-    public void onOpenCurrentListMenu() {
+    public void onOpenCurrentListMenu(View anchor) {
         JSONObject activeList = getCurrentVisibleList();
         if (activeList == null) return;
         onListMenu(
+                anchor,
                 activeList.optString("id"),
                 activeList.optString("name", "List"),
                 "notes".equals(activeList.optString("kind")),
@@ -866,7 +871,7 @@ public final class MainActivity extends Activity
 
     @Override
     public void onReorderLists() {
-        TaskDialogs.showListReorderDialog(this, currentCategory, palette, fonts, this);
+        PopoverMenus.showListReorderSheet(this, currentCategory, palette, fonts, hapticsEnabled, this::dispatch);
     }
 
     // ---- CategoryBarView.Listener ----
@@ -879,14 +884,15 @@ public final class MainActivity extends Activity
     }
 
     @Override
-    public void onMoreCategories(List<JSONObject> overflowCategories) {
-        TaskDialogs.showOverflowCategoriesMenu(
-                this, overflowCategories, palette, fonts, this::onSelectCategory, this::onManageCategories);
+    public void onMoreCategories(View anchor, List<JSONObject> overflowCategories) {
+        PopoverMenus.showCategoryOverflowMenu(
+                anchor, overflowCategories, palette, fonts, System.currentTimeMillis(),
+                this::onSelectCategory, this::onManageCategories);
     }
 
     @Override
     public void onManageCategories() {
-        TaskDialogs.showCategoryManager(this, board, BuildConfig.AUTHENTICATED && signedIn, palette, fonts, this);
+        SettingsAndScreens.showCategoryManagerSlideUp(this, this);
     }
 
     // ---- Reminders & Share Intents ----
@@ -959,7 +965,8 @@ public final class MainActivity extends Activity
         }
     }
 
-    private void openTaskById(String taskId) {
+    @Override
+    public void openTaskById(String taskId) {
         if (board == null) return;
         JSONArray cats = board.optJSONArray("categories");
         if (cats == null) return;
@@ -967,6 +974,7 @@ public final class MainActivity extends Activity
             JSONObject c = cats.optJSONObject(i);
             JSONArray lists = c != null ? c.optJSONArray("lists") : null;
             if (lists == null) continue;
+            String catName = c.optString("name", "Category");
             for (int j = 0; j < lists.length(); j++) {
                 JSONObject l = lists.optJSONObject(j);
                 JSONArray tasks = l != null ? l.optJSONArray("tasks") : null;
@@ -974,8 +982,11 @@ public final class MainActivity extends Activity
                 for (int k = 0; k < tasks.length(); k++) {
                     JSONObject t = tasks.optJSONObject(k);
                     if (t != null && taskId.equals(t.optString("id"))) {
-                        TaskDialogs.showItemEditor(
-                                this, l, t, "notes".equals(l.optString("kind")), board, palette, fonts, this);
+                        if ("notes".equals(l.optString("kind"))) {
+                            TaskAndNoteScreens.showNoteScreen(this, catName, l, t, this);
+                        } else {
+                            TaskAndNoteScreens.showTaskScreen(this, catName, l, t, this);
+                        }
                         return;
                     }
                 }
@@ -1001,16 +1012,79 @@ public final class MainActivity extends Activity
         return null;
     }
 
+    private String findCategoryNameForList(String listId) {
+        if (board == null) return "";
+        JSONArray cats = board.optJSONArray("categories");
+        if (cats == null) return "";
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.optJSONObject(i);
+            JSONArray lists = c != null ? c.optJSONArray("lists") : null;
+            if (lists == null) continue;
+            for (int j = 0; j < lists.length(); j++) {
+                JSONObject l = lists.optJSONObject(j);
+                if (l != null && listId.equals(l.optString("id"))) return c.optString("name", "Category");
+            }
+        }
+        return currentCategory != null ? currentCategory.optString("name", "Category") : "Category";
+    }
+
     @Override
-    public void onListMenu(String listId, String listName, boolean isNotes, boolean isShared) {
+    public void onListMenu(View anchor, String listId, String listName, boolean isNotes, boolean isShared) {
         JSONObject l = findListObj(listId);
-        JSONObject sh = l != null ? l.optJSONObject("shared") : null;
+        if (l == null) return;
+        String curCatId = currentCategory != null ? currentCategory.optString("id", "") : "";
+        JSONObject sh = l.optJSONObject("shared");
         String inCat = sh != null ? sh.optString("category", "") : "";
-        String sid = l != null ? l.optString("sharedId", "") : "";
-        TaskDialogs.showListMenu(
-                this, listId, listName, isNotes, isShared,
-                BuildConfig.AUTHENTICATED && signedIn, inCat, sid,
-                currentCategory, palette, fonts, this);
+        String sid = l.optString("sharedId", "");
+        PopoverMenus.showListOptionsMenu(
+                anchor, l, board, curCatId,
+                BuildConfig.AUTHENTICATED && signedIn, accountId, palette, fonts,
+                () -> UiStyle.showPromptDialog(this, palette, fonts, "Rename list", "List name", listName, 40, "Save", newName -> {
+                    if (!newName.trim().isEmpty()) {
+                        try {
+                            dispatch(new JSONObject().put("type", "list.rename").put("id", listId).put("name", newName.trim()));
+                        } catch (JSONException ignored) {}
+                    }
+                }),
+                () -> openListSharing(listId),
+                targetCatId -> {
+                    try {
+                        dispatch(new JSONObject().put("type", "list.move").put("id", listId).put("categoryId", targetCatId));
+                    } catch (JSONException ignored) {}
+                },
+                () -> {
+                    try {
+                        dispatch(new JSONObject().put("type", "list.kind").put("id", listId).put("kind", isNotes ? "tasks" : "notes"));
+                    } catch (JSONException ignored) {}
+                },
+                order -> {
+                    try {
+                        dispatch(new JSONObject().put("type", "list.sort").put("id", listId).put("order", order));
+                    } catch (JSONException ignored) {}
+                },
+                () -> UiStyle.showConfirmDialog(
+                        this, palette, fonts,
+                        "Delete completed tasks",
+                        "Move all completed tasks in “" + listName + "” to Recently deleted?",
+                        "Cancel", "Delete", true, () -> {
+                            try {
+                                dispatch(new JSONObject().put("type", "task.clearCompleted").put("listId", listId));
+                            } catch (JSONException ignored) {}
+                        }),
+                () -> UiStyle.showConfirmDialog(
+                        this, palette, fonts,
+                        "Delete list",
+                        "Delete “" + listName + "” and its items?",
+                        "Cancel", "Delete", true, () -> {
+                            if (!inCat.isEmpty() && !sid.isEmpty()) {
+                                deleteListInSharedCategory(inCat, sid);
+                            } else {
+                                try {
+                                    dispatch(new JSONObject().put("type", "list.delete").put("id", listId));
+                                } catch (JSONException ignored) {}
+                            }
+                        }),
+                () -> openListSharing(listId));
     }
 
     @Override
@@ -1022,7 +1096,10 @@ public final class MainActivity extends Activity
 
     @Override
     public void onQuickAdd(String listId, boolean isNotes) {
-        TaskDialogs.showQuickAdd(this, listId, isNotes, palette, fonts, this);
+        JSONObject l = findListObj(listId);
+        if (l != null) {
+            TaskAndNoteScreens.showNewItemSheet(this, findCategoryNameForList(listId), l, this);
+        }
     }
 
     @Override
@@ -1055,7 +1132,114 @@ public final class MainActivity extends Activity
         requestSync();
     }
 
-    // ---- TaskDialogs.Actions ----
+    // ---- TaskAndNoteScreens.Host & SettingsAndScreens.Host ----
+
+    @Override public UiStyle.Fonts fonts() { return fonts; }
+    @Override public boolean isAuthenticated() { return BuildConfig.AUTHENTICATED; }
+    @Override public boolean isSignedIn() { return signedIn; }
+    @Override public String accountEmail() { return accountEmail; }
+    @Override public String accountName() { return accountName; }
+    @Override public boolean hasPendingSync() { return hasPendingSync; }
+    @Override public int pendingOffersCount() { return pendingOffersCount; }
+    @Override public String themeMode() { return themeMode; }
+    @Override public String lightTheme() { return lightTheme; }
+    @Override public String darkTheme() { return darkTheme; }
+    @Override public boolean hapticsEnabled() { return hapticsEnabled; }
+    @Override public boolean soundsEnabled() { return soundsEnabled; }
+    @Override public boolean weekStartsMonday() { return weekStartsMonday; }
+    @Override public boolean is24Hour() { return use24Hour; }
+    @Override public boolean isTabletMode() {
+        Configuration cfg = getResources().getConfiguration();
+        return cfg.screenWidthDp > 720 && cfg.screenHeightDp > 540;
+    }
+    @Override public String listWidth() { return listWidth; }
+
+    @Override
+    public List<String> recentSearches() {
+        List<String> out = new ArrayList<>();
+        String raw = uiPrefs.getString("recent_searches", "[]");
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                String s = arr.optString(i, "").trim();
+                if (!s.isEmpty()) out.add(s);
+            }
+        } catch (JSONException ignored) {}
+        return out;
+    }
+
+    @Override
+    public void saveRecentSearch(String query) {
+        if (query == null || query.trim().isEmpty()) return;
+        String q = query.trim();
+        List<String> list = recentSearches();
+        list.remove(q);
+        list.add(0, q);
+        while (list.size() > 8) list.remove(list.size() - 1);
+        JSONArray arr = new JSONArray();
+        for (String s : list) arr.put(s);
+        uiPrefs.edit().putString("recent_searches", arr.toString()).apply();
+    }
+
+    @Override
+    public void removeRecentSearch(String query) {
+        List<String> list = recentSearches();
+        list.remove(query);
+        JSONArray arr = new JSONArray();
+        for (String s : list) arr.put(s);
+        uiPrefs.edit().putString("recent_searches", arr.toString()).apply();
+    }
+
+    @Override
+    public void clearRecentSearches() {
+        uiPrefs.edit().putString("recent_searches", "[]").apply();
+    }
+
+    @Override
+    public void setTheme(String mode, String light, String dark) {
+        themeMode = mode;
+        lightTheme = light;
+        darkTheme = dark;
+        palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark());
+        applyWindowTheme(BuildConfig.AUTHENTICATED && !signedIn);
+        try {
+            dispatch(new JSONObject().put("type", "theme").put("mode", mode).put("light", light).put("dark", dark));
+        } catch (JSONException ignored) {}
+    }
+
+    @Override
+    public void setHapticsEnabled(boolean enabled) {
+        hapticsEnabled = enabled;
+        try {
+            dispatch(new JSONObject().put("type", "haptics.set").put("enabled", enabled));
+        } catch (JSONException ignored) {}
+    }
+
+    @Override
+    public void setSoundsEnabled(boolean enabled) {
+        soundsEnabled = enabled;
+        uiPrefs.edit().putBoolean("sounds_enabled", enabled).apply();
+    }
+
+    @Override
+    public void setWeekStartsMonday(boolean monday) {
+        weekStartsMonday = monday;
+        uiPrefs.edit().putBoolean("week_starts_monday", monday).apply();
+    }
+
+    @Override
+    public void setIs24Hour(boolean is24h) {
+        use24Hour = is24h;
+        uiPrefs.edit().putBoolean("time_format_24h", is24h).apply();
+        if (board != null) renderBoard();
+    }
+
+    @Override
+    public void setListWidth(String width) {
+        listWidth = "wide".equals(width) ? "wide" : "standard";
+        uiPrefs.edit().putString("list_width", listWidth).apply();
+        if (board != null) renderBoard();
+    }
 
     @Override
     public void dispatch(JSONObject action) {
@@ -1071,22 +1255,45 @@ public final class MainActivity extends Activity
     }
 
     @Override
-    public void requestPickImage(String taskId) {
-        pendingImageTaskId = taskId;
-        Intent i = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*");
-        startActivityForResult(i, REQ_PICK_IMAGE);
+    public void pickImagesForEditor(boolean takePhoto, int maxCount, Consumer<List<ImageShrinker.Shrunk>> onPicked) {
+        pendingEditorImageCallback = onPicked;
+        pendingEditorImageMaxCount = Math.max(1, maxCount);
+        if (takePhoto) {
+            File dir = new File(getCacheDir(), "photos");
+            dir.mkdirs();
+            pendingPhotoFile = new File(dir, UUID.randomUUID() + ".jpg");
+            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".photos", pendingPhotoFile);
+            Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, uri);
+            i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(i, REQ_TAKE_PHOTO);
+        } else {
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT)
+                    .setType("image/*")
+                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, pendingEditorImageMaxCount > 1);
+            startActivityForResult(i, REQ_PICK_IMAGE);
+        }
     }
 
     @Override
-    public void requestTakePhoto(String taskId) {
-        pendingImageTaskId = taskId;
-        File dir = new File(getCacheDir(), "photos");
-        dir.mkdirs();
-        pendingPhotoFile = new File(dir, UUID.randomUUID() + ".jpg");
-        Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".photos", pendingPhotoFile);
-        Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, uri);
-        i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        startActivityForResult(i, REQ_TAKE_PHOTO);
+    public void attachStagedImages(String taskId, List<ImageShrinker.Shrunk> images, Runnable onDone) {
+        if (taskId == null || taskId.isEmpty() || images == null || images.isEmpty()) {
+            if (onDone != null) onDone.run();
+            return;
+        }
+        ioPool.execute(() -> {
+            String lastRaw = null;
+            for (ImageShrinker.Shrunk shrunk : images) {
+                lastRaw = NoticasCore.nativeAttachImage(
+                        storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY,
+                        taskId, shrunk.jpeg, shrunk.width, shrunk.height, System.currentTimeMillis());
+            }
+            final String finalRaw = lastRaw;
+            mainHandler.post(() -> {
+                if (finalRaw != null) applyCoreResponse(finalRaw);
+                if (onDone != null) onDone.run();
+                if (BuildConfig.AUTHENTICATED && signedIn) requestSync();
+            });
+        });
     }
 
     @Override
@@ -1110,29 +1317,20 @@ public final class MainActivity extends Activity
     }
 
     @Override
-    public void requestGenerateRecoveryCode() {
+    public void requestGenerateRecoveryCode(Consumer<JSONObject> onResult) {
         ioPool.execute(() -> {
             String raw = NoticasCore.nativeGenerateRecoveryCode(
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
             mainHandler.post(() -> {
                 try {
-                    JSONObject obj = new JSONObject(raw);
-                    if (obj.optBoolean("ok")) {
-                        AlertDialog d = new AlertDialog.Builder(this)
-                                .setTitle("Recovery code")
-                                .setMessage("Store this code safely:\n\n" + obj.optString("code"))
-                                .setPositiveButton("OK", null)
-                                .create();
-                        UiStyle.showStyled(d, palette, fonts);
-                    } else {
-                        Toast.makeText(this, obj.optString("error", "Failed"), Toast.LENGTH_LONG).show();
-                    }
-                } catch (JSONException ignored) {}
+                    onResult.accept(new JSONObject(raw));
+                } catch (JSONException e) {
+                    onResult.accept(new JSONObject());
+                }
             });
         });
     }
 
-    @Override
     public void requestSync() {
         if (!BuildConfig.AUTHENTICATED || !signedIn) {
             if (boardAdapter != null) boardAdapter.stopAllRefreshIndicators();
@@ -1192,7 +1390,6 @@ public final class MainActivity extends Activity
         SharingDialogs.showOffersDialog(this, this);
     }
 
-    @Override
     public void openListSharing(String listId) {
         JSONObject l = findListObj(listId);
         if (l != null) SharingDialogs.showListSharingDialog(this, l, this);
@@ -1203,7 +1400,6 @@ public final class MainActivity extends Activity
         if (category != null) SharingDialogs.showCategorySharingDialog(this, category, this);
     }
 
-    @Override
     public void deleteListInSharedCategory(String sharedCategoryId, String sharedId) {
         try {
             runShareAction(new JSONObject()
@@ -1282,22 +1478,39 @@ public final class MainActivity extends Activity
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK) return;
-        if ((requestCode == REQ_PICK_IMAGE || requestCode == REQ_TAKE_PHOTO) && pendingImageTaskId != null) {
-            final String taskId = pendingImageTaskId;
-            final Uri uri = requestCode == REQ_TAKE_PHOTO && pendingPhotoFile != null
-                    ? Uri.fromFile(pendingPhotoFile)
-                    : (data != null ? data.getData() : null);
-            if (uri == null) return;
-            ioPool.execute(() -> {
-                try {
-                    ImageShrinker.Shrunk shrunk = ImageShrinker.shrink(getContentResolver(), uri);
-                    String raw = NoticasCore.nativeAttachImage(
-                            storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY,
-                            taskId, shrunk.jpeg, shrunk.width, shrunk.height, System.currentTimeMillis());
-                    mainHandler.post(() -> applyCoreResponse(raw));
-                } catch (IOException e) {
-                    mainHandler.post(() -> Toast.makeText(this, "Could not attach image", Toast.LENGTH_SHORT).show());
+        if ((requestCode == REQ_PICK_IMAGE || requestCode == REQ_TAKE_PHOTO) && pendingEditorImageCallback != null) {
+            final Consumer<List<ImageShrinker.Shrunk>> cb = pendingEditorImageCallback;
+            final int limit = pendingEditorImageMaxCount;
+            pendingEditorImageCallback = null;
+            final List<Uri> uris = new ArrayList<>();
+            if (requestCode == REQ_TAKE_PHOTO && pendingPhotoFile != null) {
+                uris.add(Uri.fromFile(pendingPhotoFile));
+            } else if (data != null) {
+                ClipData clip = data.getClipData();
+                if (clip != null && clip.getItemCount() > 0) {
+                    for (int i = 0; i < clip.getItemCount() && uris.size() < limit; i++) {
+                        Uri u = clip.getItemAt(i).getUri();
+                        if (u != null) uris.add(u);
+                    }
+                } else if (data.getData() != null) {
+                    uris.add(data.getData());
                 }
+            }
+            if (uris.isEmpty()) return;
+            ioPool.execute(() -> {
+                List<ImageShrinker.Shrunk> shrunkList = new ArrayList<>();
+                for (Uri u : uris) {
+                    try {
+                        shrunkList.add(ImageShrinker.shrink(getContentResolver(), u));
+                    } catch (IOException ignored) {}
+                }
+                mainHandler.post(() -> {
+                    if (shrunkList.isEmpty()) {
+                        Toast.makeText(this, "Could not attach image", Toast.LENGTH_SHORT).show();
+                    } else {
+                        cb.accept(shrunkList);
+                    }
+                });
             });
         } else if (requestCode == REQ_SAVE_BACKUP && data != null && data.getData() != null) {
             final Uri uri = data.getData();

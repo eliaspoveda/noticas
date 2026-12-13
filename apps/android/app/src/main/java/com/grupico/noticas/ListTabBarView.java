@@ -31,7 +31,7 @@ public final class ListTabBarView extends LinearLayout {
     interface Listener {
         void onSelectList(int index, String listId);
         void onAddList();
-        void onOpenCurrentListMenu();
+        void onOpenCurrentListMenu(View anchor);
         void onReorderLists();
     }
 
@@ -78,7 +78,7 @@ public final class ListTabBarView extends LinearLayout {
         menuBtn.setContentDescription("List options");
         menuBtn.setOnClickListener(v -> {
             if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            listener.onOpenCurrentListMenu();
+            listener.onOpenCurrentListMenu(v);
         });
         LayoutParams mlp = new LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44));
         mlp.rightMargin = UiStyle.dp(ctx, 8);

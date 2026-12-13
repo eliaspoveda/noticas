@@ -1,19 +1,35 @@
 package com.grupico.noticas;
 
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.DialogInterface;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.TextView;
+
+import java.util.function.Consumer;
 
 /**
  * Shared Omarchy styling primitives: cached JetBrains Mono variable weights (400/500/600/700),
- * sharp 0dp bordered surfaces, and 2dp accent-framed dialog styling.
+ * sharp 0dp bordered surfaces, Omarchy button variants, 52x30dp square toggle switch, 6x6dp right chevron,
+ * and 2dp accent-framed modal dialogs.
  */
 final class UiStyle {
     static final class Fonts {
@@ -49,6 +65,238 @@ final class UiStyle {
         return d;
     }
 
+    /** `.primary-button`: 1dp solid --accent, --accent-tint fill, --ink 13sp bold, 0dp corners. */
+    static void stylePrimaryButton(Button btn, Context ctx, ThemePalette p, Fonts fonts) {
+        btn.setAllCaps(false);
+        btn.setTypeface(fonts.bold);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        btn.setTextColor(p.foreground);
+        btn.setBackground(sharpBox(p.accentTint, p.accent, dp(ctx, 1)));
+        btn.setPadding(dp(ctx, 20), dp(ctx, 8), dp(ctx, 20), dp(ctx, 8));
+        btn.setMinimumHeight(dp(ctx, 40));
+        btn.setStateListAnimator(null);
+        btn.setElevation(0f);
+    }
+
+    /** Solid filled primary CTA (`--primary-fill` / `--primary-ink`). */
+    static void styleFilledCtaButton(Button btn, Context ctx, ThemePalette p, Fonts fonts) {
+        btn.setAllCaps(false);
+        btn.setTypeface(fonts.bold);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        btn.setTextColor(p.primaryInk);
+        btn.setBackground(sharpBox(p.primaryFill, p.primaryFill, dp(ctx, 1)));
+        btn.setPadding(dp(ctx, 20), dp(ctx, 8), dp(ctx, 20), dp(ctx, 8));
+        btn.setMinimumHeight(dp(ctx, 44));
+        btn.setStateListAnimator(null);
+        btn.setElevation(0f);
+    }
+
+    /** `.secondary-button`: 1dp solid --line, transparent fill, --muted text. */
+    static void styleSecondaryButton(Button btn, Context ctx, ThemePalette p, Fonts fonts) {
+        btn.setAllCaps(false);
+        btn.setTypeface(fonts.regular);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        btn.setTextColor(p.muted);
+        btn.setBackground(sharpBox(0x00000000, p.line, dp(ctx, 1)));
+        btn.setPadding(dp(ctx, 16), dp(ctx, 8), dp(ctx, 16), dp(ctx, 8));
+        btn.setMinimumHeight(dp(ctx, 40));
+        btn.setStateListAnimator(null);
+        btn.setElevation(0f);
+    }
+
+    /** `.danger-button`: solid --danger fill, --danger-ink text. */
+    static void styleDangerButton(Button btn, Context ctx, ThemePalette p, Fonts fonts) {
+        btn.setAllCaps(false);
+        btn.setTypeface(fonts.bold);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        btn.setTextColor(p.background);
+        btn.setBackground(sharpBox(p.danger, p.danger, 0));
+        btn.setPadding(dp(ctx, 20), dp(ctx, 8), dp(ctx, 20), dp(ctx, 8));
+        btn.setMinimumHeight(dp(ctx, 40));
+        btn.setStateListAnimator(null);
+        btn.setElevation(0f);
+    }
+
+    /** Borderless dialog text action button. */
+    static void styleTextButton(Button btn, Context ctx, int color, Fonts fonts) {
+        btn.setAllCaps(false);
+        btn.setTypeface(fonts.medium);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        btn.setTextColor(color);
+        btn.setBackground(null);
+        btn.setPadding(dp(ctx, 14), dp(ctx, 8), dp(ctx, 14), dp(ctx, 8));
+        btn.setMinimumHeight(dp(ctx, 40));
+        btn.setMinimumWidth(0);
+        btn.setMinWidth(0);
+        btn.setStateListAnimator(null);
+        btn.setElevation(0f);
+    }
+
+    /** Full-screen edge-to-edge Dialog (100% x 100%, no title bar, 0 elevation). */
+    static Dialog createFullScreenDialog(Context ctx, int bgColor, int softInputMode) {
+        Dialog d = new Dialog(ctx, android.R.style.Theme_NoTitleBar);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(bgColor));
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            w.setSoftInputMode(softInputMode);
+            w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            w.setStatusBarColor(bgColor);
+            w.setNavigationBarColor(bgColor);
+        }
+        return d;
+    }
+
+    /** Centered Omarchy modal confirmation dialog (max 350dp, 2dp solid accent border, 0dp corners). */
+    static Dialog showConfirmDialog(
+            Context ctx, ThemePalette p, Fonts fonts,
+            String title, String body, String cancelText, String confirmText,
+            boolean danger, Runnable onConfirm) {
+        Dialog d = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        LinearLayout root = new LinearLayout(ctx);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackground(sharpBox(p.background, p.accent, dp(ctx, 2)));
+
+        TextView titleView = new TextView(ctx);
+        titleView.setText(title);
+        titleView.setTypeface(fonts.bold);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        titleView.setTextColor(p.foreground);
+        titleView.setPadding(dp(ctx, 24), dp(ctx, 24), dp(ctx, 24), dp(ctx, 12));
+        root.addView(titleView);
+
+        if (body != null && !body.isEmpty()) {
+            TextView bodyView = new TextView(ctx);
+            bodyView.setText(body);
+            bodyView.setTypeface(fonts.regular);
+            bodyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            bodyView.setLineSpacing(dp(ctx, 4), 1f);
+            bodyView.setTextColor(p.muted);
+            bodyView.setPadding(dp(ctx, 24), 0, dp(ctx, 24), dp(ctx, 16));
+            root.addView(bodyView);
+        }
+
+        LinearLayout actions = new LinearLayout(ctx);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        actions.setPadding(dp(ctx, 16), dp(ctx, 8), dp(ctx, 16), dp(ctx, 14));
+
+        Button cancelBtn = new Button(ctx);
+        cancelBtn.setText(cancelText != null ? cancelText : "Cancel");
+        styleTextButton(cancelBtn, ctx, p.foreground, fonts);
+        cancelBtn.setOnClickListener(v -> d.dismiss());
+        actions.addView(cancelBtn);
+
+        Button okBtn = new Button(ctx);
+        okBtn.setText(confirmText);
+        if (danger) {
+            styleTextButton(okBtn, ctx, p.danger, fonts);
+            okBtn.setTypeface(fonts.bold);
+        } else {
+            stylePrimaryButton(okBtn, ctx, p, fonts);
+        }
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        olp.leftMargin = dp(ctx, 8);
+        okBtn.setOnClickListener(v -> {
+            d.dismiss();
+            if (onConfirm != null) onConfirm.run();
+        });
+        actions.addView(okBtn, olp);
+        root.addView(actions);
+
+        d.setContentView(root);
+        Window w = d.getWindow();
+        if (w != null) {
+            int maxW = Math.min(ctx.getResources().getDisplayMetrics().widthPixels - dp(ctx, 48), dp(ctx, 350));
+            w.setLayout(maxW, ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+            w.setDimAmount(0.44f);
+        }
+        d.show();
+        return d;
+    }
+
+    /** Centered Omarchy single-line text prompt modal (max 350dp, 2dp solid accent border, 0dp corners). */
+    static Dialog showPromptDialog(
+            Context ctx, ThemePalette p, Fonts fonts,
+            String title, String hint, String initial, int maxLen, String confirmText,
+            Consumer<String> onSubmit) {
+        Dialog d = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        LinearLayout root = new LinearLayout(ctx);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackground(sharpBox(p.background, p.accent, dp(ctx, 2)));
+
+        TextView titleView = new TextView(ctx);
+        titleView.setText(title);
+        titleView.setTypeface(fonts.bold);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        titleView.setTextColor(p.foreground);
+        titleView.setPadding(dp(ctx, 24), dp(ctx, 24), dp(ctx, 24), dp(ctx, 12));
+        root.addView(titleView);
+
+        EditText input = new EditText(ctx);
+        input.setHint(hint);
+        input.setHintTextColor(p.subtle);
+        input.setText(initial != null ? initial : "");
+        input.setSelection(input.getText().length());
+        input.setTextColor(p.foreground);
+        input.setTypeface(fonts.regular);
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setSingleLine(true);
+        if (maxLen > 0) {
+            input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(maxLen)});
+        }
+        input.setBackground(sharpBox(p.surface, p.fieldLine, dp(ctx, 1)));
+        input.setPadding(dp(ctx, 12), 0, dp(ctx, 12), 0);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 44));
+        ilp.leftMargin = dp(ctx, 24);
+        ilp.rightMargin = dp(ctx, 24);
+        ilp.bottomMargin = dp(ctx, 10);
+        root.addView(input, ilp);
+
+        LinearLayout actions = new LinearLayout(ctx);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        actions.setPadding(dp(ctx, 16), dp(ctx, 8), dp(ctx, 16), dp(ctx, 14));
+
+        Button cancelBtn = new Button(ctx);
+        cancelBtn.setText("Cancel");
+        styleTextButton(cancelBtn, ctx, p.foreground, fonts);
+        cancelBtn.setOnClickListener(v -> d.dismiss());
+        actions.addView(cancelBtn);
+
+        Button okBtn = new Button(ctx);
+        okBtn.setText(confirmText != null ? confirmText : "Save");
+        stylePrimaryButton(okBtn, ctx, p, fonts);
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        olp.leftMargin = dp(ctx, 8);
+        okBtn.setOnClickListener(v -> {
+            String val = input.getText().toString().trim();
+            if (val.isEmpty()) return;
+            d.dismiss();
+            if (onSubmit != null) onSubmit.accept(val);
+        });
+        actions.addView(okBtn, olp);
+        root.addView(actions);
+
+        d.setContentView(root);
+        Window w = d.getWindow();
+        if (w != null) {
+            int maxW = Math.min(ctx.getResources().getDisplayMetrics().widthPixels - dp(ctx, 48), dp(ctx, 350));
+            w.setLayout(maxW, ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+            w.setDimAmount(0.44f);
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        }
+        d.show();
+        input.requestFocus();
+        return d;
+    }
+
     /** Applies Omarchy 2dp solid accent border, 0dp corners, and JetBrains Mono typography to an AlertDialog. */
     static AlertDialog showStyled(AlertDialog dialog, ThemePalette palette, Fonts fonts) {
         dialog.show();
@@ -81,7 +329,6 @@ final class UiStyle {
             if (tv.getTypeface() == null || tv.getTypeface() == Typeface.DEFAULT || tv.getTypeface() == Typeface.DEFAULT_BOLD) {
                 tv.setTypeface(font);
             }
-            // Keep explicit custom colors; recolor default OEM alert title/list text.
             int id = tv.getId();
             if (id == android.R.id.title || id == android.R.id.message || id == android.R.id.text1) {
                 tv.setTextColor(palette.foreground);
@@ -92,6 +339,101 @@ final class UiStyle {
             for (int i = 0; i < vg.getChildCount(); i++) {
                 applyFontTree(vg.getChildAt(i), font, palette);
             }
+        }
+    }
+
+    /** 52x30dp sharp 0dp square toggle switch matching `.settings-switch` in `styles.css`. */
+    static final class OmarchySwitchView extends View {
+        private final float density;
+        private final Paint trackFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint trackStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint knobPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private boolean checked;
+        private ThemePalette palette;
+
+        OmarchySwitchView(Context ctx, ThemePalette palette, boolean checked) {
+            super(ctx);
+            this.density = ctx.getResources().getDisplayMetrics().density;
+            this.palette = palette;
+            this.checked = checked;
+            trackFill.setStyle(Paint.Style.FILL);
+            trackStroke.setStyle(Paint.Style.STROKE);
+            trackStroke.setStrokeWidth(1f * density);
+            knobPaint.setStyle(Paint.Style.FILL);
+        }
+
+        void setChecked(boolean c) {
+            this.checked = c;
+            invalidate();
+        }
+
+        boolean isChecked() { return checked; }
+
+        void setPalette(ThemePalette p) {
+            this.palette = p;
+            invalidate();
+        }
+
+        @Override
+        protected void onMeasure(int wSpec, int hSpec) {
+            setMeasuredDimension(Math.round(52f * density), Math.round(30f * density));
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float w = getWidth();
+            float h = getHeight();
+            float halfStroke = 0.5f * density;
+            if (checked) {
+                trackFill.setColor(palette.primaryFill);
+                trackStroke.setColor(palette.primaryFill);
+                knobPaint.setColor(palette.primaryInk);
+                canvas.drawRect(0, 0, w, h, trackFill);
+            } else {
+                trackStroke.setColor(palette.muted);
+                knobPaint.setColor(palette.muted);
+                canvas.drawRect(halfStroke, halfStroke, w - halfStroke, h - halfStroke, trackStroke);
+            }
+            float pad = 5f * density;
+            float knob = 20f * density;
+            float left = checked ? (w - pad - knob) : pad;
+            float top = (h - knob) * 0.5f;
+            canvas.drawRect(left, top, left + knob, top + knob, knobPaint);
+        }
+    }
+
+    /** Crisp 6x6dp rotated right-chevron matching `.settings-actions button::after`. */
+    static final class RightChevronView extends View {
+        private final float density;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+
+        RightChevronView(Context ctx, int color) {
+            super(ctx);
+            this.density = ctx.getResources().getDisplayMetrics().density;
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(1.4f * density);
+            paint.setStrokeCap(Paint.Cap.SQUARE);
+            paint.setStrokeJoin(Paint.Join.MITER);
+            paint.setColor(color);
+        }
+
+        @Override
+        protected void onMeasure(int wSpec, int hSpec) {
+            int s = Math.round(12f * density);
+            setMeasuredDimension(s, s);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float cx = getWidth() * 0.5f;
+            float cy = getHeight() * 0.5f;
+            float r = 3.5f * density;
+            path.reset();
+            path.moveTo(cx - r * 0.5f, cy - r);
+            path.lineTo(cx + r * 0.6f, cy);
+            path.lineTo(cx - r * 0.5f, cy + r);
+            canvas.drawPath(path, paint);
         }
     }
 }

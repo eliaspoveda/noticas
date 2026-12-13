@@ -29,6 +29,12 @@ public final class ThemePalette {
     public final int accentText;      // --accent-text / --primary-fill
     public final int primaryFill;     // --primary-fill (= accentText)
     public final int primaryInk;      // --primary-ink (= background)
+    public final int accentTint;      // --accent-tint (8% accent)
+    public final int accentTintStrong;// --accent-tint-strong (16% accent)
+    public final int dangerTint;      // --danger-tint (8% danger)
+    public final int successFill;     // --success-fill (16% success over bg)
+    public final int yellow;          // --search-match-fill (--theme-yellow)
+    public final int yellowInk;       // --search-match-ink (--theme-yellow-text)
     public final int danger;          // --danger / --red-text
     public final int success;         // --success / --green-text
 
@@ -56,6 +62,12 @@ public final class ThemePalette {
         this.accentText = accentText;
         this.primaryFill = accentText;
         this.primaryInk = background;
+        this.accentTint = (accent & 0x00FFFFFF) | 0x14000000;
+        this.accentTintStrong = (accent & 0x00FFFFFF) | 0x29000000;
+        this.dangerTint = (danger & 0x00FFFFFF) | 0x14000000;
+        this.successFill = mix(success, background, 16);
+        this.yellow = dark ? 0xFFe0af68 : 0xFFdf8e1d;
+        this.yellowInk = 0xFF211600;
         this.danger = danger;
         this.success = success;
     }

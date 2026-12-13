@@ -31,8 +31,8 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
 - [x] New task highlighted after saving (task-added: 22% accent glow 1400ms, box pop 1.12).
 - [x] New-task sheet: slides down 200ms cubic(.3,0,1,1), swipe-down with the dim following, and rides the keyboard
       (keyboard-sheet.js): a full-height window, the sheet waits below the screen and follows the IME inset frame by
-      frame, 400ms fallback, Back hiding the keyboard closes it. Checked on the emulator only with its floating keyboard
-      bar; the full keyboard's slide needs a look on a phone.
+      frame, 400ms fallback, Back hiding the keyboard closes it. The board behind keeps its size while the sheet is
+      open, as the old app's overlay did (it used to jump up under the dim). Checked with a full docked keyboard.
 - [x] Card-to-page morph for saved tasks/notes (card-page-motion.js, 340ms cubic(.3,0,.1,1)): the page grows out of
       its card and shrinks back into it on Back, its checkbox, title and text each travelling and scaling between their
       place on the card and on the page (a note with pictures keeps its text in the face).

@@ -59,6 +59,8 @@ final class TaskAndNoteScreens {
             Pattern.compile("(https?://[^\\s<>()\"']+|www\\.[^\\s<>()\"']+)");
 
     interface Host {
+        /** While the new-task sheet is open the keyboard lies over the board instead of resizing it. */
+        default void setKeyboardOverlay(boolean on) {}
         ThemePalette palette();
         UiStyle.Fonts fonts();
         JSONObject currentBoard();
@@ -676,6 +678,8 @@ final class TaskAndNoteScreens {
             lift.animate().translationY(-Math.max(0, imeShown[0] - navBottom[0])).setDuration(200)
                     .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start();
         }, 400);
+        host.setKeyboardOverlay(true);
+        dialog.setOnDismissListener(d -> host.setKeyboardOverlay(false));
         dialog.show();
         if (noteDraft[0]) detailsInput.requestFocus();
         else titleInput.requestFocus();

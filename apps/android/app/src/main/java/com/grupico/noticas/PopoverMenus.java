@@ -50,10 +50,15 @@ final class PopoverMenus {
         content.setMinimumWidth(UiStyle.dp(ctx, minWidthDp));
 
         int maxW = screenW - 2 * edgeMargin;
+        // .popover-menu is as wide as its longest row (width:max-content), within the screen less 8px each side.
+        // Rows ask to fill their menu, so the natural width comes from measuring without a width limit.
         content.measure(
-                View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
                 View.MeasureSpec.makeMeasureSpec(screenH - 4 * edgeMargin, View.MeasureSpec.AT_MOST));
         int menuW = Math.max(UiStyle.dp(ctx, minWidthDp), Math.min(content.getMeasuredWidth(), maxW));
+        content.measure(
+                View.MeasureSpec.makeMeasureSpec(menuW, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(screenH - 4 * edgeMargin, View.MeasureSpec.AT_MOST));
         int menuH = Math.min(content.getMeasuredHeight(), screenH - 4 * edgeMargin);
 
         int[] loc = new int[2];
@@ -110,7 +115,7 @@ final class PopoverMenus {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(UiStyle.dp(ctx, 44));
         int startPad = UiStyle.dp(ctx, indentStart ? 24 : 16);
-        row.setPadding(startPad, UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 28), UiStyle.dp(ctx, 8));
+        row.setPadding(startPad, UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 32), UiStyle.dp(ctx, 8));
         row.setEnabled(enabled);
         row.setAlpha(enabled ? 1f : 0.4f);
 

@@ -610,7 +610,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
       if (!saved || !isCategoryEditor(p_category_id, caller)) throw NOT_ALLOWED_CATEGORY;
       const existing = list(p_list_id);
       if (existing) {
-        if (existing.category_id === p_category_id) return null;
+        if (existing.category_id === p_category_id && existing.revision === p_revision && !existing.deleted_at) return null;
         throw refusal('23505', 'Shared list already exists');
       }
       if (p_epoch !== saved.epoch) throw refusal('22023', 'Wrong category key epoch');

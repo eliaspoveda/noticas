@@ -93,6 +93,11 @@ final class ToastStack {
         show(message, null, null, false, wrap);
     }
 
+    /** Adding a task dismisses the Undo toasts (toasts.dismissUndo). */
+    void clearUndo() {
+        for (Entry e : new ArrayList<>(entries)) if (e.undo) remove(e, true);
+    }
+
     void clear() {
         for (Entry e : new ArrayList<>(entries)) remove(e, false);
     }

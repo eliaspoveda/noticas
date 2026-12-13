@@ -1758,11 +1758,20 @@ final class SettingsAndScreens {
         ThemePalette p = host.palette();
         Dialog dlg = UiStyle.createFullScreenDialog(ctx, p.background, WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         LinearLayout shell = buildSettingsPageShell(ctx, host, "Categories", false, null, dlg::dismiss);
-        shell.addView(buildCategoryManagerBody(ctx, host, dlg::dismiss, () -> {
-            dlg.dismiss();
-            showCategoryManagerSlideUp(ctx, host);
-        }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        // A change redraws the manager in place, as the web's renderCategoryManager does, instead of reopening it.
+        FrameLayout bodyHost = new FrameLayout(ctx);
+        final Runnable[] render = new Runnable[1];
+        render[0] = () -> {
+            bodyHost.removeAllViews();
+            bodyHost.addView(buildCategoryManagerBody(ctx, host, dlg::dismiss,
+                    () -> bodyHost.postDelayed(render[0], 140)));
+        };
+        render[0].run();
+        shell.addView(bodyHost, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         dlg.setContentView(shell);
+        // The full-screen manager sounds as it slides in and out, as the web's does.
+        Sounds.play("bladeOpen");
+        dlg.setOnDismissListener(d -> Sounds.play("bladeClose"));
         dlg.show();
     }
 
@@ -1801,11 +1810,12 @@ final class SettingsAndScreens {
             @NonNull
             @Override
             public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+                // .managed-categories li: 52px min, 6px padding, 8px gaps, a 1px --line above all but the first.
                 LinearLayout row = new LinearLayout(ctx);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setMinimumHeight(UiStyle.dp(ctx, 52));
-                row.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 8), 0);
+                row.setPadding(0, UiStyle.dp(ctx, 6), 0, UiStyle.dp(ctx, 6));
                 row.setLayoutParams(new RecyclerView.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                 return new RecyclerView.ViewHolder(row) {};
@@ -1816,55 +1826,86 @@ final class SettingsAndScreens {
                 JSONObject cat = items.get(position);
                 LinearLayout row = (LinearLayout) holder.itemView;
                 row.removeAllViews();
-                row.setBackgroundColor(p.background);
+                if (position == 0) row.setBackgroundColor(p.background);
+                else {
+                    android.graphics.drawable.LayerDrawable bg = new android.graphics.drawable.LayerDrawable(
+                            new android.graphics.drawable.Drawable[]{new ColorDrawable(p.background), new ColorDrawable(p.line)});
+                    bg.setLayerGravity(1, Gravity.TOP);
+                    bg.setLayerHeight(1, UiStyle.dp(ctx, 1));
+                    row.setBackground(bg);
+                }
 
-                NoticasIcons.IconView grip = new NoticasIcons.IconView(ctx, "grip", 16f, p.quietIcon);
+                NoticasIcons.IconView grip = new NoticasIcons.IconView(ctx, "grip", 20f, p.muted);
+                grip.setContentDescription("Drag " + cat.optString("name") + " to reorder");
                 grip.setOnTouchListener((v, ev) -> {
                     if (ev.getActionMasked() == MotionEvent.ACTION_DOWN && helperRef[0] != null) {
                         helperRef[0].startDrag(holder);
                     }
                     return false;
                 });
-                row.addView(grip, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 36), UiStyle.dp(ctx, 48)));
+                LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48));
+                glp.rightMargin = UiStyle.dp(ctx, 8);
+                row.addView(grip, glp);
 
-                NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, NoticasIcons.resolveCategoryIcon(cat), 18f, p.foreground);
+                // The category itself is the button that edits it.
+                LinearLayout edit = new LinearLayout(ctx);
+                edit.setOrientation(LinearLayout.HORIZONTAL);
+                edit.setGravity(Gravity.CENTER_VERTICAL);
+                edit.setMinimumHeight(UiStyle.dp(ctx, 44));
+                edit.setPadding(UiStyle.dp(ctx, 4), 0, UiStyle.dp(ctx, 8), 0);
+                edit.setBackground(pressedBackground(p));
+                edit.setContentDescription("Edit " + cat.optString("name"));
+                NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, NoticasIcons.resolveCategoryIcon(cat), 20f, p.muted);
                 LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
-                ilp.rightMargin = UiStyle.dp(ctx, 12);
-                row.addView(ic, ilp);
-
+                ilp.rightMargin = UiStyle.dp(ctx, 8);
+                edit.addView(ic, ilp);
                 TextView name = new TextView(ctx);
                 name.setText(cat.optString("name", "Category"));
-                name.setTypeface(fonts.medium);
+                name.setTypeface(fonts.regular);
                 name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
                 name.setTextColor(p.foreground);
-                name.setSingleLine(true);
-                name.setEllipsize(TextUtils.TruncateAt.END);
-                row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
+                edit.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 if (!cat.optString("sharedId").isEmpty()) {
-                    NoticasIcons.IconView sh = new NoticasIcons.IconView(ctx, "people", 15f, p.accentText);
-                    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 24));
-                    slp.rightMargin = UiStyle.dp(ctx, 4);
-                    row.addView(sh, slp);
+                    NoticasIcons.IconView sh = new NoticasIcons.IconView(ctx, "people", 15f, p.muted);
+                    edit.addView(sh, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 24)));
                 }
+                edit.setOnClickListener(v -> showCategoryEditorDialog(ctx, host, cat, closeParent, refreshSelf));
+                LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                elp.rightMargin = UiStyle.dp(ctx, 8);
+                row.addView(edit, elp);
 
-                row.setOnClickListener(v -> showCategoryEditorDialog(ctx, host, cat, closeParent, refreshSelf));
-
-                if (items.size() > 1) {
-                    NoticasIcons.IconView del = new NoticasIcons.IconView(ctx, "trash", 16f, p.muted);
-                    del.setContentDescription("Delete category");
-                    del.setOnClickListener(v -> UiStyle.showConfirmDialog(
-                            ctx, p, fonts,
-                            "Delete category",
-                            "Move “" + cat.optString("name") + "” and its lists to Recently deleted?",
-                            "Cancel", "Delete", true, () -> {
-                                try {
-                                    host.dispatch(new JSONObject().put("type", "category.delete").put("id", cat.optString("id")));
-                                    wrap.postDelayed(refreshSelf, 140);
-                                } catch (JSONException ignored) {}
-                            }));
-                    row.addView(del, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
-                }
+                // Quiet at rest; red while pressed.
+                NoticasIcons.IconView del = new NoticasIcons.IconView(ctx, "trash", 20f, p.muted);
+                del.setContentDescription("Delete " + cat.optString("name"));
+                del.setOnTouchListener((v, ev) -> {
+                    int a = ev.getActionMasked();
+                    if (a == MotionEvent.ACTION_DOWN) del.setTint(p.danger);
+                    else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) del.setTint(p.muted);
+                    return false;
+                });
+                del.setOnClickListener(v -> {
+                    Runnable remove = () -> {
+                        try {
+                            host.dispatch(new JSONObject().put("type", "category.delete").put("id", cat.optString("id")));
+                            wrap.postDelayed(refreshSelf, 140);
+                        } catch (JSONException ignored) {}
+                    };
+                    JSONArray ls = cat.optJSONArray("lists");
+                    int lists = ls != null ? ls.length() : 0;
+                    if (lists == 0) { remove.run(); return; }
+                    int tasks = 0;
+                    for (int k = 0; k < lists; k++) {
+                        JSONObject l = ls.optJSONObject(k);
+                        JSONArray ts = l != null ? l.optJSONArray("tasks") : null;
+                        if (ts != null) tasks += ts.length();
+                    }
+                    UiStyle.showConfirmDialog(ctx, p, fonts,
+                            "Delete category “" + cat.optString("name") + "”?",
+                            "This will remove the category, its " + lists + (lists == 1 ? " list" : " lists") + ", and "
+                                    + tasks + (tasks == 1 ? " task" : " tasks") + ". You can undo this deletion.",
+                            "Cancel", "Delete", true, remove);
+                });
+                row.addView(del, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
             }
 
             @Override
@@ -1913,16 +1954,28 @@ final class SettingsAndScreens {
         ith.attachToRecyclerView(rv);
         helperRef[0] = ith;
 
-        wrap.addView(rv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        rv.setPadding(UiStyle.dp(ctx, 20), 0, UiStyle.dp(ctx, 20), 0);
+        rv.setClipToPadding(false);
+        wrap.addView(rv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Full-width filled "+ New category" CTA
+        // New category follows the last category, and floats at the bottom only when the list overflows.
         LinearLayout footer = new LinearLayout(ctx);
-        footer.setPadding(UiStyle.dp(ctx, 18), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 18), UiStyle.dp(ctx, 18));
+        footer.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 15), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
+        wrap.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            LinearLayout.LayoutParams rlp = (LinearLayout.LayoutParams) rv.getLayoutParams();
+            boolean overflow = rv.computeVerticalScrollRange() + footer.getHeight() > wrap.getHeight();
+            boolean weighted = rlp.weight > 0;
+            if (overflow != weighted) {
+                rlp.height = overflow ? 0 : ViewGroup.LayoutParams.WRAP_CONTENT;
+                rlp.weight = overflow ? 1f : 0f;
+                rv.post(() -> rv.setLayoutParams(rlp));
+            }
+        });
         Button newCat = new Button(ctx);
-        newCat.setText("+ New category");
+        newCat.setText("+  New category");
         UiStyle.styleFilledCtaButton(newCat, ctx, p, fonts);
         newCat.setOnClickListener(v -> showCategoryEditorDialog(ctx, host, null, closeParent, refreshSelf));
-        footer.addView(newCat, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 46)));
+        footer.addView(newCat, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 44)));
         wrap.addView(footer);
 
         return wrap;
@@ -2294,6 +2347,8 @@ final class SettingsAndScreens {
 
         renderRef[0].run();
         dlg.setContentView(root);
+        Sounds.play("searchOpen");
+        dlg.setOnDismissListener(d -> Sounds.play("searchClose"));
         dlg.show();
         queryInput.requestFocus();
     }

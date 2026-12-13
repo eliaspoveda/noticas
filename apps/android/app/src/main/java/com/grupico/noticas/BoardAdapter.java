@@ -828,6 +828,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
             hdr.setOnClickListener(v -> {
                 if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                Sounds.play(expandedCompleted.contains(row.listId) ? "completedClose" : "completedOpen");
                 if (expandedCompleted.contains(row.listId)) {
                     expandedCompleted.remove(row.listId);
                     completedShown.remove(row.listId);

@@ -499,3 +499,61 @@ test('the starter picture is always served from the app’s own copy and never u
   // Any other picture of the same size that no device has is not shown.
   assert.equal(await library.url(other), null);
 });
+
+test('images.take persists uncached shared images into IndexedDB as pending when personal quota is full', async () => {
+  const { createImageLibrary } = await import('../src/image-library.js');
+  const { ImageQuotaError } = await import('../src/core.js');
+  const pic = newImage(800, 600);
+  const plain = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+  const encrypted = await encryptImage(pic, plain);
+
+  const kept = new Map();
+  const store = /** @type {any} */ ({
+    get: async id => kept.get(id),
+    put: async (id, bytes, pending) => { kept.set(id, { bytes, pending, added: Date.now() }); },
+    setPending: async (id, pending) => { if (kept.has(id)) kept.set(id, { ...kept.get(id), pending }); },
+    list: async () => [...kept].map(([id, { pending, added }]) => ({ id, pending, added })),
+    remove: async ids => { for (const id of ids) kept.delete(id); },
+  });
+  let warned = false;
+  const own = /** @type {any} */ ({
+    download: async () => null,
+    upload: async () => { throw new ImageQuotaError(false); },
+    list: async () => [],
+    remove: async () => {},
+  });
+  const sharedFolder = /** @type {any} */ ({
+    download: async id => id === pic.id ? encrypted : null,
+    upload: async () => {},
+    list: async () => [{ id: pic.id, uploaded: Date.now() }],
+    remove: async () => {},
+  });
+  const library = createImageLibrary({
+    owner: 'owner-1', files: own, listFiles: () => sharedFolder,
+    workspace: () => ({ categories: [], trash: [] }), online: () => true, store,
+    full: () => { warned = true; },
+  });
+
+  // Image is NOT cached in IndexedDB yet; personal upload hits quota.
+  assert.equal(kept.has(pic.id), false);
+  await library.take([{ id: 't1', title: 'Photo', details: '', done: false, images: [pic] }], 'shared-1');
+  assert.equal(warned, true);
+  assert.ok(kept.has(pic.id), 'uncached image must be persisted to IndexedDB instead of silently dropped');
+  assert.equal(kept.get(pic.id).pending, true);
+  assert.deepEqual(new Uint8Array(kept.get(pic.id).bytes), plain);
+
+  // If IndexedDB persistence also fails under quota, take() must reject rather than silently dropping the image.
+  const brokenStore = /** @type {any} */ ({
+    ...store,
+    get: async () => undefined,
+    put: async () => { throw new Error('IndexedDB full'); },
+  });
+  const brokenLibrary = createImageLibrary({
+    owner: 'owner-1', files: own, listFiles: () => sharedFolder,
+    workspace: () => ({ categories: [], trash: [] }), online: () => true, store: brokenStore,
+  });
+  await assert.rejects(
+    brokenLibrary.take([{ id: 't1', title: 'Photo', details: '', done: false, images: [pic] }], 'shared-1'),
+    /IndexedDB full/,
+  );
+});

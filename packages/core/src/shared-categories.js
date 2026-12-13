@@ -991,14 +991,11 @@ export function createSharedCategories(env) {
     await agree(categoryId);
   }
 
-  /** The owner removes a deleted list for good, with its pictures. */
+  /** The owner removes a deleted list for good, then cleans up its pictures on a best-effort basis. */
   async function purgeList(categoryId, sharedId) {
-    for (let attempt = 0; ; attempt++) {
-      if (images) await images.empty(sharedId);
-      const { error } = await client.rpc('noticas_purge_category_list', { p_list_id: sharedId }).then(answer => answer, failure => ({ error: failure }));
-      if (!error) break;
-      if (error.code !== 'NS002' || attempt >= 2) throw env.error(codeOf(error), error);
-    }
+    const { error } = await client.rpc('noticas_purge_category_list', { p_list_id: sharedId }).then(answer => answer, failure => ({ error: failure }));
+    if (error) throw env.error(codeOf(error), error);
+    if (images) await images.empty(sharedId).catch(() => {});
     await commit(categoryId, content => ({ ...content, deleted: content.deleted.filter(each => each.id !== sharedId) }));
   }
 
@@ -1700,8 +1697,8 @@ export function createSharedCategories(env) {
   /** Shared categories being deleted on the server here, and when each was last tried. */
   const unsharing = new Set();
   const unshareTried = new Map();
-  // Deletes a shared category from the server with every list in it, their picture folders first. One that is
-  // already gone needs nothing.
+  // Deletes a shared category from the server with every list in it, then empties their picture folders on a
+  // best-effort basis. One that is already gone needs nothing.
   async function deleteOnServer(categoryId) {
     let row, rows;
     try {
@@ -1709,12 +1706,9 @@ export function createSharedCategories(env) {
       rows = row ? await fetchRows(categoryId) : new Map();
     } catch (/** @type {any} */ error) { throw env.error(error?.code ? 'failed' : 'offline', error); }
     if (!row) return;
-    for (let attempt = 0; ; attempt++) {
-      if (images) for (const sharedId of rows.keys()) await images.empty(sharedId);
-      const { error } = await client.rpc('noticas_delete_shared_category', { p_id: categoryId }).then(answer => answer, failure => ({ error: failure }));
-      if (!error) return;
-      if (error.code !== 'NS002' || attempt >= 2) throw env.error(codeOf(error), error);
-    }
+    const { error } = await client.rpc('noticas_delete_shared_category', { p_id: categoryId }).then(answer => answer, failure => ({ error: failure }));
+    if (error) throw env.error(codeOf(error), error);
+    if (images) for (const sharedId of rows.keys()) await images.empty(sharedId).catch(() => {});
   }
   /**
    * Deletes from the server a shared category the workspace holds as its owner's own, then lets go of the note

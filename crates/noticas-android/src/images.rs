@@ -110,6 +110,19 @@ pub(crate) fn waiting(dir: &Path) -> usize {
     read_queue(dir).len()
 }
 
+/// Persists a single owed image upload in the queue, failing if the queue cannot be saved to disk.
+pub(crate) fn enqueue_owed(dir: &Path, id: &str, folder: &str) -> Result<(), String> {
+    let _q = queue_lock();
+    let mut queue = read_queue(dir);
+    let owed = Owed { id: id.to_string(), folder: folder.to_string() };
+    if !queue.contains(&owed) {
+        queue.push(owed);
+        let text = serde_json::to_string(&queue).map_err(|e| e.to_string())?;
+        crate::write_atomic(&dir.join(QUEUE_FILE), text.as_bytes())?;
+    }
+    Ok(())
+}
+
 /// Forgets the queue, as on signing out.
 pub(crate) fn forget(dir: &Path) {
     let _ = fs::remove_file(dir.join(QUEUE_FILE));

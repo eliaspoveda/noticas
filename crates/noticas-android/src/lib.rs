@@ -2346,7 +2346,13 @@ fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, actio
         stamp: Default::default(),
     });
     let res = sharing::execute_share_action(&dir, &acc, &ws_key, &client, &token, &mut store, &action);
-    let _ = commit_store(&dir, &mut store);
+    let action_ok = serde_json::from_str::<Value>(&res)
+        .ok()
+        .and_then(|v| v.get("ok").and_then(|b| b.as_bool()))
+        .unwrap_or(false);
+    if action_ok {
+        let _ = commit_store(&dir, &mut store);
+    }
     res
 }
 

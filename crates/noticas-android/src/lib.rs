@@ -419,6 +419,15 @@ fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64) -> String 
         Ok(w) => w,
         Err(e) => return err_json(&e.to_string()),
     };
+    // Which category is open is this device's own choice: it is saved here but sends nothing (sync.js
+    // saveWorkspace preferenceOnly), so another device's choice never moves this one.
+    if (Workspace { selected_id: store.workspace.selected_id.clone(), ..next_ws.clone() }) == store.workspace {
+        store.workspace = next_ws;
+        if let Err(e) = write_local_store(&dir, &store) {
+            return err_json(&e);
+        }
+        return ok_board_response(&dir, &store, acc.as_ref(), "unchanged");
+    }
 
     if store.base.is_none() {
         if let Some(ref rev) = store.revision {
@@ -455,6 +464,7 @@ fn resolve_conflict(dir: &Path, store: &mut LocalStore, acc: Option<&AccountStat
             }
             let mut ws = c.workspace.clone();
             carry_shared_contents(&previous, &mut ws);
+            keep_choice(&store.workspace, &mut ws);
             store.workspace = ws;
             store.revision = Some(c.revision.clone());
             store.generation = c.generation;
@@ -502,6 +512,7 @@ fn resolve_conflict(dir: &Path, store: &mut LocalStore, acc: Option<&AccountStat
                     return err_json("There is no space for the recovery copies. Download both versions and free some site storage before continuing.");
                 }
                 carry_shared_contents(&previous, &mut merged);
+                keep_choice(&store.workspace, &mut merged);
                 store.workspace = merged;
                 store.generation = store.generation.max(c.generation);
                 store.base = Some(SyncBase { revision: c.revision.clone(), workspace: c.workspace.clone() });
@@ -1299,6 +1310,16 @@ pub(crate) enum SyncRowError {
     Conflict(Box<crate::conflict::Conflict>),
 }
 
+/// A workspace from the cloud, or merged with it, keeps the category this device has open while that category is
+/// still there (sync.js apply).
+fn keep_choice(here: &Workspace, next: &mut Workspace) {
+    if let Some(sel) = &here.selected_id {
+        if next.categories.iter().any(|c| &c.id == sel) {
+            next.selected_id = Some(sel.clone());
+        }
+    }
+}
+
 /// The workspace row holds shared lists only as pointers, so the copy that comes back from it has none of
 /// their tasks. The device's copy keeps them: a shared list left empty here would read, at the next sync, as
 /// every task deleted on this device, and be saved empty for everyone on it whenever the list couldn't be read
@@ -1379,6 +1400,7 @@ pub(crate) fn sync_workspace_row(
                         Ok(true) => {
                             let mut to_upload = local_split;
                             carry_shared_contents(&store.workspace, &mut to_upload);
+                            keep_choice(&store.workspace, &mut to_upload);
                             store.workspace = to_upload;
                             store.revision = Some(new_rev);
                             store.generation = next_gen;
@@ -1436,6 +1458,7 @@ pub(crate) fn sync_workspace_row(
                 if !store.pending && cgen >= store.generation {
                     let mut cws = cws;
                     carry_shared_contents(&store.workspace, &mut cws);
+                    keep_choice(&store.workspace, &mut cws);
                     store.workspace = cws;
                     store.revision = Some(crev);
                     store.generation = store.generation.max(cgen);
@@ -1490,6 +1513,7 @@ pub(crate) fn sync_workspace_row(
                         Ok(true) => {
                             let mut to_upload = to_upload;
                             carry_shared_contents(&store.workspace, &mut to_upload);
+                            keep_choice(&store.workspace, &mut to_upload);
                             store.workspace = to_upload;
                             store.revision = Some(new_rev);
                             store.generation = next_gen;

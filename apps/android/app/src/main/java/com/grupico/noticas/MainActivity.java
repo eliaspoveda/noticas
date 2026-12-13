@@ -432,7 +432,9 @@ public final class MainActivity extends Activity
             accountEmail = obj.optString("email", accountEmail);
             accountName = obj.optString("accountName", accountName);
             accountId = obj.optString("accountId", accountId);
-            syncStatus = obj.optString("syncStatus", syncStatus);
+            // "unchanged": a change only this device keeps, which says nothing about sync.
+            String status = obj.optString("syncStatus", syncStatus);
+            if (!"unchanged".equals(status)) syncStatus = status;
             hasPendingSync = obj.optBoolean("hasPendingSync", hasPendingSync);
             if (obj.has("syncError")) syncError = obj.optString("syncError", "");
             if (obj.has("sessionEnded")) sessionEnded = obj.optBoolean("sessionEnded");

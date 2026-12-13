@@ -86,7 +86,21 @@ final class TaskAndNoteScreens {
     // =========================================================================
     static void showNewItemSheet(
             Context ctx, String initialCategoryName, JSONObject initialList, Host host) {
-        if (initialList == null) return;
+        showNewItemSheet(ctx, initialCategoryName, initialList, host, null, null, null);
+    }
+
+    /**
+     * The sheet filled in, as for something shared to Noticas (app.js showSharedTask: openTaskScreen with a prefill).
+     * {@code onClosed} gets the list the item was saved to, or null when it was discarded.
+     */
+    static void showNewItemSheet(
+            Context ctx, String initialCategoryName, JSONObject initialList, Host host,
+            SharedTask.Prefill prefill, List<ImageShrinker.Shrunk> prefillImages,
+            java.util.function.Consumer<String> onClosed) {
+        if (initialList == null) {
+            if (onClosed != null) onClosed.accept(null);
+            return;
+        }
         ThemePalette p = host.palette();
         UiStyle.Fonts fonts = host.fonts();
 
@@ -695,8 +709,21 @@ final class TaskAndNoteScreens {
             lift.animate().translationY(-Math.max(0, imeShown[0] - navBottom[0])).setDuration(200)
                     .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start();
         }, 400);
+        if (prefill != null) {
+            titleInput.setText(prefill.title);
+            detailsInput.setText(prefill.details);
+            titleInput.setSelection(titleInput.length());
+        }
+        if (prefillImages != null && !prefillImages.isEmpty()) {
+            stagedImages.addAll(prefillImages.subList(0, Math.min(10, prefillImages.size())));
+            renderStagedImages[0].run();
+        }
+        syncSaveEnabled.run();
         host.setKeyboardOverlay(true);
-        dialog.setOnDismissListener(d -> host.setKeyboardOverlay(false));
+        dialog.setOnDismissListener(d -> {
+            host.setKeyboardOverlay(false);
+            if (onClosed != null) onClosed.accept(saved[0] ? destList[0].optString("id") : null);
+        });
         UiStyle.show(dialog);
         if (noteDraft[0]) detailsInput.requestFocus();
         else titleInput.requestFocus();

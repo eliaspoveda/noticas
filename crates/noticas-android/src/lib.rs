@@ -1213,7 +1213,8 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
     crate::images::collect(&dir, &acc, &client, &token, &store, now);
 
     let _ = write_local_store(&dir, &store);
-    ok_board_response(&dir, &store, Some(&acc), "synced")
+    // "Synced" only once this device's changes are in the cloud.
+    ok_board_response(&dir, &store, Some(&acc), if store.pending { "pending" } else { "synced" })
 }
 
 pub(crate) enum SyncRowError {
@@ -1275,126 +1276,144 @@ pub(crate) fn sync_workspace_row(
         }
     }
 
-    // First only the cloud's revision, as sync.js remoteRevision: when it is the one this device holds, the
-    // copy is neither downloaded nor decrypted. Nothing changed anywhere ends the check there; a change made
-    // here goes straight up.
-    let cloud_rev = client.get_workspace_revision(token, &acc.id).map_err(row_error)?;
-    if let (Some(crev), Some(lrev)) = (cloud_rev.as_deref(), store.revision.as_deref()) {
-        if crev == lrev && !crev.is_empty() {
-            if !store.pending {
-                return Ok(());
+    fn cant_encrypt() -> SyncRowError {
+        SyncRowError::Fatal("Your changes couldn’t be encrypted, so they stay on this device for now.".to_string())
+    }
+
+    // Saving loses to another device's save at most a few times in a row; then the next sync tries again.
+    for _ in 0..3 {
+        // First only the cloud's revision, as sync.js remoteRevision: when it is the one this device holds, the
+        // copy is neither downloaded nor decrypted. Nothing changed anywhere ends the check there; a change made
+        // here goes straight up.
+        let cloud_rev = client.get_workspace_revision(token, &acc.id).map_err(row_error)?;
+        if let (Some(crev), Some(lrev)) = (cloud_rev.as_deref(), store.revision.as_deref()) {
+            if crev == lrev && !crev.is_empty() {
+                if !store.pending {
+                    return Ok(());
+                }
+                let mut local_split = split_board(&store.workspace).0;
+                stamp_version(&mut local_split);
+                let crev = crev.to_string();
+                let new_rev = random_uuid();
+                let next_gen = store.generation + 1;
+                if let Ok(ct) = encrypt_workspace(ws_key, &acc.id, &new_rev, &local_split, next_gen) {
+                    match client.update_workspace_row(token, &acc.id, &crev, &new_rev, &ct) {
+                        Ok(true) => {
+                            let mut to_upload = local_split;
+                            carry_shared_contents(&store.workspace, &mut to_upload);
+                            store.workspace = to_upload;
+                            store.revision = Some(new_rev);
+                            store.generation = next_gen;
+                            store.pending = false;
+                            store.base = None;
+                            return Ok(());
+                        }
+                        // Another device saved in between: the full round below merges with its copy.
+                        Ok(false) => {}
+                        Err(e) => return Err(row_error(e)),
+                    }
+                } else {
+                    return Err(cant_encrypt());
+                }
             }
-            let mut local_split = split_board(&store.workspace).0;
-            stamp_version(&mut local_split);
-            let crev = crev.to_string();
-            let new_rev = random_uuid();
-            let next_gen = store.generation + 1;
-            if let Ok(ct) = encrypt_workspace(ws_key, &acc.id, &new_rev, &local_split, next_gen) {
-                match client.update_workspace_row(token, &acc.id, &crev, &new_rev, &ct) {
-                    Ok(true) => {
-                        let mut to_upload = local_split;
-                        carry_shared_contents(&store.workspace, &mut to_upload);
-                        store.workspace = to_upload;
+        }
+
+        let cloud_row = client.get_workspace_row(token, &acc.id).map_err(row_error)?;
+
+        match cloud_row {
+            None => {
+                let mut split_ws = split_board(&store.workspace).0;
+                stamp_version(&mut split_ws);
+                let new_rev = random_uuid();
+                let next_gen = store.generation + 1;
+                let ct = encrypt_workspace(ws_key, &acc.id, &new_rev, &split_ws, next_gen).map_err(|_| cant_encrypt())?;
+                match client.insert_workspace_row(token, &acc.id, &new_rev, &ct) {
+                    Ok(_) => {
                         store.revision = Some(new_rev);
                         store.generation = next_gen;
                         store.pending = false;
                         store.base = None;
                         return Ok(());
                     }
-                    // Another device saved in between: the full round below merges with its copy.
-                    Ok(false) => {}
+                    // Another device made the row first: its copy is read and merged at once.
+                    Err(HttpError::Status { status: 409, .. }) => continue,
                     Err(e) => return Err(row_error(e)),
                 }
-            } else {
-                return Ok(());
             }
-        }
-    }
-
-    let cloud_row = client.get_workspace_row(token, &acc.id).map_err(row_error)?;
-
-    match cloud_row {
-        None => {
-            let mut split_ws = split_board(&store.workspace).0;
-            stamp_version(&mut split_ws);
-            let new_rev = random_uuid();
-            let next_gen = store.generation + 1;
-            if let Ok(ct) = encrypt_workspace(ws_key, &acc.id, &new_rev, &split_ws, next_gen) {
-                if client.insert_workspace_row(token, &acc.id, &new_rev, &ct).is_ok() {
-                    store.revision = Some(new_rev);
-                    store.generation = next_gen;
-                    store.pending = false;
+            Some(row) => {
+                let crev = row.get("revision").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let cct = row.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
+                let (cws, cgen) = decrypt_workspace_snapshot(ws_key, &acc.id, &crev, cct)
+                    .map_err(|e| SyncRowError::Fatal(e.to_string()))?;
+                // A cloud copy older than one this device has seen is reviewed, not applied: newer tasks would look
+                // deleted (sync.js: `record.pending || generation < record.generation` goes to reviewCloud).
+                if !store.pending && cgen >= store.generation {
+                    let mut cws = cws;
+                    carry_shared_contents(&store.workspace, &mut cws);
+                    store.workspace = cws;
+                    store.revision = Some(crev);
+                    store.generation = store.generation.max(cgen);
                     store.base = None;
-                }
-            }
-        }
-        Some(row) => {
-            let crev = row.get("revision").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let cct = row.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
-            let (cws, cgen) = decrypt_workspace_snapshot(ws_key, &acc.id, &crev, cct)
-                .map_err(|e| SyncRowError::Fatal(e.to_string()))?;
-            // A cloud copy older than one this device has seen is reviewed, not applied: newer tasks would look
-            // deleted (sync.js: `record.pending || generation < record.generation` goes to reviewCloud).
-            if !store.pending && cgen >= store.generation {
-                let mut cws = cws;
-                carry_shared_contents(&store.workspace, &mut cws);
-                store.workspace = cws;
-                store.revision = Some(crev);
-                store.generation = store.generation.max(cgen);
-                store.base = None;
-            } else {
-                let mut local_split = split_board(&store.workspace).0;
-                stamp_version(&mut local_split);
-                let to_upload = if store.revision.as_deref() == Some(crev.as_str()) {
-                    local_split
+                    return Ok(());
                 } else {
-                    // As the web's reviewCloud: a cloud copy older than one this device has seen is never merged
-                    // (newer tasks would look deleted), nor one with no version both started from; and what
-                    // can't be combined waits for the person instead of the cloud's copy replacing this device's.
-                    let older = cgen < store.generation;
-                    let base_ws = store
-                        .base
-                        .as_ref()
-                        .map(|b| b.workspace.clone())
-                        .or_else(|| store.revision.is_none().then(|| initial_state(Some(&acc.id))));
-                    let outcome = match (&base_ws, older) {
-                        (Some(b), false) => Some(merge_workspace(b, &local_split, &cws, &HashMap::new(), now)),
-                        _ => None,
-                    };
-                    match outcome {
-                        Some(MergeOutcome::Merged(m)) => m,
-                        other => {
-                            let (issues, limit) = match &other {
-                                Some(MergeOutcome::Issues(i)) => (Some(i.iter().map(crate::conflict::Issue::from).collect()), None),
-                                Some(MergeOutcome::Limit(l)) => (None, Some(l.clone())),
-                                _ => (None, None),
-                            };
-                            let complex = other.is_some() && issues.is_none() && limit.is_none();
-                            return Err(SyncRowError::Conflict(Box::new(crate::conflict::Conflict {
-                                revision: crev,
-                                generation: cgen,
-                                workspace: cws,
-                                older,
-                                first: store.revision.is_none(),
-                                complex,
-                                limit,
-                                issues,
-                                choices: HashMap::new(),
-                            })));
+                    let mut local_split = split_board(&store.workspace).0;
+                    stamp_version(&mut local_split);
+                    let to_upload = if store.revision.as_deref() == Some(crev.as_str()) {
+                        local_split
+                    } else {
+                        // As the web's reviewCloud: a cloud copy older than one this device has seen is never merged
+                        // (newer tasks would look deleted), nor one with no version both started from; and what
+                        // can't be combined waits for the person instead of the cloud's copy replacing this device's.
+                        let older = cgen < store.generation;
+                        let base_ws = store
+                            .base
+                            .as_ref()
+                            .map(|b| b.workspace.clone())
+                            .or_else(|| store.revision.is_none().then(|| initial_state(Some(&acc.id))));
+                        let outcome = match (&base_ws, older) {
+                            (Some(b), false) => Some(merge_workspace(b, &local_split, &cws, &HashMap::new(), now)),
+                            _ => None,
+                        };
+                        match outcome {
+                            Some(MergeOutcome::Merged(m)) => m,
+                            other => {
+                                let (issues, limit) = match &other {
+                                    Some(MergeOutcome::Issues(i)) => (Some(i.iter().map(crate::conflict::Issue::from).collect()), None),
+                                    Some(MergeOutcome::Limit(l)) => (None, Some(l.clone())),
+                                    _ => (None, None),
+                                };
+                                let complex = other.is_some() && issues.is_none() && limit.is_none();
+                                return Err(SyncRowError::Conflict(Box::new(crate::conflict::Conflict {
+                                    revision: crev,
+                                    generation: cgen,
+                                    workspace: cws,
+                                    older,
+                                    first: store.revision.is_none(),
+                                    complex,
+                                    limit,
+                                    issues,
+                                    choices: HashMap::new(),
+                                })));
+                            }
                         }
-                    }
-                };
-                let new_rev = random_uuid();
-                let next_gen = store.generation.max(cgen) + 1;
-                if let Ok(ct) = encrypt_workspace(ws_key, &acc.id, &new_rev, &to_upload, next_gen) {
-                    if let Ok(true) = client.update_workspace_row(token, &acc.id, &crev, &new_rev, &ct) {
-                        let mut to_upload = to_upload;
-                        carry_shared_contents(&store.workspace, &mut to_upload);
-                        store.workspace = to_upload;
-                        store.revision = Some(new_rev);
-                        store.generation = next_gen;
-                        store.pending = false;
-                        store.base = None;
+                    };
+                    let new_rev = random_uuid();
+                    let next_gen = store.generation.max(cgen) + 1;
+                    let ct = encrypt_workspace(ws_key, &acc.id, &new_rev, &to_upload, next_gen).map_err(|_| cant_encrypt())?;
+                    match client.update_workspace_row(token, &acc.id, &crev, &new_rev, &ct) {
+                        Ok(true) => {
+                            let mut to_upload = to_upload;
+                            carry_shared_contents(&store.workspace, &mut to_upload);
+                            store.workspace = to_upload;
+                            store.revision = Some(new_rev);
+                            store.generation = next_gen;
+                            store.pending = false;
+                            store.base = None;
+                            return Ok(());
+                        }
+                        // Another device saved in between: its copy is read and merged at once (sync.js retries).
+                        Ok(false) => continue,
+                        Err(e) => return Err(row_error(e)),
                     }
                 }
             }

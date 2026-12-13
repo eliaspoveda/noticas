@@ -182,6 +182,13 @@ final class UiStyle {
     }
 
     /** Centered Omarchy modal confirmation dialog (max 350dp, 2dp solid accent border, 0dp corners). */
+    static View lineView(Context ctx, int color) {
+        View v = new View(ctx);
+        v.setBackgroundColor(color);
+        v.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 1)));
+        return v;
+    }
+
     static Dialog showConfirmDialog(
             Context ctx, ThemePalette p, Fonts fonts,
             String title, String body, String cancelText, String confirmText,
@@ -196,7 +203,8 @@ final class UiStyle {
         titleView.setTypeface(fonts.bold);
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         titleView.setTextColor(p.foreground);
-        titleView.setPadding(dp(ctx, 24), dp(ctx, 24), dp(ctx, 24), dp(ctx, 12));
+        // .compact-dialog: h2 16/16/12, body 3/16/16, actions 12/16 under a 1px --panel-line.
+        titleView.setPadding(dp(ctx, 16), dp(ctx, 16), dp(ctx, 16), dp(ctx, 12));
         root.addView(titleView);
 
         if (body != null && !body.isEmpty()) {
@@ -204,31 +212,48 @@ final class UiStyle {
             bodyView.setText(body);
             bodyView.setTypeface(fonts.regular);
             bodyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            bodyView.setLineSpacing(dp(ctx, 4), 1f);
+            bodyView.setLineSpacing(0, 1.3f);
             bodyView.setTextColor(p.muted);
-            bodyView.setPadding(dp(ctx, 24), 0, dp(ctx, 24), dp(ctx, 16));
+            bodyView.setPadding(dp(ctx, 16), dp(ctx, 3), dp(ctx, 16), dp(ctx, 16));
             root.addView(bodyView);
         }
 
         LinearLayout actions = new LinearLayout(ctx);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        actions.setPadding(dp(ctx, 16), dp(ctx, 8), dp(ctx, 16), dp(ctx, 14));
+        actions.setPadding(dp(ctx, 16), dp(ctx, 12), dp(ctx, 16), dp(ctx, 12));
+        root.addView(lineView(ctx, p.selection));
 
         Button cancelBtn = new Button(ctx);
         cancelBtn.setText(cancelText != null ? cancelText : "Cancel");
         styleTextButton(cancelBtn, ctx, p.foreground, fonts);
+        cancelBtn.setTypeface(fonts.regular);
+        cancelBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        cancelBtn.setPadding(dp(ctx, 20), 0, dp(ctx, 20), 0);
+        cancelBtn.setMinHeight(dp(ctx, 43));
+        cancelBtn.setMinimumHeight(dp(ctx, 43));
         cancelBtn.setOnClickListener(v -> d.dismiss());
         actions.addView(cancelBtn);
 
         Button okBtn = new Button(ctx);
         okBtn.setText(confirmText);
         if (danger) {
-            styleTextButton(okBtn, ctx, p.danger, fonts);
-            okBtn.setTypeface(fonts.bold);
+            // .danger-button: filled --danger, --danger-ink text, 10/20 padding.
+            okBtn.setAllCaps(false);
+            okBtn.setTypeface(fonts.regular);
+            okBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            okBtn.setTextColor(p.background);
+            okBtn.setBackground(new ColorDrawable(p.danger));
+            okBtn.setStateListAnimator(null);
+            okBtn.setElevation(0f);
         } else {
             stylePrimaryButton(okBtn, ctx, p, fonts);
         }
+        okBtn.setPadding(dp(ctx, 20), 0, dp(ctx, 20), 0);
+        okBtn.setMinHeight(dp(ctx, 43));
+        okBtn.setMinimumHeight(dp(ctx, 43));
+        okBtn.setMinWidth(0);
+        okBtn.setMinimumWidth(0);
         LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         olp.leftMargin = dp(ctx, 8);

@@ -215,6 +215,33 @@ public final class ListTabBarView extends LinearLayout {
         post(() -> scrollTabIntoView(activeIndex));
     }
 
+    // ---- A task dragged over a list tab (task-drag.js listTabAt / .list-tab.task-drop-target) ----
+    private String dropTargetId;
+
+    /** The id of the list whose tab is under the screen point, or null. */
+    String tabIdAt(float rawX, float rawY) {
+        int[] loc = new int[2];
+        for (int i = 0; i < tabViews.size(); i++) {
+            View t = tabViews.get(i);
+            t.getLocationOnScreen(loc);
+            if (rawX >= loc[0] && rawX < loc[0] + t.getWidth() && rawY >= loc[1] && rawY < loc[1] + t.getHeight()) {
+                return tabIds.get(i);
+            }
+        }
+        return null;
+    }
+
+    /** Lights the tab a dragged task would go to: ink text on the hover highlight. Null clears it. */
+    void setDropTarget(String listId) {
+        if (java.util.Objects.equals(listId, dropTargetId)) return;
+        dropTargetId = listId;
+        for (int i = 0; i < tabViews.size(); i++) {
+            boolean on = tabIds.get(i).equals(listId);
+            tabViews.get(i).setBackgroundColor(on ? palette.hoverHighlight : 0x00000000);
+            tabLabels.get(i).setTextColor(on || i == activeIndex ? palette.foreground : palette.muted);
+        }
+    }
+
     /** Called continuously from horizontal pager scroll to glide the 3dp accent indicator smoothly. */
     void setScrollPosition(int position, float offset) {
         if (tabViews.isEmpty()) return;

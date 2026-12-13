@@ -41,7 +41,8 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
       row snapping to the subtask indent, and the web's nesting rule (dropped inside a group it joins it; a parent stays
       top level and goes past another's subtasks), a 350ms hold to pick up whatever the phone's long-press
       delay. Open: placeholder gap,
-      nesting arrow, drop into/out of Completed, hold over a tab/category 500ms to open it, edge
+      nesting arrow, drop into/out of Completed. A card let go over another list's tab (lit with the hover
+      highlight) goes to the top of that list; still open: holding there 500ms to open the list, categories, edge
       paging 650ms. List tabs are draggable: a 350ms hold lifts a tab, the others make way in 190ms, and a hold that
       never moves opens Reorder lists (drag.js onTabHold). After any list reorder the open list stays open (it used to
       jump to whichever list took its place), and a page given another list redraws (an off-screen page kept showing

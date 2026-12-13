@@ -69,6 +69,45 @@ final class UiStyle {
     }
 
     /** `.primary-button`: 1dp solid --accent, --accent-tint fill, --ink 13sp bold, 0dp corners. */
+    /**
+     * Text as the WebView drew it: glyph advances unrounded (JetBrains Mono's 0.6em), so lines hold what the old app's
+     * did and wrap in the same places. Android otherwise rounds each advance to a whole pixel, 23px for 23.4px at 13px
+     * on a 3x screen, and fits about one more character in every 50. Applied to each text view of a window as it is
+     * laid out.
+     */
+    static final int EXACT_TEXT = Paint.LINEAR_TEXT_FLAG | Paint.SUBPIXEL_TEXT_FLAG;
+
+    static void exactText(View root) {
+        applyExactText(root);
+        root.getViewTreeObserver().addOnGlobalLayoutListener(() -> applyExactText(root));
+    }
+
+    static void exactPaint(Paint paint) {
+        paint.setHinting(Paint.HINTING_OFF);
+        paint.setFlags(paint.getFlags() | EXACT_TEXT);
+    }
+
+    private static void applyExactText(View v) {
+        if (v instanceof android.widget.TextView) {
+            android.widget.TextView t = (android.widget.TextView) v;
+            int flags = t.getPaintFlags();
+            if ((flags & EXACT_TEXT) != EXACT_TEXT) {
+                t.getPaint().setHinting(Paint.HINTING_OFF);
+                t.setPaintFlags(flags | EXACT_TEXT);
+            }
+        } else if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0, n = g.getChildCount(); i < n; i++) applyExactText(g.getChildAt(i));
+        }
+    }
+
+    /** Shows a dialog with its text drawn as the web's (exactText). */
+    static void show(Dialog d) {
+        d.show();
+        Window w = d.getWindow();
+        if (w != null) exactText(w.getDecorView());
+    }
+
     static void stylePrimaryButton(Button btn, Context ctx, ThemePalette p, Fonts fonts) {
         btn.setAllCaps(false);
         btn.setTypeface(fonts.bold);
@@ -528,7 +567,7 @@ final class UiStyle {
             w.setDimAmount(0.44f);
         }
         dialogIn(d, root);
-        d.show();
+        show(d);
         return d;
     }
 
@@ -608,14 +647,14 @@ final class UiStyle {
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
         }
         dialogIn(d, root);
-        d.show();
+        show(d);
         input.requestFocus();
         return d;
     }
 
     /** Applies Omarchy 2dp solid accent border, 0dp corners, and JetBrains Mono typography to an AlertDialog. */
     static AlertDialog showStyled(AlertDialog dialog, ThemePalette palette, Fonts fonts) {
-        dialog.show();
+        show(dialog);
         Window window = dialog.getWindow();
         if (window != null) {
             Context ctx = dialog.getContext();

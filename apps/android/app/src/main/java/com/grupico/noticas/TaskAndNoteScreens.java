@@ -680,7 +680,7 @@ final class TaskAndNoteScreens {
         }, 400);
         host.setKeyboardOverlay(true);
         dialog.setOnDismissListener(d -> host.setKeyboardOverlay(false));
-        dialog.show();
+        UiStyle.show(dialog);
         if (noteDraft[0]) detailsInput.requestFocus();
         else titleInput.requestFocus();
     }
@@ -1205,7 +1205,7 @@ final class TaskAndNoteScreens {
         dialog.setContentView(root);
         UiStyle.cardPageParts(dialog, cb, titleInput, detailsInput);
         UiStyle.growFromCard(dialog);
-        dialog.show();
+        UiStyle.show(dialog);
     }
 
     // =========================================================================
@@ -1458,7 +1458,7 @@ final class TaskAndNoteScreens {
             UiStyle.growFromCard(dialog);
         }
         else UiStyle.pendingCard = null;
-        dialog.show();
+        UiStyle.show(dialog);
     }
 
     // =========================================================================
@@ -1554,7 +1554,7 @@ final class TaskAndNoteScreens {
 
         render.run();
         d.setContentView(root);
-        d.show();
+        UiStyle.show(d);
     }
 
     // ---- Shared helpers ----

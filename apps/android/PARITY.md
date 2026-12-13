@@ -69,7 +69,7 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
       ("Rose Pine", "Catppuccin").
 - [x] About: list (Version, New version, Made by Grupico, Price Free, License, Source code); root row "About".
 - [x] Recently deleted wording, kind labels, newest first, blocked restore.
-- [x] Data & backups layout and wording; last export line; storage section (1 MB, as the web). Recovery copies row: web-only (none on Android).
+- [x] Data & backups layout and wording; last export line; storage section (1 MB, as the web). Recovery copies row not added (native keeps no recovery copies yet).
 - [ ] Account: rows that open pages (Name, Email change, Change password, Recovery code), sign-out dialog text,
       delete account page with password; password minimum 15 with live hint and confirm field; sign-up email code;
       Forgot password flow; recovery code create/confirm-saved flow.

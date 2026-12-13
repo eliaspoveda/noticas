@@ -79,9 +79,10 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
       image tiles wrap (88px), long reminder format ("Fri, 18 Dec"), date-only overdue at 09:00, repeat summary with
       weekdays, reminder picker Back returns to the date view, bullets ("- " → "• "), subtask reorder handles,
       "Add subtask" draft line.
-- [ ] Board: description clamp 6 lines; notes clamp per note-clamp.js; untitled note text 13px; tap reminder chip opens
-      picker, tap image opens viewer; single image keeps its shape; empty category dashed "+ Add list"; empty list
-      hint left-aligned 13px; subtask indent only under its parent; tab strip edge fade and 4px top margin.
+- [~] Board: done: description clamp 6 lines, reminder chip opens the picker, image opens the viewer, single image
+      keeps its shape, subtask indent only under its parent; the empty-list hint is centred on phones as on the web.
+      Open: notes clamp per note-clamp.js; untitled note text 13px; empty category dashed "+ Add list"; tab strip
+      edge fade and 4px top margin.
 - [~] Haptics: confirm only on complete (done); step (SEGMENT_TICK) on list landing.
 - [ ] Back button order (W app.js:7239-7256): cancel drag, dialog dirty check, sign-in → landing.
 

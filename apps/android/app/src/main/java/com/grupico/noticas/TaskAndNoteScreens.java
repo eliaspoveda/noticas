@@ -241,7 +241,7 @@ final class TaskAndNoteScreens {
         surface.setBackgroundColor(p.background);
         mover[0] = surface;
 
-        ScrollView scroll = new ScrollView(ctx);
+        ScrollView scroll = UiStyle.bottomFadeScroll(ctx);
         scroll.setFillViewport(false);
         LinearLayout panel = new LinearLayout(ctx);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -748,7 +748,7 @@ final class TaskAndNoteScreens {
         root.addView(header);
 
         // Scrollable Body
-        ScrollView scroll = new ScrollView(ctx);
+        ScrollView scroll = UiStyle.bottomFadeScroll(ctx);
         LinearLayout panel = new LinearLayout(ctx);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 32));

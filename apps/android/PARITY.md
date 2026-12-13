@@ -83,7 +83,8 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
       with weekdays, bullets on the soft keyboard ("- " → "• ", Enter continues or ends, Backspace takes the bullet),
       subtask drag handles, reminder picker Back to the date view, the sheet's compact 36px Save and 4/12/16/20 footer.
       Links (16px apart) and image tiles (8px gap)
-      wrap as on the web. Open: bottom fade, "Add subtask" draft line.
+      wrap as on the web. The task page and sheet fade their cut-off bottom over
+      32px. Open: "Add subtask" draft line.
 - [x] Board: description clamp 6 lines, reminder chip opens the picker, image opens the viewer, single image
       keeps its shape, subtask indent only under its parent; the empty-list hint is centred on phones as on the web; an
       empty category shows the dashed "+ Add list" slot; notes share the list's height as note-clamp.js does; untitled

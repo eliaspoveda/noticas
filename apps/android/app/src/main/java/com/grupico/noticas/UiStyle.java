@@ -227,6 +227,16 @@ final class UiStyle {
         va.start();
     }
 
+    /** .task-screen-panel: content cut off at the bottom fades out over 32px, and the fade goes as the end scrolls in. */
+    static android.widget.ScrollView bottomFadeScroll(Context ctx) {
+        android.widget.ScrollView v = new android.widget.ScrollView(ctx) {
+            @Override protected float getTopFadingEdgeStrength() { return 0f; }
+        };
+        v.setVerticalFadingEdgeEnabled(true);
+        v.setFadingEdgeLength(dp(ctx, 32));
+        return v;
+    }
+
     static Dialog createFullScreenDialog(Context ctx, int bgColor, int softInputMode) {
         Dialog d = new PageDialog(ctx);
         Window w = d.getWindow();

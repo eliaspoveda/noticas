@@ -1063,8 +1063,7 @@ pub fn assert_workspace_limits(workspace: &Workspace) -> CoreResult<()> {
             category_name: None,
         }));
     }
-    let serialized = crate::backup::serialize_backup(workspace)?;
-    if serialized.len() > MAX_WORKSPACE_BYTES {
+    if crate::backup::serialized_backup_len(workspace)? > MAX_WORKSPACE_BYTES {
         return Err(CoreError::WorkspaceLimit(WorkspaceLimitDetail::size()));
     }
     Ok(())
@@ -1106,8 +1105,8 @@ pub fn fit_workspace_limits(workspace: &mut Workspace, now_ms: i64) -> CoreResul
                 if !has_any {
                     return Err(CoreError::WorkspaceLimit(d.clone()));
                 }
-                let serialized = crate::backup::serialize_backup(workspace)?;
-                let mut excess = serialized.len().saturating_sub(MAX_WORKSPACE_BYTES) as isize;
+                let serialized_len = crate::backup::serialized_backup_len(workspace)?;
+                let mut excess = serialized_len.saturating_sub(MAX_WORKSPACE_BYTES) as isize;
                 let mut remaining = Vec::with_capacity(workspace.trash.len());
                 for entry in workspace.trash.drain(..) {
                     if excess > 0 && entry.shared == target_shared {
@@ -1643,8 +1642,7 @@ pub struct SearchHit {
     pub excerpt_matches: Vec<(usize, usize)>,
 }
 
-fn find_word_matches_utf16(text_nfc: &str, words_lower: &[String]) -> Vec<(usize, usize)> {
-    let lower = text_nfc.to_lowercase();
+fn find_word_matches_utf16_lower(lower: &str, word_vecs: &[Vec<char>]) -> Vec<(usize, usize)> {
     let lower_chars: Vec<char> = lower.chars().collect();
     let mut u16_offsets = Vec::with_capacity(lower_chars.len() + 1);
     let mut acc = 0usize;
@@ -1655,8 +1653,7 @@ fn find_word_matches_utf16(text_nfc: &str, words_lower: &[String]) -> Vec<(usize
     u16_offsets.push(acc);
 
     let mut ranges = Vec::new();
-    for w in words_lower {
-        let w_chars: Vec<char> = w.chars().collect();
+    for w_chars in word_vecs {
         if w_chars.is_empty() || w_chars.len() > lower_chars.len() {
             continue;
         }
@@ -1686,8 +1683,10 @@ fn find_word_matches_utf16(text_nfc: &str, words_lower: &[String]) -> Vec<(usize
     merged
 }
 
-fn find_phrase_utf16(text_nfc: &str, words_lower: &[String]) -> Option<(usize, usize)> {
-    let lower = text_nfc.to_lowercase();
+fn find_phrase_utf16_lower(lower: &str, word_vecs: &[Vec<char>]) -> Option<(usize, usize)> {
+    if word_vecs.is_empty() {
+        return None;
+    }
     let chars: Vec<char> = lower.chars().collect();
     let mut u16_offsets = Vec::with_capacity(chars.len() + 1);
     let mut acc = 0usize;
@@ -1697,10 +1696,6 @@ fn find_phrase_utf16(text_nfc: &str, words_lower: &[String]) -> Option<(usize, u
     }
     u16_offsets.push(acc);
 
-    let word_vecs: Vec<Vec<char>> = words_lower.iter().map(|w| w.chars().collect()).collect();
-    if word_vecs.is_empty() {
-        return None;
-    }
     for start in 0..chars.len() {
         let mut pos = start;
         let mut ok = true;
@@ -1728,6 +1723,14 @@ fn find_phrase_utf16(text_nfc: &str, words_lower: &[String]) -> Option<(usize, u
     None
 }
 
+fn nfc_cow(s: &str) -> std::borrow::Cow<'_, str> {
+    if s.is_ascii() {
+        std::borrow::Cow::Borrowed(s)
+    } else {
+        std::borrow::Cow::Owned(s.nfc().collect())
+    }
+}
+
 /// Exact port of `packages/core/src/model.js:searchTasks`.
 pub fn search_tasks(workspace: &Workspace, query: &str) -> Vec<SearchHit> {
     let term = normalize_search_query(query);
@@ -1745,28 +1748,46 @@ pub fn search_tasks(workspace: &Workspace, query: &str) -> Vec<SearchHit> {
             unique_words.push(w.clone());
         }
     }
+    let raw_word_vecs: Vec<Vec<char>> = raw_words.iter().map(|w| w.chars().collect()).collect();
+    let unique_word_vecs: Vec<Vec<char>> = unique_words.iter().map(|w| w.chars().collect()).collect();
 
     let mut hits = Vec::new();
     for cat in &workspace.categories {
         for list in &cat.lists {
             for task in &list.tasks {
-                let title_nfc: String = task.title.nfc().collect();
-                let details_nfc: String = task.details.nfc().collect();
-                let title_lower = title_nfc.to_lowercase();
-                let details_lower = details_nfc.to_lowercase();
+                let title_nfc = nfc_cow(&task.title);
+                let title_lower = if title_nfc.is_ascii() {
+                    title_nfc.to_ascii_lowercase()
+                } else {
+                    title_nfc.to_lowercase()
+                };
+                let all_in_title = unique_words.iter().all(|w| title_lower.contains(w.as_str()));
 
-                let title_phrase = find_phrase_utf16(&title_nfc, &raw_words);
-                let all_in_title = title_phrase.is_some()
-                    || unique_words.iter().all(|w| title_lower.contains(w.as_str()));
-                let details_phrase = find_phrase_utf16(&details_nfc, &raw_words);
+                let details_nfc = nfc_cow(&task.details);
+                let details_lower = if details_nfc.is_ascii() {
+                    details_nfc.to_ascii_lowercase()
+                } else {
+                    details_nfc.to_lowercase()
+                };
                 let all_anywhere = all_in_title
-                    || details_phrase.is_some()
                     || unique_words
                         .iter()
                         .all(|w| title_lower.contains(w.as_str()) || details_lower.contains(w.as_str()));
                 if !all_anywhere {
                     continue;
                 }
+
+                let title_phrase = if all_in_title {
+                    find_phrase_utf16_lower(&title_lower, &raw_word_vecs)
+                } else {
+                    None
+                };
+                let all_in_details = unique_words.iter().all(|w| details_lower.contains(w.as_str()));
+                let details_phrase = if all_in_details {
+                    find_phrase_utf16_lower(&details_lower, &raw_word_vecs)
+                } else {
+                    None
+                };
 
                 let title_u16_len = utf16_len(&title_nfc);
                 let rank = if title_phrase == Some((0, title_u16_len)) && title_u16_len > 0 {
@@ -1783,8 +1804,8 @@ pub fn search_tasks(workspace: &Workspace, query: &str) -> Vec<SearchHit> {
                     5
                 };
 
-                let title_matches = find_word_matches_utf16(&title_nfc, &unique_words);
-                let details_matches_all = find_word_matches_utf16(&details_nfc, &unique_words);
+                let title_matches = find_word_matches_utf16_lower(&title_lower, &unique_word_vecs);
+                let details_matches_all = find_word_matches_utf16_lower(&details_lower, &unique_word_vecs);
                 let first_match = details_phrase.or_else(|| details_matches_all.first().copied());
 
                 let (excerpt, excerpt_matches) = if details_nfc.is_empty() {
@@ -1834,7 +1855,12 @@ pub fn search_tasks(workspace: &Workspace, query: &str) -> Vec<SearchHit> {
                         end -= 1;
                     }
                     let preview = slice_utf16(&details_nfc, start, end);
-                    let mut em = find_word_matches_utf16(&preview, &unique_words);
+                    let preview_lower = if preview.is_ascii() {
+                        preview.to_ascii_lowercase()
+                    } else {
+                        preview.to_lowercase()
+                    };
+                    let mut em = find_word_matches_utf16_lower(&preview_lower, &unique_word_vecs);
                     let lead = if start > 0 { "…" } else { "" };
                     let trail = if end < dlen { "…" } else { "" };
                     if start > 0 {
@@ -1857,7 +1883,7 @@ pub fn search_tasks(workspace: &Workspace, query: &str) -> Vec<SearchHit> {
                     list_id: list.id.clone(),
                     task_id: task.id.clone(),
                     rank,
-                    title: title_nfc,
+                    title: title_nfc.into_owned(),
                     excerpt,
                     title_matches,
                     excerpt_matches,
@@ -2778,9 +2804,19 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
         }
     }
 
-    fit_workspace_limits(&mut next, now_ms)?;
+    if !next
+        .selected_id
+        .as_deref()
+        .is_some_and(|sid| next.categories.iter().any(|c| c.id == sid))
+    {
+        next.selected_id = next.categories.first().map(|c| c.id.clone());
+    }
     stamp_version(&mut next);
-    normalize_workspace(next)
+    fit_workspace_limits(&mut next, now_ms)?;
+    if !validate_state(&next) {
+        return Err(CoreError::InvalidInput("Invalid workspace state.".to_string()));
+    }
+    Ok(next)
 }
 
 fn withdraw_next_occurrence(tasks: &mut Vec<Item>, tidx: usize) {

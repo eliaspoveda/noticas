@@ -73,6 +73,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         void loadImageAsync(String listSharedId, JSONObject imageRef, Consumer<byte[]> onLoaded);
     }
 
+    private static final Object PAYLOAD_LIST_UPDATE = new Object();
     private final Listener listener;
     private final UiStyle.Fonts fonts;
     private ThemePalette palette;
@@ -96,23 +97,81 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         this.listener = listener;
     }
 
+    void setHapticsEnabled(boolean haptics) {
+        this.hapticsEnabled = haptics;
+    }
+
+    private static boolean jsonEquals(Object a, Object b) {
+        if (a == b) return true;
+        if (a == null || b == null) return false;
+        if (a instanceof JSONObject && b instanceof JSONObject) {
+            JSONObject ja = (JSONObject) a;
+            JSONObject jb = (JSONObject) b;
+            if (ja.length() != jb.length()) return false;
+            java.util.Iterator<String> keys = ja.keys();
+            while (keys.hasNext()) {
+                String k = keys.next();
+                if (!jb.has(k) || !jsonEquals(ja.opt(k), jb.opt(k))) return false;
+            }
+            return true;
+        }
+        if (a instanceof JSONArray && b instanceof JSONArray) {
+            JSONArray aa = (JSONArray) a;
+            JSONArray ab = (JSONArray) b;
+            if (aa.length() != ab.length()) return false;
+            for (int i = 0; i < aa.length(); i++) {
+                if (!jsonEquals(aa.opt(i), ab.opt(i))) return false;
+            }
+            return true;
+        }
+        if (a instanceof Number && b instanceof Number) {
+            Number na = (Number) a;
+            Number nb = (Number) b;
+            return na.longValue() == nb.longValue() && Double.compare(na.doubleValue(), nb.doubleValue()) == 0;
+        }
+        return a.equals(b);
+    }
+
     void update(
             JSONArray categoryLists, boolean tabletMode, boolean wideColumns, boolean use24Hour,
             boolean workspaceHasAnyTasks, ThemePalette palette, boolean haptics) {
+        boolean displayConfigChanged = this.tabletMode != tabletMode
+                || this.wideColumns != wideColumns
+                || this.use24Hour != use24Hour
+                || this.workspaceHasAnyTasks != workspaceHasAnyTasks
+                || this.palette != palette
+                || this.hapticsEnabled != haptics;
         this.tabletMode = tabletMode;
         this.wideColumns = wideColumns;
         this.use24Hour = use24Hour;
         this.workspaceHasAnyTasks = workspaceHasAnyTasks;
         this.palette = palette;
         this.hapticsEnabled = haptics;
-        lists.clear();
+
+        List<JSONObject> oldLists = new ArrayList<>(lists);
+        List<JSONObject> nextLists = new ArrayList<>();
         if (categoryLists != null) {
             for (int i = 0; i < categoryLists.length(); i++) {
                 JSONObject l = categoryLists.optJSONObject(i);
-                if (l != null) lists.add(l);
+                if (l != null) nextLists.add(l);
             }
         }
-        notifyDataSetChanged();
+        DiffUtil.DiffResult diff = DiffUtil.calculateDiff(new DiffUtil.Callback() {
+            @Override public int getOldListSize() { return oldLists.size(); }
+            @Override public int getNewListSize() { return nextLists.size(); }
+            @Override public boolean areItemsTheSame(int o, int n) {
+                return oldLists.get(o).optString("id").equals(nextLists.get(n).optString("id"));
+            }
+            @Override public boolean areContentsTheSame(int o, int n) {
+                return !displayConfigChanged && jsonEquals(oldLists.get(o), nextLists.get(n));
+            }
+            @Override public Object getChangePayload(int o, int n) {
+                return PAYLOAD_LIST_UPDATE;
+            }
+        });
+        lists.clear();
+        lists.addAll(nextLists);
+        diff.dispatchUpdatesTo(this);
     }
 
     void stopAllRefreshIndicators() {
@@ -250,7 +309,20 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
     }
 
     @Override
+    public void onBindViewHolder(@NonNull PageHolder h, int position, @NonNull List<Object> payloads) {
+        if (payloads.isEmpty()) {
+            onBindViewHolder(h, position);
+            return;
+        }
+        bindPage(h, position, true);
+    }
+
+    @Override
     public void onBindViewHolder(@NonNull PageHolder h, int position) {
+        bindPage(h, position, false);
+    }
+
+    private void bindPage(@NonNull PageHolder h, int position, boolean inPlacePayload) {
         Context ctx = h.page.getContext();
         JSONObject list = lists.get(position);
         String listId = list.optString("id");
@@ -259,14 +331,16 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         boolean isShared = !list.optString("sharedId").isEmpty();
 
         ViewGroup.LayoutParams lp = h.page.getLayoutParams();
+        int targetWidth = tabletMode ? UiStyle.dp(ctx, wideColumns ? 438 : 334) : ViewGroup.LayoutParams.MATCH_PARENT;
+        if (lp.width != targetWidth) {
+            lp.width = targetWidth;
+            h.page.setLayoutParams(lp);
+        }
         if (tabletMode) {
-            lp.width = UiStyle.dp(ctx, wideColumns ? 438 : 334);
             h.page.setPadding(UiStyle.dp(ctx, 9), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 9), 0);
         } else {
-            lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
             h.page.setPadding(0, 0, 0, 0);
         }
-        h.page.setLayoutParams(lp);
         h.page.setBackgroundColor(palette.background);
 
         h.srl.setColorSchemeColors(palette.accent);
@@ -278,18 +352,33 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             h.rv.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 24));
         } else if (listId.equals(renamingListId)) {
             h.tabletHead.setVisibility(View.VISIBLE);
-            bindRenameHead(ctx, h.tabletHead, listName);
+            if (!inPlacePayload || renameField == null || !renameField.isAttachedToWindow()) {
+                bindRenameHead(ctx, h.tabletHead, listName);
+            }
             h.rv.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 96));
         } else {
             h.tabletHead.setVisibility(View.GONE);
-            h.tabletHead.removeAllViews();
+            if (h.tabletHead.getChildCount() > 0) h.tabletHead.removeAllViews();
             // 16dp top padding below list-tabs hairline, 12dp board gutter, 96dp bottom clearance above FAB
             h.rv.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 96));
         }
 
-        h.listAdapter.bindList(list, use24Hour);
+        if (h.boundListId != null && !h.boundListId.equals(listId) && pagesByList.get(h.boundListId) == h.listAdapter) {
+            pagesByList.remove(h.boundListId);
+        }
+        h.boundListId = listId;
         h.listAdapter.recycler = h.rv;
         pagesByList.put(listId, h.listAdapter);
+        h.listAdapter.bindList(list, use24Hour);
+    }
+
+    @Override
+    public void onViewRecycled(@NonNull PageHolder h) {
+        super.onViewRecycled(h);
+        if (h.boundListId != null && pagesByList.get(h.boundListId) == h.listAdapter) {
+            pagesByList.remove(h.boundListId);
+        }
+        h.boundListId = null;
     }
 
     private final java.util.Map<String, SingleListAdapter> pagesByList = new java.util.HashMap<>();
@@ -410,22 +499,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         SingleListAdapter page = pagesByList.get(listId);
         if (page == null || page.recycler == null || page.currentList == null
                 || !listId.equals(page.currentList.optString("id"))) return;
+        page.pendingScrollTaskId = taskId;
         RecyclerView rv = page.recycler;
-        rv.post(() -> {
-            if (!rv.isAttachedToWindow()) return;
-            int pos = 0;
-            if (taskId != null && !taskId.isEmpty()) {
-                for (int i = 0; i < page.rows.size(); i++) {
-                    if (taskId.equals(page.rows.get(i).taskId)) {
-                        pos = i;
-                        break;
-                    }
-                }
-            }
-            RecyclerView.LayoutManager lm = rv.getLayoutManager();
-            if (lm instanceof LinearLayoutManager) ((LinearLayoutManager) lm).scrollToPositionWithOffset(pos, 0);
-            else rv.scrollToPosition(pos);
-        });
+        rv.post(() -> page.scrollToTaskIfPresent(taskId));
     }
 
     /** The cleared list's celebration, on its open tasks' card while the last row waits to move. */
@@ -503,6 +579,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         final SwipeRefreshLayout srl;
         final RecyclerView rv;
         final SingleListAdapter listAdapter;
+        String boundListId;
 
         PageHolder(LinearLayout page, LinearLayout tabletHead, SwipeRefreshLayout srl,
                    RecyclerView rv, SingleListAdapter listAdapter) {
@@ -719,6 +796,27 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         private JSONObject currentList;
         private boolean is24Hour = true;
         RecyclerView recycler;
+        String pendingScrollTaskId;
+
+        void scrollToTaskIfPresent(String taskId) {
+            if (recycler == null || !recycler.isAttachedToWindow()) return;
+            int pos = -1;
+            if (taskId != null && !taskId.isEmpty()) {
+                for (int i = 0; i < rows.size(); i++) {
+                    if (taskId.equals(rows.get(i).taskId)) {
+                        pos = i;
+                        break;
+                    }
+                }
+                if (pos < 0) return;
+            } else {
+                pos = 0;
+            }
+            pendingScrollTaskId = null;
+            RecyclerView.LayoutManager lm = recycler.getLayoutManager();
+            if (lm instanceof LinearLayoutManager) ((LinearLayoutManager) lm).scrollToPositionWithOffset(pos, 0);
+            else recycler.scrollToPosition(pos);
+        }
 
         // .list-cleared .cleared-card: a band of accent light sweeps across the open tasks' card (480ms from 34ms),
         // then the card glows at its edge and surface (700ms from 244ms, peaking at 12%).
@@ -816,6 +914,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             // An off-screen page told of the change lays itself out again once it is back on screen.
             if (otherList && recycler != null) {
                 RecyclerView rv = recycler;
+                rv.scrollToPosition(0);
                 rv.requestLayout();
                 rv.post(rv::requestLayout);
             }
@@ -974,6 +1073,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             rows.clear();
             rows.addAll(next);
             diff.dispatchUpdatesTo(this);
+            if (pendingScrollTaskId != null && recycler != null) {
+                String pendingId = pendingScrollTaskId;
+                recycler.post(() -> scrollToTaskIfPresent(pendingId));
+            }
             if (recycler != null) recycler.post(this::updateNoteClamps);
         }
 

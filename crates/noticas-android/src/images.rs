@@ -119,25 +119,72 @@ pub(crate) fn forget(dir: &Path) {
     TOLD_SHARED_FULL.store(false, Ordering::Relaxed);
 }
 
+fn has_non_starter_images(ws: &Workspace) -> bool {
+    for cat in &ws.categories {
+        for list in &cat.lists {
+            for item in &list.tasks {
+                if item.images.iter().flatten().any(|img| !is_starter_image(img)) {
+                    return true;
+                }
+            }
+        }
+    }
+    for entry in &ws.trash {
+        if entry.kind == "task" {
+            if entry
+                .entity
+                .get("images")
+                .and_then(|v| v.as_array())
+                .is_some_and(|a| !a.is_empty())
+            {
+                return true;
+            }
+            if let Some(ref children) = entry.children {
+                if children
+                    .iter()
+                    .any(|c| c.images.iter().flatten().any(|img| !is_starter_image(img)))
+                {
+                    return true;
+                }
+            }
+        } else if entry.entity.get("tasks").is_some() || entry.entity.get("lists").is_some() {
+            return true;
+        }
+    }
+    false
+}
+
 /// Queues what a change made here owes the server: each picture in a folder it wasn't in before, as a picture just
 /// added, or one that moved between this account's lists and a shared list.
 pub(crate) fn note_change(dir: &Path, before: &Workspace, after: &Workspace) {
-    let _q = queue_lock();
-    let was = placed(before);
+    if !has_non_starter_images(after) {
+        return;
+    }
     let now = placed(after);
-    let mut queue = read_queue(dir);
-    let mut changed = false;
+    if now.is_empty() {
+        return;
+    }
+    let was = placed(before);
+    let mut newly_owed: Vec<Owed> = Vec::new();
     for (id, (_, folders)) in &now {
         let old = was.get(id).map(|(_, f)| f);
         for folder in folders {
             if old.is_some_and(|f| f.contains(folder)) {
                 continue;
             }
-            let owed = Owed { id: id.clone(), folder: folder.clone() };
-            if !queue.contains(&owed) {
-                queue.push(owed);
-                changed = true;
-            }
+            newly_owed.push(Owed { id: id.clone(), folder: folder.clone() });
+        }
+    }
+    if newly_owed.is_empty() {
+        return;
+    }
+    let _q = queue_lock();
+    let mut queue = read_queue(dir);
+    let mut changed = false;
+    for owed in newly_owed {
+        if !queue.contains(&owed) {
+            queue.push(owed);
+            changed = true;
         }
     }
     if changed {

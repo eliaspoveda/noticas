@@ -109,6 +109,10 @@ final class CategoryBarView extends LinearLayout {
         if (on != null) on.setBackgroundColor(palette.hoverHighlight);
     }
 
+    void setHapticsEnabled(boolean haptics) {
+        this.hapticsEnabled = haptics;
+    }
+
     boolean isShownOnPhone(JSONArray categories, boolean tabletMode) {
         return !tabletMode && categories != null && categories.length() >= 2;
     }

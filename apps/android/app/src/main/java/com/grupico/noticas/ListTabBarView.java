@@ -98,6 +98,10 @@ public final class ListTabBarView extends LinearLayout {
         return rawName == null ? "" : rawName.trim();
     }
 
+    void setHapticsEnabled(boolean haptics) {
+        this.hapticsEnabled = haptics;
+    }
+
     void update(
             JSONArray lists, int selectedIndex, boolean showMenuButton,
             ThemePalette palette, UiStyle.Fonts fonts, boolean haptics, long nowMs) {

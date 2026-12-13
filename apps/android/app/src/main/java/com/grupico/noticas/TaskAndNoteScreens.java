@@ -1429,7 +1429,7 @@ final class TaskAndNoteScreens {
                         target = from;
                         startY = ev.getRawY();
                         v.getParent().requestDisallowInterceptTouchEvent(true);
-                        if (haptics) v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                        if (haptics) v.performHapticFeedback(UiStyle.haptic("pickup"));
                         oldBg = row.getBackground();
                         row.setBackground(UiStyle.sharpBox(p.background, p.accent, UiStyle.dp(v.getContext(), 2)));
                         row.setElevation(UiStyle.dp(v.getContext(), 6));
@@ -1449,7 +1449,7 @@ final class TaskAndNoteScreens {
                         }
                         if (t != target) {
                             target = t;
-                            if (haptics) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                            if (haptics) v.performHapticFeedback(UiStyle.haptic("slot"));
                             int h = row.getHeight();
                             for (int i = 0; i < rows.size(); i++) {
                                 if (i == from) continue;

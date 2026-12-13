@@ -194,6 +194,23 @@ final class UiStyle {
                 .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start();
     }
 
+    /**
+     * The web's pulse kinds as system feedback, as the WebView bridge mapped them: "step" when a swipe or drag crosses
+     * into another list or category, "slot" when dragging moves the other items aside, "pickup" when a held item lifts.
+     */
+    static int haptic(String kind) {
+        boolean u = android.os.Build.VERSION.SDK_INT >= 34;
+        switch (kind) {
+            case "confirm": return android.view.HapticFeedbackConstants.CONFIRM;
+            case "reject": return android.view.HapticFeedbackConstants.REJECT;
+            case "pickup": return u ? android.view.HapticFeedbackConstants.DRAG_START : android.view.HapticFeedbackConstants.LONG_PRESS;
+            case "slot": return u ? android.view.HapticFeedbackConstants.SEGMENT_FREQUENT_TICK : android.view.HapticFeedbackConstants.CLOCK_TICK;
+            case "step": return u ? android.view.HapticFeedbackConstants.SEGMENT_TICK : android.view.HapticFeedbackConstants.CLOCK_TICK;
+            case "threshold": return u ? android.view.HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE : android.view.HapticFeedbackConstants.CONTEXT_CLICK;
+            default: return android.view.HapticFeedbackConstants.CLOCK_TICK;
+        }
+    }
+
     /** Icon buttons light a --hover square while pressed. */
     static android.graphics.drawable.Drawable pressedSquare(ThemePalette p) {
         android.graphics.drawable.StateListDrawable d = new android.graphics.drawable.StateListDrawable();

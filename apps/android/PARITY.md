@@ -33,13 +33,14 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
       swipe down to dismiss (sheet-swipe.js: 10px start, close past 30% or 0.4px/ms); Back with keyboard open closes.
 - [ ] Card-to-page morph for saved tasks/notes (card-page-motion.js, 340ms cubic(.3,0,.1,1)).
 - [x] List picker and category manager slide up from the bottom (200ms/260ms --ease).
-- [ ] Drag and drop: 350ms hold, ghost 1.04 + 2px accent outline, placeholder gap, rows move 160ms, parent carries
+- [~] Drag and drop: done: ghost 1.04 + 2px accent outline, rows move 160ms, pickup/slot haptics, subtask handles on
+      the task page. Open: 350ms hold (system long press now), placeholder gap, parent carries
       subtasks, sideways indent/outdent, drop into/out of Completed, hold over a tab/category 500ms to open it, edge
       paging 650ms; haptics pickup/slot/confirm. List tabs draggable (tabs shift 190ms).
 - [x] Tapping a list tab glides straight to it (190-310ms); native passed every list.
 - [x] Swipe between lists: 30% or 0.3px/ms fling, one list at most; step haptic on landing.
 - [x] Completed section opens 300ms cubic(.2,0,0,1) / closes 240ms, triangle rotates, "Show more" after 100.
-- [~] Category bar pulse (done; pressed --hover on other tabs open): highlight .6→1.08→1 with fade, icon 1→1.16→1 (340ms); pressed --hover on other tabs.
+- [x] Category bar pulse and pressed --hover on the other tabs: highlight .6→1.08→1 with fade, icon 1→1.16→1 (340ms); pressed --hover on other tabs.
 - [ ] Banners: share invite at the top under the tabs with Accept/Decline, pulse + chime; recovery reminder,
       What's new, notification prompt, storage warning, sync/update notices.
 - [x] Popover menus: --ease interpolator, pivot at anchor edge, 105ms ease-in exit. Dialogs: dialog-in 200ms.
@@ -83,7 +84,8 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
       keeps its shape, subtask indent only under its parent; the empty-list hint is centred on phones as on the web; an
       empty category shows the dashed "+ Add list" slot; notes share the list's height as note-clamp.js does; untitled
       note text at 13px in ink; the tab strip's 48px tabs, gap under the title, 12px right inset and edge fade.
-- [~] Haptics: confirm only on complete (done); step (SEGMENT_TICK) on list landing.
+- [x] Haptics: confirm only on complete; step (SEGMENT_TICK) on list landing and category change; pickup and slot
+      in drags, as the WebView bridge mapped them.
 - [ ] Back button order (W app.js:7239-7256): cancel drag, dialog dirty check, sign-in → landing.
 
 ## Also fixed on the way

@@ -490,7 +490,7 @@ public final class MainActivity extends Activity
                         int pos = boardLayoutManager.getPosition(snapped);
                         if (pos >= 0 && pos < boardAdapter.getItemCount()) {
                             if (pos != currentListIndex && hapticsEnabled) {
-                                rv.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                                rv.performHapticFeedback(UiStyle.haptic("step"));
                             }
                             currentListIndex = pos;
                             saveActiveListForCurrentCategory();

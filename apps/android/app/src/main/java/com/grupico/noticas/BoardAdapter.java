@@ -156,7 +156,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         rv.setAdapter(listAdapter);
         // Completed rows revealed by opening the section run their own fade; the stock add fade would wait for
         // the moves and then override it.
-        rv.setItemAnimator(new androidx.recyclerview.widget.DefaultItemAnimator() {
+        androidx.recyclerview.widget.DefaultItemAnimator rowAnimator = new androidx.recyclerview.widget.DefaultItemAnimator() {
             @Override
             public boolean animateAdd(RecyclerView.ViewHolder holder) {
                 if (holder.itemView.getTag() == REVEAL_TAG) {
@@ -166,7 +166,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 }
                 return super.animateAdd(holder);
             }
-        });
+        };
+        // Rows make way for a dragged one in 160ms, as the web's do.
+        rowAnimator.setMoveDuration(160);
+        rv.setItemAnimator(rowAnimator);
         listAdapter.createDragHelper().attachToRecyclerView(rv);
 
         srl.addView(rv, new ViewGroup.LayoutParams(
@@ -1293,8 +1296,15 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 @Override
                 public void onSelectedChanged(RecyclerView.ViewHolder viewHolder, int actionState) {
                     super.onSelectedChanged(viewHolder, actionState);
-                    if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && viewHolder != null && hapticsEnabled) {
-                        viewHolder.itemView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                    if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && viewHolder != null) {
+                        // The held row lifts like the web's drag ghost: 1.04, a 2px accent outline, over the others.
+                        View v = viewHolder.itemView;
+                        if (hapticsEnabled) v.performHapticFeedback(UiStyle.haptic("pickup"));
+                        android.graphics.drawable.GradientDrawable outline = new android.graphics.drawable.GradientDrawable();
+                        outline.setColor(0x00000000);
+                        outline.setStroke(UiStyle.dp(v.getContext(), 2), palette.accent);
+                        v.setForeground(outline);
+                        v.animate().scaleX(1.04f).scaleY(1.04f).setDuration(160).setInterpolator(EASE_MOVE).start();
                     }
                 }
 
@@ -1308,6 +1318,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     if ((target.type != ITEM_TASK && target.type != ITEM_NOTE) || target.done) return false;
                     if (dragFrom == -1) dragFrom = from;
                     dragTo = to;
+                    if (hapticsEnabled) rv.performHapticFeedback(UiStyle.haptic("slot"));
                     Collections.swap(rows, from, to);
                     notifyItemMoved(from, to);
                     return true;
@@ -1318,6 +1329,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 @Override
                 public void clearView(@NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder vh) {
                     super.clearView(rv, vh);
+                    vh.itemView.setForeground(null);
+                    vh.itemView.animate().scaleX(1f).scaleY(1f).setDuration(160).setInterpolator(EASE_MOVE).start();
                     if (dragFrom != -1 && dragTo != -1 && dragFrom != dragTo && dragTo < rows.size()) {
                         if (hapticsEnabled) {
                             vh.itemView.performHapticFeedback(HapticFeedbackConstants.GESTURE_END);

@@ -143,6 +143,10 @@ final class CategoryBarView extends LinearLayout {
                 highlight.setBackgroundColor(palette.selection);
                 pill.addView(highlight, new FrameLayout.LayoutParams(
                         FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            } else {
+                // Another category's tab lights --hover while pressed.
+                pill.setDuplicateParentStateEnabled(true);
+                pill.setBackground(UiStyle.pressedSquare(palette));
             }
             NoticasIcons.IconView icon = new NoticasIcons.IconView(
                     ctx, NoticasIcons.resolveCategoryIcon(cat), 22f,
@@ -166,7 +170,7 @@ final class CategoryBarView extends LinearLayout {
             if (isActive && selectionChanged) pulse(highlight, icon);
 
             slot.setOnClickListener(v -> {
-                if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                if (hapticsEnabled) v.performHapticFeedback(UiStyle.haptic("step"));
                 listener.onSelectCategory(cid);
             });
             slot.setOnLongClickListener(v -> {
@@ -207,7 +211,7 @@ final class CategoryBarView extends LinearLayout {
 
             final List<JSONObject> overflowCopy = new ArrayList<>(hidden);
             moreSlot.setOnClickListener(v -> {
-                if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                if (hapticsEnabled) v.performHapticFeedback(UiStyle.haptic("step"));
                 listener.onMoreCategories(v, overflowCopy);
             });
             moreSlot.setOnLongClickListener(v -> {

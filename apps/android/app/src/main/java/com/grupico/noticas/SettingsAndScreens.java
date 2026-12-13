@@ -128,6 +128,16 @@ final class SettingsAndScreens {
     private static final android.view.animation.Interpolator PAGE_EASE =
             new android.view.animation.PathInterpolator(0.2f, 0.75f, 0.25f, 1f);
 
+    // app.js noticasBack: Back while a category is being dragged in the manager cancels the drag first.
+    private static Runnable cancelManagerDrag;
+
+    private static boolean cancelManagerDrag() {
+        Runnable c = cancelManagerDrag;
+        if (c == null) return false;
+        c.run();
+        return true;
+    }
+
     private static void showSettingsAt(Context ctx, Host host, String initialSubpage) {
         final List<String> pageStack = new ArrayList<>();
         pageStack.add(initialSubpage != null ? initialSubpage : "root");
@@ -140,6 +150,7 @@ final class SettingsAndScreens {
         Dialog dlg = new Dialog(ctx, android.R.style.Theme_NoTitleBar) {
             @Override
             public void onBackPressed() {
+                if (cancelManagerDrag()) return;
                 if (pageStack.size() > 1) {
                     pageStack.remove(pageStack.size() - 1);
                     renderSettingsTop(ctx, host, container, pageStack, this, -1);
@@ -1931,9 +1942,14 @@ final class SettingsAndScreens {
         };
         dlg.setOnKeyListener((d, keyCode, ev) -> {
             if (keyCode != android.view.KeyEvent.KEYCODE_BACK) return false;
-            if (ev.getAction() == android.view.KeyEvent.ACTION_UP) slideDown[0].run();
+            if (ev.getAction() == android.view.KeyEvent.ACTION_UP && !cancelManagerDrag()) slideDown[0].run();
             return true;
         });
+        if (dlg instanceof UiStyle.PageDialog) {
+            ((UiStyle.PageDialog) dlg).onBack = () -> {
+                if (!cancelManagerDrag()) slideDown[0].run();
+            };
+        }
         // The full-screen manager sounds as it slides in and out, as the web's does.
         Sounds.play("bladeOpen");
         dlg.setOnDismissListener(d -> {
@@ -2101,9 +2117,25 @@ final class SettingsAndScreens {
                 ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0) {
             private int draggedTo = -1;
             private String draggedId = null;
+            private boolean cancelled;
 
             @Override
             public boolean isLongPressDragEnabled() { return true; }
+
+            @Override
+            public void onSelectedChanged(RecyclerView.ViewHolder vh, int state) {
+                super.onSelectedChanged(vh, state);
+                if (state != ItemTouchHelper.ACTION_STATE_DRAG) return;
+                cancelled = false;
+                cancelManagerDrag = () -> {
+                    cancelled = true;
+                    long t = android.os.SystemClock.uptimeMillis();
+                    android.view.MotionEvent cancel = android.view.MotionEvent.obtain(t, t,
+                            android.view.MotionEvent.ACTION_CANCEL, 0, 0, 0);
+                    rv.dispatchTouchEvent(cancel);
+                    cancel.recycle();
+                };
+            }
 
             @Override
             public boolean onMove(@NonNull RecyclerView r, @NonNull RecyclerView.ViewHolder vh, @NonNull RecyclerView.ViewHolder target) {
@@ -2123,6 +2155,21 @@ final class SettingsAndScreens {
             @Override
             public void clearView(@NonNull RecyclerView r, @NonNull RecyclerView.ViewHolder vh) {
                 super.clearView(r, vh);
+                cancelManagerDrag = null;
+                if (cancelled) {
+                    // Put the rows back in the board's order.
+                    cancelled = false;
+                    draggedId = null;
+                    draggedTo = -1;
+                    items.clear();
+                    JSONArray now = host.currentBoard() != null ? host.currentBoard().optJSONArray("categories") : null;
+                    for (int i = 0; now != null && i < now.length(); i++) {
+                        JSONObject c = now.optJSONObject(i);
+                        if (c != null) items.add(c);
+                    }
+                    adapter.notifyDataSetChanged();
+                    return;
+                }
                 if (draggedId != null && draggedTo >= 0) {
                     try {
                         host.dispatch(new JSONObject()

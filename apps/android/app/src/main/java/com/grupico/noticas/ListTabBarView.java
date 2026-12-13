@@ -67,12 +67,15 @@ public final class ListTabBarView extends LinearLayout {
         scrollView.setOverScrollMode(OVER_SCROLL_NEVER);
         scrollView.setClipToPadding(false);
         scrollView.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 4), 0);
+        // The strip fades out at an edge it can scroll past, over 24px (--tab-fade-width).
+        scrollView.setHorizontalFadingEdgeEnabled(true);
+        scrollView.setFadingEdgeLength(UiStyle.dp(ctx, 24));
 
         strip = new TabStripLayout(ctx);
         scrollView.addView(strip, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        addView(scrollView, new LayoutParams(0, UiStyle.dp(ctx, 44), 1f));
+        addView(scrollView, new LayoutParams(0, UiStyle.dp(ctx, 48), 1f));
 
         menuBtn = new NoticasIcons.IconView(ctx, "dots-vertical", 20f, palette.muted);
         menuBtn.setContentDescription("List options");
@@ -81,8 +84,8 @@ public final class ListTabBarView extends LinearLayout {
             if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             listener.onOpenCurrentListMenu(v);
         });
-        LayoutParams mlp = new LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44));
-        mlp.rightMargin = UiStyle.dp(ctx, 8);
+        LayoutParams mlp = new LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 48));
+        mlp.rightMargin = UiStyle.dp(ctx, 12);
         addView(menuBtn, mlp);
     }
 
@@ -143,8 +146,8 @@ public final class ListTabBarView extends LinearLayout {
         Context ctx = getContext();
         int padH = UiStyle.dp(ctx, 12);
         int maxTabW = UiStyle.dp(ctx, 210);
-        int minTabW = UiStyle.dp(ctx, 44);
-        int tabH = UiStyle.dp(ctx, 44);
+        int minTabW = UiStyle.dp(ctx, 48);
+        int tabH = UiStyle.dp(ctx, 48);
 
         for (int i = 0; i < count; i++) {
             JSONObject list = lists.optJSONObject(i);
@@ -205,7 +208,7 @@ public final class ListTabBarView extends LinearLayout {
             if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             listener.onAddList();
         });
-        strip.addView(addBtn, new LayoutParams(UiStyle.dp(ctx, 44), tabH));
+        strip.addView(addBtn, new LayoutParams(UiStyle.dp(ctx, 48), tabH));
 
         strip.setIndicatorState(activeIndex, 0f, palette.accent);
         invalidate();

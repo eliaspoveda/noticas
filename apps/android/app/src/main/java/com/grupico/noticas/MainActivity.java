@@ -450,8 +450,11 @@ public final class MainActivity extends Activity
 
         // List tab navigation bar (.list-navigation)
         listTabBar = new ListTabBarView(this, palette, fonts, this);
-        boardColumn.addView(listTabBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // 8dp under the title row, as .list-navigation's 4px margin below the 52px top bar puts it.
+        LinearLayout.LayoutParams tblp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tblp.topMargin = UiStyle.dp(this, 5);
+        boardColumn.addView(listTabBar, tblp);
 
         // Main board area: horizontal list pager (phone) or side-by-side columns (tablet) + empty state
         boardArea = new FrameLayout(this);

@@ -3348,7 +3348,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     --task-detail-spacing:var(--space-1);
     --note-text-lines:9
   }
-  :root:not([data-platform="android"]) :is(.task .task-check>span,.list-head,.completed-toggle) {
+  :root:not([data-platform="android"]) :is(.task .task-check>span,.task-edit-tools,.list-head,.completed-toggle) {
     --task-ring-size:17px
   }
   :root:not([data-platform="android"]) .task .task-check>span {
@@ -4452,6 +4452,14 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 .task-edit-tools>.image-field-add { margin-inline-start:calc(-1 * var(--tool-pad)) }
 .task-edit-tools>.image-field-add[hidden] { display:none }
 .task-edit-tools>.image-field-add[hidden]+.task-reminder-row { margin-inline-start:calc(-1 * var(--tool-pad)) }
+/* Under Add subtask the first icon stands in the column of the subtask's box above it. That box is drawn at .84 of its
+   ring, smaller than the 18px icon, so the icon steps back by half the difference to share its centre. */
+:is(.task-subtask-editor,.task-edit-panel:has(.task-subtask-prompt)) .task-edit-tools {
+  --tool-shift:calc((18px - var(--task-ring-size,var(--task-circle-size)) * .84) / 2)
+}
+:is(.task-subtask-editor,.task-edit-panel:has(.task-subtask-prompt)) .task-edit-tools>:is(.image-field-add,.image-field-add[hidden]+.task-reminder-row) {
+  margin-inline-start:calc(-1 * var(--tool-pad) - var(--tool-shift))
+}
 .mouse-hover .task-edit-tools>.image-field-add:hover { color:var(--ink) }
 /* Here the bell is a small icon beside Add image, so it lights the same box Add image does on hover. */
 .task-edit-tools .task-inline-reminder::after { display:block }

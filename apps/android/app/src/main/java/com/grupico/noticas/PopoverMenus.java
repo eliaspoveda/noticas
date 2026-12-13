@@ -40,6 +40,16 @@ final class PopoverMenus {
 
     private static PopupWindow showAnchored(
             View anchor, View content, int minWidthDp, ThemePalette palette, boolean alignRight) {
+        return showAnchored(anchor, content, minWidthDp, palette, alignRight, false);
+    }
+
+    /**
+     * With {@code keepKeyboard}, the menu leaves the phone's keyboard to the field being typed in: it still takes
+     * taps and Back, but does not become the keyboard's target, so a keyboard that is up stays up under it, as the
+     * web's menu leaves the focus in the field (image-views.js chooseImageSource).
+     */
+    private static PopupWindow showAnchored(
+            View anchor, View content, int minWidthDp, ThemePalette palette, boolean alignRight, boolean keepKeyboard) {
         Context ctx = anchor.getContext();
         int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
         int screenH = ctx.getResources().getDisplayMetrics().heightPixels;
@@ -108,6 +118,7 @@ final class PopoverMenus {
         pw.setBackgroundDrawable(new ColorDrawable(0x00000000));
         pw.setElevation(0f);
         pw.setOutsideTouchable(true);
+        if (keepKeyboard) pw.setInputMethodMode(PopupWindow.INPUT_METHOD_NOT_NEEDED);
         pw.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y);
 
         // The menu grows out of its trigger's side and edge (transform-origin at the anchor), 165ms --ease.
@@ -433,7 +444,8 @@ final class PopoverMenus {
             if (holder[0] != null) holder[0].dismiss();
             onChooseImages.run();
         }));
-        holder[0] = showAnchored(anchor, col, 180, p, true);
+        // Opened while a task or note is typed, it keeps the keyboard up for the typing to go on.
+        holder[0] = showAnchored(anchor, col, 180, p, true, true);
     }
 
     /** 1-item `⋮` delete menu inside `#task-screen` and `#note-screen` (Section 1.2b). */

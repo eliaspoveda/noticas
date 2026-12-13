@@ -306,8 +306,9 @@ public final class MainActivity extends Activity
         drainReminderActions();
         if (toasts != null) toasts.resume();
         if (BuildConfig.AUTHENTICATED && signedIn) {
-            requestSync();
+            requestSync(true);
         }
+        watchNetwork(true);
         // While in view, other devices' changes are looked for every 20 s, as the web app does (sync.wake).
         mainHandler.removeCallbacks(periodicSync);
         mainHandler.postDelayed(periodicSync, 20_000L);
@@ -326,6 +327,12 @@ public final class MainActivity extends Activity
         Sounds.release();
         mainHandler.removeCallbacks(periodicSync);
         if (toasts != null) toasts.pause();
+        watchNetwork(false);
+        // Leaving Noticas sends what was changed here, the category chosen included, before Android may close it.
+        if (BuildConfig.AUTHENTICATED && signedIn && board != null) {
+            mainHandler.removeCallbacks(editSync);
+            requestSync();
+        }
         super.onStop();
     }
 
@@ -365,6 +372,7 @@ public final class MainActivity extends Activity
     protected void onDestroy() {
         if (Reminders.actionsListener == reminderListener) Reminders.actionsListener = null;
         mainHandler.removeCallbacks(showSyncBarRunnable);
+        mainHandler.removeCallbacks(editSync);
         ioPool.shutdownNow();
         super.onDestroy();
     }
@@ -393,7 +401,7 @@ public final class MainActivity extends Activity
             mainHandler.post(() -> {
                 applyCoreResponse(raw);
                 if (triggerSync && BuildConfig.AUTHENTICATED && signedIn) {
-                    requestSync();
+                    requestSync(true);
                 }
             });
         });
@@ -2017,7 +2025,7 @@ public final class MainActivity extends Activity
             String raw = NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis());
             mainHandler.post(() -> {
                 applyCoreResponse(raw);
-                if (BuildConfig.AUTHENTICATED && signedIn) requestSync();
+                if (BuildConfig.AUTHENTICATED && signedIn) syncSoon();
             });
         });
     }
@@ -2205,7 +2213,7 @@ public final class MainActivity extends Activity
                 // A theme or a category chosen is a preference: it starts no sync (app.js persist(preferenceOnly)).
                 String type = action.optString("type");
                 if (BuildConfig.AUTHENTICATED && signedIn && !"theme".equals(type) && !"category.select".equals(type)) {
-                    requestSync();
+                    syncSoon();
                 }
             });
         });
@@ -2534,13 +2542,20 @@ public final class MainActivity extends Activity
     }
 
     public void requestSync() {
+        requestSync(false);
+    }
+
+    // The line at the top shows only for a check made as Noticas opens or comes back into view, and only when it
+    // takes longer than 0.8 s (app.js showSyncCheck): edits, the 20 s checks and pulls to refresh show nothing.
+    private void requestSync(boolean mayShowLine) {
         if (!BuildConfig.AUTHENTICATED || !signedIn) {
             if (boardAdapter != null) boardAdapter.stopAllRefreshIndicators();
             return;
         }
+        mainHandler.removeCallbacks(editSync);
         syncInFlight = true;
         mainHandler.removeCallbacks(showSyncBarRunnable);
-        mainHandler.postDelayed(showSyncBarRunnable, 600L);
+        if (mayShowLine) mainHandler.postDelayed(showSyncBarRunnable, 800L);
         ioPool.execute(() -> {
             String raw = NoticasCore.nativeSync(
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
@@ -2552,6 +2567,55 @@ public final class MainActivity extends Activity
                 refreshOffersCount();
             });
         });
+    }
+
+    // A change is sent 0.7 s after it is made, so a run of quick changes goes in one sync (sync.js wake(700)).
+    private final Runnable editSync = this::requestSync;
+
+    private void syncSoon() {
+        mainHandler.removeCallbacks(editSync);
+        mainHandler.postDelayed(editSync, 700L);
+    }
+
+    // While in view, the network coming back sends what waited and brings in what changed elsewhere ('online').
+    private android.net.ConnectivityManager.NetworkCallback networkCallback;
+    private boolean networkLost;
+
+    private void watchNetwork(boolean on) {
+        android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
+        if (cm == null) return;
+        if (!on) {
+            if (networkCallback != null) {
+                try {
+                    cm.unregisterNetworkCallback(networkCallback);
+                } catch (RuntimeException ignored) {}
+                networkCallback = null;
+            }
+            return;
+        }
+        if (networkCallback != null) return;
+        networkLost = cm.getActiveNetwork() == null;
+        networkCallback = new android.net.ConnectivityManager.NetworkCallback() {
+            @Override public void onAvailable(@NonNull android.net.Network network) {
+                mainHandler.post(() -> {
+                    if (!networkLost) return;
+                    networkLost = false;
+                    if (BuildConfig.AUTHENTICATED && signedIn && board != null) requestSync();
+                });
+            }
+
+            @Override public void onLost(@NonNull android.net.Network network) {
+                mainHandler.post(() -> {
+                    android.net.ConnectivityManager c = getSystemService(android.net.ConnectivityManager.class);
+                    if (c == null || c.getActiveNetwork() == null) networkLost = true;
+                });
+            }
+        };
+        try {
+            cm.registerDefaultNetworkCallback(networkCallback);
+        } catch (RuntimeException e) {
+            networkCallback = null;
+        }
     }
 
     @Override

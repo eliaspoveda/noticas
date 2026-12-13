@@ -1054,6 +1054,22 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 if (i > 0) tlp.leftMargin = gap;
                 strip.addView(tile, tlp);
             }
+            // One image keeps its own shape until it would be taller than the crop.
+            JSONObject only = total == 1 ? images.optJSONObject(0) : null;
+            double iw = only != null ? only.optDouble("width", 0) : 0, ih = only != null ? only.optDouble("height", 0) : 0;
+            if (iw > 0 && ih > 0) {
+                int max = UiStyle.dp(ctx, heightDp);
+                strip.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                    int w = r - l;
+                    if (w <= 0) return;
+                    int h = (int) Math.min(max, Math.round(w * ih / iw));
+                    ViewGroup.LayoutParams lp = v.getLayoutParams();
+                    if (lp.height != h) {
+                        lp.height = h;
+                        v.post(() -> v.setLayoutParams(lp));
+                    }
+                });
+            }
             return strip;
         }
 

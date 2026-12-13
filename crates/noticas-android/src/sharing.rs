@@ -525,6 +525,10 @@ fn may_run(key: &str, every: i64, now: i64) -> bool {
 }
 
 /// Milliseconds since 1970 of a timestamp as Postgres sends it, such as `2026-12-13T14:20:00.123456+00:00`.
+pub(crate) fn timestamp_ms(t: &str) -> Option<i64> {
+    chrono_ms(t)
+}
+
 fn chrono_ms(t: &str) -> Option<i64> {
     let b = t.as_bytes();
     let num = |a: usize, n: usize| -> Option<i64> { t.get(a..a + n)?.parse().ok() };

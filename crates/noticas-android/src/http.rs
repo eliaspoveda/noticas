@@ -393,6 +393,41 @@ impl SupabaseClient {
         Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
     }
 
+    /// The picture files in a folder with when each was uploaded (ms; 0 when the server doesn't say).
+    pub fn list_image_files(&self, token: &str, folder: &str) -> Result<Vec<(String, Option<String>)>, HttpError> {
+        let mut out = Vec::new();
+        let mut offset = 0usize;
+        loop {
+            let (_, text) = self.send_json(
+                "POST",
+                "/storage/v1/object/list/noticas-images",
+                Some(token),
+                Some(&json!({
+                    "prefix": folder,
+                    "limit": 1000,
+                    "offset": offset,
+                    "sortBy": { "column": "name", "order": "asc" }
+                })),
+                &[],
+            )?;
+            let arr: Vec<Value> = serde_json::from_str(&text).map_err(|e| HttpError::Unreachable(e.to_string()))?;
+            let count = arr.len();
+            for item in arr {
+                if let Some(name) = item.get("name").and_then(|v| v.as_str()) {
+                    if !name.is_empty() {
+                        let created = item.get("created_at").and_then(|v| v.as_str()).map(str::to_string);
+                        out.push((name.to_string(), created));
+                    }
+                }
+            }
+            if count < 1000 {
+                break;
+            }
+            offset += 1000;
+        }
+        Ok(out)
+    }
+
     pub fn list_images(&self, token: &str, folder: &str) -> Result<Vec<String>, HttpError> {
         let mut out = Vec::new();
         let mut offset = 0usize;

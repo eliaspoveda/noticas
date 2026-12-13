@@ -8,7 +8,7 @@ use crate::AccountState;
 use noticas_core::model::{Item, Workspace};
 use noticas_core::seeded::{is_starter_image, ImageRef};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::Path;
@@ -21,6 +21,11 @@ const IMAGE_NEARLY_FULL_BYTES: u64 = IMAGE_QUOTA_BYTES * 9 / 10;
 const MAX_IMAGE_FILES: u64 = 2000;
 
 const QUEUE_FILE: &str = "image_uploads.json";
+const COLLECTED_FILE: &str = "images_collected";
+// How often the folders are tidied, and how old a file nothing refers to must be before it goes (image-library.js
+// COLLECT_EVERY_MS, images.js UNREFERENCED_IMAGE_MS): another device may refer to it in a change not yet synced.
+const COLLECT_EVERY_MS: i64 = 24 * 60 * 60 * 1000;
+const UNREFERENCED_IMAGE_MS: i64 = 24 * 60 * 60 * 1000;
 const WARNED_FILE: &str = "image_nearly_full_warned";
 
 // A full storage is said once until a picture goes up again (reportFull's toldFull / toldSharedFull).
@@ -102,6 +107,7 @@ pub(crate) fn waiting(dir: &Path) -> usize {
 pub(crate) fn forget(dir: &Path) {
     let _ = fs::remove_file(dir.join(QUEUE_FILE));
     let _ = fs::remove_file(dir.join(WARNED_FILE));
+    let _ = fs::remove_file(dir.join(COLLECTED_FILE));
     TOLD_FULL.store(false, Ordering::Relaxed);
     TOLD_SHARED_FULL.store(false, Ordering::Relaxed);
 }
@@ -296,6 +302,150 @@ pub(crate) fn upload_pending(dir: &Path, acc: &AccountState, client: &SupabaseCl
     }
 }
 
+fn is_image_name(name: &str) -> bool {
+    let b = name.as_bytes();
+    b.len() == 36
+        && b.iter().enumerate().all(|(i, c)| {
+            if matches!(i, 8 | 13 | 18 | 23) { *c == b'-' } else { c.is_ascii_digit() || (b'a'..=b'f').contains(c) }
+        })
+}
+
+/// Tidies a folder against what refers to it: files nothing refers to go once a day old, and files the server lost
+/// that this device holds are queued to go up again (image-library.js clearFolder). Errors leave it for next time.
+fn clear_folder(
+    dir: &Path,
+    client: &SupabaseClient,
+    token: &str,
+    server_folder: &str,
+    queue_folder: &str,
+    referenced: &BTreeSet<String>,
+    spared: &BTreeSet<String>,
+    now: i64,
+) -> bool {
+    let Ok(files) = client.list_image_files(token, server_folder) else { return false };
+    let files: Vec<(String, i64)> = files
+        .into_iter()
+        .filter(|(n, _)| is_image_name(n))
+        .map(|(n, c)| {
+            let at = c.as_deref().and_then(crate::sharing::timestamp_ms).unwrap_or(now);
+            (n, at)
+        })
+        .collect();
+    let present: BTreeSet<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
+    let remove: Vec<String> = files
+        .iter()
+        .filter(|(n, at)| !referenced.contains(n) && !spared.contains(n) && *at <= now - UNREFERENCED_IMAGE_MS)
+        .map(|(n, _)| format!("{server_folder}/{n}"))
+        .collect();
+    if !remove.is_empty() && client.remove_images(token, &remove).is_err() {
+        return false;
+    }
+    let mut queue = read_queue(dir);
+    let mut changed = false;
+    for id in referenced {
+        if present.contains(id.as_str()) || !dir.join("images").join(format!("{id}.bin")).exists() {
+            continue;
+        }
+        let owed = Owed { id: id.clone(), folder: queue_folder.to_string() };
+        if !queue.contains(&owed) {
+            queue.push(owed);
+            changed = true;
+        }
+    }
+    if changed {
+        write_queue(dir, &queue);
+    }
+    true
+}
+
+/// Once a day, with the workspace just confirmed to be the cloud's and nothing waiting to go up: the account's
+/// folder and each shared list's it can edit are tidied, and this device's copies of pictures nothing refers to
+/// any more, a day old, are removed (image-library.js collect and collectList). Pictures in recovery copies stay.
+pub(crate) fn collect(
+    dir: &Path,
+    acc: &AccountState,
+    client: &SupabaseClient,
+    token: &str,
+    store: &crate::LocalStore,
+    now: i64,
+) {
+    if store.pending || store.revision.is_none() || waiting(dir) > 0 {
+        return;
+    }
+    let last: i64 = fs::read_to_string(dir.join(COLLECTED_FILE)).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+    if now - last < COLLECT_EVERY_MS {
+        return;
+    }
+    let mut spared = BTreeSet::new();
+    for copy in crate::recovery::read(dir, &acc.id) {
+        if let Some(ws) = &copy.workspace {
+            spared.extend(placed(ws).into_keys());
+        }
+        if let Some(list) = &copy.list {
+            for img in list.tasks.iter().flat_map(|t| t.images.iter().flatten()) {
+                spared.insert(img.id.clone());
+            }
+        }
+    }
+    let on_board = placed(&store.workspace);
+    let own: BTreeSet<String> =
+        on_board.iter().filter(|(_, (_, f))| f.contains("")).map(|(id, _)| id.clone()).collect();
+    if !clear_folder(dir, client, token, &acc.id, "", &own, &spared, now) {
+        return;
+    }
+    // Each shared list this account can edit, from its contents as this device and the server both hold them.
+    for cat in &store.workspace.categories {
+        for list in &cat.lists {
+            let (Some(sid), Some(pin)) = (&list.shared_id, &list.shared) else { continue };
+            if list.unavailable.is_some() || pin.get("viewer").and_then(|v| v.as_bool()) == Some(true) {
+                continue;
+            }
+            let Some(content) = store.shared_lists.get(sid).and_then(|v| v.get("content")) else { continue };
+            let mut referenced = BTreeSet::new();
+            let tasks = content.get("tasks").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+            let trash = content.get("trash").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+            let items = tasks.into_iter().chain(trash.into_iter().flat_map(|e| {
+                let mut v = vec![e.get("entity").cloned().unwrap_or(Value::Null)];
+                v.extend(e.get("children").and_then(|c| c.as_array()).cloned().unwrap_or_default());
+                v
+            }));
+            for item in items {
+                for img in item.get("images").and_then(|v| v.as_array()).into_iter().flatten() {
+                    if let Ok(img) = serde_json::from_value::<ImageRef>(img.clone()) {
+                        if !is_starter_image(&img) {
+                            referenced.insert(img.id);
+                        }
+                    }
+                }
+            }
+            clear_folder(dir, client, token, sid, sid, &referenced, &spared, now);
+        }
+    }
+    // This device's copies: while a shared list can't be shown, nothing says which pictures it holds, so all stay.
+    let hidden = store.workspace.categories.iter().any(|c| c.lists.iter().any(|l| l.unavailable.is_some()));
+    if !hidden {
+        if let Ok(entries) = fs::read_dir(dir.join("images")) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                let Some(id) = name.strip_suffix(".bin") else { continue };
+                if on_board.contains_key(id) || spared.contains(id) {
+                    continue;
+                }
+                let old = entry
+                    .metadata()
+                    .ok()
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .is_some_and(|d| (d.as_millis() as i64) <= now - UNREFERENCED_IMAGE_MS);
+                if old {
+                    let _ = fs::remove_file(entry.path());
+                }
+            }
+        }
+    }
+    let _ = crate::write_atomic(&dir.join(COLLECTED_FILE), now.to_string().as_bytes());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -306,6 +456,13 @@ mod tests {
         let mut item: Item = serde_json::from_value(json!({ "id": format!("t-{img}"), "title": "T", "details": "", "done": false })).unwrap();
         item.images = Some(vec![ImageRef { id: img.to_string(), key: "k".into(), width: 1, height: 1 }]);
         l.tasks.push(item);
+    }
+
+    #[test]
+    fn only_picture_files_are_tidied() {
+        assert!(is_image_name("5926a7ed-1602-4b49-b662-457886a7f60e"));
+        assert!(!is_image_name(".emptyFolderPlaceholder"));
+        assert!(!is_image_name("5926A7ED-1602-4b49-b662-457886a7f60e"));
     }
 
     #[test]

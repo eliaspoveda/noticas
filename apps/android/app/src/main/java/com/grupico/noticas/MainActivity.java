@@ -117,7 +117,8 @@ public final class MainActivity extends Activity
     private FrameLayout boardArea;
     private RecyclerView boardRecycler;
     private LinearLayout emptyCategoryView;
-    private TextView noticeBanner;
+    private LinearLayout noticeBanner;
+    private String noticeKey = "";
     private FrameLayout fabView;
     private NoticasIcons.IconView fabIcon;
     private CategoryBarView categoryBar;
@@ -169,7 +170,10 @@ public final class MainActivity extends Activity
         super.onCreate(savedInstanceState);
         storageDir = getFilesDir().getAbsolutePath();
         uiPrefs = getSharedPreferences("noticas_ui", MODE_PRIVATE);
-        soundsEnabled = uiPrefs.getBoolean("sounds_enabled", true);
+        // Sound stays off until the person turns it on; with no choice yet the board asks once (sounds.js).
+        soundsEnabled = uiPrefs.getBoolean("sounds_enabled", false);
+        Sounds.init(this);
+        Sounds.setEnabled(soundsEnabled);
         weekStartsMonday = uiPrefs.getBoolean("week_starts_monday", true);
         use24Hour = uiPrefs.contains("time_format_24h")
                 ? uiPrefs.getBoolean("time_format_24h", false)
@@ -217,6 +221,20 @@ public final class MainActivity extends Activity
         if (BuildConfig.AUTHENTICATED && signedIn) {
             requestSync();
         }
+    }
+
+    @Override
+    protected void onStop() {
+        // The audio device is released at once while Noticas is out of view, as the web app did when hidden.
+        Sounds.release();
+        super.onStop();
+    }
+
+    // Wakes the audio as a press begins, so the sound for the tap that follows starts on time (primeSounds).
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) Sounds.prime();
+        return super.dispatchTouchEvent(event);
     }
 
     @Override
@@ -306,6 +324,7 @@ public final class MainActivity extends Activity
             if (obj.has("board")) {
                 board = obj.optJSONObject("board");
                 hapticsEnabled = board == null || board.optBoolean("haptics", true);
+                UiStyle.hapticsOn = hapticsEnabled;
             }
             JSONArray rems = obj.optJSONArray("pendingReminders");
             if (rems != null) Reminders.replace(this, rems);
@@ -485,11 +504,9 @@ public final class MainActivity extends Activity
         boardOverlay.addView(syncBar, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(this, 2), Gravity.TOP));
 
-        // Floating notice banner (sharing invites or offline notice)
-        noticeBanner = new TextView(this);
-        noticeBanner.setTypeface(fonts.regular);
-        noticeBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        noticeBanner.setPadding(UiStyle.dp(this, 14), UiStyle.dp(this, 10), UiStyle.dp(this, 14), UiStyle.dp(this, 10));
+        // Floating notice banner (#board-notices: one notice at a time, in order of importance)
+        noticeBanner = new LinearLayout(this);
+        noticeBanner.setOrientation(LinearLayout.HORIZONTAL);
         noticeBanner.setVisibility(View.GONE);
         boardOverlay.addView(noticeBanner, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
@@ -605,22 +622,8 @@ public final class MainActivity extends Activity
         int widthDp = getResources().getConfiguration().screenWidthDp;
         categoryBar.update(cats, activeCatId, widthDp, tabletMode, palette, hapticsEnabled, nowMs);
 
-        // Update notice banner (pending sharing offers or offline status)
-        if (BuildConfig.AUTHENTICATED && signedIn && pendingOffersCount > 0) {
-            noticeBanner.setText(pendingOffersCount + " sharing " + (pendingOffersCount == 1 ? "invite" : "invites") + " — Tap to review");
-            noticeBanner.setTextColor(palette.accentText);
-            noticeBanner.setBackground(UiStyle.sharpBox(palette.surface, palette.accent, UiStyle.dp(this, 1)));
-            noticeBanner.setOnClickListener(v -> openSharingOffers());
-            noticeBanner.setVisibility(View.VISIBLE);
-        } else if (BuildConfig.AUTHENTICATED && signedIn && "offline".equals(syncStatus)) {
-            noticeBanner.setText("Saved on this device. Changes will sync when you reconnect.");
-            noticeBanner.setTextColor(palette.muted);
-            noticeBanner.setBackground(UiStyle.sharpBox(palette.card, palette.selection, UiStyle.dp(this, 1)));
-            noticeBanner.setOnClickListener(v -> requestSync());
-            noticeBanner.setVisibility(View.VISIBLE);
-        } else {
-            noticeBanner.setVisibility(View.GONE);
-        }
+        // Update notice banner (sound question, pending sharing offers or offline status)
+        refreshNotices();
 
         // Update sharp 56x56dp FAB (phone mode with >= 1 list)
         fabView.setBackgroundColor(palette.primaryFill);
@@ -765,6 +768,147 @@ public final class MainActivity extends Activity
         emptyCategoryView.addView(add, blp);
     }
 
+    // Whether to ask about sound: nothing has been chosen on this device yet (soundPromptDue in sounds.js).
+    private boolean soundPromptDue() {
+        return uiPrefs != null && !uiPrefs.contains("sounds_enabled");
+    }
+
+    // Either answer is kept, as the Settings switch keeps it; turned on, it plays the switch's click.
+    private void answerSoundPrompt(boolean on) {
+        setSoundsEnabled(on);
+        refreshNotices();
+        if (on) Sounds.play("switchOn");
+    }
+
+    private void refreshNotices() {
+        if (noticeBanner == null) return;
+        if (soundPromptDue()) {
+            bindNotice("sound", "sound", "Play sound effects?", "Short sounds as you add, complete and move tasks.",
+                    "You can change this anytime in Settings.",
+                    new String[]{"Turn on", "Keep off"},
+                    new Runnable[]{() -> answerSoundPrompt(true), () -> answerSoundPrompt(false)}, null);
+        } else if (BuildConfig.AUTHENTICATED && signedIn && pendingOffersCount > 0) {
+            bindNotice("offers:" + pendingOffersCount, "people", null,
+                    pendingOffersCount + " sharing " + (pendingOffersCount == 1 ? "invite" : "invites"), null,
+                    new String[]{"Review"}, new Runnable[]{this::openSharingOffers}, null);
+        } else if (BuildConfig.AUTHENTICATED && signedIn && "offline".equals(syncStatus)) {
+            bindNotice("offline", null, null, "Saved on this device. Changes will sync when you reconnect.", null,
+                    new String[0], new Runnable[0], this::requestSync);
+        } else {
+            hideNotice();
+        }
+    }
+
+    private void hideNotice() {
+        if (noticeBanner.getVisibility() != View.VISIBLE) {
+            noticeKey = "";
+            return;
+        }
+        noticeKey = "";
+        // A notice slides back out toward its edge once it is dealt with (banner-exit, --duration-medium).
+        noticeBanner.animate().cancel();
+        noticeBanner.animate().alpha(0f).translationY(UiStyle.dp(this, 12)).setDuration(200)
+                .setInterpolator(new android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f))
+                .withEndAction(() -> {
+                    noticeBanner.setVisibility(View.GONE);
+                    noticeBanner.setAlpha(1f);
+                    noticeBanner.setTranslationY(0f);
+                    positionFloatingControls();
+                }).start();
+    }
+
+    // One banner look for every notice (.banner in styles.css, phone layout): an icon beside the words, a title on its
+    // own line above quieter text, and outlined answers below where the thumb finds them.
+    private void bindNotice(String key, String icon, String title, String text, String line,
+                            String[] actions, Runnable[] handlers, Runnable onTap) {
+        boolean entering = noticeBanner.getVisibility() != View.VISIBLE || !key.equals(noticeKey);
+        noticeKey = key;
+        noticeBanner.removeAllViews();
+        noticeBanner.setBackground(UiStyle.sharpBox(palette.card, palette.selection, UiStyle.dp(this, 1)));
+        noticeBanner.setPadding(UiStyle.dp(this, 16), 0, UiStyle.dp(this, 16), 0);
+        if (icon != null) {
+            NoticasIcons.IconView iv = new NoticasIcons.IconView(this, icon, 20f, palette.accentText);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(this, 20), UiStyle.dp(this, 20));
+            ilp.topMargin = UiStyle.dp(this, 12);
+            ilp.rightMargin = UiStyle.dp(this, 12);
+            noticeBanner.addView(iv, ilp);
+        }
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.setPadding(0, UiStyle.dp(this, 12), 0, UiStyle.dp(this, 12));
+        if (title != null) {
+            TextView tv = new TextView(this);
+            tv.setText(title);
+            tv.setTypeface(fonts.semiBold);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            tv.setTextColor(palette.foreground);
+            tv.setLineSpacing(0f, 1.3f * 15f / 15f);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tlp.bottomMargin = UiStyle.dp(this, 4);
+            words.addView(tv, tlp);
+        }
+        TextView body = new TextView(this);
+        body.setText(line != null ? text + "\n" + line : text);
+        body.setTypeface(fonts.regular);
+        body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        body.setTextColor(title != null ? palette.muted : palette.foreground);
+        body.setLineSpacing(UiStyle.dp(this, 13 * 0.4f), 1f);
+        words.addView(body);
+        column.addView(words);
+        if (actions.length > 0) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int i = 0; i < actions.length; i++) {
+                TextView b = new TextView(this);
+                b.setText(actions[i]);
+                b.setTypeface(fonts.semiBold);
+                b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                b.setTextColor(palette.foreground);
+                b.setGravity(Gravity.CENTER);
+                b.setPadding(UiStyle.dp(this, 14), 0, UiStyle.dp(this, 14), 0);
+                b.setBackground(UiStyle.sharpBox(0, (palette.foreground & 0x00FFFFFF) | 0x66000000, UiStyle.dp(this, 1)));
+                Runnable h = handlers[i];
+                b.setOnClickListener(v -> {
+                    if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    h.run();
+                });
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(this, 40));
+                if (i > 0) blp.leftMargin = UiStyle.dp(this, 12);
+                row.addView(b, blp);
+            }
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.bottomMargin = UiStyle.dp(this, 16);
+            column.addView(row, rlp);
+        }
+        noticeBanner.addView(column, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (onTap != null) noticeBanner.setOnClickListener(v -> onTap.run());
+        else {
+            noticeBanner.setOnClickListener(null);
+            noticeBanner.setClickable(true);
+        }
+        noticeBanner.setVisibility(View.VISIBLE);
+        if (entering) {
+            // It slides in from its edge once when it comes on screen (banner-enter, --duration-slow, --ease).
+            noticeBanner.animate().cancel();
+            noticeBanner.setAlpha(0f);
+            noticeBanner.setTranslationY(UiStyle.dp(this, 12));
+            noticeBanner.animate().alpha(1f).translationY(0f).setDuration(260)
+                    .setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0.8f, 0.2f, 1f)).start();
+        }
+        noticeBanner.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                v.removeOnLayoutChangeListener(this);
+                positionFloatingControls();
+            }
+        });
+    }
+
     private void positionFloatingControls() {
         if (fabView == null || noticeBanner == null) return;
         boolean catVisible = categoryBar != null && categoryBar.getVisibility() == View.VISIBLE;
@@ -775,13 +919,14 @@ public final class MainActivity extends Activity
             FrameLayout.LayoutParams blp = (FrameLayout.LayoutParams) noticeBanner.getLayoutParams();
             blp.leftMargin = UiStyle.dp(this, 12);
             blp.rightMargin = UiStyle.dp(this, 12);
-            blp.bottomMargin = baseBottom + UiStyle.dp(this, 12);
+            blp.bottomMargin = baseBottom + UiStyle.dp(this, catVisible ? 16 : 24);
             noticeBanner.setLayoutParams(blp);
         }
 
         FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) fabView.getLayoutParams();
         flp.rightMargin = UiStyle.dp(this, 24);
-        flp.bottomMargin = baseBottom + UiStyle.dp(this, bannerVisible ? 68 : 16);
+        int bannerRoom = bannerVisible ? noticeBanner.getHeight() + UiStyle.dp(this, 12) : 0;
+        flp.bottomMargin = baseBottom + UiStyle.dp(this, 16) + bannerRoom;
         fabView.setLayoutParams(flp);
     }
 
@@ -1059,31 +1204,41 @@ public final class MainActivity extends Activity
                 },
                 order -> {
                     try {
-                        dispatch(new JSONObject().put("type", "list.sort").put("id", listId).put("order", order));
+                        dispatch(new JSONObject().put("type", "list.sort").put("id", listId).put("sortOrder", order));
                     } catch (JSONException ignored) {}
                 },
-                () -> UiStyle.showConfirmDialog(
+                () -> {
+                    int doneCount = countTasks(l, true);
+                    if (doneCount == 0) return;
+                    UiStyle.showConfirmDialog(
                         this, palette, fonts,
-                        "Delete completed tasks",
-                        "Move all completed tasks in “" + listName + "” to Recently deleted?",
+                        "Delete completed tasks?",
+                        "This permanently deletes " + doneCount + " completed " + (doneCount == 1 ? "task" : "tasks") + " from “" + listName + "”.",
                         "Cancel", "Delete", true, () -> {
                             try {
-                                dispatch(new JSONObject().put("type", "task.clearCompleted").put("listId", listId));
+                                dispatch(new JSONObject().put("type", "list.delete-completed").put("id", listId));
                             } catch (JSONException ignored) {}
-                        }),
-                () -> UiStyle.showConfirmDialog(
+                        });
+                },
+                () -> {
+                    Runnable remove = () -> {
+                        if (!inCat.isEmpty() && !sid.isEmpty()) {
+                            deleteListInSharedCategory(inCat, sid);
+                        } else {
+                            try {
+                                dispatch(new JSONObject().put("type", "list.delete").put("id", listId));
+                            } catch (JSONException ignored) {}
+                        }
+                    };
+                    JSONArray items = l.optJSONArray("tasks");
+                    int n = items != null ? items.length() : 0;
+                    if (n == 0) { remove.run(); return; }
+                    UiStyle.showConfirmDialog(
                         this, palette, fonts,
-                        "Delete list",
-                        "Delete “" + listName + "” and its items?",
-                        "Cancel", "Delete", true, () -> {
-                            if (!inCat.isEmpty() && !sid.isEmpty()) {
-                                deleteListInSharedCategory(inCat, sid);
-                            } else {
-                                try {
-                                    dispatch(new JSONObject().put("type", "list.delete").put("id", listId));
-                                } catch (JSONException ignored) {}
-                            }
-                        }),
+                        "Delete list “" + listName + "”?",
+                        "This will remove the list and " + n + " " + (n == 1 ? "task" : "tasks") + " inside it. You can undo this deletion.",
+                        "Cancel", "Delete", true, remove);
+                },
                 () -> openListSharing(listId));
     }
 
@@ -1210,14 +1365,16 @@ public final class MainActivity extends Activity
     @Override
     public void setHapticsEnabled(boolean enabled) {
         hapticsEnabled = enabled;
+        UiStyle.hapticsOn = enabled;
         try {
-            dispatch(new JSONObject().put("type", "haptics.set").put("enabled", enabled));
+            dispatch(new JSONObject().put("type", "haptics").put("enabled", enabled));
         } catch (JSONException ignored) {}
     }
 
     @Override
     public void setSoundsEnabled(boolean enabled) {
         soundsEnabled = enabled;
+        Sounds.setEnabled(enabled);
         uiPrefs.edit().putBoolean("sounds_enabled", enabled).apply();
     }
 
@@ -1243,6 +1400,7 @@ public final class MainActivity extends Activity
 
     @Override
     public void dispatch(JSONObject action) {
+        playActionSound(action);
         ioPool.execute(() -> {
             String raw = NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis());
             mainHandler.post(() -> {
@@ -1252,6 +1410,99 @@ public final class MainActivity extends Activity
                 }
             });
         });
+    }
+
+    private static int countTasks(JSONObject list, boolean done) {
+        JSONArray tasks = list != null ? list.optJSONArray("tasks") : null;
+        int n = 0;
+        if (tasks != null) for (int i = 0; i < tasks.length(); i++) {
+            JSONObject t = tasks.optJSONObject(i);
+            if (t != null && t.optBoolean("done") == done) n++;
+        }
+        return n;
+    }
+
+    private JSONObject findTaskObj(String taskId, JSONObject[] listOut) {
+        if (board == null || taskId == null) return null;
+        JSONArray cats = board.optJSONArray("categories");
+        if (cats == null) return null;
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.optJSONObject(i);
+            JSONArray lists = c != null ? c.optJSONArray("lists") : null;
+            if (lists == null) continue;
+            for (int j = 0; j < lists.length(); j++) {
+                JSONObject l = lists.optJSONObject(j);
+                JSONArray tasks = l != null ? l.optJSONArray("tasks") : null;
+                if (tasks == null) continue;
+                for (int k = 0; k < tasks.length(); k++) {
+                    JSONObject t = tasks.optJSONObject(k);
+                    if (t != null && taskId.equals(t.optString("id"))) {
+                        if (listOut != null) listOut[0] = l;
+                        return t;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    // The sound for a change, as the web board plays it for the same action (packages/board/src/app.js).
+    private void playActionSound(JSONObject action) {
+        if (!Sounds.enabled()) return;
+        String type = action.optString("type");
+        switch (type) {
+            case "task.toggle": {
+                JSONObject[] listOut = new JSONObject[1];
+                JSONObject task = findTaskObj(action.optString("id"), listOut);
+                if (task == null) return;
+                if (task.optBoolean("done")) {
+                    Sounds.play("reopen");
+                    return;
+                }
+                Sounds.play("complete");
+                // A completed parent's open subtasks tick in turn, each a step up the scale.
+                String id = task.optString("id");
+                JSONArray tasks = listOut[0].optJSONArray("tasks");
+                int open = 0;
+                boolean othersOpen = false;
+                for (int i = 0; tasks != null && i < tasks.length(); i++) {
+                    JSONObject t = tasks.optJSONObject(i);
+                    if (t == null || t.optBoolean("done")) continue;
+                    if (id.equals(t.optString("parentId"))) open++;
+                    else if (!id.equals(t.optString("id"))) othersOpen = true;
+                }
+                float step = Math.min(70f, 400f / Math.max(open, 1));
+                int lastTick = 0;
+                for (int i = 1; i <= open; i++) {
+                    lastTick = Math.round(i * step);
+                    Sounds.play("chime", lastTick);
+                }
+                if (!othersOpen) Sounds.play("clearedRun", lastTick + Sounds.CLEARED_PAUSE_MS);
+                return;
+            }
+            case "task.add": Sounds.play("add"); return;
+            case "task.delete": Sounds.play("delete"); return;
+            case "undo": Sounds.play("undo"); return;
+            case "list.delete-completed": case "workspace.delete-completed": Sounds.play("delete"); return;
+            case "task.move": Sounds.play("drop"); return;
+            case "list.add": Sounds.play("listAdd"); return;
+            case "list.delete": Sounds.play("listDelete"); return;
+            case "list.move": Sounds.play("move"); return;
+            case "category.add": Sounds.play("categoryAdd"); return;
+            case "category.delete": Sounds.play("categoryDelete"); return;
+            case "category.move": Sounds.play("listDrop"); return;
+            case "task.images": {
+                JSONObject task = findTaskObj(action.optString("id"), null);
+                JSONArray before = task != null ? task.optJSONArray("images") : null;
+                JSONArray after = action.optJSONArray("images");
+                int b = before != null ? before.length() : 0;
+                int a = after != null ? after.length() : 0;
+                if (a > b) Sounds.play("image");
+                else if (a < b) Sounds.play("imageRemove");
+                return;
+            }
+            default:
+        }
     }
 
     @Override

@@ -6,6 +6,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.drawable.ColorDrawable;
 import android.text.Editable;
 import android.text.InputFilter;
@@ -115,72 +116,98 @@ final class SettingsAndScreens {
         showSettingsAt(ctx, host, "appearance");
     }
 
+    private static final android.view.animation.Interpolator EASE =
+            new android.view.animation.PathInterpolator(0.2f, 0.8f, 0.2f, 1f);
+    private static final android.view.animation.Interpolator EASE_EXIT =
+            new android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f);
+    private static final android.view.animation.Interpolator PAGE_EASE =
+            new android.view.animation.PathInterpolator(0.2f, 0.75f, 0.25f, 1f);
+
     private static void showSettingsAt(Context ctx, Host host, String initialSubpage) {
-        final Dialog[] dlgRef = new Dialog[1];
         final List<String> pageStack = new ArrayList<>();
-        if (initialSubpage != null) {
-            pageStack.add(initialSubpage);
-        } else {
-            pageStack.add("root");
-        }
+        pageStack.add(initialSubpage != null ? initialSubpage : "root");
 
         final FrameLayout container = new FrameLayout(ctx);
+        final boolean[] closing = new boolean[1];
 
+        // The panel slides in from the screen's right edge over the board (260ms, --ease) and back out to it when closed
+        // (200ms, --ease-exit), with the Settings blade's brush of air each way.
         Dialog dlg = new Dialog(ctx, android.R.style.Theme_NoTitleBar) {
             @Override
             public void onBackPressed() {
                 if (pageStack.size() > 1) {
                     pageStack.remove(pageStack.size() - 1);
-                    renderSettingsTop(ctx, host, container, pageStack, this, false);
+                    renderSettingsTop(ctx, host, container, pageStack, this, -1);
                 } else {
                     dismiss();
                 }
             }
+
+            @Override
+            public void dismiss() {
+                if (closing[0]) return;
+                closing[0] = true;
+                Sounds.play("bladeClose");
+                View panel = container.getTag() instanceof View ? (View) container.getTag() : container;
+                float width = panel.getWidth() > 0 ? panel.getWidth()
+                        : ctx.getResources().getDisplayMetrics().widthPixels;
+                panel.animate().cancel();
+                panel.animate().translationX(width).setDuration(200).setInterpolator(EASE_EXIT)
+                        .withEndAction(super::dismiss).start();
+            }
         };
-        dlgRef[0] = dlg;
 
         Window w = dlg.getWindow();
         if (w != null) {
             ThemePalette p = host.palette();
-            w.setBackgroundDrawable(new ColorDrawable(p.background));
+            w.setBackgroundDrawable(new ColorDrawable(0));
             w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
             w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-            w.setStatusBarColor(p.background);
-            w.setNavigationBarColor(p.background);
+            w.setWindowAnimations(0);
+            w.setDimAmount(0f);
         }
 
+        UiStyle.fitSystemBars(dlg, host.palette().background);
+        // The panel's colour reaches under the bars, so it slides in as one piece.
+        View content = w != null ? w.getDecorView().findViewById(android.R.id.content) : null;
         dlg.setContentView(container);
-        renderSettingsTop(ctx, host, container, pageStack, dlg, false);
+        renderSettingsTop(ctx, host, container, pageStack, dlg, 0);
         dlg.show();
+        View slider = content != null ? content : container;
+        if (content != null) content.setBackgroundColor(host.palette().background);
+        final View panel = slider;
+        panel.setTranslationX(ctx.getResources().getDisplayMetrics().widthPixels);
+        panel.animate().translationX(0f).setDuration(260).setInterpolator(EASE).start();
+        Sounds.play("bladeOpen");
+        // dismiss() slides the same view.
+        container.setTag(panel);
     }
 
     private static void pushPage(
             Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg, String page) {
         stack.add(page);
-        renderSettingsTop(ctx, host, container, stack, dlg, true);
+        renderSettingsTop(ctx, host, container, stack, dlg, 1);
     }
 
     private static void popPage(
             Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
         if (stack.size() > 1) {
             stack.remove(stack.size() - 1);
-            renderSettingsTop(ctx, host, container, stack, dlg, false);
+            renderSettingsTop(ctx, host, container, stack, dlg, -1);
         } else {
             dlg.dismiss();
         }
     }
 
+    // direction: 1 forward, -1 back, 0 none. As the web panel moves between pages (animateAccountPanelNavigation):
+    // the old page slides 30px away and fades over the first 35% of 260ms, then the new one slides in from 30px.
     private static void renderSettingsTop(
-            Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg, boolean animateForward) {
+            Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg, int direction) {
         ThemePalette p = host.palette();
-        Window w = dlg.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(p.background));
-            w.setStatusBarColor(p.background);
-            w.setNavigationBarColor(p.background);
-        }
         container.setBackgroundColor(p.background);
+        if (container.getParent() instanceof View) ((View) container.getParent()).setBackgroundColor(p.background);
+        UiStyle.fitSystemBars(dlg, p.background);
 
         String page = stack.get(stack.size() - 1);
         View view;
@@ -211,14 +238,28 @@ final class SettingsAndScreens {
                 break;
         }
 
-        container.removeAllViews();
+        View outgoing = direction != 0 && container.getChildCount() > 0
+                ? container.getChildAt(container.getChildCount() - 1) : null;
+        for (int i = container.getChildCount() - 1; i >= 0; i--) {
+            View child = container.getChildAt(i);
+            if (child != outgoing) container.removeViewAt(i);
+        }
         container.addView(view, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        if (animateForward) {
+        if (direction != 0) {
+            float slide = UiStyle.dp(ctx, 30) * direction;
+            long handoff = Math.round(260 * 0.35);
+            if (outgoing != null) {
+                outgoing.setEnabled(false);
+                outgoing.animate().cancel();
+                outgoing.animate().alpha(0f).translationX(-slide).setDuration(handoff).setInterpolator(EASE_EXIT)
+                        .withEndAction(() -> container.removeView(outgoing)).start();
+            }
             view.setAlpha(0f);
-            view.setTranslationX(UiStyle.dp(ctx, 28));
-            view.animate().alpha(1f).translationX(0f).setDuration(165).start();
+            view.setTranslationX(slide);
+            view.animate().alpha(1f).translationX(0f).setStartDelay(outgoing != null ? handoff : 0)
+                    .setDuration(outgoing != null ? 260 - handoff : 260).setInterpolator(PAGE_EASE).start();
         }
     }
 
@@ -234,37 +275,166 @@ final class SettingsAndScreens {
         LinearLayout header = new LinearLayout(ctx);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setMinimumHeight(UiStyle.dp(ctx, 56));
-        header.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8));
+        header.setPadding(UiStyle.dp(ctx, showBack ? 8 : 20), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 6));
 
         if (showBack) {
-            NoticasIcons.IconView back = new NoticasIcons.IconView(ctx, "chevron-left", 22f, p.muted);
+            NoticasIcons.IconView back = new NoticasIcons.IconView(ctx, "chevron-left", 24f, p.muted);
             back.setContentDescription("Back");
+            back.setBackground(pressedBackground(p));
             back.setOnClickListener(v -> {
                 if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 if (onNav != null) onNav.run();
             });
-            header.addView(back, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44));
+            blp.rightMargin = UiStyle.dp(ctx, 8);
+            header.addView(back, blp);
         }
 
         TextView tv = new TextView(ctx);
         tv.setText(title);
-        tv.setTypeface(fonts.bold);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        tv.setTypeface(fonts.medium);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         tv.setTextColor(p.foreground);
-        tv.setPadding(UiStyle.dp(ctx, showBack ? 4 : 12), 0, UiStyle.dp(ctx, 8), 0);
-        header.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        tv.setSingleLine(true);
+        tv.setEllipsize(TextUtils.TruncateAt.END);
+        header.addView(tv, new LinearLayout.LayoutParams(0, UiStyle.dp(ctx, 44), 1f));
+        tv.setGravity(Gravity.CENTER_VERTICAL);
 
-        if (onClose != null) {
+        if (!showBack && onClose != null) {
             NoticasIcons.IconView close = new NoticasIcons.IconView(ctx, "close", 20f, p.muted);
             close.setContentDescription("Close");
-            close.setOnClickListener(v -> onClose.run());
+            close.setBackground(pressedBackground(p));
+            close.setOnClickListener(v -> {
+                if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                onClose.run();
+            });
             header.addView(close, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
         }
 
         root.addView(header);
-        root.addView(divider(ctx, p.selection));
         return root;
+    }
+
+    // The press highlight every button shares (the 10% ink layer of :where(button)::after).
+    static android.graphics.drawable.Drawable pressedBackground(ThemePalette p) {
+        android.graphics.drawable.StateListDrawable d = new android.graphics.drawable.StateListDrawable();
+        d.addState(new int[]{android.R.attr.state_pressed}, new ColorDrawable(p.hoverHighlight));
+        d.addState(new int[]{}, new ColorDrawable(0));
+        d.setExitFadeDuration(150);
+        return d;
+    }
+
+    // The settings page's body (.settings-page): 8/20/24 padding, groups of rows split by a 1px line.
+    private static LinearLayout settingsBody(Context ctx) {
+        LinearLayout body = new LinearLayout(ctx);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 24));
+        body.setClipToPadding(false);
+        return body;
+    }
+
+    // Between two groups: an 8px gap, a 1px --panel-line and 8px more (.settings-page>*+* on touch screens).
+    private static void settingsBreak(Context ctx, ThemePalette p, LinearLayout body) {
+        View line = new View(ctx);
+        line.setBackgroundColor(p.selection);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 1));
+        lp.topMargin = UiStyle.dp(ctx, 8);
+        lp.bottomMargin = UiStyle.dp(ctx, 8);
+        body.addView(line, lp);
+    }
+
+    // A row that opens a page: the label, its value on the right in --muted, then a small chevron. 56px tall on touch
+    // screens, the press highlight reaching the panel's edges.
+    private static LinearLayout settingsRow(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String label, View value,
+                                            boolean chevron, Runnable onClick) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(UiStyle.dp(ctx, 56));
+        row.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 12));
+        row.setBackground(pressedBackground(p));
+        TextView tv = new TextView(ctx);
+        tv.setText(label);
+        tv.setTypeface(fonts.regular);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        tv.setTextColor(p.foreground);
+        row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (value != null) {
+            LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            vlp.leftMargin = UiStyle.dp(ctx, 12);
+            row.addView(value, vlp);
+        }
+        if (chevron) {
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 9), UiStyle.dp(ctx, 12));
+            clp.leftMargin = UiStyle.dp(ctx, 12);
+            row.addView(new SettingsChevronView(ctx, p.muted), clp);
+        }
+        if (onClick != null) row.setOnClickListener(v -> onClick.run());
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.leftMargin = -UiStyle.dp(ctx, 20);
+        rlp.rightMargin = -UiStyle.dp(ctx, 20);
+        row.setLayoutParams(rlp);
+        return row;
+    }
+
+    private static TextView settingsValue(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String text) {
+        TextView v = new TextView(ctx);
+        v.setText(text);
+        v.setTypeface(fonts.regular);
+        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        v.setTextColor(p.muted);
+        v.setGravity(Gravity.END);
+        return v;
+    }
+
+    // The chevron after a row that opens a page: a 6px corner turned 45deg, in --muted, 1px.
+    private static final class SettingsChevronView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+
+        SettingsChevronView(Context ctx, int color) {
+            super(ctx);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(ctx.getResources().getDisplayMetrics().density);
+            paint.setColor(color);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float d = getResources().getDisplayMetrics().density;
+            float arm = 6f * d * 0.7071f;
+            float cx = getWidth() - 3f * d - arm;
+            float cy = getHeight() / 2f;
+            path.reset();
+            path.moveTo(cx - arm * 0.0f, cy - arm);
+            path.lineTo(cx + arm, cy);
+            path.lineTo(cx, cy + arm);
+            canvas.drawPath(path, paint);
+        }
+    }
+
+    // A tiny theme card: the theme's background with its highlight and text colours as two lines (.theme-swatch).
+    private static View themeSwatch(Context ctx, ThemePalette theme, ThemePalette shown) {
+        View v = new View(ctx) {
+            final Paint fill = new Paint();
+            @Override
+            protected void onDraw(Canvas c) {
+                float d = getResources().getDisplayMetrics().density;
+                float w = getWidth(), h = getHeight();
+                fill.setColor(theme.background);
+                c.drawRect(d, d, w - d, h - d, fill);
+                float barW = w - 2 * d - 14 * d;
+                float top = h / 2f - (3 * d + 2.5f * d);
+                fill.setColor(theme.accentText);
+                c.drawRect(d + 7 * d, top, d + 7 * d + barW, top + 3 * d, fill);
+                fill.setColor(theme.foreground);
+                c.drawRect(d + 7 * d, top + 8 * d, d + 7 * d + barW * 0.7f, top + 11 * d, fill);
+            }
+        };
+        v.setBackground(UiStyle.sharpBox(0, shown.line, UiStyle.dp(ctx, 1)));
+        return v;
     }
 
     private static View buildSettingsRootPage(
@@ -274,117 +444,86 @@ final class SettingsAndScreens {
         LinearLayout shell = buildSettingsPageShell(ctx, host, "Settings", false, null, dlg::dismiss);
 
         ScrollView scroll = new ScrollView(ctx);
-        LinearLayout body = new LinearLayout(ctx);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 32));
+        LinearLayout body = settingsBody(ctx);
         scroll.addView(body);
 
-        // Account card (when authenticated & signed in)
+        // The account, as its avatar and name (or email), when signed in (.settings-profile).
         if (host.isAuthenticated() && host.isSignedIn()) {
             String name = host.accountName();
             String email = host.accountEmail();
             String display = (name != null && !name.trim().isEmpty()) ? name.trim() : email;
-            String initial = !display.isEmpty() ? display.substring(0, 1).toUpperCase(Locale.ROOT) : "N";
-
-            LinearLayout profileRow = new LinearLayout(ctx);
-            profileRow.setOrientation(LinearLayout.HORIZONTAL);
-            profileRow.setGravity(Gravity.CENTER_VERTICAL);
-            profileRow.setMinimumHeight(UiStyle.dp(ctx, 56));
-            profileRow.setPadding(UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 10));
-            profileRow.setBackground(UiStyle.sharpBox(p.surface, p.selection, UiStyle.dp(ctx, 1)));
-
-            TextView avatar = new TextView(ctx);
-            avatar.setText(initial);
-            avatar.setTypeface(fonts.bold);
-            avatar.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-            avatar.setTextColor(p.primaryInk);
-            avatar.setBackgroundColor(p.primaryFill);
-            avatar.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 32), UiStyle.dp(ctx, 32));
+            LinearLayout profileRow = settingsRow(ctx, p, fonts, "", null, true,
+                    () -> pushPage(ctx, host, container, stack, dlg, "account"));
+            profileRow.setMinimumHeight(UiStyle.dp(ctx, 64));
+            profileRow.removeViewAt(0);
+            View avatar;
+            if (display != null && !display.isEmpty()) {
+                TextView initial = new TextView(ctx);
+                initial.setText(display.substring(0, 1).toUpperCase(Locale.ROOT));
+                initial.setTypeface(fonts.regular);
+                initial.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28 * 0.6f);
+                initial.setTextColor(p.muted);
+                initial.setGravity(Gravity.CENTER);
+                initial.setIncludeFontPadding(false);
+                avatar = initial;
+            } else {
+                avatar = new NoticasIcons.IconView(ctx, "person", 22f, p.muted);
+            }
+            avatar.setBackground(UiStyle.sharpBox(0, p.line, UiStyle.dp(ctx, 1)));
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 28), UiStyle.dp(ctx, 28));
             alp.rightMargin = UiStyle.dp(ctx, 12);
-            profileRow.addView(avatar, alp);
-
-            LinearLayout textCol = new LinearLayout(ctx);
-            textCol.setOrientation(LinearLayout.VERTICAL);
+            profileRow.addView(avatar, 0, alp);
             TextView primary = new TextView(ctx);
-            primary.setText(display);
+            primary.setText(display != null && !display.isEmpty() ? display : "Account");
             primary.setTypeface(fonts.semiBold);
-            primary.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            primary.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
             primary.setTextColor(p.foreground);
-            primary.setSingleLine(true);
-            primary.setEllipsize(TextUtils.TruncateAt.END);
-            textCol.addView(primary);
-
-            if (!display.equals(email) && !email.isEmpty()) {
-                TextView sub = new TextView(ctx);
-                sub.setText(email);
-                sub.setTypeface(fonts.regular);
-                sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-                sub.setTextColor(p.muted);
-                sub.setSingleLine(true);
-                sub.setEllipsize(TextUtils.TruncateAt.END);
-                textCol.addView(sub);
-            }
-            profileRow.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-            if (host.pendingOffersCount() > 0) {
-                TextView badge = new TextView(ctx);
-                badge.setText(String.valueOf(host.pendingOffersCount()));
-                badge.setTypeface(fonts.bold);
-                badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-                badge.setTextColor(p.primaryInk);
-                badge.setBackgroundColor(p.primaryFill);
-                badge.setPadding(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 2), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 2));
-                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                blp.rightMargin = UiStyle.dp(ctx, 10);
-                profileRow.addView(badge, blp);
-            }
-
-            profileRow.addView(new UiStyle.RightChevronView(ctx, p.quietIcon));
-            profileRow.setOnClickListener(v -> pushPage(ctx, host, container, stack, dlg, "account"));
+            profileRow.addView(primary, 1, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             body.addView(profileRow);
+            settingsBreak(ctx, p, body);
         }
 
-        // Preferences
-        body.addView(sectionHeader(ctx, p, fonts, "Preferences"));
-
-        String modeLabel = "auto".equals(host.themeMode()) ? "Auto"
-                : ("dark".equals(host.themeMode()) ? "Dark" : "Light");
-        body.addView(navRowWithSwatch(ctx, p, fonts, "Appearance", modeLabel + " · " + p.label,
+        // Appearance shows the theme in use (or Auto) with a swatch of each theme the mode uses.
+        boolean auto = "auto".equals(host.themeMode());
+        boolean darkMode = "dark".equals(host.themeMode());
+        LinearLayout appearanceValue = new LinearLayout(ctx);
+        appearanceValue.setOrientation(LinearLayout.HORIZONTAL);
+        appearanceValue.setGravity(Gravity.CENTER_VERTICAL);
+        ThemePalette lightTheme = ThemePalette.byId(host.lightTheme());
+        ThemePalette darkTheme = ThemePalette.byId(host.darkTheme());
+        appearanceValue.addView(settingsValue(ctx, p, fonts,
+                auto ? "Auto" : (darkMode ? darkTheme.label : lightTheme.label)));
+        List<ThemePalette> inUse = new ArrayList<>();
+        if (auto || !darkMode) inUse.add(lightTheme);
+        if (auto || darkMode) inUse.add(darkTheme);
+        for (int i = 0; i < inUse.size(); i++) {
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 32), UiStyle.dp(ctx, 32));
+            slp.leftMargin = UiStyle.dp(ctx, i == 0 ? 12 : 8);
+            appearanceValue.addView(themeSwatch(ctx, inUse.get(i), p), slp);
+        }
+        body.addView(settingsRow(ctx, p, fonts, "Appearance", appearanceValue, true,
                 () -> pushPage(ctx, host, container, stack, dlg, "appearance")));
 
         String dtSummary = (host.weekStartsMonday() ? "Mon" : "Sun") + " · " + (host.is24Hour() ? "24h" : "12h");
-        body.addView(navRow(ctx, p, fonts, "Date & time", dtSummary,
+        body.addView(settingsRow(ctx, p, fonts, "Date & time", settingsValue(ctx, p, fonts, dtSummary), true,
                 () -> pushPage(ctx, host, container, stack, dlg, "datetime")));
 
-        body.addView(switchRow(ctx, p, fonts, "Sound effects", host.soundsEnabled(), checked -> {
-            host.setSoundsEnabled(checked);
-        }));
+        body.addView(switchRow(ctx, p, fonts, "Sound effects", host.soundsEnabled(), host::setSoundsEnabled));
+        body.addView(switchRow(ctx, p, fonts, "Haptic feedback", host.hapticsEnabled(), host::setHapticsEnabled));
 
-        body.addView(switchRow(ctx, p, fonts, "Haptic feedback", host.hapticsEnabled(), checked -> {
-            host.setHapticsEnabled(checked);
-        }));
-
-        // Workspace & Data
-        body.addView(sectionHeader(ctx, p, fonts, "Workspace"));
-
-        JSONArray cats = host.currentBoard() != null ? host.currentBoard().optJSONArray("categories") : null;
-        int catCount = cats != null ? cats.length() : 0;
-        body.addView(navRow(ctx, p, fonts, "Manage categories", String.valueOf(catCount),
+        settingsBreak(ctx, p, body);
+        body.addView(settingsRow(ctx, p, fonts, "Manage categories", null, true,
                 () -> pushPage(ctx, host, container, stack, dlg, "categories")));
-
         JSONArray trash = host.currentBoard() != null ? host.currentBoard().optJSONArray("trash") : null;
         int trashCount = trash != null ? trash.length() : 0;
-        body.addView(navRow(ctx, p, fonts, "Recently deleted", trashCount > 0 ? String.valueOf(trashCount) : "",
+        body.addView(settingsRow(ctx, p, fonts, "Recently deleted",
+                trashCount > 0 ? settingsValue(ctx, p, fonts, String.valueOf(trashCount)) : null, true,
                 () -> pushPage(ctx, host, container, stack, dlg, "trash")));
-
-        body.addView(navRow(ctx, p, fonts, "Data & backups", "",
+        body.addView(settingsRow(ctx, p, fonts, "Data & backups", null, true,
                 () -> pushPage(ctx, host, container, stack, dlg, "data")));
 
-        // Footer
-        body.addView(sectionHeader(ctx, p, fonts, "App"));
-        body.addView(navRow(ctx, p, fonts, "About Noticas", "v" + BuildConfig.VERSION_NAME,
+        settingsBreak(ctx, p, body);
+        body.addView(settingsRow(ctx, p, fonts, "About", null, true,
                 () -> pushPage(ctx, host, container, stack, dlg, "about")));
 
         shell.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -676,6 +815,22 @@ final class SettingsAndScreens {
 
     // ---- Appearance Sub-Page (Mode + 25 Mini-Board Preview Cards + Tablet List Width) ----
 
+    // A choice in Settings (.theme-option): 1px --line frame, the picked one framed in --accent on --accent-tint-strong.
+    private static void styleOption(Context ctx, ThemePalette p, View v, boolean selected) {
+        v.setBackground(UiStyle.sharpBox(selected ? p.accentTintStrong : 0, selected ? p.accent : p.line, UiStyle.dp(ctx, 1)));
+    }
+
+    // A section heading on a settings page (.settings-page h3): 12px, weight 700, --subtle.
+    private static TextView pageHeading(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String text) {
+        TextView tv = new TextView(ctx);
+        tv.setText(text);
+        tv.setTypeface(fonts.bold);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tv.setTextColor(p.subtle);
+        tv.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 4));
+        return tv;
+    }
+
     private static View buildAppearancePage(
             Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
         ThemePalette p = host.palette();
@@ -685,13 +840,11 @@ final class SettingsAndScreens {
                 () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
 
         ScrollView scroll = new ScrollView(ctx);
-        LinearLayout body = new LinearLayout(ctx);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(UiStyle.dp(ctx, 18), UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 18), UiStyle.dp(ctx, 32));
+        LinearLayout body = settingsBody(ctx);
         scroll.addView(body);
 
-        // Mode segmented buttons: Auto / Light / Dark
-        body.addView(fieldLabel(ctx, p, fonts, "Mode"));
+        // The mode first: three equal options, each with its icon and name.
+        body.addView(pageHeading(ctx, p, fonts, "Mode"));
         LinearLayout modeRow = new LinearLayout(ctx);
         modeRow.setOrientation(LinearLayout.HORIZONTAL);
         String[] modeIds = {"auto", "light", "dark"};
@@ -703,76 +856,68 @@ final class SettingsAndScreens {
             LinearLayout cell = new LinearLayout(ctx);
             cell.setOrientation(LinearLayout.HORIZONTAL);
             cell.setGravity(Gravity.CENTER);
-            cell.setMinimumHeight(UiStyle.dp(ctx, 44));
-            cell.setBackground(UiStyle.sharpBox(
-                    selected ? p.accentTint : p.surface,
-                    selected ? p.accent : p.selection,
-                    UiStyle.dp(ctx, selected ? 2 : 1)));
-
-            NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, modeIcons[i], 16f, selected ? p.accentText : p.muted);
-            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16));
-            ilp.rightMargin = UiStyle.dp(ctx, 6);
+            styleOption(ctx, p, cell, selected);
+            int ink = selected ? p.foreground : p.muted;
+            NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, modeIcons[i], 20f, ink);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
+            ilp.rightMargin = UiStyle.dp(ctx, 8);
             cell.addView(ic, ilp);
-
             TextView lbl = new TextView(ctx);
             lbl.setText(modeLabels[i]);
-            lbl.setTypeface(selected ? fonts.bold : fonts.regular);
-            lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            lbl.setTextColor(selected ? p.foreground : p.muted);
+            lbl.setTypeface(fonts.regular);
+            lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            lbl.setTextColor(ink);
             cell.addView(lbl);
-
             cell.setOnClickListener(v -> {
                 if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                host.setTheme(mId, host.lightTheme(), host.darkTheme());
-                renderSettingsTop(ctx, host, container, stack, dlg, false);
+                if (mId.equals(host.themeMode())) return;
+                revealTheme(ctx, host, container, stack, dlg, v,
+                        () -> host.setTheme(mId, host.lightTheme(), host.darkTheme()));
             });
-
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, UiStyle.dp(ctx, 44), 1f);
-            if (i > 0) clp.leftMargin = UiStyle.dp(ctx, 8);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, UiStyle.dp(ctx, 52), 1f);
+            if (i > 0) clp.leftMargin = UiStyle.dp(ctx, 12);
             modeRow.addView(cell, clp);
         }
         body.addView(modeRow);
 
-        // Light themes (6)
-        body.addView(sectionHeader(ctx, p, fonts, "Light theme"));
-        body.addView(buildThemePreviewGrid(ctx, host, ThemePalette.LIGHT_IDS, host.lightTheme(), false,
-                chosenId -> {
-                    host.setTheme(host.themeMode(), chosenId, host.darkTheme());
-                    renderSettingsTop(ctx, host, container, stack, dlg, false);
-                }));
-
-        // Dark themes (19)
-        body.addView(sectionHeader(ctx, p, fonts, "Dark theme"));
-        body.addView(buildThemePreviewGrid(ctx, host, ThemePalette.DARK_IDS, host.darkTheme(), true,
-                chosenId -> {
-                    host.setTheme(host.themeMode(), host.lightTheme(), chosenId);
-                    renderSettingsTop(ctx, host, container, stack, dlg, false);
-                }));
+        // Then the theme set(s) the mode uses: Light → light themes, Dark → dark themes, Auto → both.
+        String mode = host.themeMode();
+        if (!"dark".equals(mode)) {
+            settingsBreak(ctx, p, body);
+            body.addView(themeSetHeading(ctx, p, fonts, "sun", "Light themes"));
+            body.addView(buildThemePreviewGrid(ctx, host, ThemePalette.LIGHT_IDS, host.lightTheme(), (chosenId, v) ->
+                    revealTheme(ctx, host, container, stack, dlg, v,
+                            () -> host.setTheme(host.themeMode(), chosenId, host.darkTheme()))));
+        }
+        if (!"light".equals(mode)) {
+            settingsBreak(ctx, p, body);
+            body.addView(themeSetHeading(ctx, p, fonts, "moon", "Dark themes"));
+            body.addView(buildThemePreviewGrid(ctx, host, ThemePalette.DARK_IDS, host.darkTheme(), (chosenId, v) ->
+                    revealTheme(ctx, host, container, stack, dlg, v,
+                            () -> host.setTheme(host.themeMode(), host.lightTheme(), chosenId))));
+        }
 
         // Tablet list width
         if (host.isTabletMode()) {
-            body.addView(sectionHeader(ctx, p, fonts, "List width"));
+            settingsBreak(ctx, p, body);
             LinearLayout wRow = new LinearLayout(ctx);
             wRow.setOrientation(LinearLayout.HORIZONTAL);
+            wRow.setGravity(Gravity.CENTER_VERTICAL);
+            wRow.setMinimumHeight(UiStyle.dp(ctx, 56));
+            TextView lbl = new TextView(ctx);
+            lbl.setText("List width");
+            lbl.setTypeface(fonts.regular);
+            lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            lbl.setTextColor(p.foreground);
+            wRow.addView(lbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             String[] wIds = {"standard", "wide"};
             String[] wLabels = {"Standard", "Wide"};
             for (int i = 0; i < wIds.length; i++) {
                 final String wid = wIds[i];
-                boolean sel = wid.equals(host.listWidth());
-                TextView pill = new TextView(ctx);
-                pill.setText(wLabels[i]);
-                pill.setTypeface(sel ? fonts.bold : fonts.regular);
-                pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-                pill.setTextColor(sel ? p.foreground : p.muted);
-                pill.setGravity(Gravity.CENTER);
-                pill.setBackground(UiStyle.sharpBox(sel ? p.accentTint : p.surface, sel ? p.accent : p.selection, UiStyle.dp(ctx, sel ? 2 : 1)));
-                pill.setOnClickListener(v -> {
+                wRow.addView(smallOption(ctx, p, fonts, wLabels[i], wid.equals(host.listWidth()), i > 0, () -> {
                     host.setListWidth(wid);
-                    renderSettingsTop(ctx, host, container, stack, dlg, false);
-                });
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, UiStyle.dp(ctx, 42), 1f);
-                if (i > 0) lp.leftMargin = UiStyle.dp(ctx, 8);
-                wRow.addView(pill, lp);
+                    renderSettingsTop(ctx, host, container, stack, dlg, 0);
+                }));
             }
             body.addView(wRow);
         }
@@ -781,8 +926,124 @@ final class SettingsAndScreens {
         return shell;
     }
 
+    private static LinearLayout themeSetHeading(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String icon, String text) {
+        LinearLayout h = new LinearLayout(ctx);
+        h.setOrientation(LinearLayout.HORIZONTAL);
+        h.setGravity(Gravity.CENTER_VERTICAL);
+        h.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 10));
+        NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, icon, 14f, p.subtle);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 14));
+        ilp.rightMargin = UiStyle.dp(ctx, 6);
+        h.addView(ic, ilp);
+        TextView tv = new TextView(ctx);
+        tv.setText(text);
+        tv.setTypeface(fonts.bold);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tv.setTextColor(p.subtle);
+        h.addView(tv);
+        return h;
+    }
+
+    // A small option beside a row's label (.week-start-option): 56 wide, 44 tall, 13px, 12px apart.
+    private static TextView smallOption(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String label, boolean selected,
+                                        boolean gap, Runnable onClick) {
+        TextView tv = new TextView(ctx);
+        tv.setText(label);
+        tv.setTypeface(fonts.regular);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextColor(selected ? p.foreground : p.muted);
+        tv.setGravity(Gravity.CENTER);
+        tv.setMinWidth(UiStyle.dp(ctx, 56));
+        tv.setPadding(UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8), 0);
+        styleOption(ctx, p, tv, selected);
+        tv.setOnClickListener(v -> {
+            if (UiStyle.hapticsOn) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            if (!selected) Sounds.play("choose");
+            onClick.run();
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 44));
+        if (gap) lp.leftMargin = UiStyle.dp(ctx, 12);
+        tv.setLayoutParams(lp);
+        return tv;
+    }
+
+    // A new theme is revealed by a square growing from the option picked over 1200ms on --ease-move, with a brush of air
+    // that rises into a lighter theme and falls into a darker one (select in theme.js). A choice that doesn't change the
+    // colours on screen only moves the selection.
+    private static void revealTheme(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg,
+                                    View origin, Runnable apply) {
+        ThemePalette before = host.palette();
+        Window w = dlg.getWindow();
+        View decor = w != null ? w.getDecorView() : null;
+        android.graphics.Bitmap shot = null;
+        if (decor != null && decor.getWidth() > 0 && decor.getHeight() > 0) {
+            try {
+                shot = android.graphics.Bitmap.createBitmap(decor.getWidth(), decor.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
+                decor.draw(new Canvas(shot));
+            } catch (RuntimeException | OutOfMemoryError e) {
+                shot = null;
+            }
+        }
+        int[] at = new int[2];
+        origin.getLocationInWindow(at);
+        float cx = at[0] + origin.getWidth() / 2f;
+        float cy = at[1] + origin.getHeight() / 2f;
+        apply.run();
+        renderSettingsTop(ctx, host, container, stack, dlg, 0);
+        ThemePalette after = host.palette();
+        if (after.id.equals(before.id)) {
+            if (shot != null) shot.recycle();
+            return;
+        }
+        boolean reduced = android.provider.Settings.Global.getFloat(ctx.getContentResolver(),
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
+        if (shot == null || reduced || !(decor instanceof ViewGroup)) {
+            Sounds.play("choose");
+            return;
+        }
+        double lb = luminanceOf(before.background), la = luminanceOf(after.background);
+        Sounds.play("themeReveal", 0, Math.abs(la - lb) < 0.05 ? "level" : la > lb ? "lighter" : "darker");
+        final android.graphics.Bitmap old = shot;
+        float radius = Math.max(Math.max(cx, decor.getWidth() - cx), Math.max(cy, decor.getHeight() - cy));
+        View overlay = new View(ctx) {
+            float progress;
+            {
+                setWillNotDraw(false);
+            }
+            @Override
+            protected void onDraw(Canvas c) {
+                float r = radius * progress;
+                c.save();
+                c.clipOutRect(cx - r, cy - r, cx + r, cy + r);
+                c.drawBitmap(old, 0, 0, null);
+                c.restore();
+            }
+            @Override
+            public void setAlpha(float a) { progress = a; invalidate(); }
+        };
+        ((ViewGroup) decor).addView(overlay, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        anim.setDuration(Sounds.THEME_REVEAL_MS);
+        anim.setInterpolator(new android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f));
+        anim.addUpdateListener(a -> overlay.setAlpha((float) a.getAnimatedValue()));
+        anim.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                ((ViewGroup) decor).removeView(overlay);
+                old.recycle();
+            }
+        });
+        anim.start();
+    }
+
+    private static double luminanceOf(int c) {
+        return (0.2126 * ((c >> 16) & 0xFF) + 0.7152 * ((c >> 8) & 0xFF) + 0.0722 * (c & 0xFF)) / 255.0;
+    }
+
+    // Each mode's themes three to a row (.theme-cards, 6px apart): a small board in the theme's colours and its name.
     private static View buildThemePreviewGrid(
-            Context ctx, Host host, String[] ids, String activeId, boolean isDarkGroup, Consumer<String> onPick) {
+            Context ctx, Host host, String[] ids, String activeId, java.util.function.BiConsumer<String, View> onPick) {
         ThemePalette p = host.palette();
         UiStyle.Fonts fonts = host.fonts();
         int cols = 3;
@@ -794,8 +1055,8 @@ final class SettingsAndScreens {
             row.setOrientation(LinearLayout.HORIZONTAL);
             for (int c = 0; c < cols; c++) {
                 int idx = i + c;
-                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                if (c > 0) clp.leftMargin = UiStyle.dp(ctx, 8);
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+                if (c > 0) clp.leftMargin = UiStyle.dp(ctx, 6);
                 if (idx >= ids.length) {
                     row.addView(new View(ctx), clp);
                     continue;
@@ -806,40 +1067,39 @@ final class SettingsAndScreens {
                 LinearLayout card = new LinearLayout(ctx);
                 card.setOrientation(LinearLayout.VERTICAL);
                 card.setPadding(UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 6));
-                card.setBackground(UiStyle.sharpBox(
-                        selected ? p.accentTint : 0x00000000,
-                        selected ? p.accent : p.selection,
-                        UiStyle.dp(ctx, selected ? 2 : 1)));
+                styleOption(ctx, p, card, selected);
 
                 MiniBoardPreviewView preview = new MiniBoardPreviewView(ctx, tp);
-                card.addView(preview, new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 56)));
+                card.addView(preview, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 59)));
 
                 TextView name = new TextView(ctx);
                 name.setText(tp.label);
-                name.setTypeface(selected ? fonts.bold : fonts.regular);
-                name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                name.setTypeface(fonts.regular);
+                name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
                 name.setTextColor(selected ? p.foreground : p.muted);
-                name.setSingleLine(true);
-                name.setEllipsize(TextUtils.TruncateAt.END);
-                name.setPadding(UiStyle.dp(ctx, 2), UiStyle.dp(ctx, 5), UiStyle.dp(ctx, 2), 0);
-                card.addView(name);
+                name.setLineSpacing(0f, 1.1f);
+                LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                nlp.topMargin = UiStyle.dp(ctx, 6);
+                name.setIncludeFontPadding(false);
+                name.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
+                card.addView(name, nlp);
 
                 card.setOnClickListener(v -> {
                     if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                    onPick.accept(tp.id);
+                    if (!selected) onPick.accept(tp.id, v);
                 });
                 row.addView(card, clp);
             }
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (i > 0) rlp.topMargin = UiStyle.dp(ctx, 8);
+            if (i > 0) rlp.topMargin = UiStyle.dp(ctx, 6);
             grid.addView(row, rlp);
         }
         return grid;
     }
 
-    /** Visual mini-board preview swatch for each of the 25 Omarchy themes. */
+    /** A board in the theme's own colours: a list holding Add task in the theme's highlight and two tasks (.theme-preview). */
     private static final class MiniBoardPreviewView extends View {
         private final ThemePalette tp;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -854,46 +1114,37 @@ final class SettingsAndScreens {
             float w = getWidth();
             float h = getHeight();
             if (w <= 0 || h <= 0) return;
-
-            // Paper background
+            float d = getResources().getDisplayMetrics().density;
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(tp.background);
             canvas.drawRect(0, 0, w, h, paint);
-
-            // Surface top bar
-            float barH = h * 0.22f;
+            // The list: 6px in, a 1px --panel-line frame on --surface, 6px padding, rows 7px tall 6px apart.
+            float l = 6 * d, t = 6 * d, r = w - 6 * d, b = h - 6 * d;
             paint.setColor(tp.surface);
-            canvas.drawRect(0, 0, w, barH, paint);
-
-            // Accent active tab underline
-            paint.setColor(tp.accent);
-            canvas.drawRect(w * 0.08f, barH - h * 0.05f, w * 0.36f, barH, paint);
-
-            // Two mini task rows
-            float pad = w * 0.08f;
-            float row1Y = barH + h * 0.14f;
-            float box = h * 0.14f;
-
-            // Row 1: accent checkbox + ink line
-            paint.setColor(tp.accent);
-            canvas.drawRect(pad, row1Y, pad + box, row1Y + box, paint);
-            paint.setColor(tp.foreground);
-            canvas.drawRect(pad + box + pad * 0.6f, row1Y + box * 0.25f, w * 0.78f, row1Y + box * 0.75f, paint);
-
-            // Row 2: muted border checkbox + subtle line
-            float row2Y = row1Y + box + h * 0.14f;
+            canvas.drawRect(l, t, r, b, paint);
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(Math.max(1f, h * 0.03f));
-            paint.setColor(tp.muted);
-            canvas.drawRect(pad, row2Y, pad + box, row2Y + box, paint);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(tp.subtle);
-            canvas.drawRect(pad + box + pad * 0.6f, row2Y + box * 0.25f, w * 0.62f, row2Y + box * 0.75f, paint);
-
-            // Sharp mini FAB bottom-right
-            float fab = h * 0.22f;
-            paint.setColor(tp.primaryFill);
-            canvas.drawRect(w - pad - fab, h - pad - fab, w - pad, h - pad, paint);
+            paint.setStrokeWidth(d);
+            paint.setColor(tp.selection);
+            canvas.drawRect(l + d / 2, t + d / 2, r - d / 2, b - d / 2, paint);
+            float x = l + 7 * d;
+            float rowW = (r - 7 * d) - x;
+            float[] shares = {0.45f, 0.55f, 0.38f};
+            for (int i = 0; i < 3; i++) {
+                float y = t + 7 * d + i * 13 * d;
+                paint.setStyle(Paint.Style.FILL);
+                if (i == 0) {
+                    // Add task: a plus and a line in the theme's highlight.
+                    paint.setColor(tp.accentText);
+                    canvas.drawRect(x, y + 3 * d, x + 7 * d, y + 4 * d, paint);
+                    canvas.drawRect(x + 3 * d, y, x + 4 * d, y + 7 * d, paint);
+                } else {
+                    paint.setColor(tp.foreground);
+                    paint.setStyle(Paint.Style.STROKE);
+                    canvas.drawRect(x + d / 2, y + d / 2, x + 7 * d - d / 2, y + 7 * d - d / 2, paint);
+                    paint.setStyle(Paint.Style.FILL);
+                }
+                canvas.drawRect(x + 11 * d, y + 2 * d, x + 11 * d + rowW * shares[i], y + 5 * d, paint);
+            }
         }
     }
 
@@ -905,40 +1156,32 @@ final class SettingsAndScreens {
         UiStyle.Fonts fonts = host.fonts();
         LinearLayout shell = buildSettingsPageShell(ctx, host, "Date & time", true,
                 () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
+        LinearLayout body = settingsBody(ctx);
 
-        LinearLayout body = new LinearLayout(ctx);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 24));
-
-        body.addView(fieldLabel(ctx, p, fonts, "Week starts on"));
-        LinearLayout weekRow = new LinearLayout(ctx);
-        weekRow.setOrientation(LinearLayout.HORIZONTAL);
-        weekRow.addView(choicePill(ctx, p, fonts, "Monday", host.weekStartsMonday(), () -> {
-            host.setWeekStartsMonday(true);
-            renderSettingsTop(ctx, host, container, stack, dlg, false);
-        }), new LinearLayout.LayoutParams(0, UiStyle.dp(ctx, 44), 1f));
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, UiStyle.dp(ctx, 44), 1f);
-        slp.leftMargin = UiStyle.dp(ctx, 8);
-        weekRow.addView(choicePill(ctx, p, fonts, "Sunday", !host.weekStartsMonday(), () -> {
-            host.setWeekStartsMonday(false);
-            renderSettingsTop(ctx, host, container, stack, dlg, false);
-        }), slp);
-        body.addView(weekRow);
-
-        body.addView(sectionHeader(ctx, p, fonts, "Time format"));
-        LinearLayout timeRow = new LinearLayout(ctx);
-        timeRow.setOrientation(LinearLayout.HORIZONTAL);
-        timeRow.addView(choicePill(ctx, p, fonts, "12-hour (3:30 PM)", !host.is24Hour(), () -> {
-            host.setIs24Hour(false);
-            renderSettingsTop(ctx, host, container, stack, dlg, false);
-        }), new LinearLayout.LayoutParams(0, UiStyle.dp(ctx, 44), 1f));
-        LinearLayout.LayoutParams t2lp = new LinearLayout.LayoutParams(0, UiStyle.dp(ctx, 44), 1f);
-        t2lp.leftMargin = UiStyle.dp(ctx, 8);
-        timeRow.addView(choicePill(ctx, p, fonts, "24-hour (15:30)", host.is24Hour(), () -> {
-            host.setIs24Hour(true);
-            renderSettingsTop(ctx, host, container, stack, dlg, false);
-        }), t2lp);
-        body.addView(timeRow);
+        String[][] rows = {{"Week starts on", "Mon", "Sun"}, {"Time format", "24h", "12h"}};
+        for (int r = 0; r < rows.length; r++) {
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(UiStyle.dp(ctx, 56));
+            TextView lbl = new TextView(ctx);
+            lbl.setText(rows[r][0]);
+            lbl.setTypeface(fonts.regular);
+            lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            lbl.setTextColor(p.foreground);
+            row.addView(lbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            final boolean week = r == 0;
+            boolean firstSelected = week ? host.weekStartsMonday() : host.is24Hour();
+            row.addView(smallOption(ctx, p, fonts, rows[r][1], firstSelected, false, () -> {
+                if (week) host.setWeekStartsMonday(true); else host.setIs24Hour(true);
+                renderSettingsTop(ctx, host, container, stack, dlg, 0);
+            }));
+            row.addView(smallOption(ctx, p, fonts, rows[r][2], !firstSelected, true, () -> {
+                if (week) host.setWeekStartsMonday(false); else host.setIs24Hour(false);
+                renderSettingsTop(ctx, host, container, stack, dlg, 0);
+            }));
+            body.addView(row);
+        }
 
         shell.addView(body);
         return shell;
@@ -954,122 +1197,286 @@ final class SettingsAndScreens {
                 () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
 
         ScrollView scroll = new ScrollView(ctx);
-        LinearLayout body = new LinearLayout(ctx);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 32));
+        LinearLayout body = settingsBody(ctx);
         scroll.addView(body);
 
         TextView note = new TextView(ctx);
-        note.setText("Deleted tasks, notes, lists, and categories stay here for 30 days before being permanently removed.");
+        note.setText("Deleted items are kept for 30 days, up to your last 200. Older ones are gone for good.");
         note.setTypeface(fonts.regular);
         note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         note.setTextColor(p.muted);
         body.addView(note);
 
-        JSONArray trash = host.currentBoard() != null ? host.currentBoard().optJSONArray("trash") : null;
+        JSONObject board = host.currentBoard();
+        JSONArray trash = board != null ? board.optJSONArray("trash") : null;
+        Runnable redraw = () -> body.postDelayed(() -> renderSettingsTop(ctx, host, container, stack, dlg, 0), 120);
         if (trash == null || trash.length() == 0) {
             TextView empty = new TextView(ctx);
-            empty.setText("Recently deleted is empty.");
+            empty.setText("Nothing deleted recently.");
             empty.setTypeface(fonts.regular);
-            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-            empty.setTextColor(p.subtle);
-            empty.setPadding(0, UiStyle.dp(ctx, 32), 0, 0);
-            body.addView(empty);
-        } else {
-            Button emptyAll = new Button(ctx);
-            emptyAll.setText("Empty Recently deleted");
-            UiStyle.styleDangerButton(emptyAll, ctx, p, fonts);
+            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            empty.setTextColor(p.muted);
             LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            elp.topMargin = UiStyle.dp(ctx, 14);
-            elp.bottomMargin = UiStyle.dp(ctx, 14);
-            emptyAll.setOnClickListener(v -> UiStyle.showConfirmDialog(
-                    ctx, p, fonts,
-                    "Empty Recently deleted",
-                    "Permanently delete all " + trash.length() + " items? This cannot be undone.",
-                    "Cancel", "Empty", true, () -> {
-                        try {
-                            host.dispatch(new JSONObject().put("type", "trash.empty"));
-                            body.postDelayed(() -> renderSettingsTop(ctx, host, container, stack, dlg, false), 120);
-                        } catch (JSONException ignored) {}
-                    }));
-            body.addView(emptyAll, elp);
-
+            elp.topMargin = UiStyle.dp(ctx, 16);
+            body.addView(empty, elp);
+        } else {
+            int purgeable = 0;
             for (int i = 0; i < trash.length(); i++) {
-                JSONObject item = trash.optJSONObject(i);
-                if (item == null) continue;
-                String id = item.optString("id");
-                String kind = item.optString("kind", "task");
-                String title = item.optString("title", item.optString("name", "(untitled)"));
-                String catName = item.optString("categoryName", "");
-                String listName = item.optString("listName", "");
-                String crumb = !catName.isEmpty() && !listName.isEmpty()
-                        ? catName + " › " + listName
-                        : (!catName.isEmpty() ? catName : listName);
+                JSONObject e = trash.optJSONObject(i);
+                if (e != null && e.optString("shared", "").isEmpty()) purgeable++;
+            }
+            if (purgeable > 0) {
+                final int count = purgeable;
+                LinearLayout header = new LinearLayout(ctx);
+                header.setGravity(Gravity.END);
+                Button emptyAll = new Button(ctx);
+                emptyAll.setText("Empty Recently deleted");
+                smallSecondary(emptyAll, ctx, p, fonts, p.danger);
+                emptyAll.setOnClickListener(v -> UiStyle.showConfirmDialog(
+                        ctx, p, fonts,
+                        count == 1 ? "Delete 1 item forever?" : "Delete " + count + " items forever?",
+                        "They can’t be restored afterwards, on any of your devices.",
+                        "Cancel", "Delete forever", true, () -> {
+                            try {
+                                host.dispatch(new JSONObject().put("type", "trash.purge"));
+                                Sounds.play("delete");
+                                redraw.run();
+                            } catch (JSONException ignored) {}
+                        }));
+                header.addView(emptyAll);
+                LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                hlp.topMargin = UiStyle.dp(ctx, 12);
+                hlp.bottomMargin = UiStyle.dp(ctx, 8);
+                body.addView(header, hlp);
+            }
+
+            boolean first = true;
+            for (int i = trash.length() - 1; i >= 0; i--) {
+                JSONObject entry = trash.optJSONObject(i);
+                if (entry == null) continue;
+                JSONObject entity = entry.optJSONObject("entity");
+                if (entity == null) continue;
+                String id = entity.optString("id");
+                String[] d = trashEntryDetails(board, entry);
+                String kind = d[0], name = d[1], where = d[2], blocked = d[3], glyph = d[4];
+
+                if (!first) {
+                    View line = new View(ctx);
+                    line.setBackgroundColor(p.selection);
+                    body.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 1)));
+                }
+                first = false;
 
                 LinearLayout row = new LinearLayout(ctx);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 10));
-                row.setBackground(UiStyle.sharpBox(p.surface, p.selection, UiStyle.dp(ctx, 1)));
+                row.setMinimumHeight(UiStyle.dp(ctx, 56));
+                row.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
 
-                String iconName = "category".equals(kind) ? "folder" : ("note".equals(kind) ? "notes" : "clipboard");
-                NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, iconName, 16f, p.muted);
-                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 18), UiStyle.dp(ctx, 18));
-                ilp.rightMargin = UiStyle.dp(ctx, 10);
+                NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, glyph, 20f, p.muted);
+                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
+                ilp.rightMargin = UiStyle.dp(ctx, 12);
                 row.addView(ic, ilp);
 
                 LinearLayout col = new LinearLayout(ctx);
                 col.setOrientation(LinearLayout.VERTICAL);
                 TextView tv = new TextView(ctx);
-                tv.setText(title);
+                tv.setText(name);
                 tv.setTypeface(fonts.medium);
-                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
                 tv.setTextColor(p.foreground);
                 tv.setSingleLine(true);
                 tv.setEllipsize(TextUtils.TruncateAt.END);
                 col.addView(tv);
-                if (!crumb.isEmpty()) {
-                    TextView cv = new TextView(ctx);
-                    cv.setText(crumb);
-                    cv.setTypeface(fonts.regular);
-                    cv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-                    cv.setTextColor(p.subtle);
-                    cv.setSingleLine(true);
-                    col.addView(cv);
+                TextView kv = new TextView(ctx);
+                kv.setText(where.isEmpty() ? kind : kind + " · " + where);
+                kv.setTypeface(fonts.regular);
+                kv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                kv.setTextColor(p.muted);
+                LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                klp.topMargin = UiStyle.dp(ctx, 2);
+                col.addView(kv, klp);
+                if (!blocked.isEmpty()) {
+                    TextView bv = new TextView(ctx);
+                    bv.setText(blocked);
+                    bv.setTypeface(fonts.regular, android.graphics.Typeface.ITALIC);
+                    bv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                    bv.setTextColor(p.subtle);
+                    LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    blp.topMargin = UiStyle.dp(ctx, 2);
+                    col.addView(bv, blp);
                 }
-                row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                clp.rightMargin = UiStyle.dp(ctx, 12);
+                row.addView(col, clp);
 
                 Button restore = new Button(ctx);
                 restore.setText("Restore");
-                UiStyle.styleTextButton(restore, ctx, p.accentText, fonts);
+                smallSecondary(restore, ctx, p, fonts, p.muted);
+                restore.setContentDescription("Restore “" + name + "”");
+                if (!blocked.isEmpty()) {
+                    restore.setEnabled(false);
+                    restore.setAlpha(0.45f);
+                }
                 restore.setOnClickListener(v -> {
                     try {
-                        host.dispatch(new JSONObject().put("type", "trash.restore").put("id", id));
-                        body.postDelayed(() -> renderSettingsTop(ctx, host, container, stack, dlg, false), 120);
+                        host.dispatch(new JSONObject().put("type", "undo").put("id", id));
+                        redraw.run();
                     } catch (JSONException ignored) {}
                 });
                 row.addView(restore);
 
-                NoticasIcons.IconView del = new NoticasIcons.IconView(ctx, "trash", 16f, p.danger);
-                del.setContentDescription("Delete forever");
-                del.setOnClickListener(v -> {
-                    try {
-                        host.dispatch(new JSONObject().put("type", "trash.forget").put("id", id));
-                        body.postDelayed(() -> renderSettingsTop(ctx, host, container, stack, dlg, false), 120);
-                    } catch (JSONException ignored) {}
-                });
-                row.addView(del, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 40), UiStyle.dp(ctx, 40)));
-
-                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                rlp.topMargin = UiStyle.dp(ctx, 8);
-                body.addView(row, rlp);
+                if (entry.optString("shared", "").isEmpty()) {
+                    NoticasIcons.IconView del = new NoticasIcons.IconView(ctx, "trash", 20f, p.muted);
+                    del.setContentDescription("Delete “" + name + "” forever");
+                    del.setBackground(pressedBackground(p));
+                    del.setOnClickListener(v -> UiStyle.showConfirmDialog(
+                            ctx, p, fonts,
+                            "Delete “" + name + "” forever?",
+                            "It can’t be restored afterwards, on any of your devices.",
+                            "Cancel", "Delete forever", true, () -> {
+                                try {
+                                    host.dispatch(new JSONObject().put("type", "trash.purge").put("id", id));
+                                    Sounds.play("delete");
+                                    redraw.run();
+                                } catch (JSONException ignored) {}
+                            }));
+                    LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44));
+                    dlp.leftMargin = UiStyle.dp(ctx, 8);
+                    row.addView(del, dlp);
+                }
+                body.addView(row);
             }
         }
 
         shell.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         return shell;
+    }
+
+    // A compact .secondary-button (32dp, 4/12 padding, 13sp), as the trash header and rows use.
+    private static void smallSecondary(Button b, Context ctx, ThemePalette p, UiStyle.Fonts fonts, int textColor) {
+        UiStyle.styleSecondaryButton(b, ctx, p, fonts);
+        b.setTextColor(textColor);
+        b.setMinimumHeight(UiStyle.dp(ctx, 32));
+        b.setMinHeight(UiStyle.dp(ctx, 32));
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 4));
+    }
+
+    // What a trash entry shows (trash.js trashEntryDetails): kind, name, where it was, why it can't come back, icon.
+    static String[] trashEntryDetails(JSONObject board, JSONObject entry) {
+        JSONObject entity = entry.optJSONObject("entity");
+        String kind = entry.optString("kind", "task");
+        JSONArray cats = board.optJSONArray("categories");
+        JSONArray trash = board.optJSONArray("trash");
+        java.util.List<JSONObject> allCats = new java.util.ArrayList<>();
+        java.util.List<JSONObject> allLists = new java.util.ArrayList<>();
+        if (cats != null) for (int i = 0; i < cats.length(); i++) if (cats.optJSONObject(i) != null) allCats.add(cats.optJSONObject(i));
+        if (trash != null) for (int i = 0; i < trash.length(); i++) {
+            JSONObject t = trash.optJSONObject(i);
+            if (t != null && "category".equals(t.optString("kind")) && t.optJSONObject("entity") != null) allCats.add(t.optJSONObject("entity"));
+        }
+        for (JSONObject c : allCats) {
+            JSONArray ls = c.optJSONArray("lists");
+            if (ls != null) for (int i = 0; i < ls.length(); i++) if (ls.optJSONObject(i) != null) allLists.add(ls.optJSONObject(i));
+        }
+        if (trash != null) for (int i = 0; i < trash.length(); i++) {
+            JSONObject t = trash.optJSONObject(i);
+            if (t != null && "list".equals(t.optString("kind")) && t.optJSONObject("entity") != null) allLists.add(t.optJSONObject("entity"));
+        }
+        String catId = entry.optString("categoryId", "");
+        String listId = entry.optString("listId", "");
+        String categoryName = "";
+        for (JSONObject c : allCats) if (catId.equals(c.optString("id"))) { categoryName = c.optString("name"); break; }
+
+        // Blocked: what holds it is deleted too, or gone for good.
+        String blocked = "";
+        if (!"category".equals(kind)) {
+            JSONObject category = null;
+            if (cats != null) for (int i = 0; i < cats.length(); i++) {
+                JSONObject c = cats.optJSONObject(i);
+                if (c != null && catId.equals(c.optString("id"))) { category = c; break; }
+            }
+            boolean listThere = false;
+            if (category != null && "task".equals(kind)) {
+                JSONArray ls = category.optJSONArray("lists");
+                if (ls != null) for (int i = 0; i < ls.length(); i++) {
+                    JSONObject l = ls.optJSONObject(i);
+                    if (l != null && listId.equals(l.optString("id"))) { listThere = true; break; }
+                }
+            }
+            if (category == null || ("task".equals(kind) && !listThere)) {
+                JSONObject holder = null;
+                if (trash != null) for (int i = 0; i < trash.length(); i++) {
+                    JSONObject o = trash.optJSONObject(i);
+                    if (o == null || o == entry) continue;
+                    JSONObject oe = o.optJSONObject("entity");
+                    if (oe == null) continue;
+                    String ok = o.optString("kind");
+                    if (("category".equals(ok) && catId.equals(oe.optString("id")))
+                            || ("list".equals(ok) && listId.equals(oe.optString("id")))) { holder = oe; break; }
+                }
+                blocked = holder != null ? "Restore “" + holder.optString("name") + "” first"
+                        : "Its list is no longer kept, so it can’t come back.";
+            }
+        }
+
+        if ("category".equals(kind)) {
+            JSONArray ls = entity.optJSONArray("lists");
+            int n = ls != null ? ls.length() : 0;
+            return new String[]{"Category", entity.optString("name"), n + " " + (n == 1 ? "list" : "lists"), blocked,
+                    NoticasIcons.resolveCategoryIcon(entity)};
+        }
+        if ("list".equals(kind)) {
+            JSONArray ts = entity.optJSONArray("tasks");
+            int n = ts != null ? ts.length() : 0;
+            boolean notes = "notes".equals(entity.optString("kind"));
+            String count = n + " " + (notes ? (n == 1 ? "note" : "notes") : (n == 1 ? "task" : "tasks"));
+            String where = categoryName.isEmpty() ? count : categoryName + " · " + count;
+            return new String[]{notes ? "Notes list" : "List", entity.optString("name"), where, blocked, "notes"};
+        }
+        JSONObject list = null;
+        for (JSONObject l : allLists) if (listId.equals(l.optString("id"))) { list = l; break; }
+        boolean note = (list != null && "notes".equals(list.optString("kind")))
+                || (entity.optString("title", "").isEmpty() && !entity.optString("details", "").isEmpty());
+        JSONArray children = entry.optJSONArray("children");
+        JSONObject replaced = entry.optJSONObject("replaced");
+        String name = trashItemName(entity);
+        if (replaced != null) {
+            String text = entity.optString(replaced.optString("field"), "").trim();
+            int nl = text.indexOf('\n');
+            if (nl >= 0) text = text.substring(0, nl);
+            if (text.length() > 120) text = text.substring(0, 120);
+            if (!text.isEmpty()) name = text;
+        }
+        StringBuilder where = new StringBuilder();
+        String path = categoryName;
+        if (list != null) path = path.isEmpty() ? list.optString("name") : path + " › " + list.optString("name");
+        where.append(path);
+        if (!entry.optString("shared", "").isEmpty()) where.append(where.length() > 0 ? " · " : "").append("Shared list");
+        if (children != null && children.length() > 0) {
+            int n = children.length();
+            where.append(where.length() > 0 ? " · " : "").append(n).append(n == 1 ? " subtask" : " subtasks");
+        }
+        String k = replaced != null ? "Replaced text" : note ? "Note" : "Task";
+        return new String[]{k, name, where.toString(), blocked, note ? "file" : "check"};
+    }
+
+    // core model itemName: the title, or the details' first line, or Image for a note of only images.
+    static String trashItemName(JSONObject item) {
+        String title = item.optString("title", "");
+        if (!title.isEmpty()) return title;
+        String details = item.optString("details", "").trim();
+        int nl = details.indexOf('\n');
+        String line = (nl >= 0 ? details.substring(0, nl) : details).trim();
+        if (!line.isEmpty()) return line;
+        JSONArray images = item.optJSONArray("images");
+        return images != null && images.length() > 0 ? "Image" : "";
     }
 
     // ---- Data & Backups Sub-Page (Export, Restore, Google Tasks, 3-Segment Storage Meter) ----
@@ -1157,7 +1564,7 @@ final class SettingsAndScreens {
                 "Move all completed tasks across all personal lists to Recently deleted?",
                 "Cancel", "Delete", true, () -> {
                     clearAllCompleted(host);
-                    body.postDelayed(() -> renderSettingsTop(ctx, host, container, stack, dlg, false), 140);
+                    body.postDelayed(() -> renderSettingsTop(ctx, host, container, stack, dlg, 0), 140);
                 }));
         cleanRow.addView(cleanCompleted);
 
@@ -1172,8 +1579,8 @@ final class SettingsAndScreens {
                 "Permanently delete all items in Recently deleted?",
                 "Cancel", "Empty", true, () -> {
                     try {
-                        host.dispatch(new JSONObject().put("type", "trash.empty"));
-                        body.postDelayed(() -> renderSettingsTop(ctx, host, container, stack, dlg, false), 140);
+                        host.dispatch(new JSONObject().put("type", "trash.purge"));
+                        body.postDelayed(() -> renderSettingsTop(ctx, host, container, stack, dlg, 0), 140);
                     } catch (JSONException ignored) {}
                 }));
         cleanRow.addView(emptyTrash, etlp);
@@ -1184,22 +1591,9 @@ final class SettingsAndScreens {
     }
 
     private static void clearAllCompleted(Host host) {
-        JSONObject board = host.currentBoard();
-        if (board == null) return;
-        JSONArray cats = board.optJSONArray("categories");
-        if (cats == null) return;
-        for (int i = 0; i < cats.length(); i++) {
-            JSONObject c = cats.optJSONObject(i);
-            JSONArray lists = c != null ? c.optJSONArray("lists") : null;
-            if (lists == null) continue;
-            for (int j = 0; j < lists.length(); j++) {
-                JSONObject l = lists.optJSONObject(j);
-                if (l == null || "notes".equals(l.optString("kind"))) continue;
-                try {
-                    host.dispatch(new JSONObject().put("type", "task.clearCompleted").put("listId", l.optString("id")));
-                } catch (JSONException ignored) {}
-            }
-        }
+        try {
+            host.dispatch(new JSONObject().put("type", "workspace.delete-completed"));
+        } catch (JSONException ignored) {}
     }
 
     private static final class StorageBreakdown {
@@ -1283,6 +1677,8 @@ final class SettingsAndScreens {
 
     // ---- About Sub-Page ----
 
+    // About Noticas (about.js): the version, who makes it, the price, the license and the source, each a muted term
+    // above its value, then the price note.
     private static View buildAboutPage(
             Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
         ThemePalette p = host.palette();
@@ -1290,38 +1686,63 @@ final class SettingsAndScreens {
         LinearLayout shell = buildSettingsPageShell(ctx, host, "About Noticas", true,
                 () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
 
-        LinearLayout body = new LinearLayout(ctx);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setGravity(Gravity.CENTER_HORIZONTAL);
-        body.setPadding(UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 40), UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 24));
+        ScrollView scroll = new ScrollView(ctx);
+        LinearLayout body = settingsBody(ctx);
+        scroll.addView(body);
+        String[][] details = {
+                {"Version", BuildConfig.VERSION_NAME, null},
+                {"Made by", "Grupico", "https://grupico.com"},
+                {"Price", "Free", null},
+                {"License", "GNU AGPL-3.0", "https://www.gnu.org/licenses/agpl-3.0.html"},
+                {"Source code", "github.com/eliaspoveda/noticas", "https://github.com/eliaspoveda/noticas"},
+        };
+        for (int i = 0; i < details.length; i++) {
+            TextView term = new TextView(ctx);
+            term.setText(details[i][0]);
+            term.setTypeface(fonts.regular);
+            term.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            term.setTextColor(p.muted);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tlp.topMargin = UiStyle.dp(ctx, i == 0 ? 0 : 12);
+            body.addView(term, tlp);
+            TextView value = new TextView(ctx);
+            String url = details[i][2];
+            if (url != null) {
+                android.text.SpannableString u = new android.text.SpannableString(details[i][1]);
+                u.setSpan(new android.text.style.UnderlineSpan(), 0, u.length(), 0);
+                value.setText(u);
+                value.setOnClickListener(v -> {
+                    try {
+                        ctx.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse(url)));
+                    } catch (RuntimeException ignored) { /* No browser. */ }
+                });
+            } else {
+                value.setText(details[i][1]);
+            }
+            value.setTypeface(fonts.regular);
+            value.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            value.setTextColor(p.foreground);
+            value.setLineSpacing(0f, 1.2f);
+            LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            vlp.topMargin = UiStyle.dp(ctx, 2);
+            body.addView(value, vlp);
+        }
+        TextView note = new TextView(ctx);
+        note.setText("The cloud version may become paid later to cover the cost of running it. You’ll hear well ahead, "
+                + "and you can always export your workspace or host Noticas yourself.");
+        note.setTypeface(fonts.regular);
+        note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        note.setTextColor(p.muted);
+        note.setLineSpacing(0f, 1.25f);
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nlp.topMargin = UiStyle.dp(ctx, 12);
+        body.addView(note, nlp);
 
-        body.addView(NoticasIcons.brandMarkView(ctx, 44));
-
-        TextView name = new TextView(ctx);
-        name.setText("Noticas");
-        name.setTypeface(fonts.bold);
-        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
-        name.setTextColor(p.foreground);
-        name.setPadding(0, UiStyle.dp(ctx, 14), 0, UiStyle.dp(ctx, 4));
-        body.addView(name);
-
-        TextView ver = new TextView(ctx);
-        ver.setText("Version " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")");
-        ver.setTypeface(fonts.regular);
-        ver.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        ver.setTextColor(p.muted);
-        body.addView(ver);
-
-        TextView desc = new TextView(ctx);
-        desc.setText("End-to-end encrypted tasks & notes.\nNative Android + Rust core.");
-        desc.setTypeface(fonts.regular);
-        desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        desc.setTextColor(p.subtle);
-        desc.setGravity(Gravity.CENTER);
-        desc.setPadding(0, UiStyle.dp(ctx, 18), 0, 0);
-        body.addView(desc);
-
-        shell.addView(body);
+        shell.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         return shell;
     }
 
@@ -1346,7 +1767,7 @@ final class SettingsAndScreens {
         LinearLayout shell = buildSettingsPageShell(ctx, host, "Categories", true,
                 () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
         shell.addView(buildCategoryManagerBody(ctx, host, dlg::dismiss,
-                () -> renderSettingsTop(ctx, host, container, stack, dlg, false)),
+                () -> renderSettingsTop(ctx, host, container, stack, dlg, 0)),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         return shell;
     }
@@ -1637,10 +2058,9 @@ final class SettingsAndScreens {
             try {
                 if (isEdit) {
                     String id = existing.optString("id");
-                    if (!name.equals(existing.optString("name"))) {
-                        host.dispatch(new JSONObject().put("type", "category.rename").put("id", id).put("name", name));
-                    }
-                    host.dispatch(new JSONObject().put("type", "category.icon").put("id", id).put("icon", selectedIcon[0]));
+                    JSONObject rename = new JSONObject().put("type", "category.rename").put("id", id).put("icon", selectedIcon[0]);
+                    if (!name.equals(existing.optString("name"))) rename.put("name", name);
+                    host.dispatch(rename);
                 } else {
                     host.dispatch(new JSONObject()
                             .put("type", "category.add")
@@ -2101,13 +2521,14 @@ final class SettingsAndScreens {
         return row;
     }
 
+    // A switch row (.settings-toggle): label and switch, 56px tall on touch screens; switching plays its click.
     private static LinearLayout switchRow(
             Context ctx, ThemePalette p, UiStyle.Fonts fonts, String label, boolean initial, Consumer<Boolean> onToggle) {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(UiStyle.dp(ctx, 50));
-        row.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
+        row.setMinimumHeight(UiStyle.dp(ctx, 56));
+        row.setPadding(0, UiStyle.dp(ctx, 4), 0, UiStyle.dp(ctx, 4));
 
         TextView tv = new TextView(ctx);
         tv.setText(label);
@@ -2121,7 +2542,9 @@ final class SettingsAndScreens {
         row.setOnClickListener(v -> {
             boolean next = !sw.isChecked();
             sw.setChecked(next);
+            if (UiStyle.hapticsOn) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             onToggle.accept(next);
+            Sounds.play(next ? "switchOn" : "switchOff");
         });
         return row;
     }

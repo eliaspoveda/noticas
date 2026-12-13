@@ -101,7 +101,7 @@ public final class ThemePalette {
                 0xFFeff1f5, 0xFFe3e4e8, 0xFFdce0e8, 0xFFccd0da, 0xFFacb0be, 0xFF4c4f69,
                 0xFF1e66f5, 0xFF024edc, 0xFFb90a31, 0xFF1b6a03,
                 93, 93, 87, 69);
-        put(m, "rose-pine", "Rosé Pine Dawn", false,
+        put(m, "rose-pine", "Rose Pine", false,
                 0xFFfaf4ed, 0xFFede7e1, 0xFFf2e9e1, 0xFFdfdad9, 0xFFcecacd, 0xFF575279,
                 0xFF56949f, 0xFF286772, 0xFF93465d, 0xFF256680,
                 95, 95, 89, 71);
@@ -139,7 +139,7 @@ public final class ThemePalette {
                 0xFF0a0b0c, 0xFF060707, 0xFF1a1c1e, 0xFF12254d, 0xFF4d4f52, 0xFFd6d4cd,
                 0xFF3d7bff, 0xFF407dff, 0xFFdc5663, 0xFF8fa67a,
                 70, 90, 85, 41);
-        put(m, "catppuccin", "Catppuccin Mocha", true,
+        put(m, "catppuccin", "Catppuccin", true,
                 0xFF1e1e2e, 0xFF161622, 0xFF313244, 0xFF45475a, 0xFF585b70, 0xFFcdd6f4,
                 0xFF89b4fa, 0xFF89b4fa, 0xFFf38ba8, 0xFFa6e3a1,
                 70, 90, 85, 41);

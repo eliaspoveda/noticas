@@ -65,6 +65,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         default String dragOverListTab(float rawX, float rawY, String fromListId) { return null; }
         /** A card let go over another list's tab goes to the top of that list. */
         default void onDropOnListTab(String taskId, String targetListId) {}
+        /** A task let go in its list's Completed section is completed there. */
+        default void onDropInCompleted(String taskId) {}
         void onRefreshSync();
         void loadImageAsync(String listSharedId, JSONObject imageRef, Consumer<byte[]> onLoaded);
     }
@@ -1523,10 +1525,13 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     int to = dst.getAdapterPosition();
                     if (from < 0 || to < 0 || from >= rows.size() || to >= rows.size()) return false;
                     Row target = rows.get(to);
-                    if ((target.type != ITEM_TASK && target.type != ITEM_NOTE) || target.done) return false;
+                    // A task can cross its list's Completed header, to be completed where it is let go.
+                    boolean crossing = target.type == ITEM_COMPLETED_HEADER && dragRow != null && dragRow.type == ITEM_TASK
+                            && Math.abs(to - from) == 1;
+                    if (!crossing && ((target.type != ITEM_TASK && target.type != ITEM_NOTE) || target.done)) return false;
                     if (dragFrom == -1) dragFrom = from;
                     dragTo = to;
-                    if (hapticsEnabled) rv.performHapticFeedback(UiStyle.haptic("slot"));
+                    if (hapticsEnabled) rv.performHapticFeedback(UiStyle.haptic(crossing ? "step" : "slot"));
                     Collections.swap(rows, from, to);
                     notifyItemMoved(from, to);
                     return true;
@@ -1554,6 +1559,16 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         }
                         if (hapticsEnabled) vh.itemView.performHapticFeedback(HapticFeedbackConstants.GESTURE_END);
                         listener.onDropOnListTab(moved.taskId, target);
+                        resetDrag();
+                        return;
+                    }
+                    if (moved.type == ITEM_TASK && at > 0 && rows.get(at - 1).type == ITEM_COMPLETED_HEADER) {
+                        if (!carried.isEmpty()) {
+                            rows.addAll(at + 1, carried);
+                            notifyItemRangeInserted(at + 1, carried.size());
+                        }
+                        if (hapticsEnabled) vh.itemView.performHapticFeedback(UiStyle.haptic("confirm"));
+                        listener.onDropInCompleted(moved.taskId);
                         resetDrag();
                         return;
                     }

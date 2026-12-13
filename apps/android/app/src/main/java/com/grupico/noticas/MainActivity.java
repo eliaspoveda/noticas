@@ -1151,6 +1151,13 @@ public final class MainActivity extends Activity
     }
 
     @Override
+    public void onDropInCompleted(String taskId) {
+        try {
+            dispatch(new JSONObject().put("type", "task.toggle").put("id", taskId));
+        } catch (JSONException ignored) {}
+    }
+
+    @Override
     public void onDropOnListTab(String taskId, String targetListId) {
         JSONObject target = findListObj(targetListId);
         try {

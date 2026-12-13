@@ -1135,11 +1135,13 @@ final class TaskAndNoteScreens {
         backBtn.setOnClickListener(v -> {
             flushEdits.run();
             deletedOrClosed[0] = true;
-            dialog.dismiss();
+            UiStyle.shrinkIntoCard(dialog, dialog::dismiss);
         });
         dialog.setOnDismissListener(d -> flushEdits.run());
+        if (dialog instanceof UiStyle.PageDialog) ((UiStyle.PageDialog) dialog).onBack = backBtn::performClick;
 
         dialog.setContentView(root);
+        UiStyle.growFromCard(dialog);
         dialog.show();
     }
 
@@ -1373,9 +1375,10 @@ final class TaskAndNoteScreens {
         backBtn.setOnClickListener(v -> {
             flushOrDelete.run();
             deletedOrClosed[0] = true;
-            dialog.dismiss();
+            UiStyle.shrinkIntoCard(dialog, dialog::dismiss);
         });
         dialog.setOnDismissListener(d -> flushOrDelete.run());
+        if (dialog instanceof UiStyle.PageDialog) ((UiStyle.PageDialog) dialog).onBack = backBtn::performClick;
 
         dialog.setContentView(root);
         if (host.isTabletMode() && dialog.getWindow() != null) {
@@ -1387,6 +1390,8 @@ final class TaskAndNoteScreens {
             w.setDimAmount(0.44f);
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
         }
+        if (!host.isTabletMode()) UiStyle.growFromCard(dialog);
+        else UiStyle.pendingCard = null;
         dialog.show();
     }
 

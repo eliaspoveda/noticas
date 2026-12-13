@@ -17,10 +17,14 @@ import android.widget.TextView;
  * Native sign-in / create-account / recovery-code view for the `personal` flavor when logged out.
  */
 final class AuthViews {
+    interface DoneCallback {
+        void onDone(String errorMessage);
+    }
+
     interface Listener {
-        void onSignIn(String email, String password);
-        void onSignUp(String email, String password);
-        void onRecover(String email, String code, String newPassword);
+        void onSignIn(String email, String password, DoneCallback done);
+        void onSignUp(String email, String password, DoneCallback done);
+        void onRecover(String email, String code, String newPassword, DoneCallback done);
     }
 
     private AuthViews() {}
@@ -137,13 +141,29 @@ final class AuthViews {
                 status.setVisibility(View.VISIBLE);
                 return;
             }
+            status.setVisibility(View.GONE);
             primary.setEnabled(false);
+            primary.setText(mode[0] == 0 ? "Signing in…" : mode[0] == 1 ? "Creating account…" : "Recovering…");
+            DoneCallback done = errorMessage -> {
+                primary.setEnabled(true);
+                if (mode[0] == 0) {
+                    primary.setText("Sign in");
+                } else if (mode[0] == 1) {
+                    primary.setText("Create account");
+                } else {
+                    primary.setText("Recover account");
+                }
+                if (errorMessage != null && !errorMessage.isEmpty()) {
+                    status.setText(errorMessage);
+                    status.setVisibility(View.VISIBLE);
+                }
+            };
             if (mode[0] == 0) {
-                listener.onSignIn(em, pw);
+                listener.onSignIn(em, pw, done);
             } else if (mode[0] == 1) {
-                listener.onSignUp(em, pw);
+                listener.onSignUp(em, pw, done);
             } else {
-                listener.onRecover(em, recoveryCode.getText().toString().trim(), pw);
+                listener.onRecover(em, recoveryCode.getText().toString().trim(), pw, done);
             }
         });
 

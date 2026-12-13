@@ -28,6 +28,8 @@ def buildRustJni = tasks.register('buildRustJni', Exec) {
         'build', '--release', '-p', 'noticas-android'
     inputs.dir(new File(repoRoot, 'crates/noticas-core/src'))
     inputs.dir(new File(repoRoot, 'crates/noticas-android/src'))
+    inputs.file(new File(repoRoot, 'crates/noticas-core/Cargo.toml'))
+    inputs.file(new File(repoRoot, 'crates/noticas-android/Cargo.toml'))
     inputs.file(new File(repoRoot, 'Cargo.toml'))
     inputs.file(new File(repoRoot, 'Cargo.lock'))
     outputs.dir(generatedJniLibsDir)
@@ -41,6 +43,10 @@ def buildHostRustJni = tasks.register('buildHostRustJni', Exec) {
     commandLine 'cargo', 'build', '--release', '-p', 'noticas-android'
     inputs.dir(new File(repoRoot, 'crates/noticas-core/src'))
     inputs.dir(new File(repoRoot, 'crates/noticas-android/src'))
+    inputs.file(new File(repoRoot, 'crates/noticas-core/Cargo.toml'))
+    inputs.file(new File(repoRoot, 'crates/noticas-android/Cargo.toml'))
+    inputs.file(new File(repoRoot, 'Cargo.toml'))
+    inputs.file(new File(repoRoot, 'Cargo.lock'))
     outputs.file(new File(repoRoot, 'target/release/libnoticas_core.so'))
 }
 

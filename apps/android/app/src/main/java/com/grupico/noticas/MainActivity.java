@@ -276,35 +276,50 @@ public final class MainActivity extends Activity
         rootContainer.removeAllViews();
         View authView = AuthViews.build(this, palette, monoFont, new AuthViews.Listener() {
             @Override
-            public void onSignIn(String email, String password) {
+            public void onSignIn(String email, String password, AuthViews.DoneCallback done) {
                 ioPool.execute(() -> {
                     String raw = NoticasCore.nativeSignIn(
                             storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, email, password);
-                    mainHandler.post(() -> applyCoreResponse(raw));
+                    mainHandler.post(() -> handleAuthResponse(raw, done));
                 });
             }
 
             @Override
-            public void onSignUp(String email, String password) {
+            public void onSignUp(String email, String password, AuthViews.DoneCallback done) {
                 ioPool.execute(() -> {
                     String raw = NoticasCore.nativeSignUp(
                             storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, email, password);
-                    mainHandler.post(() -> applyCoreResponse(raw));
+                    mainHandler.post(() -> handleAuthResponse(raw, done));
                 });
             }
 
             @Override
-            public void onRecover(String email, String code, String newPassword) {
+            public void onRecover(String email, String code, String newPassword, AuthViews.DoneCallback done) {
                 ioPool.execute(() -> {
                     String raw = NoticasCore.nativeRecoverAccount(
                             storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY,
                             email, code, newPassword);
-                    mainHandler.post(() -> applyCoreResponse(raw));
+                    mainHandler.post(() -> handleAuthResponse(raw, done));
                 });
             }
         });
         rootContainer.addView(authView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void handleAuthResponse(String raw, AuthViews.DoneCallback done) {
+        try {
+            JSONObject obj = new JSONObject(raw);
+            if (!obj.optBoolean("ok")) {
+                done.onDone(obj.optString("error", "Operation failed"));
+                if (refreshLayout != null) refreshLayout.setRefreshing(false);
+                return;
+            }
+            done.onDone(null);
+            applyCoreResponse(raw);
+        } catch (JSONException e) {
+            done.onDone("Invalid response from core.");
+        }
     }
 
     private void ensureBoardShell() {

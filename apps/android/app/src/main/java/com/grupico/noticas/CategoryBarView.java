@@ -66,6 +66,36 @@ final class CategoryBarView extends LinearLayout {
         }
     }
 
+    // ---- A task dragged over a category (category-carry.js categoryTargetAt, .task-drop-target) ----
+    private final java.util.Map<String, FrameLayout> dropPills = new java.util.HashMap<>();
+    private String dropTargetId;
+
+    /** The id of the category whose tab is under the screen point, or null. */
+    String categoryIdAt(float rawX, float rawY) {
+        if (getVisibility() != VISIBLE) return null;
+        int[] loc = new int[2];
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View t = row.getChildAt(i);
+            if (!(t.getTag() instanceof String)) continue;
+            t.getLocationOnScreen(loc);
+            if (rawX >= loc[0] && rawX < loc[0] + t.getWidth() && rawY >= loc[1] && rawY < loc[1] + t.getHeight()) {
+                return (String) t.getTag();
+            }
+        }
+        return null;
+    }
+
+    /** Lights the tab of the category a dragged task is held over. Null clears it. */
+    void setDropTarget(String categoryId) {
+        if (java.util.Objects.equals(categoryId, dropTargetId)) return;
+        String was = dropTargetId;
+        dropTargetId = categoryId;
+        FrameLayout off = was != null ? dropPills.get(was) : null;
+        if (off != null) off.setBackground(UiStyle.pressedSquare(palette));
+        FrameLayout on = categoryId != null ? dropPills.get(categoryId) : null;
+        if (on != null) on.setBackgroundColor(palette.hoverHighlight);
+    }
+
     boolean isShownOnPhone(JSONArray categories, boolean tabletMode) {
         return !tabletMode && categories != null && categories.length() >= 2;
     }
@@ -85,6 +115,8 @@ final class CategoryBarView extends LinearLayout {
         }
         setVisibility(VISIBLE);
         row.removeAllViews();
+        dropPills.clear();
+        dropTargetId = null;
 
         int total = categories.length();
         int slots = Math.max(2, (screenWidthDp - 8) / 56);
@@ -166,6 +198,8 @@ final class CategoryBarView extends LinearLayout {
             }
 
             slot.addView(pill, new FrameLayout.LayoutParams(pillW, pillH, Gravity.CENTER));
+            slot.setTag(cid);
+            if (!isActive) dropPills.put(cid, pill);
 
             if (isActive && selectionChanged) pulse(highlight, icon);
 

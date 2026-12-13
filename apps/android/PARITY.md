@@ -37,8 +37,10 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
       its card and shrinks back into it on Back. Open: the checkbox, title and text travelling on their own.
 - [x] List picker and category manager slide up from the bottom (200ms/260ms --ease).
 - [~] Drag and drop: done: ghost 1.04 + 2px accent outline, rows move 160ms, pickup/slot haptics, subtask handles on
-      the task page. Open: 350ms hold (system long press now), placeholder gap, parent carries
-      subtasks, sideways indent/outdent, drop into/out of Completed, hold over a tab/category 500ms to open it, edge
+      the task page, a parent carries its subtasks drawn under it, sideways indent (40px) / outdent (20px) with the
+      row snapping to the subtask indent, and the web's nesting rule (dropped inside a group it joins it; a parent stays
+      top level and goes past another's subtasks). Open: 350ms hold (system long press now), placeholder gap,
+      nesting arrow, drop into/out of Completed, hold over a tab/category 500ms to open it, edge
       paging 650ms; haptics pickup/slot/confirm. List tabs draggable (tabs shift 190ms).
 - [x] Tapping a list tab glides straight to it (190-310ms); native passed every list.
 - [x] Swipe between lists: 30% or 0.3px/ms fling, one list at most; step haptic on landing.

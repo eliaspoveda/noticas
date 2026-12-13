@@ -241,7 +241,14 @@ public final class MainActivity extends Activity
     // Wakes the audio as a press begins, so the sound for the tap that follows starts on time (primeSounds).
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent event) {
-        if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) Sounds.prime();
+        if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+            Sounds.prime();
+            // A press anywhere but the field finishes naming a list in place, keeping the name (watchInlineEdit).
+            if (boardAdapter != null && boardAdapter.isRenaming()
+                    && !boardAdapter.renameFieldContains(event.getRawX(), event.getRawY())) {
+                boardAdapter.finishRename(false);
+            }
+        }
         return super.dispatchTouchEvent(event);
     }
 
@@ -1280,13 +1287,16 @@ public final class MainActivity extends Activity
         PopoverMenus.showListOptionsMenu(
                 anchor, l, board, curCatId,
                 BuildConfig.AUTHENTICATED && signedIn, accountId, palette, fonts,
-                () -> UiStyle.showPromptDialog(this, palette, fonts, "Rename list", "List name", listName, 40, "Save", newName -> {
-                    if (!newName.trim().isEmpty()) {
-                        try {
-                            dispatch(new JSONObject().put("type", "list.rename").put("id", listId).put("name", newName.trim()));
-                        } catch (JSONException ignored) {}
+                () -> {
+                    boardAdapter.startRename(listId);
+                    // Predictive back skips onBackPressed: Back ends the rename without keeping it.
+                    if (android.os.Build.VERSION.SDK_INT >= 33 && renameBack == null) {
+                        android.window.OnBackInvokedCallback cb = () -> boardAdapter.finishRename(true);
+                        renameBack = cb;
+                        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb);
                     }
-                }),
+                },
                 () -> openListSharing(listId),
                 targetCatId -> {
                     try {
@@ -1336,6 +1346,32 @@ public final class MainActivity extends Activity
                         "Cancel", "Delete", true, remove);
                 },
                 () -> openListSharing(listId));
+    }
+
+    private Object renameBack;
+
+    @Override
+    public void onRenameFinished(String listId, String name) {
+        if (android.os.Build.VERSION.SDK_INT >= 33 && renameBack != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((android.window.OnBackInvokedCallback) renameBack);
+            renameBack = null;
+        }
+        if (name == null || name.isEmpty()) return;
+        JSONObject l = findListObj(listId);
+        if (l != null && name.equals(l.optString("name"))) return;
+        try {
+            dispatch(new JSONObject().put("type", "list.rename").put("id", listId).put("name", name));
+        } catch (JSONException ignored) {}
+    }
+
+    // Back first ends a list's rename without keeping it, as Escape does on the web.
+    @Override
+    public void onBackPressed() {
+        if (boardAdapter != null && boardAdapter.isRenaming()) {
+            boardAdapter.finishRename(true);
+            return;
+        }
+        super.onBackPressed();
     }
 
     @Override

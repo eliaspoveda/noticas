@@ -66,17 +66,38 @@ final class PopoverMenus {
         x = Math.max(edgeMargin, Math.min(x, screenW - menuW - edgeMargin));
         int y = flipUp ? Math.max(edgeMargin, loc[1] - menuH - gap) : (loc[1] + anchor.getHeight() + gap);
 
-        PopupWindow pw = new PopupWindow(content, menuW, menuH, true);
+        final float collapsedY = UiStyle.dp(ctx, flipUp ? 4 : -4);
+        // Closing folds the menu back toward where it came from, 105ms ease-in (app.js closeMenu).
+        PopupWindow pw = new PopupWindow(content, menuW, menuH, true) {
+            private boolean closing;
+
+            @Override
+            public void dismiss() {
+                if (closing || !content.isAttachedToWindow()) {
+                    super.dismiss();
+                    return;
+                }
+                closing = true;
+                content.animate().cancel();
+                content.animate().alpha(0f).scaleX(.97f).scaleY(.97f).translationY(collapsedY)
+                        .setDuration(105L).setInterpolator(new android.view.animation.PathInterpolator(.42f, 0f, 1f, 1f))
+                        .withEndAction(super::dismiss).start();
+            }
+        };
         pw.setBackgroundDrawable(new ColorDrawable(0x00000000));
         pw.setElevation(0f);
         pw.setOutsideTouchable(true);
         pw.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y);
 
+        // The menu grows out of its trigger's side and edge (transform-origin at the anchor), 165ms --ease.
+        content.setPivotX(alignRight ? menuW : 0);
+        content.setPivotY(flipUp ? menuH : 0);
         content.setAlpha(0f);
         content.setScaleX(0.97f);
         content.setScaleY(0.97f);
-        content.setTranslationY(UiStyle.dp(ctx, flipUp ? 4 : -4));
-        content.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(165L).start();
+        content.setTranslationY(collapsedY);
+        content.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(165L)
+                .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start();
         return pw;
     }
 

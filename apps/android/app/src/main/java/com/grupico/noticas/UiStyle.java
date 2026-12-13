@@ -182,6 +182,18 @@ final class UiStyle {
     }
 
     /** Centered Omarchy modal confirmation dialog (max 350dp, 2dp solid accent border, 0dp corners). */
+    /** dialog-in: 200ms --ease, from 0 opacity, 8px lower and .985 the size. */
+    static void dialogIn(Dialog d, View root) {
+        Window w = d.getWindow();
+        if (w != null) w.setWindowAnimations(0);
+        root.setAlpha(0f);
+        root.setTranslationY(dp(root.getContext(), 8));
+        root.setScaleX(.985f);
+        root.setScaleY(.985f);
+        root.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(200)
+                .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start();
+    }
+
     static View lineView(Context ctx, int color) {
         View v = new View(ctx);
         v.setBackgroundColor(color);
@@ -272,6 +284,7 @@ final class UiStyle {
             w.setBackgroundDrawable(new ColorDrawable(0x00000000));
             w.setDimAmount(0.44f);
         }
+        dialogIn(d, root);
         d.show();
         return d;
     }
@@ -351,6 +364,7 @@ final class UiStyle {
             w.setDimAmount(0.44f);
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
         }
+        dialogIn(d, root);
         d.show();
         input.requestFocus();
         return d;

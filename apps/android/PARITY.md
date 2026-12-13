@@ -42,7 +42,7 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
 - [~] Category bar pulse (done; pressed --hover on other tabs open): highlight .6→1.08→1 with fade, icon 1→1.16→1 (340ms); pressed --hover on other tabs.
 - [ ] Banners: share invite at the top under the tabs with Accept/Decline, pulse + chime; recovery reminder,
       What's new, notification prompt, storage warning, sync/update notices.
-- [ ] Popover menus: --ease interpolator, pivot at anchor edge, 105ms ease-in exit. Dialogs: dialog-in 200ms.
+- [x] Popover menus: --ease interpolator, pivot at anchor edge, 105ms ease-in exit. Dialogs: dialog-in 200ms.
 - [x] Settings page push/pop 260ms cubic(.2,.75,.25,1) both ways with outgoing page; panel slides in from right 260ms,
       out 200ms. Theme change: growing square reveal 1200ms.
 - [ ] Search: fade in 150ms, field opens 120ms, recents fade in.

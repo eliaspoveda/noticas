@@ -510,13 +510,243 @@ static LAST_ROTATION: std::sync::Mutex<Option<HashMap<String, i64>>> = std::sync
 
 /// Whether a change of key for `id` may be tried now, noting the try.
 fn rotation_may_run(id: &str, now: i64) -> bool {
+    may_run(id, ROTATE_AGAIN_MS, now)
+}
+
+/// Whether the background job `key` may run now, at most once every `every` ms, noting the run.
+fn may_run(key: &str, every: i64, now: i64) -> bool {
     let Ok(mut guard) = LAST_ROTATION.lock() else { return true };
     let map = guard.get_or_insert_with(HashMap::new);
-    if map.get(id).is_some_and(|t| now - t < ROTATE_AGAIN_MS) {
+    if map.get(key).is_some_and(|t| now - t < every) {
         return false;
     }
-    map.insert(id.to_string(), now);
+    map.insert(key.to_string(), now);
     true
+}
+
+/// Milliseconds since 1970 of a timestamp as Postgres sends it, such as `2026-12-13T14:20:00.123456+00:00`.
+fn chrono_ms(t: &str) -> Option<i64> {
+    let b = t.as_bytes();
+    let num = |a: usize, n: usize| -> Option<i64> { t.get(a..a + n)?.parse().ok() };
+    let (y, mo, d) = (num(0, 4)?, num(5, 2)?, num(8, 2)?);
+    if b.get(4) != Some(&b'-') || !matches!(b.get(10), Some(b'T') | Some(b' ')) {
+        return None;
+    }
+    let (h, mi, sec) = (num(11, 2)?, num(14, 2)?, num(17, 2)?);
+    let mut i = 19;
+    let mut frac_ms = 0i64;
+    if b.get(i) == Some(&b'.') {
+        let start = i + 1;
+        i = start;
+        while b.get(i).is_some_and(|c| c.is_ascii_digit()) {
+            i += 1;
+        }
+        let digits = &t[start..i];
+        let first3: String = digits.chars().chain("000".chars()).take(3).collect();
+        frac_ms = first3.parse().ok()?;
+    }
+    let offset_min = match b.get(i) {
+        None | Some(b'Z') => 0,
+        Some(sign @ (b'+' | b'-')) => {
+            let oh = num(i + 1, 2)?;
+            let om = if b.get(i + 3) == Some(&b':') { num(i + 4, 2)? } else { num(i + 3, 2).unwrap_or(0) };
+            let m = oh * 60 + om;
+            if *sign == b'-' { -m } else { m }
+        }
+        _ => return None,
+    };
+    // Days from the civil date (Howard Hinnant's algorithm).
+    let y2 = if mo <= 2 { y - 1 } else { y };
+    let era = y2.div_euclid(400);
+    let yoe = y2 - era * 400;
+    let mp = (mo + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some(((days * 86_400 + h * 3600 + mi * 60 + sec - offset_min * 60) * 1000) + frac_ms)
+}
+
+#[cfg(test)]
+mod chrono_tests {
+    #[test]
+    fn reads_postgres_timestamps() {
+        assert_eq!(super::chrono_ms("1970-01-01T00:00:00+00:00"), Some(0));
+        assert_eq!(super::chrono_ms("2026-12-13T14:20:00.5+00:00"), Some(1_797_171_600_500));
+        assert_eq!(super::chrono_ms("2026-12-13T15:20:00+01:00"), Some(1_797_171_600_000));
+        assert_eq!(super::chrono_ms("2026-12-13T14:20:00Z"), Some(1_797_171_600_000));
+    }
+}
+
+// How often an owner's device looks at invites still waiting for an account (shared-lists.js ASK_AGAIN), and
+// checks its record of a list's people against the server (RECORD_AGAIN).
+const ASK_AGAIN_MS: i64 = 60_000;
+const RECORD_AGAIN_MS: i64 = 5 * 60_000;
+
+/// The owner's background upkeep of the lists it shares, after each sync's look at them: invites to addresses that
+/// have since got an account become grants, people the record lost are put back, and a list nobody else is on
+/// any more is taken back as the owner's own (shared-lists.js considerInvites, considerRecord, takeBack).
+/// Returns whether the workspace changed.
+pub(crate) fn owner_upkeep(
+    dir: &Path,
+    acc: &AccountState,
+    ws_key: &[u8; 32],
+    client: &SupabaseClient,
+    token: &str,
+    store: &mut LocalStore,
+    now: i64,
+) -> bool {
+    let Ok(keys) = open_account_key_bundle(acc, ws_key) else {
+        return false;
+    };
+    let owned: Vec<(String, Value)> = store
+        .workspace
+        .categories
+        .iter()
+        .flat_map(|c| c.lists.iter())
+        .filter(|l| !in_shared_category(l))
+        .filter_map(|l| Some((l.shared_id.clone()?, l.shared.clone()?)))
+        .filter(|(_, pin)| pin.get("owner").and_then(|v| v.as_str()) == Some(acc.id.as_str()))
+        .collect();
+    let mut dirty = false;
+    let mut take_back = Vec::new();
+    for (sid, pin) in owned {
+        let members = pin.get("members").and_then(|v| v.as_array());
+        // Taken back once everyone has gone: a list whose key never changed was just shared and waits for its
+        // first person.
+        let left_alone = pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1) > 1;
+        if left_alone && members.is_some_and(|m| m.is_empty()) {
+            if may_run(&format!("back:{sid}"), ROTATE_AGAIN_MS, now) {
+                take_back.push(sid);
+            }
+            continue;
+        }
+        let waiting = members.is_some_and(|ms| {
+            ms.iter().any(|m| {
+                m.get("pending").is_some_and(|v| !v.is_null()) && m.get("removing").is_none_or(|v| v.is_null())
+            })
+        });
+        let ask = waiting && may_run(&format!("ask:{sid}"), ASK_AGAIN_MS, now);
+        let record = may_run(&format!("record:{sid}"), RECORD_AGAIN_MS, now);
+        if ask || record {
+            let before = find_list_by_shared_id(&store.workspace, &sid).and_then(|l| l.shared.clone());
+            let _ = settle_owned_list(acc, &keys, client, token, store, &sid, &pin, now, ask);
+            let after = find_list_by_shared_id(&store.workspace, &sid).and_then(|l| l.shared.clone());
+            dirty |= before != after;
+        }
+    }
+    // A request to take over a list of this account's that was declined or ran out is ended, and the person is told
+    // the list is still theirs (shared-lists.js considerHandover).
+    let owned_sids: HashSet<String> = store
+        .workspace
+        .categories
+        .iter()
+        .flat_map(|c| c.lists.iter())
+        .filter(|l| l.shared.as_ref().and_then(|p| p.get("owner")).and_then(|v| v.as_str()) == Some(acc.id.as_str()))
+        .filter_map(|l| l.shared_id.clone())
+        .collect();
+    if !owned_sids.is_empty() && may_run("handovers", ASK_AGAIN_MS, now) {
+        let q = format!(
+            "/rest/v1/noticas_list_handover_requests?from_owner=eq.{}&select=list_id,to_user,expires_at,declined_at",
+            acc.id
+        );
+        if let Ok(Value::Array(rows)) = client.rest_get(token, &q) {
+            for row in rows {
+                let sid = row.get("list_id").and_then(|v| v.as_str()).unwrap_or("");
+                if !owned_sids.contains(sid) {
+                    continue;
+                }
+                let declined = row.get("declined_at").is_some_and(|v| !v.is_null());
+                let expires = row
+                    .get("expires_at")
+                    .and_then(|v| v.as_str())
+                    .and_then(|t| chrono_ms(t))
+                    .unwrap_or(i64::MAX);
+                if !declined && expires > now {
+                    continue;
+                }
+                let ended = client.rpc(token, "noticas_withdraw_list_handover", &json!({ "p_list_id": sid, "p_ended": true }));
+                if ended.ok().and_then(|v| v.as_bool()) != Some(true) {
+                    continue;
+                }
+                let to = row.get("to_user").and_then(|v| v.as_str()).unwrap_or("");
+                let list = find_list_by_shared_id(&store.workspace, sid);
+                let name = list.map(|l| l.name.clone()).unwrap_or_default();
+                let who = list
+                    .and_then(|l| l.shared.as_ref())
+                    .and_then(|p| p.get("members"))
+                    .and_then(|v| v.as_array())
+                    .and_then(|ms| ms.iter().find(|m| m.get("id").and_then(|v| v.as_str()) == Some(to)))
+                    .and_then(|m| m.get("email").and_then(|v| v.as_str()))
+                    .filter(|e| !e.is_empty())
+                    .unwrap_or("The person you asked")
+                    .to_string();
+                let message = if declined {
+                    format!("{who} said no to taking over “{name}”. It is still yours.")
+                } else {
+                    format!("{who} didn’t answer in time about taking over “{name}”. It is still yours.")
+                };
+                push_notice(json!({ "message": message }));
+            }
+        }
+    }
+
+    // Shared categories of this account's: invites still waiting for an account become grants, and a category
+    // nobody else is in any more is taken back (shared-categories.js settle).
+    let owned_cats: Vec<(String, Value)> = store
+        .workspace
+        .categories
+        .iter()
+        .filter_map(|c| Some((c.shared_category_id.clone()?, c.shared_category.clone()?)))
+        .filter(|(_, pin)| pin.get("owner").and_then(|v| v.as_str()) == Some(acc.id.as_str()))
+        .collect();
+    for (sc_id, pin) in owned_cats {
+        let members = pin.get("members").and_then(|v| v.as_array()).cloned();
+        let left_alone = pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1) > 1;
+        if left_alone && members.as_ref().is_some_and(|m| m.is_empty()) {
+            if !may_run(&format!("back:{sc_id}"), ROTATE_AGAIN_MS, now) {
+                continue;
+            }
+            let rows = client.rest_get(
+                token,
+                &format!("/rest/v1/noticas_category_members?category_id=eq.{sc_id}&select=user_id"),
+            );
+            let Ok(Value::Array(rows)) = rows else { continue };
+            if rows.iter().any(|r| r.get("user_id").and_then(|v| v.as_str()) != Some(acc.id.as_str())) {
+                continue;
+            }
+            let res = execute_share_action(
+                dir, acc, ws_key, client, token, store,
+                &json!({ "type": "unshare_category", "sharedCategoryId": sc_id }),
+            );
+            dirty |= serde_json::from_str::<Value>(&res).ok().and_then(|v| v.get("ok")?.as_bool()) == Some(true);
+            continue;
+        }
+        let waiting: Vec<String> = members
+            .unwrap_or_default()
+            .iter()
+            .filter(|m| m.get("pending").is_some_and(|v| !v.is_null()) && m.get("removing").is_none_or(|v| v.is_null()))
+            .filter_map(|m| m.get("email").and_then(|v| v.as_str()).map(str::to_string))
+            .collect();
+        if !waiting.is_empty() && may_run(&format!("ask:{sc_id}"), ASK_AGAIN_MS, now) {
+            let before = find_cat_by_shared_id(&store.workspace, &sc_id).and_then(|c| c.shared_category.clone());
+            for em in waiting {
+                let _ = invite_to_category_helper(acc, &keys, client, token, store, &sc_id, &em, now);
+            }
+            let after = find_cat_by_shared_id(&store.workspace, &sc_id).and_then(|c| c.shared_category.clone());
+            dirty |= before != after;
+        }
+    }
+    for sid in take_back {
+        // Only when the server, too, shows nobody but the owner on it.
+        let rows = client.rest_get(token, &format!("/rest/v1/noticas_list_members?list_id=eq.{sid}&select=user_id"));
+        let Ok(Value::Array(rows)) = rows else { continue };
+        if rows.iter().any(|r| r.get("user_id").and_then(|v| v.as_str()) != Some(acc.id.as_str())) {
+            continue;
+        }
+        let res = execute_share_action(dir, acc, ws_key, client, token, store, &json!({ "type": "unshare_list", "sharedId": sid }));
+        dirty |= serde_json::from_str::<Value>(&res).ok().and_then(|v| v.get("ok")?.as_bool()) == Some(true);
+    }
+    dirty
 }
 
 /// The people the owner's record marks as being removed (`removing`), whom a change of key leaves out.
@@ -530,6 +760,51 @@ fn removing_ids(pin: &Value) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// A shared category gone for this account leaves the board, and the person is told why from the server's note,
+/// which is then cleared (shared-categories.js lost). When it was the open category, the one that takes its place
+/// is open. Returns whether the board changed.
+fn category_lost(client: &SupabaseClient, token: &str, store: &mut LocalStore, acc: &AccountState, sc_id: &str) -> bool {
+    let Some(index) = store.workspace.categories.iter().position(|c| c.shared_category_id.as_deref() == Some(sc_id)) else {
+        return false;
+    };
+    let notes = client
+        .rest_get(token, &format!("/rest/v1/noticas_category_notices?category_id=eq.{sc_id}&select=reason"))
+        .ok()
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default();
+    let cat = store.workspace.categories.remove(index);
+    let owner = cat.shared_category.as_ref().and_then(|p| p.get("owner")).and_then(|v| v.as_str()) == Some(acc.id.as_str());
+    let reason = notes
+        .first()
+        .and_then(|n| n.get("reason"))
+        .and_then(|v| v.as_str())
+        .unwrap_or(if owner { "category_deleted" } else { "removed" })
+        .to_string();
+    if store.workspace.selected_id.as_deref() == Some(cat.id.as_str()) {
+        let cats = &store.workspace.categories;
+        store.workspace.selected_id = cats.get(index).or(cats.last()).map(|c| c.id.clone());
+    }
+    for list in &cat.lists {
+        if let Some(sid) = &list.shared_id {
+            store.shared_lists.remove(sid);
+        }
+    }
+    store.shared_categories.remove(sc_id);
+    if !owner {
+        let name = &cat.name;
+        let message = match reason.as_str() {
+            "removed" => format!("“{name}” is no longer shared with you."),
+            "owner_deleted" => format!("“{name}” is gone, because the person who shared it deleted their account."),
+            _ => format!("“{name}” was deleted by the person who shared it."),
+        };
+        push_notice(json!({ "message": message }));
+    }
+    if !notes.is_empty() {
+        let _ = client.rpc(token, "noticas_clear_category_notice", &json!({ "p_category_id": sc_id }));
+    }
+    true
 }
 
 pub fn hydrate_and_sync_shared(
@@ -551,6 +826,7 @@ pub fn hydrate_and_sync_shared(
     let mut cat_list_keys: HashMap<String, HashMap<String, String>> = HashMap::new();
     let mut cat_epochs: HashMap<String, i64> = HashMap::new();
     let mut category_rotations: Vec<(String, Vec<String>)> = Vec::new();
+    let mut gone_categories: Vec<String> = Vec::new();
     let sc_ids: Vec<String> = store
         .workspace
         .categories
@@ -583,6 +859,9 @@ pub fn hydrate_and_sync_shared(
             continue;
         };
         let (Some(crow), Some(mrow)) = (crows.first(), mrows.first()) else {
+            // The server answered with no row or no grant: the category is gone for this account, deleted or
+            // this account taken out of it (shared-categories.js refresh → lost).
+            gone_categories.push(sc_id.clone());
             continue;
         };
         let epoch = crow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
@@ -1300,6 +1579,9 @@ pub fn hydrate_and_sync_shared(
             workspace_dirty = true;
         }
     }
+    for sc_id in gone_categories {
+        workspace_dirty |= category_lost(client, token, store, acc, &sc_id);
+    }
     for (sc_id, removed) in category_rotations {
         if rotate_shared_category_key(acc, &keys, client, token, store, &sc_id, &removed, now).is_ok() {
             workspace_dirty = true;
@@ -1307,6 +1589,122 @@ pub fn hydrate_and_sync_shared(
     }
 
     workspace_dirty
+}
+
+/// The owner's upkeep of a list it shares (shared-lists.js considerInvites and considerRecord): an invite to an
+/// address that has since got an account is turned into a grant (`settle_invites`), and someone the owner's signature
+/// gave the key to whom the record lost is put back (always). Returns the list's member rows as the server has them.
+fn settle_owned_list(
+    acc: &AccountState,
+    keys: &AccountKeyBundle,
+    client: &SupabaseClient,
+    token: &str,
+    store: &mut LocalStore,
+    sid: &str,
+    pin: &Value,
+    now: i64,
+    settle_invites: bool,
+) -> Vec<Value> {
+    let record_snapshot = if !settle_invites { Vec::new() } else { pin
+        .get("members")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default() };
+    for m in &record_snapshot {
+        if m.get("pending").is_some_and(|v| !v.is_null()) {
+            let em = m.get("email").and_then(|v| v.as_str()).unwrap_or("");
+            let rl = m.get("role").and_then(|v| v.as_str()).unwrap_or("editor");
+            if !em.is_empty() {
+                let _ = invite_to_list_helper(acc, &keys, client, token, store, sid, em, rl, now);
+            }
+        }
+    }
+    // Recover any provenPeople missing from local record
+    let cur_epoch = pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
+    let mrows = match client.rest_get(
+        token,
+        &format!("/rest/v1/noticas_list_members?list_id=eq.{sid}&select=user_id,epoch,role,wrapped_key,signature,accepted_at"),
+    ) {
+        Ok(Value::Array(a)) => a,
+        _ => Vec::new(),
+    };
+    let current_record = find_list_by_shared_id(&store.workspace, sid)
+        .and_then(|l| l.shared.as_ref())
+        .and_then(|p| p.get("members"))
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let known_ids: HashSet<String> = current_record
+        .iter()
+        .filter(|m| m.get("pending").is_none_or(|v| v.is_null()))
+        .filter_map(|m| m.get("id").and_then(|v| v.as_str()).map(|s| s.to_string()))
+        .collect();
+    let missing_rows: Vec<&Value> = mrows
+        .iter()
+        .filter(|r| {
+            let uid = r.get("user_id").and_then(|v| v.as_str()).unwrap_or("");
+            uid != acc.id
+                && r.get("epoch").and_then(|v| v.as_i64()) == Some(cur_epoch)
+                && !known_ids.contains(uid)
+        })
+        .collect();
+    if !missing_rows.is_empty() {
+        if let Ok(Value::Array(pkeys)) =
+            client.rpc(token, "noticas_list_people_keys", &json!({ "p_list_id": sid }))
+        {
+            let mut recovered = Vec::new();
+            for r in missing_rows {
+                let uid = r.get("user_id").and_then(|v| v.as_str()).unwrap_or("");
+                let role = r.get("role").and_then(|v| v.as_str()).unwrap_or("editor");
+                let wk = r.get("wrapped_key").and_then(|v| v.as_str()).unwrap_or("");
+                let sig = r.get("signature").and_then(|v| v.as_str()).unwrap_or("");
+                if let Some(pk_row) =
+                    pkeys.iter().find(|p| p.get("user_id").and_then(|v| v.as_str()) == Some(uid))
+                {
+                    let pk = pk_row.get("public_key").and_then(|v| v.as_str()).unwrap_or("");
+                    let em = pk_row
+                        .get("email")
+                        .and_then(|v| v.as_str())
+                        .map(normalize_account_email)
+                        .unwrap_or_default();
+                    if is_account_public_key(pk) && !em.is_empty() {
+                        let subj = GrantSubject {
+                            list_id: sid,
+                            epoch: cur_epoch,
+                            owner_id: &acc.id,
+                            recipient_id: uid,
+                            recipient_public_key: pk,
+                            role,
+                            kind: GrantKind::List,
+                        };
+                        if verify_list_grant(&keys.signing_public_key, wk, sig, cur_epoch, &subj).is_ok() {
+                            recovered.push(json!({
+                                "id": uid,
+                                "email": em,
+                                "role": role,
+                                "publicKey": pk,
+                            }));
+                        }
+                    }
+                }
+            }
+            if !recovered.is_empty() {
+                if let Some(lm) = find_list_by_shared_id_mut(&mut store.workspace, sid) {
+                    if let Some(obj) = lm.shared.as_mut().and_then(|v| v.as_object_mut()) {
+                        let mut arr = obj
+                            .get("members")
+                            .and_then(|v| v.as_array())
+                            .cloned()
+                            .unwrap_or_default();
+                        arr.extend(recovered);
+                        obj.insert("members".to_string(), Value::Array(arr));
+                        store.pending = true;
+                    }
+                }
+            }
+        }
+    }
+    mrows
 }
 
 fn rotate_shared_list_key(
@@ -2421,105 +2819,7 @@ pub fn execute_share_action(
             }
 
             // Owner: settle any pending invites whose invitees now have accounts, and verify provenPeople
-            let record_snapshot = pin
-                .get("members")
-                .and_then(|v| v.as_array())
-                .cloned()
-                .unwrap_or_default();
-            for m in &record_snapshot {
-                if m.get("pending").is_some_and(|v| !v.is_null()) {
-                    let em = m.get("email").and_then(|v| v.as_str()).unwrap_or("");
-                    let rl = m.get("role").and_then(|v| v.as_str()).unwrap_or("editor");
-                    if !em.is_empty() {
-                        let _ = invite_to_list_helper(acc, &keys, client, token, store, sid, em, rl, now);
-                    }
-                }
-            }
-            // Recover any provenPeople missing from local record
-            let cur_epoch = pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
-            let mrows = match client.rest_get(
-                token,
-                &format!("/rest/v1/noticas_list_members?list_id=eq.{sid}&select=user_id,epoch,role,wrapped_key,signature,accepted_at"),
-            ) {
-                Ok(Value::Array(a)) => a,
-                _ => Vec::new(),
-            };
-            let current_record = find_list_by_shared_id(&store.workspace, sid)
-                .and_then(|l| l.shared.as_ref())
-                .and_then(|p| p.get("members"))
-                .and_then(|v| v.as_array())
-                .cloned()
-                .unwrap_or_default();
-            let known_ids: HashSet<String> = current_record
-                .iter()
-                .filter(|m| m.get("pending").is_none_or(|v| v.is_null()))
-                .filter_map(|m| m.get("id").and_then(|v| v.as_str()).map(|s| s.to_string()))
-                .collect();
-            let missing_rows: Vec<&Value> = mrows
-                .iter()
-                .filter(|r| {
-                    let uid = r.get("user_id").and_then(|v| v.as_str()).unwrap_or("");
-                    uid != acc.id
-                        && r.get("epoch").and_then(|v| v.as_i64()) == Some(cur_epoch)
-                        && !known_ids.contains(uid)
-                })
-                .collect();
-            if !missing_rows.is_empty() {
-                if let Ok(Value::Array(pkeys)) =
-                    client.rpc(token, "noticas_list_people_keys", &json!({ "p_list_id": sid }))
-                {
-                    let mut recovered = Vec::new();
-                    for r in missing_rows {
-                        let uid = r.get("user_id").and_then(|v| v.as_str()).unwrap_or("");
-                        let role = r.get("role").and_then(|v| v.as_str()).unwrap_or("editor");
-                        let wk = r.get("wrapped_key").and_then(|v| v.as_str()).unwrap_or("");
-                        let sig = r.get("signature").and_then(|v| v.as_str()).unwrap_or("");
-                        if let Some(pk_row) =
-                            pkeys.iter().find(|p| p.get("user_id").and_then(|v| v.as_str()) == Some(uid))
-                        {
-                            let pk = pk_row.get("public_key").and_then(|v| v.as_str()).unwrap_or("");
-                            let em = pk_row
-                                .get("email")
-                                .and_then(|v| v.as_str())
-                                .map(normalize_account_email)
-                                .unwrap_or_default();
-                            if is_account_public_key(pk) && !em.is_empty() {
-                                let subj = GrantSubject {
-                                    list_id: sid,
-                                    epoch: cur_epoch,
-                                    owner_id: &acc.id,
-                                    recipient_id: uid,
-                                    recipient_public_key: pk,
-                                    role,
-                                    kind: GrantKind::List,
-                                };
-                                if verify_list_grant(&keys.signing_public_key, wk, sig, cur_epoch, &subj).is_ok() {
-                                    recovered.push(json!({
-                                        "id": uid,
-                                        "email": em,
-                                        "role": role,
-                                        "publicKey": pk,
-                                    }));
-                                }
-                            }
-                        }
-                    }
-                    if !recovered.is_empty() {
-                        if let Some(lm) = find_list_by_shared_id_mut(&mut store.workspace, sid) {
-                            if let Some(obj) = lm.shared.as_mut().and_then(|v| v.as_object_mut()) {
-                                let mut arr = obj
-                                    .get("members")
-                                    .and_then(|v| v.as_array())
-                                    .cloned()
-                                    .unwrap_or_default();
-                                arr.extend(recovered);
-                                obj.insert("members".to_string(), Value::Array(arr));
-                                store.pending = true;
-                            }
-                        }
-                    }
-                }
-            }
+            let mrows = settle_owned_list(acc, &keys, client, token, store, sid, &pin, now, true);
 
             let final_record = find_list_by_shared_id(&store.workspace, sid)
                 .and_then(|l| l.shared.as_ref())

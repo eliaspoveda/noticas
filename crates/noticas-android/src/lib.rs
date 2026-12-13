@@ -1142,6 +1142,11 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
         store.pending = true;
         let _ = sync_workspace_row(&acc, &ws_key, &client, &token, &mut store, now);
     }
+    // 2b. The owner's upkeep of the lists it shares.
+    if sharing::owner_upkeep(&dir, &acc, &ws_key, &client, &token, &mut store, now) {
+        store.pending = true;
+        let _ = sync_workspace_row(&acc, &ws_key, &client, &token, &mut store, now);
+    }
 
     // 3. Publish reminder schedule RPC, only when it differs from the last one published from here.
     if let Some(ref rev) = store.revision {

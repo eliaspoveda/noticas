@@ -1,0 +1,230 @@
+package com.grupico.noticas;
+
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Canvas;
+import android.graphics.ColorFilter;
+import android.graphics.PixelFormat;
+import android.graphics.drawable.Drawable;
+import android.net.Uri;
+import android.text.Layout;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.TextPaint;
+import android.text.style.ClickableSpan;
+import android.text.style.ImageSpan;
+import android.view.MotionEvent;
+import android.view.View;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * The website addresses in a task's or note's text, found and shown as main's board did (text.js findLinks, linkify,
+ * linkButtonsHTML): only explicit http(s) and www addresses, each drawn as a link icon before its site and path, in
+ * the colour of the text around it, opening the page when tapped.
+ */
+final class Links {
+    private Links() {}
+
+    private static final Pattern PATTERN = Pattern.compile("(?:https?://|www\\.)[^\\s<>\"']+", Pattern.CASE_INSENSITIVE);
+
+    static final class Found {
+        final int start;
+        final int end;
+        final String written;
+        /** The address it opens, or null when it isn't a website address after all. */
+        final Uri href;
+
+        Found(int start, int end, String written, Uri href) {
+            this.start = start;
+            this.end = end;
+            this.written = written;
+            this.href = href;
+        }
+    }
+
+    static List<Found> find(CharSequence text) {
+        List<Found> out = new ArrayList<>();
+        if (text == null) return out;
+        Matcher m = PATTERN.matcher(text);
+        while (m.find()) {
+            String url = m.group().replaceAll("[.,!?:;]+$", "");
+            // A closing bracket belongs to the address only when the address opened one.
+            while (url.matches(".*[)\\]}]$") && count(url, "[)\\]}]") > count(url, "[(\\[{]")) {
+                url = url.substring(0, url.length() - 1);
+            }
+            if (url.isEmpty()) continue;
+            out.add(new Found(m.start(), m.start() + url.length(), url, websiteAddress(url)));
+        }
+        return out;
+    }
+
+    private static int count(String s, String cls) {
+        return s.length() - s.replaceAll(cls, "").length();
+    }
+
+    private static Uri websiteAddress(String url) {
+        try {
+            String full = url.regionMatches(true, 0, "www.", 0, 4) ? "https://" + url : url;
+            Uri parsed = Uri.parse(full);
+            String scheme = parsed.getScheme() == null ? "" : parsed.getScheme().toLowerCase(Locale.ROOT);
+            String host = parsed.getHost();
+            if (!scheme.equals("http") && !scheme.equals("https")) return null;
+            if (host == null || !host.contains(".") || parsed.getUserInfo() != null) return null;
+            // As URL does, the scheme and site are lower case however they were typed.
+            return parsed.buildUpon().scheme(scheme).encodedAuthority(parsed.getEncodedAuthority().toLowerCase(Locale.ROOT)).build();
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    static String label(Uri href) {
+        return SharedTask.linkLabel(href);
+    }
+
+    /** Each address in the texts once, for an item's page (linkButtonsHTML). */
+    static List<Found> distinct(CharSequence... texts) {
+        Set<String> seen = new LinkedHashSet<>();
+        List<Found> out = new ArrayList<>();
+        for (CharSequence text : texts) {
+            for (Found f : find(text)) {
+                if (f.href != null && seen.add(f.href.toString())) out.add(f);
+            }
+        }
+        return out;
+    }
+
+    /** Opens the page in the browser, as main's app did for a link tapped in the board. */
+    static void open(Context ctx, Uri href) {
+        try {
+            ctx.startActivity(new Intent(Intent.ACTION_VIEW, href).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (RuntimeException ignored) {}
+    }
+
+    private static final class LinkSpan extends ClickableSpan {
+        final Uri href;
+
+        LinkSpan(Uri href) {
+            this.href = href;
+        }
+
+        @Override
+        public void onClick(View widget) {
+            open(widget.getContext(), href);
+        }
+
+        // .task :is(h3,p) a: the link reads as the text around it.
+        @Override
+        public void updateDrawState(TextPaint ds) {}
+    }
+
+    /**
+     * The text with each address as a link icon and its label (linkify). The icon is 1em, sits .15em below the
+     * baseline's line box and keeps .3em before the label; it takes the text's colour.
+     */
+    static CharSequence linkify(Context ctx, CharSequence text, float textSizePx, int color) {
+        List<Found> found = find(text);
+        boolean any = false;
+        for (Found f : found) any |= f.href != null;
+        if (!any) return text;
+        SpannableStringBuilder out = new SpannableStringBuilder();
+        int cursor = 0;
+        for (Found f : found) {
+            out.append(text.subSequence(cursor, f.start));
+            if (f.href == null) {
+                out.append(f.written);
+            } else {
+                int at = out.length();
+                out.append('￼').append(label(f.href));
+                out.setSpan(new ImageSpan(new IconDrawable(ctx, textSizePx, color), ImageSpan.ALIGN_BASELINE),
+                        at, at + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                out.setSpan(new LinkSpan(f.href), at, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            cursor = f.end;
+        }
+        out.append(text.subSequence(cursor, text.length()));
+        return out;
+    }
+
+    /**
+     * A tap on one of the text's links opens it; any other touch goes on to the row as before, so the row still
+     * opens, is held to drag, and so on.
+     */
+    static void attachTaps(TextView view) {
+        final LinkSpan[] pressed = new LinkSpan[1];
+        view.setOnTouchListener((v, e) -> {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    pressed[0] = spanAt(view, e);
+                    return pressed[0] != null;
+                case MotionEvent.ACTION_MOVE:
+                    if (pressed[0] != null && spanAt(view, e) != pressed[0]) pressed[0] = null;
+                    return pressed[0] != null;
+                case MotionEvent.ACTION_UP:
+                    if (pressed[0] != null && spanAt(view, e) == pressed[0]) {
+                        LinkSpan span = pressed[0];
+                        pressed[0] = null;
+                        span.onClick(view);
+                        return true;
+                    }
+                    pressed[0] = null;
+                    return false;
+                default:
+                    pressed[0] = null;
+                    return false;
+            }
+        });
+    }
+
+    private static LinkSpan spanAt(TextView view, MotionEvent e) {
+        if (!(view.getText() instanceof Spanned)) return null;
+        Layout layout = view.getLayout();
+        if (layout == null) return null;
+        int x = (int) e.getX() - view.getTotalPaddingLeft() + view.getScrollX();
+        int y = (int) e.getY() - view.getTotalPaddingTop() + view.getScrollY();
+        if (y < 0 || y > layout.getHeight()) return null;
+        int line = layout.getLineForVertical(y);
+        if (x < layout.getLineLeft(line) || x > layout.getLineRight(line)) return null;
+        int offset = layout.getOffsetForHorizontal(line, x);
+        LinkSpan[] spans = ((Spanned) view.getText()).getSpans(offset, offset, LinkSpan.class);
+        return spans.length > 0 ? spans[0] : null;
+    }
+
+    /** The link icon, drawn as the board's IconView draws it, sized to the text. */
+    private static final class IconDrawable extends Drawable {
+        private final NoticasIcons.IconView icon;
+        private final int size;
+        private final int drop;
+
+        IconDrawable(Context ctx, float textSizePx, int color) {
+            float density = ctx.getResources().getDisplayMetrics().density;
+            size = Math.round(textSizePx);
+            drop = Math.round(textSizePx * .15f);
+            icon = new NoticasIcons.IconView(ctx, "link", textSizePx / density, color);
+            icon.setBaseStrokeWidth(2f);
+            icon.measure(View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY));
+            icon.layout(0, 0, size, size);
+            setBounds(0, 0, size + Math.round(textSizePx * .3f), size);
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            int save = canvas.save();
+            canvas.translate(getBounds().left, getBounds().top + drop);
+            icon.draw(canvas);
+            canvas.restoreToCount(save);
+        }
+
+        @Override public void setAlpha(int alpha) {}
+        @Override public void setColorFilter(ColorFilter cf) {}
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+}

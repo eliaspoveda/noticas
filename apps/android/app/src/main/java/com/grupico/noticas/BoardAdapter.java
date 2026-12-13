@@ -1015,13 +1015,13 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             for (Row row : rows) {
                 if (row.type != ITEM_NOTE) continue;
                 int card = UiStyle.dp(ctx, 32) + (row.topGap ? UiStyle.dp(ctx, 8) : 0);
-                if (!row.title.isEmpty()) card += layoutHeight(row.title, titlePaint, w, UiStyle.dp(ctx, 3));
+                if (!row.title.isEmpty()) card += layoutHeight(Links.linkify(ctx, row.title, titlePaint.getTextSize(), 0), titlePaint, w, UiStyle.dp(ctx, 3));
                 if (row.images != null && row.images.length() > 0) card += UiStyle.dp(ctx, 128);
                 if (row.details.isEmpty()) {
                     total += card;
                     continue;
                 }
-                int h = layoutHeight(formatBullets(row.details), bodyPaint, w, UiStyle.dp(ctx, 2));
+                int h = layoutHeight(Links.linkify(ctx, formatBullets(row.details), bodyPaint.getTextSize(), 0), bodyPaint, w, UiStyle.dp(ctx, 2));
                 card += h + (row.title.isEmpty() ? 0 : UiStyle.dp(ctx, 4));
                 total += card;
                 totalText += h;
@@ -1324,9 +1324,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     : (row.images != null && row.images.length() > 0 ? "" : row.details);
             if (!primary.isEmpty()) {
                 TextView title = new TextView(ctx);
-                title.setText(primary);
                 title.setTypeface(fonts.regular);
                 title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                title.setText(Links.linkify(ctx, primary, title.getTextSize(), palette.foreground));
+                Links.attachTaps(title);
                 // .task-title-text: 22px lines, the first centred on the box (the box's centre is 22dp down the
                 // 44dp check, which starts at the row's top), at any font size: the gap above the words comes from
                 // the font's own height instead of a fixed 10dp.
@@ -1348,9 +1349,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             if (!row.details.isEmpty() && !row.title.isEmpty()) {
                 TextView det = new TextView(ctx);
                 det.setTag(UiStyle.PART_TEXT);
-                det.setText(formatBullets(row.details));
                 det.setTypeface(fonts.regular);
                 det.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                det.setText(Links.linkify(ctx, formatBullets(row.details), det.getTextSize(), palette.detailInk));
+                Links.attachTaps(det);
                 det.setLineSpacing(UiStyle.dp(ctx, 2), 1f);
                 // A long description shows its first 6 lines on the card (note-text-lines), as a note's text does.
                 det.setMaxLines(6);
@@ -1430,9 +1432,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
             if (!row.title.isEmpty()) {
                 TextView title = new TextView(ctx);
-                title.setText(row.title);
                 title.setTypeface(fonts.semiBold);
                 title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                title.setText(Links.linkify(ctx, row.title, title.getTextSize(), palette.foreground));
+                Links.attachTaps(title);
                 title.setLineSpacing(UiStyle.dp(ctx, 3), 1f);
                 title.setTextColor(palette.foreground);
                 title.setTag(UiStyle.PART_TITLE);
@@ -1441,11 +1444,13 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
             if (!row.details.isEmpty()) {
                 TextView body = new TextView(ctx);
-                body.setText(formatBullets(row.details));
                 body.setTypeface(fonts.regular);
                 // With no title the text names the note, in the title's ink but at the text's size (13px).
                 boolean promoted = row.title.isEmpty();
                 body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                body.setText(Links.linkify(ctx, formatBullets(row.details), body.getTextSize(),
+                        promoted ? palette.foreground : palette.detailInk));
+                Links.attachTaps(body);
                 body.setLineSpacing(UiStyle.dp(ctx, 2), 1f);
                 Integer lines = noteLines.get(row.taskId);
                 body.setMaxLines(lines == null ? 6 : lines < 0 ? Integer.MAX_VALUE : lines);

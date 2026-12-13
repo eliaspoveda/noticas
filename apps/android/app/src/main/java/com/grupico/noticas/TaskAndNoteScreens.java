@@ -55,8 +55,6 @@ import java.util.regex.Pattern;
  * - `dialog.image-viewer`: 97% black full-screen image viewer with counter, prev/next, and remove.
  */
 final class TaskAndNoteScreens {
-    private static final Pattern URL_PATTERN =
-            Pattern.compile("(https?://[^\\s<>()\"']+|www\\.[^\\s<>()\"']+)");
 
     interface Host {
         /** While the new-task sheet is open the keyboard lies over the board instead of resizing it. */
@@ -1878,18 +1876,16 @@ final class TaskAndNoteScreens {
     private static void populateLinkPills(
             Context ctx, LinearLayout container, ThemePalette p, UiStyle.Fonts fonts, String text) {
         container.removeAllViews();
-        Set<String> urls = new LinkedHashSet<>();
-        Matcher m = URL_PATTERN.matcher(text != null ? text : "");
-        while (m.find()) urls.add(m.group(1));
-        if (urls.isEmpty()) {
+        // linkButtonsHTML: each website address in the texts once, by its site and path.
+        List<Links.Found> found = Links.distinct(text != null ? text : "");
+        if (found.isEmpty()) {
             container.setVisibility(View.GONE);
             return;
         }
         container.setVisibility(View.VISIBLE);
-        for (String raw : urls) {
-            String href = raw.startsWith("http") ? raw : ("https://" + raw);
-            String label = raw.replaceFirst("^https?://", "").replaceFirst("^www\\.", "").replaceFirst("[?#].*$", "");
-            if (label.length() > 40) label = label.substring(0, 39) + "…";
+        for (Links.Found link : found) {
+            Uri hrefUri = link.href;
+            String label = Links.label(hrefUri);
 
             LinearLayout pill = new LinearLayout(ctx);
             pill.setOrientation(LinearLayout.HORIZONTAL);
@@ -1912,7 +1908,7 @@ final class TaskAndNoteScreens {
 
             pill.setOnClickListener(v -> {
                 try {
-                    ctx.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(href)));
+                    ctx.startActivity(new Intent(Intent.ACTION_VIEW, hrefUri));
                 } catch (RuntimeException ignored) {}
             });
             container.addView(pill);

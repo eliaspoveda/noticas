@@ -146,6 +146,9 @@ public final class MainActivity extends Activity
     private boolean hasPendingSync = false;
     private int pendingOffersCount = 0;
     private InviteBanner inviteBanner;
+    // recovery-reminder.js: a week in, an account without a recovery code is reminded once until it dismisses it.
+    private boolean showingRecoveryReminder;
+    private boolean recoveryReminderChecked;
     private boolean syncInFlight = false;
     private final Runnable showSyncBarRunnable = () -> {
         if (syncInFlight && syncBar != null) syncBar.setVisibility(View.VISIBLE);
@@ -944,7 +947,21 @@ public final class MainActivity extends Activity
 
     private void refreshNotices() {
         if (noticeBanner == null) return;
-        if (soundPromptDue()) {
+        if (showingRecoveryReminder) {
+            bindNotice("recovery", null, null,
+                    "Your notes are encrypted with your password. If you forget it, a recovery code is the only way to get them back.", null,
+                    new String[]{"Create recovery code"}, new Runnable[]{() -> {
+                        // Opening the code's page counts as acting on it; it comes back next start if no code was saved.
+                        showingRecoveryReminder = false;
+                        refreshNotices();
+                        SettingsAndScreens.showRecoveryCodeSettings(this, this);
+                    }}, null);
+            addNoticeDismiss("Dismiss recovery code reminder", () -> {
+                uiPrefs.edit().putLong("recovery_reminder_dismissed_" + accountId, System.currentTimeMillis()).apply();
+                showingRecoveryReminder = false;
+                refreshNotices();
+            });
+        } else if (soundPromptDue()) {
             bindNotice("sound", "sound", "Play sound effects?", "Short sounds as you add, complete and move tasks.",
                     "You can change this anytime in Settings.",
                     new String[]{"Turn on", "Keep off"},
@@ -955,6 +972,35 @@ public final class MainActivity extends Activity
         } else {
             hideNotice();
         }
+    }
+
+    /** The banner's close button (.banner>.icon-button): flush with its edge, the height of the banner. */
+    private void addNoticeDismiss(String label, Runnable onDismiss) {
+        NoticasIcons.IconView close = new NoticasIcons.IconView(this, "close", 18f, palette.muted);
+        close.setContentDescription(label);
+        close.setOnClickListener(v -> onDismiss.run());
+        noticeBanner.setPadding(UiStyle.dp(this, 16), 0, 0, 0);
+        noticeBanner.addView(close, new LinearLayout.LayoutParams(UiStyle.dp(this, 44), UiStyle.dp(this, 44)));
+    }
+
+    private void checkRecoveryReminder() {
+        if (recoveryReminderChecked || !BuildConfig.AUTHENTICATED || !signedIn || accountId == null || accountId.isEmpty()) return;
+        if (uiPrefs.contains("recovery_reminder_dismissed_" + accountId)) return;
+        recoveryReminderChecked = true;
+        try {
+            runShareAction(new JSONObject().put("type", "account_recovery_status"), r -> {
+                if (!r.optBoolean("ok") || !r.optBoolean("known") || r.optBoolean("hasRecoveryCode")) return;
+                long created;
+                try {
+                    created = java.time.OffsetDateTime.parse(r.optString("createdAt")).toInstant().toEpochMilli();
+                } catch (Exception e) {
+                    return;
+                }
+                if (System.currentTimeMillis() - created < 7L * 24 * 60 * 60 * 1000) return;
+                showingRecoveryReminder = true;
+                refreshNotices();
+            });
+        } catch (JSONException ignored) {}
     }
 
     private void hideNotice() {
@@ -2392,6 +2438,8 @@ public final class MainActivity extends Activity
             mainHandler.post(() -> {
                 board = null;
                 pendingOffersCount = 0;
+                showingRecoveryReminder = false;
+                recoveryReminderChecked = false;
                 if (inviteBanner != null) inviteBanner.clear();
                 applyCoreResponse(raw);
             });
@@ -2492,6 +2540,7 @@ public final class MainActivity extends Activity
                         + (obj.optJSONArray("handoverOffers") != null ? obj.optJSONArray("handoverOffers").length() : 0);
                 mainHandler.post(() -> {
                     if (inviteBanner != null && signedIn) inviteBanner.setOffers(obj);
+                    checkRecoveryReminder();
                     if (count != pendingOffersCount) {
                         pendingOffersCount = count;
                         if (board != null) renderBoard();

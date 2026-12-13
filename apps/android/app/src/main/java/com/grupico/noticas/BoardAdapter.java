@@ -178,6 +178,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         };
         // Rows make way for a dragged one in 160ms, as the web's do.
         rowAnimator.setMoveDuration(160);
+        // A changed row redraws in place, as the web's do, without the stock cross-fade between two copies of it.
+        // That cross-fade could also recycle a copy the list had already let go of, when a change from the core
+        // (sharing a list, a sync) rebound the page mid-fade, and crash the app.
+        rowAnimator.setSupportsChangeAnimations(false);
         rv.setItemAnimator(rowAnimator);
         liveLists.add(listAdapter);
         ItemTouchHelper dragHelper = listAdapter.createDragHelper();

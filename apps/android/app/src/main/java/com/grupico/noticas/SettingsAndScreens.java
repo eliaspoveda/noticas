@@ -158,6 +158,11 @@ final class SettingsAndScreens {
         return true;
     }
 
+    /** Settings open on Recovery code, as the board's recovery reminder opens it. */
+    static void showRecoveryCodeSettings(Context ctx, Host host) {
+        showSettingsAt(ctx, host, "account.recovery");
+    }
+
     private static void showSettingsAt(Context ctx, Host host, String initialSubpage) {
         showSettingsAt(ctx, host, initialSubpage, false);
     }

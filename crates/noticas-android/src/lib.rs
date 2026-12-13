@@ -1131,8 +1131,15 @@ fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, actio
     };
     let kind = action.get("type").and_then(|v| v.as_str()).unwrap_or("");
     if kind == "account_recovery_status" {
-        let has = client.get_recovery_code(&token, &acc.id).ok().flatten().is_some();
-        return json!({ "ok": true, "hasRecoveryCode": has }).to_string();
+        // `known` says the server answered; the board's reminder (recovery-reminder.js) needs to be sure there is none.
+        let found = client.get_recovery_code(&token, &acc.id);
+        let has = found.as_ref().ok().and_then(|f| f.as_ref()).is_some();
+        let created_at = client
+            .get_user(&token)
+            .ok()
+            .and_then(|u| u.get("created_at").and_then(|v| v.as_str()).map(str::to_string))
+            .unwrap_or_default();
+        return json!({ "ok": true, "hasRecoveryCode": has, "known": found.is_ok(), "createdAt": created_at }).to_string();
     }
     if kind == "account_set_name" {
         let raw_name = action.get("name").and_then(|v| v.as_str()).unwrap_or("");

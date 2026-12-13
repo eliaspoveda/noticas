@@ -2350,6 +2350,34 @@ fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, actio
     res
 }
 
+/// Keeps a picture on this device as a new image, encrypted with a key of its own, and returns its reference. It is
+/// uploaded once the workspace refers to it.
+fn store_image(storage_dir: &str, jpeg_bytes: &[u8], width: i32, height: i32) -> Result<ImageRef, String> {
+    let dir = dir_path(storage_dir);
+    if read_local_store_locked(&dir).is_none() {
+        return Err("No workspace open.".to_string());
+    }
+    let img = ImageRef {
+        id: random_uuid(),
+        key: base64url(&*new_workspace_key()),
+        width: width.max(1) as u32,
+        height: height.max(1) as u32,
+    };
+    let enc = encrypt_image(&img, jpeg_bytes).map_err(|e| e.to_string())?;
+    let img_path = dir.join("images").join(format!("{}.bin", img.id));
+    write_atomic(&img_path, &enc)?;
+    Ok(img)
+}
+
+/// An edited picture, kept as a new image that the app then puts in the old one's place with `task.images`: a
+/// picture never changes once stored.
+fn store_image_impl(storage_dir: &str, jpeg_bytes: &[u8], width: i32, height: i32) -> String {
+    match store_image(storage_dir, jpeg_bytes, width, height) {
+        Ok(img) => json!({ "ok": true, "image": img }).to_string(),
+        Err(e) => err_json(&e),
+    }
+}
+
 fn attach_image_impl(
     storage_dir: &str,
     supabase_url: &str,
@@ -2360,24 +2388,10 @@ fn attach_image_impl(
     height: i32,
     now_ms: i64,
 ) -> String {
-    let dir = dir_path(storage_dir);
-    if read_local_store_locked(&dir).is_none() {
-        return err_json("No workspace open.");
-    }
-    let img = ImageRef {
-        id: random_uuid(),
-        key: base64url(&*new_workspace_key()),
-        width: width.max(1) as u32,
-        height: height.max(1) as u32,
+    let img = match store_image(storage_dir, jpeg_bytes, width, height) {
+        Ok(img) => img,
+        Err(e) => return err_json(&e),
     };
-    let enc = match encrypt_image(&img, jpeg_bytes) {
-        Ok(b) => b,
-        Err(e) => return err_json(&e.to_string()),
-    };
-    let img_path = dir.join("images").join(format!("{}.bin", img.id));
-    if let Err(e) = write_atomic(&img_path, &enc) {
-        return err_json(&e);
-    }
 
     // The picture goes up with the sync that follows, from the queue the change below adds it to, and again at
     // each sync until the server has it. Using `"add"` appends atomically under STORE_LOCK and on replay.
@@ -2886,6 +2900,20 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeShareAc
     let pk = read_jstring(env, pub_key);
     let act = read_jstring(env, action_json);
     make_jstring(env, &share_action_impl(&dir, &url, &pk, &act))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeStoreImage(
+    env: JniEnv,
+    _cls: JClass,
+    storage_dir: JString,
+    jpeg_bytes: JByteArray,
+    width: JInt,
+    height: JInt,
+) -> JString {
+    let dir = read_jstring(env, storage_dir);
+    let bytes = read_jbytes(env, jpeg_bytes);
+    make_jstring(env, &store_image_impl(&dir, &bytes, width, height))
 }
 
 #[no_mangle]

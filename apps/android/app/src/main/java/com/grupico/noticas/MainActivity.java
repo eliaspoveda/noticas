@@ -988,6 +988,9 @@ public final class MainActivity extends Activity
     private String pendingShowListId;
 
     @Override
+    public long lastExportMillis() { return uiPrefs.getLong("last_export_ms", 0); }
+
+    @Override
     public void showListWhenAdded(String listId) {
         pendingShowListId = listId;
     }
@@ -2097,6 +2100,7 @@ public final class MainActivity extends Activity
                         storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, fmt);
                 try (OutputStream out = getContentResolver().openOutputStream(uri)) {
                     if (out != null && bytes != null) out.write(bytes);
+                    if (!"markdown".equals(fmt)) uiPrefs.edit().putLong("last_export_ms", System.currentTimeMillis()).apply();
                     mainHandler.post(() -> Toast.makeText(this, "Backup exported", Toast.LENGTH_SHORT).show());
                 } catch (IOException e) {
                     mainHandler.post(() -> Toast.makeText(this, "Export failed", Toast.LENGTH_SHORT).show());

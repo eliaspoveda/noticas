@@ -1740,6 +1740,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         if (Math.abs(goal - shownOffset) < 1f) shownOffset = goal;
                         else rv.postInvalidateOnAnimation();
                         float lean = Math.max(-UiStyle.dp(ctx, 12), Math.min(UiStyle.dp(ctx, 12), dX * .25f));
+                        fillCard(c, rv);
                         super.onChildDraw(c, rv, vh, shownOffset + lean, dY, actionState, isActive);
                         return;
                     }
@@ -1778,11 +1779,36 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     View item = vh.itemView;
                     View face = item instanceof ViewGroup && ((ViewGroup) item).getChildCount() > 0
                             ? ((ViewGroup) item).getChildAt(0) : item;
+                    fillCard(c, rv);
                     slotPaint.setColor(palette.surface);
                     float fl = face == item ? item.getLeft() : item.getLeft() + face.getLeft();
                     float ft = face == item ? item.getTop() : item.getTop() + face.getTop();
                     c.drawRect(fl, ft, fl + face.getWidth(), ft + face.getHeight(), slotPaint);
                     super.onChildDraw(c, rv, vh, shownOffset + lean, dY, actionState, isActive);
+                }
+
+                // The rows making way slide apart for a moment; the card's surface stays under them, so the page
+                // never shows through between them, as on the web, where the rows move inside the card.
+                private void fillCard(Canvas c, RecyclerView rv) {
+                    if (dragRow == null || dragRow.type != ITEM_TASK) return;
+                    float top = Float.MAX_VALUE, bottom = -Float.MAX_VALUE, left = 0, right = 0;
+                    for (int k = 0; k < rv.getChildCount(); k++) {
+                        View child = rv.getChildAt(k);
+                        int pos = rv.getChildAdapterPosition(child);
+                        if (pos < 0 || pos >= rows.size()) continue;
+                        Row r = rows.get(pos);
+                        if (r.type != ITEM_TASK || r.done != dragRow.done || !r.listId.equals(dragRow.listId)) continue;
+                        View face = child instanceof ViewGroup && ((ViewGroup) child).getChildCount() > 0
+                                ? ((ViewGroup) child).getChildAt(0) : child;
+                        float ty = child == draggedView ? 0f : child.getTranslationY();
+                        top = Math.min(top, Math.min(child.getTop(), child.getTop() + ty));
+                        bottom = Math.max(bottom, Math.max(child.getBottom(), child.getBottom() + ty));
+                        left = child.getLeft() + (face == child ? 0 : face.getLeft());
+                        right = left + face.getWidth();
+                    }
+                    if (top >= bottom || right <= left) return;
+                    slotPaint.setColor(palette.surface);
+                    c.drawRect(left, top, right, bottom, slotPaint);
                 }
 
                 @Override

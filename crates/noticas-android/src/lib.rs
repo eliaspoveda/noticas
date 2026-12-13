@@ -190,6 +190,7 @@ pub(crate) fn ok_board_response(dir: &Path, store: &LocalStore, acc: Option<&Acc
         "theme": theme,
         "pendingReminders": pending_reminders_json(&store.workspace),
         "shareTargets": share_targets_json(&store.workspace),
+        "notices": crate::sharing::take_gone_notices(),
     })
     .to_string()
 }
@@ -949,6 +950,40 @@ pub(crate) enum SyncRowError {
     Fatal(String),
 }
 
+/// The workspace row holds shared lists only as pointers, so the copy that comes back from it has none of
+/// their tasks. The device's copy keeps them: a shared list left empty here would read, at the next sync, as
+/// every task deleted on this device, and be saved empty for everyone on it whenever the list couldn't be read
+/// back in between (offline, a key not yet granted).
+fn carry_shared_contents(prev: &Workspace, next: &mut Workspace) {
+    let mut held: HashMap<&str, &List> = HashMap::new();
+    for cat in &prev.categories {
+        for list in &cat.lists {
+            if let Some(sid) = list.shared_id.as_deref() {
+                held.insert(sid, list);
+            }
+        }
+    }
+    let mut kept: Vec<String> = Vec::new();
+    for cat in &mut next.categories {
+        for list in &mut cat.lists {
+            let Some(sid) = list.shared_id.clone() else { continue };
+            if let Some(old) = held.get(sid.as_str()) {
+                if list.tasks.is_empty() {
+                    list.tasks = old.tasks.clone();
+                }
+                kept.push(sid);
+            }
+        }
+    }
+    for e in &prev.trash {
+        if let Some(sid) = e.shared.as_deref() {
+            if kept.iter().any(|k| k == sid) && !next.trash.iter().any(|n| n.shared.as_deref() == Some(sid) && n.entity == e.entity) {
+                next.trash.push(e.clone());
+            }
+        }
+    }
+}
+
 pub(crate) fn sync_workspace_row(
     acc: &AccountState,
     ws_key: &[u8; 32],
@@ -991,6 +1026,8 @@ pub(crate) fn sync_workspace_row(
             let (cws, cgen) = decrypt_workspace_snapshot(ws_key, &acc.id, &crev, cct)
                 .map_err(|e| SyncRowError::Fatal(e.to_string()))?;
             if !store.pending {
+                let mut cws = cws;
+                carry_shared_contents(&store.workspace, &mut cws);
                 store.workspace = cws;
                 store.revision = Some(crev);
                 store.generation = store.generation.max(cgen);
@@ -1015,6 +1052,8 @@ pub(crate) fn sync_workspace_row(
                 let next_gen = store.generation.max(cgen) + 1;
                 if let Ok(ct) = encrypt_workspace(ws_key, &acc.id, &new_rev, &to_upload, next_gen) {
                     if let Ok(true) = client.update_workspace_row(token, &acc.id, &crev, &new_rev, &ct) {
+                        let mut to_upload = to_upload;
+                        carry_shared_contents(&store.workspace, &mut to_upload);
                         store.workspace = to_upload;
                         store.revision = Some(new_rev);
                         store.generation = next_gen;
@@ -1988,4 +2027,25 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeImportB
     let dir = read_jstring(env, storage_dir);
     let bytes = read_jbytes(env, backup_bytes);
     make_jstring(env, &import_backup_impl(&dir, &bytes))
+}
+
+#[cfg(test)]
+mod carry_tests {
+    use super::*;
+
+    #[test]
+    fn shared_list_keeps_its_tasks_through_the_workspace_row() {
+        let mut local = initial_state(Some("me"));
+        let list = &mut local.categories[0].lists[0];
+        list.shared_id = Some("s1".to_string());
+        list.shared = Some(json!({ "owner": "other", "epoch": 1 }));
+        assert!(!list.tasks.is_empty(), "the starter list has tasks to keep");
+        let tasks = list.tasks.clone();
+        let (mut cloud, _) = split_board(&local);
+        assert!(cloud.categories[0].lists[0].tasks.is_empty());
+        carry_shared_contents(&local, &mut cloud);
+        assert_eq!(cloud.categories[0].lists[0].tasks.len(), tasks.len());
+        // An own list is the cloud's to say.
+        assert_eq!(cloud.categories[0].lists[1].tasks.len(), local.categories[0].lists[1].tasks.len());
+    }
 }

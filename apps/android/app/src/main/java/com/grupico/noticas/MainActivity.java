@@ -432,6 +432,12 @@ public final class MainActivity extends Activity
 
             renderBoard();
             if (boardAdapter != null) boardAdapter.stopAllRefreshIndicators();
+            // A shared list that went from the board says why, as the web's sharedListNotice does.
+            JSONArray notices = obj.optJSONArray("notices");
+            for (int i = 0; notices != null && i < notices.length(); i++) {
+                String n = notices.optString(i);
+                if (!n.isEmpty()) notice(n);
+            }
             handlePendingIntent();
         } catch (JSONException e) {
             Toast.makeText(this, "Invalid state response", Toast.LENGTH_SHORT).show();

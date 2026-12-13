@@ -114,6 +114,31 @@ pub fn format_share_http_error(err: &HttpError) -> String {
     "Sharing action failed. Please try again.".to_string()
 }
 
+/// What the board says when a shared list goes from it (the web's sharedListNotice), taken by the next board
+/// response as its `notices`.
+static GONE_NOTICES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+pub(crate) fn take_gone_notices() -> Vec<String> {
+    GONE_NOTICES.lock().map(|mut v| std::mem::take(&mut *v)).unwrap_or_default()
+}
+
+/// The web's words for a shared list that went from the board, from the server's note of why.
+fn gone_message(name: &str, own: bool, reason: &str, taker: &str) -> Option<String> {
+    if own {
+        // A list this account owns goes from its board when someone took it over, or another of its devices
+        // deleted it or took it back, which needs no word.
+        return (reason == "handed_over").then(|| {
+            format!("{} took over “{name}”, so it is no longer on your board.", if taker.is_empty() { "Someone" } else { taker })
+        });
+    }
+    Some(match reason {
+        "list_deleted" => format!("“{name}” was deleted by the person who shared it."),
+        "removed" => format!("“{name}” is no longer shared with you."),
+        "owner_deleted" => format!("“{name}” is gone, because the person who shared it deleted their account."),
+        _ => format!("You no longer have access to “{name}”."),
+    })
+}
+
 pub struct LocalSharedSnapshot {
     pub lists: HashMap<String, (List, Vec<TrashEntry>)>,
     pub categories: HashMap<String, (String, Option<String>, Vec<String>, Vec<List>)>,
@@ -762,6 +787,7 @@ pub fn hydrate_and_sync_shared(
 
     // 2. Hydrate & 3-way merge all shared lists
     let mut needs_rotation_after_handover: Vec<String> = Vec::new();
+    let mut gone_lists: Vec<String> = Vec::new();
     for cat in &mut store.workspace.categories {
         for list in &mut cat.lists {
             let (Some(sid), Some(mut pin)) = (list.shared_id.clone(), list.shared.clone()) else {
@@ -774,7 +800,37 @@ pub fn hydrate_and_sync_shared(
                 continue;
             };
             let Some(lrow) = lrows.first() else {
-                list.unavailable = Some("gone".to_string());
+                if in_shared_category(list) {
+                    list.unavailable = Some("gone".to_string());
+                    continue;
+                }
+                // As the web's shared-lists gone(): the list goes from the board, and the server's note says why.
+                let note = client
+                    .rest_get(
+                        token,
+                        &format!("/rest/v1/noticas_list_notices?list_id=eq.{sid}&user_id=eq.{}&select=reason,other_user", acc.id),
+                    )
+                    .ok()
+                    .and_then(|v| v.as_array().and_then(|a| a.first().cloned()));
+                if note.is_some() {
+                    let _ = client.rpc(token, "noticas_clear_list_notice", &json!({ "p_list_id": sid }));
+                }
+                let reason = note.as_ref().and_then(|n| n.get("reason")).and_then(|v| v.as_str()).unwrap_or("");
+                let other = note.as_ref().and_then(|n| n.get("other_user")).and_then(|v| v.as_str()).unwrap_or("");
+                let own = pin.get("owner").and_then(|v| v.as_str()) == Some(acc.id.as_str());
+                let taker = pin
+                    .get("members")
+                    .and_then(|m| m.as_array())
+                    .and_then(|m| m.iter().find(|x| x.get("id").and_then(|v| v.as_str()) == Some(other)))
+                    .and_then(|x| x.get("email").and_then(|v| v.as_str()))
+                    .unwrap_or("")
+                    .to_string();
+                if let Some(msg) = gone_message(&list.name, own, reason, &taker) {
+                    if let Ok(mut v) = GONE_NOTICES.lock() {
+                        v.push(msg);
+                    }
+                }
+                gone_lists.push(list.id.clone());
                 continue;
             };
             let epoch = lrow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
@@ -978,6 +1034,21 @@ pub fn hydrate_and_sync_shared(
             }
             list.unavailable = None;
         }
+    }
+
+    if !gone_lists.is_empty() {
+        for cat in &mut store.workspace.categories {
+            cat.lists.retain(|l| {
+                let gone = gone_lists.contains(&l.id);
+                if gone {
+                    if let Some(sid) = &l.shared_id {
+                        store.shared_lists.remove(sid);
+                    }
+                }
+                !gone
+            });
+        }
+        workspace_dirty = true;
     }
 
     for sid in needs_rotation_after_handover {

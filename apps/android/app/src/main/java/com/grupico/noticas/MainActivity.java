@@ -103,7 +103,10 @@ public final class MainActivity extends Activity
             Map.entry("vantablack", R.style.ThemeOverlay_Noticas_Vantablack),
             Map.entry("miri-rosa", R.style.ThemeOverlay_Noticas_MiriRosa));
 
+    // Edits and other work on this device's copy run on ioPool; syncing, sharing and anything else that waits on the
+    // server runs on netPool, so a slow server never holds up a tick or a picture (the core keeps the two apart).
     private final ExecutorService ioPool = Executors.newSingleThreadExecutor();
+    private final ExecutorService netPool = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Runnable reminderListener = this::drainReminderActions;
     private final Map<String, String> activeListByCategory = new HashMap<>();
@@ -144,6 +147,7 @@ public final class MainActivity extends Activity
     private String accountId = "";
     private String syncStatus = "local";
     private boolean sessionEnded;
+    private long boardStamp;
     private boolean hasPendingSync = false;
     // What keeps sync from going on until the person acts (sync.js attention), said in the notice at the top.
     private String syncError = "";
@@ -396,6 +400,7 @@ public final class MainActivity extends Activity
         mainHandler.removeCallbacks(showSyncBarRunnable);
         mainHandler.removeCallbacks(editSync);
         ioPool.shutdownNow();
+        netPool.shutdownNow();
         super.onDestroy();
     }
 
@@ -471,6 +476,11 @@ public final class MainActivity extends Activity
             }
 
             applyWindowTheme(false);
+            // A board from an older save of this device's copy than the one shown, as a sync that started before an
+            // edit, is never shown over it; the rest of what it says still counts.
+            long stamp = obj.optLong("stamp", -1);
+            if (obj.has("board") && stamp >= 0 && stamp < boardStamp) obj.remove("board");
+            if (obj.has("board") && stamp >= 0) boardStamp = stamp;
             if (obj.has("board")) {
                 board = obj.optJSONObject("board");
                 if (board != null && selectingCategoryId != null) {
@@ -542,7 +552,7 @@ public final class MainActivity extends Activity
         View authView = AuthViews.build(this, palette, fonts, new AuthViews.Listener() {
             @Override
             public void call(String kind, JSONObject args, java.util.function.Consumer<JSONObject> result) {
-                ioPool.execute(() -> {
+                netPool.execute(() -> {
                     String url = BuildConfig.SUPABASE_URL, key = BuildConfig.SUPABASE_PUBLISHABLE_KEY;
                     String raw;
                     if ("signIn".equals(kind)) {
@@ -2570,7 +2580,7 @@ public final class MainActivity extends Activity
 
     @Override
     public void requestGenerateRecoveryCode(Consumer<JSONObject> onResult) {
-        ioPool.execute(() -> {
+        netPool.execute(() -> {
             String raw = NoticasCore.nativeGenerateRecoveryCode(
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
             mainHandler.post(() -> {
@@ -2598,7 +2608,7 @@ public final class MainActivity extends Activity
         syncInFlight = true;
         mainHandler.removeCallbacks(showSyncBarRunnable);
         if (mayShowLine) mainHandler.postDelayed(showSyncBarRunnable, 800L);
-        ioPool.execute(() -> {
+        netPool.execute(() -> {
             String raw = NoticasCore.nativeSync(
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
             mainHandler.post(() -> {
@@ -2731,7 +2741,7 @@ public final class MainActivity extends Activity
 
     @Override
     public void requestSignOut() {
-        ioPool.execute(() -> {
+        netPool.execute(() -> {
             String raw = NoticasCore.nativeSignOut(
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
             mainHandler.post(() -> {
@@ -2768,7 +2778,7 @@ public final class MainActivity extends Activity
             onLoaded.accept(null);
             return;
         }
-        ioPool.execute(() -> {
+        netPool.execute(() -> {
             byte[] bytes = NoticasCore.nativeLoadImage(
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY,
                     listSharedId, imageRef.toString());
@@ -2841,7 +2851,7 @@ public final class MainActivity extends Activity
     }
     @Override public void refreshImageUsage(java.util.function.LongConsumer onUsage) {
         String key = imageUsageKey();
-        ioPool.execute(() -> {
+        netPool.execute(() -> {
             String raw = NoticasCore.nativeImageUsage(
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
             try {
@@ -2864,7 +2874,7 @@ public final class MainActivity extends Activity
 
     @Override
     public void runShareAction(JSONObject action, Consumer<JSONObject> onResult) {
-        ioPool.execute(() -> {
+        netPool.execute(() -> {
             String raw = NoticasCore.nativeShareAction(
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, action.toString());
             mainHandler.post(() -> {
@@ -2894,7 +2904,7 @@ public final class MainActivity extends Activity
     public void refreshOffersCount() {
         if (!BuildConfig.AUTHENTICATED || !signedIn) return;
         lastOffersCheck = System.currentTimeMillis();
-        ioPool.execute(() -> {
+        netPool.execute(() -> {
             try {
                 String raw = NoticasCore.nativeShareAction(
                         storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY,

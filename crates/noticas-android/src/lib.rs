@@ -78,6 +78,10 @@ pub(crate) struct LocalStore {
     pub(crate) shared_lists: HashMap<String, Value>,
     #[serde(default)]
     pub(crate) shared_categories: HashMap<String, Value>,
+    /// Which save of this device's copy this is, counted from the app's start: a board from an older one is never
+    /// shown over a newer one.
+    #[serde(skip)]
+    pub(crate) stamp: std::cell::Cell<u64>,
 }
 
 fn dir_path(storage_dir: &str) -> PathBuf {
@@ -153,6 +157,74 @@ fn sync_trouble() -> Option<(String, bool)> {
     SYNC_TROUBLE.lock().ok().and_then(|v| v.clone())
 }
 
+// Edits don't wait for a sync (sync.js keeps the device's record apart from the network). A sync, or a sharing
+// action, reads this device's copy, works with the server for as long as it takes, and saves its result; edits
+// made meanwhile are saved at once as usual, and also noted here, to be made again on top of that result when it is
+// saved. STORE_LOCK keeps each read-and-save whole; LONG_GATE lets one such network round run at a time, and holds
+// back what can't be made again on top of it (resolving a conflict, a recovery copy, a backup, signing out).
+static STORE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static LONG_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static JOURNAL: std::sync::Mutex<Option<Vec<(Value, i64)>>> = std::sync::Mutex::new(None);
+static STORE_STAMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn hold<T>(m: &'static std::sync::Mutex<T>) -> std::sync::MutexGuard<'static, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A network round with this device's copy: while it lasts, edits are noted to be made again on its result.
+pub(crate) struct LongRound {
+    _gate: std::sync::MutexGuard<'static, ()>,
+}
+
+impl Drop for LongRound {
+    fn drop(&mut self) {
+        *hold(&JOURNAL) = None;
+    }
+}
+
+pub(crate) fn begin_long() -> LongRound {
+    LongRound { _gate: hold(&LONG_GATE) }
+}
+
+/// This device's copy as a network round starts with it: edits from here on are noted.
+pub(crate) fn read_for_long(dir: &Path) -> Option<LocalStore> {
+    let _l = hold(&STORE_LOCK);
+    *hold(&JOURNAL) = Some(Vec::new());
+    read_local_store(dir)
+}
+
+fn note_edit(action: &Value, now: i64) {
+    if let Some(j) = hold(&JOURNAL).as_mut() {
+        j.push((action.clone(), now));
+    }
+}
+
+/// Saves a network round's copy, with the edits made since it read this device's copy made again on top.
+pub(crate) fn commit_store(dir: &Path, store: &mut LocalStore) -> Result<(), String> {
+    let _l = hold(&STORE_LOCK);
+    let edits: Vec<(Value, i64)> = hold(&JOURNAL).as_mut().map(std::mem::take).unwrap_or_default();
+    if !edits.is_empty() {
+        let before = store.workspace.clone();
+        let mut ws = before.clone();
+        for (action, now) in &edits {
+            if let Ok(next) = transition(&ws, action, *now) {
+                ws = next;
+            }
+        }
+        // Which category is open is saved but sends nothing.
+        if (Workspace { selected_id: before.selected_id.clone(), ..ws.clone() }) != before {
+            if store.base.is_none() {
+                if let Some(rev) = &store.revision {
+                    store.base = Some(SyncBase { revision: rev.clone(), workspace: split_board(&before).0 });
+                }
+            }
+            store.pending = true;
+        }
+        store.workspace = ws;
+    }
+    write_local_store(dir, store)
+}
+
 fn read_local_store(dir: &Path) -> Option<LocalStore> {
     let Ok(text) = fs::read_to_string(dir.join("workspace.json")) else {
         // No saved copy: a fresh one may be started.
@@ -170,6 +242,7 @@ fn read_local_store(dir: &Path) -> Option<LocalStore> {
     match serde_json::from_str::<LocalStore>(&text) {
         Ok(store) => {
             set_local_unreadable(None);
+            store.stamp.set(STORE_STAMP.load(std::sync::atomic::Ordering::SeqCst));
             Some(store)
         }
         Err(_) => {
@@ -184,7 +257,9 @@ pub(crate) fn write_local_store(dir: &Path, store: &LocalStore) -> Result<(), St
         return Err(why.to_string());
     }
     let text = serde_json::to_string(store).map_err(|e| e.to_string())?;
-    write_atomic(&dir.join("workspace.json"), text.as_bytes())
+    write_atomic(&dir.join("workspace.json"), text.as_bytes())?;
+    store.stamp.set(STORE_STAMP.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1);
+    Ok(())
 }
 
 fn workspace_key_of(acc: &AccountState) -> Result<Zeroizing<[u8; 32]>, String> {
@@ -249,6 +324,7 @@ pub(crate) fn ok_board_response(dir: &Path, store: &LocalStore, acc: Option<&Acc
         "accountId": acc.map(|a| a.id.as_str()).unwrap_or(""),
         // Pictures waiting to go up keep the offline notice up, like changes that haven't synced.
         "hasPendingSync": store.pending || crate::images::waiting(dir) > 0,
+        "stamp": store.stamp.get(),
         "syncStatus": if local_unreadable().is_some() || sync_trouble().is_some() { "error" } else { sync_status },
         "syncError": local_unreadable().map(str::to_string).or_else(|| sync_trouble().map(|t| t.0)).unwrap_or_default(),
         "sessionEnded": local_unreadable().is_none() && sync_trouble().is_some_and(|t| t.1),
@@ -269,6 +345,7 @@ pub(crate) fn err_json(msg: &str) -> String {
 
 fn open_local_impl(storage_dir: &str, demo_mode: bool) -> String {
     let dir = dir_path(storage_dir);
+    let _store = hold(&STORE_LOCK);
     let _ = fs::create_dir_all(&dir);
     let theme = read_theme(&dir);
     let acc = read_account(&dir);
@@ -294,6 +371,7 @@ fn open_local_impl(storage_dir: &str, demo_mode: bool) -> String {
                 base: None,
                 shared_lists: HashMap::new(),
                 shared_categories: HashMap::new(),
+                stamp: Default::default(),
             };
             let _ = write_local_store(&dir, &s);
             s
@@ -304,6 +382,17 @@ fn open_local_impl(storage_dir: &str, demo_mode: bool) -> String {
 
 fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64) -> String {
     let dir = dir_path(storage_dir);
+    let kind_of = serde_json::from_str::<Value>(action_json)
+        .ok()
+        .and_then(|a| a.get("type").and_then(|v| v.as_str()).map(str::to_string))
+        .unwrap_or_default();
+    // What can't be made again on top of a sync's result waits for it.
+    let _gate = matches!(
+        kind_of.as_str(),
+        "sync.resolve" | "sync.resolveMerge" | "recovery.restore" | "recovery.remove" | "recovery.add"
+    )
+    .then(|| hold(&LONG_GATE));
+    let _store = hold(&STORE_LOCK);
     let action: Value = match serde_json::from_str(action_json) {
         Ok(v) => v,
         Err(e) => return err_json(&format!("Invalid action JSON: {e}")),
@@ -331,6 +420,7 @@ fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64) -> String 
             base: None,
             shared_lists: HashMap::new(),
             shared_categories: HashMap::new(),
+            stamp: Default::default(),
         });
         return ok_board_response(&dir, &store, acc.as_ref(), "local");
     }
@@ -343,6 +433,7 @@ fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64) -> String 
         base: None,
         shared_lists: HashMap::new(),
         shared_categories: HashMap::new(),
+        stamp: Default::default(),
     });
 
     let now = if now_ms > 0 { now_ms } else { now_unix_ms() };
@@ -426,6 +517,7 @@ fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64) -> String 
         if let Err(e) = write_local_store(&dir, &store) {
             return err_json(&e);
         }
+        note_edit(&action, now);
         return ok_board_response(&dir, &store, acc.as_ref(), "unchanged");
     }
 
@@ -443,6 +535,7 @@ fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64) -> String 
     if let Err(e) = write_local_store(&dir, &store) {
         return err_json(&e);
     }
+    note_edit(&action, now);
     ok_board_response(&dir, &store, acc.as_ref(), "pending")
 }
 
@@ -1029,6 +1122,8 @@ fn kept_paths(dir: &Path, account_id: &str) -> (PathBuf, PathBuf) {
 
 fn sign_out_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
     let dir = dir_path(storage_dir);
+    let _round = begin_long();
+    let _store = hold(&STORE_LOCK);
     if let Some(acc) = read_account(&dir) {
         if let Some(tok) = acc.session.get("access_token").and_then(|v| v.as_str()) {
             if !supabase_url.is_empty() {
@@ -1114,6 +1209,7 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
                 base: None,
                 shared_lists: HashMap::new(),
                 shared_categories: HashMap::new(),
+                stamp: Default::default(),
             });
             return ok_board_response(&dir, &store, Some(&acc), "offline");
         }
@@ -1127,13 +1223,15 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
                 base: None,
                 shared_lists: HashMap::new(),
                 shared_categories: HashMap::new(),
+                stamp: Default::default(),
             });
             return ok_board_response(&dir, &store, Some(&acc), "error");
         }
     };
 
     let now = now_unix_ms();
-    let read = read_local_store(&dir);
+    let _round = begin_long();
+    let read = read_for_long(&dir);
     if read.is_none() && local_unreadable().is_some() {
         // Nothing is synced while this device's copy can't be read: a fresh workspace would overwrite it.
         let blank = LocalStore {
@@ -1144,6 +1242,7 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
             base: None,
             shared_lists: HashMap::new(),
             shared_categories: HashMap::new(),
+            stamp: Default::default(),
         };
         return ok_board_response(&dir, &blank, Some(&acc), "error");
     }
@@ -1155,6 +1254,7 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
         base: None,
         shared_lists: HashMap::new(),
         shared_categories: HashMap::new(),
+        stamp: Default::default(),
     });
 
     // Snapshot local shared-list tasks and shared-category edits BEFORE syncing the personal workspace row
@@ -1187,12 +1287,12 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
         }
         Err(SyncRowError::Unauthorized) => {
             set_sync_trouble(Some((SESSION_ENDED.to_string(), true)));
-            let _ = write_local_store(&dir, &store);
+            let _ = commit_store(&dir, &mut store);
             return ok_board_response(&dir, &store, Some(&acc), "error");
         }
         Err(SyncRowError::Fatal(msg)) => {
             set_sync_trouble(Some((msg, false)));
-            let _ = write_local_store(&dir, &store);
+            let _ = commit_store(&dir, &mut store);
             return ok_board_response(&dir, &store, Some(&acc), "error");
         }
         Err(SyncRowError::Conflict(c)) => {
@@ -1203,7 +1303,7 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
             }
             crate::conflict::write(&dir, &c);
             // The shared lists wait for the workspace, as on the web.
-            let _ = write_local_store(&dir, &store);
+            let _ = commit_store(&dir, &mut store);
             return ok_board_response(&dir, &store, Some(&acc), "conflict");
         }
     }
@@ -1293,7 +1393,7 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
     // 5. Once a day, the picture folders are tidied against the board.
     crate::images::collect(&dir, &acc, &client, &token, &store, now);
 
-    let _ = write_local_store(&dir, &store);
+    let _ = commit_store(&dir, &mut store);
     // "Synced" only once this device's changes are in the cloud.
     ok_board_response(&dir, &store, Some(&acc), if store.pending { "pending" } else { "synced" })
 }
@@ -1692,6 +1792,7 @@ fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, actio
             base: None,
             shared_lists: HashMap::new(),
             shared_categories: HashMap::new(),
+            stamp: Default::default(),
         });
         return ok_board_response(&dir, &store, Some(&acc), "synced");
     }
@@ -1928,7 +2029,8 @@ fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, actio
             Err(e) => return err_json(&format!("Could not delete account: {e:?}")),
         }
     }
-    let mut store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
+    let _round = begin_long();
+    let mut store = read_for_long(&dir).unwrap_or_else(|| LocalStore {
         workspace: initial_state(Some(&acc.id)),
         revision: None,
         generation: 0,
@@ -1936,9 +2038,10 @@ fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, actio
         base: None,
         shared_lists: HashMap::new(),
         shared_categories: HashMap::new(),
+        stamp: Default::default(),
     });
     let res = sharing::execute_share_action(&dir, &acc, &ws_key, &client, &token, &mut store, &action);
-    let _ = write_local_store(&dir, &store);
+    let _ = commit_store(&dir, &mut store);
     res
 }
 
@@ -2121,6 +2224,8 @@ fn export_backup_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, form
 
 fn import_backup_impl(storage_dir: &str, bytes: &[u8]) -> String {
     let dir = dir_path(storage_dir);
+    let _round = begin_long();
+    let _store = hold(&STORE_LOCK);
     let acc = read_account(&dir);
     let mut store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
         workspace: initial_state(acc.as_ref().map(|a| a.id.as_str())),
@@ -2130,6 +2235,7 @@ fn import_backup_impl(storage_dir: &str, bytes: &[u8]) -> String {
         base: None,
         shared_lists: HashMap::new(),
         shared_categories: HashMap::new(),
+        stamp: Default::default(),
     });
 
     // Try Noticas .zip / .json backup first
@@ -2553,6 +2659,47 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeImportB
 #[cfg(test)]
 mod carry_tests {
     use super::*;
+
+    #[test]
+    fn an_edit_made_during_a_sync_is_made_again_on_its_result() {
+        let dir = std::env::temp_dir().join(format!("noticas-journal-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let ws = initial_state(Some("me"));
+        let list_id = ws.categories[0].lists[0].id.clone();
+        let start = LocalStore {
+            workspace: ws.clone(),
+            revision: Some("r1".to_string()),
+            generation: 1,
+            pending: false,
+            base: None,
+            shared_lists: HashMap::new(),
+            shared_categories: HashMap::new(),
+            stamp: Default::default(),
+        };
+        write_local_store(&dir, &start).unwrap();
+        let round = begin_long();
+        let mut synced = read_for_long(&dir).unwrap();
+        // An edit while the round works with the server.
+        let action = json!({ "type": "task.add", "listId": list_id, "title": "Made meanwhile", "id": "t-meanwhile" });
+        let edited = transition_impl(dir.to_str().unwrap(), &action.to_string(), 5);
+        assert!(edited.contains("Made meanwhile"));
+        let edited_stamp = read_local_store(&dir).unwrap().stamp.get();
+        // The round's result: the cloud renamed the category.
+        synced.workspace.categories[0].name = "From the cloud".to_string();
+        synced.revision = Some("r2".to_string());
+        commit_store(&dir, &mut synced).unwrap();
+        drop(round);
+        let saved = read_local_store(&dir).unwrap();
+        assert_eq!(saved.workspace.categories[0].name, "From the cloud");
+        assert!(saved.workspace.categories[0].lists[0].tasks.iter().any(|t| t.title == "Made meanwhile"));
+        assert!(saved.pending, "the edit is still to be sent");
+        assert_eq!(saved.base.as_ref().map(|b| b.revision.as_str()), Some("r2"));
+        assert!(synced.stamp.get() > edited_stamp, "the round's board is newer than the edit's");
+        // After the round, edits aren't noted any more.
+        assert!(hold(&JOURNAL).is_none());
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn shared_list_keeps_its_tasks_through_the_workspace_row() {

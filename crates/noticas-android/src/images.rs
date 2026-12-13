@@ -83,6 +83,13 @@ pub(crate) fn placed(ws: &Workspace) -> HashMap<String, (ImageRef, BTreeSet<Stri
     map
 }
 
+// Edits add to the queue while a sync works through it, so each change to it reads it afresh under this lock.
+static QUEUE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn queue_lock() -> std::sync::MutexGuard<'static, ()> {
+    QUEUE_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn read_queue(dir: &Path) -> Vec<Owed> {
     fs::read_to_string(dir.join(QUEUE_FILE))
         .ok()
@@ -115,6 +122,7 @@ pub(crate) fn forget(dir: &Path) {
 /// Queues what a change made here owes the server: each picture in a folder it wasn't in before, as a picture just
 /// added, or one that moved between this account's lists and a shared list.
 pub(crate) fn note_change(dir: &Path, before: &Workspace, after: &Workspace) {
+    let _q = queue_lock();
     let was = placed(before);
     let now = placed(after);
     let mut queue = read_queue(dir);
@@ -240,6 +248,7 @@ pub(crate) fn upload_pending(dir: &Path, acc: &AccountState, client: &SupabaseCl
     }
     let on_board = placed(ws);
     let mut left = Vec::new();
+    let read = queue.clone();
     let mut sent_own = false;
     let mut offline = false;
     for owed in queue {
@@ -282,7 +291,14 @@ pub(crate) fn upload_pending(dir: &Path, acc: &AccountState, client: &SupabaseCl
             }
         }
     }
-    write_queue(dir, &left);
+    // What was handled goes from the queue as it is now: pictures added meanwhile stay.
+    {
+        let _q = queue_lock();
+        let now_queued = read_queue(dir);
+        let handled: Vec<&Owed> = read.iter().filter(|o| !left.contains(o)).collect();
+        let next: Vec<Owed> = now_queued.into_iter().filter(|o| !handled.contains(&o)).collect();
+        write_queue(dir, &next);
+    }
     // After pictures went up, says once that the storage is nearly full (image-library.js checkNearlyFull).
     if sent_own {
         if let Some(used) = usage(client, token) {
@@ -340,6 +356,7 @@ fn clear_folder(
     if !remove.is_empty() && client.remove_images(token, &remove).is_err() {
         return false;
     }
+    let _q = queue_lock();
     let mut queue = read_queue(dir);
     let mut changed = false;
     for id in referenced {

@@ -108,6 +108,10 @@ final class SettingsAndScreens {
         void requestSignOut();
         void requestGenerateRecoveryCode(Consumer<JSONObject> onResult);
         void runShareAction(JSONObject action, Consumer<JSONObject> onResult);
+        /** The account's image bytes on the server as this device last learned them, or -1 when not yet known. */
+        long lastImageUsage();
+        /** Asks the server for the account's image bytes; onUsage gets them on the main thread when they arrive. */
+        void refreshImageUsage(java.util.function.LongConsumer onUsage);
     }
 
     private SettingsAndScreens() {}
@@ -2053,9 +2057,16 @@ final class SettingsAndScreens {
             empty.setTypeface(fonts.regular);
             empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
             empty.setTextColor(p.muted);
+            // .trash-empty: a hairline above, 21px under the note, and 8px from the line to the words.
+            View line = new View(ctx);
+            line.setBackgroundColor(p.line);
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Math.round(ctx.getResources().getDisplayMetrics().density * 0.625f)));
+            llp.topMargin = UiStyle.dp(ctx, 21);
+            body.addView(line, llp);
             LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            elp.topMargin = UiStyle.dp(ctx, 16);
+            elp.topMargin = UiStyle.dp(ctx, 8);
             body.addView(empty, elp);
         } else {
             int purgeable = 0;
@@ -2101,7 +2112,7 @@ final class SettingsAndScreens {
 
                 if (!first) {
                     View line = new View(ctx);
-                    line.setBackgroundColor(p.selection);
+                    line.setBackgroundColor(p.line);
                     body.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 1)));
                 }
                 first = false;
@@ -2482,8 +2493,61 @@ final class SettingsAndScreens {
                 13, 12));
         body.addView(storage);
 
+        // .image-usage: the account's image storage, shown while images go to the account (settings.js
+        // storageSectionsHTML). It opens with the figure this device last learned and shows the server's once it
+        // arrives (app.js showImageUsage).
+        if (BuildConfig.AUTHENTICATED && host.isSignedIn()) {
+            LinearLayout images = new LinearLayout(ctx);
+            images.setOrientation(LinearLayout.VERTICAL);
+            images.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 24));
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(UiStyle.dp(ctx, 52));
+            TextView label = dataText(ctx, p, fonts, "Images", 15, 0);
+            label.setTextColor(p.foreground);
+            row.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView value = dataText(ctx, p, fonts, "", 13, 0);
+            row.addView(value);
+            images.addView(row);
+            FrameLayout meter = new FrameLayout(ctx);
+            LinearLayout.LayoutParams meterLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 8));
+            meterLp.topMargin = UiStyle.dp(ctx, 4);
+            meterLp.bottomMargin = UiStyle.dp(ctx, 8);
+            images.addView(meter, meterLp);
+            images.addView(dataText(ctx, p, fonts, "Removed images free space once they leave Recently deleted.", 13, 12));
+            java.util.function.LongConsumer show = usedBytes -> {
+                value.setText(usedBytes < 0 ? "Shows when online"
+                        : megabytes(usedBytes) + " of " + megabytes(IMAGE_QUOTA_BYTES));
+                value.setTextColor(usedBytes >= IMAGE_QUOTA_BYTES * 9 / 10 ? p.danger : p.muted);
+                meter.removeAllViews();
+                meter.addView(new StorageBarView(ctx, p, (int) Math.max(0, Math.min(usedBytes, IMAGE_QUOTA_BYTES)), 0, 0,
+                        (int) IMAGE_QUOTA_BYTES));
+            };
+            show.accept(host.lastImageUsage());
+            host.refreshImageUsage(usedBytes -> {
+                if (images.isAttachedToWindow()) show.accept(usedBytes);
+            });
+            body.addView(images);
+        }
+
         shell.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         return shell;
+    }
+
+    // images.js IMAGE_QUOTA_BYTES: how much image storage an account has on the server.
+    static final long IMAGE_QUOTA_BYTES = 100L * 1024 * 1024;
+
+    // text.js megabytes.
+    static String megabytes(long bytes) {
+        double value = bytes / (1024.0 * 1024.0);
+        if (value == 0) return "0 MB";
+        if (value < 0.1) return "0.1 MB";
+        if (value < 10) {
+            double r = Math.round(value * 10) / 10.0;
+            return (r == Math.rint(r) ? String.valueOf((long) r) : String.valueOf(r)) + " MB";
+        }
+        return Math.round(value) + " MB";
     }
 
     // The copy the Remove recovery copy page is about.
@@ -2950,7 +3014,7 @@ final class SettingsAndScreens {
         ThemePalette p = host.palette();
         final Runnable[] slideDown = new Runnable[1];
         Dialog dlg = UiStyle.createFullScreenDialog(ctx, p.background, WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        LinearLayout shell = buildSettingsPageShell(ctx, host, "Categories", false, null, () -> slideDown[0].run());
+        LinearLayout shell = buildSettingsPageShell(ctx, host, "Manage categories", false, null, () -> slideDown[0].run());
         // A change redraws the manager in place, as the web's renderCategoryManager does, instead of reopening it.
         FrameLayout bodyHost = new FrameLayout(ctx);
         final Runnable[] render = new Runnable[1];
@@ -3018,7 +3082,7 @@ final class SettingsAndScreens {
 
     private static View buildCategoriesPage(
             Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
-        LinearLayout shell = buildSettingsPageShell(ctx, host, "Categories", true,
+        LinearLayout shell = buildSettingsPageShell(ctx, host, "Manage categories", true,
                 () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
         shell.addView(buildCategoryManagerBody(ctx, host, dlg::dismiss,
                 () -> afterBoardChange(host, () -> renderSettingsTop(ctx, host, container, stack, dlg, 0))),

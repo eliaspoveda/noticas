@@ -2139,6 +2139,43 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeSync(
     make_jstring(env, &sync_impl(&dir, &url, &pk))
 }
 
+/// The bytes of images the signed-in account keeps on the server (images.js usage), for the Storage page.
+fn image_usage_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
+    let dir = dir_path(storage_dir);
+    let Some(mut acc) = read_account(&dir) else {
+        return err_json("Sign in first.");
+    };
+    if supabase_url.is_empty() {
+        return err_json("Images stay on this device.");
+    }
+    let client = SupabaseClient::new(supabase_url, pub_key);
+    let token = match ensure_valid_token(&dir, &client, &mut acc) {
+        Ok(t) => t,
+        Err(e) => return err_json(&e),
+    };
+    match client.rpc(&token, "noticas_image_bytes", &json!({})) {
+        Ok(v) => {
+            let used = v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(0.0);
+            json!({ "ok": true, "used": used.max(0.0) as u64 }).to_string()
+        }
+        Err(e) => err_json(&format!("{e:?}")),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeImageUsage(
+    env: JniEnv,
+    _cls: JClass,
+    storage_dir: JString,
+    supabase_url: JString,
+    pub_key: JString,
+) -> JString {
+    let dir = read_jstring(env, storage_dir);
+    let url = read_jstring(env, supabase_url);
+    let pk = read_jstring(env, pub_key);
+    make_jstring(env, &image_usage_impl(&dir, &url, &pk))
+}
+
 #[no_mangle]
 pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeGenerateRecoveryCode(
     env: JniEnv,

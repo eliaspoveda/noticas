@@ -1053,7 +1053,11 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         private long cascadeSubtasks(Row parent) {
             if (parent.isSubtask) return 0;
             int at = -1;
-            for (int i = 0; i < rows.size(); i++) if (rows.get(i) == parent) { at = i; break; }
+            // The rows are rebuilt on every redraw, so the parent's row is found by its task, not as the bound object.
+            for (int i = 0; i < rows.size(); i++) {
+                Row r = rows.get(i);
+                if (r.type == ITEM_TASK && parent.taskId.equals(r.taskId)) { at = i; break; }
+            }
             if (at < 0) return 0;
             List<Row> open = new ArrayList<>();
             for (int i = at + 1; i < rows.size() && rows.get(i).type == ITEM_TASK && rows.get(i).isSubtask; i++) {

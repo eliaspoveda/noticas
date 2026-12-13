@@ -2,7 +2,7 @@
 // `images/<image id>.jpg`. Any app that opens a zip can read the pictures. A workspace without images is still
 // exported as the .json alone, and both kinds can be restored. This module knows nothing about the DOM or about
 // where the pictures come from.
-import { parseBackup } from './storage.js';
+import { parseBackupWithShared } from './storage.js';
 import { serializeBackup } from './workspace-backup.js';
 import { MAX_IMAGE_BYTES, workspaceImages } from './images.js';
 
@@ -154,9 +154,9 @@ export function readZip(bytes) {
  * @param {(image: import('./images.js').ImageRef) => Promise<Uint8Array | null>} picture
  * @param {(done: number, total: number) => void} [progress]
  */
-export async function createBackupFile(workspace, picture, progress) {
-  const json = serializeBackup(workspace);
-  const images = [...workspaceImages(workspace).values()];
+export async function createBackupFile(workspace, picture, progress, shared = []) {
+  const json = serializeBackup(workspace, shared);
+  const images = [...backupImages(workspace, shared).values()];
   if (!images.length) return { zip: false, bytes: encoder.encode(json), images: 0, missing: 0 };
   /** @type {{ name: string, bytes: Uint8Array }[]} */
   const files = [{ name: BACKUP_JSON_NAME, bytes: encoder.encode(json) }];
@@ -171,17 +171,24 @@ export async function createBackupFile(workspace, picture, progress) {
   return { zip: true, bytes: zipFiles(files), images: images.length - missing, missing };
 }
 
+/** The images a backup refers to, by ID: the workspace's and those of the shared lists it holds. */
+export function backupImages(workspace, shared = []) {
+  const images = workspaceImages(workspace);
+  for (const list of shared) for (const item of list.tasks) for (const image of item.images ?? []) images.set(image.id, image);
+  return images;
+}
+
 const jsonName = /(?:^|\/)noticas-backup\.json$/;
 const imageName = /(?:^|\/)images\/([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\.jpg$/;
 
 /**
- * Reads a backup file, the .json or the .zip. `pictures` has a reader for each image the workspace refers to
- * that the file holds.
+ * Reads a backup file, the .json or the .zip. `pictures` has a reader for each image the backup refers to
+ * that the file holds, and `shared` the shared lists it holds beside the workspace (backup-shared.js).
  * @param {Uint8Array<ArrayBuffer>} bytes
- * @returns {Promise<{ workspace: any, pictures: Map<string, () => Promise<Uint8Array<ArrayBuffer>>> }>}
+ * @returns {Promise<{ workspace: any, shared: any[], pictures: Map<string, () => Promise<Uint8Array<ArrayBuffer>>> }>}
  */
 export async function readBackupFile(bytes) {
-  if (!isZip(bytes)) return { workspace: parseBackup(decoder.decode(bytes)), pictures: new Map() };
+  if (!isZip(bytes)) return { ...parseBackupWithShared(decoder.decode(bytes)), pictures: new Map() };
   let files;
   try { files = readZip(bytes); }
   catch { throw new Error('Choose a backup exported from Noticas.'); }
@@ -191,13 +198,13 @@ export async function readBackupFile(bytes) {
   let text;
   try { text = decoder.decode(await json.read(4 * 1024 * 1024)); }
   catch { throw new Error('The backup file could not be read.'); }
-  const workspace = parseBackup(text);
-  const referenced = workspaceImages(workspace);
+  const { workspace, shared } = parseBackupWithShared(text);
+  const referenced = backupImages(workspace, shared);
   const folder = json.name.slice(0, -BACKUP_JSON_NAME.length);
   const pictures = new Map();
   for (const file of files) {
     const id = file.name.startsWith(folder) ? imageName.exec(file.name.slice(folder.length))?.[1] : null;
     if (id && referenced.has(id) && file.size > 0 && file.size <= MAX_IMAGE_BYTES) pictures.set(id, () => file.read(MAX_IMAGE_BYTES));
   }
-  return { workspace, pictures };
+  return { workspace, shared, pictures };
 }

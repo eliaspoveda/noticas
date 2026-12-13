@@ -96,6 +96,12 @@ pub fn serialized_backup_len(workspace: &Workspace) -> CoreResult<usize> {
 
 /// Serializes a workspace into the `noticas-backup` v1 JSON envelope with legacy `columns`/`column`/`columnId` wire keys.
 pub fn serialize_backup(workspace: &Workspace) -> CoreResult<String> {
+    serialize_backup_with_shared(workspace, &[])
+}
+
+/// A backup with the shared lists it keeps beside the workspace (`shared_lists_for_backup`), under `shared`, which
+/// an older Noticas ignores. With none it is the plain backup.
+pub fn serialize_backup_with_shared(workspace: &Workspace, shared: &[Value]) -> CoreResult<String> {
     let mut ws_val = serde_json::to_value(workspace)
         .map_err(|_| CoreError::InvalidInput("Failed to serialize workspace.".to_string()))?;
     if let Some(obj) = ws_val.as_object_mut() {
@@ -131,13 +137,24 @@ pub fn serialize_backup(workspace: &Workspace) -> CoreResult<String> {
     envelope.insert("format".to_string(), Value::String(BACKUP_FORMAT.to_string()));
     envelope.insert("version".to_string(), Value::from(BACKUP_VERSION));
     envelope.insert("workspace".to_string(), ws_val);
+    if !shared.is_empty() {
+        envelope.insert("shared".to_string(), Value::Array(shared.to_vec()));
+    }
     serde_json::to_string(&Value::Object(envelope))
         .map_err(|_| CoreError::InvalidInput("Failed to serialize backup.".to_string()))
 }
 
 /// Parses a `noticas-backup` v1 JSON envelope, translating legacy `columns`/`column`/`columnId` keys back to `lists`/`list`/`listId`.
 pub fn parse_backup(raw: &str) -> CoreResult<Workspace> {
-    let _ = encode_workspace_data(raw)?;
+    parse_backup_with_shared(raw).map(|(workspace, _)| workspace)
+}
+
+/// A backup's workspace and the shared lists it keeps beside it, each checked as any list is; an entry that fails
+/// is left out. The workspace has its own size limit; the shared lists count only towards the backup's.
+pub fn parse_backup_with_shared(raw: &str) -> CoreResult<(Workspace, Vec<Value>)> {
+    if raw.len() > MAX_BACKUP_JSON_INFLATE {
+        return Err(CoreError::WorkspaceLimit(WorkspaceLimitDetail::size()));
+    }
     let mut parsed: Value =
         serde_json::from_str(raw).map_err(|_| CoreError::InvalidInput("Invalid backup JSON.".to_string()))?;
     let Some(obj) = parsed.as_object_mut() else {
@@ -158,6 +175,19 @@ pub fn parse_backup(raw: &str) -> CoreResult<Workspace> {
     let Some(mut ws_val) = obj.remove("workspace") else {
         return Err(CoreError::InvalidInput("Missing workspace in backup.".to_string()));
     };
+    // Without shared lists the backup's text is measured as it always was; with them, the text it would be without.
+    let shared_val = obj.remove("shared");
+    match &shared_val {
+        None => {
+            let _ = encode_workspace_data(raw)?;
+        }
+        Some(_) => {
+            let mut rest = obj.clone();
+            rest.insert("workspace".to_string(), ws_val.clone());
+            let _ = encode_workspace_data(&Value::Object(rest).to_string())?;
+        }
+    }
+    let shared = read_shared_backup_lists(shared_val.as_ref());
     if let Some(ws_ver) = ws_val.get("version").and_then(|v| v.as_u64()) {
         if ws_ver > WORKSPACE_VERSION {
             return Err(CoreError::NewerWorkspace);
@@ -194,7 +224,7 @@ pub fn parse_backup(raw: &str) -> CoreResult<Workspace> {
     }
     let ws: Workspace = serde_json::from_value(ws_val)
         .map_err(|_| CoreError::InvalidInput("Invalid workspace in backup.".to_string()))?;
-    normalize_workspace(ws)
+    Ok((normalize_workspace(ws)?, shared))
 }
 
 /// Strips shared categories, shared list pointers, shared trash entries, and sharing lifecycle notes before user backup export.
@@ -483,12 +513,20 @@ pub struct BackupFileOutput {
     pub missing: usize,
 }
 
-pub fn create_backup_file<F>(workspace: &Workspace, now_ms: i64, mut load_image: F) -> CoreResult<BackupFileOutput>
+pub fn create_backup_file<F>(workspace: &Workspace, now_ms: i64, load_image: F) -> CoreResult<BackupFileOutput>
 where
     F: FnMut(&str) -> Option<Vec<u8>>,
 {
-    let json = serialize_backup(workspace)?;
-    let refs = workspace_images(workspace);
+    create_backup_file_with_shared(workspace, &[], now_ms, load_image)
+}
+
+/// A backup file that keeps `shared` beside the workspace, with the pictures of both.
+pub fn create_backup_file_with_shared<F>(workspace: &Workspace, shared: &[Value], now_ms: i64, mut load_image: F) -> CoreResult<BackupFileOutput>
+where
+    F: FnMut(&str) -> Option<Vec<u8>>,
+{
+    let json = serialize_backup_with_shared(workspace, shared)?;
+    let refs = backup_images(workspace, shared);
     if refs.is_empty() {
         return Ok(BackupFileOutput {
             bytes: json.into_bytes(),
@@ -531,6 +569,8 @@ where
 
 pub struct RestoredBackupFile {
     pub workspace: Workspace,
+    /// The shared lists the backup keeps beside the workspace (`read_shared_backup_lists`).
+    pub shared: Vec<Value>,
     pub pictures: HashMap<String, Vec<u8>>,
 }
 
@@ -538,9 +578,10 @@ pub fn read_backup_file(bytes: &[u8]) -> CoreResult<RestoredBackupFile> {
     if !is_zip(bytes) {
         let text = String::from_utf8(bytes.to_vec())
             .map_err(|_| CoreError::InvalidInput("Choose a backup exported from Noticas.".to_string()))?;
-        let workspace = parse_backup(&text)?;
+        let (workspace, shared) = parse_backup_with_shared(&text)?;
         return Ok(RestoredBackupFile {
             workspace,
+            shared,
             pictures: HashMap::new(),
         });
     }
@@ -553,9 +594,9 @@ pub fn read_backup_file(bytes: &[u8]) -> CoreResult<RestoredBackupFile> {
     let json_bytes = extract_zip_entry(bytes, json_entry, MAX_BACKUP_JSON_INFLATE)?;
     let json_text = String::from_utf8(json_bytes)
         .map_err(|_| CoreError::InvalidInput("The backup file could not be read.".to_string()))?;
-    let workspace = parse_backup(&json_text)?;
+    let (workspace, shared) = parse_backup_with_shared(&json_text)?;
     let folder = &json_entry.name[..json_entry.name.len() - "noticas-backup.json".len()];
-    let refs = workspace_images(&workspace);
+    let refs = backup_images(&workspace, &shared);
     let mut pictures = HashMap::new();
     for entry in &entries {
         if !entry.name.starts_with(folder) {
@@ -585,6 +626,7 @@ pub fn read_backup_file(bytes: &[u8]) -> CoreResult<RestoredBackupFile> {
     }
     Ok(RestoredBackupFile {
         workspace,
+        shared,
         pictures,
     })
 }
@@ -789,4 +831,216 @@ mod backup_len_tests {
         ws = transition(&ws, &json!({ "type": "category.delete", "id": cat_id }), 300).unwrap();
         assert_eq!(serialized_backup_len(&ws).unwrap(), serialize_backup(&ws).unwrap().len());
     }
+}
+
+// The shared lists in a backup, as `packages/core/src/backup-shared.js` keeps them: beside the person's own
+// workspace, the shared lists the device could read, each with its name, kind, category and items. A restore never
+// changes a shared list: each comes back as a list of the person's own named "… (from backup)", with new IDs,
+// unless the shared list is on the board holding the same items.
+pub const FROM_BACKUP: &str = " (from backup)";
+const MAX_SHARED_IN_BACKUP: usize = 1000;
+
+fn without_stamps(tasks: &[crate::model::Item]) -> Vec<crate::model::Item> {
+    tasks
+        .iter()
+        .map(|t| {
+            let mut t = t.clone();
+            t.at = None;
+            t
+        })
+        .collect()
+}
+
+/// The shared lists of a board, as a backup keeps them. A list that hasn't loaded has nothing to keep.
+pub fn shared_lists_for_backup(board: &Workspace) -> Vec<Value> {
+    let mut out = Vec::new();
+    for cat in &board.categories {
+        for list in &cat.lists {
+            if !is_shared_list(list) || list.unavailable.is_some() {
+                continue;
+            }
+            let mut entry = Map::new();
+            entry.insert("sharedId".to_string(), Value::String(list.shared_id.clone().unwrap_or_default()));
+            entry.insert("name".to_string(), Value::String(list.name.clone()));
+            if is_notes_list(list) {
+                entry.insert("kind".to_string(), Value::String("notes".to_string()));
+            }
+            entry.insert("category".to_string(), Value::String(cat.name.clone()));
+            entry.insert("tasks".to_string(), serde_json::to_value(without_stamps(&list.tasks)).unwrap_or(Value::Array(Vec::new())));
+            out.push(Value::Object(entry));
+        }
+    }
+    out
+}
+
+/// A backup's `shared` value as this Noticas can use it: the entries that pass the rules every list follows.
+pub fn read_shared_backup_lists(value: Option<&Value>) -> Vec<Value> {
+    let Some(arr) = value.and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in arr.iter().take(MAX_SHARED_IN_BACKUP) {
+        let Some(obj) = entry.as_object() else { continue };
+        let Some(name) = obj.get("name").and_then(|v| v.as_str()) else { continue };
+        let Some(tasks) = obj.get("tasks").and_then(|v| serde_json::from_value::<Vec<crate::model::Item>>(v.clone()).ok()) else {
+            continue;
+        };
+        let notes = obj.get("kind").and_then(|v| v.as_str()) == Some("notes");
+        let name = if name.trim().is_empty() { "List" } else { name };
+        let list = List {
+            id: crate::seeded::random_uuid(),
+            name: crate::model::truncate_utf16(name, crate::model::LIST_NAME_LIMIT),
+            kind: notes.then(|| "notes".to_string()),
+            sort_order: None,
+            tasks: without_stamps(&tasks),
+            shared_id: None,
+            shared: None,
+            reminders: None,
+            sharing: None,
+            unavailable: None,
+        };
+        if !crate::model::validate_list(&list, &mut HashSet::new()) {
+            continue;
+        }
+        let mut clean = Map::new();
+        if let Some(sid) = obj.get("sharedId").and_then(|v| v.as_str()) {
+            clean.insert("sharedId".to_string(), Value::String(sid.to_string()));
+        }
+        clean.insert("name".to_string(), Value::String(name.to_string()));
+        if notes {
+            clean.insert("kind".to_string(), Value::String("notes".to_string()));
+        }
+        clean.insert(
+            "category".to_string(),
+            Value::String(obj.get("category").and_then(|v| v.as_str()).unwrap_or("").to_string()),
+        );
+        clean.insert("tasks".to_string(), serde_json::to_value(&list.tasks).unwrap_or(Value::Array(Vec::new())));
+        out.push(Value::Object(clean));
+    }
+    out
+}
+
+/// The images a backup refers to: the workspace's and those of the shared lists it keeps.
+pub fn backup_images(workspace: &Workspace, shared: &[Value]) -> HashMap<String, crate::seeded::ImageRef> {
+    let mut refs = workspace_images(workspace);
+    for entry in shared {
+        let tasks = entry.get("tasks").and_then(|v| serde_json::from_value::<Vec<crate::model::Item>>(v.clone()).ok()).unwrap_or_default();
+        for task in tasks {
+            for img in task.images.unwrap_or_default() {
+                refs.insert(img.id.clone(), img);
+            }
+        }
+    }
+    refs
+}
+
+fn from_backup_name(name: &str) -> String {
+    let mut base: Vec<char> = name.trim().chars().collect();
+    let suffix = crate::model::utf16_len(FROM_BACKUP);
+    while !base.is_empty() && crate::model::utf16_len(&base.iter().collect::<String>()) + suffix > crate::model::LIST_NAME_LIMIT {
+        base.pop();
+    }
+    let base: String = base.into_iter().collect::<String>().trim_end().to_string();
+    format!("{}{FROM_BACKUP}", if base.is_empty() { "List" } else { &base })
+}
+
+fn own_copy(entry: &Value) -> Option<List> {
+    let tasks: Vec<crate::model::Item> = serde_json::from_value(entry.get("tasks")?.clone()).ok()?;
+    let ids: HashMap<String, String> = tasks.iter().map(|t| (t.id.clone(), crate::seeded::random_uuid())).collect();
+    let tasks = tasks
+        .into_iter()
+        .map(|mut t| {
+            t.id = ids[&t.id].clone();
+            t.parent_id = t.parent_id.and_then(|p| ids.get(&p).cloned());
+            if let Some(r) = t.reminder.as_mut() {
+                if let Some(next) = r.next.as_ref().and_then(|n| ids.get(n)) {
+                    r.next = Some(next.clone());
+                }
+            }
+            t
+        })
+        .collect();
+    Some(List {
+        id: crate::seeded::random_uuid(),
+        name: from_backup_name(entry.get("name")?.as_str()?),
+        kind: (entry.get("kind").and_then(|v| v.as_str()) == Some("notes")).then(|| "notes".to_string()),
+        sort_order: None,
+        tasks,
+        shared_id: None,
+        shared: None,
+        reminders: None,
+        sharing: None,
+        unavailable: None,
+    })
+}
+
+fn fits(workspace: &Workspace) -> bool {
+    crate::model::validate_state(workspace) && crate::model::assert_workspace_limits(workspace).is_ok()
+}
+
+/// The restored workspace with the backup's shared lists added as lists of the person's own: each in the person's
+/// category of the same name, else a new category of that name, else the first category with room. `board` is the
+/// board as it stands, whose shared lists say what needs no copy. Returns the workspace, how many lists were added
+/// and how many didn't fit.
+pub fn with_backup_shared_lists(workspace: Workspace, shared: &[Value], board: &Workspace) -> (Workspace, usize, usize) {
+    let mut live: HashMap<String, Value> = HashMap::new();
+    for cat in &board.categories {
+        for list in &cat.lists {
+            if let (true, None, Some(sid)) = (is_shared_list(list), &list.unavailable, &list.shared_id) {
+                live.insert(sid.clone(), serde_json::to_value(without_stamps(&list.tasks)).unwrap_or(Value::Null));
+            }
+        }
+    }
+    let mut next = workspace;
+    let (mut added, mut skipped) = (0, 0);
+    for entry in shared {
+        let sid = entry.get("sharedId").and_then(|v| v.as_str());
+        if let (Some(sid), Some(tasks)) = (sid, entry.get("tasks")) {
+            if live.get(sid) == Some(tasks) {
+                continue;
+            }
+        }
+        let Some(list) = own_copy(entry) else {
+            skipped += 1;
+            continue;
+        };
+        let name = entry.get("category").and_then(|v| v.as_str()).unwrap_or("");
+        let name = crate::model::truncate_utf16(name.trim(), crate::model::CATEGORY_NAME_LIMIT).trim().to_string();
+        let own: Vec<usize> = (0..next.categories.len()).filter(|&i| !is_shared_category(&next.categories[i])).collect();
+        let named = own.iter().copied().find(|&i| next.categories[i].name == name);
+        let mut tries: Vec<Workspace> = Vec::new();
+        let into = |ws: &Workspace, i: usize| {
+            let mut ws = ws.clone();
+            ws.categories[i].lists.push(list.clone());
+            ws
+        };
+        if let Some(i) = named {
+            tries.push(into(&next, i));
+        } else if !name.is_empty() {
+            let mut ws = next.clone();
+            ws.categories.push(Category {
+                id: crate::seeded::random_uuid(),
+                name: name.clone(),
+                icon: None,
+                lists: vec![list.clone()],
+                shared_category_id: None,
+                shared_category: None,
+                sharing: None,
+            });
+            tries.push(ws);
+        }
+        for &i in &own {
+            if Some(i) != named {
+                tries.push(into(&next, i));
+            }
+        }
+        match tries.into_iter().find(fits) {
+            Some(ws) => {
+                next = ws;
+                added += 1;
+            }
+            None => skipped += 1,
+        }
+    }
+    (next, added, skipped)
 }

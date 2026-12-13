@@ -14,6 +14,7 @@ export * from './reminders.js';
 export * from './images.js';
 export * from './starter-image.js';
 export * from './backup-archive.js';
+export * from './backup-shared.js';
 export * from './reminder-schedule.js';
 export * from './google-tasks.js';
 export * from './markdown-export.js';

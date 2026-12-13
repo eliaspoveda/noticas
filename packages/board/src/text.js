@@ -484,6 +484,11 @@ export const phrases = {
   backupImagesMissing: count => `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this backup: Noticas couldn’t download ${count === 1 ? 'it' : 'them'}. Connect and export again.`,
   markdownSharedMissing: count => `${count === 1 ? '1 shared list isn’t' : `${count} shared lists aren’t`} in this export: ${count === 1 ? 'it hasn’t' : 'they haven’t'} loaded. Connect and export again.`,
   markdownImagesMissing: count => `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this export: Noticas couldn’t download ${count === 1 ? 'it' : 'them'}. Connect and export again.`,
+  backupRestoredShared: (added, skipped) => [
+    'Workspace restored.',
+    added ? `${added === 1 ? '1 shared list is' : `${added} shared lists are`} back as ${added === 1 ? 'a list' : 'lists'} of your own, marked “from backup”.` : '',
+    skipped ? `${skipped === 1 ? '1 shared list didn’t' : `${skipped} shared lists didn’t`} fit. Make room and restore again to bring ${skipped === 1 ? 'it' : 'them'} back.` : '',
+  ].filter(Boolean).join(' '),
   backupLacksImages: count => `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this file. ${count === 1 ? 'It shows' : 'They show'} only if Noticas still keeps ${count === 1 ? 'it' : 'them'}.`,
   openImage: (index, total) => total > 1 ? `Open image ${index} of ${total}` : 'Open image',
   removeImage: (index, total) => total > 1 ? `Remove image ${index} of ${total}` : 'Remove image',

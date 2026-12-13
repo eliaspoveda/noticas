@@ -14,8 +14,9 @@ use crate::files::{
 };
 use crate::format::{format_json, help_text, pick, short_ids, short_of};
 use crate::supabase::ServerConfig;
-use noticas_core::backup::{create_backup_file, own_workspace, read_backup_file};
-use noticas_core::model::workspace_images;
+use noticas_core::backup::{
+    backup_images, create_backup_file_with_shared, own_workspace, read_backup_file, shared_lists_for_backup, with_backup_shared_lists,
+};
 use noticas_core::reminders::{epoch_ms_to_ymd_hm, now_unix_ms};
 use noticas_core::seeded::{is_starter_image, random_uuid};
 use serde_json::{json, Map, Value};
@@ -386,7 +387,10 @@ fn run(argv: &[String]) -> Result<(), String> {
                     format!("There is no file at {}.", Path::new(&rest[1]).display())
                 })?;
                 let restored = read_backup_file(&bytes).map_err(|e| e.to_string())?;
-                let refs = workspace_images(&restored.workspace);
+                // The shared lists a backup keeps come back as lists of your own, and only with scope shared on:
+                // without it, commands keep out of what was shared with you.
+                let shared = if scope.shared_lists { restored.shared.clone() } else { Vec::new() };
+                let refs = backup_images(&restored.workspace, &shared);
                 let mut uploaded = 0usize;
                 let to_upload: Vec<(&String, &Vec<u8>)> = restored
                     .pictures
@@ -405,9 +409,25 @@ fn run(argv: &[String]) -> Result<(), String> {
                         }
                     }
                 }
-                opened.commit(&folder, restored.workspace, true)?;
+                let (workspace, added, skipped) = with_backup_shared_lists(restored.workspace, &shared, &opened.sync_record.workspace);
+                opened.commit(&folder, workspace, true)?;
                 let mut obj = Map::new();
                 obj.insert("restored".to_string(), Value::Bool(true));
+                if added > 0 || skipped > 0 {
+                    obj.insert("sharedListCopies".to_string(), Value::from(added));
+                    if skipped > 0 {
+                        obj.insert("sharedListCopiesSkipped".to_string(), Value::from(skipped));
+                    }
+                } else if !scope.shared_lists && !restored.shared.is_empty() {
+                    obj.insert(
+                        "note".to_string(),
+                        Value::String(format!(
+                            "The backup also holds {} shared list{}. They come back as lists of your own only with `noticas scope shared on`.",
+                            restored.shared.len(),
+                            if restored.shared.len() == 1 { "" } else { "s" }
+                        )),
+                    );
+                }
                 if !restored.pictures.is_empty() {
                     obj.insert("images".to_string(), Value::from(restored.pictures.len()));
                     obj.insert("uploaded".to_string(), Value::from(uploaded));
@@ -422,11 +442,22 @@ fn run(argv: &[String]) -> Result<(), String> {
                 Ok(())
             } else {
                 let own = own_workspace(&opened.sync_record.workspace);
-                let refs = workspace_images(&own);
+                // With scope shared on, a backup keeps the shared lists beside your own, as the apps' do.
+                let shared = if scope.shared_lists { shared_lists_for_backup(&opened.sync_record.workspace) } else { Vec::new() };
+                let refs = backup_images(&own, &shared);
+                // A picture of a shared list is kept in that list's folder.
+                let mut folders: HashMap<String, String> = HashMap::new();
+                for list in opened.sync_record.workspace.categories.iter().flat_map(|c| c.lists.iter()) {
+                    if let Some(sid) = &list.shared_id {
+                        for img in list.tasks.iter().flat_map(|t| t.images.iter().flatten()) {
+                            folders.insert(img.id.clone(), sid.clone());
+                        }
+                    }
+                }
                 let now = now_unix_ms();
-                let backup = create_backup_file(&own, now, |id| {
+                let backup = create_backup_file_with_shared(&own, &shared, now, |id| {
                     refs.get(id)
-                        .and_then(|r| opened.download_image_bytes(None, r).ok().flatten())
+                        .and_then(|r| opened.download_image_bytes(folders.get(id).map(String::as_str), r).ok().flatten())
                 })
                 .map_err(|e| e.to_string())?;
                 let out_path = if let Some(p) = rest.first() {
@@ -451,10 +482,12 @@ fn run(argv: &[String]) -> Result<(), String> {
                         Value::String("Some images could not be downloaded and are not in this backup.".to_string()),
                     );
                 }
-                if opened.shared_lists_count() > 0 {
+                if !shared.is_empty() {
+                    obj.insert("sharedLists".to_string(), Value::from(shared.len()));
+                } else if opened.shared_lists_count() > 0 && !scope.shared_lists {
                     obj.insert(
-                        "sharedLists".to_string(),
-                        Value::String("Lists you share with other people aren’t in backups, as in the Noticas app.".to_string()),
+                        "note".to_string(),
+                        Value::String("Lists you share with other people are in backups only with `noticas scope shared on`.".to_string()),
                     );
                 }
                 print_json(&Value::Object(obj));

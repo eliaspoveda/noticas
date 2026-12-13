@@ -146,7 +146,21 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
 - A change from the core while a row cross-faded could crash the board (RecyclerView "Tmp detached view"); rows now
   redraw in place, as the web's do.
 
+- Any sync that changed something about shared lists (one gone, a handover, a new key) uploaded the workspace again
+  and left every shared list without its tasks on the device; the next sync read that as everything deleted and
+  saved the lists empty for everyone. The device's copy now keeps shared lists' tasks and deleted items through the
+  workspace row (lib.rs, carry_shared_contents, with a test).
+- Sign-out with unsynced changes keeps them on the device, as on the web, and they sync at the next sign-in with the
+  same account; the warning uses the web's words.
+- Delete account lists the shared lists and categories, says what happens to each, and asks who takes each owned
+  list over (Ask / Waiting until… / said yes / nobody), as the web's page does.
+- After accepting an invite, someone with no name is asked once for one, as on the web.
+- A shared list whose record is gone (handed over, deleted by its owner, removed from it) leaves the board with the
+  web's message; before, it stayed as an empty list.
+- Delete list's Who to ask uses the web's radio, row height and rule.
+
 ## Left as is, on purpose
-- Sign-out: the native app deletes this device's copy when signing out, so unsynced changes are lost; the web keeps
-  them. The warning says what really happens. Changing the behaviour is a sync decision, not polish.
+- Recovery copies: when a shared list is gone while this device had unsent changes to it, the web keeps them as a
+  Recovery list; the native app drops them. Rare (offline edits to a list that then vanished), and a new feature.
+- Share category opens from the category menu on a keyboard only, as on the web's phone layout.
 - Toasts show on the board; ones raised inside a full-screen page (task page, category manager) show once it closes.

@@ -71,7 +71,16 @@ final class ReminderPickerDialog {
         final JSONObject[] selectedRepeat = {initialRepeat};
         final boolean hasInitial = initialReminder != null;
 
-        Dialog dialog = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        // Back on the time or repeat view returns to the date view, as Cancel there does (reminder-picker.js).
+        final boolean[] onDateView = {true};
+        final Runnable[] backToDate = new Runnable[1];
+        Dialog dialog = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar) {
+            @Override
+            public void onBackPressed() {
+                if (!onDateView[0] && backToDate[0] != null) backToDate[0].run();
+                else super.onBackPressed();
+            }
+        };
         FrameLayout stage = new FrameLayout(ctx);
         stage.setBackground(UiStyle.sharpBox(palette.background, palette.accent, UiStyle.dp(ctx, 2)));
         int padH = UiStyle.dp(ctx, 16);
@@ -92,6 +101,7 @@ final class ReminderPickerDialog {
         };
 
         showDateView[0] = () -> {
+            onDateView[0] = true;
             stage.removeAllViews();
             LinearLayout root = new LinearLayout(ctx);
             root.setOrientation(LinearLayout.VERTICAL);
@@ -254,6 +264,7 @@ final class ReminderPickerDialog {
         };
 
         showTimeView[0] = () -> {
+            onDateView[0] = false;
             stage.removeAllViews();
             int initH = 9, initM = 0;
             if (!selectedTime[0].isEmpty()) {
@@ -468,6 +479,7 @@ final class ReminderPickerDialog {
         };
 
         showRepeatView[0] = () -> {
+            onDateView[0] = false;
             // reminder-picker.js showRepeatView: Repeats every [n][unit], weekdays for weeks, Starts, Ends.
             stage.removeAllViews();
             ScrollView scroll = new ScrollView(ctx);
@@ -726,6 +738,12 @@ final class ReminderPickerDialog {
             stage.addView(scroll);
         };
 
+        backToDate[0] = () -> showDateView[0].run();
+        dialog.setOnKeyListener((d, keyCode, ev) -> {
+            if (keyCode != android.view.KeyEvent.KEYCODE_BACK || onDateView[0]) return false;
+            if (ev.getAction() == android.view.KeyEvent.ACTION_UP) backToDate[0].run();
+            return true;
+        });
         showDateView[0].run();
         dialog.setContentView(stage);
         Window w = dialog.getWindow();

@@ -32,7 +32,7 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
 - [~] New-task sheet (slide-down, swipe-down, dim follow done): slides up with the keyboard (keyboard-sheet.js), slides down 200ms cubic(.3,0,1,1); backdrop fade;
       swipe down to dismiss (sheet-swipe.js: 10px start, close past 30% or 0.4px/ms); Back with keyboard open closes.
 - [ ] Card-to-page morph for saved tasks/notes (card-page-motion.js, 340ms cubic(.3,0,.1,1)).
-- [ ] List picker and category manager slide up from the bottom (200ms/260ms --ease).
+- [x] List picker and category manager slide up from the bottom (200ms/260ms --ease).
 - [ ] Drag and drop: 350ms hold, ghost 1.04 + 2px accent outline, placeholder gap, rows move 160ms, parent carries
       subtasks, sideways indent/outdent, drop into/out of Completed, hold over a tab/category 500ms to open it, edge
       paging 650ms; haptics pickup/slot/confirm. List tabs draggable (tabs shift 190ms).
@@ -45,8 +45,8 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
 - [x] Popover menus: --ease interpolator, pivot at anchor edge, 105ms ease-in exit. Dialogs: dialog-in 200ms.
 - [x] Settings page push/pop 260ms cubic(.2,.75,.25,1) both ways with outgoing page; panel slides in from right 260ms,
       out 200ms. Theme change: growing square reveal 1200ms.
-- [ ] Search: fade in 150ms, field opens 120ms, recents fade in.
-- [ ] Pressed states: icon buttons --hover square, + button --primary-fill-pressed.
+- [x] Search: fade in 150ms, field opens 120ms, recents fade in.
+- [x] Pressed states: icon buttons --hover square, + button --primary-fill-pressed.
 
 ## P2: different flows and layout
 - [ ] Rename list inline at the top of the list, not a dialog.

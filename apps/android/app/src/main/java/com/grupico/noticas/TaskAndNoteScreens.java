@@ -126,6 +126,7 @@ final class TaskAndNoteScreens {
         // The sheet slides away 200ms cubic(.3,0,1,1) as the web's does, and can be swiped down to close it
         // (sheet-swipe.js: starts past 10px downward, closes past 30% of its height or a 0.4px/ms flick).
         final boolean[] leaving = {false};
+        final View[] mover = new View[1];
         final Runnable slideAway = () -> {
             if (leaving[0]) return;
             leaving[0] = true;
@@ -135,8 +136,8 @@ final class TaskAndNoteScreens {
                         (android.view.inputmethod.InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
                 if (imm != null) imm.hideSoftInputFromWindow(focused.getWindowToken(), 0);
             }
-            View root = dialog.getWindow() != null ? dialog.getWindow().getDecorView() : null;
-            if (root == null || root.getHeight() == 0) { dialog.dismiss(); return; }
+            View root = mover[0];
+            if (root == null || root.getHeight() == 0 || dialog.getWindow() == null) { dialog.dismiss(); return; }
             Window win = dialog.getWindow();
             float startDim = win.getAttributes().dimAmount;
             android.animation.ValueAnimator out = android.animation.ValueAnimator.ofFloat(0f, 1f);
@@ -198,7 +199,7 @@ final class TaskAndNoteScreens {
             @Override
             public boolean onTouchEvent(android.view.MotionEvent ev) {
                 if (!dragging) return super.onTouchEvent(ev);
-                View root = dialog.getWindow().getDecorView();
+                View root = this;
                 switch (ev.getActionMasked()) {
                     case android.view.MotionEvent.ACTION_MOVE: {
                         long dt = ev.getEventTime() - lastT;
@@ -238,6 +239,7 @@ final class TaskAndNoteScreens {
         };
         surface.setOrientation(LinearLayout.VERTICAL);
         surface.setBackgroundColor(p.background);
+        mover[0] = surface;
 
         ScrollView scroll = new ScrollView(ctx);
         scroll.setFillViewport(false);
@@ -572,17 +574,95 @@ final class TaskAndNoteScreens {
 
         closeRequest[0] = requestClose;
 
-        dialog.setContentView(surface);
+        // keyboard-sheet.js: the sheet rides on top of the keyboard. The window fills the screen and lays the keyboard
+        // over it; the sheet waits below the screen, slides in with the keyboard's own timing, and follows it frame by
+        // frame. A keyboard that never opens still shows the sheet after 400ms. Back hiding the keyboard while a field
+        // has the focus closes the sheet too, as there.
+        FrameLayout container = new FrameLayout(ctx);
+        FrameLayout lift = new FrameLayout(ctx);
+        int maxW = Math.min(ctx.getResources().getDisplayMetrics().widthPixels, UiStyle.dp(ctx, 640));
+        lift.addView(surface, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        container.addView(lift, new FrameLayout.LayoutParams(maxW, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+        container.setOnTouchListener((v, ev) -> {
+            if (ev.getActionMasked() == android.view.MotionEvent.ACTION_UP && ev.getY() < lift.getY()
+                    && closeRequest[0] != null) closeRequest[0].run();
+            return true;
+        });
+        final boolean[] waiting = {true};
+        final int[] imeShown = {0};
+        final int[] navBottom = {0};
+        final boolean[] imeAnimating = {false};
+        java.util.function.IntConsumer place = ime -> lift.setTranslationY(-Math.max(0, ime - navBottom[0]));
+        container.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars());
+            navBottom[0] = bars.bottom;
+            v.setPadding(0, bars.top, 0, bars.bottom);
+            int ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+            int was = imeShown[0];
+            imeShown[0] = ime;
+            if (!imeAnimating[0] && !waiting[0]) place.accept(ime);
+            if (was > 0 && ime == 0 && !leaving[0] && dialog.getWindow() != null && dialog.getWindow().getDecorView().hasWindowFocus()
+                    && dialog.getCurrentFocus() instanceof EditText && closeRequest[0] != null) {
+                closeRequest[0].run();
+            }
+            return insets;
+        });
+        container.setWindowInsetsAnimationCallback(new android.view.WindowInsetsAnimation.Callback(
+                android.view.WindowInsetsAnimation.Callback.DISPATCH_MODE_STOP) {
+            private boolean entering;
+
+            @Override
+            public void onPrepare(android.view.WindowInsetsAnimation a) {
+                if ((a.getTypeMask() & android.view.WindowInsets.Type.ime()) == 0) return;
+                imeAnimating[0] = true;
+                entering = waiting[0];
+                waiting[0] = false;
+            }
+
+            @Override
+            public android.view.WindowInsets onProgress(android.view.WindowInsets insets,
+                                                        java.util.List<android.view.WindowInsetsAnimation> running) {
+                int ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+                float f = 1f;
+                for (android.view.WindowInsetsAnimation a : running) {
+                    if ((a.getTypeMask() & android.view.WindowInsets.Type.ime()) != 0) f = a.getInterpolatedFraction();
+                }
+                float lifted = -Math.max(0, ime - navBottom[0]);
+                // Coming in, the sheet travels up from below the screen over the keyboard's slide.
+                if (entering) lifted += (1f - f) * (lift.getHeight() + navBottom[0]);
+                lift.setTranslationY(lifted);
+                return insets;
+            }
+
+            @Override
+            public void onEnd(android.view.WindowInsetsAnimation a) {
+                if ((a.getTypeMask() & android.view.WindowInsets.Type.ime()) == 0) return;
+                imeAnimating[0] = false;
+                entering = false;
+                place.accept(imeShown[0]);
+            }
+        });
+        dialog.setContentView(container);
         Window w = dialog.getWindow();
         if (w != null) {
-            int maxW = Math.min(ctx.getResources().getDisplayMetrics().widthPixels, UiStyle.dp(ctx, 640));
-            w.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-            w.setLayout(maxW, ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.setGravity(Gravity.BOTTOM);
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             w.setBackgroundDrawable(new ColorDrawable(0x00000000));
             w.setDimAmount(0.44f);
-            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            w.setDecorFitsSystemWindows(false);
+            w.setWindowAnimations(0);
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
                     | WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
         }
+        lift.setTranslationY(ctx.getResources().getDisplayMetrics().heightPixels);
+        lift.postDelayed(() -> {
+            if (!waiting[0]) return;
+            waiting[0] = false;
+            lift.setTranslationY(lift.getHeight() + navBottom[0]);
+            lift.animate().translationY(-Math.max(0, imeShown[0] - navBottom[0])).setDuration(200)
+                    .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start();
+        }, 400);
         dialog.show();
         if (noteDraft[0]) detailsInput.requestFocus();
         else titleInput.requestFocus();

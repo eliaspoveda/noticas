@@ -56,21 +56,33 @@ Measured over 40 warmed iterations on Linux x86_64 (`node v26.14.0` baseline vs.
 
 ## 3. Native Android App (`apps/android`)
 
+Built with Gradle per-ABI splits (`arm64-v8a`, `x86_64`, plus `universal` fallback), 16 KB ELF page-size alignment (`NDK 28.2.13676358`), full E2EE shared-list & shared-category lifecycle, custom task checkboxes, subtask thread connectors, haptics, responsive 1/2/3-column tablet/landscape layout, and all 25 themes (`theme_accents.xml`).
+
 | Artifact / Metric | Before (Chromium WebView Wrapper) | After (Native Views + Rust JNI) |
 |---|---:|---:|
 | WebView / Chromium runtime booted | Yes (~150+ MB Chromium renderer + GPU RAM) | **None (`0` `android/webkit/WebView` refs in `classes.dex`)** |
 | Packaged Web JS assets in APK | Full web bundle + `@supabase/supabase-js` | **0 files** |
-| Universal fat APK (`app-personal-local.apk`) | 1,005,541 B (shell only; relies on ~250 MB system WebView) | **6,791,581 B** (6.48 MB, dual-ABI `arm64-v8a` + `x86_64`) |
-| Universal fat APK (`app-demo-local.apk`) | — | **6,791,577 B** (6.48 MB, dual-ABI `arm64-v8a` + `x86_64`) |
-| Stripped `lib/arm64-v8a/libnoticas_core.so` | — | **2,825,808 B** (2.70 MB) |
-| Stripped `lib/x86_64/libnoticas_core.so` | — | **3,354,296 B** (3.20 MB) |
-| Per-ABI Play App Bundle download size (`arm64-v8a`) | — | ~3.3 MB |
+| Per-ABI `arm64-v8a` APK (`app-personal-arm64-v8a-local.apk`) | — | **3,760,426 B** (3.59 MB) |
+| Per-ABI `arm64-v8a` APK (`app-demo-arm64-v8a-local.apk`) | — | **3,744,038 B** (3.57 MB) |
+| Per-ABI `x86_64` APK (`app-personal-x86_64-local.apk`) | — | **4,387,407 B** (4.18 MB) |
+| Per-ABI `x86_64` APK (`app-demo-x86_64-local.apk`) | — | **4,371,019 B** (4.17 MB) |
+| Universal APK (`app-personal-universal-local.apk`) | 1,005,541 B (shell only; relies on ~250 MB system WebView) | **7,516,829 B** (7.17 MB, dual-ABI `arm64-v8a` + `x86_64`) |
+| Universal APK (`app-demo-universal-local.apk`) | — | **7,500,441 B** (7.15 MB, dual-ABI `arm64-v8a` + `x86_64`) |
+| Stripped `lib/arm64-v8a/libnoticas_core.so` | — | **3,124,880 B** (2.98 MB, 16 KB page-aligned) |
+| Stripped `lib/x86_64/libnoticas_core.so` | — | **3,751,864 B** (3.58 MB, 16 KB page-aligned) |
 
 ---
 
 ## 4. Verification & Compatibility Gates
 
-All verification suites pass 100% locally:
+All automated suites and live end-to-end smoke checks pass 100%:
+
+- **JS / TypeScript / Cross-Client E2EE (`npm run check`)**: `869/869` tests pass (ESLint, `tsc -p jsconfig.json`, board, Android theme accents, `VERSION` → `versionCode` publish check, native CLI & MCP integration tests).
+- **Rust Core & Differential Fuzzing (`cargo test --release`)**: All unit, CLI integration, and **11,000 JS ↔ Rust differential fuzz cases** pass with `0` divergences.
+- **Web Offline & Hosted Live Browser Smoke**: Both `apps/web/dist/` (`:4173`) and `apps/web/dist-hosted/` (`:4174` + `/download`) verified live in Chromium with **0 console errors, 0 page errors, and 0 CSP violations**.
+- **Isolated `NOTICAS_HOME` CLI & MCP Stdio Smoke**: Both static-PIE musl (`target/x86_64-unknown-linux-musl/release/noticas`) and GNU (`target/release/noticas`) binaries verified end-to-end (`login`, `show`, `task add`, `mcp` JSON-RPC `initialize`/`tools/list`/`show`/`change`, `backup`, `logout`).
+- **Native Android JNI & `adb` Smoke**: All 8 Gradle test variants pass (including multi-account E2EE shared-list, shared-category, key rotation, and ownership handover JNI tests), `0` `WebView` refs across all 6 APKs, and live `adb install -r` + cold launch of both `demo` and `personal` APKs on Android 16+ (`Pixel_10_Pro` `x86_64` 16 KB page-size AVD) passed with **0 crashes**.
+- **Schema & Wire Compatibility**: `git diff origin/main -- supabase/migrations/` is empty (`0` lines).
 
 ```bash
 # 1. JS lint, TypeScript checkJs, Board + Android + Native CLI/Cross-Client E2EE tests (869/869 pass)
@@ -85,6 +97,6 @@ SUPABASE_URL="https://yvvuhiqhqhaafekhdxvv.supabase.co" \
 # 3. Rust core unit tests, CLI integration tests, and 11,000 JS<->Rust differential fuzz cases
 cargo test --release
 
-# 4. Native Android dual-ABI APKs + host-JNI & theme JUnit tests
+# 4. Native Android per-ABI & universal APKs + host-JNI sharing & theme JUnit tests
 cd apps/android && ./gradlew :app:assemblePersonalLocal :app:assembleDemoLocal test
 ```

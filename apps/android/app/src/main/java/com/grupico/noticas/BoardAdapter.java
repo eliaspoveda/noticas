@@ -1385,6 +1385,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 private final List<android.graphics.Bitmap> carriedShots = new ArrayList<>();
                 // The other list whose tab the finger is over.
                 private String overTab;
+                // .task-drop-nesting-arrow: shown, in muted, at the parent's check column while a sideways drag nests.
+                private NoticasIcons.IconView nestArrow;
+                private float arrowShown;
 
                 private boolean isOpenTask(int i) {
                     return i >= 0 && i < rows.size() && rows.get(i).type == ITEM_TASK && !rows.get(i).done;
@@ -1508,8 +1511,34 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 public void onChildDrawOver(@NonNull Canvas c, @NonNull RecyclerView rv, RecyclerView.ViewHolder vh,
                                             float dX, float dY, int actionState, boolean isActive) {
                     super.onChildDrawOver(c, rv, vh, dX, dY, actionState, isActive);
-                    if (actionState != ItemTouchHelper.ACTION_STATE_DRAG || vh == null || carriedShots.isEmpty()) return;
+                    if (actionState != ItemTouchHelper.ACTION_STATE_DRAG || vh == null) return;
                     View v = vh.itemView;
+                    Context ctx = rv.getContext();
+                    boolean nesting = targetParent != null && dragDx >= UiStyle.dp(ctx, 40);
+                    float goal = nesting ? 1f : 0f;
+                    if (arrowShown != goal) {
+                        arrowShown += Math.signum(goal - arrowShown) * .12f;
+                        if (Math.abs(goal - arrowShown) < .12f) arrowShown = goal;
+                        rv.postInvalidateOnAnimation();
+                    }
+                    if (arrowShown > 0f) {
+                        int size = UiStyle.dp(ctx, 22);
+                        if (nestArrow == null) {
+                            nestArrow = new NoticasIcons.IconView(ctx, "subtask", 22f, palette.muted);
+                            nestArrow.measure(View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY),
+                                    View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY));
+                            nestArrow.layout(0, 0, size, size);
+                        }
+                        int save = c.save();
+                        float rowH = Math.min(v.getHeight(), UiStyle.dp(ctx, 48));
+                        c.translate(v.getLeft() + UiStyle.dp(ctx, 4) - UiStyle.dp(ctx, 4) * (1f - arrowShown),
+                                v.getTop() + v.getTranslationY() + (rowH - size) / 2f);
+                        nestArrow.setAlpha(arrowShown);
+                        c.saveLayerAlpha(0, 0, size, size, Math.round(255 * arrowShown));
+                        nestArrow.draw(c);
+                        c.restoreToCount(save);
+                    }
+                    if (carriedShots.isEmpty()) return;
                     float x = v.getLeft() + v.getTranslationX();
                     float y = v.getBottom() + v.getTranslationY();
                     for (android.graphics.Bitmap b : carriedShots) {
@@ -1605,6 +1634,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 }
 
                 private void resetDrag() {
+                    arrowShown = 0f;
                     if (overTab != null) listener.dragOverListTab(-1, -1, null);
                     overTab = null;
                     dragFrom = -1;

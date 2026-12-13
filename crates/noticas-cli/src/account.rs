@@ -674,9 +674,13 @@ fn hydrate_shared_state(
     let now = now_unix_ms();
     let mut stuck_sids: HashSet<String> = HashSet::new();
 
+    // What this computer kept of a shared list is used only when it reads as a shared list. The folder may hold
+    // records another Noticas wrote, as the Node command line did, whose `pending` is a revision and not content:
+    // sent as content, it once replaced every list of a shared category with `null`.
+    let readable = |value: Option<&Value>| value.filter(|v| read_shared_list(v, now).is_ok()).cloned();
     for (board_list_id, sid, pin, in_cat) in &shared_refs {
         let cached = store.get(sid).map(|e| e.record);
-        let mut content = cached.as_ref().and_then(|r| r.get("content")).cloned();
+        let mut content = readable(cached.as_ref().and_then(|r| r.get("content")));
         let mut cached_role = cached
             .as_ref()
             .and_then(|r| r.get("role"))
@@ -698,7 +702,7 @@ fn hydrate_shared_state(
             .and_then(|v| v.as_i64())
             .unwrap_or_else(|| pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1));
 
-        let mut pending_content = cached.as_ref().and_then(|r| r.get("pending")).cloned();
+        let mut pending_content = readable(cached.as_ref().and_then(|r| r.get("pending")));
 
         if synced {
             let list_q = format!("/rest/v1/noticas_shared_lists?id=eq.{sid}&select=id,owner_id,epoch,revision,generation,ciphertext");
@@ -874,6 +878,9 @@ fn hydrate_shared_state(
                             }
                         }
 
+                        // The server's copy decides: one that can't be opened or read leaves the list unavailable,
+                        // never shown or saved from what this computer kept.
+                        content = None;
                         if let Ok((raw_val, dgen)) = decrypt_shared_list(k, sid, rev, epoch, ct, floor) {
                             if let Ok(clean) = read_shared_list(&raw_val, now) {
                                 keys_out.insert(sid.clone(), (k.clone(), epoch));
@@ -1203,8 +1210,10 @@ impl OpenWorkspace {
         let mut sync_notes: Vec<String> = Vec::new();
         let mut shared_changed = false;
 
-        // 1. Save any modified shared lists via `noticas_save_shared_list`
-        for cat in &next_full.categories {
+        // 1. Save any modified shared lists via `noticas_save_shared_list`. Without scope shared on, no command
+        // could see or change them, so nothing of them is sent, whatever the board holds.
+        let shared_categories: &[noticas_core::model::Category] = if scope.shared_lists { &next_full.categories } else { &[] };
+        for cat in shared_categories {
             for list in &cat.lists {
                 let Some(ref sid) = list.shared_id else {
                     continue;

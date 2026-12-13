@@ -1435,6 +1435,19 @@ public final class MainActivity extends Activity
     }
 
     @Override
+    public void onOpenImage(String taskId, String listSharedId, JSONArray images, int index) {
+        final JSONArray[] cur = {images};
+        TaskAndNoteScreens.showImageViewer(this, listSharedId, images, index, this, removed -> {
+            JSONArray next = new JSONArray();
+            for (int i = 0; i < cur[0].length(); i++) if (i != removed) next.put(cur[0].opt(i));
+            cur[0] = next;
+            try {
+                dispatch(new JSONObject().put("type", "task.images").put("id", taskId).put("images", next));
+            } catch (JSONException ignored) {}
+        });
+    }
+
+    @Override
     public void onReminderChip(String taskId) {
         JSONObject[] listOut = new JSONObject[1];
         JSONObject task = findTaskObj(taskId, listOut);

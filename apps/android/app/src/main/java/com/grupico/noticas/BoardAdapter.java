@@ -55,6 +55,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         void onOpenItem(String listId, String taskId, boolean isNotes);
         /** The reminder chip on a task opens the reminder picker (reminderChipHTML's task.reminder). */
         void onReminderChip(String taskId);
+        /** An image on a card opens the viewer at that image. */
+        void onOpenImage(String taskId, String listSharedId, JSONArray images, int index);
         void onReorderTask(String taskId, String targetListId, String afterTaskId, boolean first);
         void onRefreshSync();
         void loadImageAsync(String listSharedId, JSONObject imageRef, Consumer<byte[]> onLoaded);
@@ -867,7 +869,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             }
 
             if (row.images != null && row.images.length() > 0) {
-                View strip = buildImageStrip(ctx, row.listSharedId, row.images, 66, row.done ? 0.6f : 1f);
+                View strip = buildImageStrip(ctx, row.taskId, row.listSharedId, row.images, 66, row.done ? 0.6f : 1f);
                 textCol.addView(strip);
             }
 
@@ -947,7 +949,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             }
 
             if (row.images != null && row.images.length() > 0) {
-                card.addView(buildImageStrip(ctx, row.listSharedId, row.images, 120, 1f));
+                card.addView(buildImageStrip(ctx, row.taskId, row.listSharedId, row.images, 120, 1f));
             }
 
             card.setOnClickListener(v -> listener.onOpenItem(row.listId, row.taskId, true));
@@ -993,7 +995,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             root.addView(hdr, lp);
         }
 
-        private View buildImageStrip(Context ctx, String listSharedId, JSONArray images, int heightDp, float alpha) {
+        private View buildImageStrip(Context ctx, String taskId, String listSharedId, JSONArray images, int heightDp, float alpha) {
             LinearLayout strip = new LinearLayout(ctx);
             strip.setOrientation(LinearLayout.HORIZONTAL);
             strip.setAlpha(alpha);
@@ -1046,6 +1048,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
                 }
 
+                final int index = i;
+                tile.setOnClickListener(v -> listener.onOpenImage(taskId, listSharedId, images, index));
                 LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
                 if (i > 0) tlp.leftMargin = gap;
                 strip.addView(tile, tlp);

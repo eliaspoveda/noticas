@@ -1,5 +1,6 @@
 mod http;
 mod jni_abi;
+mod conflict;
 mod recovery;
 mod sharing;
 
@@ -25,7 +26,7 @@ use noticas_core::reminders::{
     date_from_day, day_number, epoch_ms_to_ymd_hm, now_unix_ms, reminder_moment_ms,
 };
 use noticas_core::seeded::{is_starter_image, random_uuid, ImageRef, STARTER_IMAGE_BYTES};
-use noticas_core::workspace_merge::{merge_workspace, MergeOutcome};
+use noticas_core::workspace_merge::{merge_workspace, MergeChoice, MergeOutcome};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -193,6 +194,7 @@ pub(crate) fn ok_board_response(dir: &Path, store: &LocalStore, acc: Option<&Acc
         "shareTargets": share_targets_json(&store.workspace),
         "notices": crate::sharing::take_gone_notices(),
         "recoveries": acc.map(|a| crate::recovery::summaries(dir, &a.id)).unwrap_or_default(),
+        "conflict": crate::conflict::summary(dir, &store.workspace),
     })
     .to_string()
 }
@@ -281,6 +283,28 @@ fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64) -> String 
 
     let now = if now_ms > 0 { now_ms } else { now_unix_ms() };
     let kind = action.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    if kind == "sync.resolve" || kind == "sync.resolveMerge" {
+        return resolve_conflict(&dir, &mut store, acc.as_ref(), &action, now);
+    }
+    if kind == "recovery.restore" {
+        // As restoring a backup: the copy replaces this device's own lists; shared lists stay.
+        let (Some(a), Some(id)) = (acc.as_ref(), action.get("id").and_then(|v| v.as_str())) else {
+            return err_json("This backup couldn’t be read.");
+        };
+        let Some(ws) = crate::recovery::find(&dir, &a.id, id).and_then(|c| c.workspace) else {
+            return err_json("This backup couldn’t be read.");
+        };
+        let restored = match restored_workspace(&ws, &store.workspace) {
+            Ok(w) => w,
+            Err(e) => return err_json(&e.to_string()),
+        };
+        store.workspace = restored;
+        store.pending = true;
+        if let Err(e) = write_local_store(&dir, &store) {
+            return err_json(&e);
+        }
+        return ok_board_response(&dir, &store, acc.as_ref(), "pending");
+    }
     if kind == "recovery.remove" {
         let (Some(a), Some(id)) = (acc.as_ref(), action.get("id").and_then(|v| v.as_str())) else {
             return err_json("Couldn’t remove the recovery copy. Try again.");
@@ -314,7 +338,10 @@ fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64) -> String 
                 store.base = Some(SyncBase { revision: rev.clone(), workspace: split_board(&store.workspace).0 });
             }
         }
-        store.workspace.categories[ci].lists.push(crate::recovery::as_own_list(&copy));
+        let Some(list) = crate::recovery::as_own_list(&copy) else {
+            return err_json("This copy holds no list.");
+        };
+        store.workspace.categories[ci].lists.push(list);
         stamp_version(&mut store.workspace);
         store.pending = true;
         if let Err(e) = write_local_store(&dir, &store) {
@@ -342,6 +369,100 @@ fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64) -> String 
         return err_json(&e);
     }
     ok_board_response(&dir, &store, acc.as_ref(), "pending")
+}
+
+/// The person's answer to a sync conflict (sync.js resolve and resolveMerge): the version not kept, or both
+/// originals when changes were chosen one by one, stay as recovery copies on this device.
+fn resolve_conflict(dir: &Path, store: &mut LocalStore, acc: Option<&AccountState>, action: &Value, now: i64) -> String {
+    const CHANGED: &str = "The workspace changed. Close this dialog and review the changes again.";
+    let (Some(a), Some(mut c)) = (acc, crate::conflict::read(dir)) else {
+        return err_json(CHANGED);
+    };
+    let device_ws = split_board(&store.workspace).0;
+    let previous = store.workspace.clone();
+    if action.get("type").and_then(|v| v.as_str()) == Some("sync.resolve") {
+        let choice = action.get("choice").and_then(|v| v.as_str()).unwrap_or("");
+        if choice == "cloud" {
+            let id = store.revision.clone().unwrap_or_else(random_uuid);
+            if !crate::recovery::keep_workspace(dir, &a.id, "device", &id, &device_ws, now) {
+                return err_json("There is no space for the recovery copy. Download the backups below and free some site storage before continuing.");
+            }
+            let mut ws = c.workspace.clone();
+            carry_shared_contents(&previous, &mut ws);
+            store.workspace = ws;
+            store.revision = Some(c.revision.clone());
+            store.generation = c.generation;
+            store.pending = false;
+            store.base = None;
+        } else if choice == "device" {
+            if !crate::recovery::keep_workspace(dir, &a.id, "cloud", &c.revision, &c.workspace, now) {
+                return err_json("There is no space for the recovery copy. Download the backups below and free some site storage before continuing.");
+            }
+            // The upload must be newer than both copies.
+            store.generation = store.generation.max(c.generation);
+            store.base = Some(SyncBase { revision: c.revision.clone(), workspace: c.workspace.clone() });
+            store.revision = Some(c.revision.clone());
+            store.pending = true;
+        } else {
+            return err_json(CHANGED);
+        }
+    } else {
+        let mut choices: HashMap<String, MergeChoice> = HashMap::new();
+        let given = action.get("choices").and_then(|v| v.as_object()).cloned().unwrap_or_default();
+        for (k, v) in c.choices.iter().chain(given.iter()) {
+            let choice = match v {
+                Value::String(s) if s == "device" => MergeChoice::Device,
+                Value::String(s) if s == "cloud" => MergeChoice::Cloud,
+                Value::Object(o) => MergeChoice::DetailsText(o.get("text").and_then(|t| t.as_str()).unwrap_or("").trim().to_string()),
+                _ => continue,
+            };
+            choices.insert(k.clone(), choice);
+        }
+        for (k, v) in given {
+            c.choices.insert(k, v);
+        }
+        let base = store
+            .base
+            .as_ref()
+            .map(|b| b.workspace.clone())
+            .or_else(|| store.revision.is_none().then(|| initial_state(Some(&a.id))));
+        let Some(base) = base else { return err_json(CHANGED) };
+        match merge_workspace(&base, &device_ws, &c.workspace, &choices, now) {
+            MergeOutcome::Merged(mut merged) => {
+                let pending_id = random_uuid();
+                if !crate::recovery::keep_workspace(dir, &a.id, "device", &pending_id, &device_ws, now)
+                    || !crate::recovery::keep_workspace(dir, &a.id, "cloud", &c.revision, &c.workspace, now)
+                {
+                    return err_json("There is no space for the recovery copies. Download both versions and free some site storage before continuing.");
+                }
+                carry_shared_contents(&previous, &mut merged);
+                store.workspace = merged;
+                store.generation = store.generation.max(c.generation);
+                store.base = Some(SyncBase { revision: c.revision.clone(), workspace: c.workspace.clone() });
+                store.revision = Some(c.revision.clone());
+                store.pending = true;
+            }
+            other => {
+                // Another round: what is left to choose, or a whole-workspace choice.
+                c.issues = match &other {
+                    MergeOutcome::Issues(i) => Some(i.iter().map(crate::conflict::Issue::from).collect()),
+                    _ => None,
+                };
+                c.limit = match &other {
+                    MergeOutcome::Limit(l) => Some(l.clone()),
+                    _ => None,
+                };
+                c.complex = c.issues.is_none() && c.limit.is_none();
+                crate::conflict::write(dir, &c);
+                return ok_board_response(dir, store, acc, "conflict");
+            }
+        }
+    }
+    crate::conflict::clear(dir);
+    if let Err(e) = write_local_store(dir, store) {
+        return err_json(&e);
+    }
+    ok_board_response(dir, store, acc, "pending")
 }
 
 fn apply_reminder_action_impl(storage_dir: &str, action_type: &str, task_id: &str, now_ms: i64) -> String {
@@ -924,11 +1045,22 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
 
     // 1. Sync personal workspace row (with 3-way merge on concurrent edits)
     match sync_workspace_row(&acc, &ws_key, &client, &token, &mut store, now) {
-        Ok(()) => {}
+        Ok(()) => crate::conflict::clear(&dir),
         Err(SyncRowError::Offline) => {
             return ok_board_response(&dir, &store, Some(&acc), "offline");
         }
         Err(SyncRowError::Fatal(msg)) => return err_json(&msg),
+        Err(SyncRowError::Conflict(c)) => {
+            // Choices made in an earlier round of the same review carry over.
+            let mut c = *c;
+            if let Some(prev) = crate::conflict::read(&dir) {
+                c.choices = prev.choices;
+            }
+            crate::conflict::write(&dir, &c);
+            // The shared lists wait for the workspace, as on the web.
+            let _ = write_local_store(&dir, &store);
+            return ok_board_response(&dir, &store, Some(&acc), "conflict");
+        }
     }
 
     // 2. Hydrate shared categories & shared lists (and save any modified shared lists / categories)
@@ -993,6 +1125,8 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
 pub(crate) enum SyncRowError {
     Offline,
     Fatal(String),
+    /// This device and the cloud changed in ways that need the person (sync.js reviewCloud).
+    Conflict(Box<crate::conflict::Conflict>),
 }
 
 /// The workspace row holds shared lists only as pointers, so the copy that comes back from it has none of
@@ -1083,14 +1217,40 @@ pub(crate) fn sync_workspace_row(
                 let to_upload = if store.revision.as_deref() == Some(crev.as_str()) {
                     local_split
                 } else {
+                    // As the web's reviewCloud: a cloud copy older than one this device has seen is never merged
+                    // (newer tasks would look deleted), nor one with no version both started from; and what
+                    // can't be combined waits for the person instead of the cloud's copy replacing this device's.
+                    let older = cgen < store.generation;
                     let base_ws = store
                         .base
                         .as_ref()
                         .map(|b| b.workspace.clone())
-                        .unwrap_or_else(|| initial_state(Some(&acc.id)));
-                    match merge_workspace(&base_ws, &local_split, &cws, &HashMap::new(), now) {
-                        MergeOutcome::Merged(m) => m,
-                        _ => cws,
+                        .or_else(|| store.revision.is_none().then(|| initial_state(Some(&acc.id))));
+                    let outcome = match (&base_ws, older) {
+                        (Some(b), false) => Some(merge_workspace(b, &local_split, &cws, &HashMap::new(), now)),
+                        _ => None,
+                    };
+                    match outcome {
+                        Some(MergeOutcome::Merged(m)) => m,
+                        other => {
+                            let (issues, limit) = match &other {
+                                Some(MergeOutcome::Issues(i)) => (Some(i.iter().map(crate::conflict::Issue::from).collect()), None),
+                                Some(MergeOutcome::Limit(l)) => (None, Some(l.clone())),
+                                _ => (None, None),
+                            };
+                            let complex = other.is_some() && issues.is_none() && limit.is_none();
+                            return Err(SyncRowError::Conflict(Box::new(crate::conflict::Conflict {
+                                revision: crev,
+                                generation: cgen,
+                                workspace: cws,
+                                older,
+                                first: store.revision.is_none(),
+                                complex,
+                                limit,
+                                issues,
+                                choices: HashMap::new(),
+                            })));
+                        }
                     }
                 };
                 let new_rev = random_uuid();
@@ -1630,16 +1790,29 @@ fn export_backup_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, form
         return Vec::new();
     };
     let mut own = own_workspace(&store.workspace);
+    if let Some(side) = format.strip_prefix("conflict:") {
+        // Either copy of a sync conflict, as the web's Export device copy and Export cloud copy.
+        if side == "cloud" {
+            let Some(c) = crate::conflict::read(&dir) else { return Vec::new() };
+            own = own_workspace(&c.workspace);
+        }
+    }
     if let Some(id) = format.strip_prefix("recovery:") {
         // A recovery copy downloads as a backup holding that one list, as the web's backups.downloadCopy does.
         let Some(acc) = read_account(&dir) else { return Vec::new() };
         let Some(copy) = crate::recovery::find(&dir, &acc.id, id) else { return Vec::new() };
-        let mut ws = initial_state(Some(&acc.id));
-        ws.categories.truncate(1);
-        ws.categories[0].name = "Recovery copies".to_string();
-        ws.categories[0].lists = vec![crate::recovery::as_own_list(&copy)];
-        ws.trash.clear();
-        own = ws;
+        own = match (&copy.workspace, crate::recovery::as_own_list(&copy)) {
+            (Some(ws), _) => own_workspace(ws),
+            (None, Some(list)) => {
+                let mut ws = initial_state(Some(&acc.id));
+                ws.categories.truncate(1);
+                ws.categories[0].name = "Recovery copies".to_string();
+                ws.categories[0].lists = vec![list];
+                ws.trash.clear();
+                ws
+            }
+            _ => return Vec::new(),
+        };
     }
     if format == "markdown" {
         let mut md = String::from("# Noticas\n\n");

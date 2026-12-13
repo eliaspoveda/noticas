@@ -68,7 +68,7 @@ import java.util.function.Consumer;
 public final class MainActivity extends Activity
         implements BoardAdapter.Listener, SharingDialogs.Host,
         ListTabBarView.Listener, CategoryBarView.Listener,
-        TaskAndNoteScreens.Host, SettingsAndScreens.Host {
+        TaskAndNoteScreens.Host, SettingsAndScreens.Host, SyncConflictDialog.Host {
     private static final int REQ_OPEN_BACKUP = 1;
     private static final int REQ_SAVE_BACKUP = 2;
     private static final int REQ_NOTIFICATIONS = 3;
@@ -165,6 +165,7 @@ public final class MainActivity extends Activity
     private JSONObject board;
     private JSONObject currentCategory;
     private JSONArray recoveryCopies = new JSONArray();
+    private JSONObject syncConflict;
     private int currentListIndex = 0;
     private String lastRenderedCategoryId = "";
     private Consumer<List<ImageShrinker.Shrunk>> pendingEditorImageCallback;
@@ -428,6 +429,7 @@ public final class MainActivity extends Activity
             }
             JSONArray rems = obj.optJSONArray("pendingReminders");
             if (rems != null) Reminders.replace(this, rems);
+            syncConflict = obj.optJSONObject("conflict");
             JSONArray copies = obj.optJSONArray("recoveries");
             recoveryCopies = copies != null ? copies : new JSONArray();
             JSONArray targets = obj.optJSONArray("shareTargets");
@@ -444,6 +446,12 @@ public final class MainActivity extends Activity
                 // One that kept a recovery copy leads to it, and stays until acted on, as on the web.
                 if (n != null && n.optBoolean("copies")) {
                     toasts.showKept(message, "Show", () -> SettingsAndScreens.showRecoveryCopies(this, this));
+                } else if (n != null && n.optJSONArray("review") != null) {
+                    // Clashes found here are asked about (the web's shared.review).
+                    JSONArray review = n.optJSONArray("review");
+                    toasts.showKept(message, "Review", () -> SyncConflictDialog.showClashes(this, this, review));
+                } else if (n != null && !n.optString("replaced").isEmpty()) {
+                    toasts.showKept(message, "Show", () -> SettingsAndScreens.showRecentlyDeleted(this, this));
                 } else {
                     notice(message);
                 }
@@ -970,7 +978,18 @@ public final class MainActivity extends Activity
 
     private void refreshNotices() {
         if (noticeBanner == null) return;
-        if (showingRecoveryReminder) {
+        // The sync notice comes first, as on the web's board (#board-notices: sync, recovery reminder, sound).
+        if (BuildConfig.AUTHENTICATED && signedIn && "conflict".equals(syncStatus) && syncConflict != null) {
+            bindNotice("conflict", null, null, syncConflict.optBoolean("older")
+                            ? "The cloud has an older copy of your workspace." : "Edits from another device need review.", null,
+                    new String[]{"Review changes"}, new Runnable[]{() -> SyncConflictDialog.show(this, this)}, null);
+            // .banner-warning: --warning, 20% yellow over the background, with the ink as it is.
+            noticeBanner.setBackground(UiStyle.sharpBox(
+                    androidx.core.graphics.ColorUtils.blendARGB(palette.background, palette.yellow, .2f), palette.selection, UiStyle.dp(this, 1)));
+        } else if (BuildConfig.AUTHENTICATED && signedIn && "offline".equals(syncStatus)) {
+            bindNotice("offline", null, null, "Saved on this device. Changes will sync when you reconnect.", null,
+                    new String[0], new Runnable[0], this::requestSync);
+        } else if (showingRecoveryReminder) {
             bindNotice("recovery", null, null,
                     "Your notes are encrypted with your password. If you forget it, a recovery code is the only way to get them back.", null,
                     new String[]{"Create recovery code"}, new Runnable[]{() -> {
@@ -989,9 +1008,6 @@ public final class MainActivity extends Activity
                     "You can change this anytime in Settings.",
                     new String[]{"Turn on", "Keep off"},
                     new Runnable[]{() -> answerSoundPrompt(true), () -> answerSoundPrompt(false)}, null);
-        } else if (BuildConfig.AUTHENTICATED && signedIn && "offline".equals(syncStatus)) {
-            bindNotice("offline", null, null, "Saved on this device. Changes will sync when you reconnect.", null,
-                    new String[0], new Runnable[0], this::requestSync);
         } else {
             hideNotice();
         }
@@ -2399,6 +2415,8 @@ public final class MainActivity extends Activity
 
     @Override public JSONArray recoveryCopies() { return recoveryCopies; }
 
+    @Override public JSONObject syncConflict() { return syncConflict; }
+
     @Override
     public void recoveryAction(JSONObject action, Consumer<JSONObject> onResult) {
         try {
@@ -2406,6 +2424,11 @@ public final class MainActivity extends Activity
                 action.put("categoryId", currentCategory.optString("id"));
             }
         } catch (JSONException ignored) { }
+        coreAction(action, onResult);
+    }
+
+    @Override
+    public void coreAction(JSONObject action, Consumer<JSONObject> onResult) {
         ioPool.execute(() -> {
             String raw = NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis());
             mainHandler.post(() -> {
@@ -2413,7 +2436,8 @@ public final class MainActivity extends Activity
                 try { res = new JSONObject(raw); } catch (JSONException e) { res = new JSONObject(); }
                 if (res.optBoolean("ok")) {
                     applyCoreResponse(raw);
-                    if ("recovery.add".equals(action.optString("type")) && BuildConfig.AUTHENTICATED && signedIn) requestSync();
+                    refreshNotices();
+                    if ("pending".equals(res.optString("syncStatus")) && BuildConfig.AUTHENTICATED && signedIn) requestSync();
                 }
                 onResult.accept(res);
             });
@@ -2425,7 +2449,9 @@ public final class MainActivity extends Activity
         pendingExportFormat = format;
         String mime = "markdown".equals(format) ? "text/markdown" : "application/zip";
         String name = "markdown".equals(format) ? "noticas-notes.md"
-                : format.startsWith("recovery:") ? "noticas-recovery.zip" : "noticas-backup.zip";
+                : format.startsWith("recovery:") ? "noticas-recovery.zip"
+                : format.equals("conflict:device") ? "noticas-device-copy.zip"
+                : format.equals("conflict:cloud") ? "noticas-cloud-copy.zip" : "noticas-backup.zip";
         Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
                 .setType(mime)
@@ -2655,7 +2681,7 @@ public final class MainActivity extends Activity
                         storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, fmt);
                 try (OutputStream out = getContentResolver().openOutputStream(uri)) {
                     if (out != null && bytes != null) out.write(bytes);
-                    if (!"markdown".equals(fmt) && !fmt.startsWith("recovery:")) uiPrefs.edit().putLong("last_export_ms", System.currentTimeMillis()).apply();
+                    if (!"markdown".equals(fmt) && !fmt.startsWith("recovery:") && !fmt.startsWith("conflict:")) uiPrefs.edit().putLong("last_export_ms", System.currentTimeMillis()).apply();
                     mainHandler.post(() -> Toast.makeText(this, "Backup exported", Toast.LENGTH_SHORT).show());
                 } catch (IOException e) {
                     mainHandler.post(() -> Toast.makeText(this, "Export failed", Toast.LENGTH_SHORT).show());

@@ -119,6 +119,12 @@ pub fn format_share_http_error(err: &HttpError) -> String {
 /// Each is `{ "message", "copies" }`: `copies` when a recovery copy was kept, for the toast's Show.
 static GONE_NOTICES: std::sync::Mutex<Vec<Value>> = std::sync::Mutex::new(Vec::new());
 
+fn push_notice(n: Value) {
+    if let Ok(mut v) = GONE_NOTICES.lock() {
+        v.push(n);
+    }
+}
+
 pub(crate) fn take_gone_notices() -> Vec<Value> {
     GONE_NOTICES.lock().map(|mut v| std::mem::take(&mut *v)).unwrap_or_default()
 }
@@ -157,11 +163,27 @@ pub fn capture_local_shared_snapshot(ws: &Workspace) -> LocalSharedSnapshot {
     for cat in &ws.categories {
         for list in &cat.lists {
             if let Some(ref sid) = list.shared_id {
+                // As saved in the shared list itself (model.js sharedListContent): without the board's own fields,
+                // and a reminder is the person's own, also on a task they deleted.
                 let trash: Vec<TrashEntry> = ws
                     .trash
                     .iter()
                     .filter(|e| e.shared.as_deref() == Some(sid.as_str()))
-                    .cloned()
+                    .map(|e| {
+                        let mut e = e.clone();
+                        e.category_id = None;
+                        e.list_id = None;
+                        e.shared = None;
+                        if let Some(o) = e.entity.as_object_mut() {
+                            o.remove("reminder");
+                        }
+                        if let Some(ch) = e.children.as_mut() {
+                            for c in ch {
+                                c.reminder = None;
+                            }
+                        }
+                        e
+                    })
                     .collect();
                 lists.insert(sid.clone(), (list.clone(), trash));
             }
@@ -796,7 +818,12 @@ pub fn hydrate_and_sync_shared(
     // 2. Hydrate & 3-way merge all shared lists
     let mut needs_rotation_after_handover: Vec<String> = Vec::new();
     let mut gone_lists: Vec<String> = Vec::new();
+    // Lists of the person's own to go beside a full shared list, with what didn't fit (settle() on the web).
+    let mut beside_lists: Vec<(String, List)> = Vec::new();
+    // Each shown shared list's deletions, as the board's Recently deleted holds them (shared-lists.js board()).
+    let mut shown_trash: Vec<(String, Vec<TrashEntry>)> = Vec::new();
     for cat in &mut store.workspace.categories {
+        let cat_id = cat.id.clone();
         for list in &mut cat.lists {
             let (Some(sid), Some(mut pin)) = (list.shared_id.clone(), list.shared.clone()) else {
                 continue;
@@ -983,6 +1010,14 @@ pub fn hydrate_and_sync_shared(
                 .shared_lists
                 .get(&sid)
                 .map(|v| v.get("content").unwrap_or(v));
+            let prev_tasks: Vec<String> = prev_content
+                .and_then(|v| v.get("tasks"))
+                .and_then(|t| t.as_array())
+                .map(|a| a.iter().filter_map(|x| x.get("id").and_then(|v| v.as_str()).map(str::to_string)).collect())
+                .unwrap_or_default();
+            let prev_copy: Option<Value> = prev_content.cloned();
+            let shown_name = list.name.clone();
+            let mut clash_entries: HashSet<String> = HashSet::new();
             let can_write = my_role != "viewer";
             if can_write {
                 if let (Some(prev), Some((local_list, local_trash))) =
@@ -991,6 +1026,51 @@ pub fn hydrate_and_sync_shared(
                     let stamped = stamp_shared_list(Some(prev), local_list, local_trash, now);
                     if stamped != *prev || save_epoch > epoch {
                         let merged = merge_shared_list(Some(prev), &stamped, &clean, now);
+                        // What a merge left out is not dropped without a word (shared-lists.js settle).
+                        clash_entries.extend(merged.clashes.iter().map(|c| c.entry.clone()));
+                        if !merged.clashes.is_empty() {
+                            push_notice(json!({
+                                "message": format!("You and someone else edited the same text at the same time, in “{shown_name}”."),
+                                "review": merged.clashes.iter().map(|c| json!({ "entry": c.entry, "kept": c.kept })).collect::<Vec<_>>(),
+                            }));
+                        }
+                        if !merged.overflow.is_empty() {
+                            let ids: HashSet<&str> = merged.overflow.iter().map(|t| t.id.as_str()).collect();
+                            let tasks: Vec<Item> = merged
+                                .overflow
+                                .iter()
+                                .map(|t| {
+                                    let mut t = t.clone();
+                                    t.at = None;
+                                    if t.parent_id.as_deref().is_some_and(|p| !ids.contains(p)) {
+                                        t.parent_id = None;
+                                    }
+                                    t
+                                })
+                                .collect();
+                            let n = tasks.len();
+                            beside_lists.push((
+                                list.id.clone(),
+                                List {
+                                    id: random_uuid(),
+                                    name: shown_name.clone(),
+                                    kind: list.kind.clone(),
+                                    sort_order: None,
+                                    tasks,
+                                    shared_id: None,
+                                    shared: None,
+                                    reminders: None,
+                                    sharing: None,
+                                    unavailable: None,
+                                },
+                            ));
+                            push_notice(json!({ "message": format!("“{shown_name}” is full. {} in a list of your own next to it.",
+                                if n == 1 { "The item you added is".to_string() } else { format!("The {n} items you added are") }) }));
+                        }
+                        if merged.content.is_none() {
+                            let _ = crate::recovery::keep(dir, &acc.id, local_list, now);
+                            push_notice(json!({ "message": format!("Your changes to “{shown_name}” couldn’t be combined with the others’. Your version is in Recovery copies.") }));
+                        }
                         if let Some(mc) = merged.content {
                             let nrev = random_uuid();
                             if let Ok(nct) = encrypt_shared_list(
@@ -1023,6 +1103,71 @@ pub fn hydrate_and_sync_shared(
                 }
             }
 
+            // Text of this device's that a newer edit made elsewhere replaced: it waits in Recently deleted, and the
+            // person is told (shared-lists.js ownReplaced). A clash this device found itself has been said already.
+            if let (Some(prev), Some((local, _))) = (&prev_copy, snapshot.lists.get(&sid)) {
+                let had: HashSet<&str> = prev
+                    .get("trash")
+                    .and_then(|t| t.as_array())
+                    .map(|a| a.iter().filter_map(|e| e.get("entity").and_then(|x| x.get("id")).and_then(|v| v.as_str())).collect())
+                    .unwrap_or_default();
+                let arrived: Vec<String> = clean
+                    .get("trash")
+                    .and_then(|t| t.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|e| {
+                                let rep = e.get("replaced")?;
+                                let eid = e.get("entity")?.get("id")?.as_str()?;
+                                if had.contains(eid) || clash_entries.contains(eid) {
+                                    return None;
+                                }
+                                let item = rep.get("id")?.as_str()?;
+                                let field = rep.get("field")?.as_str()?;
+                                let lost = e.get("entity")?.get(field)?.as_str()?;
+                                let mine = local.tasks.iter().find(|t| t.id == item)?;
+                                let wrote = if field == "title" { &mine.title } else { &mine.details };
+                                (wrote == lost && !lost.trim().is_empty()).then(|| eid.to_string())
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if let Some(first) = arrived.first() {
+                    push_notice(json!({
+                        "message": format!("Your edit in “{shown_name}” was replaced by a newer one. You can get it back."),
+                        "replaced": first,
+                    }));
+                }
+            }
+            // A change that takes away more than the list's trash can hold: the copy from before it is kept first.
+            if let Some(prev) = &prev_copy {
+                let stays: HashSet<&str> = clean
+                    .get("tasks")
+                    .and_then(|t| t.as_array())
+                    .map(|a| a.iter().filter_map(|x| x.get("id").and_then(|v| v.as_str())).collect())
+                    .unwrap_or_default();
+                if prev_tasks.iter().filter(|id| !stays.contains(id.as_str())).count() > noticas_core::model::TRASH_LIMIT {
+                    if let Ok(tasks) = serde_json::from_value::<Vec<Item>>(prev.get("tasks").cloned().unwrap_or(Value::Null)) {
+                        let mut before = list.clone();
+                        before.tasks = tasks;
+                        let _ = crate::recovery::keep(dir, &acc.id, &before, now);
+                    }
+                    push_notice(json!({ "message": format!("Many items were removed from “{shown_name}”. A copy from before is in Recovery copies.") }));
+                }
+            }
+            let entries: Vec<TrashEntry> = clean
+                .get("trash")
+                .and_then(|t| serde_json::from_value::<Vec<TrashEntry>>(t.clone()).ok())
+                .unwrap_or_default()
+                .into_iter()
+                .map(|mut e| {
+                    e.category_id = Some(cat_id.clone());
+                    e.list_id = Some(list.id.clone());
+                    e.shared = Some(sid.clone());
+                    e
+                })
+                .collect();
+            shown_trash.push((sid.clone(), entries));
             store.shared_lists.insert(
                 sid.clone(),
                 json!({
@@ -1056,6 +1201,31 @@ pub fn hydrate_and_sync_shared(
         }
     }
 
+    if !shown_trash.is_empty() {
+        let shown: HashSet<&str> = shown_trash.iter().map(|(sid, _)| sid.as_str()).collect();
+        let mut trash: Vec<TrashEntry> = store
+            .workspace
+            .trash
+            .iter()
+            .filter(|e| e.shared.as_deref().is_none_or(|sid| !shown.contains(sid)))
+            .cloned()
+            .collect();
+        for (_, entries) in &shown_trash {
+            trash.extend(entries.iter().cloned());
+        }
+        trash.sort_by_key(|e| e.deleted.unwrap_or(0));
+        if trash != store.workspace.trash {
+            store.workspace.trash = trash;
+            workspace_dirty = true;
+        }
+    }
+    for (next_to, beside) in beside_lists {
+        if let Some(cat) = store.workspace.categories.iter_mut().find(|c| c.lists.iter().any(|l| l.id == next_to)) {
+            let at = cat.lists.iter().position(|l| l.id == next_to).map_or(cat.lists.len(), |i| i + 1);
+            cat.lists.insert(at, beside);
+            workspace_dirty = true;
+        }
+    }
     if !gone_lists.is_empty() {
         for cat in &mut store.workspace.categories {
             cat.lists.retain(|l| {
@@ -1063,6 +1233,7 @@ pub fn hydrate_and_sync_shared(
                 if gone {
                     if let Some(sid) = &l.shared_id {
                         store.shared_lists.remove(sid);
+                        store.workspace.trash.retain(|e| e.shared.as_deref() != Some(sid.as_str()));
                     }
                 }
                 !gone

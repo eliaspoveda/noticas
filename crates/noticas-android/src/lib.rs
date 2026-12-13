@@ -1325,7 +1325,9 @@ pub(crate) fn sync_workspace_row(
             let cct = row.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
             let (cws, cgen) = decrypt_workspace_snapshot(ws_key, &acc.id, &crev, cct)
                 .map_err(|e| SyncRowError::Fatal(e.to_string()))?;
-            if !store.pending {
+            // A cloud copy older than one this device has seen is reviewed, not applied: newer tasks would look
+            // deleted (sync.js: `record.pending || generation < record.generation` goes to reviewCloud).
+            if !store.pending && cgen >= store.generation {
                 let mut cws = cws;
                 carry_shared_contents(&store.workspace, &mut cws);
                 store.workspace = cws;

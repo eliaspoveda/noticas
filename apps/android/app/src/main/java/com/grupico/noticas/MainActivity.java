@@ -2572,7 +2572,7 @@ public final class MainActivity extends Activity
                 mainHandler.removeCallbacks(showSyncBarRunnable);
                 if (syncBar != null) syncBar.setVisibility(View.GONE);
                 applyCoreResponse(raw);
-                refreshOffersCount();
+                refreshOffersCountIfDue();
             });
         });
     }
@@ -2634,6 +2634,7 @@ public final class MainActivity extends Activity
             mainHandler.post(() -> {
                 board = null;
                 pendingOffersCount = 0;
+                lastOffersCheck = 0;
                 showingRecoveryReminder = false;
                 recoveryReminderChecked = false;
                 if (inviteBanner != null) inviteBanner.clear();
@@ -2747,9 +2748,19 @@ public final class MainActivity extends Activity
         });
     }
 
+    // Invites and requests to take over a list are looked for at most once a minute after a sync, and at once after
+    // an answer to one (app.js checkShareInvites): they aren't urgent, and each look is several requests.
+    private long lastOffersCheck;
+
+    private void refreshOffersCountIfDue() {
+        if (System.currentTimeMillis() - lastOffersCheck < 60_000L) return;
+        refreshOffersCount();
+    }
+
     @Override
     public void refreshOffersCount() {
         if (!BuildConfig.AUTHENTICATED || !signedIn) return;
+        lastOffersCheck = System.currentTimeMillis();
         ioPool.execute(() -> {
             try {
                 String raw = NoticasCore.nativeShareAction(

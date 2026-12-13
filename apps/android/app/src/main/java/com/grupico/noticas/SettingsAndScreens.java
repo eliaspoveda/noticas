@@ -651,10 +651,16 @@ final class SettingsAndScreens {
         EditText curPw = styledInput(ctx, p, fonts, "Current password", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         body.addView(curPw, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 44)));
 
-        EditText newPw = styledInput(ctx, p, fonts, "New password (min 8 chars)", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        EditText newPw = styledInput(ctx, p, fonts, "New password", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         LinearLayout.LayoutParams nplp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 44));
         nplp.topMargin = UiStyle.dp(ctx, 8);
         body.addView(newPw, nplp);
+        TextView newPwHint = new TextView(ctx);
+        newPwHint.setTypeface(fonts.regular);
+        newPwHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        newPwHint.setPadding(0, UiStyle.dp(ctx, 6), 0, 0);
+        body.addView(newPwHint);
+        UiStyle.bindPasswordHint(newPw, newPwHint, p);
 
         Button changePwBtn = new Button(ctx);
         changePwBtn.setText("Change password");
@@ -665,8 +671,13 @@ final class SettingsAndScreens {
         changePwBtn.setOnClickListener(v -> {
             String cp = curPw.getText().toString();
             String np = newPw.getText().toString();
-            if (cp.isEmpty() || np.length() < 8) {
-                Toast.makeText(ctx, "Enter current password and a new password (8+ characters).", Toast.LENGTH_SHORT).show();
+            if (cp.isEmpty()) {
+                Toast.makeText(ctx, "Enter your current password.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            String tooShort = UiStyle.passwordProblem(np);
+            if (tooShort != null) {
+                Toast.makeText(ctx, tooShort, Toast.LENGTH_SHORT).show();
                 return;
             }
             changePwBtn.setEnabled(false);

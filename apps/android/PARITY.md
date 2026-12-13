@@ -53,8 +53,10 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
 - [x] Swipe between lists: 30% or 0.3px/ms fling, one list at most; step haptic on landing.
 - [x] Completed section opens 300ms cubic(.2,0,0,1) / closes 240ms, triangle rotates, "Show more" after 100.
 - [x] Category bar pulse and pressed --hover on the other tabs: highlight .6→1.08→1 with fade, icon 1→1.16→1 (340ms); pressed --hover on other tabs.
-- [ ] Banners: share invite at the top under the tabs with Accept/Decline, pulse + chime; recovery reminder,
-      What's new, notification prompt, storage warning, sync/update notices.
+- [~] Banners: the sound question matches (the only banner the demo build can show). What's new never shows while the
+      web changelog is empty, and the web shows no notification prompt on Android. Open (signed-in build): share invite
+      at the top under the tabs with Accept/Decline, pulse + chime; recovery reminder, storage warning, sync/update
+      notices.
 - [x] Popover menus: --ease interpolator, pivot at anchor edge, 105ms ease-in exit. Dialogs: dialog-in 200ms.
 - [x] Settings page push/pop 260ms cubic(.2,.75,.25,1) both ways with outgoing page; panel slides in from right 260ms,
       out 200ms. Theme change: growing square reveal 1200ms.
@@ -83,11 +85,13 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
 - [x] About: list (Version, New version, Made by Grupico, Price Free, License, Source code); root row "About".
 - [x] Recently deleted wording, kind labels, newest first, blocked restore.
 - [x] Data & backups layout and wording; last export line; storage section (1 MB, as the web). Recovery copies row not added (native keeps no recovery copies yet).
-- [ ] Account: rows that open pages (Name, Email change, Change password, Recovery code), sign-out dialog text,
+- [~] Account: done (compiled, not seen: the signed-in build talks to the real backend): new passwords need 15
+      characters as on the web, with the live hint "Use at least 15 characters." / "N of 15 characters" / "✓ Long
+      enough" on sign-up, recovery and Change password, and "This one has N." when too short. Open: rows that open pages (Name, Email change, Change password, Recovery code), sign-out dialog text,
       delete account page with password; password minimum 15 with live hint and confirm field; sign-up email code;
       Forgot password flow; recovery code create/confirm-saved flow.
 - [ ] Sharing: invite banner, compact share dialog wording, no role picker / "Stop sharing (keep for me)".
-- [~] Task/note page: done: description one 44px line that grows, title on 28.6px lines with no cap, 38px text
+- [x] Task/note page: description one 44px line that grows, title on 28.6px lines with no cap, 38px text
       indent, list name 600 and a note's place muted, long reminder format, date-only overdue at 09:00, repeat summary
       with weekdays, bullets on the soft keyboard ("- " → "• ", Enter continues or ends, Backspace takes the bullet),
       subtask drag handles, reminder picker Back to the date view, the sheet's compact 36px Save and 4/12/16/20 footer.

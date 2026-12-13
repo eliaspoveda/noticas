@@ -314,6 +314,36 @@ final class UiStyle {
         return v;
     }
 
+    // account-keys.js minimumPasswordLength: a new password needs 15 characters (counted as the web counts them).
+    static final int MIN_PASSWORD = 15;
+
+    static int passwordChars(CharSequence s) {
+        return s.toString().codePointCount(0, s.length());
+    }
+
+    /** text.js passwordLength: the live hint under a new password, ticked in green once it is long enough. */
+    static void bindPasswordHint(android.widget.EditText field, android.widget.TextView hint, ThemePalette p) {
+        Runnable update = () -> {
+            int n = passwordChars(field.getText());
+            boolean met = n >= MIN_PASSWORD;
+            hint.setText(n == 0 ? "Use at least " + MIN_PASSWORD + " characters."
+                    : !met ? n + " of " + MIN_PASSWORD + " characters" : "✓ Long enough");
+            hint.setTextColor(met ? p.success : p.muted);
+        };
+        field.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
+            @Override public void onTextChanged(CharSequence c, int a, int b, int d) {}
+            @Override public void afterTextChanged(android.text.Editable e) { update.run(); }
+        });
+        update.run();
+    }
+
+    /** text.js passwordTooShort, or null when the password is long enough. */
+    static String passwordProblem(CharSequence s) {
+        int n = passwordChars(s);
+        return n < MIN_PASSWORD ? "Use at least " + MIN_PASSWORD + " characters. This one has " + n + "." : null;
+    }
+
     static Dialog createFullScreenDialog(Context ctx, int bgColor, int softInputMode) {
         Dialog d = new PageDialog(ctx);
         Window w = d.getWindow();

@@ -1728,6 +1728,21 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 @Override
                 public void onChildDraw(@NonNull Canvas c, @NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder vh,
                                         float dX, float dY, int actionState, boolean isActive) {
+                    if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && dragRow != null && !isActive
+                            && !handedOff) {
+                        // Let go, the row settles into the indent it lands at, a subtask's or the top level's, not
+                        // the one it was picked up at, so the list drawn again afterwards doesn't move it.
+                        Context ctx = rv.getContext();
+                        float indent = UiStyle.dp(ctx, 38);
+                        float goal = cancelled ? 0f
+                                : (targetParent != null ? indent : 0) - (dragRow.isSubtask ? indent : 0);
+                        shownOffset += (goal - shownOffset) * .35f;
+                        if (Math.abs(goal - shownOffset) < 1f) shownOffset = goal;
+                        else rv.postInvalidateOnAnimation();
+                        float lean = Math.max(-UiStyle.dp(ctx, 12), Math.min(UiStyle.dp(ctx, 12), dX * .25f));
+                        super.onChildDraw(c, rv, vh, shownOffset + lean, dY, actionState, isActive);
+                        return;
+                    }
                     if (actionState != ItemTouchHelper.ACTION_STATE_DRAG || dragRow == null || !isActive) {
                         super.onChildDraw(c, rv, vh, dX, dY, actionState, isActive);
                         return;
@@ -1933,6 +1948,20 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     }
                     boolean placeChanged = dragFrom != -1 && dragTo != -1 && dragFrom != dragTo;
                     boolean parentChanged = moved.type == ITEM_TASK && !java.util.Objects.equals(parent, origParent);
+                    if (parentChanged && vh.itemView instanceof ViewGroup) {
+                        // Its contents stay where they settled until the row is drawn again with its new indent,
+                        // which replaces them; the list's own move animation would slide the row itself back
+                        // first. Should the new indent not come, they slide back.
+                        float indent = UiStyle.dp(rv.getContext(), 38);
+                        float landed = (parent != null ? indent : 0) - (moved.isSubtask ? indent : 0);
+                        ViewGroup row = (ViewGroup) vh.itemView;
+                        for (int k = 0; k < row.getChildCount(); k++) {
+                            View part = row.getChildAt(k);
+                            part.setTranslationX(landed);
+                            part.animate().translationX(0f).setStartDelay(1500).setDuration(160)
+                                    .setInterpolator(EASE_MOVE).start();
+                        }
+                    }
                     if (placeChanged || parentChanged) {
                         if (hapticsEnabled) vh.itemView.performHapticFeedback(HapticFeedbackConstants.GESTURE_END);
                         String parentArg = moved.type == ITEM_TASK ? (parent != null ? parent : "") : null;

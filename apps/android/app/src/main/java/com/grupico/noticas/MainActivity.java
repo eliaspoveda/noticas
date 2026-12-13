@@ -621,6 +621,7 @@ public final class MainActivity extends Activity
         lastRenderedCategoryId = activeCatId;
 
         boolean showingNewList = false;
+        boolean listMoved = false;
         if (listCount > 0 && pendingShowListId != null && indexOfListOrMinus(lists, pendingShowListId) >= 0) {
             // A list just made on the New list page is shown, as the web's showList does.
             currentListIndex = indexOfListOrMinus(lists, pendingShowListId);
@@ -630,8 +631,13 @@ public final class MainActivity extends Activity
             showingNewList = true;
         } else if (listCount > 0) {
             String savedListId = getSavedActiveListId(activeCatId);
+            int savedAt = indexOfListOrMinus(lists, savedListId);
             if (categoryChanged) {
                 currentListIndex = indexOfList(lists, savedListId);
+            } else if (savedAt >= 0 && savedAt != currentListIndex) {
+                // The open list moved, as when the lists are reordered: it stays open, as the web's showList keeps it.
+                currentListIndex = savedAt;
+                listMoved = true;
             } else {
                 currentListIndex = Math.max(0, Math.min(currentListIndex, listCount - 1));
             }
@@ -653,7 +659,7 @@ public final class MainActivity extends Activity
         } else {
             emptyCategoryView.setVisibility(View.GONE);
             boardRecycler.setVisibility(View.VISIBLE);
-            if (!tabletMode && (categoryChanged || showingNewList)) {
+            if (!tabletMode && (categoryChanged || showingNewList || listMoved)) {
                 final int target = currentListIndex;
                 boardRecycler.post(() -> {
                     boardLayoutManager.scrollToPositionWithOffset(target, 0);
@@ -1134,6 +1140,20 @@ public final class MainActivity extends Activity
                 activeList.optString("name", "List"),
                 "notes".equals(activeList.optString("kind")),
                 !activeList.optString("sharedId").isEmpty());
+    }
+
+    @Override
+    public void onMoveList(String listId, String afterListId) {
+        if (currentCategory == null) return;
+        try {
+            JSONObject act = new JSONObject()
+                    .put("type", "list.move")
+                    .put("id", listId)
+                    .put("categoryId", currentCategory.optString("id"));
+            if (afterListId == null) act.put("first", true);
+            else act.put("after", afterListId);
+            dispatch(act);
+        } catch (JSONException ignored) {}
     }
 
     @Override

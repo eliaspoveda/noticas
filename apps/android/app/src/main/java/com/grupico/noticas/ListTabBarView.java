@@ -33,6 +33,8 @@ public final class ListTabBarView extends LinearLayout {
         void onAddList();
         void onOpenCurrentListMenu(View anchor);
         void onReorderLists();
+        /** Moves a list among the category's lists: after afterListId, or first when it is null. */
+        void onMoveList(String listId, String afterListId);
     }
 
     private final float density;
@@ -44,6 +46,7 @@ public final class ListTabBarView extends LinearLayout {
 
     private final List<FrameLayout> tabViews = new ArrayList<>();
     private final List<TextView> tabLabels = new ArrayList<>();
+    private final List<String> tabIds = new ArrayList<>();
     private ThemePalette palette;
     private UiStyle.Fonts fonts;
     private boolean hapticsEnabled = true;
@@ -134,6 +137,7 @@ public final class ListTabBarView extends LinearLayout {
         strip.removeAllViews();
         tabViews.clear();
         tabLabels.clear();
+        tabIds.clear();
 
         int count = lists != null ? lists.length() : 0;
         if (count == 0) {
@@ -189,15 +193,11 @@ public final class ListTabBarView extends LinearLayout {
                 if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 listener.onSelectList(idx, listId);
             });
-            tab.setOnLongClickListener(v -> {
-                if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                listener.onReorderLists();
-                return true;
-            });
 
             strip.addView(tab, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, tabH));
             tabViews.add(tab);
             tabLabels.add(tv);
+            tabIds.add(listId);
         }
 
         // Inline '+' button immediately after the last list tab
@@ -254,6 +254,129 @@ public final class ListTabBarView extends LinearLayout {
             setOrientation(HORIZONTAL);
             setGravity(Gravity.CENTER_VERTICAL);
             indicatorPaint.setStyle(Paint.Style.FILL);
+        }
+
+        // drag.js list tabs: a tab held still for 350ms lifts and slides along the strip, the others making way in
+        // 190ms; let go where it is, a hold that never moved opens Reorder lists instead (onTabHold).
+        private final android.view.animation.Interpolator ease =
+                new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f);
+        private float downX, downY;
+        private int pressed = -1, dragTo = -1;
+        private boolean dragging, moved;
+        private Runnable hold;
+        private final float slop = android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
+
+        private int tabAt(float x, float y) {
+            for (int i = 0; i < tabViews.size(); i++) {
+                View t = tabViews.get(i);
+                if (x >= t.getLeft() && x < t.getRight() && y >= t.getTop() && y < t.getBottom()) return i;
+            }
+            return -1;
+        }
+
+        private void cancelHold() {
+            if (hold != null) removeCallbacks(hold);
+            hold = null;
+        }
+
+        private float shiftFor(int i, int from, int to, float w) {
+            if (i == from) return 0;
+            if (to > from && i > from && i <= to) return -w;
+            if (to < from && i < from && i >= to) return w;
+            return 0;
+        }
+
+        @Override
+        public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+            switch (ev.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    cancelHold();
+                    dragging = false;
+                    moved = false;
+                    downX = ev.getX();
+                    downY = ev.getY();
+                    pressed = tabAt(ev.getX(), ev.getY());
+                    if (pressed >= 0) {
+                        hold = () -> {
+                            hold = null;
+                            // The tab under the finger stops being pressed; from here the strip has the touch.
+                            android.view.MotionEvent cancel = android.view.MotionEvent.obtain(ev);
+                            cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
+                            super.dispatchTouchEvent(cancel);
+                            cancel.recycle();
+                            dragging = true;
+                            dragTo = pressed;
+                            getParent().requestDisallowInterceptTouchEvent(true);
+                            View t = tabViews.get(pressed);
+                            if (hapticsEnabled) t.performHapticFeedback(UiStyle.haptic("pickup"));
+                            t.setElevation(UiStyle.dp(getContext(), 6));
+                            t.setBackgroundColor(palette.background);
+                            t.animate().scaleX(1.06f).scaleY(1.06f).setDuration(160).setInterpolator(ease).start();
+                        };
+                        postDelayed(hold, 350);
+                    }
+                    break;
+                case android.view.MotionEvent.ACTION_MOVE: {
+                    if (!dragging) {
+                        if (Math.abs(ev.getX() - downX) > slop || Math.abs(ev.getY() - downY) > slop) cancelHold();
+                        break;
+                    }
+                    if (Math.abs(ev.getX() - downX) > slop) moved = true;
+                    View t = tabViews.get(pressed);
+                    float dx = ev.getX() - downX;
+                    t.setTranslationX(dx);
+                    float center = (t.getLeft() + t.getRight()) / 2f + dx;
+                    int to = pressed;
+                    for (int i = 0; i < tabViews.size(); i++) {
+                        if (i == pressed) continue;
+                        View o = tabViews.get(i);
+                        float oc = (o.getLeft() + o.getRight()) / 2f;
+                        if (i > pressed && center > oc) to = Math.max(to, i);
+                        if (i < pressed && center < oc) to = Math.min(to, i);
+                    }
+                    if (to != dragTo) {
+                        dragTo = to;
+                        if (hapticsEnabled) performHapticFeedback(UiStyle.haptic("slot"));
+                        for (int i = 0; i < tabViews.size(); i++) {
+                            if (i == pressed) continue;
+                            tabViews.get(i).animate().translationX(shiftFor(i, pressed, to, t.getWidth()))
+                                    .setDuration(190).setInterpolator(ease).start();
+                        }
+                    }
+                    return true;
+                }
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL: {
+                    cancelHold();
+                    if (!dragging) break;
+                    dragging = false;
+                    final int from = pressed, to = dragTo;
+                    View t = tabViews.get(from);
+                    t.setElevation(0);
+                    boolean up = ev.getActionMasked() == android.view.MotionEvent.ACTION_UP;
+                    if (!moved || from == to || !up) {
+                        for (View o : tabViews) o.animate().translationX(0).setDuration(190).setInterpolator(ease).start();
+                        t.animate().scaleX(1f).scaleY(1f).translationX(0).setDuration(190).setInterpolator(ease)
+                                .withEndAction(() -> t.setBackground(null)).start();
+                        if (!moved && up) listener.onReorderLists();
+                        return true;
+                    }
+                    float landing = to > from ? tabViews.get(to).getRight() - t.getRight()
+                            : tabViews.get(to).getLeft() - t.getLeft();
+                    if (hapticsEnabled) t.performHapticFeedback(HapticFeedbackConstants.GESTURE_END);
+                    String id = tabIds.get(from);
+                    // Its new neighbour on the left, counted without the moved tab.
+                    List<String> order = new ArrayList<>(tabIds);
+                    order.remove(from);
+                    order.add(to, id);
+                    String after = to > 0 ? order.get(to - 1) : null;
+                    t.animate().scaleX(1f).scaleY(1f).translationX(landing).setDuration(190).setInterpolator(ease)
+                            .withEndAction(() -> listener.onMoveList(id, after)).start();
+                    return true;
+                }
+            }
+            if (dragging) return true;
+            return super.dispatchTouchEvent(ev);
         }
 
         void setIndicatorState(int pos, float offset, int color) {

@@ -42,7 +42,10 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
       top level and goes past another's subtasks), a 350ms hold to pick up whatever the phone's long-press
       delay. Open: placeholder gap,
       nesting arrow, drop into/out of Completed, hold over a tab/category 500ms to open it, edge
-      paging 650ms; haptics pickup/slot/confirm. List tabs draggable (tabs shift 190ms).
+      paging 650ms. List tabs are draggable: a 350ms hold lifts a tab, the others make way in 190ms, and a hold that
+      never moves opens Reorder lists (drag.js onTabHold). After any list reorder the open list stays open (it used to
+      jump to whichever list took its place), and a page given another list redraws (an off-screen page kept showing
+      the old list's rows).
 - [x] Tapping a list tab glides straight to it (190-310ms); native passed every list.
 - [x] Swipe between lists: 30% or 0.3px/ms fling, one list at most; step haptic on landing.
 - [x] Completed section opens 300ms cubic(.2,0,0,1) / closes 240ms, triangle rotates, "Show more" after 100.

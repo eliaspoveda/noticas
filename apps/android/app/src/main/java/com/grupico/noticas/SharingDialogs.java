@@ -271,6 +271,15 @@ final class SharingDialogs {
 
     static void showCategorySharingDialog(Context ctx, JSONObject catObj, Host host) {
         if (catObj == null) return;
+        String sharedCatId = catObj.optString("sharedCategoryId", "");
+        JSONObject sc = catObj.optJSONObject("sharedCategory");
+        boolean owner = sharedCatId.isEmpty() || (sc != null && host.accountId().equals(sc.optString("owner")));
+        ShareListDialog.showCategory(ctx, host, catObj.optString("id"), catObj.optString("name", "Category"), sharedCatId, owner);
+    }
+
+    @SuppressWarnings("unused")
+    private static void showCategorySharingDialogOld(Context ctx, JSONObject catObj, Host host) {
+        if (catObj == null) return;
         String catId = catObj.optString("id");
         String catName = catObj.optString("name", "Category");
         String sharedCatId = catObj.optString("sharedCategoryId", "");

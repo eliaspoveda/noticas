@@ -31,8 +31,9 @@ final class ShareListDialog {
     private final SharingDialogs.Host host;
     private final ThemePalette p;
     private final UiStyle.Fonts fonts;
-    private final String listId;
+    private final String listId;       // the category's id for a category
     private final String listName;
+    private final boolean category;
     private String sharedId;
     private boolean owner;
     private JSONArray people;          // null while being read
@@ -50,8 +51,10 @@ final class ShareListDialog {
     private EditText ownName;
     private TextView error;
 
-    private ShareListDialog(Context ctx, SharingDialogs.Host host, String listId, String listName, String sharedId, boolean owner) {
+    private ShareListDialog(Context ctx, SharingDialogs.Host host, String listId, String listName, String sharedId, boolean owner,
+                            boolean category) {
         this.ctx = ctx;
+        this.category = category;
         this.host = host;
         this.p = host.palette();
         this.fonts = new UiStyle.Fonts(host.monoFont());
@@ -114,7 +117,16 @@ final class ShareListDialog {
     }
 
     static void show(Context ctx, SharingDialogs.Host host, String listId, String listName, String sharedId, boolean owner) {
-        ShareListDialog d = new ShareListDialog(ctx, host, listId, listName, sharedId, owner);
+        open(new ShareListDialog(ctx, host, listId, listName, sharedId, owner, false));
+    }
+
+    /** The web's Share category page (shareCategoryDialogHTML): the same page, said of a category. */
+    static void showCategory(Context ctx, SharingDialogs.Host host, String categoryId, String name, String sharedCategoryId, boolean owner) {
+        open(new ShareListDialog(ctx, host, categoryId, name, sharedCategoryId, owner, true));
+    }
+
+    private static void open(ShareListDialog d) {
+        String sharedId = d.sharedId;
         d.render();
         UiStyle.show(d.dialog);
         if (!sharedId.isEmpty()) d.loadPeople();
@@ -132,7 +144,12 @@ final class ShareListDialog {
         email = null;
         ownName = null;
 
-        if (shared() && !owner) {
+        if (category) {
+            addText(shared() && !owner ? (from.isEmpty() ? "Someone" : from) + " shared this category with you. Everyone in it can change its lists."
+                    : shared() ? "Everyone here sees every list in this category and can change them."
+                    : "Everyone you invite sees every list in this category, and can add, rename, reorder, delete and restore its lists.", 0);
+            if (!shared()) addText("Repeating reminders in it stop repeating, and its lists can no longer change between tasks and notes.", 12);
+        } else if (shared() && !owner) {
             addText(from.isEmpty() ? "This list was shared with you." : from, 0);
         } else {
             addText(shared() ? "Everyone on this list can see and change everything in it."
@@ -142,7 +159,7 @@ final class ShareListDialog {
         if (!shared() || owner) {
             email = field("Their email address", "name@example.com",
                     InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, typed);
-            if (host.accountName().isEmpty()) {
+            if (!category && host.accountName().isEmpty()) {
                 ownName = field("Your name (optional)", null,
                         InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS, typedName);
             }
@@ -166,7 +183,7 @@ final class ShareListDialog {
             primary("Done", v -> dialog.dismiss());
             return;
         }
-        if (shared()) {
+        if (shared() && !category) {
             // As the web's actions wrap in a 350px dialog: Delete for everyone… and Done, then Invite under them.
             Button del = textButton("Delete for everyone…", p.danger);
             del.setPadding(dp(6), 0, dp(6), 0);
@@ -179,7 +196,7 @@ final class ShareListDialog {
         close.setPadding(dp(20), 0, dp(20), 0);
         close.setOnClickListener(v -> dialog.dismiss());
         actions.addView(close, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(43)));
-        if (shared()) actions = actionRow(8);
+        if (shared() && !category) actions = actionRow(8);
         Button submit = primary(shared() ? "Invite" : "Share", v -> submit());
         submit.setEnabled(!busy);
         submit.setAlpha(busy ? .6f : 1f);
@@ -198,7 +215,7 @@ final class ShareListDialog {
     private void addPeople() {
         LinearLayout list = new LinearLayout(ctx);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.setContentDescription("People on this list");
+        list.setContentDescription(category ? "People in this category" : "People on this list");
         if (people == null || people.length() == 0) {
             list.addView(personRow(null, null, people == null ? "Loading…" : "Nobody else yet.", null, false));
         } else {
@@ -208,9 +225,9 @@ final class ShareListDialog {
                 String state = m.optString("state");
                 String label;
                 switch (state) {
-                    case "accepted": label = "On the list"; break;
+                    case "accepted": label = category ? "In the category" : "On the list"; break;
                     case "invited": label = "Invited"; break;
-                    case "missing": label = "Not on the list"; break;
+                    case "missing": label = category ? "Not in the category" : "Not on the list"; break;
                     case "removing": label = "Being removed…"; break;
                     case "pending": label = "Invited, not on Noticas yet"; break;
                     default: label = "";
@@ -273,7 +290,10 @@ final class ShareListDialog {
 
     private void loadPeople() {
         try {
-            host.runShareAction(new JSONObject().put("type", "list_members").put("sharedId", sharedId), r -> {
+            JSONObject load = category
+                    ? new JSONObject().put("type", "category_members").put("sharedCategoryId", sharedId)
+                    : new JSONObject().put("type", "list_members").put("sharedId", sharedId);
+            host.runShareAction(load, r -> {
                 if (!dialog.isShowing()) return;
                 if (!r.optBoolean("ok")) {
                     people = new JSONArray();
@@ -284,7 +304,7 @@ final class ShareListDialog {
                 owner = r.optBoolean("isOwner", owner);
                 if (!owner) {
                     String who = person(r.optString("ownerName"), r.optString("ownerEmail"));
-                    from = who.isEmpty() ? "" : who + " shared this list with you.";
+                    from = category || who.isEmpty() ? who : who + " shared this list with you.";
                 }
                 people = r.optJSONArray("members");
                 if (people == null) people = new JSONArray();
@@ -317,10 +337,14 @@ final class ShareListDialog {
         String name = ownName != null ? ownName.getText().toString().trim() : "";
         Runnable invite = () -> {
             try {
-                JSONObject a = shared()
+                JSONObject a = category
+                        ? (shared() ? new JSONObject().put("type", "invite_category").put("sharedCategoryId", sharedId)
+                                : new JSONObject().put("type", "share_category").put("categoryId", listId))
+                        : shared()
                         ? new JSONObject().put("type", "invite_list").put("sharedId", sharedId)
                         : new JSONObject().put("type", "share_list").put("listId", listId);
-                a.put("email", address).put("role", "editor");
+                a.put("email", address);
+                if (!category) a.put("role", "editor");
                 host.runShareAction(a, r -> {
                     busy = false;
                     if (!dialog.isShowing()) return;
@@ -329,10 +353,13 @@ final class ShareListDialog {
                         showError(r.optString("error", "Couldn’t reach Noticas. Check your connection and try again."));
                         return;
                     }
-                    if (!shared()) sharedId = r.optString("sharedId", sharedId);
+                    if (!shared()) sharedId = r.optString(category ? "sharedCategoryId" : "sharedId", sharedId);
                     owner = true;
                     String st = r.optString("inviteStatus", "invited");
-                    notice = "pending".equals(st)
+                    notice = category
+                            ? ("pending".equals(st) ? address + " is already invited. They are not on Noticas yet: once they sign up with this address, the list reaches them."
+                                    : "Invite: " + address)
+                            : "pending".equals(st)
                             ? "Invited. They are not on Noticas yet: once they sign up with this address, the list reaches them."
                             : "Invite sent.";
                     highlight = address;
@@ -353,6 +380,25 @@ final class ShareListDialog {
     }
 
     private void confirmRemove(JSONObject person) {
+        if (category) {
+            // A category's page takes someone off at once, as the web's does.
+            try {
+                host.runShareAction(new JSONObject().put("type", "remove_category_member")
+                        .put("sharedCategoryId", sharedId).put("memberId", person.optString("id")), r -> {
+                    if (!dialog.isShowing()) return;
+                    if (!r.optBoolean("ok")) {
+                        showError(r.optString("error", "Couldn’t reach Noticas. Check your connection and try again."));
+                        return;
+                    }
+                    highlight = "";
+                    notice = "";
+                    people = null;
+                    render();
+                    loadPeople();
+                });
+            } catch (JSONException ignored) {}
+            return;
+        }
         String who = person(person.optString("name"), person.optString("email"));
         boolean pending = "pending".equals(person.optString("state"));
         UiStyle.showConfirmDialog(ctx, p, fonts, "Remove this person?",

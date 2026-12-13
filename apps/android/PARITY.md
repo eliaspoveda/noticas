@@ -56,10 +56,12 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
 - [x] Swipe between lists: 30% or 0.3px/ms fling, one list at most; step haptic on landing.
 - [x] Completed section opens 300ms cubic(.2,0,0,1) / closes 240ms, triangle rotates, "Show more" after 100.
 - [x] Category bar pulse and pressed --hover on the other tabs: highlight .6→1.08→1 with fade, icon 1→1.16→1 (340ms); pressed --hover on other tabs.
-- [~] Banners: the sound question matches (the only banner the demo build can show). What's new never shows while the
-      web changelog is empty, and the web shows no notification prompt on Android. Open (signed-in build): share invite
-      at the top under the tabs with Accept/Decline, pulse + chime; recovery reminder, storage warning, sync/update
-      notices.
+- [x] Banners: the sound question; the share invite floats 8px under the list tabs as the web's #share-invite
+      (panel colour, 2px accent ring, slides down 12px, pulses twice with the shareInvite chime 260ms in), says who
+      shared what and how many more wait, Accept asks "Add to category" when there is more than one, Decline, Take
+      over / No thanks for a handover; the answer then shows for 6s with Show. The recovery code reminder comes a week
+      after sign-up while the server has no code, opens Recovery code, and stays dismissed. What's new never shows while
+      the web changelog is empty, and the web shows no notification prompt on Android.
 - [x] Popover menus: --ease interpolator, pivot at anchor edge, 105ms ease-in exit. Dialogs: dialog-in 200ms.
 - [x] Settings page push/pop 260ms cubic(.2,.75,.25,1) both ways with outgoing page; panel slides in from right 260ms,
       out 200ms. Theme change: growing square reveal 1200ms.
@@ -93,12 +95,20 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
       and the footer "© year Grupico · Appearance · About" (16px apart, text buttons 6px padded). Appearance and About
       open as the web's bordered dialogs over the landing (12px from the edges, 2px accent ring, 44% backdrop that
       closes on a tap, About 350px wide), not a full-screen settings page.
-- [~] Account: done (compiled, not seen: the signed-in build talks to the real backend): new passwords need 15
-      characters as on the web, with the live hint "Use at least 15 characters." / "N of 15 characters" / "✓ Long
-      enough" on sign-up, recovery and Change password, and "This one has N." when too short. Open: rows that open pages (Name, Email change, Change password, Recovery code), sign-out dialog text,
-      delete account page with password; password minimum 15 with live hint and confirm field; sign-up email code;
-      Forgot password flow; recovery code create/confirm-saved flow.
-- [ ] Sharing: invite banner, compact share dialog wording, no role picker / "Stop sharing (keep for me)".
+- [x] Account (seen on the emulator against a local Supabase stack): the web's rows (Name, Email, Change password,
+      Recovery code, Sign out, Delete account) open its pages: name; email change with a code to each address; change
+      password with Forgot password? → reset code → recovery code; recovery code create, "I saved" check and saved
+      card; delete with password and "Export a backup first". Sign-up, sign-in, email codes (resumed for 10 minutes
+      after leaving the app), forgot password and the recovery screens as the web's, password fields masked, new
+      passwords 15 characters with the live hint. Text is drawn with the WebView's unrounded glyph widths, so lines
+      wrap where the old app's did.
+- [x] Sharing: Share list as the web's compact page (people with On the list / Invited / Not on Noticas yet and
+      Remove, the email field, "Invite sent." with the person's row lit, Delete for everyone… / Done / Invite wrapping
+      as in a 350px dialog), no role picker and no "Stop sharing (keep for me)"; the recipient's page says who shared it.
+      Delete list… asks "Delete for me" for a list shared with you, and its owner who to ask to take it over, the
+      request that waits, or Delete for everyone. Share category uses the same page (the web's phone layout opens it
+      only from the keyboard's category menu, so neither app shows it on a phone). Discard, delete-forever and Sign out
+      ask with the web's .discard-confirmation (red words, no fill).
 - [x] Task/note page: description one 44px line that grows, title on 28.6px lines with no cap, 38px text
       indent, list name 600 and a note's place muted, long reminder format, date-only overdue at 09:00, repeat summary
       with weekdays, bullets on the soft keyboard ("- " → "• ", Enter continues or ends, Backspace takes the bullet),
@@ -113,10 +123,11 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
       note text at 13px in ink; the tab strip's 48px tabs, gap under the title, 12px right inset and edge fade.
 - [x] Haptics: confirm only on complete; step (SEGMENT_TICK) on list landing and category change; pickup and slot
       in drags, as the WebView bridge mapped them.
-- [~] Back button order (W app.js:7239-7256): with nothing open, Back sends the app to the background (moveTaskToBack)
+- [x] Back button order (W app.js:7239-7256): with nothing open, Back sends the app to the background (moveTaskToBack)
       as the WebView app did, instead of closing it; a list's rename takes Back first; pages, dialogs, menus, the
       reminder picker, search and the category editor's dirty check each handle their own Back. Back during a task
-      drag, a list tab's drag or a category's drag in the manager cancels it, everything staying where it was (noticasBack). Open: sign-in → landing (auth build).
+      drag, a list tab's drag or a category's drag in the manager cancels it, everything staying where it was
+      (noticasBack). On the auth screens: Forgot password → Sign in → landing, Create account → landing.
 
 ## Also fixed on the way
 - Actions the Rust core rejected, so the change silently did nothing: `haptics.set` (now `haptics`), `list.sort` with
@@ -128,6 +139,12 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
   ("Fri, 18 Dec") and the repeat summary names its weekdays.
 - Completed shows "Show more" past 100 instead of cutting the list off.
 - Search read fields the core doesn't send, so excerpts never showed and note results opened as tasks.
+
+- Deleting a shared list for everyone (or a shared category) pushed every other shared list empty: the workspace
+  upload strips shared lists' tasks from the store, and the snapshot of local edits was taken after it. Now taken
+  before (crates/noticas-android sharing.rs, sync_and_return_board_from).
+- A change from the core while a row cross-faded could crash the board (RecyclerView "Tmp detached view"); rows now
+  redraw in place, as the web's do.
 
 ## Left as is, on purpose
 - Sign-out: the native app deletes this device's copy when signing out, so unsynced changes are lost; the web keeps

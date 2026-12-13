@@ -71,6 +71,21 @@ final class PopoverMenus {
         x = Math.max(edgeMargin, Math.min(x, screenW - menuW - edgeMargin));
         int y = flipUp ? Math.max(edgeMargin, loc[1] - menuH - gap) : (loc[1] + anchor.getHeight() + gap);
 
+        // [aria-expanded="true"]: the button that opened the menu stays lit, its 36px toolbar highlight in --hover,
+        // for as long as the menu is open.
+        final android.graphics.drawable.Drawable anchorBackground = anchor.getBackground();
+        int lit = UiStyle.dp(ctx, 36);
+        int insetX = Math.max(0, (anchor.getWidth() - lit) / 2), insetY = Math.max(0, (anchor.getHeight() - lit) / 2);
+        anchor.setBackground(new android.graphics.drawable.InsetDrawable(
+                new ColorDrawable(palette.card), insetX, insetY, insetX, insetY));
+        final Runnable unlight = () -> {
+            anchor.setBackground(anchorBackground);
+            // It was let go of mid-press: settle it at rest rather than where its fade stopped.
+            if (anchorBackground != null) {
+                anchorBackground.setState(anchor.getDrawableState());
+                anchorBackground.jumpToCurrentState();
+            }
+        };
         final float collapsedY = UiStyle.dp(ctx, flipUp ? 4 : -4);
         // Closing folds the menu back toward where it came from, 105ms ease-in (app.js closeMenu).
         PopupWindow pw = new PopupWindow(content, menuW, menuH, true) {
@@ -78,6 +93,7 @@ final class PopoverMenus {
 
             @Override
             public void dismiss() {
+                unlight.run();
                 if (closing || !content.isAttachedToWindow()) {
                     super.dismiss();
                     return;
@@ -180,7 +196,8 @@ final class PopoverMenus {
 
         TextView tv = new TextView(ctx);
         tv.setText(label);
-        tv.setTypeface(selected ? fonts.semiBold : fonts.regular);
+        // .list-sort-menu marks the chosen order with its tick alone, in the same weight as the others.
+        tv.setTypeface(fonts.regular);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         tv.setTextColor(p.foreground);
         row.addView(tv);

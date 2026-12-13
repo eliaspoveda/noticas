@@ -93,6 +93,7 @@ final class SettingsAndScreens {
 
         JSONArray searchSync(String query);
         void jumpToItem(String categoryId, String listId, String taskId, boolean isNote);
+        void showListWhenAdded(String listId);
         void openSharingOffers();
         void openCategorySharing(JSONObject category);
         void requestExportBackup(String format);
@@ -2405,7 +2406,7 @@ final class SettingsAndScreens {
             public void onBackPressed() {
                 if (nameRef[0] != null && !nameRef[0].getText().toString().trim().isEmpty()) {
                     UiStyle.showConfirmDialog(ctx, p, fonts,
-                            "Discard new list?", "You have unsaved changes.", "Keep editing", "Discard", true, this::dismiss);
+                            "Discard these changes?", "Your unsaved edits will be lost.", "Keep editing", "Discard", true, this::dismiss);
                 } else {
                     dismiss();
                 }
@@ -2420,65 +2421,99 @@ final class SettingsAndScreens {
             w.setStatusBarColor(p.background);
             w.setNavigationBarColor(p.background);
         }
+        UiStyle.fitSystemBars(dlg, p.background);
 
         LinearLayout shell = buildSettingsPageShell(ctx, host, "New list", true, dlg::onBackPressed, null);
 
+        // .new-list-page .compact-dialog-body: label 13px/500 4px above a 49px field, the kind picker 32px below.
         LinearLayout body = new LinearLayout(ctx);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
+        body.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
 
-        body.addView(fieldLabel(ctx, p, fonts, "List name"));
-        EditText nameInput = styledInput(ctx, p, fonts, "e.g. Groceries, Ideas…", "",
+        body.addView(newListLabel(ctx, p, fonts, "List name", 0));
+        EditText nameInput = styledInput(ctx, p, fonts, "", "",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         nameInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(40)});
+        nameInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        nameInput.setBackground(UiStyle.sharpBox(p.background, p.fieldLine, UiStyle.dp(ctx, 1)));
+        nameInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
         nameRef[0] = nameInput;
-        body.addView(nameInput, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 48)));
+        body.addView(nameInput, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 49)));
 
-        body.addView(sectionHeader(ctx, p, fonts, "This list holds"));
+        body.addView(newListLabel(ctx, p, fonts, "This list holds", 32));
         LinearLayout kindRow = new LinearLayout(ctx);
         kindRow.setOrientation(LinearLayout.HORIZONTAL);
 
+        // .theme-option: auto width, 44px, 16px across; the chosen one --accent 16% with a 1px accent edge.
         final TextView[] pills = new TextView[2];
         final Runnable refreshKind = () -> {
-            boolean isTasks = "tasks".equals(chosenKind[0]);
-            pills[0].setBackground(UiStyle.sharpBox(isTasks ? p.accentTint : p.surface, isTasks ? p.accent : p.selection, UiStyle.dp(ctx, isTasks ? 2 : 1)));
-            pills[0].setTextColor(isTasks ? p.foreground : p.muted);
-            pills[0].setTypeface(isTasks ? fonts.bold : fonts.regular);
-            pills[1].setBackground(UiStyle.sharpBox(!isTasks ? p.accentTint : p.surface, !isTasks ? p.accent : p.selection, UiStyle.dp(ctx, !isTasks ? 2 : 1)));
-            pills[1].setTextColor(!isTasks ? p.foreground : p.muted);
-            pills[1].setTypeface(!isTasks ? fonts.bold : fonts.regular);
+            for (int i = 0; i < 2; i++) {
+                boolean on = (i == 0) == "tasks".equals(chosenKind[0]);
+                pills[i].setBackground(UiStyle.sharpBox(
+                        on ? androidx.core.graphics.ColorUtils.setAlphaComponent(p.accent, 41) : 0x00000000,
+                        on ? p.accent : p.line, UiStyle.dp(ctx, 1)));
+                pills[i].setTextColor(on ? p.foreground : p.muted);
+                pills[i].setTypeface(fonts.regular);
+            }
         };
-
         pills[0] = choicePill(ctx, p, fonts, "Tasks", true, () -> { chosenKind[0] = "tasks"; refreshKind.run(); });
         pills[1] = choicePill(ctx, p, fonts, "Notes", false, () -> { chosenKind[0] = "notes"; refreshKind.run(); });
-        kindRow.addView(pills[0], new LinearLayout.LayoutParams(0, UiStyle.dp(ctx, 46), 1f));
-        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, UiStyle.dp(ctx, 46), 1f);
-        nlp.leftMargin = UiStyle.dp(ctx, 10);
-        kindRow.addView(pills[1], nlp);
+        for (int i = 0; i < 2; i++) {
+            pills[i].setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            pills[i].setPadding(UiStyle.dp(ctx, 16), 0, UiStyle.dp(ctx, 16), 0);
+            pills[i].setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 44));
+            if (i > 0) plp.leftMargin = UiStyle.dp(ctx, 12);
+            kindRow.addView(pills[i], plp);
+        }
+        refreshKind.run();
         body.addView(kindRow);
 
         shell.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Bottom-right "Create" primary button
+        // Create, bottom right, waits for a name.
         LinearLayout footer = new LinearLayout(ctx);
         footer.setOrientation(LinearLayout.HORIZONTAL);
         footer.setGravity(Gravity.END);
-        footer.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
+        footer.setPadding(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 15));
 
         Button createBtn = new Button(ctx);
         createBtn.setText("Create");
         UiStyle.stylePrimaryButton(createBtn, ctx, p, fonts);
-        createBtn.setOnClickListener(v -> {
+        createBtn.setMinHeight(UiStyle.dp(ctx, 48));
+        createBtn.setMinimumHeight(UiStyle.dp(ctx, 48));
+        createBtn.setMinWidth(0);
+        createBtn.setMinimumWidth(0);
+        Runnable syncCreate = () -> {
+            boolean ok = !nameInput.getText().toString().trim().isEmpty();
+            createBtn.setEnabled(ok);
+            createBtn.setAlpha(ok ? 1f : .45f);
+        };
+        syncCreate.run();
+        nameInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) { syncCreate.run(); }
+        });
+        Runnable create = () -> {
             String name = nameInput.getText().toString().trim();
             if (name.isEmpty()) return;
+            String listId = java.util.UUID.randomUUID().toString();
             try {
+                host.showListWhenAdded(listId);
                 host.dispatch(new JSONObject()
                         .put("type", "list.add")
                         .put("categoryId", categoryId)
+                        .put("id", listId)
                         .put("name", name)
                         .put("kind", chosenKind[0]));
             } catch (JSONException ignored) {}
             dlg.dismiss();
+        };
+        createBtn.setOnClickListener(v -> create.run());
+        nameInput.setOnEditorActionListener((v, actionId, ev) -> {
+            create.run();
+            return true;
         });
         footer.addView(createBtn);
         shell.addView(footer);
@@ -2486,6 +2521,16 @@ final class SettingsAndScreens {
         dlg.setContentView(shell);
         dlg.show();
         nameInput.requestFocus();
+    }
+
+    private static TextView newListLabel(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String text, int topDp) {
+        TextView tv = new TextView(ctx);
+        tv.setText(text);
+        tv.setTypeface(fonts.medium);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextColor(p.foreground);
+        tv.setPadding(0, UiStyle.dp(ctx, topDp), 0, UiStyle.dp(ctx, 4));
+        return tv;
     }
 
     // =========================================================================

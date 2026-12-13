@@ -1256,7 +1256,7 @@ final class TaskAndNoteScreens {
 
         menuBtn.setOnClickListener(v -> PopoverMenus.showSingleDeleteMenu(v, "Delete task", p, fonts, () -> {
             deletedOrClosed[0] = true;
-            dialog.dismiss();
+            UiStyle.sinkAway(dialog, dialog::dismiss);
             try {
                 host.dispatch(new JSONObject().put("type", "task.delete").put("id", taskId));
             } catch (JSONException ignored) {}
@@ -1503,7 +1503,7 @@ final class TaskAndNoteScreens {
 
         menuBtn.setOnClickListener(v -> PopoverMenus.showSingleDeleteMenu(v, "Delete note", p, fonts, () -> {
             deletedOrClosed[0] = true;
-            dialog.dismiss();
+            UiStyle.sinkAway(dialog, dialog::dismiss);
             try {
                 host.dispatch(new JSONObject().put("type", "task.delete").put("id", noteId));
             } catch (JSONException ignored) {}
@@ -1511,8 +1511,10 @@ final class TaskAndNoteScreens {
 
         backBtn.setOnClickListener(v -> {
             flushOrDelete.run();
+            boolean deleted = deletedOrClosed[0];
             deletedOrClosed[0] = true;
-            UiStyle.shrinkIntoCard(dialog, dialog::dismiss);
+            if (deleted) UiStyle.sinkAway(dialog, dialog::dismiss);
+            else UiStyle.shrinkIntoCard(dialog, dialog::dismiss);
         });
         dialog.setOnDismissListener(d -> {
             UiStyle.revealHiddenCard();

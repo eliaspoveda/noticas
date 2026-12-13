@@ -126,7 +126,7 @@ public final class MainActivity extends Activity
 
     private BoardAdapter boardAdapter;
     private LinearLayoutManager boardLayoutManager;
-    private PagerSnapHelper snapHelper;
+    private ListSnapHelper snapHelper;
     private boolean snapAttached = false;
     private boolean lastTabletMode = false;
 
@@ -454,7 +454,7 @@ public final class MainActivity extends Activity
         boardRecycler.setOverScrollMode(View.OVER_SCROLL_NEVER);
         boardAdapter = new BoardAdapter(palette, fonts, this);
         boardRecycler.setAdapter(boardAdapter);
-        snapHelper = new PagerSnapHelper();
+        snapHelper = new ListSnapHelper(this);
 
         boardRecycler.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
@@ -470,6 +470,10 @@ public final class MainActivity extends Activity
 
             @Override
             public void onScrollStateChanged(@NonNull RecyclerView rv, int newState) {
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                    if (boardGlide != null) boardGlide.cancel();
+                    snapHelper.startDrag(currentListIndex);
+                }
                 if (newState == RecyclerView.SCROLL_STATE_IDLE && !isTabletMode() && snapAttached) {
                     View snapped = snapHelper.findSnapView(boardLayoutManager);
                     if (snapped != null) {
@@ -1001,12 +1005,56 @@ public final class MainActivity extends Activity
 
     // ---- ListTabBarView.Listener ----
 
+    private android.animation.ValueAnimator boardGlide;
+
+    /** Scrolls the board by dx over duration ms with an ease-out cubic; a touch on the board stops it. */
+    private void glideBoardBy(int dx, int duration) {
+        if (boardGlide != null) boardGlide.cancel();
+        boardRecycler.stopScroll();
+        final int[] done = {0};
+        boardGlide = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        boardGlide.setDuration(duration);
+        boardGlide.setInterpolator(ListSnapHelper.EASE_OUT_CUBIC);
+        boardGlide.addUpdateListener(a -> {
+            int to = Math.round(dx * (float) a.getAnimatedValue());
+            boardRecycler.scrollBy(to - done[0], 0);
+            done[0] = to;
+        });
+        boardGlide.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                if (boardGlide == a) boardGlide = null;
+                listTabBar.setScrollPosition(currentListIndex, 0f);
+            }
+        });
+        boardGlide.start();
+    }
+
     @Override
     public void onSelectList(int index, String listId) {
         currentListIndex = index;
         saveActiveListForCurrentCategory();
         if (!isTabletMode()) {
-            boardRecycler.smoothScrollToPosition(index);
+            // The board glides straight to the tapped tab's list, 190ms plus 45ms a list up to 310ms, easing out
+            // (list-navigation.js show), instead of passing each list between.
+            snapHelper.clearDrag();
+            int first = boardLayoutManager.findFirstVisibleItemPosition();
+            View firstView = first != RecyclerView.NO_POSITION ? boardLayoutManager.findViewByPosition(first) : null;
+            int width = boardRecycler.getWidth();
+            if (firstView == null || width == 0) {
+                boardLayoutManager.scrollToPositionWithOffset(index, 0);
+                return;
+            }
+            int dx = (index - first) * width + firstView.getLeft();
+            int pages = Math.round(Math.abs(dx) / (float) width);
+            int duration = Math.min(310, 190 + 45 * Math.abs(dx) / width);
+            if (pages > 3) {
+                // Far lists: start a page short of the target so the glide stays quick.
+                int from = index > first ? index - 1 : index + 1;
+                boardLayoutManager.scrollToPositionWithOffset(from, 0);
+                boardRecycler.post(() -> glideBoardBy((index - from) * width, 310));
+                return;
+            }
+            glideBoardBy(dx, duration);
         } else {
             boardLayoutManager.scrollToPositionWithOffset(index, 0);
             listTabBar.setScrollPosition(index, 0f);

@@ -169,7 +169,8 @@ export function showTaskScreen({
         queueMicrotask(updateSaveButton);
         return true;
       }
-      return apply({ type: 'task.images', taskId: task.id, images }, images.length > imageField.images().length ? t.imageAdded : t.imageRemoved);
+      return apply({ type: 'task.images', taskId: task.id, images }, images.length > imageField.images().length ? t.imageAdded
+        : images.length < imageField.images().length ? t.imageRemoved : t.imageEdited);
     },
   });
   // Pictures shared to Noticas start a new task or note holding them.

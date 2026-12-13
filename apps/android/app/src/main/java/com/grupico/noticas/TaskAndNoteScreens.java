@@ -71,6 +71,8 @@ final class TaskAndNoteScreens {
         void loadImageAsync(String listSharedId, JSONObject imageRef, Consumer<byte[]> onLoaded);
         void pickImagesForEditor(boolean takePhoto, int maxCount, Consumer<List<ImageShrinker.Shrunk>> onPicked);
         void openTaskById(String taskId);
+        /** Keeps an edited picture on this device as a new image and hands back its reference, or null if it couldn't. */
+        void storeEditedImage(Bitmap edited, Consumer<JSONObject> onStored);
     }
 
     private TaskAndNoteScreens() {}
@@ -931,6 +933,15 @@ final class TaskAndNoteScreens {
                             .put("images", curImages[0]));
                 } catch (JSONException ignored) {}
                 refreshImages[0].run();
+            }, (idx, edited) -> {
+                curImages[0] = replaceAtIndex(curImages[0], idx, edited);
+                try {
+                    host.dispatch(new JSONObject()
+                            .put("type", "task.images")
+                            .put("id", taskId)
+                            .put("images", curImages[0]));
+                } catch (JSONException ignored) {}
+                refreshImages[0].run();
             });
             addImgBtn.setVisibility(curImages[0].length() >= 10 ? View.GONE : View.VISIBLE);
         };
@@ -1410,6 +1421,15 @@ final class TaskAndNoteScreens {
                             .put("images", curImages[0]));
                 } catch (JSONException ignored) {}
                 refreshImages[0].run();
+            }, (idx, edited) -> {
+                curImages[0] = replaceAtIndex(curImages[0], idx, edited);
+                try {
+                    host.dispatch(new JSONObject()
+                            .put("type", "task.images")
+                            .put("id", noteId)
+                            .put("images", curImages[0]));
+                } catch (JSONException ignored) {}
+                refreshImages[0].run();
             });
             addImgBtn.setVisibility(curImages[0].length() >= 10 ? View.GONE : View.VISIBLE);
         };
@@ -1572,8 +1592,9 @@ final class TaskAndNoteScreens {
     // =========================================================================
     static void showImageViewer(
             Context ctx, String listSharedId, JSONArray images, int startIndex,
-            Host host, Consumer<Integer> onRemoveAt) {
+            Host host, Consumer<Integer> onRemoveAt, java.util.function.BiConsumer<Integer, JSONObject> onReplaceAt) {
         if (images == null || images.length() == 0) return;
+        final Bitmap[] shownBitmap = {null};
         final int[] curIdx = {Math.max(0, Math.min(startIndex, images.length() - 1))};
         final JSONArray[] curArr = {copyJsonArray(images)};
 
@@ -1598,6 +1619,12 @@ final class TaskAndNoteScreens {
         counter.setTextColor(0xFFFFFFFF);
         counter.setGravity(Gravity.CENTER);
         hdr.addView(counter, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        // Edit opens the picture editor; saved, the edited copy takes the picture's place (image-views.js edit).
+        NoticasIcons.IconView editBtn = new NoticasIcons.IconView(ctx, "edit", 22f, 0xFFFFFFFF);
+        editBtn.setContentDescription("Edit image");
+        editBtn.setVisibility(onReplaceAt != null ? View.VISIBLE : View.GONE);
+        hdr.addView(editBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
 
         NoticasIcons.IconView trashBtn = new NoticasIcons.IconView(ctx, "trash", 22f, 0xFFFFFFFF);
         trashBtn.setContentDescription("Remove image");
@@ -1634,12 +1661,18 @@ final class TaskAndNoteScreens {
             prevBtn.setAlpha(curIdx[0] > 0 ? 1f : 0.35f);
             nextBtn.setAlpha(curIdx[0] < total - 1 ? 1f : 0.35f);
             photo.setImageDrawable(null);
+            shownBitmap[0] = null;
+            editBtn.setAlpha(0.35f);
             JSONObject ref = curArr[0].optJSONObject(curIdx[0]);
             if (ref != null) {
                 host.loadImageAsync(listSharedId, ref, bytes -> {
-                    if (bytes != null && bytes.length > 0) {
+                    if (bytes != null && bytes.length > 0 && ref == curArr[0].optJSONObject(curIdx[0])) {
                         Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-                        if (bmp != null) photo.setImageBitmap(bmp);
+                        if (bmp != null) {
+                            photo.setImageBitmap(bmp);
+                            shownBitmap[0] = bmp;
+                            editBtn.setAlpha(1f);
+                        }
                     }
                 });
             }
@@ -1650,6 +1683,21 @@ final class TaskAndNoteScreens {
         });
         nextBtn.setOnClickListener(v -> {
             if (curIdx[0] < curArr[0].length() - 1) { curIdx[0]++; render.run(); }
+        });
+        editBtn.setOnClickListener(v -> {
+            Bitmap bmp = shownBitmap[0];
+            JSONObject ref = curArr[0].optJSONObject(curIdx[0]);
+            if (bmp == null || ref == null || onReplaceAt == null) return;
+            ImageEditor.show(ctx, bmp, host.fonts(), edited -> host.storeEditedImage(edited, stored -> {
+                if (stored == null || !d.isShowing()) return;
+                int at = -1;
+                for (int i = 0; i < curArr[0].length(); i++) if (curArr[0].opt(i) == ref) at = i;
+                if (at < 0) return;
+                try { curArr[0].put(at, stored); } catch (JSONException ignored) { return; }
+                onReplaceAt.accept(at, stored);
+                curIdx[0] = at;
+                render.run();
+            }));
         });
         trashBtn.setOnClickListener(v -> {
             int removed = curIdx[0];
@@ -1981,7 +2029,8 @@ final class TaskAndNoteScreens {
 
     private static void populateImageGallery(
             Context ctx, LinearLayout strip, String listSharedId, JSONArray images, int sizeDp,
-            ThemePalette p, Host host, Consumer<Integer> onRemoveAt) {
+            ThemePalette p, Host host, Consumer<Integer> onRemoveAt,
+            java.util.function.BiConsumer<Integer, JSONObject> onReplaceAt) {
         strip.removeAllViews();
         if (images == null || images.length() == 0) {
             strip.setVisibility(View.GONE);
@@ -2004,7 +2053,7 @@ final class TaskAndNoteScreens {
                     if (bmp != null) iv.setImageBitmap(bmp);
                 }
             });
-            tile.setOnClickListener(v -> showImageViewer(ctx, listSharedId, images, idx, host, onRemoveAt));
+            tile.setOnClickListener(v -> showImageViewer(ctx, listSharedId, images, idx, host, onRemoveAt, onReplaceAt));
             tile.addView(circularRemoveBadge(ctx, () -> onRemoveAt.accept(idx)));
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(size, size);
             if (!(strip instanceof WrapRow)) tlp.rightMargin = UiStyle.dp(ctx, 8);
@@ -2033,6 +2082,14 @@ final class TaskAndNoteScreens {
         JSONArray out = new JSONArray();
         if (src != null) {
             for (int i = 0; i < src.length(); i++) out.put(src.opt(i));
+        }
+        return out;
+    }
+
+    private static JSONArray replaceAtIndex(JSONArray src, int at, JSONObject with) {
+        JSONArray out = new JSONArray();
+        if (src != null) {
+            for (int i = 0; i < src.length(); i++) out.put(i == at ? with : src.opt(i));
         }
         return out;
     }

@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.net.Uri;
@@ -2408,6 +2409,50 @@ public final class MainActivity extends Activity
             try {
                 dispatch(new JSONObject().put("type", "task.images").put("id", taskId).put("images", next));
             } catch (JSONException ignored) {}
+        }, (at, edited) -> {
+            JSONArray next = new JSONArray();
+            for (int i = 0; i < cur[0].length(); i++) next.put(i == at ? edited : cur[0].opt(i));
+            cur[0] = next;
+            try {
+                dispatch(new JSONObject().put("type", "task.images").put("id", taskId).put("images", next));
+            } catch (JSONException ignored) {}
+        });
+    }
+
+    // The largest side and quality of a picture kept here, as ImageShrinker keeps one chosen from the phone.
+    private static final int EDITED_IMAGE_EDGE = 1600;
+    private static final int EDITED_IMAGE_QUALITY = 85;
+
+    @Override
+    public void storeEditedImage(Bitmap edited, Consumer<JSONObject> onStored) {
+        ioPool.execute(() -> {
+            JSONObject stored = null;
+            byte[] jpeg = null;
+            try {
+                Bitmap out = edited;
+                int edge = Math.max(edited.getWidth(), edited.getHeight());
+                if (edge > EDITED_IMAGE_EDGE) {
+                    float scale = (float) EDITED_IMAGE_EDGE / edge;
+                    out = Bitmap.createScaledBitmap(edited, Math.max(1, Math.round(edited.getWidth() * scale)),
+                            Math.max(1, Math.round(edited.getHeight() * scale)), true);
+                }
+                java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+                out.compress(Bitmap.CompressFormat.JPEG, EDITED_IMAGE_QUALITY, bytes);
+                jpeg = bytes.toByteArray();
+                JSONObject res = parseCoreJson(NoticasCore.nativeStoreImage(storageDir, jpeg, out.getWidth(), out.getHeight()));
+                if (res != null && res.optBoolean("ok")) stored = res.optJSONObject("image");
+                if (out != edited) out.recycle();
+            } catch (RuntimeException ignored) {
+                // Reported below as a picture that couldn't be kept.
+            }
+            edited.recycle();
+            final JSONObject ref = stored;
+            final byte[] shown = jpeg;
+            mainHandler.post(() -> {
+                if (ref != null && shown != null) imageBytes.put(ref.optString("id"), shown);
+                else Toast.makeText(this, "The image couldn’t be saved. Try again.", Toast.LENGTH_SHORT).show();
+                onStored.accept(ref);
+            });
         });
     }
 

@@ -4551,6 +4551,49 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 .image-viewer-status { flex:0 1 32ch; margin:0; text-align:center; color:#fff; font-size:var(--text-lg) }
 .image-viewer-status:empty { display:none }
 .image-viewer [hidden] { display:none }
+/* The picture editor sits over the viewer: tools above and below, the picture as large as fits between them. */
+.image-editor {
+  width:100vw; max-width:none; height:100dvh; max-height:none; margin:0; padding:0; border:0; background:#000;
+  color:#fff; box-shadow:none
+}
+.image-editor[open] { display:flex; flex-direction:column }
+.image-editor::backdrop { background:transparent }
+.image-editor>header, .image-editor>footer { display:flex; align-items:center; gap:var(--space-2); padding:var(--space-2) var(--space-3) }
+.image-editor>header { padding-block-start:calc(var(--space-2) + env(safe-area-inset-top)) }
+.image-editor>footer {
+  flex-wrap:wrap; justify-content:center; gap:var(--space-4); padding-block-end:calc(var(--space-3) + env(safe-area-inset-bottom))
+}
+.image-editor-title { flex:1; text-align:center; font-size:var(--text-md); font-weight:600 }
+.image-editor .icon-button { flex:none; width:var(--control-lg); height:var(--control-lg); color:#fff }
+.image-editor .icon-button:disabled { opacity:.35 }
+.image-editor .icon-button[aria-pressed="true"] { background:rgb(255 255 255 / 18%) }
+.mouse-hover .image-editor .icon-button:not(:disabled):hover { background:rgb(255 255 255 / 12%) }
+.image-editor-save {
+  flex:none; min-height:var(--control-md, 36px); padding:0 var(--space-4); border:0; border-radius:var(--panel-radius);
+  background:#fff; color:#000; font:inherit; font-weight:600; cursor:pointer
+}
+.image-editor-save:disabled { opacity:.4; cursor:default }
+.image-editor-tools, .image-editor-colors { display:flex; align-items:center; gap:var(--space-2) }
+.image-editor-colors[hidden] { display:none }
+.image-editor-color {
+  width:28px; height:28px; padding:0; border:2px solid rgb(255 255 255 / 55%); border-radius:50%; background:var(--pen); cursor:pointer
+}
+.image-editor-color[aria-checked="true"] { outline:2px solid #fff; outline-offset:2px; border-color:#000 }
+.image-editor-stage { position:relative; display:flex; flex:1; align-items:center; justify-content:center; min-height:0; padding:var(--space-3) }
+.image-editor-canvas { position:relative; flex:none; touch-action:none }
+.image-editor-canvas[hidden] { display:none }
+.image-editor-canvas>canvas { display:block; width:100%; height:100%; background:#fff }
+.image-editor-canvas.is-drawing>canvas { cursor:crosshair }
+.image-editor-crop { position:absolute; inset:0; overflow:hidden }
+.image-editor-crop[hidden] { display:none }
+.image-editor-crop-box { position:absolute; box-shadow:0 0 0 100vmax rgb(0 0 0 / 55%); outline:2px solid #fff; cursor:move }
+.image-editor-crop-handle {
+  position:absolute; width:28px; height:28px; border:3px solid #fff; background:transparent
+}
+.image-editor-crop-handle[data-crop="nw"] { inset:0 auto auto 0; border-width:3px 0 0 3px; margin:0; cursor:nwse-resize }
+.image-editor-crop-handle[data-crop="ne"] { inset:0 0 auto auto; border-width:3px 3px 0 0; margin:0; cursor:nesw-resize }
+.image-editor-crop-handle[data-crop="sw"] { inset:auto auto 0 0; border-width:0 0 3px 3px; margin:0; cursor:nesw-resize }
+.image-editor-crop-handle[data-crop="se"] { inset:auto 0 0 auto; border-width:0 3px 3px 0; margin:0; cursor:nwse-resize }
 .task-screen-panel .image-field-images { margin-inline-start:var(--task-screen-indent) }
 /* A note that is only images keeps one empty line above them, which opens the note as its text would. */
 .note .task-title>.note-text:has(>.note-text-lines:empty) { flex:1; min-block-size:var(--task-title-line-height) }

@@ -717,12 +717,12 @@ final class SettingsAndScreens {
         return shell;
     }
 
-    /** confirmSignOut: the web's Sign out? dialog. Signing out here deletes this device's copy, so unsynced changes go. */
+    /** confirmSignOut: the web's Sign out? dialog. Unsynced changes wait on this device for the account to sign in again. */
     private static void confirmSignOut(Context ctx, Host host, Dialog dlg) {
         ThemePalette p = host.palette();
         boolean pending = host.hasPendingSync();
         String msg = pending
-                ? "Some changes on this device haven’t synced yet. Signing out deletes them from this device."
+                ? "Some changes on this device haven’t synced yet. They stay on this device and sync when you sign in here again. Until then your other devices won’t have them."
                 : "You’ll need to sign in again to see your tasks.";
         UiStyle.showDiscardDialog(ctx, p, host.fonts(), "Sign out?", msg, "Cancel",
                 pending ? "Sign out anyway" : "Sign out", () -> {
@@ -1239,6 +1239,7 @@ final class SettingsAndScreens {
         desc.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
         desc.setHighlightColor(0);
         f.add(desc, ViewGroup.LayoutParams.WRAP_CONTENT, 0);
+        addAccountDeleteShared(ctx, host, f);
         TextView label = f.text("Password", 13, f.p.foreground, 1.3f);
         label.setTypeface(f.fonts.medium);
         f.add(label, ViewGroup.LayoutParams.WRAP_CONTENT, f.dp(12));
@@ -1255,6 +1256,183 @@ final class SettingsAndScreens {
             host.requestSignOut();
         });
         return f.build();
+    }
+
+    /**
+     * accountDeleteSharedHTML: what deleting the account does to the lists and categories it shares, and for each
+     * list it owns, who can be asked to take it over (or the request that waits). An account sharing nothing sees
+     * the page as it always was.
+     */
+    private static void addAccountDeleteShared(Context ctx, Host host, AccountForm f) {
+        String me = host instanceof SharingDialogs.Host ? ((SharingDialogs.Host) host).accountId() : "";
+        JSONObject board = host.currentBoard();
+        JSONArray cats = board != null ? board.optJSONArray("categories") : null;
+        if (me == null || me.isEmpty() || cats == null) return;
+        List<JSONObject> owned = new ArrayList<>();
+        int joined = 0, joinedCats = 0;
+        List<String> ownedCats = new ArrayList<>();
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.optJSONObject(i);
+            if (c == null) continue;
+            if (!c.optString("sharedCategoryId").isEmpty()) {
+                JSONObject sc = c.optJSONObject("sharedCategory");
+                if (sc != null && me.equals(sc.optString("owner"))) ownedCats.add(c.optString("name"));
+                else joinedCats++;
+                continue;  // its lists are counted with it
+            }
+            JSONArray lists = c.optJSONArray("lists");
+            for (int j = 0; lists != null && j < lists.length(); j++) {
+                JSONObject l = lists.optJSONObject(j);
+                if (l == null || l.optString("sharedId").isEmpty()) continue;
+                JSONObject sh = l.optJSONObject("shared");
+                if (sh != null && me.equals(sh.optString("owner"))) owned.add(l);
+                else joined++;
+            }
+        }
+        if (owned.isEmpty() && joined == 0 && ownedCats.isEmpty() && joinedCats == 0) return;
+        ThemePalette p = f.p;
+        LinearLayout block = new LinearLayout(ctx);
+        block.setOrientation(LinearLayout.VERTICAL);
+        List<String> summary = new ArrayList<>();
+        int n = owned.size();
+        if (n > 0) summary.add(n == 1
+                ? "The list you share with others will be deleted for everyone on it, unless someone takes it over first. Ask below, and come back once they have said yes."
+                : "The " + n + " lists you share with others will be deleted for everyone on them, except those someone takes over first. Ask below, and come back once they have said yes.");
+        if (joined > 0) summary.add(joined == 1
+                ? "You will be taken off the list someone else shares with you. Everyone else on it keeps it."
+                : "You will be taken off the " + joined + " lists other people share with you. Everyone else on them keeps them.");
+        if (!ownedCats.isEmpty()) {
+            if (ownedCats.size() == 1) {
+                summary.add("The category “" + ownedCats.get(0) + "” that you share with others will be deleted for everyone in it, with its lists. A category can’t be handed over.");
+            } else {
+                StringBuilder names = new StringBuilder();
+                for (String c : ownedCats) names.append(names.length() > 0 ? ", " : "").append("“").append(c).append("”");
+                summary.add("The " + ownedCats.size() + " categories you share with others (" + names + ") will be deleted for everyone in them, with their lists. A category can’t be handed over.");
+            }
+        }
+        if (joinedCats > 0) summary.add(joinedCats == 1
+                ? "You will be taken out of the category someone else shares with you. Everyone else in it keeps it."
+                : "You will be taken out of the " + joinedCats + " categories other people share with you. Everyone else in them keeps them.");
+        // .account-delete-shared sits 12px under the detail; its paragraphs keep 13px between them on a 1.6 line.
+        for (int i = 0; i < summary.size(); i++) {
+            TextView t = f.text(summary.get(i), 13, p.muted, 1.6f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = f.dp(i == 0 ? 25 : 13);
+            lp.bottomMargin = i == summary.size() - 1 ? f.dp(12) : 0;
+            block.addView(t, lp);
+        }
+        for (JSONObject l : owned) {
+            // .category-shared: 12 below, a rule under it, the list's name as its legend.
+            LinearLayout field = new LinearLayout(ctx);
+            field.setOrientation(LinearLayout.VERTICAL);
+            // The legend sits in the fieldset's 8px top padding, so the padding only shows below it.
+            field.setPadding(0, 0, 0, f.dp(12));
+            android.graphics.drawable.LayerDrawable bg = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                    new ColorDrawable(p.line)});
+            bg.setLayerGravity(0, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL);
+            bg.setLayerHeight(0, Math.max(1, f.dp(1)));
+            field.setBackground(bg);
+            TextView legend = f.text(l.optString("name"), 13, p.foreground, 1.3f);
+            legend.setTypeface(f.fonts.semiBold);
+            field.addView(legend);
+            LinearLayout state = new LinearLayout(ctx);
+            state.setOrientation(LinearLayout.VERTICAL);
+            field.addView(state);
+            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            block.addView(field, flp);
+            String sharedId = l.optString("sharedId");
+            if (!l.optString("unavailable").isEmpty()) {
+                deleteSharedState(ctx, f, state, "This device can’t open it right now, so nobody can be asked to take it over.", null);
+                continue;
+            }
+            loadDeleteSharedState(ctx, host, f, state, sharedId, null);
+        }
+        f.add(block, ViewGroup.LayoutParams.WRAP_CONTENT, 0);
+    }
+
+    private static void loadDeleteSharedState(Context ctx, Host host, AccountForm f, LinearLayout state, String sharedId, String failure) {
+        deleteSharedState(ctx, f, state, "Checking who can take it over…", failure);
+        try {
+            host.runShareAction(new JSONObject().put("type", "list_members").put("sharedId", sharedId), r -> {
+                if (!r.optBoolean("ok")) {
+                    deleteSharedState(ctx, f, state, "Couldn’t check who can take it over.", failure);
+                    return;
+                }
+                JSONObject req = r.optJSONObject("handoverRequest");
+                long expires = 0;
+                try {
+                    String at = req != null ? req.optString("expiresAt") : "";
+                    if (!at.isEmpty()) expires = java.time.OffsetDateTime.parse(at).toInstant().toEpochMilli();
+                } catch (Exception ignored) {}
+                if (req != null && !req.optBoolean("declined") && (expires == 0 || expires > System.currentTimeMillis())) {
+                    String who = personName(req.optString("toName"), req.optString("toEmail"));
+                    String until = expires == 0 ? "" : new java.text.SimpleDateFormat("EEEE d MMMM", java.util.Locale.getDefault()).format(new java.util.Date(expires));
+                    deleteSharedState(ctx, f, state, req.optBoolean("accepted")
+                            ? who + " said yes. It passes to them in a moment."
+                            : "Waiting for " + who + " to say yes, until " + until + ". Until they do, it is deleted with your account.", failure);
+                    return;
+                }
+                JSONArray heirs = r.optJSONArray("heirs");
+                JSONObject heir = heirs != null && heirs.length() > 0 ? heirs.optJSONObject(0) : null;
+                if (heir == null) {
+                    deleteSharedState(ctx, f, state, "Nobody else can take it over, so it is deleted with your account for everyone on it.", failure);
+                    return;
+                }
+                String who = personName(heir.optString("name"), heir.optString("email"));
+                state.removeAllViews();
+                // .secondary-button: a 1px --line border, muted words centred, 8/20 padding, at least 44 tall.
+                TextView ask = new TextView(ctx);
+                ask.setText("Ask " + who + " to take it over");
+                ask.setTypeface(f.fonts.regular);
+                ask.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                ask.setTextColor(f.p.muted);
+                ask.setGravity(Gravity.CENTER);
+                ask.setPadding(f.dp(20), f.dp(8), f.dp(20), f.dp(8));
+                ask.setMinHeight(f.dp(44));
+                ask.setBackground(UiStyle.sharpBox(0, f.p.line, Math.max(1, f.dp(.625f))));
+                ask.setForeground(pressedBackground(f.p));
+                ask.setClickable(true);
+                ask.setFocusable(true);
+                ask.setOnClickListener(v -> {
+                    ask.setEnabled(false);
+                    try {
+                        host.runShareAction(new JSONObject().put("type", "request_handover")
+                                .put("sharedId", sharedId).put("toUserId", heir.optString("id")), res -> {
+                            String failed = res.optBoolean("ok") ? null
+                                    : res.optString("error", "Couldn’t reach Noticas. Check your connection and try again.");
+                            // Whom it waits for now, or who can be asked when that changed.
+                            loadDeleteSharedState(ctx, host, f, state, sharedId, failed);
+                        });
+                    } catch (JSONException ignored) {}
+                });
+                LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                alp.topMargin = f.dp(8);
+                state.addView(ask, alp);
+                addDeleteSharedFailure(ctx, f, state, failure);
+            });
+        } catch (JSONException ignored) {}
+    }
+
+    private static void deleteSharedState(Context ctx, AccountForm f, LinearLayout state, String said, String failure) {
+        state.removeAllViews();
+        TextView t = f.text(said, 13, f.p.muted, 1.6f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = f.dp(4);
+        state.addView(t, lp);
+        addDeleteSharedFailure(ctx, f, state, failure);
+    }
+
+    private static void addDeleteSharedFailure(Context ctx, AccountForm f, LinearLayout state, String failure) {
+        if (failure == null || failure.isEmpty()) return;
+        TextView t = f.text(failure, 13, f.p.danger, 1.45f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = f.dp(4);
+        state.addView(t, lp);
+    }
+
+    private static String personName(String name, String email) {
+        if (name != null && !name.trim().isEmpty()) return email == null || email.isEmpty() ? name.trim() : name.trim() + " (" + email + ")";
+        return email == null ? "" : email;
     }
 
     /** showRecoveryCodeSettings: the code is made and shown here, and saved once the person says they kept it. */

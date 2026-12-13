@@ -134,6 +134,55 @@ final class ShareListDialog {
 
     private boolean shared() { return !sharedId.isEmpty(); }
 
+    /** The web's offerAccountName dialog: "What’s your name?", Not now / Save. */
+    static void offerName(Context ctx, SharingDialogs.Host host, java.util.function.Consumer<String> onSaved) {
+        ShareListDialog d = new ShareListDialog(ctx, host, "", "", "", true, false);
+        d.title.setText("What’s your name?");
+        TextView hint = d.addText("Optional. It is shown in place of your email address.", 0);
+        UiStyle.cssLines(hint, 13 * 1.5f);
+        EditText name = d.field("Name", null, android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS, "");
+        name.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(50)});
+        d.error = d.addText("", 0);
+        d.error.setTextColor(d.p.danger);
+        d.error.setVisibility(View.GONE);
+        d.actions = d.actionRow(0);
+        Button later = d.textButton("Not now", d.p.foreground);
+        later.setPadding(d.dp(20), 0, d.dp(20), 0);
+        later.setOnClickListener(v -> d.dialog.dismiss());
+        d.actions.addView(later, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, d.dp(43)));
+        Button[] save = new Button[1];
+        Runnable submit = () -> {
+            String value = name.getText().toString().trim();
+            if (value.isEmpty()) { d.dialog.dismiss(); return; }
+            if (!save[0].isEnabled()) return;
+            save[0].setEnabled(false);
+            try {
+                host.runShareAction(new JSONObject().put("type", "account_set_name").put("name", value), r -> {
+                    if (!d.dialog.isShowing()) return;
+                    save[0].setEnabled(true);
+                    if (!r.optBoolean("ok")) {
+                        d.showError(r.optString("error", "Couldn’t save your name. Try again."));
+                        name.requestFocus();
+                        return;
+                    }
+                    d.dialog.dismiss();
+                    onSaved.accept(value);
+                    host.notice("Name saved.");
+                });
+            } catch (JSONException e) {
+                save[0].setEnabled(true);
+            }
+        };
+        save[0] = d.primary("Save", v -> submit.run());
+        name.setOnEditorActionListener((v, id, ev) -> { submit.run(); return true; });
+        UiStyle.show(d.dialog);
+        name.requestFocus();
+        android.view.Window w = d.dialog.getWindow();
+        if (w != null) w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
+                | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+    }
+
     private void render() {
         title.setText(shared() ? "Sharing “" + listName + "”" : "Share “" + listName + "”");
         String typed = email != null ? email.getText().toString() : "";

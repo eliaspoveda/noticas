@@ -1882,8 +1882,9 @@ final class SettingsAndScreens {
 
     static void showCategoryManagerSlideUp(Context ctx, Host host) {
         ThemePalette p = host.palette();
+        final Runnable[] slideDown = new Runnable[1];
         Dialog dlg = UiStyle.createFullScreenDialog(ctx, p.background, WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        LinearLayout shell = buildSettingsPageShell(ctx, host, "Categories", false, null, dlg::dismiss);
+        LinearLayout shell = buildSettingsPageShell(ctx, host, "Categories", false, null, () -> slideDown[0].run());
         // A change redraws the manager in place, as the web's renderCategoryManager does, instead of reopening it.
         FrameLayout bodyHost = new FrameLayout(ctx);
         final Runnable[] render = new Runnable[1];
@@ -1895,10 +1896,33 @@ final class SettingsAndScreens {
         render[0].run();
         shell.addView(bodyHost, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         dlg.setContentView(shell);
+        // It slides up over the board in 260ms --ease, and back down in 200ms --ease-exit (category-manager-slide-in).
+        Window w = dlg.getWindow();
+        if (w != null) w.setWindowAnimations(0);
+        final boolean[] leaving = {false};
+        slideDown[0] = () -> {
+            View decor = w != null ? w.getDecorView() : null;
+            if (leaving[0] || decor == null || decor.getHeight() == 0) { dlg.dismiss(); return; }
+            leaving[0] = true;
+            decor.animate().translationY(decor.getHeight()).setDuration(200)
+                    .setInterpolator(new android.view.animation.PathInterpolator(.4f, 0f, 1f, 1f))
+                    .withEndAction(dlg::dismiss).start();
+        };
+        dlg.setOnKeyListener((d, keyCode, ev) -> {
+            if (keyCode != android.view.KeyEvent.KEYCODE_BACK) return false;
+            if (ev.getAction() == android.view.KeyEvent.ACTION_UP) slideDown[0].run();
+            return true;
+        });
         // The full-screen manager sounds as it slides in and out, as the web's does.
         Sounds.play("bladeOpen");
         dlg.setOnDismissListener(d -> Sounds.play("bladeClose"));
         dlg.show();
+        if (w != null) {
+            View decor = w.getDecorView();
+            decor.setTranslationY(ctx.getResources().getDisplayMetrics().heightPixels);
+            decor.post(() -> decor.animate().translationY(0).setDuration(260)
+                    .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start());
+        }
     }
 
     private static View buildCategoriesPage(

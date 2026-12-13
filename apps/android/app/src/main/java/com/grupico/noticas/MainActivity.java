@@ -194,7 +194,9 @@ public final class MainActivity extends Activity
         rootContainer = new FrameLayout(this);
         rootContainer.setFitsSystemWindows(false);
         rootContainer.setOnApplyWindowInsetsListener((v, insets) -> {
-            Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
+            lastInsets = insets;
+            Insets bars = insets.getInsets(WindowInsets.Type.systemBars()
+                    | (keyboardOverlay ? 0 : WindowInsets.Type.ime()));
             insetLeft = bars.left;
             insetTop = bars.top;
             insetRight = bars.right;
@@ -206,6 +208,27 @@ public final class MainActivity extends Activity
 
         pendingIntent = getIntent();
         loadLocalAndRender(true);
+    }
+
+    // The old app's overlay: while the new-task sheet is open the keyboard lies over the board, which keeps its
+    // size; once the sheet goes, the board waits for the keyboard to slide away so it isn't resized twice.
+    private boolean keyboardOverlay;
+    private WindowInsets lastInsets;
+    private final Runnable endKeyboardOverlay = () -> {
+        keyboardOverlay = false;
+        if (rootContainer != null) rootContainer.requestApplyInsets();
+    };
+
+    @Override
+    public void setKeyboardOverlay(boolean on) {
+        if (rootContainer == null) return;
+        rootContainer.removeCallbacks(endKeyboardOverlay);
+        if (on) {
+            keyboardOverlay = true;
+            rootContainer.requestApplyInsets();
+        } else {
+            rootContainer.postDelayed(endKeyboardOverlay, 600);
+        }
     }
 
     // Notifications are asked for when a reminder is first set, as the web board's reminderSaved does, not at launch.

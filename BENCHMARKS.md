@@ -62,14 +62,14 @@ Built with Gradle per-ABI splits (`arm64-v8a`, `x86_64`, plus `universal` fallba
 |---|---:|---:|
 | WebView / Chromium runtime booted | Yes (~150+ MB Chromium renderer + GPU RAM) | **None (`0` `android/webkit/WebView` refs in `classes.dex`)** |
 | Packaged Web JS assets in APK | Full web bundle + `@supabase/supabase-js` | **0 files** |
-| Per-ABI `arm64-v8a` APK (`app-personal-arm64-v8a-local.apk`) | — | **3,760,426 B** (3.59 MB) |
-| Per-ABI `arm64-v8a` APK (`app-demo-arm64-v8a-local.apk`) | — | **3,744,038 B** (3.57 MB) |
-| Per-ABI `x86_64` APK (`app-personal-x86_64-local.apk`) | — | **4,387,407 B** (4.18 MB) |
-| Per-ABI `x86_64` APK (`app-demo-x86_64-local.apk`) | — | **4,371,019 B** (4.17 MB) |
-| Universal APK (`app-personal-universal-local.apk`) | 1,005,541 B (shell only; relies on ~250 MB system WebView) | **7,516,829 B** (7.17 MB, dual-ABI `arm64-v8a` + `x86_64`) |
-| Universal APK (`app-demo-universal-local.apk`) | — | **7,500,441 B** (7.15 MB, dual-ABI `arm64-v8a` + `x86_64`) |
-| Stripped `lib/arm64-v8a/libnoticas_core.so` | — | **3,124,880 B** (2.98 MB, 16 KB page-aligned) |
-| Stripped `lib/x86_64/libnoticas_core.so` | — | **3,751,864 B** (3.58 MB, 16 KB page-aligned) |
+| Per-ABI `arm64-v8a` APK (`app-personal-arm64-v8a-local.apk`) | — | **4,316,010 B** (4.12 MB) |
+| Per-ABI `arm64-v8a` APK (`app-demo-arm64-v8a-local.apk`) | — | **4,283,238 B** (4.08 MB) |
+| Per-ABI `x86_64` APK (`app-personal-x86_64-local.apk`) | — | **5,005,087 B** (4.77 MB) |
+| Per-ABI `x86_64` APK (`app-demo-x86_64-local.apk`) | — | **4,972,315 B** (4.74 MB) |
+| Universal APK (`app-personal-universal-local.apk`) | 1,005,541 B (shell only; relies on ~250 MB system WebView) | **8,396,653 B** (8.01 MB, dual-ABI `arm64-v8a` + `x86_64`) |
+| Universal APK (`app-demo-universal-local.apk`) | — | **8,363,881 B** (7.98 MB, dual-ABI `arm64-v8a` + `x86_64`) |
+| Stripped `lib/arm64-v8a/libnoticas_core.so` | — | **3,385,552 B** (3.23 MB, 16 KB page-aligned) |
+| Stripped `lib/x86_64/libnoticas_core.so` | — | **4,074,632 B** (3.89 MB, 16 KB page-aligned) |
 
 ---
 
@@ -77,7 +77,7 @@ Built with Gradle per-ABI splits (`arm64-v8a`, `x86_64`, plus `universal` fallba
 
 All automated suites and live end-to-end smoke checks pass 100%:
 
-- **JS / TypeScript / Cross-Client E2EE (`npm run check`)**: `869/869` tests pass (ESLint, `tsc -p jsconfig.json`, board, Android theme accents, `VERSION` → `versionCode` publish check, native CLI & MCP integration tests).
+- **JS / TypeScript / Cross-Client E2EE (`npm run check`)**: `870/870` tests pass (ESLint, `tsc -p jsconfig.json`, board, Android theme accents, `VERSION` → `versionCode` publish check, native CLI & MCP integration tests).
 - **Rust Core & Differential Fuzzing (`cargo test --release`)**: All unit, CLI integration, and **11,000 JS ↔ Rust differential fuzz cases** pass with `0` divergences.
 - **Web Offline & Hosted Live Browser Smoke**: Both `apps/web/dist/` (`:4173`) and `apps/web/dist-hosted/` (`:4174` + `/download`) verified live in Chromium with **0 console errors, 0 page errors, and 0 CSP violations**.
 - **Isolated `NOTICAS_HOME` CLI & MCP Stdio Smoke**: Both static-PIE musl (`target/x86_64-unknown-linux-musl/release/noticas`) and GNU (`target/release/noticas`) binaries verified end-to-end (`login`, `show`, `task add`, `mcp` JSON-RPC `initialize`/`tools/list`/`show`/`change`, `backup`, `logout`).
@@ -85,7 +85,7 @@ All automated suites and live end-to-end smoke checks pass 100%:
 - **Schema & Wire Compatibility**: `git diff origin/main -- supabase/migrations/` is empty (`0` lines).
 
 ```bash
-# 1. JS lint, TypeScript checkJs, Board + Android + Native CLI/Cross-Client E2EE tests (869/869 pass)
+# 1. JS lint, TypeScript checkJs, Board + Android + Native CLI/Cross-Client E2EE tests (870/870 pass)
 npm run check
 
 # 2. Web offline & hosted production builds

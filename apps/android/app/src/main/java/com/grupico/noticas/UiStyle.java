@@ -209,6 +209,7 @@ final class UiStyle {
     private static final java.util.WeakHashMap<Dialog, android.graphics.Rect> pageCards = new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<Dialog, String> pageTaskIds = new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<Dialog, java.lang.ref.WeakReference<View>> pageCardViews = new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<Dialog, Boolean> closingDialogs = new java.util.WeakHashMap<>();
     private static String hiddenCardTaskId;
     private static java.lang.ref.WeakReference<View> hiddenCardView;
 
@@ -320,27 +321,98 @@ final class UiStyle {
         });
     }
 
-    /** Closes the page into the card it came from, or at once if it came from none. */
-    static void shrinkIntoCard(Dialog d, Runnable dismiss) {
-        android.graphics.Rect card = pageCards.remove(d);
-        String taskId = pageTaskIds.remove(d);
-        java.lang.ref.WeakReference<View> cardViewRef = pageCardViews.remove(d);
-        Window w = d.getWindow();
-        if (card == null || w == null || !d.isShowing()) {
-            revealHiddenCard();
-            dismiss.run();
-            return;
-        }
-        if (hiddenCardTaskId == null && (taskId != null || cardViewRef != null)) {
-            hideCard(taskId, cardViewRef != null ? cardViewRef.get() : null);
-        }
+    private static void prepareDialogClose(Dialog d, Window w) {
+        w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
         View focus = d.getCurrentFocus();
         if (focus != null) {
+            focus.clearFocus();
             android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
                     focus.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
             if (imm != null) imm.hideSoftInputFromWindow(focus.getWindowToken(), 0);
         }
-        cardPageMotion(d, w.getDecorView(), card, false, dismiss);
+    }
+
+    /** Closes the page by sinking and fading away when its card is gone (deleted or off screen). */
+    static void sinkAway(Dialog d, Runnable dismiss) {
+        if (Boolean.TRUE.equals(closingDialogs.get(d))) return;
+        closingDialogs.put(d, Boolean.TRUE);
+        pageCards.remove(d);
+        pageTaskIds.remove(d);
+        pageCardViews.remove(d);
+        Window w = d.getWindow();
+        if (w == null || !d.isShowing()) {
+            revealHiddenCard();
+            dismiss.run();
+            return;
+        }
+        prepareDialogClose(d, w);
+        revealHiddenCard();
+        View decor = w.getDecorView();
+        float shift = dp(d.getContext(), 32);
+        decor.animate()
+                .alpha(0f)
+                .translationY(shift)
+                .setDuration(240)
+                .setInterpolator(CARD_PAGE_EASE)
+                .withEndAction(dismiss)
+                .start();
+    }
+
+    /** Closes the page into the card it came from, or sinks away if it has none on screen. */
+    static void shrinkIntoCard(Dialog d, Runnable dismiss) {
+        if (Boolean.TRUE.equals(closingDialogs.get(d))) return;
+        android.graphics.Rect card = pageCards.remove(d);
+        String taskId = pageTaskIds.remove(d);
+        java.lang.ref.WeakReference<View> cardViewRef = pageCardViews.remove(d);
+        Window w = d.getWindow();
+        if (w == null || !d.isShowing()) {
+            closingDialogs.put(d, Boolean.TRUE);
+            revealHiddenCard();
+            dismiss.run();
+            return;
+        }
+        if (card == null) {
+            sinkAway(d, dismiss);
+            return;
+        }
+        View liveCard = (hiddenCardView != null && (taskId == null || taskId.equals(hiddenCardTaskId)))
+                ? hiddenCardView.get() : null;
+        if (liveCard == null && cardViewRef != null) liveCard = cardViewRef.get();
+        if (liveCard != null && liveCard.isAttachedToWindow() && liveCard.getWidth() > 0 && liveCard.getHeight() > 0) {
+            int[] loc = new int[2];
+            liveCard.getLocationOnScreen(loc);
+            card = new android.graphics.Rect(loc[0], loc[1], loc[0] + liveCard.getWidth(), loc[1] + liveCard.getHeight());
+            java.util.Map<String, float[]> freshParts = new java.util.HashMap<>();
+            collectParts(liveCard, freshParts);
+            if (!freshParts.isEmpty()) cardParts.put(d, freshParts);
+        }
+        View decor = w.getDecorView();
+        int[] decorLoc = new int[2];
+        decor.getLocationOnScreen(decorLoc);
+        android.graphics.Rect decorRect = new android.graphics.Rect(
+                decorLoc[0], decorLoc[1], decorLoc[0] + decor.getWidth(), decorLoc[1] + decor.getHeight());
+        if (!android.graphics.Rect.intersects(card, decorRect)) {
+            sinkAway(d, dismiss);
+            return;
+        }
+        closingDialogs.put(d, Boolean.TRUE);
+        if (hiddenCardTaskId == null && (taskId != null || liveCard != null)) {
+            hideCard(taskId, liveCard);
+        }
+        prepareDialogClose(d, w);
+        cardPageMotion(d, decor, card, false, dismiss);
+    }
+
+    private static void collectChrome(View v, java.util.Set<View> moverAncestors, java.util.List<View> into) {
+        if (v.getVisibility() != View.VISIBLE) return;
+        if (!moverAncestors.contains(v)) {
+            into.add(v);
+            return;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) collectChrome(g.getChildAt(i), moverAncestors, into);
+        }
     }
 
     private static void cardPageMotion(Dialog d, View decor, android.graphics.Rect card, boolean opening, Runnable end) {
@@ -370,6 +442,32 @@ final class UiStyle {
                 offsets.add(new float[]{dx, dy, scale});
             }
         }
+        // Relax clipping on mover ancestors so traveling parts aren't sliced by their row or ScrollView
+        // while staying cleanly clipped by decor's morphing clipBounds.
+        java.util.Set<View> moverAncestors = new java.util.HashSet<>(movers);
+        java.util.List<ViewGroup> relaxedGroups = new java.util.ArrayList<>();
+        java.util.List<boolean[]> savedClips = new java.util.ArrayList<>();
+        for (View m : movers) {
+            android.view.ViewParent p = m.getParent();
+            while (p instanceof ViewGroup && p != decor) {
+                ViewGroup g = (ViewGroup) p;
+                if (moverAncestors.add(g)) {
+                    relaxedGroups.add(g);
+                    savedClips.add(new boolean[]{g.getClipChildren(), g.getClipToPadding()});
+                    g.setClipChildren(false);
+                    g.setClipToPadding(false);
+                }
+                p = g.getParent();
+            }
+        }
+        java.util.List<View> chrome = new java.util.ArrayList<>();
+        if (!opening) {
+            View content = d.findViewById(android.R.id.content);
+            if (content instanceof ViewGroup) {
+                moverAncestors.add(content);
+                collectChrome(content, moverAncestors, chrome);
+            }
+        }
         int[] loc = new int[2];
         decor.getLocationOnScreen(loc);
         android.graphics.Rect from = new android.graphics.Rect(card);
@@ -377,15 +475,35 @@ final class UiStyle {
         android.graphics.Rect full = new android.graphics.Rect(0, 0, decor.getWidth(), decor.getHeight());
         android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(0f, 1f);
         va.setDuration(340);
-        va.setInterpolator(CARD_PAGE_EASE);
+        va.setInterpolator(new android.view.animation.LinearInterpolator());
         android.graphics.Rect clip = new android.graphics.Rect();
+        final boolean[] revealed = {false};
         va.addUpdateListener(a -> {
-            float t = (float) a.getAnimatedValue();
+            float p = (float) a.getAnimatedValue();
+            float t = CARD_PAGE_EASE.getInterpolation(p);
             float f = opening ? t : 1f - t;
             clip.set(Math.round(from.left + (full.left - from.left) * f), Math.round(from.top + (full.top - from.top) * f),
                     Math.round(from.right + (full.right - from.right) * f), Math.round(from.bottom + (full.bottom - from.bottom) * f));
             decor.setClipBounds(clip);
-            decor.setAlpha(opening ? Math.min(1f, f * 2.5f) : 1f);
+            if (opening) {
+                decor.setAlpha(Math.min(1f, f * 2.5f));
+            } else {
+                // Dissolve page-only chrome right away so headers and controls don't get sliced by the shrinking box.
+                float cu = Math.min(1f, p / 0.25f);
+                float chromeAlpha = (1f - cu) * (1f - cu);
+                for (int i = 0; i < chrome.size(); i++) chrome.get(i).setAlpha(chromeAlpha);
+                // Once the box has nearly reached the card, reveal the live card underneath and cross-fade decor out.
+                if (p >= 0.55f) {
+                    if (!revealed[0]) {
+                        revealed[0] = true;
+                        revealHiddenCard();
+                    }
+                    float du = Math.min(1f, (p - 0.55f) / 0.45f);
+                    decor.setAlpha(1f - du * du * (3f - 2f * du));
+                } else {
+                    decor.setAlpha(1f);
+                }
+            }
             for (int i = 0; i < movers.size(); i++) {
                 float[] o = offsets.get(i);
                 View m = movers.get(i);
@@ -398,8 +516,8 @@ final class UiStyle {
         });
         va.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(android.animation.Animator a) {
-                decor.setClipBounds(null);
                 if (opening) {
+                    decor.setClipBounds(null);
                     decor.setAlpha(1f);
                     for (View m : movers) {
                         m.setTranslationX(0);
@@ -407,7 +525,12 @@ final class UiStyle {
                         m.setScaleX(1);
                         m.setScaleY(1);
                     }
+                    for (int i = 0; i < relaxedGroups.size(); i++) {
+                        relaxedGroups.get(i).setClipChildren(savedClips.get(i)[0]);
+                        relaxedGroups.get(i).setClipToPadding(savedClips.get(i)[1]);
+                    }
                 } else {
+                    decor.setAlpha(0f);
                     revealHiddenCard();
                 }
                 if (end != null) end.run();

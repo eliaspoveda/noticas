@@ -4121,10 +4121,10 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   animation:fade-in calc(var(--card-page-duration) * .4) ease-out calc(var(--card-page-duration) * .2) both
 }
 .card-page-moving.card-page-closing::view-transition-old(card-page) {
-  animation:card-page-out calc(var(--card-page-duration) * .3) ease-in both
+  animation:card-page-out calc(var(--card-page-duration) * .22) ease-out both
 }
 .card-page-moving.card-page-closing::view-transition-new(card-page) {
-  animation:fade-in calc(var(--card-page-duration) * .35) ease-out calc(var(--card-page-duration) * .2) both
+  animation:fade-in calc(var(--card-page-duration) * .38) ease-out calc(var(--card-page-duration) * .18) both
 }
 /* With no card to come from or go to, the page rises into place and sinks away. */
 .card-page-moving::view-transition-new(card-page):only-child {

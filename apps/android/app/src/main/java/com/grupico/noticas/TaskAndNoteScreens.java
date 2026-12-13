@@ -1524,24 +1524,62 @@ final class TaskAndNoteScreens {
         return et;
     }
 
+    /**
+     * bullets.js on a soft keyboard: "- " or "* " at the start of a line becomes "• ", a new line after a bulleted one
+     * starts the next bullet, a new line on an empty bullet ends the list, and deleting the space of a bullet takes the
+     * bullet away. Keyboards send text rather than Enter keys, so this watches the text.
+     */
     private static void attachBulletContinuation(EditText et) {
-        et.setOnKeyListener((v, keyCode, event) -> {
-            if (keyCode == KeyEvent.KEYCODE_ENTER && event.getAction() == KeyEvent.ACTION_DOWN) {
-                int pos = et.getSelectionStart();
-                Editable text = et.getText();
-                if (pos >= 0 && text != null) {
-                    int lineStart = text.toString().lastIndexOf('\n', Math.max(0, pos - 1)) + 1;
-                    String line = text.subSequence(lineStart, pos).toString();
-                    if (line.equals("• ") || line.equals("- ") || line.equals("* ")) {
-                        text.delete(lineStart, pos);
-                        return true;
-                    } else if (line.startsWith("• ") || line.startsWith("- ") || line.startsWith("* ")) {
-                        text.insert(pos, "\n• ");
-                        return true;
+        et.addTextChangedListener(new TextWatcher() {
+            private boolean busy;
+            private int start, before, count;
+
+            @Override public void beforeTextChanged(CharSequence s, int st, int c, int a) {}
+
+            @Override
+            public void onTextChanged(CharSequence s, int st, int b, int c) {
+                start = st;
+                before = b;
+                count = c;
+            }
+
+            @Override
+            public void afterTextChanged(Editable text) {
+                if (busy) return;
+                busy = true;
+                try {
+                    String v = text.toString();
+                    if (count == 1 && before == 0 && start < v.length()) {
+                        char ch = v.charAt(start);
+                        int lineStart = v.lastIndexOf('\n', start - 1) + 1;
+                        if (ch == '\n') {
+                            String prev = v.substring(lineStart, start);
+                            String indent = prev.substring(0, prev.length() - prev.replaceAll("^\\s+", "").length());
+                            String body = prev.substring(indent.length());
+                            if (body.equals("• ")) {
+                                // Enter on an empty bullet ends the list.
+                                text.delete(lineStart + indent.length(), start + 1);
+                            } else if (body.startsWith("• ")) {
+                                text.insert(start + 1, indent + "• ");
+                            }
+                        } else if (ch == ' ' && start > lineStart) {
+                            String head = v.substring(lineStart, start);
+                            String trimmed = head.trim();
+                            if ((trimmed.equals("-") || trimmed.equals("*")) && head.endsWith(trimmed)) {
+                                text.replace(start - 1, start + 1, "• ");
+                            }
+                        }
+                    } else if (count == 0 && before == 1 && start > 0 && start <= v.length()) {
+                        // The space of "• " deleted: the bullet goes too.
+                        int lineStart = v.lastIndexOf('\n', start - 1) + 1;
+                        if (v.substring(lineStart, start).trim().equals("•") && v.charAt(start - 1) == '•') {
+                            text.delete(start - 1, start);
+                        }
                     }
+                } finally {
+                    busy = false;
                 }
             }
-            return false;
         });
     }
 

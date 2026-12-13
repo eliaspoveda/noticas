@@ -74,11 +74,11 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
       delete account page with password; password minimum 15 with live hint and confirm field; sign-up email code;
       Forgot password flow; recovery code create/confirm-saved flow.
 - [ ] Sharing: invite banner, compact share dialog wording, no role picker / "Stop sharing (keep for me)".
-- [ ] Task/note page: description single 44px line that grows, title no line cap, text indent 38px, list name 600,
-      note place muted, Save 36px/20px padding, footer 4/12/16/20, Add image 48px, bottom fade, links wrap,
-      image tiles wrap (88px), long reminder format ("Fri, 18 Dec"), date-only overdue at 09:00, repeat summary with
-      weekdays, reminder picker Back returns to the date view, bullets ("- " → "• "), subtask reorder handles,
-      "Add subtask" draft line.
+- [~] Task/note page: done: description one 44px line that grows, title on 28.6px lines with no cap, 38px text
+      indent, list name 600 and a note's place muted, long reminder format, date-only overdue at 09:00, repeat summary
+      with weekdays, bullets on the soft keyboard ("- " → "• ", Enter continues or ends, Backspace takes the bullet),
+      subtask drag handles. Open: Save 36px/20px padding and footer 4/12/16/20, bottom fade, links and image tiles
+      wrapping, reminder picker Back to the date view, "Add subtask" draft line.
 - [~] Board: done: description clamp 6 lines, reminder chip opens the picker, image opens the viewer, single image
       keeps its shape, subtask indent only under its parent; the empty-list hint is centred on phones as on the web.
       Open: notes clamp per note-clamp.js; untitled note text 13px; empty category dashed "+ Add list"; tab strip

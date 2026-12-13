@@ -195,6 +195,7 @@ public final class MainActivity extends Activity
         rootContainer.setFitsSystemWindows(false);
         rootContainer.setOnApplyWindowInsetsListener((v, insets) -> {
             lastInsets = insets;
+            v.post(this::applyTypingState);
             Insets bars = insets.getInsets(WindowInsets.Type.systemBars()
                     | (keyboardOverlay ? 0 : WindowInsets.Type.ime()));
             insetLeft = bars.left;
@@ -205,6 +206,7 @@ public final class MainActivity extends Activity
             return insets;
         });
         setContentView(rootContainer);
+        rootContainer.getViewTreeObserver().addOnGlobalFocusChangeListener((was, now) -> applyTypingState());
 
         pendingIntent = getIntent();
         loadLocalAndRender(true);
@@ -218,6 +220,40 @@ public final class MainActivity extends Activity
         keyboardOverlay = false;
         if (rootContainer != null) rootContainer.requestApplyInsets();
     };
+
+    // styles.css: while a field on the board has the focus (a list being renamed), the category bar goes and Add task
+    // fades 8px down, out of the way, so the keyboard leaves the most room for the field.
+    private boolean typingOnBoard;
+
+    private void applyTypingState() {
+        if (rootContainer == null) return;
+        View f = rootContainer.findFocus();
+        boolean typing = f instanceof android.widget.EditText;
+        if (categoryBar != null && typing && categoryBar.getVisibility() == View.VISIBLE) {
+            categoryBar.setVisibility(View.GONE);
+            categoryBarHiddenForTyping = true;
+            applyCurrentInsets();
+        } else if (categoryBar != null && !typing && categoryBarHiddenForTyping) {
+            categoryBarHiddenForTyping = false;
+            categoryBar.setVisibility(View.VISIBLE);
+            applyCurrentInsets();
+            // Focus can move in the middle of a layout pass, which drops the request made here.
+            rootContainer.post(() -> {
+                categoryBar.requestLayout();
+                rootContainer.requestLayout();
+            });
+        }
+        if (typing == typingOnBoard) return;
+        typingOnBoard = typing;
+        if (fabView != null) {
+            fabView.animate().cancel();
+            fabView.setClickable(!typing);
+            fabView.animate().alpha(typing ? 0f : 1f).translationY(typing ? UiStyle.dp(this, 8) : 0f)
+                    .setDuration(150).setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start();
+        }
+    }
+
+    private boolean categoryBarHiddenForTyping;
 
     @Override
     public void setKeyboardOverlay(boolean on) {
@@ -694,6 +730,10 @@ public final class MainActivity extends Activity
         // Update bottom category bar (phone mode, >= 2 categories)
         int widthDp = getResources().getConfiguration().screenWidthDp;
         categoryBar.update(cats, activeCatId, widthDp, tabletMode, palette, hapticsEnabled, nowMs);
+        categoryBarHiddenForTyping = false;
+        applyTypingState();
+        // A field removed by this render takes its focus away without a focus-change callback.
+        rootContainer.post(this::applyTypingState);
 
         // Update notice banner (sound question, pending sharing offers or offline status)
         refreshNotices();

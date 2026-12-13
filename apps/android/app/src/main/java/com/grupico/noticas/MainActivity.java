@@ -632,6 +632,13 @@ public final class MainActivity extends Activity
             @Override public void actionError(String message) { if (toasts != null) toasts.showTimed(message, true); }
             @Override public boolean haptics() { return hapticsEnabled; }
             @Override public void recheck() { refreshOffersCount(); }
+            @Override public void offerAccountName() {
+                // Once on each device, for an account without a name: the people it shares with see only its address.
+                String key = "name_offered_" + accountId;
+                if (accountId.isEmpty() || !accountName.isEmpty() || uiPrefs.contains(key)) return;
+                uiPrefs.edit().putBoolean(key, true).apply();
+                ShareListDialog.offerName(MainActivity.this, MainActivity.this, name -> accountName = name);
+            }
         });
         FrameLayout.LayoutParams iblp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);

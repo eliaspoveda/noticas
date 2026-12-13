@@ -475,6 +475,14 @@ fn sign_in_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, email: &st
     if let Err(e) = write_account(&dir, &acc) {
         return err_json(&e);
     }
+    // Changes this account left unsynced when it signed out here come back and sync now.
+    let (kept, kept_images) = kept_paths(&dir, &acc.id);
+    if kept.exists() {
+        let _ = fs::remove_dir_all(dir.join("images"));
+        if fs::rename(&kept, dir.join("workspace.json")).is_ok() {
+            let _ = fs::rename(&kept_images, dir.join("images"));
+        }
+    }
     sync_impl(storage_dir, supabase_url, pub_key)
 }
 
@@ -769,6 +777,12 @@ fn claim_and_sign_in(
     json!({ "ok": true, "signedIn": false, "notice": "Email verified. Sign in to open your workspace.", "email": address }).to_string()
 }
 
+/// Where an account's unsynced copy waits after signing out, as the web keeps it: it syncs when that account
+/// signs in here again.
+fn kept_paths(dir: &Path, account_id: &str) -> (PathBuf, PathBuf) {
+    (dir.join(format!("kept-{account_id}.json")), dir.join(format!("kept-{account_id}-images")))
+}
+
 fn sign_out_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
     let dir = dir_path(storage_dir);
     if let Some(acc) = read_account(&dir) {
@@ -776,6 +790,13 @@ fn sign_out_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String
             if !supabase_url.is_empty() {
                 let client = SupabaseClient::new(supabase_url, pub_key);
                 let _ = client.sign_out(tok);
+            }
+        }
+        if is_uuid_lower(&acc.id) && read_local_store(&dir).is_some_and(|s| s.pending) {
+            let (kept, kept_images) = kept_paths(&dir, &acc.id);
+            let _ = fs::remove_dir_all(&kept_images);
+            if fs::rename(dir.join("workspace.json"), &kept).is_ok() {
+                let _ = fs::rename(dir.join("images"), &kept_images);
             }
         }
     }

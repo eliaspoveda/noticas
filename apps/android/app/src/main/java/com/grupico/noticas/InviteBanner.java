@@ -36,6 +36,8 @@ final class InviteBanner extends LinearLayout {
         boolean haptics();
         /** Asked after an answer, so the board checks for the next invite. */
         void recheck();
+        /** Once an accepted invite's answer has been seen: the web's offerAccountName. */
+        void offerAccountName();
     }
 
     private static final int ANSWER_MS = 6000;
@@ -50,7 +52,16 @@ final class InviteBanner extends LinearLayout {
     private String[] answer;            // message, sharedId (or null)
     private String key = "";
     private boolean busy;
-    private final Runnable endAnswer = () -> { answer = null; refresh(); };
+    // Whether the answer showing accepted a list or category (not a handover): the name is offered after it.
+    private boolean answerAccepted;
+    private final Runnable endAnswer = this::endAnswer;
+
+    private void endAnswer() {
+        boolean offer = answer != null && answerAccepted;
+        answer = null;
+        refresh();
+        if (offer) host.offerAccountName();
+    }
 
     // The pulse (share-invite-pulse): a ring's spread and opacity and a tint over the banner.
     private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -175,10 +186,12 @@ final class InviteBanner extends LinearLayout {
             if (answer[1] != null && findList(answer[1]) != null) {
                 button("Show", v -> {
                     String[] found = findList(answer[1]);
+                    boolean offer = answerAccepted;
                     removeCallbacks(endAnswer);
                     answer = null;
                     refresh();
                     if (found != null) host.showList(found[0], found[1]);
+                    if (offer) host.offerAccountName();
                 });
             }
         } else if (!offers.isEmpty()) {
@@ -274,6 +287,7 @@ final class InviteBanner extends LinearLayout {
                             : inName != null ? "“" + name + "” is now in “" + inName + "”." : "“" + name + "” is now on your board.";
                 }
                 answer = new String[] {message, sid};
+                answerAccepted = accept && !"handover".equals(kind);
                 removeCallbacks(endAnswer);
                 postDelayed(endAnswer, ANSWER_MS);
                 refresh();

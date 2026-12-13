@@ -1,0 +1,478 @@
+package com.grupico.noticas;
+
+import android.app.Dialog;
+import android.content.Context;
+import android.graphics.drawable.ColorDrawable;
+import android.text.InputType;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.inputmethod.EditorInfo;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/**
+ * The web's Share list page (sharing.js shareDialogHTML) as one compact dialog: before a list is shared, an email
+ * field and Share; once it is, the people on it with their state and Remove, the field again with Invite, and
+ * "Delete for everyone…"; for someone it was shared with, who shared it and Done. What an invite did shows under the
+ * field, and the person it went to stands out in the list.
+ */
+final class ShareListDialog {
+    private final Context ctx;
+    private final SharingDialogs.Host host;
+    private final ThemePalette p;
+    private final UiStyle.Fonts fonts;
+    private final String listId;
+    private final String listName;
+    private String sharedId;
+    private boolean owner;
+    private JSONArray people;          // null while being read
+    private String from = "";
+    private String notice = "";
+    private String highlight = "";
+    private boolean busy;
+
+    private final Dialog dialog;
+    private final TextView title;
+    private final LinearLayout body;
+    private final LinearLayout actionBar;
+    private LinearLayout actions;
+    private EditText email;
+    private EditText ownName;
+    private TextView error;
+
+    private ShareListDialog(Context ctx, SharingDialogs.Host host, String listId, String listName, String sharedId, boolean owner) {
+        this.ctx = ctx;
+        this.host = host;
+        this.p = host.palette();
+        this.fonts = new UiStyle.Fonts(host.monoFont());
+        this.listId = listId;
+        this.listName = listName;
+        this.sharedId = sharedId;
+        this.owner = owner;
+
+        dialog = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        LinearLayout root = new LinearLayout(ctx);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackground(UiStyle.sharpBox(p.background, p.accent, dp(2)));
+
+        title = new TextView(ctx);
+        title.setTypeface(fonts.bold);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        title.setTextColor(p.foreground);
+        // cssLines sets the top and bottom padding, so the h2's 16/16/12 are margins here.
+        UiStyle.cssLines(title, 17 * 1.25f);
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tl.setMargins(dp(16), dp(16), dp(16), dp(12));
+        root.addView(title, tl);
+
+        ScrollView scroll = new ScrollView(ctx);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        body = new LinearLayout(ctx);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(16), dp(3), dp(16), dp(16));
+        scroll.addView(body);
+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        View rule = new View(ctx);
+        rule.setBackgroundColor(p.selection);
+        root.addView(rule, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+        actionBar = new LinearLayout(ctx);
+        actionBar.setOrientation(LinearLayout.VERTICAL);
+        actionBar.setPadding(dp(16), dp(12), dp(16), dp(12));
+        root.addView(actionBar);
+
+        // Shrinks to its content, and scrolls its body once that is taller than the screen allows.
+        LinearLayout holder = new LinearLayout(ctx) {
+            @Override protected void onMeasure(int w, int h) {
+                int max = ctx.getResources().getDisplayMetrics().heightPixels - dp(24);
+                super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(max, View.MeasureSpec.AT_MOST));
+            }
+        };
+        holder.addView(root, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        dialog.setContentView(holder);
+        Window w = dialog.getWindow();
+        if (w != null) {
+            int width = Math.min(ctx.getResources().getDisplayMetrics().widthPixels - dp(24), dp(350));
+            w.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.setBackgroundDrawable(new ColorDrawable(0));
+            w.setDimAmount(0.44f);
+            w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
+        UiStyle.dialogIn(dialog, root);
+    }
+
+    static void show(Context ctx, SharingDialogs.Host host, String listId, String listName, String sharedId, boolean owner) {
+        ShareListDialog d = new ShareListDialog(ctx, host, listId, listName, sharedId, owner);
+        d.render();
+        UiStyle.show(d.dialog);
+        if (!sharedId.isEmpty()) d.loadPeople();
+    }
+
+    private boolean shared() { return !sharedId.isEmpty(); }
+
+    private void render() {
+        title.setText(shared() ? "Sharing “" + listName + "”" : "Share “" + listName + "”");
+        String typed = email != null ? email.getText().toString() : "";
+        String typedName = ownName != null ? ownName.getText().toString() : "";
+        body.removeAllViews();
+        actionBar.removeAllViews();
+        actions = actionRow(0);
+        email = null;
+        ownName = null;
+
+        if (shared() && !owner) {
+            addText(from.isEmpty() ? "This list was shared with you." : from, 0);
+        } else {
+            addText(shared() ? "Everyone on this list can see and change everything in it."
+                    : "You can both see and change everything in it.", 0);
+        }
+        if (shared() && owner) addPeople();
+        if (!shared() || owner) {
+            email = field("Their email address", "name@example.com",
+                    InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, typed);
+            if (host.accountName().isEmpty()) {
+                ownName = field("Your name (optional)", null,
+                        InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS, typedName);
+            }
+            EditText last = ownName != null ? ownName : email;
+            last.setImeOptions(EditorInfo.IME_ACTION_DONE);
+            last.setOnEditorActionListener((v, id, ev) -> {
+                if (id == EditorInfo.IME_ACTION_DONE) { submit(); return true; }
+                return false;
+            });
+        }
+        if (!notice.isEmpty()) {
+            TextView n = addText(notice, 20);
+            n.setTextColor(p.foreground);
+            n.setTypeface(fonts.semiBold);
+        }
+        error = addText("", 20);
+        error.setTextColor(p.danger);
+        error.setVisibility(View.GONE);
+
+        if (shared() && !owner) {
+            primary("Done", v -> dialog.dismiss());
+            return;
+        }
+        if (shared()) {
+            // As the web's actions wrap in a 350px dialog: Delete for everyone… and Done, then Invite under them.
+            Button del = textButton("Delete for everyone…", p.danger);
+            del.setPadding(dp(6), 0, dp(6), 0);
+            del.setOnClickListener(v -> confirmDeleteForEveryone());
+            actions.addView(del, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(43)));
+            actions.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
+        }
+        Button close = textButton(shared() ? "Done" : "Cancel", p.foreground);
+        close.setTypeface(fonts.regular);
+        close.setPadding(dp(20), 0, dp(20), 0);
+        close.setOnClickListener(v -> dialog.dismiss());
+        actions.addView(close, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(43)));
+        if (shared()) actions = actionRow(8);
+        Button submit = primary(shared() ? "Invite" : "Share", v -> submit());
+        submit.setEnabled(!busy);
+        submit.setAlpha(busy ? .6f : 1f);
+    }
+
+    private LinearLayout actionRow(int top) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(top);
+        actionBar.addView(row, lp);
+        return row;
+    }
+
+    private void addPeople() {
+        LinearLayout list = new LinearLayout(ctx);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setContentDescription("People on this list");
+        if (people == null || people.length() == 0) {
+            list.addView(personRow(null, null, people == null ? "Loading…" : "Nobody else yet.", null, false));
+        } else {
+            for (int i = 0; i < people.length(); i++) {
+                JSONObject m = people.optJSONObject(i);
+                if (m == null) continue;
+                String state = m.optString("state");
+                String label;
+                switch (state) {
+                    case "accepted": label = "On the list"; break;
+                    case "invited": label = "Invited"; break;
+                    case "missing": label = "Not on the list"; break;
+                    case "removing": label = "Being removed…"; break;
+                    case "pending": label = "Invited, not on Noticas yet"; break;
+                    default: label = "";
+                }
+                String name = m.optString("name"), mail = m.optString("email");
+                boolean lit = !highlight.isEmpty() && highlight.equalsIgnoreCase(mail);
+                LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                if (lit) rl.leftMargin = rl.rightMargin = -dp(8);
+                list.addView(personRow(name.isEmpty() ? mail : name, name.isEmpty() ? null : mail, label,
+                        "removing".equals(state) ? null : m, lit), rl);
+            }
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(12);
+        lp.bottomMargin = dp(12);
+        body.addView(list, lp);
+    }
+
+    /** .share-person: the name over its address, the state on the right and Remove after it, a rule under it. */
+    private View personRow(String who, String address, String state, JSONObject person, boolean highlighted) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(highlighted ? dp(8) : 0, dp(8), highlighted ? dp(8) : 0, dp(8));
+        android.graphics.drawable.LayerDrawable bg = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[] {
+                new ColorDrawable(highlighted ? p.hoverHighlight : 0), new ColorDrawable(p.line)});
+        bg.setLayerInsetTop(1, 0);
+        bg.setLayerGravity(1, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL);
+        bg.setLayerHeight(1, dp(1));
+        row.setBackground(bg);
+        if (who != null) {
+            LinearLayout names = new LinearLayout(ctx);
+            names.setOrientation(LinearLayout.VERTICAL);
+            TextView n = text(who, 13, p.foreground);
+            names.addView(n);
+            if (address != null) names.addView(text(address, 12, p.muted));
+            row.addView(names, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        } else {
+            row.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
+        }
+        TextView s = text(state, 13, p.muted);
+        s.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13 * 5f / 6f); // <small>
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sl.leftMargin = dp(12);
+        row.addView(s, sl);
+        if (person != null) {
+            Button remove = textButton("Remove", p.foreground);
+            remove.setTypeface(fonts.regular);
+            remove.setPaintFlags(remove.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
+            remove.setPadding(dp(6), 0, dp(6), 0);
+            remove.setContentDescription("Remove " + (who != null ? who : ""));
+            remove.setOnClickListener(v -> confirmRemove(person));
+            LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32));
+            rl.leftMargin = dp(6);
+            rl.rightMargin = -dp(6);
+            row.addView(remove, rl);
+        }
+        return row;
+    }
+
+    private void loadPeople() {
+        try {
+            host.runShareAction(new JSONObject().put("type", "list_members").put("sharedId", sharedId), r -> {
+                if (!dialog.isShowing()) return;
+                if (!r.optBoolean("ok")) {
+                    people = new JSONArray();
+                    render();
+                    showError(r.optString("error", "Couldn’t reach Noticas. Check your connection and try again."));
+                    return;
+                }
+                owner = r.optBoolean("isOwner", owner);
+                if (!owner) {
+                    String who = person(r.optString("ownerName"), r.optString("ownerEmail"));
+                    from = who.isEmpty() ? "" : who + " shared this list with you.";
+                }
+                people = r.optJSONArray("members");
+                if (people == null) people = new JSONArray();
+                render();
+            });
+        } catch (JSONException ignored) {}
+    }
+
+    private void submit() {
+        if (busy || email == null) return;
+        String address = email.getText().toString().trim();
+        if (address.isEmpty() || !address.contains("@")) {
+            showError("Enter an email address.");
+            email.requestFocus();
+            return;
+        }
+        if (people != null) {
+            for (int i = 0; i < people.length(); i++) {
+                JSONObject m = people.optJSONObject(i);
+                if (m == null || !address.equalsIgnoreCase(m.optString("email"))) continue;
+                String who = person(m.optString("name"), m.optString("email"));
+                String st = m.optString("state");
+                showError("accepted".equals(st) ? who + " is already on this list."
+                        : "pending".equals(st) ? who + " is already invited. They are not on Noticas yet: once they sign up with this address, the list reaches them."
+                        : who + " is already invited. The list reaches them once they accept.");
+                return;
+            }
+        }
+        busy = true;
+        String name = ownName != null ? ownName.getText().toString().trim() : "";
+        Runnable invite = () -> {
+            try {
+                JSONObject a = shared()
+                        ? new JSONObject().put("type", "invite_list").put("sharedId", sharedId)
+                        : new JSONObject().put("type", "share_list").put("listId", listId);
+                a.put("email", address).put("role", "editor");
+                host.runShareAction(a, r -> {
+                    busy = false;
+                    if (!dialog.isShowing()) return;
+                    if (!r.optBoolean("ok")) {
+                        render();
+                        showError(r.optString("error", "Couldn’t reach Noticas. Check your connection and try again."));
+                        return;
+                    }
+                    if (!shared()) sharedId = r.optString("sharedId", sharedId);
+                    owner = true;
+                    String st = r.optString("inviteStatus", "invited");
+                    notice = "pending".equals(st)
+                            ? "Invited. They are not on Noticas yet: once they sign up with this address, the list reaches them."
+                            : "Invite sent.";
+                    highlight = address;
+                    if (email != null) email.setText("");
+                    render();
+                    loadPeople();
+                });
+            } catch (JSONException ignored) { busy = false; }
+        };
+        if (!name.isEmpty()) {
+            try {
+                host.runShareAction(new JSONObject().put("type", "account_set_name").put("name", name), r -> invite.run());
+            } catch (JSONException e) { invite.run(); }
+        } else {
+            invite.run();
+        }
+        render();
+    }
+
+    private void confirmRemove(JSONObject person) {
+        String who = person(person.optString("name"), person.optString("email"));
+        boolean pending = "pending".equals(person.optString("state"));
+        UiStyle.showConfirmDialog(ctx, p, fonts, "Remove this person?",
+                pending ? "The invite to “" + listName + "” for " + person.optString("email") + " will be cancelled. They are not told."
+                        : who + " will lose access to “" + listName + "”, and it will go from their board. They are told that it is no longer shared with them.",
+                "Cancel", "Remove", true, () -> {
+                    try {
+                        host.runShareAction(new JSONObject().put("type", "remove_list_member")
+                                .put("sharedId", sharedId).put("memberId", person.optString("id")), r -> {
+                            if (!dialog.isShowing()) return;
+                            if (!r.optBoolean("ok")) {
+                                showError(r.optString("error", "Couldn’t reach Noticas. Check your connection and try again."));
+                                return;
+                            }
+                            highlight = "";
+                            notice = people != null && people.length() <= 1
+                                    ? "Removed. The list is no longer shared with anyone." : "Removed from the list.";
+                            loadPeople();
+                        });
+                    } catch (JSONException ignored) {}
+                });
+    }
+
+    private void confirmDeleteForEveryone() {
+        UiStyle.showConfirmDialog(ctx, p, fonts, "Delete this list for everyone?",
+                "“" + listName + "” will be gone for everyone it is shared with, and they keep no copy. For 30 days you can restore it from Recently deleted, as a list of your own.",
+                "Cancel", "Delete for everyone", true, () -> {
+                    try {
+                        host.runShareAction(new JSONObject().put("type", "delete_shared_list").put("sharedId", sharedId), r -> {
+                            if (!r.optBoolean("ok")) {
+                                if (dialog.isShowing()) showError(r.optString("error", "Couldn’t reach Noticas. Check your connection and try again."));
+                                return;
+                            }
+                            dialog.dismiss();
+                            host.notice("List deleted for everyone. You can restore it from Recently deleted.");
+                        });
+                    } catch (JSONException ignored) {}
+                });
+    }
+
+    private void showError(String message) {
+        if (error == null) return;
+        error.setText(message);
+        error.setVisibility(View.VISIBLE);
+    }
+
+    private static String person(String name, String email) {
+        return !name.isEmpty() && !email.isEmpty() ? name + " (" + email + ")" : !name.isEmpty() ? name : email;
+    }
+
+    // ---- views ----
+
+    private TextView addText(String s, int top) {
+        TextView t = text(s, 13, p.muted);
+        UiStyle.cssLines(t, 13 * 1.45f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(top);
+        body.addView(t, lp);
+        return t;
+    }
+
+    private EditText field(String label, String hint, int type, String value) {
+        TextView l = text(label, 13, p.foreground);
+        UiStyle.cssLines(l, 13 * 1.3f);
+        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ll.topMargin = dp(12);
+        body.addView(l, ll);
+        EditText e = new EditText(ctx);
+        e.setSingleLine(true);
+        e.setInputType(type);
+        e.setTypeface(fonts.regular);
+        e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        e.setTextColor(p.foreground);
+        if (hint != null) e.setHint(hint);
+        e.setHintTextColor(p.subtle);
+        e.setBackground(UiStyle.sharpBox(p.surface, p.fieldLine, dp(1)));
+        e.setPadding(dp(12), 0, dp(12), 0);
+        e.setText(value);
+        e.setContentDescription(label);
+        e.setImeOptions(EditorInfo.IME_ACTION_NEXT);
+        LinearLayout.LayoutParams el = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(49));
+        el.topMargin = dp(8);
+        el.bottomMargin = dp(12);
+        body.addView(e, el);
+        return e;
+    }
+
+    private TextView text(String s, int size, int color) {
+        TextView t = new TextView(ctx);
+        t.setText(s);
+        t.setTypeface(fonts.regular);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
+        t.setTextColor(color);
+        return t;
+    }
+
+    private Button textButton(String label, int color) {
+        Button b = new Button(ctx);
+        b.setText(label);
+        UiStyle.styleTextButton(b, ctx, color, fonts);
+        b.setTypeface(fonts.regular);
+        b.setPadding(0, 0, 0, 0);
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        return b;
+    }
+
+    private Button primary(String label, View.OnClickListener l) {
+        Button b = new Button(ctx);
+        b.setText(label);
+        UiStyle.stylePrimaryButton(b, ctx, p, fonts);
+        b.setPadding(dp(20), 0, dp(20), 0);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setOnClickListener(l);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(43));
+        lp.leftMargin = dp(8);
+        actions.addView(b, lp);
+        return b;
+    }
+
+    private int dp(float v) { return UiStyle.dp(ctx, v); }
+}

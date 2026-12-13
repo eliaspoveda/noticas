@@ -321,6 +321,34 @@ final class PopoverMenus {
         holder[0] = showAnchored(anchor, scroll, 180, p, true);
     }
 
+    /** The web's share-accept menu: "Add to category" over every category, the open one ticked. */
+    static void showAcceptToMenu(
+            View anchor, JSONArray cats, String currentCatId,
+            ThemePalette p, UiStyle.Fonts fonts, Consumer<String> onPick) {
+        Context ctx = anchor.getContext();
+        ScrollView scroll = new ScrollView(ctx);
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
+        scroll.addView(col);
+        col.addView(menuSectionLabel(ctx, p, fonts, "Add to category"));
+        final PopupWindow[] holder = new PopupWindow[1];
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.optJSONObject(i);
+            if (c == null) continue;
+            String cid = c.optString("id");
+            boolean full = c.optJSONArray("lists") != null && c.optJSONArray("lists").length() >= 30;
+            LinearLayout row = menuRow(ctx, p, fonts, NoticasIcons.resolveCategoryIcon(c), 18f,
+                    c.optString("name", "Category"), cid.equals(currentCatId) ? p.accentText : p.foreground, true, true, false, v -> {
+                        if (holder[0] != null) holder[0].dismiss();
+                        onPick.accept(cid);
+                    });
+            if (full) { row.setEnabled(false); row.setAlpha(.5f); row.setOnClickListener(null); }
+            col.addView(row);
+        }
+        holder[0] = showAnchored(anchor, scroll, 200, p, true);
+    }
+
     /** Category `⋯` overflow menu anchored above `#category-bar-more` (Section 1.2c). */
     static void showCategoryOverflowMenu(
             View anchor, List<JSONObject> hiddenCategories, ThemePalette p, UiStyle.Fonts fonts,

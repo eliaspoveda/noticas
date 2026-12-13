@@ -145,6 +145,7 @@ public final class MainActivity extends Activity
     private String syncStatus = "local";
     private boolean hasPendingSync = false;
     private int pendingOffersCount = 0;
+    private InviteBanner inviteBanner;
     private boolean syncInFlight = false;
     private final Runnable showSyncBarRunnable = () -> {
         if (syncInFlight && syncBar != null) syncBar.setVisibility(View.VISIBLE);
@@ -611,6 +612,31 @@ public final class MainActivity extends Activity
         boardOverlay.addView(noticeBanner, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
+        // #share-invite: an invite floats on its own 8px under the list tabs, its halo drawn outside it.
+        inviteBanner = new InviteBanner(this, palette, fonts, new InviteBanner.Host() {
+            @Override public JSONObject currentBoard() { return board; }
+            @Override public void runShareAction(JSONObject action, Consumer<JSONObject> onResult) {
+                MainActivity.this.runShareAction(action, onResult);
+            }
+            @Override public void showList(String categoryId, String listId) {
+                activeListByCategory.put(categoryId, listId);
+                uiPrefs.edit().putString("active_list_" + categoryId, listId).apply();
+                try {
+                    dispatch(new JSONObject().put("type", "category.select").put("id", categoryId));
+                } catch (JSONException ignored) {}
+                renderBoard();
+            }
+            @Override public void actionError(String message) { if (toasts != null) toasts.showTimed(message, true); }
+            @Override public boolean haptics() { return hapticsEnabled; }
+            @Override public void recheck() { refreshOffersCount(); }
+        });
+        FrameLayout.LayoutParams iblp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
+        iblp.leftMargin = iblp.rightMargin = UiStyle.dp(this, 12);
+        boardOverlay.addView(inviteBanner, iblp);
+        boardOverlay.setClipChildren(false);
+        listTabBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> placeInviteBanner());
+
         // Sharp 56x56dp Floating Action Button (.add-task-fab, 0dp corners, 0 elevation)
         fabView = new FrameLayout(this);
         fabView.setClickable(true);
@@ -647,6 +673,7 @@ public final class MainActivity extends Activity
 
         boardOverlay.setBackgroundColor(palette.background);
         if (toasts != null) toasts.setTheme(palette, fonts);
+        if (inviteBanner != null) inviteBanner.setTheme(palette, fonts);
         boardColumn.setBackgroundColor(palette.background);
         boardRecycler.setBackgroundColor(palette.background);
         syncBar.setBackgroundColor(palette.accent);
@@ -922,10 +949,6 @@ public final class MainActivity extends Activity
                     "You can change this anytime in Settings.",
                     new String[]{"Turn on", "Keep off"},
                     new Runnable[]{() -> answerSoundPrompt(true), () -> answerSoundPrompt(false)}, null);
-        } else if (BuildConfig.AUTHENTICATED && signedIn && pendingOffersCount > 0) {
-            bindNotice("offers:" + pendingOffersCount, "people", null,
-                    pendingOffersCount + " sharing " + (pendingOffersCount == 1 ? "invite" : "invites"), null,
-                    new String[]{"Review"}, new Runnable[]{this::openSharingOffers}, null);
         } else if (BuildConfig.AUTHENTICATED && signedIn && "offline".equals(syncStatus)) {
             bindNotice("offline", null, null, "Saved on this device. Changes will sync when you reconnect.", null,
                     new String[0], new Runnable[0], this::requestSync);
@@ -1042,6 +1065,18 @@ public final class MainActivity extends Activity
                 positionFloatingControls();
             }
         });
+    }
+
+    private void placeInviteBanner() {
+        if (inviteBanner == null || listTabBar == null || boardOverlay == null) return;
+        int[] tabs = new int[2], overlay = new int[2];
+        listTabBar.getLocationInWindow(tabs);
+        boardOverlay.getLocationInWindow(overlay);
+        int top = tabs[1] - overlay[1] + listTabBar.getHeight() + UiStyle.dp(this, 8);
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) inviteBanner.getLayoutParams();
+        if (lp.topMargin == top) return;
+        lp.topMargin = top;
+        inviteBanner.setLayoutParams(lp);
     }
 
     private void positionFloatingControls() {
@@ -2352,6 +2387,7 @@ public final class MainActivity extends Activity
             mainHandler.post(() -> {
                 board = null;
                 pendingOffersCount = 0;
+                if (inviteBanner != null) inviteBanner.clear();
                 applyCoreResponse(raw);
             });
         });
@@ -2411,6 +2447,7 @@ public final class MainActivity extends Activity
     @Override public Typeface monoFont() { return monoFont; }
     @Override public String accountId() { return accountId; }
     @Override public JSONObject currentBoard() { return board; }
+    @Override public void notice(String message) { if (toasts != null) toasts.showTimed(message, true); }
 
     private final List<Runnable> boardWatchers = new ArrayList<>();
     @Override public void watchBoard(Runnable r) { boardWatchers.add(r); }
@@ -2449,6 +2486,7 @@ public final class MainActivity extends Activity
                         + (obj.optJSONArray("categoryOffers") != null ? obj.optJSONArray("categoryOffers").length() : 0)
                         + (obj.optJSONArray("handoverOffers") != null ? obj.optJSONArray("handoverOffers").length() : 0);
                 mainHandler.post(() -> {
+                    if (inviteBanner != null && signedIn) inviteBanner.setOffers(obj);
                     if (count != pendingOffersCount) {
                         pendingOffersCount = count;
                         if (board != null) renderBoard();

@@ -61,6 +61,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         void onOpenImage(String taskId, String listSharedId, JSONArray images, int index);
         /** parentId: the task it becomes a subtask of, "" for the top level, null to leave as is (notes). */
         void onReorderTask(String taskId, String targetListId, String afterTaskId, boolean first, String parentId);
+        /** The other list whose tab is under the finger while a card is dragged, or null; lights its tab. */
+        default String dragOverListTab(float rawX, float rawY, String fromListId) { return null; }
+        /** A card let go over another list's tab goes to the top of that list. */
+        default void onDropOnListTab(String taskId, String targetListId) {}
         void onRefreshSync();
         void loadImageAsync(String listSharedId, JSONObject imageRef, Consumer<byte[]> onLoaded);
     }
@@ -194,6 +198,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         View child = view.findChildViewUnder(e.getX(), e.getY());
                         RecyclerView.ViewHolder vh = child != null ? view.getChildViewHolder(child) : null;
                         if (vh == null || !listAdapter.isDraggable(vh.getAdapterPosition())) break;
+                        listAdapter.touchOffX = e.getX() - child.getLeft();
+                        listAdapter.touchOffY = e.getY() - child.getTop();
                         hold = () -> {
                             hold = null;
                             if (vh.getAdapterPosition() != RecyclerView.NO_POSITION) dragHelper.startDrag(vh);
@@ -1350,6 +1356,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             return sb.toString();
         }
 
+        /** Where the finger held the card being dragged, from its top left. */
+        float touchOffX, touchOffY;
+
         boolean isDraggable(int pos) {
             if (pos < 0 || pos >= rows.size()) return false;
             Row r = rows.get(pos);
@@ -1372,6 +1381,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 // A parent's subtasks travel drawn under it and come back where it lands.
                 private final List<Row> carried = new ArrayList<>();
                 private final List<android.graphics.Bitmap> carriedShots = new ArrayList<>();
+                // The other list whose tab the finger is over.
+                private String overTab;
 
                 private boolean isOpenTask(int i) {
                     return i >= 0 && i < rows.size() && rows.get(i).type == ITEM_TASK && !rows.get(i).done;
@@ -1463,6 +1474,15 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     }
                     Context ctx = rv.getContext();
                     dragDx = dX;
+                    int[] at0 = new int[2];
+                    rv.getLocationOnScreen(at0);
+                    float fingerX = at0[0] + vh.itemView.getLeft() + dX + touchOffX;
+                    float fingerY = at0[1] + vh.itemView.getTop() + dY + touchOffY;
+                    String tab = listener.dragOverListTab(fingerX, fingerY, dragRow.listId);
+                    if (!java.util.Objects.equals(tab, overTab)) {
+                        overTab = tab;
+                        if (tab != null && hapticsEnabled) rv.performHapticFeedback(UiStyle.haptic("slot"));
+                    }
                     int at = vh.getAdapterPosition();
                     if (at >= 0) {
                         String t = computeTarget(at, ctx);
@@ -1525,6 +1545,18 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         resetDrag();
                         return;
                     }
+                    if (overTab != null) {
+                        String target = overTab;
+                        listener.dragOverListTab(-1, -1, null);
+                        if (!carried.isEmpty()) {
+                            rows.addAll(at + 1, carried);
+                            notifyItemRangeInserted(at + 1, carried.size());
+                        }
+                        if (hapticsEnabled) vh.itemView.performHapticFeedback(HapticFeedbackConstants.GESTURE_END);
+                        listener.onDropOnListTab(moved.taskId, target);
+                        resetDrag();
+                        return;
+                    }
                     String parent = computeTarget(at, rv.getContext());
                     // A parent moves as a group: dropped between another parent and its subtasks, it goes past them.
                     int anchor = at - 1;
@@ -1558,6 +1590,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 }
 
                 private void resetDrag() {
+                    if (overTab != null) listener.dragOverListTab(-1, -1, null);
+                    overTab = null;
                     dragFrom = -1;
                     dragTo = -1;
                     dragRow = null;

@@ -1143,6 +1143,29 @@ public final class MainActivity extends Activity
     }
 
     @Override
+    public String dragOverListTab(float rawX, float rawY, String fromListId) {
+        String id = fromListId == null || isTabletMode() ? null : listTabBar.tabIdAt(rawX, rawY);
+        if (id != null && id.equals(fromListId)) id = null;
+        listTabBar.setDropTarget(id);
+        return id;
+    }
+
+    @Override
+    public void onDropOnListTab(String taskId, String targetListId) {
+        JSONObject target = findListObj(targetListId);
+        try {
+            JSONObject act = new JSONObject()
+                    .put("type", "task.move")
+                    .put("id", taskId)
+                    .put("listId", targetListId)
+                    .put("first", true);
+            // A task lands at the top level of a task list; a notes list has no subtasks to speak of.
+            if (target == null || !"notes".equals(target.optString("kind"))) act.put("parentId", "");
+            dispatch(act);
+        } catch (JSONException ignored) {}
+    }
+
+    @Override
     public void onMoveList(String listId, String afterListId) {
         if (currentCategory == null) return;
         try {

@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { type Admin, removeAccountImages } from './account-images.ts';
+import { type DeleteAdmin, deleteAccountAndImages } from './account-images.ts';
 import { accountProofs, signInProof } from './recent-sign-in.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
@@ -47,16 +47,12 @@ Deno.serve(async request => {
       { status: 403, headers });
   }
 
-  // The account's encrypted images, and those of the shared lists it owns, are files, which no cascade reaches,
-  // so they go first. If the account's deletion then fails, the retry finds whatever is left.
-  if (!await removeAccountImages(admin as unknown as Admin, user.id)) {
-    return Response.json({ error: 'Could not delete the account' }, { status: 500, headers });
-  }
-
-  // A hard delete cascades to the encrypted workspace, recovery envelope, shared lists and Auth sessions.
-  const { error } = await admin.auth.admin.deleteUser(user.id, false);
-  if (error && error.code !== 'user_not_found') {
-    console.error('Account deletion failed', error.code ?? error.status);
+  // Delete the user BEFORE emptying any image folders: a hard delete cascades to the encrypted workspace,
+  // recovery envelope, shared lists and Auth sessions. Only folders confirmed orphaned after deletion are
+  // emptied, so failed deletions and concurrently handed-over lists never lose images.
+  const result = await deleteAccountAndImages(admin as unknown as DeleteAdmin, user.id);
+  if (!result.deleted) {
+    if (result.error) console.error('Account deletion failed', result.error.code ?? result.error.status);
     return Response.json({ error: 'Could not delete the account' }, { status: 500, headers });
   }
   return Response.json({ deleted: true }, { headers });

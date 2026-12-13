@@ -1551,15 +1551,13 @@ export function createSharedLists({
     return /** @type {Promise<string>} */ (finishSharing(listId, invitee));
   }
 
-  // Deletes a shared list this account owns from the server. The list stays while its folder holds a file, so
-  // the folder is emptied first.
+  // Deletes a shared list this account owns from the server, then empties its image folder on a best-effort
+  // basis. Deleting the DB row first ensures a failed delete or concurrent handover never leaves a live list
+  // with wiped images; any leftover files are reclaimed by clear-orphan-images.
   async function removeFromServer(sharedId) {
-    for (let attempt = 0; ; attempt++) {
-      try { if (images) await images.empty(sharedId); } catch (error) { throw sharedListError(error); }
-      const { error } = await client.rpc('noticas_delete_shared_list', { p_id: sharedId }).then(answer => answer, failure => ({ error: failure }));
-      if (!error) return;
-      if (error.code !== 'NS002' || attempt >= 2) throw sharedListError(error);
-    }
+    const { error } = await client.rpc('noticas_delete_shared_list', { p_id: sharedId }).then(answer => answer, failure => ({ error: failure }));
+    if (error) throw sharedListError(error);
+    if (images) await images.empty(sharedId).catch(() => {});
   }
 
   /**

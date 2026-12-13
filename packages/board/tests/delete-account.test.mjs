@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { removeAccountImages } from '../../../supabase/functions/delete-account/account-images.ts';
+import { deleteAccountAndImages, ownedListFolders, removeAccountImages } from '../../../supabase/functions/delete-account/account-images.ts';
 import {
   accountProofs, PASSWORD_SETTLE_SECONDS, RECENT_SIGN_IN_SECONDS, signInProof,
 } from '../../../supabase/functions/delete-account/recent-sign-in.ts';
@@ -64,18 +64,46 @@ test('the recorded time is read as seconds, and an unreadable one is not taken f
   assert.equal(accountProofs({ password_changed_at: 'yesterday' }), null);
 });
 
-// The service-role client as the function uses it: the lists each account owns, and the bucket's files by path.
-function fakeAdmin({ lists = {}, files = [], failing = {} }) {
+// The service-role client as the function uses it: the lists each account owns, auth deletion, and bucket files.
+function fakeAdmin({ lists = {}, files = [], failing = {}, onDeleteUser = null }) {
+  const owned = new Map(Object.entries(lists).flatMap(([owner, ids]) => ids.map(id => [id, owner])));
   const admin = {
     files: new Set(files),
     removals: [],
+    events: [],
     from(table) {
       assert.equal(table, 'noticas_shared_lists');
-      return { select: columns => ({ eq: async (column, owner) => {
-        assert.deepEqual([columns, column], ['id', 'owner_id']);
-        if (failing.lists) return { data: null, error: failing.lists };
-        return { data: (lists[owner] ?? []).map(id => ({ id })), error: null };
-      } }) };
+      return {
+        select: columns => {
+          assert.equal(columns, 'id');
+          return {
+            eq: async (column, owner) => {
+              assert.equal(column, 'owner_id');
+              if (failing.lists) return { data: null, error: failing.lists };
+              return { data: [...owned].filter(([, o]) => o === owner).map(([id]) => ({ id })), error: null };
+            },
+            in: async (column, values) => {
+              assert.equal(column, 'id');
+              if (failing.surviving) return { data: null, error: failing.surviving };
+              return { data: values.filter(id => owned.has(id)).map(id => ({ id })), error: null };
+            },
+          };
+        },
+      };
+    },
+    auth: {
+      admin: {
+        async deleteUser(id, shouldSoftDelete) {
+          assert.equal(shouldSoftDelete, false);
+          admin.events.push(['deleteUser', id]);
+          if (onDeleteUser) onDeleteUser(owned);
+          if (failing.deleteUser) return { error: failing.deleteUser };
+          for (const [listId, owner] of [...owned]) {
+            if (owner === id) owned.delete(listId);
+          }
+          return { error: null };
+        },
+      },
     },
     storage: { from(bucket) {
       assert.equal(bucket, 'noticas-images');
@@ -87,6 +115,7 @@ function fakeAdmin({ lists = {}, files = [], failing = {} }) {
         },
         async remove(paths) {
           if (paths.some(path => path.startsWith(`${failing.remove}/`))) return { error: { message: 'Removing failed' } };
+          admin.events.push(['remove', paths[0].split('/')[0]]);
           admin.removals.push(paths);
           for (const path of paths) admin.files.delete(path);
           return { error: null };
@@ -97,27 +126,67 @@ function fakeAdmin({ lists = {}, files = [], failing = {} }) {
   return admin;
 }
 
-test('account deletion empties the account’s image folder and the folder of each shared list it owns', async () => {
+test('account deletion deletes the user first, then empties only confirmed-orphaned folders', async () => {
   const admin = fakeAdmin({
     lists: { owner: ['list-a', 'list-b'], other: ['list-c'] },
     files: ['owner/1', 'owner/2', 'owner/3', 'list-a/1', 'list-b/1', 'list-b/2', 'list-b/3', 'list-c/1', 'other/1', 'list-joined/1'],
   });
-  assert.equal(await removeAccountImages(admin, 'owner'), true);
+  const result = await deleteAccountAndImages(admin, 'owner');
+  assert.equal(result.deleted, true);
+  assert.deepEqual(admin.events[0], ['deleteUser', 'owner'], 'deleteUser must run before any storage removal');
   // A list the account is only a member of belongs to its owner, and stays.
   assert.deepEqual([...admin.files].sort(), ['list-c/1', 'list-joined/1', 'other/1']);
   assert.ok(admin.removals.length > 3, 'a folder with more files than one listing returns is emptied in turns');
 
   const none = fakeAdmin({ files: ['owner/1', 'other/1'] });
-  assert.equal(await removeAccountImages(none, 'owner'), true);
+  assert.equal((await deleteAccountAndImages(none, 'owner')).deleted, true);
   assert.deepEqual([...none.files], ['other/1']);
 });
 
-test('account deletion stops when image files could not be listed or removed', async t => {
+test('a failed account deletion never wipes any image folders', async t => {
   t.mock.method(console, 'error', () => {});
-  const files = ['owner/1', 'list-a/1'];
-  const lists = { owner: ['list-a'] };
-  assert.equal(await removeAccountImages(fakeAdmin({ lists, files, failing: { lists: { code: '57014', message: 'Timed out' } } }), 'owner'), false);
-  assert.equal(await removeAccountImages(fakeAdmin({ lists, files, failing: { list: 'list-a' } }), 'owner'), false);
-  assert.equal(await removeAccountImages(fakeAdmin({ lists, files, failing: { list: 'owner' } }), 'owner'), false);
-  assert.equal(await removeAccountImages(fakeAdmin({ lists, files, failing: { remove: 'list-a' } }), 'owner'), false);
+  const admin = fakeAdmin({
+    lists: { owner: ['list-a'] },
+    files: ['owner/1', 'list-a/1'],
+    failing: { deleteUser: { code: 'internal_error', status: 500 } },
+  });
+  const result = await deleteAccountAndImages(admin, 'owner');
+  assert.equal(result.deleted, false);
+  assert.deepEqual([...admin.files].sort(), ['list-a/1', 'owner/1'], 'no image file is removed when deleteUser fails');
+  assert.deepEqual(admin.removals, []);
+});
+
+test('a shared list concurrently handed over to another owner keeps its images during account deletion', async () => {
+  const admin = fakeAdmin({
+    lists: { owner: ['list-deleted', 'list-handed-over'] },
+    files: ['owner/1', 'list-deleted/1', 'list-handed-over/1'],
+    // Simulate a collaborator accepting handover right before deleteUser runs.
+    onDeleteUser: owned => { owned.set('list-handed-over', 'new-owner'); },
+  });
+  const result = await deleteAccountAndImages(admin, 'owner');
+  assert.equal(result.deleted, true);
+  assert.deepEqual([...admin.files].sort(), ['list-handed-over/1'], 'handed-over list images must never be wiped');
+});
+
+test('account deletion handles listing/removal failures safely without destroying unconfirmed folders', async t => {
+  t.mock.method(console, 'error', () => {});
+  const files = ['owner/1', 'list-a/1', 'list-b/1'];
+  const lists = { owner: ['list-a', 'list-b'] };
+
+  // Listing owned lists fails before deleteUser: aborts without touching auth or storage.
+  const listFail = fakeAdmin({ lists, files, failing: { lists: { code: '57014', message: 'Timed out' } } });
+  assert.equal(await ownedListFolders(listFail, 'owner'), null);
+  assert.equal((await deleteAccountAndImages(listFail, 'owner')).deleted, false);
+  assert.deepEqual([...listFail.files].sort(), ['list-a/1', 'list-b/1', 'owner/1']);
+
+  // Surviving-list check fails after deleteUser: candidate list folders stay untouched (left to clear-orphan-images), owner folder emptied.
+  const checkFail = fakeAdmin({ lists, files, failing: { surviving: { code: '57014', message: 'Timed out' } } });
+  assert.equal((await deleteAccountAndImages(checkFail, 'owner')).deleted, true);
+  assert.deepEqual([...checkFail.files].sort(), ['list-a/1', 'list-b/1']);
+
+  // Single folder removal error after deleteUser still cleans remaining orphaned folders and returns deleted: true.
+  const removeFail = fakeAdmin({ lists, files, failing: { remove: 'list-a' } });
+  assert.equal((await deleteAccountAndImages(removeFail, 'owner')).deleted, true);
+  assert.deepEqual([...removeFail.files].sort(), ['list-a/1']);
+  assert.equal(await removeAccountImages(fakeAdmin({ lists: {}, files: ['owner/1'], failing: { list: 'owner' } }), 'owner', []), false);
 });

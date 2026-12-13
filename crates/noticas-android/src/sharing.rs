@@ -303,6 +303,16 @@ fn collect_workspace_ids_except(ws: &Workspace, except_list_id: &str, except_sha
     taken
 }
 
+fn format_sync_row_error(e: &crate::SyncRowError) -> String {
+    match e {
+        crate::SyncRowError::Offline => "Check your connection and try again.".to_string(),
+        crate::SyncRowError::ServerDown => "Noticas could not be reached. Try again in a moment.".to_string(),
+        crate::SyncRowError::Unauthorized => "Session expired. Sign in again.".to_string(),
+        crate::SyncRowError::Conflict(_) => "Resolve workspace sync conflicts before removing this shared item.".to_string(),
+        crate::SyncRowError::Fatal(msg) => msg.clone(),
+    }
+}
+
 fn copy_task_images(
     dir: &Path,
     client: &SupabaseClient,
@@ -310,7 +320,8 @@ fn copy_task_images(
     tasks: &[Item],
     from_folder: &str,
     to_folder: &str,
-) {
+    queue_on_quota: bool,
+) -> Result<(), String> {
     for task in tasks {
         let Some(ref imgs) = task.images else { continue };
         for img in imgs {
@@ -318,16 +329,31 @@ fn copy_task_images(
                 continue;
             }
             let local_path = dir.join("images").join(format!("{}.bin", img.id));
-            let enc = if let Ok(b) = fs::read(&local_path) {
-                Some(b)
-            } else {
-                client.download_image(token, from_folder, &img.id).ok().flatten()
+            let bytes = match fs::read(&local_path) {
+                Ok(b) => b,
+                Err(_) => match client.download_image(token, from_folder, &img.id) {
+                    Ok(Some(b)) => {
+                        crate::write_atomic(&local_path, &b)?;
+                        b
+                    }
+                    Ok(None) => continue,
+                    Err(e) => return Err(format_share_http_error(&e)),
+                },
             };
-            if let Some(bytes) = enc {
-                let _ = client.upload_image(token, to_folder, &img.id, &bytes);
+            match client.upload_image(token, to_folder, &img.id, &bytes) {
+                Ok(()) => {}
+                Err(HttpError::Status { status, ref body })
+                    if queue_on_quota
+                        && (status == 403 || body.to_lowercase().contains("row-level security")) =>
+                {
+                    // Downloaded bytes are already persisted at `local_path`; queue for personal upload retry.
+                    crate::images::enqueue_owed(dir, &img.id, "")?;
+                }
+                Err(e) => return Err(format_share_http_error(&e)),
             }
         }
     }
+    Ok(())
 }
 
 fn empty_image_folder(client: &SupabaseClient, token: &str, folder: &str) {
@@ -616,6 +642,96 @@ mod chrono_tests {
         let fresh2 = super::pick_promoted_category_list_id(sc_id, own_id, &clean, &deleted_rows)
             .expect("should mint fresh ID when soft-deleted on server");
         assert_ne!(fresh2, deterministic);
+    }
+
+    #[test]
+    fn copy_task_images_persists_locally_propagates_errors_and_queues_on_quota() {
+        use noticas_core::model::Item;
+        use noticas_core::seeded::ImageRef;
+        use serde_json::json;
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::{Arc, Mutex};
+
+        let img_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+        let payload = b"encrypted-image-bytes-demo".to_vec();
+        let mode = Arc::new(Mutex::new("quota"));
+        let mode_srv = Arc::clone(&mode);
+        let payload_srv = payload.clone();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut stream = stream;
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first_line = req.lines().next().unwrap_or("");
+                let cur_mode = *mode_srv.lock().unwrap();
+                let (status, body): (&str, Vec<u8>) = if first_line.starts_with("GET /storage/v1/object/noticas-images/") {
+                    if cur_mode == "dl_fail" {
+                        ("500 Internal Server Error", b"{\"message\":\"boom\"}".to_vec())
+                    } else {
+                        ("200 OK", payload_srv.clone())
+                    }
+                } else if first_line.starts_with("POST /storage/v1/object/noticas-images/") {
+                    if cur_mode == "quota" {
+                        ("403 Forbidden", b"{\"message\":\"new row violates row-level security policy\"}".to_vec())
+                    } else if cur_mode == "up_fail" {
+                        ("500 Internal Server Error", b"{\"message\":\"storage down\"}".to_vec())
+                    } else {
+                        ("200 OK", b"{}".to_vec())
+                    }
+                } else {
+                    ("200 OK", b"[]".to_vec())
+                };
+                let hdr = format!(
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(hdr.as_bytes());
+                let _ = stream.write_all(&body);
+            }
+        });
+
+        let dir = std::env::temp_dir().join(format!("noticas-copy-img-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        crate::images::forget(&dir);
+
+        let client = crate::http::SupabaseClient::new(&format!("http://{addr}"), "key");
+        let mut item: Item = serde_json::from_value(json!({
+            "id": "t1", "title": "Photo", "details": "", "done": false
+        }))
+        .unwrap();
+        item.images = Some(vec![ImageRef {
+            id: img_id.to_string(),
+            key: "k".repeat(43),
+            width: 100,
+            height: 100,
+        }]);
+
+        // 1. Download error propagates instead of being silently ignored.
+        *mode.lock().unwrap() = "dl_fail";
+        assert!(super::copy_task_images(&dir, &client, "tok", &[item.clone()], "shared-1", "owner-1", true).is_err());
+
+        // 2. Quota 403 with queue_on_quota = false fails (for unshare/take-back).
+        *mode.lock().unwrap() = "quota";
+        assert!(super::copy_task_images(&dir, &client, "tok", &[item.clone()], "shared-1", "owner-1", false).is_err());
+        // Local encrypted copy was still persisted to disk before upload failed.
+        assert_eq!(std::fs::read(dir.join("images").join(format!("{img_id}.bin"))).unwrap(), payload);
+
+        // 3. Quota 403 with queue_on_quota = true (delete_for_everyone) persists locally AND queues upload.
+        assert!(super::copy_task_images(&dir, &client, "tok", &[item.clone()], "shared-1", "owner-1", true).is_ok());
+        assert_eq!(crate::images::waiting(&dir), 1);
+
+        // 4. Non-quota 500 upload failure propagates even with queue_on_quota = true.
+        *mode.lock().unwrap() = "up_fail";
+        assert!(super::copy_task_images(&dir, &client, "tok", &[item], "shared-1", "owner-1", true).is_err());
+
+        crate::images::forget(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
@@ -1144,7 +1260,7 @@ pub fn hydrate_and_sync_shared(
                                     .is_ok()
                                 {
                                     cat_rows.insert(sid.clone(), false);
-                                    copy_task_images(dir, client, token, &own_list.tasks, &acc.id, &sid);
+                                    let _ = copy_task_images(dir, client, token, &own_list.tasks, &acc.id, &sid, false);
                                     store.shared_lists.insert(
                                         sid.clone(),
                                         json!({
@@ -2867,7 +2983,7 @@ pub fn execute_share_action(
             ) {
                 return err_json(&format_share_http_error(&e));
             }
-            copy_task_images(dir, client, token, &orig_list.tasks, &acc.id, &shared_id);
+            let _ = copy_task_images(dir, client, token, &orig_list.tasks, &acc.id, &shared_id, false);
 
             let rems = own_reminders_map(&orig_list.tasks);
             let slot = &mut store.workspace.categories[ci].lists[li];
@@ -2894,9 +3010,10 @@ pub fn execute_share_action(
                 match invite_to_list_helper(acc, &keys, client, token, store, &shared_id, email, role, now) {
                     Ok(st) => invite_status = st,
                     Err(e) => {
-                        // Roll back so list is not left shared with nobody
-                        empty_image_folder(client, token, &shared_id);
-                        let _ = client.rpc(token, "noticas_delete_shared_list", &json!({ "p_id": shared_id }));
+                        // Roll back so list is not left shared with nobody (delete DB row before storage cleanup).
+                        if client.rpc(token, "noticas_delete_shared_list", &json!({ "p_id": shared_id })).is_ok() {
+                            empty_image_folder(client, token, &shared_id);
+                        }
                         store.workspace.categories[ci].lists[li] = orig_list;
                         store.shared_lists.remove(&shared_id);
                         return err_json(&e);
@@ -3195,12 +3312,43 @@ pub fn execute_share_action(
             {
                 return err_json("Only the owner can perform this action.");
             }
-            // Hydrate latest before taking back / deleting
+            // Hydrate latest before taking back / deleting, then re-locate by sharedId so stale indices
+            // captured before hydration can never corrupt another list or panic.
             let snap = capture_local_shared_snapshot(&store.workspace);
             let _ = hydrate_and_sync_shared(dir, acc, ws_key, client, token, store, &snap, now);
+            let Some((ci, li)) = store.workspace.categories.iter().enumerate().find_map(|(ci, c)| {
+                c.lists
+                    .iter()
+                    .position(|l| l.shared_id.as_deref() == Some(sid))
+                    .map(|li| (ci, li))
+            }) else {
+                return err_json("Shared list not found.");
+            };
             let latest_list = store.workspace.categories[ci].lists[li].clone();
+            if in_shared_category(&latest_list) {
+                return err_json("Manage sharing from the shared category.");
+            }
+            if latest_list
+                .shared
+                .as_ref()
+                .and_then(|p| p.get("owner"))
+                .and_then(|v| v.as_str())
+                != Some(acc.id.as_str())
+            {
+                return err_json("Only the owner can perform this action.");
+            }
 
-            copy_task_images(dir, client, token, &latest_list.tasks, sid, &acc.id);
+            if let Err(msg) = copy_task_images(
+                dir,
+                client,
+                token,
+                &latest_list.tasks,
+                sid,
+                &acc.id,
+                delete_for_everyone,
+            ) {
+                return err_json(&msg);
+            }
             let taken = collect_workspace_ids_except(&store.workspace, &latest_list.id, sid);
             let personal_tasks =
                 strip_at_and_apply_reminders(&latest_list.tasks, latest_list.reminders.as_ref(), &taken);
@@ -3216,6 +3364,10 @@ pub fn execute_share_action(
                 sharing: None,
                 unavailable: None,
             };
+
+            let before_ws = store.workspace.clone();
+            let before_sl = store.shared_lists.clone();
+            let before_pending = store.pending;
 
             if delete_for_everyone {
                 let cat_id = store.workspace.categories[ci].id.clone();
@@ -3243,14 +3395,22 @@ pub fn execute_share_action(
             store.shared_lists.remove(sid);
             store.pending = true;
 
-            // Upload workspace first so the owner never loses data, then remove shared list on server. The other
-            // shared lists are read before the upload strips their tasks from the store (sync_and_return_board_from).
+            // Upload workspace first so the owner never loses data, then delete the DB row BEFORE best-effort
+            // storage cleanup. Never delete server state or wipe images if workspace upload fails.
             let others = capture_local_shared_snapshot(&store.workspace);
-            let _ = sync_workspace_row(acc, ws_key, client, token, store, now);
-            empty_image_folder(client, token, sid);
+            if let Err(e) = sync_workspace_row(acc, ws_key, client, token, store, now) {
+                store.workspace = before_ws;
+                store.shared_lists = before_sl;
+                store.pending = before_pending;
+                return err_json(&format_sync_row_error(&e));
+            }
             if let Err(e) = client.rpc(token, "noticas_delete_shared_list", &json!({ "p_id": sid })) {
+                store.workspace = before_ws;
+                store.shared_lists = before_sl;
+                store.pending = true;
                 return err_json(&format_share_http_error(&e));
             }
+            empty_image_folder(client, token, sid);
             sync_and_return_board_from(dir, acc, ws_key, client, token, store, others, &[])
         }
 
@@ -3536,13 +3696,14 @@ pub fn execute_share_action(
                         "p_ciphertext": lct,
                     }),
                 ) {
-                    for csid in &created_sids {
-                        empty_image_folder(client, token, csid);
+                    if client.rpc(token, "noticas_delete_shared_category", &json!({ "p_id": sc_id })).is_ok() {
+                        for csid in &created_sids {
+                            empty_image_folder(client, token, csid);
+                        }
                     }
-                    let _ = client.rpc(token, "noticas_delete_shared_category", &json!({ "p_id": sc_id }));
                     return err_json(&format_share_http_error(&e));
                 }
-                copy_task_images(dir, client, token, &l.tasks, &acc.id, &sid);
+                let _ = copy_task_images(dir, client, token, &l.tasks, &acc.id, &sid, false);
                 created_sids.push(sid.clone());
                 entries_arr.push(json!({
                     "id": sid,
@@ -3597,10 +3758,11 @@ pub fn execute_share_action(
                         "p_ciphertext": ct2,
                     }),
                 ) {
-                    for csid in &created_sids {
-                        empty_image_folder(client, token, csid);
+                    if client.rpc(token, "noticas_delete_shared_category", &json!({ "p_id": sc_id })).is_ok() {
+                        for csid in &created_sids {
+                            empty_image_folder(client, token, csid);
+                        }
                     }
-                    let _ = client.rpc(token, "noticas_delete_shared_category", &json!({ "p_id": sc_id }));
                     return err_json(&format_share_http_error(&e));
                 }
             }
@@ -3621,11 +3783,13 @@ pub fn execute_share_action(
                 match invite_to_category_helper(acc, &keys, client, token, store, &sc_id, email, now) {
                     Ok(st) => invite_status = st,
                     Err(e) => {
+                        let deleted = client.rpc(token, "noticas_delete_shared_category", &json!({ "p_id": sc_id })).is_ok();
                         for csid in &created_sids {
-                            empty_image_folder(client, token, csid);
+                            if deleted {
+                                empty_image_folder(client, token, csid);
+                            }
                             store.shared_lists.remove(csid);
                         }
-                        let _ = client.rpc(token, "noticas_delete_shared_category", &json!({ "p_id": sc_id }));
                         store.workspace.categories[ci] = orig_cat;
                         store.shared_categories.remove(&sc_id);
                         return err_json(&e);
@@ -3891,13 +4055,53 @@ pub fn execute_share_action(
             let snap = capture_local_shared_snapshot(&store.workspace);
             let _ = hydrate_and_sync_shared(dir, acc, ws_key, client, token, store, &snap, now);
 
+            // Re-locate category by shared_category_id after hydration so stale indices can never be used.
+            let Some(ci) = store
+                .workspace
+                .categories
+                .iter()
+                .position(|c| c.shared_category_id.as_deref() == Some(sc_id))
+            else {
+                return err_json("Shared category not found.");
+            };
+            if store.workspace.categories[ci]
+                .shared_category
+                .as_ref()
+                .and_then(|p| p.get("owner"))
+                .and_then(|v| v.as_str())
+                != Some(acc.id.as_str())
+            {
+                return err_json("Only the owner can perform this action.");
+            }
+
             let cat = store.workspace.categories[ci].clone();
+            // Copy all images before mutating workspace or deleting anything on the server.
+            for l in &cat.lists {
+                if let Some(ref sid) = l.shared_id {
+                    if let Err(msg) = copy_task_images(
+                        dir,
+                        client,
+                        token,
+                        &l.tasks,
+                        sid,
+                        &acc.id,
+                        delete_for_everyone,
+                    ) {
+                        return err_json(&msg);
+                    }
+                }
+            }
+
+            let before_ws = store.workspace.clone();
+            let before_sl = store.shared_lists.clone();
+            let before_sc = store.shared_categories.clone();
+            let before_pending = store.pending;
+
             let mut sids_to_empty: Vec<String> = Vec::new();
             let mut personal_lists: Vec<List> = Vec::new();
             let mut taken = collect_workspace_ids_except(&store.workspace, "", "");
             for l in &cat.lists {
                 if let Some(ref sid) = l.shared_id {
-                    copy_task_images(dir, client, token, &l.tasks, sid, &acc.id);
                     sids_to_empty.push(sid.clone());
                     store.shared_lists.remove(sid);
                 }
@@ -3959,12 +4163,22 @@ pub fn execute_share_action(
 
             // The other shared lists are read before the upload strips their tasks (sync_and_return_board_from).
             let others = capture_local_shared_snapshot(&store.workspace);
-            let _ = sync_workspace_row(acc, ws_key, client, token, store, now);
-            for sid in &sids_to_empty {
-                empty_image_folder(client, token, sid);
+            if let Err(e) = sync_workspace_row(acc, ws_key, client, token, store, now) {
+                store.workspace = before_ws;
+                store.shared_lists = before_sl;
+                store.shared_categories = before_sc;
+                store.pending = before_pending;
+                return err_json(&format_sync_row_error(&e));
             }
             if let Err(e) = client.rpc(token, "noticas_delete_shared_category", &json!({ "p_id": sc_id })) {
+                store.workspace = before_ws;
+                store.shared_lists = before_sl;
+                store.shared_categories = before_sc;
+                store.pending = true;
                 return err_json(&format_share_http_error(&e));
+            }
+            for sid in &sids_to_empty {
+                empty_image_folder(client, token, sid);
             }
             sync_and_return_board_from(dir, acc, ws_key, client, token, store, others, &[])
         }

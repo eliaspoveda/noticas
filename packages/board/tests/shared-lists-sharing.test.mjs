@@ -529,8 +529,17 @@ test('the pictures of a list deleted for everyone are copied to its owner before
   const calls = [];
   server.failure = call => { if (call.rpc === 'noticas_delete_shared_list') done.push(['delete', id]); calls.push(call); };
   await hers.shared.deleteForEveryone(id);
-  assert.deepEqual(done.map(([what]) => what), ['take', 'empty', 'delete']);
+  assert.deepEqual(done.map(([what]) => what), ['take', 'delete', 'empty']);
   assert.equal(hers.sync.workspace.trash.length, 1);
+});
+
+test('a failed delete RPC never empties the shared list image folder', async t => {
+  let done;
+  const { server, hers, id } = await sharedWithSam(t, { images: server => { const made = folders(server); done = made.done; return made.images; } });
+  done.length = 0;
+  server.failure = call => call.rpc === 'noticas_delete_shared_list' ? { message: 'Failed to fetch' } : null;
+  await rejectsWith(hers.shared.deleteForEveryone(id), 'offline');
+  assert.deepEqual(done.map(([what]) => what), ['take'], 'images.empty must not run when DB delete fails');
 });
 
 test('a list is not deleted for everyone while its pictures can’t be copied to its owner', async t => {

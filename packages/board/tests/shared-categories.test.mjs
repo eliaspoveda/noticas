@@ -1645,3 +1645,31 @@ test('noticas_create_category_list only treats a matching live revision as an id
   });
   assert.equal(deletedRetry.error?.code, '23505');
 });
+
+test('failed category delete or purge RPC never empties shared list image folders', async t => {
+  const emptied = [];
+  const images = {
+    copy: async () => {},
+    take: async () => {},
+    empty: async sharedId => { emptied.push(sharedId); },
+    ready: () => true,
+  };
+  const { pat, hers, categoryId } = await shared(t, { images: () => images });
+  const target = sharedCategory(hers).lists.find(list => list.name === 'Chores');
+  hers.act({ type: 'list.delete', categoryId: 'home', listId: target.id });
+  for (let turn = 0; turn < 2; turn++) await hers.round();
+
+  const origRpc = pat.client.rpc.bind(pat.client);
+  pat.client.rpc = (name, args) => name === 'noticas_purge_category_list'
+    ? Promise.reject(new TypeError('Failed to fetch'))
+    : origRpc(name, args);
+  await assert.rejects(hers.shared.purgeCategoryList(categoryId, target.sharedId));
+  assert.deepEqual(emptied, [], 'purgeList must not empty images when DB purge fails');
+
+  pat.client.rpc = (name, args) => name === 'noticas_delete_shared_category'
+    ? Promise.reject(new TypeError('Failed to fetch'))
+    : origRpc(name, args);
+  await assert.rejects(hers.shared.deleteCategoryForEveryone(categoryId));
+  assert.deepEqual(emptied, [], 'deleteCategoryForEveryone must not empty images when DB delete fails');
+  pat.client.rpc = origRpc;
+});

@@ -417,13 +417,29 @@ export function createImageLibrary({
    * that is taken back without being asked for waits until every picture of it can come along.
    */
   async function take(items, sharedId, { all = false } = {}) {
+    const to = filesOf('');
+    if (!to) return;
     for (const item of items) {
       for (const image of item.images ?? []) {
+        if (isStarterImage(image)) continue;
+        const kept = await store.get(image.id).catch(() => undefined);
+        let file;
+        /** @type {Uint8Array<ArrayBuffer> | null} */
+        let downloaded = null;
+        if (kept) {
+          file = await encryptImage(image, kept.bytes);
+        } else {
+          file = await filesOf(sharedId)?.download(image.id);
+          if (!file) continue;
+          downloaded = await decryptImage(image, file);
+          await store.put(image.id, downloaded.buffer, false).catch(() => {});
+        }
         try {
-          await place(image, '', [sharedId]);
+          await to.upload(image.id, file);
         } catch (error) {
           if (all || !(error instanceof ImageQuotaError)) throw error;
-          await store.setPending(image.id, true).catch(() => {});
+          if (downloaded) await store.put(image.id, downloaded.buffer, true);
+          else await store.setPending(image.id, true);
           reportFull(error);
         }
       }

@@ -303,7 +303,6 @@ export function sharedListsServer({ now = Date.now } = {}) {
       const saved = list(p_id);
       if (!saved) return null;
       if (saved.owner_id !== caller) throw NOT_ALLOWED;
-      if (folderHasFiles(p_id)) throw refusal('NS002', 'This list still has images');
       for (const row of tables.noticas_list_members) {
         if (row.list_id === p_id && row.user_id !== saved.owner_id && row.accepted_at) leaveNotice(row.user_id, p_id, 'list_deleted');
       }
@@ -566,7 +565,6 @@ export function sharedListsServer({ now = Date.now } = {}) {
       const saved = category(p_id);
       if (!saved) return null;
       if (saved.owner_id !== caller) throw NOT_ALLOWED_CATEGORY;
-      if (tables.noticas_shared_lists.some(row => row.category_id === p_id && folderHasFiles(row.id))) throw refusal('NS002', 'This category still has images');
       dropCategory(p_id, 'category_deleted');
       return null;
     },
@@ -644,7 +642,6 @@ export function sharedListsServer({ now = Date.now } = {}) {
       if (!saved) return null;
       if (!saved.category_id || saved.owner_id !== caller) throw NOT_ALLOWED;
       if (!saved.deleted_at) throw refusal('22023', 'Delete the list first');
-      if (folderHasFiles(p_list_id)) throw refusal('NS002', 'This list still has images');
       tables.noticas_shared_lists.splice(tables.noticas_shared_lists.indexOf(saved), 1);
       return null;
     },

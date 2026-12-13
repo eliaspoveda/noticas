@@ -77,8 +77,8 @@ W = `packages/board/src`, N = `apps/android/app/src/main/java/com/grupico/notica
 - [~] Task/note page: done: description one 44px line that grows, title on 28.6px lines with no cap, 38px text
       indent, list name 600 and a note's place muted, long reminder format, date-only overdue at 09:00, repeat summary
       with weekdays, bullets on the soft keyboard ("- " → "• ", Enter continues or ends, Backspace takes the bullet),
-      subtask drag handles. Open: Save 36px/20px padding and footer 4/12/16/20, bottom fade, links and image tiles
-      wrapping, reminder picker Back to the date view, "Add subtask" draft line.
+      subtask drag handles, reminder picker Back to the date view. Open: Save 36px/20px padding and footer 4/12/16/20, bottom fade, links and image tiles
+      wrapping, "Add subtask" draft line.
 - [~] Board: done: description clamp 6 lines, reminder chip opens the picker, image opens the viewer, single image
       keeps its shape, subtask indent only under its parent; the empty-list hint is centred on phones as on the web.
       Open: notes clamp per note-clamp.js; untitled note text 13px; empty category dashed "+ Add list"; tab strip

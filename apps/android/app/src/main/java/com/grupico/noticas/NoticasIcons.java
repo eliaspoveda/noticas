@@ -99,6 +99,8 @@ public final class NoticasIcons {
         add("link", ShapeSpec.p("M10 14a4 4 0 0 0 5.7 0l3.6-3.6a4 4 0 0 0-5.7-5.7l-1.4 1.4M14 10a4 4 0 0 0-5.7 0l-3.6 3.6a4 4 0 0 0 5.7 5.7l1.4-1.4"));
         add("check", ShapeSpec.p("m5 12 4 4L19 6"));
         add("task-check", ShapeSpec.p("m5 12 4 4L19 6", 2.2f));
+        add("sound", ShapeSpec.p("M4 9h4l5-4v14l-5-4H4z"), ShapeSpec.p("M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"));
+        add("sound-off", ShapeSpec.p("M4 9h4l5-4v14l-5-4H4z"), ShapeSpec.p("m16.5 9.5 5 5m0-5-5 5"));
         add("download", ShapeSpec.p("M12 4v11m-5-5 5 5 5-5M5 20h14"));
 
         // Category icons (remaining 47; clock, sun, moon already registered above)

@@ -32,6 +32,9 @@ import java.util.function.Consumer;
  * and 2dp accent-framed modal dialogs.
  */
 final class UiStyle {
+    // Whether taps answer with haptics, kept in step with the board setting by MainActivity.
+    static volatile boolean hapticsOn = true;
+
     static final class Fonts {
         final Typeface regular;
         final Typeface medium;
@@ -144,7 +147,38 @@ final class UiStyle {
             w.setStatusBarColor(bgColor);
             w.setNavigationBarColor(bgColor);
         }
+        fitSystemBars(d, bgColor);
         return d;
+    }
+
+    /**
+     * Keeps a full-screen dialog's content clear of the status bar, navigation bar and keyboard, as the old app padded
+     * its pages with the safe areas: Android draws these windows edge to edge, so the bars would cover the content.
+     * The bar icons follow how light the background is.
+     */
+    static void fitSystemBars(Dialog d, int bgColor) {
+        Window w = d.getWindow();
+        if (w == null) return;
+        View content = w.getDecorView().findViewById(android.R.id.content);
+        if (content == null) return;
+        content.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets bars = insets.getInsets(
+                    android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+            android.graphics.Insets ime = insets.getInsets(android.view.WindowInsets.Type.ime());
+            v.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime.bottom));
+            return android.view.WindowInsets.CONSUMED;
+        });
+        android.view.WindowInsetsController ctrl = w.getInsetsController();
+        if (ctrl != null) {
+            boolean light = (bgColor >>> 24) > 0x80 && luminance(bgColor) > 0.5;
+            int flags = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            ctrl.setSystemBarsAppearance(light ? flags : 0, flags);
+        }
+    }
+
+    private static double luminance(int c) {
+        return (0.2126 * ((c >> 16) & 0xFF) + 0.7152 * ((c >> 8) & 0xFF) + 0.0722 * (c & 0xFF)) / 255.0;
     }
 
     /** Centered Omarchy modal confirmation dialog (max 350dp, 2dp solid accent border, 0dp corners). */

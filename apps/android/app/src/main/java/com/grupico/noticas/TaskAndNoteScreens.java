@@ -581,10 +581,10 @@ final class TaskAndNoteScreens {
                 slideAway.run();
                 return;
             }
-            UiStyle.showConfirmDialog(ctx, p, fonts,
+            UiStyle.showDiscardDialog(ctx, p, fonts,
                     noteDraft[0] ? "Discard current note?" : "Discard current task?",
                     "Are you sure that you want to discard the current draft?",
-                    "Cancel", "Discard", true, slideAway);
+                    "Cancel", "Discard", slideAway);
         };
 
         closeRequest[0] = requestClose;

@@ -776,34 +776,43 @@ public final class MainActivity extends Activity
         topBar.addView(settingsBtn, new LinearLayout.LayoutParams(UiStyle.dp(this, 48), UiStyle.dp(this, 48)));
     }
 
+    // A category with no lists shows a dashed slot where its first list will appear (.empty-list-slot): 12dp in,
+    // 8dp under the title, 120dp tall, "+ Add list" in ink at 500. It opens the New list page.
     private void bindEmptyCategoryState(String catId, String catName) {
         emptyCategoryView.removeAllViews();
-        TextView msg = new TextView(this);
-        msg.setText("No lists in “" + catName + "” yet.");
-        msg.setTypeface(fonts.regular);
-        msg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        msg.setTextColor(palette.muted);
-        msg.setGravity(Gravity.CENTER);
-        emptyCategoryView.addView(msg);
-
-        Button add = new Button(this);
-        add.setText("New list");
-        add.setTypeface(fonts.semiBold);
-        add.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        add.setAllCaps(false);
-        add.setTextColor(palette.primaryInk);
-        add.setBackgroundColor(palette.primaryFill);
-        add.setStateListAnimator(null);
-        add.setElevation(0f);
-        add.setPadding(UiStyle.dp(this, 24), 0, UiStyle.dp(this, 24), 0);
-        add.setOnClickListener(v -> {
+        emptyCategoryView.setGravity(Gravity.TOP);
+        emptyCategoryView.setPadding(UiStyle.dp(this, 12), UiStyle.dp(this, 8), UiStyle.dp(this, 12), 0);
+        LinearLayout slot = new LinearLayout(this);
+        slot.setOrientation(LinearLayout.HORIZONTAL);
+        slot.setGravity(Gravity.CENTER);
+        android.graphics.drawable.GradientDrawable dash = new android.graphics.drawable.GradientDrawable();
+        dash.setColor(0x00000000);
+        dash.setStroke(Math.round(UiStyle.dp(this, 1) * 1.5f), palette.line, UiStyle.dp(this, 4.5f), UiStyle.dp(this, 3));
+        android.graphics.drawable.StateListDrawable bg = new android.graphics.drawable.StateListDrawable();
+        android.graphics.drawable.GradientDrawable pressed = new android.graphics.drawable.GradientDrawable();
+        pressed.setColor(palette.card);
+        pressed.setStroke(Math.round(UiStyle.dp(this, 1) * 1.5f), palette.line, UiStyle.dp(this, 4.5f), UiStyle.dp(this, 3));
+        bg.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        bg.addState(new int[]{}, dash);
+        slot.setBackground(bg);
+        slot.setContentDescription("Add list");
+        NoticasIcons.IconView plus = new NoticasIcons.IconView(this, "plus", 22f, palette.foreground);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(UiStyle.dp(this, 22), UiStyle.dp(this, 22));
+        plp.rightMargin = UiStyle.dp(this, 10);
+        slot.addView(plus, plp);
+        TextView label = new TextView(this);
+        label.setText("Add list");
+        label.setTypeface(fonts.medium);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        label.setTextColor(palette.foreground);
+        slot.addView(label);
+        slot.setOnClickListener(v -> {
+            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             if (!catId.isEmpty()) SettingsAndScreens.showNewListScreen(this, this, catId);
         });
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(this, 46));
-        blp.topMargin = UiStyle.dp(this, 16);
-        emptyCategoryView.addView(add, blp);
+        emptyCategoryView.addView(slot, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(this, 120)));
     }
+
 
     // Whether to ask about sound: nothing has been chosen on this device yet (soundPromptDue in sounds.js).
     private boolean soundPromptDue() {

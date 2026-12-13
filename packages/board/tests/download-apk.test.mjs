@@ -94,6 +94,15 @@ test('Gradle numbers Android builds the same way as the publish check', async ()
   assert.match(gradle, /def appVersion = providers\.fileContents\(rootProject\.layout\.projectDirectory\.file\('\.\.\/\.\.\/VERSION'\)\)/);
 });
 
+test('publish-apk defaults to the arm64-v8a release APK ahead of the universal APK', async () => {
+  const publish = await readFile(new URL('../../../apps/web/scripts/publish-apk.mjs', import.meta.url), 'utf8');
+  const arm64 = publish.indexOf('app-personal-arm64-v8a-release.apk');
+  const universal = publish.indexOf('app-personal-universal-release.apk');
+  assert.ok(arm64 !== -1, 'expected arm64-v8a release APK in publish-apk.mjs');
+  assert.ok(universal !== -1, 'expected universal release APK fallback in publish-apk.mjs');
+  assert.ok(arm64 < universal, 'expected arm64-v8a APK to take precedence over universal APK');
+});
+
 test('an APK is only published as a new, signed build of the version in VERSION', () => {
   const previous = { version: '1.0.0', code: 1_000_000 };
   assert.deepEqual(checkPublishable(apk('1.1.0', 1_001_000), { version: '1.1.0', previous }), { version: '1.1.0', code: 1_001_000 });

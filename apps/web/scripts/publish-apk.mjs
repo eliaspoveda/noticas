@@ -13,9 +13,10 @@ import { androidRelease, checkPublishable, readRelease, releaseUrl, repository }
 const args = process.argv.slice(2);
 const checkOnly = args.includes('--check');
 const defaultApk = [
+  '../android/app/build/outputs/apk/personal/release/app-personal-arm64-v8a-release.apk',
   '../android/app/build/outputs/apk/personal/release/app-personal-universal-release.apk',
   '../android/app/build/outputs/apk/personal/release/app-personal-release.apk',
-].find(path => existsSync(path)) ?? '../android/app/build/outputs/apk/personal/release/app-personal-universal-release.apk';
+].find(path => existsSync(path)) ?? '../android/app/build/outputs/apk/personal/release/app-personal-arm64-v8a-release.apk';
 const file = args.find(arg => !arg.startsWith('--')) ?? defaultApk;
 const git = (...command) => execFileSync('git', command, { encoding: 'utf8' }).trim();
 
@@ -41,7 +42,7 @@ try {
   await copyFile(file, named);
   execFileSync('gh', ['release', 'create', `v${version}`, named, '--repo', repository, '--target', commit,
     '--title', `Noticas ${version} for Android`,
-    '--notes', `For Android 11 or later.\n\nSHA-256: \`${sha256}\``,
+    '--notes', `For Android 11 or later (arm64-v8a).\n\nSHA-256: \`${sha256}\``,
   ], { stdio: 'inherit' });
 } finally {
   await rm(folder, { recursive: true, force: true });

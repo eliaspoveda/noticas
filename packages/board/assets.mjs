@@ -9,18 +9,11 @@ export const favicon = fileURLToPath(new URL('./favicon.svg', import.meta.url));
 export const reviewPages = Object.fromEntries(['themes.html', 'themes.css', 'themes.js']
   .map(file => [file, fileURLToPath(new URL(`./review/${file}`, import.meta.url))]));
 
-export async function readBoardIndex({ android = false, installable = false } = {}) {
+export async function readBoardIndex({ installable = false } = {}) {
   const version = (await readFile(new URL('../../VERSION', import.meta.url), 'utf8')).trim();
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('VERSION must be in X.Y.Z format.');
   let html = await readFile(new URL('./index.html', import.meta.url), 'utf8');
   html = html.replace('__NOTICAS_VERSION__', version);
-  if (android) {
-    html = html.replace('<html lang="en">', '<html lang="en" data-platform="android">')
-      .replace('  <script type="module" src="./src/startup.js"></script>',
-        '  <link rel="stylesheet" href="./src/android.css">\n'
-        + '  <script type="module" src="./src/android-platform.js"></script>\n'
-        + '  <script type="module" src="./src/startup.js"></script>');
-  }
   if (installable) {
     html = html.replace('<link rel="icon"', '<link rel="manifest" href="./manifest.webmanifest">\n'
       + '  <link rel="apple-touch-icon" href="./apple-touch-icon.png">\n  <link rel="icon"');

@@ -67,6 +67,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         default void onDropOnListTab(String taskId, String targetListId) {}
         /** A task let go in its list's Completed section is completed there. */
         default void onDropInCompleted(String taskId) {}
+        /** A completed task let go above Completed is reopened, after afterTaskId (or first) under parentId. */
+        default void onReopenByDrag(String taskId, String listId, String afterTaskId, String parentId) {}
         void onRefreshSync();
         void loadImageAsync(String listSharedId, JSONObject imageRef, Consumer<byte[]> onLoaded);
     }
@@ -1370,7 +1372,15 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         boolean isDraggable(int pos) {
             if (pos < 0 || pos >= rows.size()) return false;
             Row r = rows.get(pos);
-            return (r.type == ITEM_TASK || r.type == ITEM_NOTE) && !r.done && !r.isViewer;
+            return (r.type == ITEM_TASK || r.type == ITEM_NOTE) && (!r.done || r.type == ITEM_TASK) && !r.isViewer
+                    && !doneWithSubtasks(pos);
+        }
+
+        // A completed parent stays in Completed with its subtasks; reopening it alone would split them.
+        private boolean doneWithSubtasks(int pos) {
+            Row r = rows.get(pos);
+            return r.done && !r.isSubtask && pos + 1 < rows.size() && rows.get(pos + 1).type == ITEM_TASK
+                    && rows.get(pos + 1).isSubtask;
         }
 
         ItemTouchHelper createDragHelper() {
@@ -1426,8 +1436,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     int pos = vh.getAdapterPosition();
                     if (pos < 0 || pos >= rows.size()) return 0;
                     Row r = rows.get(pos);
-                    if ((r.type != ITEM_TASK && r.type != ITEM_NOTE) || r.done || r.isViewer) return 0;
-                    int sideways = r.type == ITEM_TASK ? ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT : 0;
+                    if ((r.type != ITEM_TASK && r.type != ITEM_NOTE) || r.isViewer) return 0;
+                    if (r.done && (r.type != ITEM_TASK || doneWithSubtasks(pos))) return 0;
+                    // A completed task can be dragged out of Completed to reopen it.
+                    int sideways = r.type == ITEM_TASK && !r.done ? ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT : 0;
                     return makeMovementFlags(ItemTouchHelper.UP | ItemTouchHelper.DOWN | sideways, 0);
                 }
 
@@ -1451,7 +1463,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         targetParent = origParent;
                         carried.clear();
                         carriedShots.clear();
-                        if (dragRow != null && dragRow.type == ITEM_TASK && !dragRow.isSubtask
+                        if (dragRow != null && dragRow.type == ITEM_TASK && !dragRow.isSubtask && !dragRow.done
                                 && v.getParent() instanceof RecyclerView) {
                             RecyclerView rv = (RecyclerView) v.getParent();
                             int n = 0;
@@ -1572,7 +1584,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     // A task can cross its list's Completed header, to be completed where it is let go.
                     boolean crossing = target.type == ITEM_COMPLETED_HEADER && dragRow != null && dragRow.type == ITEM_TASK
                             && Math.abs(to - from) == 1;
-                    if (!crossing && ((target.type != ITEM_TASK && target.type != ITEM_NOTE) || target.done)) return false;
+                    boolean amongDone = target.done && target.type == ITEM_TASK && dragRow != null && dragRow.done;
+                    if (!crossing && !amongDone && ((target.type != ITEM_TASK && target.type != ITEM_NOTE) || target.done)) return false;
                     if (dragFrom == -1) dragFrom = from;
                     dragTo = to;
                     if (hapticsEnabled) rv.performHapticFeedback(UiStyle.haptic(crossing ? "step" : "slot"));
@@ -1603,6 +1616,26 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         }
                         if (hapticsEnabled) vh.itemView.performHapticFeedback(HapticFeedbackConstants.GESTURE_END);
                         listener.onDropOnListTab(moved.taskId, target);
+                        resetDrag();
+                        return;
+                    }
+                    if (moved.done) {
+                        // Let go above its list's Completed header, a completed task is reopened there.
+                        boolean stillDone = false;
+                        for (int k = at - 1; k >= 0; k--) {
+                            int t = rows.get(k).type;
+                            if (t == ITEM_COMPLETED_HEADER) { stillDone = true; break; }
+                            if (t != ITEM_TASK || !rows.get(k).done) break;
+                        }
+                        if (!stillDone && dragFrom != -1 && dragTo != -1 && dragFrom != dragTo) {
+                            String parent = computeTarget(at, rv.getContext());
+                            Row prev = isOpenTask(at - 1) ? rows.get(at - 1) : null;
+                            if (hapticsEnabled) vh.itemView.performHapticFeedback(UiStyle.haptic("confirm"));
+                            listener.onReopenByDrag(moved.taskId, moved.listId, prev != null ? prev.taskId : null,
+                                    parent != null ? parent : "");
+                        } else if (dragFrom != dragTo) {
+                            rebuild();
+                        }
                         resetDrag();
                         return;
                     }

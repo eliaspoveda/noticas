@@ -1151,6 +1151,19 @@ public final class MainActivity extends Activity
     }
 
     @Override
+    public void onReopenByDrag(String taskId, String listId, String afterTaskId, String parentId) {
+        // Moved first, so a subtask taken out of its group reopens alone rather than reopening its old parent too.
+        try {
+            JSONObject move = new JSONObject().put("type", "task.move").put("id", taskId).put("listId", listId)
+                    .put("parentId", parentId);
+            if (afterTaskId != null) move.put("after", afterTaskId);
+            else move.put("first", true);
+            dispatch(move);
+            dispatch(new JSONObject().put("type", "task.toggle").put("id", taskId));
+        } catch (JSONException ignored) {}
+    }
+
+    @Override
     public void onDropInCompleted(String taskId) {
         try {
             dispatch(new JSONObject().put("type", "task.toggle").put("id", taskId));

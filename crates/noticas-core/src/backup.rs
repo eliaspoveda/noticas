@@ -14,7 +14,17 @@ use std::io::Read;
 pub const BACKUP_FORMAT: &str = "noticas-backup";
 pub const BACKUP_VERSION: u64 = 1;
 pub const MAX_IMAGE_BYTES: usize = 1_000_000;
-pub const MAX_BACKUP_JSON_INFLATE: usize = 4 * 1024 * 1024;
+pub const BASE_BACKUP_JSON_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_SHARED_BACKUP_ENTRY_BYTES: usize = 512 * 1024;
+pub const MAX_BACKUP_JSON_INFLATE: usize = 128 * 1024 * 1024;
+
+/// Maximum UTF-8 JSON bytes allowed for a backup carrying `shared_count` shared lists.
+pub fn backup_json_limit(shared_count: usize) -> usize {
+    MAX_BACKUP_JSON_INFLATE.min(
+        BASE_BACKUP_JSON_BYTES
+            .saturating_add(shared_count.saturating_mul(MAX_SHARED_BACKUP_ENTRY_BYTES)),
+    )
+}
 
 pub fn encode_workspace_data(text: &str) -> CoreResult<Vec<u8>> {
     if text.len() > MAX_WORKSPACE_BYTES {
@@ -140,8 +150,12 @@ pub fn serialize_backup_with_shared(workspace: &Workspace, shared: &[Value]) -> 
     if !shared.is_empty() {
         envelope.insert("shared".to_string(), Value::Array(shared.to_vec()));
     }
-    serde_json::to_string(&Value::Object(envelope))
-        .map_err(|_| CoreError::InvalidInput("Failed to serialize backup.".to_string()))
+    let raw = serde_json::to_string(&Value::Object(envelope))
+        .map_err(|_| CoreError::InvalidInput("Failed to serialize backup.".to_string()))?;
+    if raw.len() > backup_json_limit(shared.len()) {
+        return Err(CoreError::WorkspaceLimit(WorkspaceLimitDetail::size()));
+    }
+    Ok(raw)
 }
 
 /// Parses a `noticas-backup` v1 JSON envelope, translating legacy `columns`/`column`/`columnId` keys back to `lists`/`list`/`listId`.
@@ -188,6 +202,9 @@ pub fn parse_backup_with_shared(raw: &str) -> CoreResult<(Workspace, Vec<Value>)
         }
     }
     let shared = read_shared_backup_lists(shared_val.as_ref());
+    if raw.len() > backup_json_limit(shared.len()) {
+        return Err(CoreError::WorkspaceLimit(WorkspaceLimitDetail::size()));
+    }
     if let Some(ws_ver) = ws_val.get("version").and_then(|v| v.as_u64()) {
         if ws_ver > WORKSPACE_VERSION {
             return Err(CoreError::NewerWorkspace);

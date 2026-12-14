@@ -1,7 +1,8 @@
 use noticas_core::backup::{
-    create_backup_file_with_shared, own_workspace, read_backup_file, restored_workspace, shared_lists_for_backup, with_backup_shared_lists,
-    FROM_BACKUP,
+    create_backup_file_with_shared, own_workspace, parse_backup_with_shared, read_backup_file, restored_workspace,
+    serialize_backup_with_shared, shared_lists_for_backup, with_backup_shared_lists, FROM_BACKUP,
 };
+use noticas_core::CoreError;
 use noticas_core::model::{initial_state, validate_state, Category, Item, List};
 use serde_json::json;
 
@@ -73,4 +74,77 @@ fn a_shared_list_still_holding_the_same_items_needs_no_copy() {
     let restored = restored_workspace(&own_workspace(&before), &before).unwrap();
     let (_, added, _) = with_backup_shared_lists(restored, &shared, &before);
     assert_eq!(added, 0);
+}
+
+#[test]
+fn a_backup_larger_than_4_mib_with_shared_lists_exports_and_restores_symmetrically() {
+    let before = board(vec![]);
+    let own = own_workspace(&before);
+    let details = "x".repeat(3500);
+    let shared: Vec<_> = (0..15)
+        .map(|list_index| {
+            let tasks: Vec<_> = (0..100)
+                .map(|task_index| {
+                    json!({
+                        "id": format!("10000000-0000-4000-8000-{:012}", list_index * 100 + task_index),
+                        "title": format!("Task {task_index}"),
+                        "details": details,
+                        "done": false,
+                    })
+                })
+                .collect();
+            json!({
+                "name": format!("Shared {list_index}"),
+                "category": "Personal",
+                "tasks": tasks,
+            })
+        })
+        .collect();
+
+    let raw = serialize_backup_with_shared(&own, &shared).unwrap();
+    assert!(raw.len() > 4 * 1024 * 1024, "fixture exceeds legacy 4 MiB cap");
+    let (parsed_ws, parsed_shared) = parse_backup_with_shared(&raw).unwrap();
+    assert_eq!(parsed_shared.len(), 15);
+    assert!(validate_state(&parsed_ws));
+
+    let archive = create_backup_file_with_shared(&own, &shared, 1_800_000_000_000, |_| None).unwrap();
+    let restored = read_backup_file(&archive.bytes).unwrap();
+    assert_eq!(restored.shared.len(), 15);
+    assert!(validate_state(&restored.workspace));
+
+    // Untrusted JSON > 4 MiB with 0 valid shared entries must still be rejected.
+    let mut envelope: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(&serialize_backup_with_shared(&own, &[]).unwrap()).unwrap();
+    envelope.insert(
+        "shared".to_string(),
+        json!([{ "name": "Bad", "tasks": [{ "id": 1 }] }, "y".repeat(4_500_000)]),
+    );
+    let bogus = serde_json::to_string(&envelope).unwrap();
+    assert!(matches!(parse_backup_with_shared(&bogus), Err(CoreError::WorkspaceLimit(_))));
+
+    // Oversized backup exceeding scaled limit for its shared list count is rejected on export and import.
+    let huge_shared = vec![json!({
+        "name": "Too Big",
+        "category": "Personal",
+        "tasks": (0..495)
+            .map(|task_index| json!({
+                "id": format!("20000000-0000-4000-8000-{:012}", task_index),
+                "title": format!("Task {task_index}"),
+                "details": "z".repeat(9800),
+                "done": false,
+            }))
+            .collect::<Vec<_>>(),
+    })];
+    assert!(matches!(
+        serialize_backup_with_shared(&own, &huge_shared),
+        Err(CoreError::WorkspaceLimit(_))
+    ));
+    let mut oversized_env: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(&serialize_backup_with_shared(&own, &[]).unwrap()).unwrap();
+    oversized_env.insert("shared".to_string(), serde_json::Value::Array(huge_shared));
+    let oversized_raw = serde_json::to_string(&oversized_env).unwrap();
+    assert!(matches!(
+        parse_backup_with_shared(&oversized_raw),
+        Err(CoreError::WorkspaceLimit(_))
+    ));
 }

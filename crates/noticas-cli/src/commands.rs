@@ -3,6 +3,7 @@ use crate::format::{
     describe_trash_entry, describe_workspace, pick, short_ids, short_of, FormatAbout, SHARED_NOTE,
     USAGES,
 };
+use noticas_core::crypto::trusted_stamp;
 use noticas_core::model::{
     group_tasks, is_notes_list, is_shared_category, is_shared_list, search_tasks,
     suggest_category_icon, task_children, transition, Category, Item, List, Workspace,
@@ -597,7 +598,7 @@ pub fn execute(state: &Workspace, argv: &[String], ctx: &mut ExecContext) -> Res
     let usage = find_usage(cmd);
     let ids = short_ids(state);
     let vis_cats = visible_categories(state, &ctx.scope);
-    let now = now_unix_ms();
+    let now = trusted_stamp(now_unix_ms());
 
     let all_cats: Vec<(String, &Category)> = vis_cats.iter().map(|c| (c.id.clone(), *c)).collect();
     let all_lists: Vec<(String, (&Category, &List))> = vis_cats
@@ -689,6 +690,7 @@ pub fn execute(state: &Workspace, argv: &[String], ctx: &mut ExecContext) -> Res
                 selected_id: state.selected_id.clone(),
                 haptics: state.haptics,
                 trash: Vec::new(),
+                ..Default::default()
             };
             let hits = search_tasks(&scoped_ws, &query);
             let out: Vec<Value> = hits

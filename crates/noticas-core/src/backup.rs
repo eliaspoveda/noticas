@@ -70,7 +70,10 @@ pub fn serialized_backup_len(workspace: &Workspace) -> CoreResult<usize> {
     // Envelope: `{"format":"noticas-backup","version":1,"workspace":` (51 bytes) + `}` (1 byte) = 52 bytes.
     // Every Category renames `"lists"` (5) -> `"columns"` (7) = +2 bytes.
     let mut total = counter.0 + 52 + workspace.categories.len() * 2;
-    let mut needs_exact_fallback = false;
+    let mut needs_exact_fallback = workspace
+        .categories
+        .iter()
+        .any(|c| c.extra.contains_key("columns"));
     for entry in &workspace.trash {
         match entry.kind.as_str() {
             "category" => {
@@ -90,6 +93,10 @@ pub fn serialized_backup_len(workspace: &Workspace) -> CoreResult<usize> {
             }
             "task" => {
                 if entry.list_id.is_some() {
+                    if entry.extra.contains_key("columnId") {
+                        needs_exact_fallback = true;
+                        break;
+                    }
                     // `"listId"` (6) -> `"columnId"` (8)
                     total += 2;
                 }
@@ -507,6 +514,7 @@ pub fn restored_workspace(backup: &Workspace, current: &Workspace) -> CoreResult
             shared_category_id: None,
             shared_category: None,
             sharing: None,
+            ..Default::default()
         });
     }
 
@@ -1160,6 +1168,7 @@ pub fn read_shared_backup_lists(value: Option<&Value>) -> Vec<Value> {
             reminders: None,
             sharing: None,
             unavailable: None,
+            ..Default::default()
         };
         if !crate::model::validate_list(&list, &mut HashSet::new()) {
             continue;
@@ -1233,6 +1242,7 @@ fn own_copy(entry: &Value) -> Option<List> {
         reminders: None,
         sharing: None,
         unavailable: None,
+        ..Default::default()
     })
 }
 
@@ -1288,6 +1298,7 @@ pub fn with_backup_shared_lists(workspace: Workspace, shared: &[Value], board: &
                 shared_category_id: None,
                 shared_category: None,
                 sharing: None,
+                ..Default::default()
             });
             tries.push(ws);
         }

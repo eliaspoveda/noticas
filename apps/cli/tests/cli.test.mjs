@@ -575,3 +575,50 @@ test('workspace byte limit error is not misclassified as unreachable and does no
   const savedRec = JSON.parse(readFileSync(kvPath, 'utf8'));
   assert.equal(savedRec.pending, null);
 });
+
+test('write_private_bytes supports bare relative filenames and status/sync/scope/backup/image print discarded-edit notices', async t => {
+  const cloud = await startSimpleServer(t, email, password);
+  const first = device(t, cloud), second = device(t, cloud);
+  await first.login();
+  const bareDir = mkdtempSync(join(tmpdir(), 'noticas-cli-bare-'));
+  t.after(() => rmSync(bareDir, { recursive: true, force: true }));
+  const bareBackup = await execCli(['backup', 'bare-backup.json'], { folder: first.folder, url: cloud.url, cwd: bareDir });
+  assert.equal(bareBackup.code, 0, bareBackup.err);
+  assert.equal(bareBackup.json.saved, 'bare-backup.json');
+  assert.ok(existsSync(join(bareDir, 'bare-backup.json')), 'bare relative path without directory saved cleanly');
+
+  // Verify status, sync, scope, backup, and image all print opened.notices when pending local edits cannot combine cleanly.
+  await second.login();
+  const shown = (await first.run(['show'])).json;
+  const list = shown.categories[0].lists[1].id;
+  const imgTask = (await first.run(['show', shown.categories[0].lists[2].id])).json.notes[1].id;
+  const kvPath = join(first.folder, 'workspace', `noticas.account.${cloud.user.id}.sync.v1`);
+  const rawKey = new Uint8Array(Buffer.from(JSON.parse(readFileSync(join(first.folder, 'secrets.json'), 'utf8'))['workspace-key'], 'base64url'));
+  const cryptoKey = await crypto.subtle.importKey('raw', rawKey, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+
+  for (const [idx, argv] of [
+    [0, ['sync']],
+    [1, ['status']],
+    [2, ['scope']],
+    [3, ['backup', join(bareDir, 'n-3.json')]],
+    [4, ['image', imgTask, '--out', join(bareDir, 'imgs')]],
+  ]) {
+    const snap = await decryptWorkspaceSnapshot(cryptoKey, cloud.user.id, cloud.row);
+    const updated = structuredClone(snap.workspace);
+    updated.categories[0].name = `Cloud ${idx}`;
+    const newRev = crypto.randomUUID();
+    cloud.row.revision = newRev;
+    cloud.row.ciphertext = await encryptWorkspace(cryptoKey, cloud.user.id, newRev, updated, snap.generation + 1);
+
+    const curRec = JSON.parse(readFileSync(kvPath, 'utf8'));
+    curRec.revision = `00000000-0000-4000-8000-00000000010${idx}`;
+    curRec.pending = `00000000-0000-4000-8000-00000000020${idx}`;
+    delete curRec.base;
+    writeFileSync(kvPath, JSON.stringify(curRec));
+
+    const res = await first.run(argv);
+    assert.equal(res.code, 0, `${argv[0]} failed: ${res.err}`);
+    assert.match(res.err, /earlier command left waiting/, `${argv[0]} must print opened.notices`);
+    assert.ok(list);
+  }
+});

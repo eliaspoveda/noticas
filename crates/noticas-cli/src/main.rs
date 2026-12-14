@@ -212,6 +212,9 @@ fn run(argv: &[String]) -> Result<(), String> {
                     obj.insert("sync".to_string(), Value::String(msg));
                 }
                 Ok(opened) => {
+                    for n in &opened.notices {
+                        eprintln!("noticas: {n}");
+                    }
                     obj.insert(
                         "sync".to_string(),
                         Value::String(if opened.synced {
@@ -255,6 +258,9 @@ fn run(argv: &[String]) -> Result<(), String> {
         }
         "sync" if argv.len() == 1 => {
             let opened = open_workspace(&folder, &config)?;
+            for n in &opened.notices {
+                eprintln!("noticas: {n}");
+            }
             print_json(&json!({
                 "sync": if opened.synced { "In sync" } else { "Noticas could not be reached." }
             }));
@@ -271,6 +277,9 @@ fn run(argv: &[String]) -> Result<(), String> {
                 }
             }
             let opened = open_workspace(&folder, &config)?;
+            for n in &opened.notices {
+                eprintln!("noticas: {n}");
+            }
             let mut scope = read_scope_config(&folder);
             let scount = opened.shared_lists_count();
 
@@ -377,6 +386,9 @@ fn run(argv: &[String]) -> Result<(), String> {
                 return Err("Usage: noticas backup [<file>] | noticas backup restore <file>".to_string());
             }
             let mut opened = open_workspace(&folder, &config)?;
+            for n in &opened.notices {
+                eprintln!("noticas: {n}");
+            }
             let scope = read_scope_config(&folder);
             if scope.categories.is_some() {
                 return Err("Backups hold every category. Run `noticas scope all` first.".to_string());
@@ -513,6 +525,9 @@ fn run(argv: &[String]) -> Result<(), String> {
                 return Err("Usage: noticas image <task or note> [<image>] [--out <folder>]".to_string());
             }
             let opened = open_workspace(&folder, &config)?;
+            for n in &opened.notices {
+                eprintln!("noticas: {n}");
+            }
             let vis = opened.visible_workspace(&folder);
             let ids = short_ids(&vis);
             let items: Vec<(String, (Option<String>, Vec<noticas_core::seeded::ImageRef>))> = vis

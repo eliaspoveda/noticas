@@ -31,21 +31,28 @@ pub fn ensure_private_dir(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+static NEXT_PRIVATE_TMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 pub fn write_private_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
-        ensure_private_dir(parent)?;
+        if !parent.as_os_str().is_empty() {
+            ensure_private_dir(parent)?;
+        }
     }
     let pid = std::process::id();
-    let tmp = PathBuf::from(format!("{}.{pid}.tmp", path.display()));
+    let seq = NEXT_PRIVATE_TMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = PathBuf::from(format!("{}.{pid}.{seq}.tmp", path.display()));
     let mut f = OpenOptions::new()
         .write(true)
-        .create(true)
-        .truncate(true)
+        .create_new(true)
         .mode(0o600)
         .open(&tmp)
         .map_err(|e| format!("Could not write {}: {e}", path.display()))?;
-    f.write_all(bytes)
-        .map_err(|e| format!("Could not write {}: {e}", path.display()))?;
+    if let Err(e) = f.write_all(bytes).and_then(|()| f.sync_all()) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("Could not write {}: {e}", path.display()));
+    }
+    drop(f);
     let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);

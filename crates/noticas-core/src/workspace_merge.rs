@@ -1609,12 +1609,27 @@ pub fn merge_workspace(
         &cloud_trash,
     );
 
+    let mut extra = device.extra.clone();
+    for (k, cv) in &cloud.extra {
+        let bv = base.extra.get(k);
+        let dv = device.extra.get(k);
+        if dv == bv {
+            extra.insert(k.clone(), cv.clone());
+        }
+    }
+    for k in base.extra.keys() {
+        if !cloud.extra.contains_key(k) && device.extra.get(k) == base.extra.get(k) {
+            extra.remove(k);
+        }
+    }
+
     let mut workspace = Workspace {
         version: device.version,
         categories,
         selected_id,
         haptics,
         trash: positioned_trash,
+        extra,
     };
 
     if let Err(err) = fit_workspace_limits(&mut workspace, now_ms) {

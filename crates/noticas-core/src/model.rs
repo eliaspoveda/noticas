@@ -39,7 +39,7 @@ pub const CATEGORY_ICONS: &[&str] = &[
     "target", "clipboard", "pencil", "lock", "key", "cloud", "folder",
 ];
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Workspace {
     pub version: u64,
     pub categories: Vec<Category>,
@@ -47,9 +47,11 @@ pub struct Workspace {
     pub selected_id: Option<String>,
     pub haptics: bool,
     pub trash: Vec<TrashEntry>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Category {
     pub id: String,
     pub name: String,
@@ -62,9 +64,11 @@ pub struct Category {
     pub shared_category: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sharing: Option<Value>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct List {
     pub id: String,
     pub name: String,
@@ -83,9 +87,11 @@ pub struct List {
     pub sharing: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unavailable: Option<String>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Item {
     pub id: String,
     pub title: String,
@@ -105,9 +111,11 @@ pub struct Item {
     pub images: Option<Vec<ImageRef>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub at: Option<Map<String, Value>>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct TrashEntry {
     pub kind: String,
     pub entity: Value,
@@ -124,6 +132,8 @@ pub struct TrashEntry {
     pub shared: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub replaced: Option<Value>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }
 
 pub fn utf16_len(s: &str) -> usize {
@@ -1267,6 +1277,7 @@ pub fn initial_state(owner: Option<&str>) -> Workspace {
         reminder: None,
         images: None,
         at: None,
+        ..Default::default()
     };
     let mk_note = |nid: String, title: &str, details: &str, images: Option<Vec<ImageRef>>| Item {
         id: nid,
@@ -1280,6 +1291,7 @@ pub fn initial_state(owner: Option<&str>) -> Workspace {
         reminder: None,
         images,
         at: None,
+        ..Default::default()
     };
 
     let mut ws = Workspace {
@@ -1306,6 +1318,7 @@ pub fn initial_state(owner: Option<&str>) -> Workspace {
                         reminders: None,
                         sharing: None,
                         unavailable: None,
+                        ..Default::default()
                     },
                     List {
                         id: shopping,
@@ -1328,6 +1341,7 @@ pub fn initial_state(owner: Option<&str>) -> Workspace {
                         reminders: None,
                         sharing: None,
                         unavailable: None,
+                        ..Default::default()
                     },
                     List {
                         id: personal_notes_id,
@@ -1348,11 +1362,13 @@ pub fn initial_state(owner: Option<&str>) -> Workspace {
                         reminders: None,
                         sharing: None,
                         unavailable: None,
+                        ..Default::default()
                     },
                 ],
                 shared_category_id: None,
                 shared_category: None,
                 sharing: None,
+                ..Default::default()
             },
             Category {
                 id: work,
@@ -1377,6 +1393,7 @@ pub fn initial_state(owner: Option<&str>) -> Workspace {
                         reminders: None,
                         sharing: None,
                         unavailable: None,
+                        ..Default::default()
                     },
                     List {
                         id: work_notes_id,
@@ -1402,11 +1419,13 @@ pub fn initial_state(owner: Option<&str>) -> Workspace {
                         reminders: None,
                         sharing: None,
                         unavailable: None,
+                        ..Default::default()
                     },
                 ],
                 shared_category_id: None,
                 shared_category: None,
                 sharing: None,
+                ..Default::default()
             },
             Category {
                 id: trip,
@@ -1432,6 +1451,7 @@ pub fn initial_state(owner: Option<&str>) -> Workspace {
                         reminders: None,
                         sharing: None,
                         unavailable: None,
+                        ..Default::default()
                     },
                     List {
                         id: booking_id,
@@ -1448,6 +1468,7 @@ pub fn initial_state(owner: Option<&str>) -> Workspace {
                         reminders: None,
                         sharing: None,
                         unavailable: None,
+                        ..Default::default()
                     },
                     List {
                         id: trip_notes_id,
@@ -1473,16 +1494,19 @@ pub fn initial_state(owner: Option<&str>) -> Workspace {
                         reminders: None,
                         sharing: None,
                         unavailable: None,
+                        ..Default::default()
                     },
                 ],
                 shared_category_id: None,
                 shared_category: None,
                 sharing: None,
+                ..Default::default()
             },
         ],
         selected_id: Some(personal),
         haptics: true,
         trash: Vec::new(),
+        ..Default::default()
     };
     stamp_version(&mut ws);
     ws
@@ -2051,6 +2075,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 shared_category_id: None,
                 shared_category: None,
                 sharing: None,
+                ..Default::default()
             });
             next.selected_id = Some(id);
         }
@@ -2130,6 +2155,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 deleted: Some(now_ms),
                 shared: None,
                 replaced: None,
+                ..Default::default()
             });
             if next.selected_id.as_deref() == Some(id) {
                 next.selected_id = next.categories.first().map(|c| c.id.clone());
@@ -2171,6 +2197,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 reminders: None,
                 sharing: None,
                 unavailable: None,
+                ..Default::default()
             });
         }
         "list.rename" => {
@@ -2241,6 +2268,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 deleted: Some(now_ms),
                 shared: None,
                 replaced: None,
+                ..Default::default()
             });
         }
         "list.delete-completed" => {
@@ -2367,6 +2395,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 reminder,
                 images,
                 at: None,
+                ..Default::default()
             };
             let pos = if let Some(before) = action.get("before").and_then(|v| v.as_str()) {
                 list.tasks.iter().position(|t| t.id == before).unwrap_or(0)
@@ -2427,6 +2456,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                     reminder: None,
                     images: None,
                     at: None,
+                    ..Default::default()
                 },
             );
         }
@@ -2468,6 +2498,10 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             let add_img: Option<ImageRef> = action
                 .get("add")
                 .and_then(|v| serde_json::from_value(v.clone()).ok());
+            let remove_id = action
+                .get("removeId")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty());
             let given_imgs: Vec<ImageRef> = action
                 .get("images")
                 .and_then(|v| serde_json::from_value(v.clone()).ok())
@@ -2481,6 +2515,10 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                     }
                     cur.push(added);
                 }
+                cur
+            } else if let Some(rem_id) = remove_id {
+                let mut cur = list.tasks[tidx].images.clone().unwrap_or_default();
+                cur.retain(|x| x.id != rem_id);
                 cur
             } else {
                 given_imgs
@@ -2690,6 +2728,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 deleted: Some(now_ms),
                 shared: shared_id,
                 replaced: None,
+                ..Default::default()
             });
         }
         "task.move" => {
@@ -3053,6 +3092,7 @@ mod replaced_undo_tests {
             deleted: Some(1),
             shared: None,
             replaced: Some(json!({ "id": task.id, "field": field, "at": 1 })),
+            ..Default::default()
         });
         (ws, task.id)
     }
@@ -3187,6 +3227,7 @@ mod wave4_core_tests {
                 reminder: None,
                 images: None,
                 at: None,
+                ..Default::default()
             });
         }
         for i in 0..15 {
@@ -3200,6 +3241,7 @@ mod wave4_core_tests {
                 deleted: Some(now - 1000),
                 shared: None,
                 replaced: None,
+                ..Default::default()
             });
         }
 
@@ -3218,6 +3260,7 @@ mod wave4_core_tests {
                 reminder: None,
                 images: None,
                 at: None,
+                ..Default::default()
             })
             .collect();
         let shared_list = List {
@@ -3235,6 +3278,7 @@ mod wave4_core_tests {
             reminders: None,
             sharing: None,
             unavailable: None,
+            ..Default::default()
         };
         ws.categories[0].lists.push(shared_list);
 
@@ -3264,6 +3308,7 @@ mod wave4_core_tests {
             deleted: Some(now - 1000),
             shared: None,
             replaced: None,
+            ..Default::default()
         });
 
         let sbig = "s".repeat(9_000);
@@ -3280,6 +3325,7 @@ mod wave4_core_tests {
                 reminder: None,
                 images: None,
                 at: None,
+                ..Default::default()
             })
             .collect();
         ws.categories[0].lists.push(List {
@@ -3297,6 +3343,7 @@ mod wave4_core_tests {
             reminders: None,
             sharing: None,
             unavailable: None,
+            ..Default::default()
         });
         for i in 0..5 {
             ws.trash.push(TrashEntry {
@@ -3309,6 +3356,7 @@ mod wave4_core_tests {
                 deleted: Some(now - 500 + i as i64),
                 shared: Some(sid.to_string()),
                 replaced: None,
+                ..Default::default()
             });
         }
 
@@ -3398,5 +3446,74 @@ mod wave4_core_tests {
             "title": "Pay rent",
             "reminder": { "date": "2027-01-01", "repeat": { "every": 1, "unit": "day", "weekdays": [1] } }
         }), now).is_err());
+    }
+
+    #[test]
+    fn unknown_fields_survive_serde_and_transition() {
+        let now = 1_800_000_000_000i64;
+        let base = initial_state(Some("me"));
+        let mut raw = serde_json::to_value(&base).unwrap();
+        raw["futureWorkspaceFlag"] = json!(true);
+        raw["categories"][0]["futureCatTag"] = json!("vip");
+        raw["categories"][0]["lists"][0]["futureListPref"] = json!({ "density": "compact" });
+        raw["categories"][0]["lists"][0]["tasks"][0]["futureItemMeta"] = json!(42);
+        raw["trash"] = json!([{
+            "kind": "task",
+            "entity": { "id": "t-extra", "title": "Gone", "details": "", "done": false },
+            "index": 0,
+            "categoryId": raw["categories"][0]["id"],
+            "listId": raw["categories"][0]["lists"][0]["id"],
+            "deleted": now,
+            "futureTrashTag": "v8"
+        }]);
+
+        let ws: Workspace = serde_json::from_value(raw).unwrap();
+        let next = transition(&ws, &json!({ "type": "task.edit", "id": ws.categories[0].lists[0].tasks[0].id, "title": "Updated" }), now + 1).unwrap();
+        let out = serde_json::to_value(&next).unwrap();
+        assert_eq!(out["futureWorkspaceFlag"], json!(true));
+        assert_eq!(out["categories"][0]["futureCatTag"], json!("vip"));
+        assert_eq!(out["categories"][0]["lists"][0]["futureListPref"], json!({ "density": "compact" }));
+        assert_eq!(out["categories"][0]["lists"][0]["tasks"][0]["futureItemMeta"], json!(42));
+        assert_eq!(out["trash"][0]["futureTrashTag"], json!("v8"));
+        assert_eq!(
+            crate::backup::serialized_backup_len(&next).unwrap(),
+            crate::backup::serialize_backup(&next).unwrap().len()
+        );
+    }
+
+    #[test]
+    fn task_images_remove_id_preserves_concurrently_added_images() {
+        let now = 1_800_000_000_000i64;
+        let ws = initial_state(Some("me"));
+        let task_id = ws.categories[0].lists[0].tasks[0].id.clone();
+        let img1 = ImageRef {
+            id: "11111111-1111-4111-8111-111111111111".into(),
+            key: crate::crypto::base64url(&[1u8; 32]),
+            width: 100,
+            height: 100,
+        };
+        let img2 = ImageRef {
+            id: "22222222-2222-4222-8222-222222222222".into(),
+            key: crate::crypto::base64url(&[2u8; 32]),
+            width: 200,
+            height: 200,
+        };
+        let ws = transition(&ws, &json!({ "type": "task.images", "id": task_id, "images": [img1.clone(), img2.clone()] }), now).unwrap();
+        let next = transition(&ws, &json!({ "type": "task.images", "id": task_id, "removeId": img1.id }), now + 1).unwrap();
+        let imgs = next.categories[0].lists[0].tasks[0].images.as_ref().unwrap();
+        assert_eq!(imgs.len(), 1);
+        assert_eq!(imgs[0].id, img2.id);
+
+        // Removing the last image on an otherwise empty note is still rejected.
+        let notes_id = next.categories[0].lists[2].id.clone();
+        let note_only_img = transition(&next, &json!({
+            "type": "task.add",
+            "listId": notes_id,
+            "id": "photo-only",
+            "title": "",
+            "details": "",
+            "images": [img1.clone()]
+        }), now + 2).unwrap();
+        assert!(transition(&note_only_img, &json!({ "type": "task.images", "id": "photo-only", "removeId": img1.id }), now + 3).is_err());
     }
 }

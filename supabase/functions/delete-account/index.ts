@@ -1,22 +1,18 @@
 import { createClient } from '@supabase/supabase-js';
+import { bearerToken, corsHeaders } from '../_shared/http.ts';
 import { type DeleteAdmin, deleteAccountAndImages } from './account-images.ts';
 import { accountProofs, signInProof } from './recent-sign-in.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { autoRefreshToken: false, persistSession: false },
 });
-const headers = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'authorization, apikey, x-client-info, content-type',
-  'Cache-Control': 'no-store',
-};
+const headers = corsHeaders('POST, OPTIONS');
 
 Deno.serve(async request => {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
   if (request.method !== 'POST') return Response.json({ error: 'Method not allowed' }, { status: 405, headers });
 
-  const token = /^Bearer (\S+)$/i.exec(request.headers.get('Authorization') ?? '')?.[1];
+  const token = bearerToken(request);
   if (!token) return Response.json({ error: 'Sign in required' }, { status: 401, headers });
 
   // Auth checks the token and its session. The verified user is the only deletion target.

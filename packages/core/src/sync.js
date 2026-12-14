@@ -317,7 +317,8 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
   }
 
   // A merged result is uploaded later with a higher generation. Choosing an older cloud copy lowers it.
-  function apply(workspace, revision, generation, merged) {
+  /** @param {any} workspace @param {string} revision @param {number} generation @param {any} [merged] @param {(() => void) | null} [onMerged] */
+  function apply(workspace, revision, generation, merged = undefined, onMerged = null) {
     const selectedId = record.workspace.selectedId;
     const base = merged ? { revision, workspace } : undefined;
     const pending = merged ? crypto.randomUUID() : null;
@@ -329,6 +330,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     }
     if (!commit({ workspace, revision, generation, pending, sent: null, base })) return false;
     conflict = null;
+    onMerged?.();
     applyWorkspace(workspace);
     if (pending) {
       setStatus(unavailable, 'waiting');
@@ -352,8 +354,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
   function combine(base, device, cloud, choices) {
     const sides = beforeMerge?.(base, device, cloud);
     const merge = mergeWorkspace(base, sides?.device ?? device, sides?.cloud ?? cloud, choices);
-    if (merge.workspace) sides?.merged?.();
-    return merge;
+    return { ...merge, applyMerged: merge.workspace ? () => sides?.merged?.(merge.workspace) : null };
   }
 
   // What this device's changes and the cloud's are both measured from. A device that has never synced started from
@@ -372,7 +373,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     const base = mergeBase();
     const canMerge = !older && base;
     const merge = canMerge ? combine(base, record.workspace, workspace) : {};
-    if (merge.workspace) return merge.workspace;
+    if (merge.workspace) return { workspace: merge.workspace, applyMerged: merge.applyMerged };
     conflict = {
       workspace, revision, generation, older, pending: record.pending, first: record.revision === null,
       issues: merge.issues, choices: new Map(), limit: merge.limit, complex: Boolean(canMerge && !merge.issues && !merge.limit),
@@ -467,7 +468,9 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
         if (record.pending || generation < record.generation) {
           const merged = reviewCloud(workspace, cloud, generation);
           // A merge that comes out as the cloud's workspace leaves nothing to upload.
-          if (merged && canApply()) apply(workspace, cloud, generation, sameContents(merged, workspace) ? undefined : merged);
+          if (merged?.workspace && canApply()) {
+            apply(workspace, cloud, generation, sameContents(merged.workspace, workspace) ? undefined : merged.workspace, merged.applyMerged);
+          }
         } else if (canApply()) apply(workspace, cloud, generation);
       }
     } catch (error) {
@@ -526,7 +529,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     } catch {
       throw new Error('There is no space for the recovery copies. Download both versions and free some site storage before continuing.');
     }
-    return apply(conflict.workspace, conflict.revision, Math.max(record.generation, conflict.generation), merge.workspace);
+    return apply(conflict.workspace, conflict.revision, Math.max(record.generation, conflict.generation), merge.workspace, merge.applyMerged);
   }
 
   function recoveries() {

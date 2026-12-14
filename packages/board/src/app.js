@@ -140,7 +140,8 @@ const shared = sync ? createSharedLists({
   changed: sharedListsChanged, notice: sharedListNotice,
   // A shared list's pictures are files in the list's own folder.
   images: {
-    copy: (items, sharedId) => images.copy(items, sharedId), take: (items, sharedId, options) => images.take(items, sharedId, options),
+    copy: (items, sharedId) => images.copy(items, sharedId), queue: (items, sharedId, from) => images.queue(items, sharedId, from),
+    take: (items, sharedId, options) => images.take(items, sharedId, options),
     empty: sharedId => images.empty(sharedId), ready: sharedId => images.ready(sharedId),
   },
 }) : null;

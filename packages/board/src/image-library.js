@@ -465,6 +465,28 @@ export function createImageLibrary({
   }
 
   /**
+   * Queues copies of carried items' pictures into `sharedId`'s folder and schedules an upload once the board holds them.
+   * @param {any[]} items
+   * @param {string} sharedId
+   * @param {string} [from]
+   */
+  function queue(items, sharedId, from = '') {
+    if (!files || !sharedId) return;
+    const copies = readCopies();
+    let found = false;
+    for (const item of items) {
+      for (const image of item.images ?? []) {
+        if (isStarterImage(image) || copies.some(copy => copy.id === image.id && copy.folder === sharedId)) continue;
+        copies.push({ id: image.id, folder: sharedId, from });
+        found = true;
+      }
+    }
+    if (!found) return;
+    writeCopies(copies);
+    queueMicrotask(() => void upload());
+  }
+
+  /**
    * Notes the pictures that a change to the board moved into another folder, as when an item moves between the
    * person's own lists and a shared list, and copies them there.
    */
@@ -534,7 +556,7 @@ export function createImageLibrary({
   }
 
   return {
-    add, url, find, upload, collect, collectList, copy, take, empty, moved, picture, restore,
+    add, url, find, upload, collect, collectList, copy, queue, take, empty, moved, picture, restore,
     /** Whether a folder has every picture this device still owes it: a list's contents wait for them. */
     ready: folder => !readCopies().some(copy => copy.folder === folder && !copy.refused),
     /** Has the next collect run whatever the day's check, as when images were deleted for good. */

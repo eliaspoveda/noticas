@@ -157,27 +157,52 @@ mod tests {
     }
 
     #[test]
+    fn partial_shared_pin_deserializes_with_defaults() {
+        let minimal = SharedPin::from_value(&json!({})).expect("empty object should deserialize");
+        assert_eq!(minimal.owner, "");
+        assert_eq!(minimal.signing_key, "");
+        assert_eq!(minimal.epoch, 1);
+        assert!(!minimal.is_viewer());
+        assert!(minimal.to_value().get("viewer").is_none());
+
+        let partial_handed = SharedPin::from_value(&json!({
+            "handedOver": {}
+        }))
+        .expect("partial handedOver should deserialize");
+        let h = partial_handed.handed_over.as_ref().unwrap();
+        assert_eq!(h.owner, "");
+        assert_eq!(h.signing_key, "");
+        assert_eq!(h.epoch, 1);
+    }
+
+    #[test]
     fn partial_wire_rows_deserialize_cleanly() {
-        let list_row: SharedListRow =
-            serde_json::from_value(json!({ "id": "l1", "deleted_at": null })).unwrap();
+        let list_row = SharedListRow::from_value(&json!({ "id": "l1", "deleted_at": null }))
+            .expect("valid SharedListRow");
         assert_eq!(list_row.id.as_deref(), Some("l1"));
         assert_eq!(list_row.epoch, None);
-        assert_eq!(list_row.deleted_at, None);
+        assert!(!list_row.is_deleted());
+        assert!(!list_row.is_rotation_due());
 
-        let cat_row: SharedCategoryRow =
-            serde_json::from_value(json!({ "id": "c1", "rotation_due": true })).unwrap();
-        assert_eq!(cat_row.id.as_deref(), Some("c1"));
-        assert_eq!(cat_row.rotation_due, Some(true));
+        let cat_row = SharedCategoryRow::from_value(&json!({ "owner_id": "u1", "rotation_due": true }))
+            .expect("valid SharedCategoryRow");
+        assert_eq!(cat_row.owner_id.as_deref(), Some("u1"));
+        assert!(cat_row.is_rotation_due());
 
-        let lm_row: ListMemberRow =
-            serde_json::from_value(json!({ "user_id": "u1" })).unwrap();
+        let lm_row = ListMemberRow::from_value(&json!({ "user_id": "u1" }))
+            .expect("valid ListMemberRow");
         assert_eq!(lm_row.user_id.as_deref(), Some("u1"));
-        assert_eq!(lm_row.accepted_at, None);
+        assert!(!lm_row.is_accepted());
 
-        let cm_row: CategoryMemberRow =
-            serde_json::from_value(json!({ "category_id": "c1", "role": "editor" })).unwrap();
+        let cm_row = CategoryMemberRow::from_value(&json!({
+            "category_id": "c1",
+            "role": "editor",
+            "accepted_at": "2026-12-13T14:20:00Z"
+        }))
+        .expect("valid CategoryMemberRow");
         assert_eq!(cm_row.category_id.as_deref(), Some("c1"));
         assert_eq!(cm_row.role.as_deref(), Some("editor"));
+        assert!(cm_row.is_accepted());
     }
 
     #[test]
@@ -349,17 +374,19 @@ mod tests {
             kind: GrantKind::List,
         };
         let grant = make_list_grant(&lkey, &owner_sign_sk, &normal_subj).unwrap();
-        let mrow = json!({
+        let mrow = ListMemberRow::from_value(&json!({
             "epoch": 2,
             "role": "editor",
             "wrapped_key": grant.wrapped_key,
             "signature": grant.signature,
-        });
-        let pin = json!({
+        }))
+        .unwrap();
+        let pin = SharedPin::from_value(&json!({
             "owner": owner_id,
             "signingKey": owner_sign_pair.public_key,
             "epoch": 2,
-        });
+        }))
+        .unwrap();
 
         let member = MemberIdentity {
             user_id: member_id,
@@ -381,11 +408,12 @@ mod tests {
         assert_eq!(opened_role, "editor");
 
         // Floor higher than grant epoch must fail
-        let high_floor_pin = json!({
+        let high_floor_pin = SharedPin::from_value(&json!({
             "owner": owner_id,
             "signingKey": owner_sign_pair.public_key,
             "epoch": 3,
-        });
+        }))
+        .unwrap();
         assert!(open_list_grant_from_row(
             &member,
             &ListGrantOpen {
@@ -408,13 +436,14 @@ mod tests {
             kind: GrantKind::List,
         };
         let handed_grant = make_list_grant(&lkey, &prev_sign_sk, &handed_subj).unwrap();
-        let handed_mrow = json!({
+        let handed_mrow = ListMemberRow::from_value(&json!({
             "epoch": 2,
             "role": "viewer",
             "wrapped_key": handed_grant.wrapped_key,
             "signature": handed_grant.signature,
-        });
-        let handed_pin = json!({
+        }))
+        .unwrap();
+        let handed_pin = SharedPin::from_value(&json!({
             "owner": owner_id,
             "signingKey": owner_sign_pair.public_key,
             "epoch": 2,
@@ -423,7 +452,8 @@ mod tests {
                 "signingKey": prev_sign_pair.public_key,
                 "epoch": 2,
             }
-        });
+        }))
+        .unwrap();
         let (h_key, h_ep, h_role) = open_list_grant_from_row(
             &member,
             &ListGrantOpen {
@@ -480,11 +510,12 @@ mod tests {
             kind: GrantKind::Category,
         };
         let grant = make_list_grant(&ckey, &owner_sign_sk, &subj).unwrap();
-        let mrow = json!({
+        let mrow = CategoryMemberRow::from_value(&json!({
             "role": "editor",
             "wrapped_key": grant.wrapped_key,
             "signature": grant.signature,
-        });
+        }))
+        .unwrap();
 
         // Uses fallback_epoch when mrow omits epoch
         let member = MemberIdentity {
@@ -539,12 +570,13 @@ mod tests {
             "trash": [],
         });
         let ct = encrypt_shared_list(&key, list_id, rev, 4, 2, &payload).unwrap();
-        let row = json!({
+        let row = SharedListRow::from_value(&json!({
             "revision": rev,
             "epoch": 2,
             "generation": 6,
             "ciphertext": ct,
-        });
+        }))
+        .unwrap();
 
         let dec = decrypt_and_read_list_row(&key, list_id, &row, 1, 2, now_ms)
             .expect("list row should decrypt and read");
@@ -572,11 +604,12 @@ mod tests {
             "lists": [],
         });
         let ct = encrypt_shared_category(&key, cat_id, rev, 5, 2, &payload).unwrap();
-        let row = json!({
+        let row = SharedCategoryRow::from_value(&json!({
             "revision": rev,
             "epoch": 2,
             "ciphertext": ct,
-        });
+        }))
+        .unwrap();
 
         let dec = decrypt_and_read_category_row(&key, cat_id, &row, 1, 2)
             .expect("category row should decrypt and read");

@@ -3,10 +3,10 @@ use super::rotation::{
     removing_ids, rotate_shared_category_key, rotate_shared_list_key, rotation_may_run,
 };
 use super::{
-    copy_task_images, find_cat_by_shared_id, gone_message, open_account_key_bundle,
-    open_category_grant_for_acc, open_my_list_grant, own_reminders_map, push_notice,
-    LocalCategorySnapshot, LocalSharedSnapshot, RemoteCtx, ShareCtx, ShareSession, MAX_CAS_RETRIES,
-    MAX_LISTS_PER_CATEGORY,
+    cat_pin, copy_task_images, find_cat_by_shared_id, gone_message, list_pin,
+    open_account_key_bundle, open_category_grant_for_acc, open_my_list_grant, own_reminders_map,
+    push_notice, LocalCategorySnapshot, LocalSharedSnapshot, RemoteCtx, ShareCtx, ShareSession,
+    MAX_CAS_RETRIES, MAX_LISTS_PER_CATEGORY,
 };
 use crate::http::SupabaseClient;
 use crate::{AccountState, LocalStore};
@@ -22,7 +22,8 @@ use noticas_core::shared_list::{
 use noticas_remote::{
     cas_save_shared_category, cas_save_shared_list, decrypt_and_read_category_row,
     decrypt_and_read_list_row, is_category_limit_error, open_category_grant_from_row,
-    CasSaveParams, CasSaveResult, CategoryGrantOpen,
+    CasSaveParams, CasSaveResult, CategoryGrantOpen, CategoryMemberRow, SharedCategoryRow,
+    SharedListRow, SharedPin,
 };
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -38,18 +39,18 @@ fn fetch_category_rows(
     let q = format!(
         "/rest/v1/noticas_shared_lists?category_id=eq.{sc_id}&select=id,epoch,revision,deleted_at"
     );
-    match client.rest_get(token, &q) {
-        Ok(Value::Array(arr)) => Some(
-            arr.into_iter()
-                .filter_map(|r| {
-                    let id = r.get("id").and_then(|v| v.as_str())?.to_string();
-                    let is_deleted = r.get("deleted_at").is_some_and(|v| !v.is_null());
-                    Some((id, is_deleted))
-                })
-                .collect(),
-        ),
-        _ => None,
-    }
+    let rows = client
+        .rest_get(token, &q)
+        .ok()
+        .and_then(SharedListRow::vec_from_value)?;
+    Some(
+        rows.into_iter()
+            .filter_map(|r| {
+                let is_deleted = r.is_deleted();
+                Some((r.id?, is_deleted))
+            })
+            .collect(),
+    )
 }
 
 fn category_list_aside_message(
@@ -185,12 +186,7 @@ fn category_lost(
         .and_then(|v| v.as_array().cloned())
         .unwrap_or_default();
     let cat = store.workspace.categories.remove(index);
-    let owner = cat
-        .shared_category
-        .as_ref()
-        .and_then(|p| p.get("owner"))
-        .and_then(|v| v.as_str())
-        == Some(acc.id.as_str());
+    let owner = cat_pin(&cat).is_some_and(|p| p.owner == acc.id);
     let reason = notes
         .first()
         .and_then(|n| n.get("reason"))
@@ -383,7 +379,7 @@ fn hydrate_single_shared_category(
     else {
         return;
     };
-    let Some(pin) = store.workspace.categories[cat_idx].shared_category.clone() else {
+    let Some(mut pin) = cat_pin(&store.workspace.categories[cat_idx]) else {
         return;
     };
     let crow_q = format!(
@@ -393,9 +389,16 @@ fn hydrate_single_shared_category(
         "/rest/v1/noticas_category_members?category_id=eq.{sc_id}&user_id=eq.{}&select=category_id,user_id,epoch,role,wrapped_key,signature,accepted_at",
         acc.id
     );
-    let (Ok(Value::Array(crows)), Ok(Value::Array(mrows))) =
-        (client.rest_get(token, &crow_q), client.rest_get(token, &mrow_q))
-    else {
+    let (Some(crows), Some(mrows)) = (
+        client
+            .rest_get(token, &crow_q)
+            .ok()
+            .and_then(SharedCategoryRow::vec_from_value),
+        client
+            .rest_get(token, &mrow_q)
+            .ok()
+            .and_then(CategoryMemberRow::vec_from_value),
+    ) else {
         return;
     };
     let (Some(crow), Some(mrow)) = (crows.first(), mrows.first()) else {
@@ -405,26 +408,23 @@ fn hydrate_single_shared_category(
         return;
     };
 
-    let epoch = crow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
-    let mut floor = pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
-    let owner = pin.get("owner").and_then(|v| v.as_str()).unwrap_or("");
+    let epoch = crow.epoch.unwrap_or(1);
+    let mut floor = pin.epoch;
     // Someone went from a category of this account's (the server marks it), or the record says someone is to
     // be removed: it gets a new key, with them left out (shared-categories.js considerRotation).
-    if owner == acc.id {
+    if pin.owner == acc.id {
         let removed = removing_ids(&pin);
-        let due = crow.get("rotation_due").and_then(|v| v.as_bool()) == Some(true)
-            || !removed.is_empty();
+        let due = crow.is_rotation_due() || !removed.is_empty();
         if due && rotation_may_run(sc_id, now) {
             state.category_rotations.push((sc_id.to_string(), removed));
         }
     }
-    let skey = pin.get("signingKey").and_then(|v| v.as_str()).unwrap_or("");
     let Some((ckey, _, _)) = open_category_grant_from_row(
         &ctx.member_identity(),
         &CategoryGrantOpen {
             category_id: sc_id,
-            owner_id: owner,
-            signing_key: skey,
+            owner_id: &pin.owner,
+            signing_key: &pin.signing_key,
             floor,
             fallback_epoch: epoch,
         },
@@ -433,14 +433,9 @@ fn hydrate_single_shared_category(
         return;
     };
     if epoch > floor {
-        if let Some(p) = store.workspace.categories[cat_idx]
-            .shared_category
-            .as_mut()
-            .and_then(|v| v.as_object_mut())
-        {
-            p.insert("epoch".to_string(), Value::from(epoch));
-            state.workspace_dirty = true;
-        }
+        pin.epoch = epoch;
+        store.workspace.categories[cat_idx].shared_category = Some(pin.to_value());
+        state.workspace_dirty = true;
         floor = epoch;
     }
     state.cat_epochs.insert(sc_id.to_string(), epoch);
@@ -458,8 +453,8 @@ fn hydrate_single_shared_category(
     let meta = CategoryMeta {
         cat_idx,
         sc_id,
-        owner,
-        skey,
+        owner: &pin.owner,
+        skey: &pin.signing_key,
     };
     let mut row = CategoryRowState {
         cat_rows_ok,
@@ -663,12 +658,16 @@ fn sync_and_promote_category_edits(
                 final_promoted = promoted_lists;
                 break;
             }
-            Ok(CasSaveResult::Conflict(saved)) => {
+            Ok(CasSaveResult::Conflict(saved_val)) => {
                 if attempt + 1 >= MAX_CAS_RETRIES {
                     cat_save_failed = true;
                     break;
                 }
-                let new_ep = saved.get("epoch").and_then(|v| v.as_i64()).unwrap_or(*epoch);
+                let Some(saved) = SharedCategoryRow::from_value(&saved_val) else {
+                    cat_save_failed = true;
+                    break;
+                };
+                let new_ep = saved.epoch.unwrap_or(*epoch);
                 if new_ep > *epoch {
                     let Some((nk, _)) = open_category_grant_for_acc(
                         &ctx.remote(),
@@ -687,12 +686,10 @@ fn sync_and_promote_category_edits(
                     *epoch = new_ep;
                     *floor = new_ep;
                     state.cat_epochs.insert(sc_id.to_string(), *epoch);
-                    if let Some(p) = store.workspace.categories[cat_idx]
-                        .shared_category
-                        .as_mut()
-                        .and_then(|v| v.as_object_mut())
-                    {
-                        p.insert("epoch".to_string(), Value::from(*epoch));
+                    if let Some(mut cur_pin) = cat_pin(&store.workspace.categories[cat_idx]) {
+                        cur_pin.epoch = *epoch;
+                        store.workspace.categories[cat_idx].shared_category =
+                            Some(cur_pin.to_value());
                         state.workspace_dirty = true;
                     }
                 }
@@ -749,12 +746,19 @@ fn sync_and_promote_category_edits(
                     let rems = own_reminders_map(&own_list.tasks);
                     if let Some(slot) = cat.lists.iter_mut().find(|l| l.id == orig_id) {
                         slot.shared_id = Some(sid.clone());
-                        slot.shared = Some(json!({
-                            "category": sc_id,
-                            "owner": owner,
-                            "signingKey": skey,
-                            "epoch": 1,
-                        }));
+                        slot.shared = Some(
+                            SharedPin {
+                                owner: owner.to_string(),
+                                signing_key: skey.to_string(),
+                                epoch: 1,
+                                members: None,
+                                viewer: None,
+                                category: Some(sc_id.to_string()),
+                                handed_over: None,
+                                extra: Default::default(),
+                            }
+                            .to_value(),
+                        );
                         slot.reminders = rems;
                     }
                     state.workspace_dirty = true;
@@ -851,12 +855,19 @@ fn reconcile_category_pointers(
                             sort_order: None,
                             tasks: Vec::new(),
                             shared_id: Some(lid.to_string()),
-                            shared: Some(json!({
-                                "category": sc_id,
-                                "owner": owner,
-                                "signingKey": skey,
-                                "epoch": 1,
-                            })),
+                            shared: Some(
+                                SharedPin {
+                                    owner: owner.to_string(),
+                                    signing_key: skey.to_string(),
+                                    epoch: 1,
+                                    members: None,
+                                    viewer: None,
+                                    category: Some(sc_id.to_string()),
+                                    handed_over: None,
+                                    extra: Default::default(),
+                                }
+                                .to_value(),
+                            ),
                             reminders: None,
                             sharing: None,
                             unavailable: None,
@@ -893,7 +904,7 @@ struct ListHydrationEnv<'a> {
     snapshot: &'a LocalSharedSnapshot,
     cat_list_keys: &'a HashMap<String, HashMap<String, String>>,
     cat_epochs: &'a HashMap<String, i64>,
-    heads: &'a Option<HashMap<String, Value>>,
+    heads: &'a Option<HashMap<String, SharedListRow>>,
 }
 
 struct ListMergeInput<'a> {
@@ -908,7 +919,7 @@ struct ListMergeInput<'a> {
 }
 
 struct ListMergeCursor {
-    pin: Value,
+    pin: SharedPin,
     floor: i64,
     row_epoch: i64,
     rev: String,
@@ -948,17 +959,19 @@ fn hydrate_shared_lists(
     // One look at every shared list this account can open: its owner, key epoch, revision and whether its key is
     // due for a change, without contents (shared-lists.js fetchHeads). A list's contents are read only when its
     // revision or epoch moved, or this device has changes to send. Unanswered, each list is read on its own.
-    let heads: Option<HashMap<String, Value>> = match ctx.client.rest_get(
-        ctx.token,
-        "/rest/v1/noticas_shared_lists?select=id,owner_id,epoch,revision,rotation_due",
-    ) {
-        Ok(Value::Array(rows)) => Some(
+    let heads: Option<HashMap<String, SharedListRow>> = ctx
+        .client
+        .rest_get(
+            ctx.token,
+            "/rest/v1/noticas_shared_lists?select=id,owner_id,epoch,revision,rotation_due",
+        )
+        .ok()
+        .and_then(SharedListRow::vec_from_value)
+        .map(|rows| {
             rows.into_iter()
-                .filter_map(|r| Some((r.get("id")?.as_str()?.to_string(), r)))
-                .collect(),
-        ),
-        _ => None,
-    };
+                .filter_map(|r| Some((r.id.clone()?, r)))
+                .collect()
+        });
 
     let env = ListHydrationEnv {
         snapshot,
@@ -992,17 +1005,21 @@ fn hydrate_single_shared_list(
     let cat_list_keys = env.cat_list_keys;
     let cat_epochs = env.cat_epochs;
     let heads = env.heads;
-    let (Some(sid), Some(mut pin)) = (list.shared_id.clone(), list.shared.clone()) else {
+    let (Some(sid), Some(mut pin)) = (list.shared_id.clone(), list_pin(list)) else {
         return;
     };
     let list_q = format!(
         "/rest/v1/noticas_shared_lists?id=eq.{sid}&select=id,owner_id,epoch,revision,generation,ciphertext,rotation_due"
     );
-    let lrows: Vec<Value> = match heads {
+    let lrows: Vec<SharedListRow> = match heads {
         Some(h) => h.get(&sid).cloned().into_iter().collect(),
-        None => match client.rest_get(token, &list_q) {
-            Ok(Value::Array(rows)) => rows,
-            _ => return,
+        None => match client
+            .rest_get(token, &list_q)
+            .ok()
+            .and_then(SharedListRow::vec_from_value)
+        {
+            Some(rows) => rows,
+            None => return,
         },
     };
     let Some(lrow) = lrows.first() else {
@@ -1010,19 +1027,15 @@ fn hydrate_single_shared_list(
         return;
     };
 
-    let epoch = lrow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
-    let row_owner = lrow.get("owner_id").and_then(|v| v.as_str()).unwrap_or("");
+    let epoch = lrow.epoch.unwrap_or(1);
+    let row_owner = lrow.owner_id.as_deref().unwrap_or("");
     let in_cat = in_shared_category(list);
     // Someone went from a list of this account's (the server marks it), or the record says someone is to be
     // removed: it gets a new key with them left out, so they can't read what is written from now on
     // (shared-lists.js considerRotation). A list in a shared category changes key with its category.
-    if !in_cat
-        && row_owner == acc.id
-        && pin.get("owner").and_then(|v| v.as_str()) == Some(acc.id.as_str())
-    {
+    if !in_cat && row_owner == acc.id && pin.owner == acc.id {
         let removed = removing_ids(&pin);
-        let due = lrow.get("rotation_due").and_then(|v| v.as_bool()) == Some(true)
-            || !removed.is_empty();
+        let due = lrow.is_rotation_due() || !removed.is_empty();
         if due && rotation_may_run(&sid, now) {
             state.list_rotations.push((sid.clone(), removed));
         }
@@ -1032,17 +1045,13 @@ fn hydrate_single_shared_list(
         return;
     }
 
-    let floor = if in_cat {
-        1
-    } else {
-        pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1)
-    };
+    let floor = if in_cat { 1 } else { pin.epoch };
 
     // Nothing moved since this device last read the list, and it has nothing to send: its last copy stands,
     // with no grant, download or decrypt.
-    let head_rev = lrow.get("revision").and_then(|v| v.as_str()).unwrap_or("");
+    let head_rev = lrow.revision.as_deref().unwrap_or("");
     let resave = in_cat && {
-        let sc_id = pin.get("category").and_then(|v| v.as_str()).unwrap_or("");
+        let sc_id = pin.category.as_deref().unwrap_or("");
         cat_epochs.get(sc_id).is_some_and(|t| *t > epoch)
     };
     let kept = shared_lists.get(&sid).filter(|v| {
@@ -1069,15 +1078,18 @@ fn hydrate_single_shared_list(
     }
 
     // The full row, when the look at every list gave only its head.
-    let full_row: Value;
-    let lrow: &Value = if heads.is_some() {
-        match client.rest_get(token, &list_q) {
-            Ok(Value::Array(rows)) if !rows.is_empty() => {
-                full_row = rows.into_iter().next().unwrap_or(Value::Null);
-                &full_row
-            }
-            _ => return,
-        }
+    let full_row: SharedListRow;
+    let lrow: &SharedListRow = if heads.is_some() {
+        let Some(row) = client
+            .rest_get(token, &list_q)
+            .ok()
+            .and_then(SharedListRow::vec_from_value)
+            .and_then(|rows| rows.into_iter().next())
+        else {
+            return;
+        };
+        full_row = row;
+        &full_row
     } else {
         lrow
     };
@@ -1094,24 +1106,15 @@ fn hydrate_single_shared_list(
         lkey = Some(k);
         my_role = role.clone();
         if g_epoch > floor {
-            if let Some(obj) = pin.as_object_mut() {
-                obj.insert("epoch".to_string(), Value::from(g_epoch));
-                list.shared = Some(pin.clone());
-                state.workspace_dirty = true;
-            }
+            pin.epoch = g_epoch;
+            list.shared = Some(pin.to_value());
+            state.workspace_dirty = true;
         }
         let is_viewer = role == "viewer";
-        let was_viewer = pin.get("viewer").and_then(|v| v.as_bool()).unwrap_or(false);
-        if is_viewer != was_viewer {
-            if let Some(obj) = pin.as_object_mut() {
-                if is_viewer {
-                    obj.insert("viewer".to_string(), Value::Bool(true));
-                } else {
-                    obj.remove("viewer");
-                }
-                list.shared = Some(pin.clone());
-                state.workspace_dirty = true;
-            }
+        if is_viewer != pin.is_viewer() {
+            pin.viewer = is_viewer.then_some(true);
+            list.shared = Some(pin.to_value());
+            state.workspace_dirty = true;
         }
     }
 
@@ -1120,13 +1123,9 @@ fn hydrate_single_shared_list(
         return;
     };
 
-    let rev = lrow
-        .get("revision")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-    let ct = lrow.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
-    let gen = lrow.get("generation").and_then(|v| v.as_u64()).unwrap_or(1);
+    let rev = lrow.revision.clone().unwrap_or_default();
+    let ct = lrow.ciphertext.as_deref().unwrap_or("");
+    let gen = lrow.generation.unwrap_or(1);
     let row_epoch = epoch;
     let Ok((raw, dec_gen)) = decrypt_shared_list(&k, &sid, &rev, row_epoch, ct, floor) else {
         list.unavailable = Some("decrypt".to_string());
@@ -1141,7 +1140,7 @@ fn hydrate_single_shared_list(
 
     // Determine save key/epoch (if list is in a shared category at a higher epoch, save under category epoch)
     let (save_epoch, save_key) = if in_cat {
-        let sc_id = pin.get("category").and_then(|v| v.as_str()).unwrap_or("");
+        let sc_id = pin.category.as_deref().unwrap_or("");
         let target_ep = cat_epochs.get(sc_id).copied().unwrap_or(row_epoch);
         if target_ep > row_epoch {
             if let Some(nk) = cat_list_keys
@@ -1247,7 +1246,7 @@ fn handle_gone_shared_list(
     snapshot: &LocalSharedSnapshot,
     list: &mut List,
     sid: &str,
-    pin: &Value,
+    pin: &SharedPin,
     state: &mut ListHydrationState,
 ) {
     let dir = ctx.dir;
@@ -1283,10 +1282,10 @@ fn handle_gone_shared_list(
         .and_then(|n| n.get("other_user"))
         .and_then(|v| v.as_str())
         .unwrap_or("");
-    let own = pin.get("owner").and_then(|v| v.as_str()) == Some(acc.id.as_str());
+    let own = pin.owner == acc.id;
     let taker = pin
-        .get("members")
-        .and_then(|m| m.as_array())
+        .members
+        .as_deref()
         .and_then(|m| {
             m.iter()
                 .find(|x| x.get("id").and_then(|v| v.as_str()) == Some(other))
@@ -1324,15 +1323,14 @@ fn apply_list_handover(
     sid: &str,
     row_owner: &str,
     epoch: i64,
-    pin: &mut Value,
+    pin: &mut SharedPin,
     list: &mut List,
     state: &mut ListHydrationState,
 ) -> bool {
     let acc = ctx.acc;
     let client = ctx.client;
     let token = ctx.token;
-    let pinned_owner = pin.get("owner").and_then(|v| v.as_str()).unwrap_or("");
-    if row_owner.is_empty() || row_owner == pinned_owner {
+    if row_owner.is_empty() || row_owner == pin.owner {
         return true;
     }
     let Some((mut new_pin, members)) = follow_handovers(client, token, sid, pin, row_owner) else {
@@ -1345,27 +1343,24 @@ fn apply_list_handover(
             .filter(|m| m.id != acc.id)
             .filter_map(|m| serde_json::to_value(m).ok())
             .collect();
-        if let Some(obj) = new_pin.as_object_mut() {
-            obj.insert("members".to_string(), Value::Array(filtered));
-            obj.remove("email");
-            obj.remove("viewer");
-        }
+        new_pin.members = Some(filtered);
+        new_pin.extra.remove("email");
+        new_pin.viewer = None;
         if new_pin
-            .get("handedOver")
-            .and_then(|h| h.get("epoch"))
-            .and_then(|v| v.as_i64())
-            .is_some_and(|he| epoch <= he)
+            .handed_over
+            .as_ref()
+            .is_some_and(|h| epoch <= h.epoch)
         {
             state.needs_rotation_after_handover.push(sid.to_string());
         }
     } else if let Some(heir) = members.iter().find(|m| m.id == row_owner) {
-        if let Some(obj) = new_pin.as_object_mut() {
-            obj.insert("email".to_string(), Value::String(heir.email.clone()));
-            obj.remove("members");
-        }
+        new_pin
+            .extra
+            .insert("email".to_string(), Value::String(heir.email.clone()));
+        new_pin.members = None;
     }
-    *pin = new_pin.clone();
-    list.shared = Some(new_pin);
+    *pin = new_pin;
+    list.shared = Some(pin.to_value());
     state.workspace_dirty = true;
     true
 }
@@ -1440,15 +1435,16 @@ fn merge_and_save_shared_list(
                     final_merged = Some(merged);
                     break;
                 }
-                Ok(CasSaveResult::Conflict(saved)) => {
+                Ok(CasSaveResult::Conflict(saved_val)) => {
                     if attempt + 1 >= MAX_CAS_RETRIES {
                         save_succeeded = false;
                         break;
                     }
-                    let new_ep = saved
-                        .get("epoch")
-                        .and_then(|v| v.as_i64())
-                        .unwrap_or(*row_epoch);
+                    let Some(saved) = SharedListRow::from_value(&saved_val) else {
+                        save_succeeded = false;
+                        break;
+                    };
+                    let new_ep = saved.epoch.unwrap_or(*row_epoch);
                     let dk = if in_cat {
                         cat_list_keys
                             .get(sid)
@@ -1462,17 +1458,14 @@ fn merge_and_save_shared_list(
                         Some(k.clone())
                     } else {
                         open_my_list_grant(&ctx.remote(), sid, pin, new_ep).map(|(dk, g_ep, _)| {
-                                if g_ep > *floor {
-                                    *floor = g_ep;
-                                    if let Some(obj) = pin.as_object_mut() {
-                                        obj.insert("epoch".to_string(), Value::from(g_ep));
-                                        list.shared = Some(pin.clone());
-                                        state.workspace_dirty = true;
-                                    }
-                                }
-                                dk
-                            },
-                        )
+                            if g_ep > *floor {
+                                *floor = g_ep;
+                                pin.epoch = g_ep;
+                                list.shared = Some(pin.to_value());
+                                state.workspace_dirty = true;
+                            }
+                            dk
+                        })
                     };
                     let Some(dk) = dk else {
                         save_succeeded = false;

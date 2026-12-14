@@ -3,7 +3,7 @@ use super::invites::fetch_names_map;
 use super::rotation::rotate_shared_list_key;
 use super::{
     find_cat_by_shared_id, find_list_by_shared_id, find_list_by_shared_id_mut,
-    format_share_http_error, sync_and_return_board, ShareCtx, MAX_CATEGORIES,
+    format_share_http_error, list_pin, sync_and_return_board, ShareCtx, MAX_CATEGORIES,
     MAX_LISTS_PER_CATEGORY,
 };
 use crate::http::SupabaseClient;
@@ -16,8 +16,11 @@ use noticas_core::shared_crypto::{
     GrantSubject,
 };
 use noticas_core::shared_list::{read_shared_category, read_shared_list};
-use noticas_remote::{decrypt_and_read_category_row, decrypt_and_read_list_row};
-use serde_json::{json, Value};
+use noticas_remote::{
+    decrypt_and_read_category_row, decrypt_and_read_list_row, CategoryMemberRow, HandedOverPin,
+    ListMemberRow, SharedCategoryRow, SharedListRow, SharedPin,
+};
+use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 
 pub(super) struct AcceptOfferReq<'a> {
@@ -52,35 +55,43 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
     let mut granted_lists: HashSet<String> = HashSet::new();
     let mut adopted_any = false;
 
-    if let Ok(Value::Array(grants)) = client.rest_get(
-        token,
-        &format!(
-            "/rest/v1/noticas_list_members?user_id=eq.{}&select=list_id,epoch,role,wrapped_key,signature,accepted_at",
-            acc.id
-        ),
-    ) {
+    if let Some(grants) = client
+        .rest_get(
+            token,
+            &format!(
+                "/rest/v1/noticas_list_members?user_id=eq.{}&select=list_id,epoch,role,wrapped_key,signature,accepted_at",
+                acc.id
+            ),
+        )
+        .ok()
+        .and_then(ListMemberRow::vec_from_value)
+    {
         for grant in grants {
-            let sid = grant.get("list_id").and_then(|v| v.as_str()).unwrap_or("");
+            let sid = grant.list_id.as_deref().unwrap_or("");
             if sid.is_empty() {
                 continue;
             }
             granted_lists.insert(sid.to_string());
-            let role = grant.get("role").and_then(|v| v.as_str()).unwrap_or("editor");
+            let role = grant.role.as_deref().unwrap_or("editor");
             if role == "owner" || known_lists.contains(sid) {
                 continue;
             }
-            let accepted = grant.get("accepted_at").is_some_and(|v| !v.is_null());
-            let Ok(Value::Array(lrows)) = client.rest_get(
-                token,
-                &format!(
-                    "/rest/v1/noticas_shared_lists?id=eq.{sid}&select=id,owner_id,epoch,revision,ciphertext"
-                ),
-            ) else {
+            let accepted = grant.is_accepted();
+            let Some(lrows) = client
+                .rest_get(
+                    token,
+                    &format!(
+                        "/rest/v1/noticas_shared_lists?id=eq.{sid}&select=id,owner_id,epoch,revision,ciphertext"
+                    ),
+                )
+                .ok()
+                .and_then(SharedListRow::vec_from_value)
+            else {
                 continue;
             };
             let Some(lrow) = lrows.first() else { continue };
-            let g_epoch = grant.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
-            let r_epoch = lrow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
+            let g_epoch = grant.epoch.unwrap_or(1);
+            let r_epoch = lrow.epoch.unwrap_or(1);
             if g_epoch != r_epoch {
                 continue;
             }
@@ -94,12 +105,9 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
             let Some(skey) = skey_val.as_str().filter(|s| is_account_public_key(s)) else {
                 continue;
             };
-            let owner_id = lrow.get("owner_id").and_then(|v| v.as_str()).unwrap_or("");
-            let wk = grant
-                .get("wrapped_key")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            let sig = grant.get("signature").and_then(|v| v.as_str()).unwrap_or("");
+            let owner_id = lrow.owner_id.as_deref().unwrap_or("");
+            let wk = grant.wrapped_key.as_deref().unwrap_or("");
+            let sig = grant.signature.as_deref().unwrap_or("");
             let subj = GrantSubject {
                 list_id: sid,
                 epoch: g_epoch,
@@ -139,21 +147,21 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
                 .and_then(|v| v.as_array())
                 .map(|a| a.len())
                 .unwrap_or(0);
-            let mut pin = json!({
-                "owner": owner_id,
-                "signingKey": skey,
-                "epoch": g_epoch,
-            });
+            let mut extra = Map::new();
             if !from_email.is_empty() {
-                pin.as_object_mut()
-                    .unwrap()
-                    .insert("email".to_string(), Value::String(from_email.clone()));
+                extra.insert("email".to_string(), Value::String(from_email.clone()));
             }
-            if role == "viewer" {
-                pin.as_object_mut()
-                    .unwrap()
-                    .insert("viewer".to_string(), Value::Bool(true));
+            let pin = SharedPin {
+                owner: owner_id.to_string(),
+                signing_key: skey.to_string(),
+                epoch: g_epoch,
+                members: None,
+                viewer: (role == "viewer").then_some(true),
+                category: None,
+                handed_over: None,
+                extra,
             }
+            .to_value();
             if accepted {
                 // Auto-adopt already-accepted grant onto board
                 if let Some(target_cat) = store
@@ -246,18 +254,16 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
             let Some(list) = find_list_by_shared_id(&store.workspace, sid) else {
                 continue;
             };
-            let Some(pin) = list.shared.as_ref() else {
+            let Some(pin) = list_pin(list) else {
                 continue;
             };
-            let pin_owner = pin.get("owner").and_then(|v| v.as_str()).unwrap_or("");
-            let pin_skey = pin.get("signingKey").and_then(|v| v.as_str()).unwrap_or("");
-            if pin_owner != row.get("from_owner").and_then(|v| v.as_str()).unwrap_or("") {
+            if pin.owner != row.get("from_owner").and_then(|v| v.as_str()).unwrap_or("") {
                 continue;
             }
             let payload = row.get("payload").and_then(|v| v.as_str()).unwrap_or("");
             let sig = row.get("signature").and_then(|v| v.as_str()).unwrap_or("");
             let req_ep = row.get("epoch").and_then(|v| v.as_i64()).unwrap_or(0);
-            let Ok(h) = open_list_handover(payload, sig, sid, pin_owner, pin_skey) else {
+            let Ok(h) = open_list_handover(payload, sig, sid, &pin.owner, &pin.signing_key) else {
                 continue;
             };
             if h.to != acc.id || h.epoch != req_ep || h.signing_key != keys.signing_public_key {
@@ -267,8 +273,8 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
             handover_offers.push(json!({
                 "sharedId": sid,
                 "name": list.name,
-                "from": pin.get("email").and_then(|v| v.as_str()).unwrap_or(""),
-                "fromName": called.get(pin_owner).cloned().unwrap_or_default(),
+                "from": pin.extra.get("email").and_then(|v| v.as_str()).unwrap_or(""),
+                "fromName": called.get(&pin.owner).cloned().unwrap_or_default(),
                 "expiresAt": row.get("expires_at").cloned().unwrap_or(Value::Null),
                 "epoch": req_ep,
                 "payload": payload,
@@ -280,40 +286,42 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
     // Category offers
     let mut category_offers: Vec<Value> = Vec::new();
     let mut granted_cats: HashSet<String> = HashSet::new();
-    if let Ok(Value::Array(cgrants)) = client.rest_get(
-        token,
-        &format!(
-            "/rest/v1/noticas_category_members?user_id=eq.{}&select=category_id,epoch,role,wrapped_key,signature,accepted_at",
-            acc.id
-        ),
-    ) {
+    if let Some(cgrants) = client
+        .rest_get(
+            token,
+            &format!(
+                "/rest/v1/noticas_category_members?user_id=eq.{}&select=category_id,epoch,role,wrapped_key,signature,accepted_at",
+                acc.id
+            ),
+        )
+        .ok()
+        .and_then(CategoryMemberRow::vec_from_value)
+    {
         for grant in cgrants {
-            let cid = grant
-                .get("category_id")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
+            let cid = grant.category_id.as_deref().unwrap_or("");
             if cid.is_empty() {
                 continue;
             }
             granted_cats.insert(cid.to_string());
-            let role = grant.get("role").and_then(|v| v.as_str()).unwrap_or("editor");
-            if role == "owner"
-                || known_cats.contains(cid)
-                || grant.get("accepted_at").is_some_and(|v| !v.is_null())
-            {
+            let role = grant.role.as_deref().unwrap_or("editor");
+            if role == "owner" || known_cats.contains(cid) || grant.is_accepted() {
                 continue;
             }
-            let Ok(Value::Array(crows)) = client.rest_get(
-                token,
-                &format!(
-                    "/rest/v1/noticas_shared_categories?id=eq.{cid}&select=id,owner_id,epoch,revision,ciphertext"
-                ),
-            ) else {
+            let Some(crows) = client
+                .rest_get(
+                    token,
+                    &format!(
+                        "/rest/v1/noticas_shared_categories?id=eq.{cid}&select=id,owner_id,epoch,revision,ciphertext"
+                    ),
+                )
+                .ok()
+                .and_then(SharedCategoryRow::vec_from_value)
+            else {
                 continue;
             };
             let Some(crow) = crows.first() else { continue };
-            let g_epoch = grant.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
-            let r_epoch = crow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
+            let g_epoch = grant.epoch.unwrap_or(1);
+            let r_epoch = crow.epoch.unwrap_or(1);
             if g_epoch != r_epoch {
                 continue;
             }
@@ -327,12 +335,9 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
             let Some(skey) = skey_val.as_str().filter(|s| is_account_public_key(s)) else {
                 continue;
             };
-            let owner_id = crow.get("owner_id").and_then(|v| v.as_str()).unwrap_or("");
-            let wk = grant
-                .get("wrapped_key")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            let sig = grant.get("signature").and_then(|v| v.as_str()).unwrap_or("");
+            let owner_id = crow.owner_id.as_deref().unwrap_or("");
+            let wk = grant.wrapped_key.as_deref().unwrap_or("");
+            let sig = grant.signature.as_deref().unwrap_or("");
             let subj = GrantSubject {
                 list_id: cid,
                 epoch: g_epoch,
@@ -443,7 +448,7 @@ pub(super) fn handle_accept_offer(
             let Some(list) = find_list_by_shared_id(&store.workspace, sid).cloned() else {
                 return err_json("Shared list not found.");
             };
-            let Some(pin) = list.shared.clone() else {
+            let Some(pin) = list_pin(&list) else {
                 return err_json("Missing shared metadata.");
             };
             let req_q = format!(
@@ -458,12 +463,11 @@ pub(super) fn handle_accept_offer(
             let Some(row) = reqs.first() else {
                 return err_json("Handover request is no longer open.");
             };
-            let pin_owner = pin.get("owner").and_then(|v| v.as_str()).unwrap_or("");
-            let pin_skey = pin.get("signingKey").and_then(|v| v.as_str()).unwrap_or("");
             let payload = row.get("payload").and_then(|v| v.as_str()).unwrap_or("");
             let sig = row.get("signature").and_then(|v| v.as_str()).unwrap_or("");
             let req_ep = row.get("epoch").and_then(|v| v.as_i64()).unwrap_or(0);
-            let handover = match open_list_handover(payload, sig, sid, pin_owner, pin_skey) {
+            let handover = match open_list_handover(payload, sig, sid, &pin.owner, &pin.signing_key)
+            {
                 Ok(h) => h,
                 Err(_) => return err_json("Handover signature could not be verified."),
             };
@@ -495,17 +499,23 @@ pub(super) fn handle_accept_offer(
                     .filter_map(|m| serde_json::to_value(m).ok())
                     .collect();
                 if let Some(lm) = find_list_by_shared_id_mut(&mut store.workspace, sid) {
-                    lm.shared = Some(json!({
-                        "owner": acc.id,
-                        "signingKey": keys.signing_public_key,
-                        "epoch": handover.epoch,
-                        "handedOver": {
-                            "owner": pin_owner,
-                            "signingKey": pin_skey,
-                            "epoch": handover.epoch,
-                        },
-                        "members": members,
-                    }));
+                    lm.shared = Some(
+                        SharedPin {
+                            owner: acc.id.clone(),
+                            signing_key: keys.signing_public_key.clone(),
+                            epoch: handover.epoch,
+                            members: Some(members),
+                            viewer: None,
+                            category: None,
+                            handed_over: Some(HandedOverPin {
+                                owner: pin.owner.clone(),
+                                signing_key: pin.signing_key.clone(),
+                                epoch: handover.epoch,
+                            }),
+                            extra: Default::default(),
+                        }
+                        .to_value(),
+                    );
                 }
                 store.pending = true;
                 // Rotate key immediately so new owner issues their own epoch+1 key
@@ -542,17 +552,22 @@ pub(super) fn handle_accept_offer(
                 "/rest/v1/noticas_category_members?category_id=eq.{cid}&user_id=eq.{}&select=epoch,role,wrapped_key,signature",
                 acc.id
             );
-            let mrows = match client.rest_get(token, &mrow_q) {
-                Ok(Value::Array(a)) => a,
-                _ => Vec::new(),
-            };
+            let mrows = client
+                .rest_get(token, &mrow_q)
+                .ok()
+                .and_then(CategoryMemberRow::vec_from_value)
+                .unwrap_or_default();
             let Some(mrow) = mrows.first() else {
                 return json!({ "ok": true, "status": "waiting" }).to_string();
             };
             let crow_q = format!(
                 "/rest/v1/noticas_shared_categories?id=eq.{cid}&select=id,owner_id,epoch,revision,ciphertext"
             );
-            let Ok(Value::Array(crows)) = client.rest_get(token, &crow_q) else {
+            let Some(crows) = client
+                .rest_get(token, &crow_q)
+                .ok()
+                .and_then(SharedCategoryRow::vec_from_value)
+            else {
                 return err_json("Could not read shared category.");
             };
             let Some(crow) = crows.first() else {
@@ -568,32 +583,30 @@ pub(super) fn handle_accept_offer(
             let Some(skey) = skey_val.as_str().filter(|s| is_account_public_key(s)) else {
                 return err_json("Could not verify category owner key.");
             };
-            let owner_id = crow.get("owner_id").and_then(|v| v.as_str()).unwrap_or("");
-            let epoch = crow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
+            let owner_id = crow.owner_id.as_deref().unwrap_or("");
+            let epoch = crow.epoch.unwrap_or(1);
             let subj = GrantSubject {
                 list_id: cid,
-                epoch: mrow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(epoch),
+                epoch: mrow.epoch.unwrap_or(epoch),
                 owner_id,
                 recipient_id: &acc.id,
                 recipient_public_key: &keys.public_key,
-                role: mrow.get("role").and_then(|v| v.as_str()).unwrap_or("editor"),
+                role: mrow.role.as_deref().unwrap_or("editor"),
                 kind: GrantKind::Category,
             };
             let (ckey, _, _) = match open_list_grant(
                 &keys.private_key,
                 skey,
-                mrow.get("wrapped_key")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or(""),
-                mrow.get("signature").and_then(|v| v.as_str()).unwrap_or(""),
+                mrow.wrapped_key.as_deref().unwrap_or(""),
+                mrow.signature.as_deref().unwrap_or(""),
                 1,
                 &subj,
             ) {
                 Ok(v) => v,
                 Err(_) => return err_json("Could not verify category grant."),
             };
-            let rev = crow.get("revision").and_then(|v| v.as_str()).unwrap_or("");
-            let ct = crow.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
+            let rev = crow.revision.as_deref().unwrap_or("");
+            let ct = crow.ciphertext.as_deref().unwrap_or("");
             let Ok((raw, _)) = decrypt_shared_category(&ckey, cid, rev, epoch, ct, 1) else {
                 return err_json("Could not decrypt shared category.");
             };
@@ -614,11 +627,19 @@ pub(super) fn handle_accept_offer(
                     .map(|s| s.to_string()),
                 lists: Vec::new(),
                 shared_category_id: Some(cid.to_string()),
-                shared_category: Some(json!({
-                    "owner": owner_id,
-                    "signingKey": skey,
-                    "epoch": epoch,
-                })),
+                shared_category: Some(
+                    SharedPin {
+                        owner: owner_id.to_string(),
+                        signing_key: skey.to_string(),
+                        epoch,
+                        members: None,
+                        viewer: None,
+                        category: None,
+                        handed_over: None,
+                        extra: Default::default(),
+                    }
+                    .to_value(),
+                ),
                 sharing: None,
                 ..Default::default()
             });
@@ -687,7 +708,11 @@ pub(super) fn handle_accept_offer(
                 "/rest/v1/noticas_list_members?list_id=eq.{sid}&user_id=eq.{}&select=epoch,role,wrapped_key,signature",
                 acc.id
             );
-            let Ok(Value::Array(grows)) = client.rest_get(token, &grant_q) else {
+            let Some(grows) = client
+                .rest_get(token, &grant_q)
+                .ok()
+                .and_then(ListMemberRow::vec_from_value)
+            else {
                 return err_json("Could not read list invite.");
             };
             let Some(grow) = grows.first() else {
@@ -696,7 +721,11 @@ pub(super) fn handle_accept_offer(
             let lq = format!(
                 "/rest/v1/noticas_shared_lists?id=eq.{sid}&select=id,owner_id,epoch,revision,ciphertext"
             );
-            let Ok(Value::Array(lrows)) = client.rest_get(token, &lq) else {
+            let Some(lrows) = client
+                .rest_get(token, &lq)
+                .ok()
+                .and_then(SharedListRow::vec_from_value)
+            else {
                 return err_json("Could not read shared list.");
             };
             let Some(lrow) = lrows.first() else {
@@ -712,9 +741,9 @@ pub(super) fn handle_accept_offer(
             let Some(skey) = skey_val.as_str().filter(|s| is_account_public_key(s)) else {
                 return err_json("Could not verify list owner key.");
             };
-            let owner_id = lrow.get("owner_id").and_then(|v| v.as_str()).unwrap_or("");
-            let g_epoch = grow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
-            let role = grow.get("role").and_then(|v| v.as_str()).unwrap_or("editor");
+            let owner_id = lrow.owner_id.as_deref().unwrap_or("");
+            let g_epoch = grow.epoch.unwrap_or(1);
+            let role = grow.role.as_deref().unwrap_or("editor");
             let subj = GrantSubject {
                 list_id: sid,
                 epoch: g_epoch,
@@ -727,18 +756,16 @@ pub(super) fn handle_accept_offer(
             let (lkey, _, _) = match open_list_grant(
                 &keys.private_key,
                 skey,
-                grow.get("wrapped_key")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or(""),
-                grow.get("signature").and_then(|v| v.as_str()).unwrap_or(""),
+                grow.wrapped_key.as_deref().unwrap_or(""),
+                grow.signature.as_deref().unwrap_or(""),
                 g_epoch,
                 &subj,
             ) {
                 Ok(v) => v,
                 Err(_) => return err_json("Could not verify list grant."),
             };
-            let rev = lrow.get("revision").and_then(|v| v.as_str()).unwrap_or("");
-            let ct = lrow.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
+            let rev = lrow.revision.as_deref().unwrap_or("");
+            let ct = lrow.ciphertext.as_deref().unwrap_or("");
             let Ok((raw, _)) = decrypt_shared_list(&lkey, sid, rev, g_epoch, ct, g_epoch) else {
                 return err_json("Could not decrypt shared list.");
             };
@@ -751,21 +778,21 @@ pub(super) fn handle_accept_offer(
                 .and_then(|v| v.as_str().map(|s| s.to_string()))
                 .unwrap_or_default();
 
-            let mut pin = json!({
-                "owner": owner_id,
-                "signingKey": skey,
-                "epoch": g_epoch,
-            });
+            let mut extra = Map::new();
             if !from_email.is_empty() {
-                pin.as_object_mut()
-                    .unwrap()
-                    .insert("email".to_string(), Value::String(from_email));
+                extra.insert("email".to_string(), Value::String(from_email));
             }
-            if role == "viewer" {
-                pin.as_object_mut()
-                    .unwrap()
-                    .insert("viewer".to_string(), Value::Bool(true));
+            let pin = SharedPin {
+                owner: owner_id.to_string(),
+                signing_key: skey.to_string(),
+                epoch: g_epoch,
+                members: None,
+                viewer: (role == "viewer").then_some(true),
+                category: None,
+                handed_over: None,
+                extra,
             }
+            .to_value();
 
             if let Err(e) = client.rpc(
                 token,

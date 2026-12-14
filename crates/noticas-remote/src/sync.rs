@@ -1,6 +1,6 @@
 use crate::client::{HttpError, SupabaseClient};
 use crate::helpers::check_cas_rpc;
-use crate::wire::CasSaveResult;
+use crate::wire::{CasSaveResult, SharedCategoryRow, SharedListRow};
 use noticas_core::shared_crypto::{
     decrypt_shared_category, decrypt_shared_list, encrypt_shared_category, encrypt_shared_list,
 };
@@ -20,22 +20,15 @@ pub struct DecryptedRow {
 pub fn decrypt_and_read_list_row(
     key: &[u8; 32],
     list_id: &str,
-    row: &Value,
+    row: &SharedListRow,
     fallback_epoch: i64,
     floor: i64,
     now_ms: i64,
 ) -> Option<DecryptedRow> {
-    let revision = row
-        .get("revision")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-    let ct = row.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
-    let epoch = row
-        .get("epoch")
-        .and_then(|v| v.as_i64())
-        .unwrap_or(fallback_epoch);
-    let row_gen = row.get("generation").and_then(|v| v.as_u64()).unwrap_or(0);
+    let revision = row.revision.clone().unwrap_or_default();
+    let ct = row.ciphertext.as_deref().unwrap_or("");
+    let epoch = row.epoch.unwrap_or(fallback_epoch);
+    let row_gen = row.generation.unwrap_or(0);
     let (raw, dec_gen) = decrypt_shared_list(key, list_id, &revision, epoch, ct, floor).ok()?;
     let content = read_shared_list(&raw, now_ms).ok()?;
     Some(DecryptedRow {
@@ -49,21 +42,14 @@ pub fn decrypt_and_read_list_row(
 pub fn decrypt_and_read_category_row(
     key: &[u8; 32],
     category_id: &str,
-    row: &Value,
+    row: &SharedCategoryRow,
     fallback_epoch: i64,
     floor: i64,
 ) -> Option<DecryptedRow> {
-    let revision = row
-        .get("revision")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-    let ct = row.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
-    let epoch = row
-        .get("epoch")
-        .and_then(|v| v.as_i64())
-        .unwrap_or(fallback_epoch);
-    let row_gen = row.get("generation").and_then(|v| v.as_u64()).unwrap_or(0);
+    let revision = row.revision.clone().unwrap_or_default();
+    let ct = row.ciphertext.as_deref().unwrap_or("");
+    let epoch = row.epoch.unwrap_or(fallback_epoch);
+    let row_gen = row.generation.unwrap_or(0);
     let (raw, dec_gen) =
         decrypt_shared_category(key, category_id, &revision, epoch, ct, floor).ok()?;
     let content = read_shared_category(&raw).ok()?;

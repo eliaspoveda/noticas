@@ -1,5 +1,5 @@
 use crate::client::{HttpError, SupabaseClient};
-use crate::wire::CasSaveResult;
+use crate::wire::{CasSaveResult, CategoryMemberRow, ListMemberRow, SharedPin};
 use noticas_core::crypto::{open_account_private_key, open_signing_private_key};
 use noticas_core::shared_crypto::{open_list_grant, GrantKind, GrantSubject};
 use p256::SecretKey;
@@ -179,7 +179,7 @@ pub struct MemberIdentity<'a> {
 
 pub struct ListGrantOpen<'a> {
     pub list_id: &'a str,
-    pub pin: &'a Value,
+    pub pin: &'a SharedPin,
     pub fallback_epoch: i64,
 }
 
@@ -194,43 +194,14 @@ pub struct CategoryGrantOpen<'a> {
 pub fn open_list_grant_from_row(
     member: &MemberIdentity<'_>,
     grant: &ListGrantOpen<'_>,
-    mrow: &Value,
+    mrow: &ListMemberRow,
 ) -> Option<(Zeroizing<[u8; 32]>, i64, String)> {
-    let g_epoch = mrow
-        .get("epoch")
-        .and_then(|v| v.as_i64())
-        .unwrap_or(grant.fallback_epoch);
-    let role = mrow.get("role").and_then(|v| v.as_str()).unwrap_or("editor");
-    let wk = mrow.get("wrapped_key").and_then(|v| v.as_str()).unwrap_or("");
-    let sig = mrow.get("signature").and_then(|v| v.as_str()).unwrap_or("");
-    let floor = grant.pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
-
-    let handed = grant.pin.get("handedOver");
-    let (signer_owner, signer_key) = if handed
-        .and_then(|h| h.get("epoch"))
-        .and_then(|v| v.as_i64())
-        == Some(g_epoch)
-    {
-        (
-            handed
-                .and_then(|h| h.get("owner"))
-                .and_then(|v| v.as_str())
-                .unwrap_or(""),
-            handed
-                .and_then(|h| h.get("signingKey"))
-                .and_then(|v| v.as_str())
-                .unwrap_or(""),
-        )
-    } else {
-        (
-            grant.pin.get("owner").and_then(|v| v.as_str()).unwrap_or(""),
-            grant
-                .pin
-                .get("signingKey")
-                .and_then(|v| v.as_str())
-                .unwrap_or(""),
-        )
-    };
+    let g_epoch = mrow.epoch.unwrap_or(grant.fallback_epoch);
+    let role = mrow.role.as_deref().unwrap_or("editor");
+    let wk = mrow.wrapped_key.as_deref().unwrap_or("");
+    let sig = mrow.signature.as_deref().unwrap_or("");
+    let floor = grant.pin.epoch;
+    let (signer_owner, signer_key) = grant.pin.signer_for_epoch(g_epoch);
 
     let subj = GrantSubject {
         list_id: grant.list_id,
@@ -247,15 +218,12 @@ pub fn open_list_grant_from_row(
 pub fn open_category_grant_from_row(
     member: &MemberIdentity<'_>,
     grant: &CategoryGrantOpen<'_>,
-    mrow: &Value,
+    mrow: &CategoryMemberRow,
 ) -> Option<(Zeroizing<[u8; 32]>, i64, String)> {
-    let g_epoch = mrow
-        .get("epoch")
-        .and_then(|v| v.as_i64())
-        .unwrap_or(grant.fallback_epoch);
-    let role = mrow.get("role").and_then(|v| v.as_str()).unwrap_or("editor");
-    let wk = mrow.get("wrapped_key").and_then(|v| v.as_str()).unwrap_or("");
-    let sig = mrow.get("signature").and_then(|v| v.as_str()).unwrap_or("");
+    let g_epoch = mrow.epoch.unwrap_or(grant.fallback_epoch);
+    let role = mrow.role.as_deref().unwrap_or("editor");
+    let wk = mrow.wrapped_key.as_deref().unwrap_or("");
+    let sig = mrow.signature.as_deref().unwrap_or("");
     open_list_grant(
         member.private_key,
         grant.signing_key,
@@ -286,12 +254,10 @@ pub fn open_member_list_grant(
         "/rest/v1/noticas_list_members?list_id=eq.{}&user_id=eq.{}&select=list_id,user_id,epoch,role,wrapped_key,signature,accepted_at",
         grant.list_id, member.user_id
     );
-    let Value::Array(grows) = client.rest_get(token, &grant_q).ok()? else {
-        return None;
-    };
+    let grows = ListMemberRow::vec_from_value(client.rest_get(token, &grant_q).ok()?)?;
     let grow = grows.first()?;
     let opened = open_list_grant_from_row(member, grant, grow)?;
-    if auto_accept && grow.get("accepted_at").is_none_or(|v| v.is_null()) {
+    if auto_accept && !grow.is_accepted() {
         let _ = client.rpc(
             token,
             "noticas_respond_to_invite",
@@ -312,12 +278,10 @@ pub fn open_member_category_grant(
         "/rest/v1/noticas_category_members?category_id=eq.{}&user_id=eq.{}&select=category_id,user_id,epoch,role,wrapped_key,signature,accepted_at",
         grant.category_id, member.user_id
     );
-    let Value::Array(mrows) = client.rest_get(token, &mrow_q).ok()? else {
-        return None;
-    };
+    let mrows = CategoryMemberRow::vec_from_value(client.rest_get(token, &mrow_q).ok()?)?;
     let mrow = mrows.first()?;
     let opened = open_category_grant_from_row(member, grant, mrow)?;
-    if auto_accept && mrow.get("accepted_at").is_none_or(|v| v.is_null()) {
+    if auto_accept && !mrow.is_accepted() {
         let _ = client.rpc(
             token,
             "noticas_respond_to_category_invite",

@@ -36,6 +36,7 @@ function parseRecord(raw) {
     try { record.base.workspace = normalizeWorkspace(record.base.workspace); }
     catch { delete record.base; }
   } else delete record.base;
+  if (record.revision !== null || record.startedBlank !== true) delete record.startedBlank;
   return record;
 }
 
@@ -55,7 +56,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
   const recoveryPrefix = `${storageKey}.recovery.`;
   let raw, record, error = '', readOnly = false, blocked = false, outdated = false;
   let hasWorkspace = false;
-  const blankRecord = () => ({ workspace: emptyState(), revision: null, generation: 0, pending: null, sent: null });
+  const blankRecord = () => ({ workspace: emptyState(), revision: null, generation: 0, pending: null, sent: null, startedBlank: true });
   try {
     raw = storage.getItem(storageKey);
     record = raw === null ? blankRecord() : parseRecord(raw);
@@ -73,8 +74,11 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
   }
 
   let key, cloud, conflict, timer, keyVerified = false, busy = false, deferred = false, stopped = false;
+  // Monotonically incremented whenever adopt() replaces the active tab record, invalidating in-flight network work.
+  let epoch = 0;
   // Whether the last check reached the cloud, so that `cloud` is the revision it holds now.
   let reached = false;
+  const active = started => started === epoch && !blocked && current();
   let refreshRequest;
   // The containers beside the workspace, by ID, in the order they were attached.
   /** @type {Map<string, { id: string, check: (context: { key: CryptoKey, round: object }) => Promise<void>, hasPendingChanges?: boolean, stop?: () => void }>} */
@@ -125,6 +129,8 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     } catch { return false; }
     raw = nextRaw;
     record = next;
+    epoch++;
+    reached = false;
     hasWorkspace = true;
     readOnly = blocked = false;
     error = '';
@@ -193,7 +199,9 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     const pending = preferenceOnly ? record.pending : crypto.randomUUID();
     const base = !preferenceOnly && record.revision && !record.pending
       ? { revision: record.revision, workspace: record.workspace } : record.base;
-    if (!commit({ ...record, workspace, pending, base })) return false;
+    const next = { ...record, workspace, pending, base };
+    if (record.revision !== null || !record.startedBlank) delete next.startedBlank;
+    if (!commit(next)) return false;
     if (!preferenceOnly) {
       if (conflict && !reviewCloud(conflict.workspace, conflict.revision, conflict.generation)) return true;
       conflict = null;
@@ -245,14 +253,17 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
   }
 
   // Returns { workspace, generation } for the cloud snapshot, or null.
-  async function openCloud(revision) {
+  async function openCloud(revision, started = epoch) {
     const encrypted = await remoteWorkspace(revision);
+    if (started !== epoch || stopped) return null;
     if (!encrypted) { wake(); return null; }
     try {
       const snapshot = await decryptWorkspaceSnapshot(key, owner, encrypted);
+      if (started !== epoch || stopped) return null;
       keyVerified = true;
       return snapshot;
     } catch (error) {
+      if (started !== epoch || stopped) return null;
       if (error instanceof WorkspaceLimitError) {
         setStatus(attention, 'error', `Your lists saved online are more than this Noticas can open. ${error.message}`);
         return null;
@@ -271,11 +282,11 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     }
   }
 
-  async function upload() {
+  async function upload(started = epoch) {
     const { workspace, revision, pending } = record;
     const generation = (record.generation ?? 0) + 1;
     const ciphertext = await encryptWorkspace(key, owner, pending, workspace, generation);
-    if (blocked || !current()) return;
+    if (!active(started)) return;
     // Remember the attempted revision so a lost response can be acknowledged on the next pull.
     if (!commit({ ...record, sent: pending })) return;
     const values = { revision: pending, ciphertext };
@@ -284,7 +295,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
       : table().insert({ user_id: owner, ...values });
     const { data, error } = await write.select('revision').maybeSingle();
     if (error && (revision || error.code !== '23505')) throw error;
-    if (blocked || !current()) return;
+    if (!active(started)) return;
     if (data?.revision === pending) {
       keyVerified = true;
       acknowledge(pending, workspace, generation);
@@ -296,7 +307,9 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     const pending = record.pending === revision ? null : record.pending;
     const base = pending ? { revision, workspace } : undefined;
     const previous = record.revision;
-    if (!commit({ ...record, revision, generation, sent: null, pending, base })) return;
+    const next = { ...record, revision, generation, sent: null, pending, base };
+    delete next.startedBlank;
+    if (!commit(next)) return;
     cloud = revision;
     try { uploaded({ revision, previous, workspace }); } catch { /* The workspace is saved either way. */ }
     if (record.pending) wake(700);
@@ -347,7 +360,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
   // the account's starter workspace, as did any other device that put a workspace in the cloud before it: one that
   // sent nothing yet, or sent it a moment too late, merges with what is there instead of asking which to keep.
   // A cloud workspace that began as something else merges too: it then reads as having removed the starter lists.
-  const mergeBase = () => record.base?.workspace ?? (record.revision === null ? initialState(owner) : null);
+  const mergeBase = () => record.base?.workspace ?? (record.revision === null ? (record.startedBlank ? emptyState() : initialState(owner)) : null);
 
   function reviewCloud(workspace, revision, generation) {
     // A snapshot older than one this device has seen must not be merged: newer tasks would look deleted.
@@ -388,9 +401,10 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     const request = refreshRequest;
     refreshRequest = null;
     busy = true;
+    const started = epoch;
     let checked = false;
     try {
-      if (blocked || !current() || conflict) return;
+      if (!active(started) || conflict) return;
       if (!online()) {
         reached = false;
         setStatus(unavailable, 'waiting', 'You’re offline. Noticas will sync when you reconnect.');
@@ -399,9 +413,10 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
       // The board can show that it is checking when the cloud is slow to answer.
       checking(true);
       reached = false;
-      cloud = await remoteRevision();
+      const seenCloud = await remoteRevision();
+      if (!active(started)) return;
+      cloud = seenCloud;
       reached = true;
-      if (blocked || !current()) return;
       checked = true;
       if (!cloud && record.revision) {
         setStatus(attention, 'error', 'The synced workspace is missing from the cloud. Export this device’s copy to keep it safe.');
@@ -409,12 +424,14 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
       }
       // Wait for the cloud check so a new device does not seed an existing account.
       if (!cloud && raw === null) {
-        if (!canApply() || !commit({ ...record, workspace: initialState(owner) })) return;
+        const seeded = { ...record, workspace: initialState(owner) };
+        delete seeded.startedBlank;
+        if (!canApply() || !commit(seeded)) return;
         applyWorkspace(record.workspace);
       }
       if (!key && !keyRejected) {
         await loadKey();
-        if (blocked || !current()) return;
+        if (!active(started)) return;
       }
       if (!key) {
         if (keyFailures && !keyRejected) keyUnavailable();
@@ -426,26 +443,26 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
         return;
       }
       if (cloud && cloud === record.sent) {
-        const snapshot = await openCloud(cloud);
-        if (snapshot && !blocked && current()) acknowledge(cloud, snapshot.workspace, snapshot.generation);
+        const snapshot = await openCloud(cloud, started);
+        if (snapshot && active(started)) acknowledge(cloud, snapshot.workspace, snapshot.generation);
       } else if (cloud === record.revision) {
         // Open the current snapshot to verify a remembered key or recover a missing merge base.
         if (cloud && (!keyVerified || (record.pending && !record.base))) {
-          const snapshot = await openCloud(cloud);
-          if (!snapshot || blocked || !current()) return;
+          const snapshot = await openCloud(cloud, started);
+          if (!snapshot || !active(started)) return;
           if (record.pending && !record.base && !commit({ ...record, base: { revision: cloud, workspace: snapshot.workspace } })) return;
           if (snapshot.generation > record.generation && !commit({ ...record, generation: snapshot.generation })) return;
         }
         if (record.pending) {
           // Held while a container has yet to take what this upload would remove; checked again once it has.
-          if (canUpload()) await upload();
+          if (canUpload()) await upload(started);
           else wake(1500);
         } else if (cloud) setStatus('Synced', 'synced');
         else if (saveWorkspace(record.workspace)) wake(); // Establish the first encrypted snapshot, even for an empty board.
       } else if (cloud) {
         if (!record.pending && !canApply()) return;
-        const snapshot = await openCloud(cloud);
-        if (!snapshot || blocked || !current()) return;
+        const snapshot = await openCloud(cloud, started);
+        if (!snapshot || !active(started)) return;
         const { workspace, generation } = snapshot;
         if (record.pending || generation < record.generation) {
           const merged = reviewCloud(workspace, cloud, generation);
@@ -454,14 +471,14 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
         } else if (canApply()) apply(workspace, cloud, generation);
       }
     } catch (error) {
-      if (!stopped) report(error);
+      if (!stopped && started === epoch) report(error);
     } finally {
       checking(false);
-      if (checked && !stopped && !readOnly && !blocked && !conflict && cloud && cloud === record.revision && !record.pending && !record.sent
+      if (started === epoch && checked && !stopped && !readOnly && !blocked && !conflict && cloud && cloud === record.revision && !record.pending && !record.sent
         && status.mode === 'synced') {
         try { settled(record.workspace); } catch { /* The workspace is synced either way. */ }
       }
-      try { await checkContainers(checked); }
+      try { if (started === epoch) await checkContainers(checked); }
       finally {
         releaseSync();
         request?.finish();
@@ -484,7 +501,9 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
       const { revision, workspace } = conflict;
       // The upload must be newer than both copies, or devices that saw the cloud's would take it for a restored backup.
       const generation = Math.max(record.generation, conflict.generation);
-      if (!commit({ ...record, revision, generation, sent: null, pending: crypto.randomUUID(), base: { revision, workspace } })) return false;
+      const next = { ...record, revision, generation, sent: null, pending: crypto.randomUUID(), base: { revision, workspace } };
+      delete next.startedBlank;
+      if (!commit(next)) return false;
       setStatus(unavailable, 'waiting');
     }
     conflict = null;

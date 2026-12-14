@@ -80,7 +80,7 @@ async function setup(t) {
     assert.ok(done(), `${what}: ${sync.status.mode} ${sync.status.detail ?? ''}`);
   }
   const synced = sync => until(sync, () => sync.status.mode === 'synced' && sync.syncedRevision === cloud.row?.revision, 'synced with the cloud');
-  return { cloud, device, until, synced };
+  return { key, cloud, device, until, synced };
 }
 
 test('two devices that each start before the cloud has a workspace end with one, holding what both added', async t => {
@@ -177,4 +177,37 @@ test('a starter workspace that was used and a cloud workspace that began as some
   await synced(late);
   assert.deepEqual(titles(late.workspace), ['Written elsewhere']);
   assert.deepEqual(late.recoveries().map(copy => copy.side), ['device']);
+});
+
+test('a device that started blank while locked does not delete cloud starter categories on first merge', async t => {
+  const { key, cloud, device, until, synced } = await setup(t);
+  await cloud.write(initialState(owner));
+  assert.deepEqual((await cloud.read()).categories.map(c => c.name), ['Personal', 'Work', 'Trip']);
+
+  // First open: key is unavailable (`password` needed), so the device remains at blankRecord() (`emptyState()`, revision: null).
+  let unlocked = false;
+  const fresh = device({
+    readKey: async () => (unlocked ? key : undefined),
+  });
+  await fresh.start();
+  await until(fresh, () => fresh.status.mode === 'password', 'waits for key unlock while blank');
+  assert.equal(fresh.workspace.categories.length, 0);
+
+  // User adds a personal category & task locally before unlocking/syncing.
+  let ws = transition(fresh.workspace, { type: 'category.add', id: 'urgent-cat', name: 'Urgent' });
+  ws = transition(ws, { type: 'list.add', categoryId: 'urgent-cat', id: 'urgent-list', name: 'Today' });
+  ws = transition(ws, { type: 'task.add', categoryId: 'urgent-cat', listId: 'urgent-list', title: 'Buy charger' });
+  assert.ok(fresh.saveWorkspace(ws));
+
+  // Key becomes available and sync runs: cloud's starter categories MUST survive alongside 'Urgent'.
+  unlocked = true;
+  await synced(fresh);
+  assert.equal(fresh.conflict, null);
+  const categoryNames = fresh.workspace.categories.map(c => c.name);
+  assert.ok(categoryNames.includes('Personal'), `expected Personal to survive first merge, got: ${categoryNames}`);
+  assert.ok(categoryNames.includes('Work'), `expected Work to survive first merge, got: ${categoryNames}`);
+  assert.ok(categoryNames.includes('Trip'), `expected Trip to survive first merge, got: ${categoryNames}`);
+  assert.ok(categoryNames.includes('Urgent'), `expected Urgent to be kept, got: ${categoryNames}`);
+  assert.ok(titles(fresh.workspace).includes('Buy charger'));
+  assert.deepEqual((await cloud.read()).categories.map(c => c.name), categoryNames);
 });

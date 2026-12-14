@@ -1,0 +1,990 @@
+use super::*;
+use crate::{AccountState, LocalStore};
+use noticas_core::crypto::{base64url, new_account_key_pair, new_signing_key_pair, new_workspace_key};
+use noticas_core::model::{initial_state, Category, Item, List};
+use noticas_core::shared_crypto::{
+    category_list_id, encrypt_shared_category, encrypt_shared_list, export_list_key,
+    make_list_grant, new_list_key, GrantKind, GrantSubject,
+};
+use noticas_core::shared_list::{stamp_shared_list, SHARED_CATEGORY_VERSION};
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::sync::{Arc, Mutex};
+
+struct TestAccount {
+    acc: AccountState,
+    ws_key: [u8; 32],
+    keys: AccountKeyBundle,
+}
+
+fn make_account(id: &str, email: &str) -> TestAccount {
+    let ws_key = *new_workspace_key();
+    let acc_pair = new_account_key_pair(&ws_key).unwrap();
+    let sign_pair = new_signing_key_pair(&ws_key).unwrap();
+    let acc = AccountState {
+        id: id.to_string(),
+        email: email.to_string(),
+        workspace_key_b64: base64url(&ws_key),
+        session: json!({
+            "access_token": format!("tok-{id}"),
+            "user": {
+                "id": id,
+                "email": email,
+                "user_metadata": {
+                    "noticas_public_key": acc_pair.public_key,
+                    "noticas_private_key": acc_pair.private_key,
+                    "noticas_signing_public_key": sign_pair.public_key,
+                    "noticas_signing_private_key": sign_pair.private_key,
+                }
+            }
+        }),
+    };
+    let keys = open_account_key_bundle(&acc, &ws_key).unwrap();
+    TestAccount { acc, ws_key, keys }
+}
+
+fn spawn_mock<F>(handler: F) -> String
+where
+    F: Fn(&str, &str, &str) -> (u16, String) + Send + Sync + 'static,
+{
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handler = Arc::new(handler);
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let handler = Arc::clone(&handler);
+            std::thread::spawn(move || {
+                let mut stream = stream;
+                let mut raw = Vec::new();
+                let mut buf = [0u8; 4096];
+                let mut header_end = None;
+                let mut content_len = 0usize;
+                loop {
+                    let n = stream.read(&mut buf).unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    raw.extend_from_slice(&buf[..n]);
+                    if header_end.is_none() {
+                        if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                            header_end = Some(pos + 4);
+                            let hdr_str = String::from_utf8_lossy(&raw[..pos]);
+                            for line in hdr_str.lines() {
+                                if let Some(rest) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                                    content_len = rest.trim().parse().unwrap_or(0);
+                                }
+                            }
+                        }
+                    }
+                    if let Some(he) = header_end {
+                        if raw.len() >= he + content_len {
+                            break;
+                        }
+                    }
+                }
+                let req = String::from_utf8_lossy(&raw);
+                let first_line = req.lines().next().unwrap_or("");
+                let mut parts = first_line.split_whitespace();
+                let method = parts.next().unwrap_or("GET");
+                let path = parts.next().unwrap_or("/");
+                let body = header_end.and_then(|he| req.get(he..)).unwrap_or("");
+                let (status, resp_body) = handler(method, path, body);
+                let hdr = format!(
+                    "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    resp_body.len()
+                );
+                let _ = stream.write_all(hdr.as_bytes());
+                let _ = stream.write_all(resp_body.as_bytes());
+            });
+        }
+    });
+    format!("http://{addr}")
+}
+
+fn make_item(id: &str, title: &str) -> Item {
+    serde_json::from_value(json!({ "id": id, "title": title, "details": "", "done": false })).unwrap()
+}
+
+#[test]
+fn bug18_save_shared_list_cas_conflict_remerges_and_error_preserves_local_edits() {
+    let _serial = crate::hold_test_serial();
+    let alice_id = "11111111-1111-4111-8111-111111111111";
+    let bob_id = "22222222-2222-4222-8222-222222222222";
+    let sid = "33333333-3333-4333-8333-333333333333";
+    let alice = make_account(alice_id, "alice@test.local");
+    let bob = make_account(bob_id, "bob@test.local");
+    let now = 1_800_000_000_000i64;
+
+    let (lkey, epoch) = new_list_key(1).unwrap();
+    let grant = make_list_grant(
+        &lkey,
+        &alice.keys.signing_key,
+        &GrantSubject {
+            list_id: sid,
+            epoch,
+            owner_id: alice_id,
+            recipient_id: alice_id,
+            recipient_public_key: &alice.keys.public_key,
+            role: "owner",
+            kind: GrantKind::List,
+        },
+    )
+    .unwrap();
+
+    let base_list = List {
+        id: "l-local".into(),
+        name: "Groceries".into(),
+        kind: None,
+        sort_order: None,
+        tasks: vec![make_item("t-base", "Milk")],
+        shared_id: Some(sid.into()),
+        shared: None,
+        reminders: None,
+        sharing: None,
+        unavailable: None,
+        ..Default::default()
+    };
+    let v1_content = stamp_shared_list(None, &base_list, &[], now);
+
+    // Collaborator Bob saved v2 concurrently with task "Eggs"
+    let mut bob_list = base_list.clone();
+    bob_list.tasks.push(make_item("t-bob", "Eggs"));
+    let v2_content = stamp_shared_list(Some(&v1_content), &bob_list, &[], now + 100);
+    let rev_v1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1";
+    let rev_v2 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2";
+    let ct_v1 = encrypt_shared_list(&lkey, sid, rev_v1, 1, epoch, &v1_content).unwrap();
+    let ct_v2 = encrypt_shared_list(&lkey, sid, rev_v2, 2, epoch, &v2_content).unwrap();
+
+    #[derive(Clone)]
+    struct ServerState {
+        row: Value,
+        save_calls: usize,
+        force_500: bool,
+    }
+
+    let srv_state = Arc::new(Mutex::new(ServerState {
+        row: json!({
+            "id": sid,
+            "owner_id": alice_id,
+            "epoch": epoch,
+            "revision": rev_v1,
+            "generation": 1,
+            "ciphertext": ct_v1,
+            "rotation_due": false
+        }),
+        save_calls: 0,
+        force_500: false,
+    }));
+    let srv_h = Arc::clone(&srv_state);
+    let grant_json = json!([{
+        "list_id": sid,
+        "user_id": alice_id,
+        "epoch": epoch,
+        "role": "owner",
+        "wrapped_key": grant.wrapped_key,
+        "signature": grant.signature,
+        "accepted_at": "2026-01-01T00:00:00Z"
+    }]);
+    let rev_v2_srv = rev_v2.to_string();
+    let ct_v2_srv = ct_v2.clone();
+
+    let base_url = spawn_mock(move |method, path, body| {
+        let mut st = srv_h.lock().unwrap();
+        if method == "GET" && path.starts_with("/rest/v1/noticas_shared_lists") {
+            return (200, json!([st.row]).to_string());
+        }
+        if method == "GET" && path.starts_with("/rest/v1/noticas_list_members") {
+            return (200, grant_json.to_string());
+        }
+        if method == "POST" && path == "/rest/v1/rpc/noticas_save_shared_list" {
+            st.save_calls += 1;
+            if st.force_500 {
+                return (500, json!({ "message": "transient error" }).to_string());
+            }
+            let p: Value = serde_json::from_str(body).unwrap();
+            // Simulate Bob sneaking in v2 right before Alice's first save attempt!
+            if st.save_calls == 1 && st.row["revision"] == rev_v1 {
+                st.row["revision"] = json!(rev_v2_srv);
+                st.row["generation"] = json!(2);
+                st.row["ciphertext"] = json!(ct_v2_srv);
+                return (200, json!([st.row]).to_string());
+            }
+            if st.row["revision"] != p["p_expected_revision"] {
+                return (200, json!([st.row]).to_string());
+            }
+            st.row["revision"] = p["p_new_revision"].clone();
+            st.row["epoch"] = p["p_epoch"].clone();
+            st.row["generation"] = json!(st.row["generation"].as_u64().unwrap_or(1) + 1);
+            st.row["ciphertext"] = p["p_ciphertext"].clone();
+            return (200, "[]".to_string());
+        }
+        (200, "[]".to_string())
+    });
+
+    let dir = std::env::temp_dir().join(format!("noticas-bug18-{}", random_uuid()));
+    fs::create_dir_all(&dir).unwrap();
+    let client = SupabaseClient::new(&base_url, "key");
+
+    // Part A: Transient 500 error must NOT wipe Alice's local edit
+    let mut ws_a = initial_state(Some(alice_id));
+    let mut alice_list = base_list.clone();
+    alice_list.shared = Some(json!({
+        "owner": alice_id,
+        "signingKey": alice.keys.signing_public_key,
+        "epoch": epoch,
+        "members": [{ "id": bob_id, "email": "bob@test.local", "role": "editor", "publicKey": bob.keys.public_key }],
+    }));
+    alice_list.tasks.push(make_item("t-alice", "Bread"));
+    ws_a.categories[0].lists = vec![alice_list];
+
+    let mut store = LocalStore {
+        workspace: ws_a,
+        revision: Some("ws-r1".into()),
+        generation: 1,
+        pending: false,
+        base: None,
+        shared_lists: HashMap::from([(
+            sid.to_string(),
+            json!({
+                "content": v1_content,
+                "key": export_list_key(&lkey),
+                "epoch": epoch,
+                "revision": "stale-rev",
+            }),
+        )]),
+        shared_categories: HashMap::new(),
+        stamp: Default::default(),
+    };
+
+    srv_state.lock().unwrap().force_500 = true;
+    let snap1 = capture_local_shared_snapshot(&store.workspace);
+    hydrate_and_sync_shared(&dir, &alice.acc, &alice.ws_key, &client, "tok", &mut store, &snap1, now + 200);
+    assert!(
+        store.workspace.categories[0].lists[0].tasks.iter().any(|t| t.id == "t-alice"),
+        "Bug 18: 500 error on noticas_save_shared_list must NOT wipe Alice's local edit"
+    );
+    assert_eq!(
+        store.shared_lists[sid]["content"], v1_content,
+        "Bug 18: failed save must leave merge base untouched"
+    );
+
+    // Part B: Next sync succeeds after CAS conflict [v2] by re-merging Alice's Bread + Bob's Eggs!
+    {
+        let mut st = srv_state.lock().unwrap();
+        st.force_500 = false;
+        st.save_calls = 0;
+    }
+    let snap2 = capture_local_shared_snapshot(&store.workspace);
+    hydrate_and_sync_shared(&dir, &alice.acc, &alice.ws_key, &client, "tok", &mut store, &snap2, now + 300);
+
+    let local_ids: Vec<&str> = store.workspace.categories[0].lists[0]
+        .tasks
+        .iter()
+        .map(|t| t.id.as_str())
+        .collect();
+    assert!(local_ids.contains(&"t-alice"), "Alice's Bread must survive CAS retry: {local_ids:?}");
+    assert!(local_ids.contains(&"t-bob"), "Bob's Eggs must survive CAS retry: {local_ids:?}");
+
+    let srv_row = srv_state.lock().unwrap().row.clone();
+    let (raw, _) = noticas_core::shared_crypto::decrypt_shared_list(
+        &lkey,
+        sid,
+        srv_row["revision"].as_str().unwrap(),
+        epoch,
+        srv_row["ciphertext"].as_str().unwrap(),
+        1,
+    )
+    .unwrap();
+    let srv_content = noticas_core::shared_list::read_shared_list(&raw, now + 300).unwrap();
+    let srv_ids: Vec<&str> = srv_content["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["id"].as_str())
+        .collect();
+    assert!(srv_ids.contains(&"t-alice"), "Server must hold Alice's Bread: {srv_ids:?}");
+    assert!(srv_ids.contains(&"t-bob"), "Server must hold Bob's Eggs: {srv_ids:?}");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn bug19_and_20_rotate_list_key_handles_cas_conflict_and_preserves_merge_base() {
+    let _serial = crate::hold_test_serial();
+    let alice_id = "11111111-1111-4111-8111-111111111111";
+    let bob_id = "22222222-2222-4222-8222-222222222222";
+    let carol_id = "44444444-4444-4444-8444-444444444444";
+    let sid = "33333333-3333-4333-8333-333333333333";
+    let alice = make_account(alice_id, "alice@test.local");
+    let bob = make_account(bob_id, "bob@test.local");
+    let carol = make_account(carol_id, "carol@test.local");
+    let now = 1_800_000_000_000i64;
+
+    let (lkey, epoch) = new_list_key(1).unwrap();
+    let grant_alice = make_list_grant(
+        &lkey,
+        &alice.keys.signing_key,
+        &GrantSubject {
+            list_id: sid,
+            epoch,
+            owner_id: alice_id,
+            recipient_id: alice_id,
+            recipient_public_key: &alice.keys.public_key,
+            role: "owner",
+            kind: GrantKind::List,
+        },
+    )
+    .unwrap();
+
+    let base_list = List {
+        id: "l-local".into(),
+        name: "Shared".into(),
+        kind: None,
+        sort_order: None,
+        tasks: vec![make_item("t-1", "Initial")],
+        shared_id: Some(sid.into()),
+        shared: Some(json!({
+            "owner": alice_id,
+            "signingKey": alice.keys.signing_public_key,
+            "epoch": epoch,
+            "members": [
+                { "id": bob_id, "email": "bob@test.local", "role": "editor", "publicKey": bob.keys.public_key },
+                { "id": carol_id, "email": "carol@test.local", "role": "viewer", "publicKey": carol.keys.public_key }
+            ],
+        })),
+        reminders: None,
+        sharing: None,
+        unavailable: None,
+        ..Default::default()
+    };
+    let v1_content = stamp_shared_list(None, &base_list, &[], now);
+    let mut v2_list = base_list.clone();
+    v2_list.tasks.push(make_item("t-bob-v2", "Bob's new task"));
+    let v2_content = stamp_shared_list(Some(&v1_content), &v2_list, &[], now + 50);
+
+    let rev_v1 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1";
+    let rev_v2 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2";
+    let ct_v1 = encrypt_shared_list(&lkey, sid, rev_v1, 1, epoch, &v1_content).unwrap();
+    let ct_v2 = encrypt_shared_list(&lkey, sid, rev_v2, 2, epoch, &v2_content).unwrap();
+
+    struct RotSrv {
+        row: Value,
+        members: Vec<Value>,
+        rot_calls: usize,
+        always_conflict: bool,
+    }
+    let srv = Arc::new(Mutex::new(RotSrv {
+        row: json!({
+            "id": sid,
+            "owner_id": alice_id,
+            "epoch": 1,
+            "revision": rev_v1,
+            "generation": 1,
+            "ciphertext": ct_v1,
+            "rotation_due": false
+        }),
+        members: vec![
+            json!({ "list_id": sid, "user_id": alice_id, "epoch": 1, "role": "owner", "wrapped_key": grant_alice.wrapped_key, "signature": grant_alice.signature, "accepted_at": "2026-01-01T00:00:00Z" }),
+            json!({ "list_id": sid, "user_id": bob_id, "epoch": 1, "role": "editor", "wrapped_key": "w", "signature": "s", "accepted_at": "2026-01-01T00:00:00Z" }),
+            json!({ "list_id": sid, "user_id": carol_id, "epoch": 1, "role": "viewer", "wrapped_key": "w", "signature": "s", "accepted_at": "2026-01-01T00:00:00Z" }),
+        ],
+        rot_calls: 0,
+        always_conflict: true,
+    }));
+    let srv_h = Arc::clone(&srv);
+    let rev_v2_srv = rev_v2.to_string();
+    let ct_v2_srv = ct_v2.clone();
+
+    let base_url = spawn_mock(move |method, path, body| {
+        let mut st = srv_h.lock().unwrap();
+        if method == "GET" && path.starts_with("/rest/v1/noticas_shared_lists") {
+            return (200, json!([st.row]).to_string());
+        }
+        if method == "GET" && path.starts_with("/rest/v1/noticas_list_members") {
+            if path.contains("user_id=eq.") {
+                return (200, json!([st.members[0]]).to_string());
+            }
+            return (200, Value::Array(st.members.clone()).to_string());
+        }
+        if method == "POST" && path == "/rest/v1/rpc/noticas_rotate_list_key" {
+            st.rot_calls += 1;
+            if st.always_conflict {
+                st.row["revision"] = json!(rev_v2_srv);
+                st.row["generation"] = json!(2);
+                st.row["ciphertext"] = json!(ct_v2_srv);
+                return (200, json!([st.row]).to_string());
+            }
+            let p: Value = serde_json::from_str(body).unwrap();
+            if st.rot_calls == 1 || st.row["revision"] != p["p_expected_revision"] {
+                st.row["revision"] = json!(rev_v2_srv);
+                st.row["generation"] = json!(2);
+                st.row["ciphertext"] = json!(ct_v2_srv);
+                return (200, json!([st.row]).to_string());
+            }
+            let new_ep = p["p_new_epoch"].as_i64().unwrap();
+            st.row["revision"] = p["p_new_revision"].clone();
+            st.row["epoch"] = json!(new_ep);
+            st.row["generation"] = json!(st.row["generation"].as_u64().unwrap_or(1) + 1);
+            st.row["ciphertext"] = p["p_ciphertext"].clone();
+            if let Some(rem) = p["p_removed"].as_array() {
+                let rids: Vec<&str> = rem.iter().filter_map(|v| v.as_str()).collect();
+                st.members.retain(|m| !rids.contains(&m["user_id"].as_str().unwrap_or("")));
+            }
+            if let Some(grants) = p["p_grants"].as_array() {
+                for g in grants {
+                    let uid = g["user_id"].as_str().unwrap();
+                    for m in &mut st.members {
+                        if m["user_id"] == uid {
+                            m["epoch"] = json!(new_ep);
+                            m["wrapped_key"] = g["wrapped_key"].clone();
+                            m["signature"] = g["signature"].clone();
+                        }
+                    }
+                }
+            }
+            return (200, "[]".to_string());
+        }
+        (200, "[]".to_string())
+    });
+
+    let dir = std::env::temp_dir().join(format!("noticas-bug19-20-{}", random_uuid()));
+    fs::create_dir_all(&dir).unwrap();
+    let client = SupabaseClient::new(&base_url, "key");
+
+    let mut ws = initial_state(Some(alice_id));
+    ws.categories[0].lists = vec![base_list];
+    let mut store = LocalStore {
+        workspace: ws,
+        revision: Some("ws-1".into()),
+        generation: 1,
+        pending: false,
+        base: None,
+        shared_lists: HashMap::from([(
+            sid.to_string(),
+            json!({
+                "content": v1_content,
+                "key": export_list_key(&lkey),
+                "epoch": 1,
+                "revision": rev_v1,
+            }),
+        )]),
+        shared_categories: HashMap::new(),
+        stamp: Default::default(),
+    };
+
+    // Bug 19: Persistent CAS conflict must return Err and NOT advance pin.epoch (which would lock owner out via epoch_floor!)
+    let res_fail = rotate_shared_list_key(
+        &alice.acc,
+        &alice.keys,
+        &client,
+        "tok",
+        &mut store,
+        sid,
+        &[carol_id.to_string()],
+        now + 100,
+    );
+    assert!(res_fail.is_err(), "Bug 19: exhausted CAS conflicts on rotate_list_key must return Err");
+    assert_eq!(
+        store.workspace.categories[0].lists[0].shared.as_ref().unwrap()["epoch"],
+        1,
+        "Bug 19: failed rotation must NOT bump pin.epoch and lock owner out"
+    );
+
+    // Bug 19 + 20: Reset server back to rev_v1, then on first rotate attempt Bob concurrently lands v2 (CAS conflict);
+    // retry succeeds at epoch 2 WITH v2, AND store.shared_lists[sid].content stays v1 (matching store.workspace)
+    // so the subsequent hydrate_and_sync_shared does NOT delete Bob's v2 task!
+    {
+        let mut st = srv.lock().unwrap();
+        st.always_conflict = false;
+        st.rot_calls = 0;
+        st.row["revision"] = json!(rev_v1);
+        st.row["generation"] = json!(1);
+        st.row["ciphertext"] = json!(ct_v1);
+    }
+    let res_ok = rotate_shared_list_key(
+        &alice.acc,
+        &alice.keys,
+        &client,
+        "tok",
+        &mut store,
+        sid,
+        &[carol_id.to_string()],
+        now + 200,
+    );
+    assert_eq!(res_ok, Ok(2), "Bug 19: CAS conflict on rotate_list_key must retry and succeed at epoch 2");
+    assert_eq!(
+        store.shared_lists[sid]["content"], v1_content,
+        "Bug 20: rotate_shared_list_key must NOT advance shared_lists cache to v2 while workspace stays at v1"
+    );
+
+    let snap = capture_local_shared_snapshot(&store.workspace);
+    hydrate_and_sync_shared(&dir, &alice.acc, &alice.ws_key, &client, "tok", &mut store, &snap, now + 300);
+    let ids: Vec<&str> = store.workspace.categories[0].lists[0]
+        .tasks
+        .iter()
+        .map(|t| t.id.as_str())
+        .collect();
+    assert!(ids.contains(&"t-bob-v2"), "Bug 20: Bob's task from v2 must NOT be deleted on next sync: {ids:?}");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn bug20_rotate_category_key_preserves_merge_base_with_concurrent_rename() {
+    let _serial = crate::hold_test_serial();
+    let alice_id = "11111111-1111-4111-8111-111111111111";
+    let carol_id = "44444444-4444-4444-8444-444444444444";
+    let sc_id = "55555555-5555-4555-8555-555555555555";
+    let alice = make_account(alice_id, "alice@test.local");
+    let carol = make_account(carol_id, "carol@test.local");
+    let now = 1_800_000_000_000i64;
+
+    let (ckey, epoch) = new_list_key(1).unwrap();
+    let grant_alice = make_list_grant(
+        &ckey,
+        &alice.keys.signing_key,
+        &GrantSubject {
+            list_id: sc_id,
+            epoch,
+            owner_id: alice_id,
+            recipient_id: alice_id,
+            recipient_public_key: &alice.keys.public_key,
+            role: "owner",
+            kind: GrantKind::Category,
+        },
+    )
+    .unwrap();
+
+    let v1_cat = json!({
+        "version": SHARED_CATEGORY_VERSION,
+        "name": "Team v1",
+        "icon": "briefcase",
+        "at": { "name": now, "icon": now },
+        "lists": [],
+        "deleted": []
+    });
+    let v2_cat = json!({
+        "version": SHARED_CATEGORY_VERSION,
+        "name": "Team Renamed by Bob",
+        "icon": "briefcase",
+        "at": { "name": now + 50, "icon": now },
+        "lists": [],
+        "deleted": []
+    });
+    let rev_v1 = "cccccccc-cccc-4ccc-8ccc-ccccccccccc1";
+    let rev_v2 = "cccccccc-cccc-4ccc-8ccc-ccccccccccc2";
+    let ct_v1 = encrypt_shared_category(&ckey, sc_id, rev_v1, 1, epoch, &v1_cat).unwrap();
+    let ct_v2 = encrypt_shared_category(&ckey, sc_id, rev_v2, 2, epoch, &v2_cat).unwrap();
+
+    struct CatRotSrv {
+        row: Value,
+        members: Vec<Value>,
+        rot_calls: usize,
+    }
+    let srv = Arc::new(Mutex::new(CatRotSrv {
+        row: json!({
+            "id": sc_id,
+            "owner_id": alice_id,
+            "epoch": 1,
+            "revision": rev_v1,
+            "generation": 1,
+            "ciphertext": ct_v1,
+            "rotation_due": false
+        }),
+        members: vec![
+            json!({ "category_id": sc_id, "user_id": alice_id, "epoch": 1, "role": "owner", "wrapped_key": grant_alice.wrapped_key, "signature": grant_alice.signature, "accepted_at": "2026-01-01T00:00:00Z" }),
+            json!({ "category_id": sc_id, "user_id": carol_id, "epoch": 1, "role": "editor", "wrapped_key": "w", "signature": "s", "accepted_at": "2026-01-01T00:00:00Z" }),
+        ],
+        rot_calls: 0,
+    }));
+    let srv_h = Arc::clone(&srv);
+    let rev_v2_srv = rev_v2.to_string();
+    let ct_v2_srv = ct_v2.clone();
+
+    let base_url = spawn_mock(move |method, path, body| {
+        let mut st = srv_h.lock().unwrap();
+        if method == "GET" && path.starts_with("/rest/v1/noticas_shared_categories") {
+            return (200, json!([st.row]).to_string());
+        }
+        if method == "GET" && path.starts_with("/rest/v1/noticas_category_members") {
+            if path.contains("user_id=eq.") {
+                return (200, json!([st.members[0]]).to_string());
+            }
+            return (200, Value::Array(st.members.clone()).to_string());
+        }
+        if method == "POST" && path == "/rest/v1/rpc/noticas_rotate_category_key" {
+            st.rot_calls += 1;
+            if st.rot_calls == 1 && st.row["revision"] == rev_v1 {
+                st.row["revision"] = json!(rev_v2_srv);
+                st.row["generation"] = json!(2);
+                st.row["ciphertext"] = json!(ct_v2_srv);
+                return (200, json!([st.row]).to_string());
+            }
+            let p: Value = serde_json::from_str(body).unwrap();
+            let new_ep = p["p_new_epoch"].as_i64().unwrap();
+            st.row["revision"] = p["p_new_revision"].clone();
+            st.row["epoch"] = json!(new_ep);
+            st.row["generation"] = json!(st.row["generation"].as_u64().unwrap_or(1) + 1);
+            st.row["ciphertext"] = p["p_ciphertext"].clone();
+            if let Some(grants) = p["p_grants"].as_array() {
+                for g in grants {
+                    let uid = g["user_id"].as_str().unwrap();
+                    for m in &mut st.members {
+                        if m["user_id"] == uid {
+                            m["epoch"] = json!(new_ep);
+                            m["wrapped_key"] = g["wrapped_key"].clone();
+                            m["signature"] = g["signature"].clone();
+                        }
+                    }
+                }
+            }
+            return (200, "[]".to_string());
+        }
+        (200, "[]".to_string())
+    });
+
+    let dir = std::env::temp_dir().join(format!("noticas-bug20-cat-{}", random_uuid()));
+    fs::create_dir_all(&dir).unwrap();
+    let client = SupabaseClient::new(&base_url, "key");
+
+    let mut ws = initial_state(Some(alice_id));
+    ws.categories[0] = Category {
+        id: "cat-1".into(),
+        name: "Team v1".into(),
+        icon: Some("briefcase".into()),
+        lists: vec![],
+        shared_category_id: Some(sc_id.into()),
+        shared_category: Some(json!({
+            "owner": alice_id,
+            "signingKey": alice.keys.signing_public_key,
+            "epoch": 1,
+            "members": [{ "id": carol_id, "email": "carol@test.local", "publicKey": carol.keys.public_key }]
+        })),
+        sharing: None,
+        ..Default::default()
+    };
+
+    let mut store = LocalStore {
+        workspace: ws,
+        revision: Some("ws-1".into()),
+        generation: 1,
+        pending: false,
+        base: None,
+        shared_lists: HashMap::new(),
+        shared_categories: HashMap::from([(sc_id.to_string(), v1_cat.clone())]),
+        stamp: Default::default(),
+    };
+
+    let res = rotate_shared_category_key(
+        &alice.acc,
+        &alice.keys,
+        &client,
+        "tok",
+        &mut store,
+        sc_id,
+        &[carol_id.to_string()],
+        now + 100,
+    );
+    assert_eq!(res, Ok(2), "Bug 19: category rotate CAS conflict must retry and succeed");
+
+    let snap = capture_local_shared_snapshot(&store.workspace);
+    hydrate_and_sync_shared(&dir, &alice.acc, &alice.ws_key, &client, "tok", &mut store, &snap, now + 200);
+    assert_eq!(
+        store.workspace.categories[0].name, "Team Renamed by Bob",
+        "Bug 20: category rename by Bob must NOT be reverted to Team v1"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn bug21_shared_category_cas_conflict_retry_create_and_30_list_cap_set_aside() {
+    let _serial = crate::hold_test_serial();
+    let alice_id = "11111111-1111-4111-8111-111111111111";
+    let sc_id = "66666666-6666-4666-8666-666666666666";
+    let alice = make_account(alice_id, "alice@test.local");
+    let now = 1_800_000_000_000i64;
+
+    let (ckey, epoch) = new_list_key(1).unwrap();
+    let grant = make_list_grant(
+        &ckey,
+        &alice.keys.signing_key,
+        &GrantSubject {
+            list_id: sc_id,
+            epoch,
+            owner_id: alice_id,
+            recipient_id: alice_id,
+            recipient_public_key: &alice.keys.public_key,
+            role: "owner",
+            kind: GrantKind::Category,
+        },
+    )
+    .unwrap();
+
+    // Scenario 1: CAS conflict on noticas_save_shared_category while promoting local list
+    // Scenario 2: already_in clean["lists"] missing from server rows retries create_category_list
+    let own_list_id = "own-list-1";
+    let pre_sid = category_list_id(sc_id, "own-pre-list");
+    let (pre_lkey, _) = new_list_key(1).unwrap();
+    let pre_list = List {
+        id: "own-pre-list".into(),
+        name: "Stranded List".into(),
+        kind: None,
+        sort_order: None,
+        tasks: vec![make_item("t-stranded", "Keep me")],
+        shared_id: None,
+        shared: None,
+        reminders: None,
+        sharing: None,
+        unavailable: None,
+        ..Default::default()
+    };
+    let cat_v1 = json!({
+        "version": SHARED_CATEGORY_VERSION,
+        "name": "Shared Cat",
+        "icon": "home",
+        "at": { "name": now, "icon": now },
+        "lists": [{ "id": pre_sid, "at": now, "keys": { "1": export_list_key(&pre_lkey) } }],
+        "deleted": []
+    });
+    let cat_v2 = json!({
+        "version": SHARED_CATEGORY_VERSION,
+        "name": "Shared Cat v2",
+        "icon": "home",
+        "at": { "name": now + 10, "icon": now },
+        "lists": [{ "id": pre_sid, "at": now, "keys": { "1": export_list_key(&pre_lkey) } }],
+        "deleted": []
+    });
+    let rev_v1 = "dddddddd-dddd-4ddd-8ddd-ddddddddddd1";
+    let rev_v2 = "dddddddd-dddd-4ddd-8ddd-ddddddddddd2";
+    let ct_v1 = encrypt_shared_category(&ckey, sc_id, rev_v1, 1, epoch, &cat_v1).unwrap();
+    let ct_v2 = encrypt_shared_category(&ckey, sc_id, rev_v2, 2, epoch, &cat_v2).unwrap();
+
+    struct CatSrv {
+        cat_row: Value,
+        list_rows: Vec<Value>,
+        save_calls: usize,
+    }
+    let srv = Arc::new(Mutex::new(CatSrv {
+        cat_row: json!({
+            "id": sc_id,
+            "owner_id": alice_id,
+            "epoch": 1,
+            "revision": rev_v1,
+            "generation": 1,
+            "ciphertext": ct_v1,
+            "rotation_due": false
+        }),
+        list_rows: Vec::new(),
+        save_calls: 0,
+    }));
+    let srv_h = Arc::clone(&srv);
+    let grant_json = json!([{
+        "category_id": sc_id,
+        "user_id": alice_id,
+        "epoch": 1,
+        "role": "owner",
+        "wrapped_key": grant.wrapped_key,
+        "signature": grant.signature,
+        "accepted_at": "2026-01-01T00:00:00Z"
+    }]);
+    let rev_v2_srv = rev_v2.to_string();
+    let ct_v2_srv = ct_v2.clone();
+
+    let base_url = spawn_mock(move |method, path, body| {
+        let mut st = srv_h.lock().unwrap();
+        if method == "GET" && path.starts_with("/rest/v1/noticas_shared_categories") {
+            return (200, json!([st.cat_row]).to_string());
+        }
+        if method == "GET" && path.starts_with("/rest/v1/noticas_category_members") {
+            return (200, grant_json.to_string());
+        }
+        if method == "GET" && path.starts_with("/rest/v1/noticas_shared_lists") {
+            if let Some(q_id) = path.split("id=eq.").nth(1).and_then(|s| s.split('&').next()) {
+                let found: Vec<Value> = st.list_rows.iter().filter(|r| r["id"] == q_id).cloned().collect();
+                return (200, Value::Array(found).to_string());
+            }
+            return (200, Value::Array(st.list_rows.clone()).to_string());
+        }
+        if method == "POST" && path == "/rest/v1/rpc/noticas_save_shared_category" {
+            st.save_calls += 1;
+            if st.save_calls == 1 && st.cat_row["revision"] == rev_v1 {
+                st.cat_row["revision"] = json!(rev_v2_srv);
+                st.cat_row["generation"] = json!(2);
+                st.cat_row["ciphertext"] = json!(ct_v2_srv);
+                return (200, json!([st.cat_row]).to_string());
+            }
+            let p: Value = serde_json::from_str(body).unwrap();
+            if st.cat_row["revision"] != p["p_expected_revision"] {
+                return (200, json!([st.cat_row]).to_string());
+            }
+            st.cat_row["revision"] = p["p_new_revision"].clone();
+            st.cat_row["generation"] = json!(st.cat_row["generation"].as_u64().unwrap_or(1) + 1);
+            st.cat_row["ciphertext"] = p["p_ciphertext"].clone();
+            return (200, "[]".to_string());
+        }
+        if method == "POST" && path == "/rest/v1/rpc/noticas_create_category_list" {
+            let p: Value = serde_json::from_str(body).unwrap();
+            let lid = p["p_list_id"].as_str().unwrap().to_string();
+            st.list_rows.push(json!({
+                "id": lid,
+                "category_id": sc_id,
+                "owner_id": alice_id,
+                "epoch": p["p_epoch"],
+                "revision": p["p_revision"],
+                "generation": 1,
+                "ciphertext": p["p_ciphertext"],
+                "rotation_due": false,
+                "deleted_at": Value::Null
+            }));
+            return (200, "null".to_string());
+        }
+        (200, "[]".to_string())
+    });
+
+    let dir = std::env::temp_dir().join(format!("noticas-bug21-{}", random_uuid()));
+    fs::create_dir_all(&dir).unwrap();
+    let client = SupabaseClient::new(&base_url, "key");
+
+    let mut ws = initial_state(Some(alice_id));
+    let new_own = List {
+        id: own_list_id.into(),
+        name: "New List".into(),
+        kind: None,
+        sort_order: None,
+        tasks: vec![make_item("t-new", "Promoted task")],
+        shared_id: None,
+        shared: None,
+        reminders: None,
+        sharing: None,
+        unavailable: None,
+        ..Default::default()
+    };
+    let shared_cat = Category {
+        id: "cat-shared".into(),
+        name: "Shared Cat".into(),
+        icon: Some("home".into()),
+        lists: vec![pre_list, new_own],
+        shared_category_id: Some(sc_id.into()),
+        shared_category: Some(json!({
+            "owner": alice_id,
+            "signingKey": alice.keys.signing_public_key,
+            "epoch": 1,
+            "members": []
+        })),
+        sharing: None,
+        ..Default::default()
+    };
+    ws.categories.push(shared_cat);
+
+    let mut store = LocalStore {
+        workspace: ws,
+        revision: Some("ws-1".into()),
+        generation: 1,
+        pending: false,
+        base: None,
+        shared_lists: HashMap::new(),
+        shared_categories: HashMap::from([(sc_id.to_string(), cat_v1)]),
+        stamp: Default::default(),
+    };
+
+    let snap = capture_local_shared_snapshot(&store.workspace);
+    hydrate_and_sync_shared(&dir, &alice.acc, &alice.ws_key, &client, "tok", &mut store, &snap, now + 100);
+
+    let shared_c = store.workspace.categories.iter().find(|c| c.shared_category_id.as_deref() == Some(sc_id)).unwrap();
+    assert_eq!(shared_c.lists.len(), 2, "both already_in retry and CAS-retried new list must be present");
+    assert!(shared_c.lists.iter().all(|l| l.shared_id.is_some()), "both lists promoted with shared_id");
+    assert_eq!(srv.lock().unwrap().list_rows.len(), 2, "both lists created on server");
+
+    // Scenario 3: 30-list cap sets overflow local lists aside into personal category instead of dropping them!
+    let mut full_lists_meta = Vec::new();
+    {
+        let mut st = srv.lock().unwrap();
+        st.list_rows.clear();
+        for i in 0..MAX_LISTS_PER_CATEGORY {
+            let lid = format!("77777777-7777-4777-8777-{i:012x}");
+            let (lk, _) = new_list_key(1).unwrap();
+            let lcontent = json!({ "name": format!("Cap {i}"), "tasks": [], "trash": [] });
+            let lrev = format!("88888888-8888-4888-8888-{i:012x}");
+            let lct = encrypt_shared_list(&lk, &lid, &lrev, 1, 1, &lcontent).unwrap();
+            full_lists_meta.push(json!({ "id": lid, "at": now, "keys": { "1": export_list_key(&lk) } }));
+            st.list_rows.push(json!({
+                "id": lid,
+                "category_id": sc_id,
+                "owner_id": alice_id,
+                "epoch": 1,
+                "revision": lrev,
+                "generation": 1,
+                "ciphertext": lct,
+                "rotation_due": false,
+                "deleted_at": Value::Null
+            }));
+        }
+        let full_cat = json!({
+            "version": SHARED_CATEGORY_VERSION,
+            "name": "Full Cat",
+            "icon": "home",
+            "at": { "name": now, "icon": now },
+            "lists": full_lists_meta,
+            "deleted": []
+        });
+        let f_rev = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1";
+        st.cat_row["revision"] = json!(f_rev);
+        st.cat_row["generation"] = json!(10);
+        st.cat_row["ciphertext"] = json!(encrypt_shared_category(&ckey, sc_id, f_rev, 10, 1, &full_cat).unwrap());
+    }
+
+    let mut ws3 = initial_state(Some(alice_id));
+    let overflow_list = List {
+        id: "overflow-local-1".into(),
+        name: "Do Not Drop Me".into(),
+        kind: None,
+        sort_order: None,
+        tasks: vec![make_item("t-overflow", "Important offline item")],
+        shared_id: None,
+        shared: None,
+        reminders: None,
+        sharing: None,
+        unavailable: None,
+        ..Default::default()
+    };
+    ws3.categories.push(Category {
+        id: "cat-shared-full".into(),
+        name: "Full Cat".into(),
+        icon: Some("home".into()),
+        lists: vec![overflow_list],
+        shared_category_id: Some(sc_id.into()),
+        shared_category: Some(json!({
+            "owner": alice_id,
+            "signingKey": alice.keys.signing_public_key,
+            "epoch": 1,
+            "members": []
+        })),
+        sharing: None,
+        ..Default::default()
+    });
+    let mut store3 = LocalStore {
+        workspace: ws3,
+        revision: Some("ws-3".into()),
+        generation: 1,
+        pending: false,
+        base: None,
+        shared_lists: HashMap::new(),
+        shared_categories: HashMap::new(),
+        stamp: Default::default(),
+    };
+    let _ = take_gone_notices();
+    let snap3 = capture_local_shared_snapshot(&store3.workspace);
+    hydrate_and_sync_shared(&dir, &alice.acc, &alice.ws_key, &client, "tok", &mut store3, &snap3, now + 400);
+
+    let moved_to_personal = store3
+        .workspace
+        .categories
+        .iter()
+        .filter(|c| !is_shared_category(c))
+        .any(|c| c.lists.iter().any(|l| l.id == "overflow-local-1" && l.tasks.iter().any(|t| t.id == "t-overflow")));
+    assert!(moved_to_personal, "Bug 21: overflow local list at 30-list cap must be set aside into personal category, not dropped");
+    assert!(!take_gone_notices().is_empty(), "Bug 21: user should receive a notice when list is set aside");
+
+    let _ = fs::remove_dir_all(&dir);
+}

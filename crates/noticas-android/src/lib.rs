@@ -280,17 +280,89 @@ fn note_edit(action: &Value, now: i64) {
     }
 }
 
+fn collect_action_ids(action: &Value) -> Vec<&str> {
+    ["listId", "targetListId", "id", "parentId", "targetCategoryId", "categoryId"]
+        .into_iter()
+        .filter_map(|k| action.get(k).and_then(|v| v.as_str()).filter(|s| !s.is_empty()))
+        .collect()
+}
+
+fn affected_lists_for_action<'a>(ws: &'a Workspace, action: &Value) -> Vec<&'a List> {
+    let ids = collect_action_ids(action);
+    if ids.is_empty() {
+        return Vec::new();
+    }
+    let mut lists = Vec::new();
+    for cat in &ws.categories {
+        let cat_hit = ids.iter().any(|id| *id == cat.id);
+        for list in &cat.lists {
+            let list_hit = cat_hit
+                || ids.iter().any(|id| *id == list.id)
+                || list.tasks.iter().any(|t| ids.iter().any(|id| *id == t.id));
+            if list_hit {
+                lists.push(list);
+            }
+        }
+    }
+    lists
+}
+
+fn preserve_failed_replay_edits(dir: &Path, disk_ws: Option<&Workspace>, failed: &[Value]) -> Result<(), String> {
+    let acc = read_account(dir).ok_or_else(|| "Cannot save recovery copy without an active account.".to_string())?;
+    let ws = disk_ws.ok_or_else(|| "Cannot save recovery copy: previous local workspace is missing.".to_string())?;
+    let now = now_unix_ms();
+    let mut seen_list_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut kept_any = false;
+    for action in failed {
+        for list in affected_lists_for_action(ws, action) {
+            if seen_list_ids.insert(list.id.clone()) {
+                if !crate::recovery::keep(dir, &acc.id, list, now) {
+                    return Err("Could not save a recovery copy of changes made during sync.".to_string());
+                }
+                kept_any = true;
+            }
+        }
+    }
+    if !kept_any {
+        let rev = random_uuid();
+        if !crate::recovery::keep_workspace(dir, &acc.id, "device", &rev, &split_board(ws).0, now) {
+            return Err("Could not save a recovery copy of changes made during sync.".to_string());
+        }
+    }
+    Ok(())
+}
+
 /// Saves a network round's copy, with the edits made since it read this device's copy made again on top.
 pub(crate) fn commit_store(dir: &Path, store: &mut LocalStore) -> Result<(), String> {
     let _l = hold(&STORE_LOCK);
     let edits: Vec<(Value, i64)> = hold(&JOURNAL).as_mut().map(std::mem::take).unwrap_or_default();
     if !edits.is_empty() {
+        let disk_before = read_local_store(dir);
         let before = store.workspace.clone();
         let mut ws = before.clone();
+        let mut failed: Vec<Value> = Vec::new();
         for (action, now) in &edits {
-            if let Ok(next) = transition(&ws, action, *now) {
-                ws = next;
+            match transition(&ws, action, *now) {
+                Ok(next) => ws = next,
+                Err(_) => {
+                    if action.get("type").and_then(|v| v.as_str()) != Some("category.select") {
+                        failed.push(action.clone());
+                    }
+                }
             }
+        }
+        if !failed.is_empty() {
+            if let Err(why) = preserve_failed_replay_edits(dir, disk_before.as_ref().map(|s| &s.workspace), &failed) {
+                crate::sharing::push_notice(json!({
+                    "message": "Changes made during sync could not be applied, and a recovery copy could not be saved. Your previous device workspace has been left untouched.",
+                    "copies": false,
+                }));
+                return Err(why);
+            }
+            crate::sharing::push_notice(json!({
+                "message": "Some changes made during sync could not be applied automatically. A copy from your device was saved in Recovery copies.",
+                "copies": true,
+            }));
         }
         // Which category is open is saved but sends nothing.
         if !same_except_selected(&ws, &before) {
@@ -355,11 +427,20 @@ fn read_local_store_locked(dir: &Path) -> Option<LocalStore> {
 fn read_local_store(dir: &Path) -> Option<LocalStore> {
     let ws_path = dir.join("workspace.json");
     let key = canonical_dir(dir);
-    let Ok(meta) = fs::metadata(&ws_path) else {
-        // No saved copy: a fresh one may be started.
-        invalidate_store_cache_key(&key);
-        set_local_unreadable(None);
-        return None;
+    let meta = match fs::metadata(&ws_path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            // No saved copy: a fresh one may be started.
+            invalidate_store_cache_key(&key);
+            set_local_unreadable(None);
+            return None;
+        }
+        Err(_) => {
+            // Permission, I/O, or path error: keep local_unreadable armed so callers never overwrite.
+            invalidate_store_cache_key(&key);
+            set_local_unreadable(Some(SAVED_UNREADABLE));
+            return None;
+        }
     };
     let file_stamp = FileStamp::from_meta(&meta);
     {
@@ -376,7 +457,7 @@ fn read_local_store(dir: &Path) -> Option<LocalStore> {
 
     let Ok(text) = fs::read_to_string(&ws_path) else {
         invalidate_store_cache_key(&key);
-        set_local_unreadable(None);
+        set_local_unreadable(Some(SAVED_UNREADABLE));
         return None;
     };
     match serde_json::from_str::<LocalStore>(&text) {
@@ -574,7 +655,7 @@ fn ok_board_response_with_theme(
         share_targets: share_targets_list(&store.workspace),
         notices: crate::sharing::take_gone_notices(),
         recoveries: acc.map(|a| crate::recovery::summaries(dir, &a.id)).unwrap_or_default(),
-        conflict: crate::conflict::summary(dir, &store.workspace),
+        conflict: crate::conflict::summary(dir, acc.map(|a| a.id.as_str()), &store.workspace),
     };
     serde_json::to_string(&resp).unwrap_or_else(|_| err_json("Failed to serialize board response."))
 }
@@ -611,7 +692,7 @@ fn open_local_impl(storage_dir: &str, demo_mode: bool) -> String {
                 workspace: ws,
                 revision: None,
                 generation: 0,
-                pending: acc.is_some(),
+                pending: acc.is_some() && local_unreadable().is_none(),
                 base: None,
                 shared_lists: HashMap::new(),
                 shared_categories: HashMap::new(),
@@ -788,7 +869,7 @@ fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64) -> String 
 /// originals when changes were chosen one by one, stay as recovery copies on this device.
 fn resolve_conflict(dir: &Path, store: &mut LocalStore, acc: Option<&AccountState>, action: &Value, now: i64) -> String {
     const CHANGED: &str = "The workspace changed. Close this dialog and review the changes again.";
-    let (Some(a), Some(mut c)) = (acc, crate::conflict::read(dir)) else {
+    let (Some(a), Some(mut c)) = (acc, crate::conflict::read(dir, &acc.as_ref().map(|x| x.id.as_str()).unwrap_or(""))) else {
         return err_json(CHANGED);
     };
     let device_ws = split_board(&store.workspace).0;
@@ -868,12 +949,13 @@ fn resolve_conflict(dir: &Path, store: &mut LocalStore, acc: Option<&AccountStat
                     _ => None,
                 };
                 c.complex = c.issues.is_none() && c.limit.is_none();
+                c.account_id = a.id.clone();
                 crate::conflict::write(dir, &c);
                 return ok_board_response(dir, store, acc, "conflict");
             }
         }
     }
-    crate::conflict::clear(dir);
+    crate::conflict::clear(dir, &a.id);
     if let Err(e) = write_local_store(dir, store) {
         return err_json(&e);
     }
@@ -1101,12 +1183,14 @@ fn sign_in_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, email: &st
         return err_json(&e);
     }
     // Changes this account left unsynced when it signed out here come back and sync now.
-    let (kept, kept_images) = kept_paths(&dir, &acc.id);
-    if kept.exists() {
+    let kept = kept_paths(&dir, &acc.id);
+    if kept.workspace.exists() {
         let _store = hold(&STORE_LOCK);
         let _ = fs::remove_dir_all(dir.join("images"));
-        if fs::rename(&kept, dir.join("workspace.json")).is_ok() {
-            let _ = fs::rename(&kept_images, dir.join("images"));
+        let _ = fs::remove_file(crate::images::queue_path(&dir));
+        if fs::rename(&kept.workspace, dir.join("workspace.json")).is_ok() {
+            let _ = fs::rename(&kept.images, dir.join("images"));
+            let _ = fs::rename(&kept.uploads, crate::images::queue_path(&dir));
             invalidate_store_cache(&dir);
         }
     }
@@ -1406,8 +1490,24 @@ fn claim_and_sign_in(
 
 /// Where an account's unsynced copy waits after signing out, as the web keeps it: it syncs when that account
 /// signs in here again.
-fn kept_paths(dir: &Path, account_id: &str) -> (PathBuf, PathBuf) {
-    (dir.join(format!("kept-{account_id}.json")), dir.join(format!("kept-{account_id}-images")))
+struct KeptPaths {
+    workspace: PathBuf,
+    images: PathBuf,
+    uploads: PathBuf,
+}
+
+fn kept_paths(dir: &Path, account_id: &str) -> KeptPaths {
+    KeptPaths {
+        workspace: dir.join(format!("kept-{account_id}.json")),
+        images: dir.join(format!("kept-{account_id}-images")),
+        uploads: dir.join(format!("kept-{account_id}-uploads.json")),
+    }
+}
+
+fn remove_kept_paths(kept: &KeptPaths) {
+    let _ = fs::remove_file(&kept.workspace);
+    let _ = fs::remove_dir_all(&kept.images);
+    let _ = fs::remove_file(&kept.uploads);
 }
 
 fn sign_out_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
@@ -1421,16 +1521,22 @@ fn sign_out_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String
                 let _ = client.sign_out(tok);
             }
         }
-        // Unsent changes, or a copy this version couldn't read, are kept for the next sign-in to this account.
-        let unsent = read_local_store(&dir).is_some_and(|s| s.pending) || local_unreadable().is_some();
+        // Unsent changes, queued image uploads, or an unreadable copy are kept for the next sign-in to this account.
+        let unsent = read_local_store(&dir).is_some_and(|s| s.pending)
+            || local_unreadable().is_some()
+            || crate::images::waiting(&dir) > 0;
         if is_uuid_lower(&acc.id) && unsent {
-            let (kept, kept_images) = kept_paths(&dir, &acc.id);
-            let _ = fs::remove_dir_all(&kept_images);
-            if fs::rename(dir.join("workspace.json"), &kept).is_ok() {
-                let _ = fs::rename(dir.join("images"), &kept_images);
+            let kept = kept_paths(&dir, &acc.id);
+            let _ = fs::remove_dir_all(&kept.images);
+            let _ = fs::remove_file(&kept.uploads);
+            if fs::rename(dir.join("workspace.json"), &kept.workspace).is_ok() {
+                let _ = fs::rename(dir.join("images"), &kept.images);
+                let _ = fs::rename(crate::images::queue_path(&dir), &kept.uploads);
             }
         }
+        crate::conflict::clear(&dir, &acc.id);
     }
+    crate::conflict::clear(&dir, "");
     let _ = fs::remove_file(dir.join("account.json"));
     let _ = fs::remove_file(dir.join("workspace.json"));
     invalidate_store_cache(&dir);
@@ -1569,7 +1675,7 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
     }
     match first {
         Ok(()) => {
-            crate::conflict::clear(&dir);
+            crate::conflict::clear(&dir, &acc.id);
             set_sync_trouble(None);
         }
         Err(SyncRowError::Offline) => {
@@ -1591,7 +1697,8 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
         Err(SyncRowError::Conflict(c)) => {
             // Choices made in an earlier round of the same review carry over.
             let mut c = *c;
-            if let Some(prev) = crate::conflict::read(&dir) {
+            c.account_id = acc.id.clone();
+            if let Some(prev) = crate::conflict::read(&dir, &acc.id) {
                 c.choices = prev.choices;
             }
             crate::conflict::write(&dir, &c);
@@ -1602,7 +1709,7 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
     }
 
     // 2. Hydrate shared categories & shared lists (and save any modified shared lists / categories)
-    let shared_dirty = sharing::hydrate_and_sync_shared(
+    let (shared_dirty, confirmed_lists) = sharing::hydrate_and_sync_shared_with_confirmed(
         &dir,
         &acc,
         &ws_key,
@@ -1688,7 +1795,7 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
     // 4. Pictures still owed to the server.
     crate::images::upload_pending(&dir, &acc, &client, &token, &store.workspace);
     // 5. Once a day, the picture folders are tidied against the board.
-    crate::images::collect(&dir, &acc, &client, &token, &store, now);
+    crate::images::collect(&dir, &acc, &client, &token, &store, &confirmed_lists, now);
 
     // Fold in any edits made while pictures were uploading or tidying.
     if hold(&JOURNAL).as_ref().is_some_and(|j| !j.is_empty()) {
@@ -1893,6 +2000,7 @@ pub(crate) fn sync_workspace_row(
                                 };
                                 let complex = other.is_some() && issues.is_none() && limit.is_none();
                                 return Err(SyncRowError::Conflict(Box::new(crate::conflict::Conflict {
+                                    account_id: acc.id.clone(),
                                     revision: crev,
                                     generation: cgen,
                                     workspace: cws,
@@ -2319,6 +2427,9 @@ fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, actio
         match client.invoke_function(fresh_tok, "delete-account", &json!({})) {
             Ok(resp) if resp.get("deleted").and_then(|v| v.as_bool()) == Some(true) => {
                 let _store = hold(&STORE_LOCK);
+                crate::conflict::clear(&dir, &acc.id);
+                crate::conflict::clear(&dir, "");
+                remove_kept_paths(&kept_paths(&dir, &acc.id));
                 let _ = fs::remove_file(dir.join("account.json"));
                 let _ = fs::remove_file(dir.join("workspace.json"));
                 invalidate_store_cache(&dir);
@@ -2469,7 +2580,8 @@ fn export_backup_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, form
     if let Some(side) = format.strip_prefix("conflict:") {
         // Either copy of a sync conflict, as the web's Export device copy and Export cloud copy.
         if side == "cloud" {
-            let Some(c) = crate::conflict::read(&dir) else { return Vec::new() };
+            let Some(acc) = read_account(&dir) else { return Vec::new() };
+            let Some(c) = crate::conflict::read(&dir, &acc.id) else { return Vec::new() };
             own = own_workspace(&c.workspace);
         }
     }
@@ -2519,21 +2631,42 @@ fn export_backup_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, form
         return md.into_bytes();
     }
     let refs = backup_images(&own, &shared);
+    let mut folders_by_id: HashMap<String, Vec<String>> = HashMap::new();
+    for (id, (_, dirs)) in crate::images::placed(&own) {
+        let entry = folders_by_id.entry(id).or_default();
+        for f in dirs {
+            if !entry.contains(&f) {
+                entry.push(f);
+            }
+        }
+    }
+    for s in &shared {
+        let Some(sid) = s.get("sharedId").and_then(|v| v.as_str()).filter(|x| !x.is_empty()) else {
+            continue;
+        };
+        for task in s.get("tasks").and_then(|v| v.as_array()).into_iter().flatten() {
+            for img in task.get("images").and_then(|v| v.as_array()).into_iter().flatten() {
+                if let Some(id) = img.get("id").and_then(|v| v.as_str()) {
+                    let entry = folders_by_id.entry(id.to_string()).or_default();
+                    if !entry.iter().any(|f| f == sid) {
+                        entry.push(sid.to_string());
+                    }
+                }
+            }
+        }
+    }
     let now = now_unix_ms();
     match create_backup_file_with_shared(&own, &shared, now, |id| {
         refs.get(id).and_then(|img| {
-            let b = load_image_impl(
-                storage_dir,
-                supabase_url,
-                pub_key,
-                "",
-                &serde_json::to_string(img).unwrap_or_default(),
-            );
-            if b.is_empty() {
-                None
-            } else {
-                Some(b)
+            let img_json = serde_json::to_string(img).unwrap_or_default();
+            let candidates: &[String] = folders_by_id.get(id).map(|v| v.as_slice()).unwrap_or(&[]);
+            for folder in candidates.iter().map(String::as_str).chain(candidates.is_empty().then_some("")) {
+                let b = load_image_impl(storage_dir, supabase_url, pub_key, folder, &img_json);
+                if !b.is_empty() {
+                    return Some(b);
+                }
             }
+            None
         })
     }) {
         Ok(b) => b.bytes,
@@ -3282,6 +3415,556 @@ mod carry_tests {
         fs::remove_file(dir.join("workspace.json")).unwrap();
         assert!(read_local_store_locked(&dir).is_none());
         assert_eq!(local_unreadable(), None);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn make_jwt(now_ms: i64) -> String {
+        let exp_sec = (now_ms + 3_600_000) / 1000;
+        let hdr = base64url(br#"{"alg":"HS256","typ":"JWT"}"#);
+        let claims = base64url(format!(r#"{{"exp":{exp_sec}}}"#).as_bytes());
+        format!("{hdr}.{claims}.sig")
+    }
+
+    fn make_test_account(id: &str, email: &str, password: &str, now_ms: i64) -> (AccountState, Zeroizing<[u8; 32]>) {
+        let derived = derive_account_keys(email, password);
+        let ws_key = new_workspace_key();
+        let ctx = format!("noticas.password.v1:{email}");
+        let sealed_pw = seal_workspace_key(&ws_key, &derived.wrapping_key, &ctx).unwrap();
+        let acc_pair = new_account_key_pair(&ws_key).unwrap();
+        let sign_pair = new_signing_key_pair(&ws_key).unwrap();
+        let jwt = make_jwt(now_ms);
+        let session = json!({
+            "access_token": jwt,
+            "refresh_token": "refresh-tok",
+            "user": {
+                "id": id,
+                "email": email,
+                "user_metadata": {
+                    "noticas_password_key": sealed_pw,
+                    "noticas_password_email": email,
+                    "noticas_public_key": acc_pair.public_key,
+                    "noticas_private_key": acc_pair.private_key,
+                    "noticas_signing_public_key": sign_pair.public_key,
+                    "noticas_signing_private_key": sign_pair.private_key,
+                }
+            }
+        });
+        let acc = AccountState {
+            id: id.to_string(),
+            email: email.to_string(),
+            workspace_key_b64: base64url(&*ws_key),
+            session,
+        };
+        (acc, ws_key)
+    }
+
+    fn spawn_bin_mock<F>(handler: F) -> String
+    where
+        F: Fn(&str, &str, &[u8]) -> (u16, &'static str, Vec<u8>) + Send + Sync + 'static,
+    {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::Arc;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handler = Arc::new(handler);
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let handler = Arc::clone(&handler);
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let mut raw = Vec::new();
+                    let mut buf = [0u8; 4096];
+                    let mut header_end = None;
+                    let mut content_len = 0usize;
+                    loop {
+                        let n = stream.read(&mut buf).unwrap_or(0);
+                        if n == 0 {
+                            break;
+                        }
+                        raw.extend_from_slice(&buf[..n]);
+                        if header_end.is_none() {
+                            if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                                header_end = Some(pos + 4);
+                                let hdr_str = String::from_utf8_lossy(&raw[..pos]);
+                                for line in hdr_str.lines() {
+                                    if let Some(rest) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                                        content_len = rest.trim().parse().unwrap_or(0);
+                                    }
+                                }
+                            }
+                        }
+                        if let Some(he) = header_end {
+                            if raw.len() >= he + content_len {
+                                break;
+                            }
+                        }
+                    }
+                    let req_head = String::from_utf8_lossy(&raw[..header_end.unwrap_or(raw.len())]);
+                    let first_line = req_head.lines().next().unwrap_or("");
+                    let mut parts = first_line.split_whitespace();
+                    let method = parts.next().unwrap_or("GET");
+                    let path = parts.next().unwrap_or("/");
+                    let body = header_end.and_then(|he| raw.get(he..)).unwrap_or(&[]);
+                    let (status, ctype, resp_body) = handler(method, path, body);
+                    let hdr = format!(
+                        "HTTP/1.1 {status} OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        resp_body.len()
+                    );
+                    let _ = stream.write_all(hdr.as_bytes());
+                    let _ = stream.write_all(&resp_body);
+                });
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    #[test]
+    fn bug22_unreadable_workspace_is_not_cleared_or_overwritten() {
+        let _serial = hold(&TEST_SERIAL);
+        let dir = std::env::temp_dir().join(format!("noticas-bug22-{}", random_uuid()));
+        fs::create_dir_all(&dir).unwrap();
+        let dir_str = dir.to_string_lossy().to_string();
+        let ws_path = dir.join("workspace.json");
+
+        // 1. Invalid UTF-8 bytes in workspace.json must set SAVED_UNREADABLE and NOT be overwritten by open_local_impl.
+        let invalid_bytes = b"\xff\xfe\x00\x80not-utf8";
+        fs::write(&ws_path, invalid_bytes).unwrap();
+        assert!(read_local_store_locked(&dir).is_none());
+        assert_eq!(local_unreadable(), Some(SAVED_UNREADABLE));
+        let opened: Value = serde_json::from_str(&open_local_impl(&dir_str, true)).unwrap();
+        assert_eq!(opened["ok"], true);
+        assert_eq!(
+            fs::read(&ws_path).unwrap(),
+            invalid_bytes,
+            "open_local_impl must not overwrite unreadable workspace.json"
+        );
+
+        // 2. Non-NotFound read error (e.g. EISDIR or unreadable permission) must also set SAVED_UNREADABLE.
+        fs::remove_file(&ws_path).unwrap();
+        fs::create_dir(&ws_path).unwrap();
+        assert!(read_local_store_locked(&dir).is_none());
+        assert_eq!(local_unreadable(), Some(SAVED_UNREADABLE));
+
+        // External deletion (NotFound) clears unreadable state.
+        fs::remove_dir(&ws_path).unwrap();
+        assert!(read_local_store_locked(&dir).is_none());
+        assert_eq!(local_unreadable(), None);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bug24_sign_out_preserves_pending_image_uploads_and_sign_in_restores_them() {
+        let _serial = hold(&TEST_SERIAL);
+        let dir = std::env::temp_dir().join(format!("noticas-bug24-{}", random_uuid()));
+        fs::create_dir_all(dir.join("images")).unwrap();
+        let dir_str = dir.to_string_lossy().to_string();
+        let now = now_unix_ms();
+        let acc_id = "22222222-2222-4222-8222-222222222222";
+        let (acc, _ws_key) = make_test_account(acc_id, "me@noticas.test", "secret-pass-123", now);
+        write_account(&dir, &acc).unwrap();
+
+        let img = ImageRef {
+            id: "aaaa1111-1111-4111-8111-111111111111".to_string(),
+            key: base64url(&[5u8; 32]),
+            width: 32,
+            height: 32,
+        };
+        let enc_bytes = encrypt_image(&img, b"queued-picture-bytes").unwrap();
+        fs::write(dir.join("images").join(format!("{}.bin", img.id)), &enc_bytes).unwrap();
+        let mut ws = initial_state(Some(acc_id));
+        ws.categories[0].lists[0].tasks[0].images = Some(vec![img.clone()]);
+        let store = LocalStore {
+            workspace: ws,
+            revision: Some("r1".to_string()),
+            generation: 1,
+            pending: false, // Workspace row already synced, ONLY image upload is pending!
+            base: None,
+            shared_lists: HashMap::new(),
+            shared_categories: HashMap::new(),
+            stamp: Default::default(),
+        };
+        write_local_store(&dir, &store).unwrap();
+        crate::images::enqueue_owed(&dir, &img.id, "").unwrap();
+        assert_eq!(crate::images::waiting(&dir), 1);
+
+        let uploaded: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Default::default();
+        let uploaded_srv = std::sync::Arc::clone(&uploaded);
+        let session_srv = acc.session.clone();
+        let mock_url = spawn_bin_mock(move |method, path, _body| {
+            if method == "POST" && path == "/auth/v1/logout" {
+                return (200, "application/json", b"{}".to_vec());
+            }
+            if method == "POST" && path.starts_with("/auth/v1/token") {
+                return (200, "application/json", session_srv.to_string().into_bytes());
+            }
+            if method == "GET" && path.starts_with("/rest/v1/noticas_workspaces") {
+                return (200, "application/json", br#"[{"revision":"r1"}]"#.to_vec());
+            }
+            if method == "POST" && path.starts_with("/storage/v1/object/noticas-images/") {
+                uploaded_srv.lock().unwrap().push(path.to_string());
+                return (200, "application/json", b"{}".to_vec());
+            }
+            if method == "POST" && path == "/storage/v1/object/list/noticas-images" {
+                let items: Vec<Value> = uploaded_srv
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter_map(|p| p.rsplit('/').next())
+                    .map(|name| json!({ "name": name, "created_at": "2026-12-13T12:00:00Z" }))
+                    .collect();
+                return (200, "application/json", Value::Array(items).to_string().into_bytes());
+            }
+            if method == "POST" && path == "/rest/v1/rpc/noticas_replace_reminder_schedule" {
+                return (200, "application/json", b"true".to_vec());
+            }
+            if method == "GET" && path.starts_with("/rest/v1/") {
+                return (200, "application/json", b"[]".to_vec());
+            }
+            (200, "application/json", b"{}".to_vec())
+        });
+
+        let out: Value = serde_json::from_str(&sign_out_impl(&dir_str, &mock_url, "k")).unwrap();
+        assert_eq!(out["ok"], true);
+
+        let kept = kept_paths(&dir, acc_id);
+        assert!(kept.workspace.exists(), "kept workspace must be saved on sign out when image uploads are pending");
+        assert!(
+            kept.images.join(format!("{}.bin", img.id)).exists(),
+            "kept images directory must preserve queued .bin on sign out"
+        );
+        assert!(kept.uploads.exists(), "kept uploads queue must be preserved on sign out");
+
+        let re_in: Value = serde_json::from_str(&sign_in_impl(
+            &dir_str,
+            &mock_url,
+            "k",
+            "me@noticas.test",
+            "secret-pass-123",
+        ))
+        .unwrap();
+        assert_eq!(re_in["ok"], true);
+        let expected_path = format!("/storage/v1/object/noticas-images/{acc_id}/{}", img.id);
+        assert!(
+            uploaded.lock().unwrap().iter().any(|p| p == &expected_path),
+            "signing back in must restore image_uploads.json and upload queued image"
+        );
+        assert_eq!(crate::images::waiting(&dir), 0);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bug25_sync_skips_clear_folder_for_unconfirmed_shared_list() {
+        let _serial = hold(&TEST_SERIAL);
+        let dir = std::env::temp_dir().join(format!("noticas-bug25-{}", random_uuid()));
+        fs::create_dir_all(dir.join("images")).unwrap();
+        let dir_str = dir.to_string_lossy().to_string();
+        let now = now_unix_ms();
+        let acc_id = "22222222-2222-4222-8222-222222222222";
+        let collab_id = "33333333-3333-4333-8333-333333333333";
+        let sid = "44444444-4444-4444-8444-444444444444";
+        let cloud_only_img = "55555555-5555-4555-8555-555555555555";
+        let (acc, _ws_key) = make_test_account(acc_id, "me@noticas.test", "secret-pass-123", now);
+        write_account(&dir, &acc).unwrap();
+
+        let mut ws = initial_state(Some(acc_id));
+        ws.categories[0].lists[0].shared_id = Some(sid.to_string());
+        ws.categories[0].lists[0].shared = Some(json!({
+            "owner": acc_id,
+            "epoch": 1,
+            "members": [{ "id": collab_id, "email": "b@noticas.test" }],
+        }));
+        ws.categories[0].lists[0].tasks.clear();
+
+        // Stale cached snapshot has NO images, while server has moved to r2 with a collaborator's image.
+        let mut shared_lists = HashMap::new();
+        shared_lists.insert(
+            sid.to_string(),
+            json!({
+                "revision": "r1",
+                "epoch": 1,
+                "generation": 1,
+                "content": { "tasks": [], "trash": [] },
+            }),
+        );
+        let store = LocalStore {
+            workspace: ws,
+            revision: Some("w1".to_string()),
+            generation: 1,
+            pending: false,
+            base: None,
+            shared_lists,
+            shared_categories: HashMap::new(),
+            stamp: Default::default(),
+        };
+        write_local_store(&dir, &store).unwrap();
+
+        let deleted_prefixes: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Default::default();
+        let deleted_srv = std::sync::Arc::clone(&deleted_prefixes);
+        let sid_owned = sid.to_string();
+        let acc_owned = acc_id.to_string();
+        let mock_url = spawn_bin_mock(move |method, path, body| {
+            if method == "GET" && path.starts_with("/rest/v1/noticas_workspaces") {
+                return (200, "application/json", br#"[{"revision":"w1"}]"#.to_vec());
+            }
+            if method == "GET" && path == "/rest/v1/noticas_shared_lists?select=id,owner_id,epoch,revision,rotation_due"
+            {
+                // Tell client server moved to r2, forcing full list fetch.
+                return (
+                    200,
+                    "application/json",
+                    json!([{ "id": sid_owned, "owner_id": acc_owned, "epoch": 1, "revision": "r2", "rotation_due": false }])
+                        .to_string()
+                        .into_bytes(),
+                );
+            }
+            if method == "GET" && path.starts_with("/rest/v1/noticas_shared_lists?id=eq.") {
+                // Full shared-list fetch fails cleanly (500): list is unconfirmed in this sync!
+                return (500, "application/json", br#"{"error":"boom"}"#.to_vec());
+            }
+            if method == "POST" && path == "/storage/v1/object/list/noticas-images" {
+                let req: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+                if req.get("prefix").and_then(|v| v.as_str()) == Some(sid_owned.as_str()) {
+                    return (
+                        200,
+                        "application/json",
+                        json!([{ "name": cloud_only_img, "created_at": "2020-01-01T00:00:00Z" }])
+                            .to_string()
+                            .into_bytes(),
+                    );
+                }
+                return (200, "application/json", b"[]".to_vec());
+            }
+            if method == "DELETE" && path == "/storage/v1/object/noticas-images" {
+                if let Ok(v) = serde_json::from_slice::<Value>(body) {
+                    if let Some(arr) = v.get("prefixes").and_then(|p| p.as_array()) {
+                        let mut lock = deleted_srv.lock().unwrap();
+                        for p in arr {
+                            if let Some(s) = p.as_str() {
+                                lock.push(s.to_string());
+                            }
+                        }
+                    }
+                }
+                return (200, "application/json", b"[]".to_vec());
+            }
+            if method == "POST" && path == "/rest/v1/rpc/noticas_replace_reminder_schedule" {
+                return (200, "application/json", b"true".to_vec());
+            }
+            if method == "GET" && path.starts_with("/rest/v1/") {
+                return (200, "application/json", b"[]".to_vec());
+            }
+            (200, "application/json", b"{}".to_vec())
+        });
+
+        let synced: Value = serde_json::from_str(&sync_impl(&dir_str, &mock_url, "k")).unwrap();
+        assert_eq!(synced["ok"], true);
+        let removed = deleted_prefixes.lock().unwrap().clone();
+        assert!(
+            removed.is_empty(),
+            "images::collect must NOT delete storage objects for unconfirmed shared list {sid}, removed={removed:?}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bug26_commit_store_preserves_failed_journal_edits_and_surfaces_notice() {
+        let _serial = hold(&TEST_SERIAL);
+        let _ = crate::sharing::take_gone_notices();
+        let dir = std::env::temp_dir().join(format!("noticas-bug26a-{}", random_uuid()));
+        fs::create_dir_all(&dir).unwrap();
+        let dir_str = dir.to_string_lossy().to_string();
+        let now = now_unix_ms();
+        let acc_id = "22222222-2222-4222-8222-222222222222";
+        let (acc, _ws_key) = make_test_account(acc_id, "me@noticas.test", "secret-pass-123", now);
+        write_account(&dir, &acc).unwrap();
+
+        let ws = initial_state(Some(acc_id));
+        let target_list_id = ws.categories[0].lists[0].id.clone();
+        let target_task_id = ws.categories[0].lists[0].tasks[0].id.clone();
+        let start = LocalStore {
+            workspace: ws.clone(),
+            revision: Some("r1".to_string()),
+            generation: 1,
+            pending: false,
+            base: None,
+            shared_lists: HashMap::new(),
+            shared_categories: HashMap::new(),
+            stamp: Default::default(),
+        };
+        write_local_store(&dir, &start).unwrap();
+
+        let round = begin_long();
+        let mut synced = read_for_long(&dir).unwrap();
+
+        // While sync is in flight, the user edits a task in target_list_id.
+        let edit_resp: Value = serde_json::from_str(&transition_impl(
+            &dir_str,
+            &json!({ "type": "task.edit", "id": target_task_id, "title": "Edited In-Flight Title" }).to_string(),
+            20,
+        ))
+        .unwrap();
+        assert_eq!(edit_resp["ok"], true);
+
+        // Concurrently, the cloud deleted that task before returning synced workspace.
+        synced.workspace.categories[0].lists[0].tasks.retain(|t| t.id != target_task_id);
+        synced.revision = Some("r2".to_string());
+        commit_store(&dir, &mut synced).unwrap();
+        drop(round);
+
+        let copies = crate::recovery::summaries(&dir, acc_id);
+        assert!(
+            !copies.is_empty(),
+            "failed journal replay must keep a recovery copy of the affected list before overwriting"
+        );
+        let preserved = crate::recovery::find(&dir, acc_id, copies[0]["id"].as_str().unwrap()).unwrap();
+        let list = preserved.list.expect("list recovery kept");
+        assert_eq!(list.id, target_list_id);
+        assert!(
+            list.tasks.iter().any(|t| t.title == "Edited In-Flight Title"),
+            "recovery copy must retain the edited task that failed replay"
+        );
+        let notices = crate::sharing::take_gone_notices();
+        assert!(
+            notices.iter().any(|n| n.get("copies").and_then(|v| v.as_bool()) == Some(true)),
+            "failed journal replay must push a user-visible notice with copies=true: {notices:?}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bug26_sign_out_and_account_delete_clear_conflict() {
+        let _serial = hold(&TEST_SERIAL);
+        let dir = std::env::temp_dir().join(format!("noticas-bug26b-{}", random_uuid()));
+        fs::create_dir_all(&dir).unwrap();
+        let dir_str = dir.to_string_lossy().to_string();
+        let now = now_unix_ms();
+        let acc_id = "22222222-2222-4222-8222-222222222222";
+        let (acc, _ws_key) = make_test_account(acc_id, "me@noticas.test", "secret-pass-123", now);
+        write_account(&dir, &acc).unwrap();
+
+        let ws = initial_state(Some(acc_id));
+        let conflict_val = crate::conflict::Conflict {
+            account_id: acc_id.to_string(),
+            revision: "r9".to_string(),
+            generation: 2,
+            workspace: ws,
+            older: false,
+            first: false,
+            complex: true,
+            limit: None,
+            issues: None,
+            choices: HashMap::new(),
+        };
+        crate::conflict::write(&dir, &conflict_val);
+        assert!(crate::conflict::read(&dir, acc_id).is_some());
+        assert!(
+            crate::conflict::read(&dir, "33333333-3333-4333-8333-333333333333").is_none(),
+            "conflict state must be scoped per account_id"
+        );
+
+        let session_srv = acc.session.clone();
+        let mock_url = spawn_bin_mock(move |method, path, _body| {
+            if method == "POST" && path == "/auth/v1/logout" {
+                return (200, "application/json", b"{}".to_vec());
+            }
+            if method == "POST" && path.starts_with("/auth/v1/token") {
+                return (200, "application/json", session_srv.to_string().into_bytes());
+            }
+            if method == "POST" && path == "/functions/v1/delete-account" {
+                return (200, "application/json", br#"{"deleted":true}"#.to_vec());
+            }
+            (200, "application/json", b"{}".to_vec())
+        });
+
+        let out: Value = serde_json::from_str(&sign_out_impl(&dir_str, &mock_url, "k")).unwrap();
+        assert_eq!(out["ok"], true);
+        assert!(
+            crate::conflict::read(&dir, acc_id).is_none(),
+            "sign_out_impl must clear conflict state"
+        );
+
+        // Also test account_delete clears conflict state.
+        write_account(&dir, &acc).unwrap();
+        crate::conflict::write(&dir, &conflict_val);
+        assert!(crate::conflict::read(&dir, acc_id).is_some());
+        let del: Value = serde_json::from_str(&share_action_impl(
+            &dir_str,
+            &mock_url,
+            "k",
+            &json!({ "type": "account_delete", "password": "secret-pass-123" }).to_string(),
+        ))
+        .unwrap();
+        assert_eq!(del["ok"], true);
+        assert!(
+            crate::conflict::read(&dir, acc_id).is_none(),
+            "account_delete must clear conflict state"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bug27_export_backup_downloads_uncached_shared_list_image() {
+        let _serial = hold(&TEST_SERIAL);
+        let dir = std::env::temp_dir().join(format!("noticas-bug27-{}", random_uuid()));
+        fs::create_dir_all(dir.join("images")).unwrap();
+        let dir_str = dir.to_string_lossy().to_string();
+        let now = now_unix_ms();
+        let acc_id = "22222222-2222-4222-8222-222222222222";
+        let sid = "66666666-6666-4666-8666-666666666666";
+        let img_id = "77777777-7777-4777-8777-777777777777";
+        let (acc, _ws_key) = make_test_account(acc_id, "me@noticas.test", "secret-pass-123", now);
+        write_account(&dir, &acc).unwrap();
+
+        let img = ImageRef {
+            id: img_id.to_string(),
+            key: base64url(&[8u8; 32]),
+            width: 64,
+            height: 64,
+        };
+        let plain_img = b"uncached-shared-jpeg-payload";
+        let enc_img = encrypt_image(&img, plain_img).unwrap();
+
+        let mut ws = initial_state(Some(acc_id));
+        ws.categories[0].lists[0].shared_id = Some(sid.to_string());
+        ws.categories[0].lists[0].shared = Some(json!({ "owner": acc_id, "epoch": 1 }));
+        ws.categories[0].lists[0].tasks[0].images = Some(vec![img.clone()]);
+        let store = LocalStore {
+            workspace: ws,
+            revision: Some("r1".to_string()),
+            generation: 1,
+            pending: false,
+            base: None,
+            shared_lists: HashMap::new(),
+            shared_categories: HashMap::new(),
+            stamp: Default::default(),
+        };
+        write_local_store(&dir, &store).unwrap();
+        // Deliberately do NOT write dir/images/{img_id}.bin locally: force remote fetch!
+
+        let expected_path = format!("/storage/v1/object/noticas-images/{sid}/{img_id}");
+        let enc_srv = enc_img.clone();
+        let mock_url = spawn_bin_mock(move |method, path, _body| {
+            if method == "GET" && path == expected_path {
+                return (200, "application/octet-stream", enc_srv.clone());
+            }
+            (404, "application/json", b"{}".to_vec())
+        });
+
+        let backup_bytes = export_backup_impl(&dir_str, &mock_url, "k", "backup");
+        assert!(!backup_bytes.is_empty(), "backup file must be produced");
+        let parsed = read_backup_file(&backup_bytes).unwrap();
+        assert_eq!(
+            parsed.pictures.get(img_id).map(|v| v.as_slice()),
+            Some(plain_img.as_slice()),
+            "export_backup_impl must fetch uncached shared-list images using their list_shared_id folder"
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

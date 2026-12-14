@@ -158,7 +158,7 @@ The Free plan has no Supabase backups, so [`backup.yml`](.github/workflows/backu
 
 One-time setup:
 
-1. `age-keygen -o noticas-backup.key`. Keep this key in your password manager and nowhere near the repository: without it no backup can be read. Use a classic key (`age1…`, not `age1pq…`), which the runner's age can encrypt to.
+1. `age-keygen -o ~/noticas-backup.key` (age 1.4 or later, which makes a post-quantum `age1pq1…` key; the workflow installs the same version). Keep this key in your password manager and nowhere near the repository: without it no backup can be read, and restoring needs age 1.4 or later too.
 2. In Cloudflare, create the R2 bucket `noticas-backups` and add two lifecycle rules: delete objects under `daily/` after 30 days and under `monthly/` after 365. Create an R2 API token with Object Read & Write on that bucket only.
 3. In GitHub, create the environment `backup` with:
    - secrets `SUPABASE_DB_URL` (Supabase → Connect → Session pooler, with the database password; the direct host is IPv6 only and runners are not), `SUPABASE_SECRET_KEY` (a secret key, `sb_secret_…`), `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`

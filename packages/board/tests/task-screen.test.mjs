@@ -508,3 +508,70 @@ test('untitled draft keeps beforeunload active for details, subtasks, images, an
     dom.cleanup();
   }
 });
+
+test('attachImageField serializes concurrent image additions so neither photo is overwritten', async () => {
+  const dom = createDomDouble();
+  try {
+    const { attachImageField, imageFieldHTML, imageAddHTML } = await import('../src/image-views.js');
+    const scope = dom.doc.createElement('div');
+    scope.innerHTML = `${imageAddHTML}${imageFieldHTML}`;
+    dom.doc.body.append(scope);
+    const field = scope.querySelector('.image-field');
+    const addButton = scope.querySelector('.image-field-add');
+    const existing = { id: '00000000-0000-4000-8000-000000000000', key: 'k'.repeat(43), width: 100, height: 100 };
+    let current = [existing];
+    let counter = 0;
+    let releaseFirst;
+    const firstSlow = new Promise(resolve => { releaseFirst = resolve; });
+    const library = {
+      async add(file) {
+        counter++;
+        if (counter === 1) await firstSlow;
+        return {
+          id: `10000000-0000-4000-8000-${String(counter).padStart(12, '0')}`,
+          key: 'k'.repeat(43),
+          width: 100,
+          height: 100,
+          name: file.name,
+        };
+      },
+      url: async () => null,
+      shown: () => null,
+      find: () => null,
+    };
+    const ac = new AbortController();
+    attachImageField({
+      field: /** @type {any} */ (field),
+      scope: /** @type {any} */ (scope),
+      addButton: /** @type {any} */ (addButton),
+      library: /** @type {any} */ (library),
+      images: current,
+      change(next) { current = next; return true; },
+      signal: ac.signal,
+    });
+
+    const f1 = new File([new Uint8Array([1])], 'first.png', { type: 'image/png' });
+    const f2 = new File([new Uint8Array([2])], 'second.png', { type: 'image/png' });
+    // Fire two concurrent paste events before the first image finishes preparing.
+    scope.emit('paste', { target: scope, clipboardData: { files: [f1], items: [] } });
+    await delay(5);
+    assert.equal(addButton.disabled, true);
+    scope.emit('paste', { target: scope, clipboardData: { files: [f2], items: [] } });
+    await delay(5);
+    releaseFirst();
+    await delay(30);
+
+    assert.equal(addButton.disabled, false);
+    assert.deepEqual(
+      current.map(img => img.id),
+      [
+        '00000000-0000-4000-8000-000000000000',
+        '10000000-0000-4000-8000-000000000001',
+        '10000000-0000-4000-8000-000000000002',
+      ],
+    );
+    ac.abort();
+  } finally {
+    dom.cleanup();
+  }
+});

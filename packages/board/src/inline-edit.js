@@ -122,7 +122,13 @@ export function watchSubtaskInputs(group, events) {
   }
   group.replaceChildren();
   addInput();
-  return () => inputs.map(input => input.value.trim()).filter(Boolean).map(title => ({ title }));
+  const read = () => inputs.map(input => input.value.trim()).filter(Boolean).map(title => ({ title }));
+  read.clear = () => {
+    inputs.length = 0;
+    group.replaceChildren();
+    addInput();
+  };
+  return read;
 }
 function taskEditInput(task, field) {
   const input = document.createElement('textarea');
@@ -334,10 +340,34 @@ export function createInlineEditing({
       announce(message);
     };
     let pickingImages = false, refused = false;
-    function finish({ cancel = false, focus = false, submit = false, escape = false } = {}) {
+    function finish({ cancel = false, focus = false, submit = false, escape = false, flush = false } = {}) {
       if (activeEdit() !== finish) return;
       // Choosing a reminder moves focus into its picker, and pictures into the file picker or viewer; the edit stays open meanwhile.
-      if (reminderPickerOpen() || pickingImages || imageViewerOpen()) return;
+      const keepingOpen = reminderPickerOpen() || pickingImages || imageViewerOpen();
+      if (!flush && keepingOpen) return;
+      if (flush && keepingOpen) {
+        const latest = findTask();
+        if (!latest || cancel || refused) return false;
+        const value = titleInput.value.trim();
+        const details = detailsInput.value.trim();
+        const subtasks = readSubtasks?.() ?? [];
+        const title = value || latest.title;
+        const newSubtasks = subtasks.map(fields => ({ ...fields, id: uid() }));
+        if (title !== latest.title || details !== latest.details || newSubtasks.length) {
+          const message = newSubtasks.length > 1 ? t.subtasksAdded : newSubtasks.length ? t.subtaskAdded : 'Task updated.';
+          if (!dispatch({ type: 'task.edit', categoryId, listId, taskId, title, details, subtasks: newSubtasks, subtaskParentId },
+            { render: false, message })) {
+            refused = true;
+            return false;
+          }
+          if (newSubtasks.length && subtaskEditor) {
+            insertSubtaskCards(findList(), newSubtasks, card.closest('.list'), subtaskEditor);
+            readSubtasks.clear?.();
+          }
+          updateTaskLabels(card, findTask());
+        }
+        return false;
+      }
       if (draftDiscardOpen()) return false;
       const latest = findTask();
       if (!latest) return;

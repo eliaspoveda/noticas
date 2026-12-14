@@ -532,6 +532,12 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
     if (behindOtherTab() && takeOtherTabWorkspace()) {
       caughtUp = true;
       rollback = state;
+      if (action.type === 'list.delete-completed' && banner?.completedRestore) {
+        const latest = rollback.categories.find(c => c.id === action.categoryId)?.lists.find(l => l.id === action.listId);
+        const items = latest?.tasks.flatMap((task, index) => task.done ? [{ index, task: structuredClone(task) }] : []) ?? [];
+        banner.completedRestore = { categoryId: action.categoryId, listId: action.listId, items };
+        banner.message = message = p.deletedCompleted(items.length);
+      }
       state = transition(state, action, report);
       persist(action.type === 'category.select');
     }
@@ -3279,12 +3285,40 @@ function addTask(listId, { after = '' } = {}) {
   let pictures = [];
   let pickingImages = false;
   // Once Noticas refuses the new task, leaving it asks whether to discard it; Enter tries again.
-  let refused = false;
+  let refused = false, savedDraft = false;
   renderReminderButton(reminderButton, reminder, reminderClear);
-  function finish({ cancel = false, focus = false, submit = false, escape = false } = {}) {
+  function finish({ cancel = false, focus = false, submit = false, escape = false, flush = false } = {}) {
     if (activeInlineEdit !== finish) return;
     // Choosing a reminder or images moves focus away; the draft stays open until that's done.
-    if (reminderPickerOpen() || pickingImages || imageViewerOpen()) return;
+    const keepingOpen = reminderPickerOpen() || pickingImages || imageViewerOpen();
+    if (!flush && keepingOpen) return;
+    if (flush && keepingOpen) {
+      const title = titleInput.value.trim(), details = detailsInput.value.trim();
+      const subtasks = cancel ? [] : readSubtasks();
+      if (!cancel && !refused && title) {
+        if (!savedDraft) {
+          if (!dispatch({ type: 'task.add', categoryId, listId, id, title, details, subtasks, ...(reminder ? { reminder } : {}),
+            ...(pictures.length ? { images: pictures } : {}), ...placement() }, { render: false, message: 'Task added.' })) {
+            refused = true;
+            return false;
+          }
+          savedDraft = true;
+          readSubtasks.clear();
+        } else {
+          const existingTask = current()?.lists.find(list => list.id === listId)?.tasks.find(task => task.id === id);
+          if (existingTask && (title !== existingTask.title || details !== existingTask.details || subtasks.length)) {
+            const newSubtasks = subtasks.map(fields => ({ ...fields, id: uid() }));
+            if (!dispatch({ type: 'task.edit', categoryId, listId, taskId: id, title, details, subtasks: newSubtasks, subtaskParentId: id },
+              { render: false, message: 'Task updated.' })) {
+              refused = true;
+              return false;
+            }
+            readSubtasks.clear();
+          }
+        }
+      }
+      return false;
+    }
     if (draftDiscardOpen()) return false;
     const title = titleInput.value.trim(), details = detailsInput.value.trim();
     const subtasks = cancel ? [] : readSubtasks();
@@ -3295,6 +3329,7 @@ function addTask(listId, { after = '' } = {}) {
       showTaskTitleRequired(titleInput, announce);
       return false;
     }
+    const existingSaved = savedDraft ? current()?.lists.find(list => list.id === listId)?.tasks.find(task => task.id === id) : null;
     const saveDraft = !cancel && Boolean(title);
     if (saveDraft && refused && !submit) {
       askToDiscardDraft(events, {
@@ -3302,19 +3337,30 @@ function addTask(listId, { after = '' } = {}) {
       });
       return false;
     }
-    if (saveDraft && !dispatch({ type: 'task.add', categoryId, listId, id, title, details, subtasks, ...(reminder ? { reminder } : {}),
-      ...(pictures.length ? { images: pictures } : {}), ...placement() }, { render: false, message: 'Task added.' })) {
-      refused = true;
-      return false;
+    if (saveDraft) {
+      if (!savedDraft) {
+        if (!dispatch({ type: 'task.add', categoryId, listId, id, title, details, subtasks, ...(reminder ? { reminder } : {}),
+          ...(pictures.length ? { images: pictures } : {}), ...placement() }, { render: false, message: 'Task added.' })) {
+          refused = true;
+          return false;
+        }
+      } else if (existingSaved && (title !== existingSaved.title || details !== existingSaved.details || subtasks.length)) {
+        const newSubtasks = subtasks.map(fields => ({ ...fields, id: uid() }));
+        if (!dispatch({ type: 'task.edit', categoryId, listId, taskId: id, title, details, subtasks: newSubtasks, subtaskParentId: id },
+          { render: false, message: 'Task updated.' })) {
+          refused = true;
+          return false;
+        }
+      }
     }
     if (saveDraft) { pulse('confirm'); playSound('add'); }
     activeInlineEdit = null;
     taskDraftImages = null;
     events.abort();
-    if (saveDraft) {
+    if (saveDraft || existingSaved) {
       const { tasks } = current().lists.find(list => list.id === listId);
-      const index = tasks.findIndex(added => added.id === id);
-      const [task, ...children] = tasks.slice(index, index + 1 + subtasks.length);
+      const task = tasks.find(added => added.id === id);
+      const children = tasks.filter(child => child.parentId === id);
       const height = !reduce.matches && draft.getBoundingClientRect().height;
       let before;
       if (height) {
@@ -3376,6 +3422,7 @@ function addTask(listId, { after = '' } = {}) {
     showReminderPicker({
       trigger: reminderButton, title: titleInput.value.trim() || t.newTask, reminder, hint: reminderHint(),
       save(next) {
+        if (savedDraft && !dispatch({ type: 'task.reminder', categoryId, listId, taskId: id, reminder: next }, { render: false })) return false;
         reminder = next;
         renderReminderButton(reminderButton, reminder, reminderClear);
         updateUnloadGuard?.();
@@ -3385,6 +3432,7 @@ function addTask(listId, { after = '' } = {}) {
     });
   }, { signal: events.signal });
   reminderClear.addEventListener('click', () => {
+    if (savedDraft && !dispatch({ type: 'task.reminder', categoryId, listId, taskId: id, reminder: null }, { render: false })) return;
     reminder = null;
     renderReminderButton(reminderButton, reminder, reminderClear);
     updateUnloadGuard?.();
@@ -3408,21 +3456,55 @@ function addTask(listId, { after = '' } = {}) {
     imageButton.hidden = list.length + waiting >= MAX_IMAGES_PER_ITEM;
     updateUnloadGuard?.();
   }
+  let activePictureAdds = 0;
+  let queuedPictureFiles = 0;
+  let pictureQueue = Promise.resolve();
   async function addPictures(files) {
     if (!files.length) return;
+    const queued = files.length;
+    activePictureAdds++;
+    queuedPictureFiles += queued;
     imageError.hidden = true;
-    renderPictures(pictures, imagesToPrepare(files, pictures));
-    const result = await addImageFiles(images, files, pictures, (list, waiting) => {
-      if (activeInlineEdit === finish) renderPictures(list, waiting);
-    });
-    if (activeInlineEdit !== finish) return;
-    pictures = result.images;
-    renderPictures();
-    imageError.textContent = result.error;
-    imageError.hidden = !result.error;
-    if (result.added) {
-      announce(p.imagesAdded(result.added));
-      playSound('image');
+    renderPictures(pictures, Math.min(queuedPictureFiles, Math.max(0, MAX_IMAGES_PER_ITEM - pictures.length)));
+    const run = async () => {
+      queuedPictureFiles = Math.max(0, queuedPictureFiles - queued);
+      if (activeInlineEdit !== finish) return;
+      const before = [...pictures];
+      const result = await addImageFiles(images, files, before, (list, waiting) => {
+        if (activeInlineEdit === finish) {
+          renderPictures(list, Math.min(waiting + queuedPictureFiles, Math.max(0, MAX_IMAGES_PER_ITEM - list.length)));
+        }
+      });
+      if (activeInlineEdit !== finish) return;
+      const added = result.images.slice(before.length);
+      let nextError = result.error;
+      let addedCount = 0;
+      if (added.length) {
+        const existingIds = new Set(pictures.map(item => item.id));
+        const room = Math.max(0, MAX_IMAGES_PER_ITEM - pictures.length);
+        const appendable = added.filter(item => !existingIds.has(item.id)).slice(0, room);
+        addedCount = appendable.length;
+        if (appendable.length < added.length && !nextError) nextError = t.imageLimit;
+        pictures = [...pictures, ...appendable];
+        if (savedDraft && addedCount) {
+          dispatch({ type: 'task.images', categoryId, listId, taskId: id, images: pictures }, { render: false });
+        }
+      }
+      renderPictures();
+      imageError.textContent = nextError;
+      imageError.hidden = !nextError;
+      if (addedCount) {
+        announce(p.imagesAdded(addedCount));
+        playSound('image');
+      }
+    };
+    const pending = pictureQueue.then(run, run);
+    pictureQueue = pending;
+    try {
+      await pending;
+    } finally {
+      activePictureAdds--;
+      if (activePictureAdds === 0 && activeInlineEdit === finish) renderPictures();
     }
   }
   taskDraftImages = files => void addPictures(files);
@@ -3446,7 +3528,9 @@ function addTask(listId, { after = '' } = {}) {
     const removeButton = event.target.closest('[data-remove-image]');
     if (removeButton) {
       event.stopPropagation();
-      pictures = pictures.filter(image => image.id !== removeButton.dataset.removeImage);
+      const next = pictures.filter(image => image.id !== removeButton.dataset.removeImage);
+      if (savedDraft && !dispatch({ type: 'task.images', categoryId, listId, taskId: id, images: next }, { render: false })) return;
+      pictures = next;
       renderPictures();
       announce(t.imageRemoved);
       playSound('imageRemove');
@@ -3465,13 +3549,17 @@ function addTask(listId, { after = '' } = {}) {
           ?? imageStrip.querySelector('.task-image[data-image-id]') ?? lastField
         : lastField,
       remove(image) {
-        pictures = pictures.filter(kept => kept.id !== image.id);
+        const next = pictures.filter(kept => kept.id !== image.id);
+        if (savedDraft && !dispatch({ type: 'task.images', categoryId, listId, taskId: id, images: next }, { render: false })) return false;
+        pictures = next;
         renderPictures();
         return true;
       },
       replace(image, edited) {
         if (activeInlineEdit !== finish || !pictures.some(kept => kept.id === image.id)) return false;
-        pictures = pictures.map(kept => kept.id === image.id ? edited : kept);
+        const next = pictures.map(kept => kept.id === image.id ? edited : kept);
+        if (savedDraft && !dispatch({ type: 'task.images', categoryId, listId, taskId: id, images: next }, { render: false })) return false;
+        pictures = next;
         renderPictures();
         return true;
       },
@@ -3602,12 +3690,21 @@ function deleteCompletedTasks(listId) {
   openDialog(compactDialogHTML(t.deleteCompletedTitle, description, actions));
   dialog.querySelector('#confirm-delete').onclick = () => {
     closeDialog(true);
+    let caughtUp = false;
+    if (behindOtherTab() && takeOtherTabWorkspace()) caughtUp = true;
+    if (takeSharedLists()) caughtUp = true;
+    const latestCategory = current();
+    const latestList = latestCategory?.lists.find(entry => entry.id === listId);
     // They are deleted for good rather than kept in Recently deleted, which would take as much space, but the banner
     // keeps copies for its Undo while it shows.
-    const items = list.tasks.flatMap((task, index) => task.done ? [{ index, task: structuredClone(task) }] : []);
-    const banner = { message: p.deletedCompleted(count), undoAction: 'list.undo-delete-completed',
-      completedRestore: { categoryId: category.id, listId, items } };
-    if (dispatch({ type: 'list.delete-completed', categoryId: category.id, listId }, {
+    const items = latestList?.tasks.flatMap((task, index) => task.done ? [{ index, task: structuredClone(task) }] : []) ?? [];
+    if (!items.length) {
+      if (caughtUp) renderApp();
+      return;
+    }
+    const banner = { message: p.deletedCompleted(items.length), undoAction: 'list.undo-delete-completed',
+      completedRestore: { categoryId: latestCategory.id, listId, items } };
+    if (dispatch({ type: 'list.delete-completed', categoryId: latestCategory.id, listId }, {
       message: banner.message, banner,
       focus: listMenuSelector(listId),
     })) playSound('delete');
@@ -4059,6 +4156,7 @@ function restoreWorkspace(workspace, pictures, shared = []) {
   focusCategory();
   confirmChange(copies.added || copies.skipped ? p.backupRestoredShared(copies.added, copies.skipped) : t.backupRestored);
   // The pictures that came with the backup are kept here and uploaded where the server lacks them.
+  images.collectSoon();
   if (pictures?.size) void images.restore(pictures).then(() => imageViews.refresh());
 }
 
@@ -4626,16 +4724,27 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
   // Once Noticas refuses the note, leaving it asks whether to discard it.
   let refused = false, discarded = false;
 
-  function finish({ escape = false } = {}) {
+  function finish({ escape = false, flush = false } = {}) {
     if (activeInlineEdit !== finish) return;
     // The file picker and image viewer take focus from the fields; the edit stays open until they close.
-    if (pickingImages || imageViewerOpen()) return;
-    if (draftDiscardOpen()) return false;
+    const keepingOpen = pickingImages || imageViewerOpen();
+    if (!flush && keepingOpen) return;
     const title = titleInput.value.trim(), details = detailsInput.value.trim();
     // A picture pasted into a new note has already saved it. A note with images is kept without words.
     const latest = findList()?.tasks.find(item => item.id === id);
     const empty = !title && !details && !latest?.images?.length;
     const changed = !discarded && !empty && (!latest || title !== latest.title || (details !== latest.details && details !== showBullets(latest.details)));
+    if (flush && keepingOpen) {
+      if (changed && !refused) {
+        if (!latest) {
+          if (!dispatch({ type: 'task.add', categoryId, listId, id, title, details }, { render: false, message: t.noteAdded })) refused = true;
+        } else if (!dispatch({ type: 'task.edit', categoryId, listId, taskId: id, title, details }, { render: false, message: t.noteSaved })) {
+          refused = true;
+        }
+      }
+      return false;
+    }
+    if (draftDiscardOpen()) return false;
     if (changed && refused) {
       askToDiscardDraft(events, {
         title: latest ? t.discardTitle : t.discardNoteTitle,
@@ -5350,28 +5459,67 @@ function moveCardImage(from, imageId, place) {
 function undoPictureMove(banner) {
   const move = banner?.pictureMove;
   if (!move) return;
+  let caughtUp = false;
+  if (behindOtherTab() && takeOtherTabWorkspace()) caughtUp = true;
+  if (takeSharedLists()) caughtUp = true;
   const { categoryId, image, from, to } = move;
   const locate = (listId, taskId) => state.categories.find(cat => cat.id === categoryId)?.lists.find(list => list.id === listId)?.tasks.find(item => item.id === taskId);
+  const canRestoreSource = () => {
+    if (from.emptied) {
+      const entry = state.trash.find(item => item.entity.id === from.taskId);
+      return Boolean(entry && state.categories.find(cat => cat.id === entry.categoryId)?.lists.some(list => list.id === entry.listId));
+    }
+    const sourceList = state.categories.find(cat => cat.id === categoryId)?.lists.find(list => list.id === from.listId);
+    const source = sourceList?.tasks.find(item => item.id === from.taskId);
+    const images = source?.images ?? [];
+    if (!source || sourceList?.unavailable || sourceList?.shared?.viewer || images.some(kept => kept.id === image.id)) return false;
+    if (images.length >= MAX_IMAGES_PER_ITEM) {
+      showActionError(t.imageLimit);
+      return false;
+    }
+    return true;
+  };
+  if (!canRestoreSource()) {
+    toasts.dismiss(banner);
+    if (caughtUp) renderApp();
+    return;
+  }
+
   // Off where it went: a note or task made for it goes again, and one it joined lets it go.
   const target = locate(to.listId, to.taskId);
+  /** @type {{ deleted: boolean, prevImages: any[] } | null} */
+  let removedFromTarget = null;
   if (target?.images?.some(kept => kept.id === image.id)) {
     const left = target.images.filter(kept => kept.id !== image.id);
     const action = to.created || (!left.length && !target.title && !target.details)
       ? { type: 'task.delete', categoryId, listId: to.listId, taskId: to.taskId }
       : { type: 'task.images', categoryId, listId: to.listId, taskId: to.taskId, images: left };
+    const prevImages = target.images;
     if (!dispatch(action, { render: false })) return;
+    removedFromTarget = { deleted: action.type === 'task.delete', prevImages };
   }
+  const restoreTarget = () => {
+    if (!removedFromTarget) return;
+    if (removedFromTarget.deleted) dispatch({ type: 'undo', deletedId: to.taskId }, { render: false });
+    else dispatch({ type: 'task.images', categoryId, listId: to.listId, taskId: to.taskId, images: removedFromTarget.prevImages }, { render: false });
+  };
   // Back where it was.
+  let restored = false;
   if (from.emptied) {
-    if (state.trash.some(entry => entry.entity.id === from.taskId)) dispatch({ type: 'undo', deletedId: from.taskId }, { render: false });
+    if (state.trash.some(entry => entry.entity.id === from.taskId)) restored = dispatch({ type: 'undo', deletedId: from.taskId }, { render: false });
   } else {
     const source = locate(from.listId, from.taskId);
     const images = source?.images ?? [];
     if (source && !images.some(kept => kept.id === image.id) && images.length < MAX_IMAGES_PER_ITEM) {
       const next = [...images];
       next.splice(Math.min(from.index, next.length), 0, image);
-      dispatch({ type: 'task.images', categoryId, listId: from.listId, taskId: from.taskId, images: next }, { render: false });
+      restored = dispatch({ type: 'task.images', categoryId, listId: from.listId, taskId: from.taskId, images: next }, { render: false });
     }
+  }
+  if (!restored) {
+    restoreTarget();
+    if (caughtUp) renderApp();
+    return;
   }
   toasts.dismiss(banner);
   renderApp(null, { listIds: [...new Set([from.listId, to.listId])] });
@@ -6153,16 +6301,16 @@ categoryManager.addEventListener('close', () => {
   if (!dialog.open) (wasSettingsPanel ? settingsTrigger() : categoryPickerTrigger())?.focus({ preventScroll: true });
 });
 for (const surface of [dialog, categoryManager]) surface.addEventListener('close', releaseOverlayHistory);
-function saveOpenEdits() {
-  activeInlineEdit?.();
+function saveOpenEdits({ flush = false } = {}) {
+  activeInlineEdit?.({ flush });
   const taskSaved = activeTaskScreen?.save() ?? true;
   const noteSaved = activeNote?.save() ?? true;
   return !activeInlineEdit && taskSaved && noteSaved;
 }
-window.addEventListener('pagehide', saveOpenEdits);
+window.addEventListener('pagehide', () => { saveOpenEdits({ flush: true }); });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return;
-  if (android || narrow.matches) saveOpenEdits();
+  if (android || narrow.matches) saveOpenEdits({ flush: true });
   else {
     activeTaskScreen?.save();
     activeNote?.save();
@@ -6470,6 +6618,7 @@ async function addRecoveredList(recovery) {
     transition(state, { type: 'list.import', list });
   } catch (error) { return error.message; }
   if (!dispatch({ type: 'list.import', list }, { render: false })) return t.recoveryAddFailed;
+  images.collectSoon();
   // A copy that can't be removed stays on the page, where it can be removed by hand.
   try { await recoveryCopies.removeRecovery(recovery.id); } catch { /* It stays. */ }
   closeDialog(true);

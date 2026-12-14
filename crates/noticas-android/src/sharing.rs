@@ -3,8 +3,7 @@ use crate::{
     err_json, ok_board_response, sync_workspace_row, AccountState, LocalStore,
 };
 use noticas_core::crypto::{
-    is_account_public_key, is_uuid_lower, normalize_account_email, open_account_private_key,
-    open_signing_private_key, trusted_stamp,
+    is_account_public_key, is_uuid_lower, normalize_account_email, trusted_stamp,
 };
 use noticas_core::model::{
     in_shared_category, is_shared_category, is_shared_list, Category, Item, List, TrashEntry,
@@ -22,7 +21,13 @@ use noticas_core::shared_list::{
     merge_shared_list, read_shared_category, read_shared_list, shared_list_fits, stamp_shared_list,
     SHARED_CATEGORY_VERSION,
 };
-use p256::SecretKey;
+pub(crate) use noticas_remote::timestamp_ms;
+pub use noticas_remote::{format_share_http_error, AccountKeyBundle};
+use noticas_remote::{
+    check_cas_rpc, is_category_limit_error, is_retryable_rotation_error,
+    open_account_key_bundle_from_session, open_member_category_grant, open_member_list_grant,
+    CasSaveResult,
+};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -33,86 +38,11 @@ const MAX_LISTS_PER_CATEGORY: usize = 30;
 const MAX_CATEGORIES: usize = 25;
 const MAX_CAS_RETRIES: usize = 5;
 
-pub struct AccountKeyBundle {
-    pub public_key: String,
-    pub private_key: SecretKey,
-    pub signing_public_key: String,
-    pub signing_key: SecretKey,
-}
-
 pub fn open_account_key_bundle(
     acc: &AccountState,
     ws_key: &[u8; 32],
 ) -> Result<AccountKeyBundle, String> {
-    let meta = acc
-        .session
-        .get("user")
-        .and_then(|u| u.get("user_metadata"))
-        .and_then(|v| v.as_object())
-        .ok_or_else(|| "Account encryption keys are missing.".to_string())?;
-    let public_key = meta
-        .get("noticas_public_key")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| "Account public key is missing.".to_string())?
-        .to_string();
-    let private_enc = meta
-        .get("noticas_private_key")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| "Account private key is missing.".to_string())?;
-    let signing_public_key = meta
-        .get("noticas_signing_public_key")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| "Account signing public key is missing.".to_string())?
-        .to_string();
-    let signing_enc = meta
-        .get("noticas_signing_private_key")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| "Account signing private key is missing.".to_string())?;
-    let private_key = open_account_private_key(ws_key, &public_key, private_enc)
-        .map_err(|_| "Could not unlock account private key.".to_string())?;
-    let signing_key = open_signing_private_key(ws_key, &signing_public_key, signing_enc)
-        .map_err(|_| "Could not unlock account signing key.".to_string())?;
-    Ok(AccountKeyBundle {
-        public_key,
-        private_key,
-        signing_public_key,
-        signing_key,
-    })
-}
-
-pub fn format_share_http_error(err: &HttpError) -> String {
-    if err.is_unreachable() {
-        return "Noticas could not be reached. Check your connection and try again.".to_string();
-    }
-    if let Some(j) = err.json_body() {
-        let code = j.get("code").and_then(|v| v.as_str()).unwrap_or("");
-        let mapped = match code {
-            "NL001" => Some("You have reached the limit on shared lists you can own."),
-            "NL002" => Some("This shared list or category already has the maximum number of people."),
-            "NL003" => Some("Too many open invites. Wait or cancel an existing invite first."),
-            "NL004" => Some("You have reached the limit on shared lists you can join."),
-            "NL005" => Some("Not enough room for that shared list."),
-            "NL006" => Some("You have reached the limit on shared categories you can own."),
-            "NL007" => Some("This shared category already has 30 lists."),
-            "NL008" => Some("This shared category's deleted lists are full."),
-            "NS001" => Some("The shared list changed while updating. Please try again."),
-            "NS002" => Some("Could not remove shared images yet. Please try again."),
-            "NS003" => Some("That person can no longer take over this list."),
-            "NS005" | "22023" => Some("That invite or request is no longer open."),
-            "23505" => Some("That person is already invited or on this list."),
-            "42501" => Some("Only the owner can perform this action."),
-            _ => None,
-        };
-        if let Some(m) = mapped {
-            return m.to_string();
-        }
-        if let Some(msg) = j.get("message").and_then(|v| v.as_str()) {
-            if !msg.is_empty() {
-                return msg.to_string();
-            }
-        }
-    }
-    "Sharing action failed. Please try again.".to_string()
+    open_account_key_bundle_from_session(&acc.session, ws_key)
 }
 
 /// What the board says when a shared list goes from it (the web's sharedListNotice), taken by the next board
@@ -474,61 +404,17 @@ fn open_my_list_grant(
     pin: &Value,
     expected_epoch: i64,
 ) -> Option<(Zeroizing<[u8; 32]>, i64, String)> {
-    let grant_q = format!(
-        "/rest/v1/noticas_list_members?list_id=eq.{sid}&user_id=eq.{}&select=list_id,user_id,epoch,role,wrapped_key,signature,accepted_at",
-        acc.id
-    );
-    let Value::Array(grows) = client.rest_get(token, &grant_q).ok()? else {
-        return None;
-    };
-    let grow = grows.first()?;
-    let g_epoch = grow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(expected_epoch);
-    let role = grow.get("role").and_then(|v| v.as_str()).unwrap_or("editor");
-    let wk = grow.get("wrapped_key").and_then(|v| v.as_str()).unwrap_or("");
-    let sig = grow.get("signature").and_then(|v| v.as_str()).unwrap_or("");
-    let floor = pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
-
-    let handed = pin.get("handedOver");
-    let (signer_owner, signer_key) = if handed
-        .and_then(|h| h.get("epoch"))
-        .and_then(|v| v.as_i64())
-        == Some(g_epoch)
-    {
-        (
-            handed
-                .and_then(|h| h.get("owner"))
-                .and_then(|v| v.as_str())
-                .unwrap_or(""),
-            handed
-                .and_then(|h| h.get("signingKey"))
-                .and_then(|v| v.as_str())
-                .unwrap_or(""),
-        )
-    } else {
-        (
-            pin.get("owner").and_then(|v| v.as_str()).unwrap_or(""),
-            pin.get("signingKey").and_then(|v| v.as_str()).unwrap_or(""),
-        )
-    };
-
-    let subj = GrantSubject {
-        list_id: sid,
-        epoch: g_epoch,
-        owner_id: signer_owner,
-        recipient_id: &acc.id,
-        recipient_public_key: &keys.public_key,
-        role,
-        kind: GrantKind::List,
-    };
-    let opened = open_list_grant(&keys.private_key, signer_key, wk, sig, floor, &subj).ok()?;
-    if grow.get("accepted_at").is_none_or(|v| v.is_null()) {
-        let _ = client.rpc(
-            token,
-            "noticas_respond_to_invite",
-            &json!({ "p_list_id": sid, "p_accept": true }),
-        );
-    }
-    Some(opened)
+    open_member_list_grant(
+        client,
+        token,
+        &acc.id,
+        &keys.public_key,
+        &keys.private_key,
+        sid,
+        pin,
+        expected_epoch,
+        true,
+    )
 }
 
 // How long a change of key that didn't go through waits before a sync tries it again (shared-lists.js ROTATE_AGAIN).
@@ -551,60 +437,14 @@ fn may_run(key: &str, every: i64, now: i64) -> bool {
     true
 }
 
-/// Milliseconds since 1970 of a timestamp as Postgres sends it, such as `2026-12-13T14:20:00.123456+00:00`.
-pub(crate) fn timestamp_ms(t: &str) -> Option<i64> {
-    chrono_ms(t)
-}
-
-fn chrono_ms(t: &str) -> Option<i64> {
-    let b = t.as_bytes();
-    let num = |a: usize, n: usize| -> Option<i64> { t.get(a..a + n)?.parse().ok() };
-    let (y, mo, d) = (num(0, 4)?, num(5, 2)?, num(8, 2)?);
-    if b.get(4) != Some(&b'-') || !matches!(b.get(10), Some(b'T') | Some(b' ')) {
-        return None;
-    }
-    let (h, mi, sec) = (num(11, 2)?, num(14, 2)?, num(17, 2)?);
-    let mut i = 19;
-    let mut frac_ms = 0i64;
-    if b.get(i) == Some(&b'.') {
-        let start = i + 1;
-        i = start;
-        while b.get(i).is_some_and(|c| c.is_ascii_digit()) {
-            i += 1;
-        }
-        let digits = &t[start..i];
-        let first3: String = digits.chars().chain("000".chars()).take(3).collect();
-        frac_ms = first3.parse().ok()?;
-    }
-    let offset_min = match b.get(i) {
-        None | Some(b'Z') => 0,
-        Some(sign @ (b'+' | b'-')) => {
-            let oh = num(i + 1, 2)?;
-            let om = if b.get(i + 3) == Some(&b':') { num(i + 4, 2)? } else { num(i + 3, 2).unwrap_or(0) };
-            let m = oh * 60 + om;
-            if *sign == b'-' { -m } else { m }
-        }
-        _ => return None,
-    };
-    // Days from the civil date (Howard Hinnant's algorithm).
-    let y2 = if mo <= 2 { y - 1 } else { y };
-    let era = y2.div_euclid(400);
-    let yoe = y2 - era * 400;
-    let mp = (mo + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468;
-    Some(((days * 86_400 + h * 3600 + mi * 60 + sec - offset_min * 60) * 1000) + frac_ms)
-}
-
 #[cfg(test)]
 mod chrono_tests {
     #[test]
     fn reads_postgres_timestamps() {
-        assert_eq!(super::chrono_ms("1970-01-01T00:00:00+00:00"), Some(0));
-        assert_eq!(super::chrono_ms("2026-12-13T14:20:00.5+00:00"), Some(1_797_171_600_500));
-        assert_eq!(super::chrono_ms("2026-12-13T15:20:00+01:00"), Some(1_797_171_600_000));
-        assert_eq!(super::chrono_ms("2026-12-13T14:20:00Z"), Some(1_797_171_600_000));
+        assert_eq!(super::timestamp_ms("1970-01-01T00:00:00+00:00"), Some(0));
+        assert_eq!(super::timestamp_ms("2026-12-13T14:20:00.5+00:00"), Some(1_797_171_600_500));
+        assert_eq!(super::timestamp_ms("2026-12-13T15:20:00+01:00"), Some(1_797_171_600_000));
+        assert_eq!(super::timestamp_ms("2026-12-13T14:20:00Z"), Some(1_797_171_600_000));
     }
 
     #[test]
@@ -1732,36 +1572,6 @@ mod wave3_tests {
 }
 
 
-enum CasSaveResult {
-    Saved,
-    Conflict(Value),
-}
-
-fn check_cas_rpc(res: Result<Value, HttpError>) -> Result<CasSaveResult, HttpError> {
-    match res {
-        Ok(Value::Array(mut rows)) => {
-            if rows.is_empty() {
-                Ok(CasSaveResult::Saved)
-            } else {
-                Ok(CasSaveResult::Conflict(rows.swap_remove(0)))
-            }
-        }
-        Ok(_) => Err(HttpError::Status {
-            status: 500,
-            body: "Unexpected response from save RPC.".to_string(),
-        }),
-        Err(e) => Err(e),
-    }
-}
-
-fn is_retryable_rotation_error(e: &HttpError) -> bool {
-    matches!(e, HttpError::Status { body, .. } if body.contains("NS001"))
-}
-
-fn is_category_limit_error(e: &HttpError) -> bool {
-    matches!(e, HttpError::Status { body, .. } if body.contains("NL007"))
-}
-
 fn fetch_category_rows(client: &SupabaseClient, token: &str, sc_id: &str) -> Option<HashMap<String, bool>> {
     let q = format!(
         "/rest/v1/noticas_shared_lists?category_id=eq.{sc_id}&select=id,epoch,revision,deleted_at"
@@ -1791,36 +1601,20 @@ fn open_category_grant_for_acc(
     floor: i64,
     fallback_epoch: i64,
 ) -> Option<(Zeroizing<[u8; 32]>, i64)> {
-    let mrow_q = format!(
-        "/rest/v1/noticas_category_members?category_id=eq.{sc_id}&user_id=eq.{}&select=epoch,role,wrapped_key,signature",
-        acc.id
-    );
-    let Ok(Value::Array(mrows)) = client.rest_get(token, &mrow_q) else {
-        return None;
-    };
-    let mrow = mrows.first()?;
-    let g_epoch = mrow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(fallback_epoch);
-    let role = mrow.get("role").and_then(|v| v.as_str()).unwrap_or("editor");
-    let wk = mrow.get("wrapped_key").and_then(|v| v.as_str()).unwrap_or("");
-    let sig = mrow.get("signature").and_then(|v| v.as_str()).unwrap_or("");
-    open_list_grant(
+    open_member_category_grant(
+        client,
+        token,
+        &acc.id,
+        &keys.public_key,
         &keys.private_key,
+        sc_id,
+        owner,
         skey,
-        wk,
-        sig,
         floor,
-        &GrantSubject {
-            list_id: sc_id,
-            epoch: g_epoch,
-            owner_id: owner,
-            recipient_id: &acc.id,
-            recipient_public_key: &keys.public_key,
-            role,
-            kind: GrantKind::Category,
-        },
+        fallback_epoch,
+        false,
     )
-    .ok()
-    .map(|(k, _, _)| (k, g_epoch))
+    .map(|(k, e, _)| (k, e))
 }
 
 fn category_list_aside_message(category_name: &str, list_name: &str, home_name: Option<&str>) -> String {
@@ -1993,7 +1787,7 @@ pub(crate) fn owner_upkeep(
                 let expires = row
                     .get("expires_at")
                     .and_then(|v| v.as_str())
-                    .and_then(|t| chrono_ms(t))
+                    .and_then(|t| timestamp_ms(t))
                     .unwrap_or(i64::MAX);
                 if !declined && expires > now {
                     continue;

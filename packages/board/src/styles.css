@@ -2091,6 +2091,12 @@ body.category-manager-open #desktop-category-manage,
    A note's title is shown whole. */
 .task:not(.note) .task-title-text { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:6; line-clamp:6; overflow:hidden; overflow-wrap:anywhere }
 .task-title-text a { pointer-events:auto }
+/* JetBrains Mono sits high in its line box, so text centred on its line rides about a pixel above the middle of the box
+   or icon beside it. A card's title, description and subtasks drop by that pixel, read or being typed, placeholders
+   included, to line up with them. */
+.task :is(.task-title-text,.task-field>:is(textarea.task-inline-input,textarea.task-prompt-input,.task-input-hint),.task-done-subtask>.task-field) {
+  translate:0 1px
+}
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) {
   :where(body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
     .task:is(:hover,.task-editing,.task-menu-open,.task-delete-held) :is(.task-title-text,.task-title>.note-text>.note-text-lines),
@@ -2495,7 +2501,14 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .task-screen-title .task-check { height:var(--control-lg) }
 .task-screen-add-subtask>.task-check { height:24px }
 .task-screen-panel span.task-check { pointer-events:none }
-.task-screen-title .task-check > span { align-self:start; margin-top:var(--space-1-5) }
+/* The box's middle meets the middle of the title's capitals: the first line's middle, less the pixel JetBrains Mono's
+   capitals ride above it at this size. */
+.task-screen-title .task-check > span { align-self:start; margin-top:calc((var(--text-2xl) * 1.3 - 20px) / 2 - 1px) }
+/* The description, reminder and subtasks drop a pixel to sit level with the icons and boxes beside them, as a card's
+   title does. */
+#task-screen :is(textarea[name="details"],.task-screen-reminder-label,:is(.task-screen-subtask,.task-screen-subtask-draft) textarea,.task-screen-add-subtask>span:not(.task-check)) {
+  translate:0 1px
+}
 :is(.task-screen-subtask-group,.subtask-drag-ghost) .task-check {
   --task-check-inset:var(--space-3); margin-inline-start:calc(-1 * var(--task-check-inset)); padding-inline-start:var(--task-check-inset)
 }
@@ -4280,7 +4293,11 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   :root:not([data-platform="android"]) .sidebar-brand svg { justify-self:center; width:20px; height:20px }
   .sidebar-brand rect { fill:var(--primary-fill) }
   .sidebar-brand path { fill:none; stroke:var(--primary-ink); stroke-width:3; stroke-linecap:square; stroke-linejoin:miter }
-  :root:not([data-platform="android"]) .sidebar-brand span { transition:opacity var(--duration-fast) var(--ease) }
+  /* The name is set as the categories' names are, at the font's own line height and a pixel lower, so its capitals sit
+     level with the middle of the mark and of Search's lens: at the header's line height of 1 they draw a pixel higher. */
+  :root:not([data-platform="android"]) .sidebar-brand span {
+    line-height:normal; translate:0 1px; transition:opacity var(--duration-fast) var(--ease)
+  }
   /* A name cut short reads as broken, so in a sidebar too narrow for it, between the mark and Search, the mark stands
      alone. The header's content stops short of Search, so the room it needs is the mark's 40px column and the name,
      about 4.2em in a monospace font. */
@@ -4323,6 +4340,11 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
      column runs to there from inside the tab's 1px edge and its padding. */
   :root:not([data-platform="android"]) .category-tab-content {
     grid-template-columns:calc(var(--sidebar-control-size) - 1px - var(--space-2-5)) minmax(0,1fr); column-gap:0
+  }
+  /* JetBrains Mono sits high in its line box: centred on the row, a name's capitals and x-height ride about a pixel
+     above the middle of the icon beside it, so the names drop by that pixel to line up with the icons. */
+  :root:not([data-platform="android"]) :is(.category-tab-content>.category-name,.topbar .category-navigation>[data-action="settings"]>span) {
+    translate:0 1px
   }
   /* Collapsing keeps every icon where it was and lets the names narrow away and fade, so nothing jumps while the
      sidebar narrows. Collapsed tabs keep their names for screen readers. */

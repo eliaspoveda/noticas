@@ -1,4 +1,4 @@
-use super::actions::execute_share_action;
+use super::actions::{handle_unshare_or_delete_category, handle_unshare_or_delete_list};
 use super::invites::{invite_to_category_helper, invite_to_list_helper};
 use super::{
     find_cat_by_shared_id, find_cat_by_shared_id_mut, find_list_by_shared_id,
@@ -206,14 +206,16 @@ pub(crate) fn owner_upkeep(
             {
                 continue;
             }
-            let res = execute_share_action(
+            let res = handle_unshare_or_delete_category(
                 dir,
                 acc,
                 ws_key,
                 client,
                 token,
                 store,
-                &json!({ "type": "unshare_category", "sharedCategoryId": sc_id }),
+                &sc_id,
+                false,
+                now,
             );
             dirty |= serde_json::from_str::<Value>(&res)
                 .ok()
@@ -256,14 +258,16 @@ pub(crate) fn owner_upkeep(
         {
             continue;
         }
-        let res = execute_share_action(
+        let res = handle_unshare_or_delete_list(
             dir,
             acc,
             ws_key,
             client,
             token,
             store,
-            &json!({ "type": "unshare_list", "sharedId": sid }),
+            &sid,
+            false,
+            now,
         );
         dirty |= serde_json::from_str::<Value>(&res)
             .ok()

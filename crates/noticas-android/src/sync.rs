@@ -32,7 +32,7 @@ use std::path::Path;
 /// originals when changes were chosen one by one, stay as recovery copies on this device.
 pub(crate) fn resolve_conflict(dir: &Path, store: &mut LocalStore, acc: Option<&AccountState>, action: &Value, now: i64) -> String {
     const CHANGED: &str = "The workspace changed. Close this dialog and review the changes again.";
-    let (Some(a), Some(mut c)) = (acc, crate::conflict::read(dir, &acc.as_ref().map(|x| x.id.as_str()).unwrap_or(""))) else {
+    let (Some(a), Some(mut c)) = (acc, crate::conflict::read(dir, acc.as_ref().map(|x| x.id.as_str()).unwrap_or(""))) else {
         return err_json(CHANGED);
     };
     let device_ws = split_board(&store.workspace).0;

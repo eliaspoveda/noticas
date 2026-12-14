@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { bearerToken, corsHeaders } from '../_shared/http.ts';
 import { importVapidKeys, sendPush } from '../send-reminders/web-push.ts';
 import { type Deliver, inviteAddress, isListId, sendInviteEmail, type Store } from './invite-email.ts';
 import { goesByEmail, isNoticeKind, type NoticeStore, type Push, sendShareNotice } from './share-notice.ts';
@@ -26,12 +27,7 @@ const vapid = vapidPublic
   ? importVapidKeys(vapidPublic, Deno.env.get('VAPID_PRIVATE_KEY') ?? '', Deno.env.get('VAPID_SUBJECT') ?? '').catch(() => null)
   : Promise.resolve(null);
 
-const headers = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'authorization, apikey, x-client-info, content-type',
-  'Cache-Control': 'no-store',
-};
+const headers = corsHeaders('POST, OPTIONS');
 
 const store: Store = {
   async claim(senderId, listId, email) {
@@ -103,7 +99,7 @@ Deno.serve(async request => {
     return Response.json({ stopped: data === true }, { status: data === true ? 200 : 400, headers });
   }
 
-  const token = /^Bearer (\S+)$/i.exec(request.headers.get('Authorization') ?? '')?.[1];
+  const token = bearerToken(request);
   if (!token) return Response.json({ error: 'Sign in required' }, { status: 401, headers });
   const { data: { user }, error: authError } = await admin.auth.getUser(token);
   if (authError && (!authError.status || authError.status >= 500)) {

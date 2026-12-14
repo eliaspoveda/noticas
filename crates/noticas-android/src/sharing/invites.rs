@@ -1,8 +1,9 @@
 use super::rotation::{rotate_shared_category_key, rotate_shared_list_key, settle_owned_list};
 use super::{
-    copy_task_images, empty_image_folder, find_cat_by_shared_id, find_cat_by_shared_id_mut,
-    find_list_by_shared_id, find_list_by_shared_id_mut, format_share_http_error,
-    open_my_list_grant, own_reminders_map, sync_and_return_board, RemoteCtx, ShareCtx,
+    cat_pin, copy_task_images, empty_image_folder, find_cat_by_shared_id,
+    find_cat_by_shared_id_mut, find_list_by_shared_id, find_list_by_shared_id_mut,
+    format_share_http_error, list_pin, open_my_list_grant, own_reminders_map,
+    sync_and_return_board, RemoteCtx, ShareCtx,
 };
 use crate::http::SupabaseClient;
 use crate::{err_json, LocalStore};
@@ -16,7 +17,9 @@ use noticas_core::shared_crypto::{
 use noticas_core::shared_list::{
     shared_list_fits, stamp_shared_list, SHARED_CATEGORY_VERSION,
 };
-use noticas_remote::{cas_save_shared_category, CasSaveParams, CasSaveResult};
+use noticas_remote::{
+    cas_save_shared_category, CasSaveParams, CasSaveResult, CategoryMemberRow, SharedPin,
+};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
@@ -27,12 +30,7 @@ fn check_tofu_public_key(
     pub_key: &str,
 ) -> Result<(), String> {
     for cat in &ws.categories {
-        if let Some(members) = cat
-            .shared_category
-            .as_ref()
-            .and_then(|p| p.get("members"))
-            .and_then(|v| v.as_array())
-        {
+        if let Some(members) = cat_pin(cat).and_then(|p| p.members) {
             for m in members {
                 if m.get("pending").is_some_and(|v| !v.is_null()) {
                     continue;
@@ -50,12 +48,7 @@ fn check_tofu_public_key(
             }
         }
         for list in &cat.lists {
-            if let Some(members) = list
-                .shared
-                .as_ref()
-                .and_then(|p| p.get("members"))
-                .and_then(|v| v.as_array())
-            {
+            if let Some(members) = list_pin(list).and_then(|p| p.members) {
                 for m in members {
                     if m.get("pending").is_some_and(|v| !v.is_null()) {
                         continue;
@@ -97,17 +90,12 @@ pub(super) fn invite_to_list_helper(
         return Err("Role must be editor or viewer.".to_string());
     }
     let pin = find_list_by_shared_id(&store.workspace, sid)
-        .and_then(|l| l.shared.clone())
+        .and_then(list_pin)
         .ok_or_else(|| "Shared list not found.".to_string())?;
-    if pin.get("owner").and_then(|v| v.as_str()) != Some(acc.id.as_str()) {
+    if pin.owner != acc.id {
         return Err("Only the owner can invite people to this list.".to_string());
     }
-    if pin
-        .get("handedOver")
-        .and_then(|h| h.get("epoch"))
-        .and_then(|v| v.as_i64())
-        .is_some_and(|he| pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1) <= he)
-    {
+    if pin.handed_over.as_ref().is_some_and(|h| pin.epoch <= h.epoch) {
         rotate_shared_list_key(ctx, store, sid, &[])?;
     }
 
@@ -146,12 +134,8 @@ pub(super) fn invite_to_list_helper(
             .ok()
             .and_then(|v| v.get("sent").and_then(|b| b.as_bool()));
         if let Some(list_mut) = find_list_by_shared_id_mut(&mut store.workspace, sid) {
-            if let Some(obj) = list_mut.shared.as_mut().and_then(|v| v.as_object_mut()) {
-                let mut members = obj
-                    .get("members")
-                    .and_then(|v| v.as_array())
-                    .cloned()
-                    .unwrap_or_default();
+            if let Some(mut cur_pin) = list_pin(list_mut) {
+                let members = cur_pin.members.get_or_insert_with(Vec::new);
                 members.retain(|m| m.get("email").and_then(|v| v.as_str()) != Some(address.as_str()));
                 let mut entry = json!({
                     "id": format!("invite:{address}"),
@@ -166,7 +150,7 @@ pub(super) fn invite_to_list_helper(
                         .insert("emailed".to_string(), Value::Bool(sent));
                 }
                 members.push(entry);
-                obj.insert("members".to_string(), Value::Array(members));
+                list_mut.shared = Some(cur_pin.to_value());
             }
         }
         store.pending = true;
@@ -183,10 +167,9 @@ pub(super) fn invite_to_list_helper(
     }
 
     let pin_now = find_list_by_shared_id(&store.workspace, sid)
-        .and_then(|l| l.shared.clone())
+        .and_then(list_pin)
         .ok_or_else(|| "Shared list not found.".to_string())?;
-    let cur_epoch = pin_now.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
-    let (lkey, g_epoch, _) = open_my_list_grant(ctx, sid, &pin_now, cur_epoch)
+    let (lkey, g_epoch, _) = open_my_list_grant(ctx, sid, &pin_now, pin_now.epoch)
         .ok_or_else(|| "Could not open list key.".to_string())?;
 
     let grant = make_list_grant(
@@ -225,12 +208,8 @@ pub(super) fn invite_to_list_helper(
     }
 
     if let Some(list_mut) = find_list_by_shared_id_mut(&mut store.workspace, sid) {
-        if let Some(obj) = list_mut.shared.as_mut().and_then(|v| v.as_object_mut()) {
-            let mut members = obj
-                .get("members")
-                .and_then(|v| v.as_array())
-                .cloned()
-                .unwrap_or_default();
+        if let Some(mut cur_pin) = list_pin(list_mut) {
+            let members = cur_pin.members.get_or_insert_with(Vec::new);
             members.retain(|m| {
                 m.get("id").and_then(|v| v.as_str()) != Some(uid)
                     && m.get("email").and_then(|v| v.as_str()) != Some(address.as_str())
@@ -241,7 +220,7 @@ pub(super) fn invite_to_list_helper(
                 "role": role,
                 "publicKey": pub_key,
             }));
-            obj.insert("members".to_string(), Value::Array(members));
+            list_mut.shared = Some(cur_pin.to_value());
         }
     }
     let _ = client.invoke_function(
@@ -269,9 +248,9 @@ pub(super) fn invite_to_category_helper(
         return Err("Enter a valid email address.".to_string());
     }
     let pin = find_cat_by_shared_id(&store.workspace, sc_id)
-        .and_then(|c| c.shared_category.clone())
+        .and_then(cat_pin)
         .ok_or_else(|| "Shared category not found.".to_string())?;
-    if pin.get("owner").and_then(|v| v.as_str()) != Some(acc.id.as_str()) {
+    if pin.owner != acc.id {
         return Err("Only the owner can invite people to this category.".to_string());
     }
     let res = client
@@ -299,23 +278,15 @@ pub(super) fn invite_to_category_helper(
 
     let (Some(uid), Some(pub_key)) = (found_uid, found_pub) else {
         if let Some(cat_mut) = find_cat_by_shared_id_mut(&mut store.workspace, sc_id) {
-            if let Some(obj) = cat_mut
-                .shared_category
-                .as_mut()
-                .and_then(|v| v.as_object_mut())
-            {
-                let mut members = obj
-                    .get("members")
-                    .and_then(|v| v.as_array())
-                    .cloned()
-                    .unwrap_or_default();
+            if let Some(mut cur_pin) = cat_pin(cat_mut) {
+                let members = cur_pin.members.get_or_insert_with(Vec::new);
                 members.retain(|m| m.get("email").and_then(|v| v.as_str()) != Some(address.as_str()));
                 members.push(json!({
                     "id": format!("invite:{address}"),
                     "email": address,
                     "pending": now,
                 }));
-                obj.insert("members".to_string(), Value::Array(members));
+                cat_mut.shared_category = Some(cur_pin.to_value());
             }
         }
         store.pending = true;
@@ -335,28 +306,21 @@ pub(super) fn invite_to_category_helper(
         "/rest/v1/noticas_category_members?category_id=eq.{sc_id}&user_id=eq.{}&select=epoch,role,wrapped_key,signature",
         acc.id
     );
-    let Value::Array(mrows) = client
+    let raw_mrows = client
         .rest_get(token, &mrow_q)
-        .map_err(|e| format_share_http_error(&e))?
-    else {
-        return Err("Could not read category grant.".to_string());
-    };
+        .map_err(|e| format_share_http_error(&e))?;
+    let mrows = CategoryMemberRow::vec_from_value(raw_mrows)
+        .ok_or_else(|| "Could not read category grant.".to_string())?;
     let my_mrow = mrows
         .first()
         .ok_or_else(|| "Missing owner grant for category.".to_string())?;
-    let cur_epoch = my_mrow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
-    let floor = pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
+    let cur_epoch = my_mrow.epoch.unwrap_or(1);
+    let floor = pin.epoch;
     let (ckey, _, _) = open_list_grant(
         &keys.private_key,
         &keys.signing_public_key,
-        my_mrow
-            .get("wrapped_key")
-            .and_then(|v| v.as_str())
-            .unwrap_or(""),
-        my_mrow
-            .get("signature")
-            .and_then(|v| v.as_str())
-            .unwrap_or(""),
+        my_mrow.wrapped_key.as_deref().unwrap_or(""),
+        my_mrow.signature.as_deref().unwrap_or(""),
         floor,
         &GrantSubject {
             list_id: sc_id,
@@ -405,16 +369,8 @@ pub(super) fn invite_to_category_helper(
     }
 
     if let Some(cat_mut) = find_cat_by_shared_id_mut(&mut store.workspace, sc_id) {
-        if let Some(obj) = cat_mut
-            .shared_category
-            .as_mut()
-            .and_then(|v| v.as_object_mut())
-        {
-            let mut members = obj
-                .get("members")
-                .and_then(|v| v.as_array())
-                .cloned()
-                .unwrap_or_default();
+        if let Some(mut cur_pin) = cat_pin(cat_mut) {
+            let members = cur_pin.members.get_or_insert_with(Vec::new);
             members.retain(|m| {
                 m.get("id").and_then(|v| v.as_str()) != Some(uid)
                     && m.get("email").and_then(|v| v.as_str()) != Some(address.as_str())
@@ -424,8 +380,8 @@ pub(super) fn invite_to_category_helper(
                 "email": address,
                 "publicKey": pub_key,
             }));
-            obj.insert("members".to_string(), Value::Array(members));
-            obj.insert("joined".to_string(), Value::Bool(true));
+            cur_pin.extra.insert("joined".to_string(), Value::Bool(true));
+            cat_mut.shared_category = Some(cur_pin.to_value());
         }
     }
     store.pending = true;
@@ -562,12 +518,19 @@ pub(super) fn handle_share_list(
     let rems = own_reminders_map(&orig_list.tasks);
     let slot = &mut store.workspace.categories[ci].lists[li];
     slot.shared_id = Some(shared_id.clone());
-    slot.shared = Some(json!({
-        "owner": acc.id,
-        "signingKey": keys.signing_public_key,
-        "epoch": epoch,
-        "members": [],
-    }));
+    slot.shared = Some(
+        SharedPin {
+            owner: acc.id.clone(),
+            signing_key: keys.signing_public_key.clone(),
+            epoch,
+            members: Some(Vec::new()),
+            viewer: None,
+            category: None,
+            handed_over: None,
+            extra: Default::default(),
+        }
+        .to_value(),
+    );
     slot.reminders = rems;
     store.shared_lists.insert(
         shared_id.clone(),
@@ -635,28 +598,28 @@ pub(super) fn handle_list_members(
     let Some(list) = find_list_by_shared_id(&store.workspace, sid).cloned() else {
         return err_json("Shared list not found.");
     };
-    let Some(pin) = list.shared.clone() else {
+    let Some(pin) = list_pin(&list) else {
         return err_json("Missing shared metadata.");
     };
-    let owner = pin.get("owner").and_then(|v| v.as_str()).unwrap_or("");
     let called = fetch_names_map(client, token, "noticas_list_names", "p_list_id", sid);
-    if owner != acc.id {
+    if pin.owner != acc.id {
         let owner_email = client
             .rpc(token, "noticas_list_owner_email", &json!({ "p_list_id": sid }))
             .ok()
             .and_then(|v| v.as_str().map(|s| s.to_string()))
-            .or_else(|| pin.get("email").and_then(|v| v.as_str()).map(|s| s.to_string()))
+            .or_else(|| {
+                pin.extra
+                    .get("email")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+            })
             .unwrap_or_default();
-        let role = if pin.get("viewer").and_then(|v| v.as_bool()).unwrap_or(false) {
-            "viewer"
-        } else {
-            "editor"
-        };
+        let role = if pin.is_viewer() { "viewer" } else { "editor" };
         return json!({
             "ok": true,
             "isOwner": false,
             "ownerEmail": owner_email,
-            "ownerName": called.get(owner).cloned().unwrap_or_default(),
+            "ownerName": called.get(&pin.owner).cloned().unwrap_or_default(),
             "role": role,
             "inCategory": in_shared_category(&list),
         })
@@ -667,10 +630,8 @@ pub(super) fn handle_list_members(
     let mrows = settle_owned_list(ctx, store, sid, &pin, true);
 
     let final_record = find_list_by_shared_id(&store.workspace, sid)
-        .and_then(|l| l.shared.as_ref())
-        .and_then(|p| p.get("members"))
-        .and_then(|v| v.as_array())
-        .cloned()
+        .and_then(list_pin)
+        .and_then(|p| p.members)
         .unwrap_or_default();
 
     let members_out: Vec<Value> = final_record
@@ -681,15 +642,13 @@ pub(super) fn handle_list_members(
             let role = m.get("role").and_then(|v| v.as_str()).unwrap_or("editor");
             let pending = m.get("pending").is_some_and(|v| !v.is_null());
             let removing = m.get("removing").is_some_and(|v| !v.is_null());
-            let row = mrows
-                .iter()
-                .find(|r| r.get("user_id").and_then(|v| v.as_str()) == Some(mid));
+            let row = mrows.iter().find(|r| r.user_id.as_deref() == Some(mid));
             let state = if removing {
                 "removing"
             } else if pending {
                 "pending"
             } else if let Some(r) = row {
-                if r.get("accepted_at").is_some_and(|v| !v.is_null()) {
+                if r.is_accepted() {
                     "accepted"
                 } else {
                     "invited"
@@ -785,15 +744,15 @@ pub(super) fn handle_remove_list_member(
     let Some(list) = find_list_by_shared_id(&store.workspace, sid).cloned() else {
         return err_json("Shared list not found.");
     };
-    let Some(pin) = list.shared.as_ref() else {
+    let Some(pin) = list_pin(&list) else {
         return err_json("Missing shared metadata.");
     };
-    if pin.get("owner").and_then(|v| v.as_str()) != Some(acc.id.as_str()) {
+    if pin.owner != acc.id {
         return err_json("Only the owner can remove members.");
     }
     let member = pin
-        .get("members")
-        .and_then(|v| v.as_array())
+        .members
+        .as_deref()
         .and_then(|arr| {
             arr.iter()
                 .find(|m| m.get("id").and_then(|v| v.as_str()) == Some(member_id))
@@ -812,12 +771,11 @@ pub(super) fn handle_remove_list_member(
             return err_json(&format_share_http_error(&e));
         }
         if let Some(lm) = find_list_by_shared_id_mut(&mut store.workspace, sid) {
-            if let Some(Value::Array(arr)) = lm
-                .shared
-                .as_mut()
-                .and_then(|p| p.get_mut("members"))
-            {
-                arr.retain(|x| x.get("id").and_then(|v| v.as_str()) != Some(member_id));
+            if let Some(mut cur_pin) = list_pin(lm) {
+                if let Some(ref mut arr) = cur_pin.members {
+                    arr.retain(|x| x.get("id").and_then(|v| v.as_str()) != Some(member_id));
+                }
+                lm.shared = Some(cur_pin.to_value());
             }
         }
         store.pending = true;
@@ -992,12 +950,19 @@ pub(super) fn handle_share_category(
             sort_order: l.sort_order.clone(),
             tasks: l.tasks.clone(),
             shared_id: Some(sid),
-            shared: Some(json!({
-                "category": sc_id,
-                "owner": acc.id,
-                "signingKey": keys.signing_public_key,
-                "epoch": 1,
-            })),
+            shared: Some(
+                SharedPin {
+                    owner: acc.id.clone(),
+                    signing_key: keys.signing_public_key.clone(),
+                    epoch: 1,
+                    members: None,
+                    viewer: None,
+                    category: Some(sc_id.clone()),
+                    handed_over: None,
+                    extra: Default::default(),
+                }
+                .to_value(),
+            ),
             reminders: own_reminders_map(&l.tasks),
             sharing: None,
             unavailable: None,
@@ -1063,12 +1028,19 @@ pub(super) fn handle_share_category(
     }
 
     store.workspace.categories[ci].shared_category_id = Some(sc_id.clone());
-    store.workspace.categories[ci].shared_category = Some(json!({
-        "owner": acc.id,
-        "signingKey": keys.signing_public_key,
-        "epoch": epoch,
-        "members": [],
-    }));
+    store.workspace.categories[ci].shared_category = Some(
+        SharedPin {
+            owner: acc.id.clone(),
+            signing_key: keys.signing_public_key.clone(),
+            epoch,
+            members: Some(Vec::new()),
+            viewer: None,
+            category: None,
+            handed_over: None,
+            extra: Default::default(),
+        }
+        .to_value(),
+    );
     store.workspace.categories[ci].lists = new_list_ptrs;
     store.shared_categories.insert(sc_id.clone(), cat_content);
     store.pending = true;
@@ -1135,12 +1107,11 @@ pub(super) fn handle_category_members(
     let Some(cat) = find_cat_by_shared_id(&store.workspace, sc_id).cloned() else {
         return err_json("Shared category not found.");
     };
-    let Some(pin) = cat.shared_category.clone() else {
+    let Some(pin) = cat_pin(&cat) else {
         return err_json("Missing shared category metadata.");
     };
-    let owner = pin.get("owner").and_then(|v| v.as_str()).unwrap_or("");
     let called = fetch_names_map(client, token, "noticas_category_names", "p_category_id", sc_id);
-    if owner != acc.id {
+    if pin.owner != acc.id {
         let owner_email = client
             .rpc(
                 token,
@@ -1154,16 +1125,12 @@ pub(super) fn handle_category_members(
             "ok": true,
             "isOwner": false,
             "ownerEmail": owner_email,
-            "ownerName": called.get(owner).cloned().unwrap_or_default(),
+            "ownerName": called.get(&pin.owner).cloned().unwrap_or_default(),
         })
         .to_string();
     }
 
-    let record_snapshot = pin
-        .get("members")
-        .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
+    let record_snapshot = pin.members.clone().unwrap_or_default();
     for m in &record_snapshot {
         if m.get("pending").is_some_and(|v| !v.is_null()) {
             let em = m.get("email").and_then(|v| v.as_str()).unwrap_or("");
@@ -1172,20 +1139,19 @@ pub(super) fn handle_category_members(
             }
         }
     }
-    let mrows = match client.rest_get(
-        token,
-        &format!(
-            "/rest/v1/noticas_category_members?category_id=eq.{sc_id}&select=user_id,accepted_at"
-        ),
-    ) {
-        Ok(Value::Array(a)) => a,
-        _ => Vec::new(),
-    };
+    let mrows = client
+        .rest_get(
+            token,
+            &format!(
+                "/rest/v1/noticas_category_members?category_id=eq.{sc_id}&select=user_id,accepted_at"
+            ),
+        )
+        .ok()
+        .and_then(CategoryMemberRow::vec_from_value)
+        .unwrap_or_default();
     let final_record = find_cat_by_shared_id(&store.workspace, sc_id)
-        .and_then(|c| c.shared_category.as_ref())
-        .and_then(|p| p.get("members"))
-        .and_then(|v| v.as_array())
-        .cloned()
+        .and_then(cat_pin)
+        .and_then(|p| p.members)
         .unwrap_or_default();
     let members_out: Vec<Value> = final_record
         .iter()
@@ -1193,13 +1159,11 @@ pub(super) fn handle_category_members(
             let mid = m.get("id").and_then(|v| v.as_str()).unwrap_or("");
             let em = m.get("email").and_then(|v| v.as_str()).unwrap_or("");
             let pending = m.get("pending").is_some_and(|v| !v.is_null());
-            let row = mrows
-                .iter()
-                .find(|r| r.get("user_id").and_then(|v| v.as_str()) == Some(mid));
+            let row = mrows.iter().find(|r| r.user_id.as_deref() == Some(mid));
             let state = if pending {
                 "pending"
             } else if let Some(r) = row {
-                if r.get("accepted_at").is_some_and(|v| !v.is_null()) {
+                if r.is_accepted() {
                     "accepted"
                 } else {
                     "invited"
@@ -1237,15 +1201,15 @@ pub(super) fn handle_remove_category_member(
     let Some(cat) = find_cat_by_shared_id(&store.workspace, sc_id).cloned() else {
         return err_json("Shared category not found.");
     };
-    let Some(pin) = cat.shared_category.as_ref() else {
+    let Some(pin) = cat_pin(&cat) else {
         return err_json("Missing shared category metadata.");
     };
-    if pin.get("owner").and_then(|v| v.as_str()) != Some(acc.id.as_str()) {
+    if pin.owner != acc.id {
         return err_json("Only the owner can remove members.");
     }
     let member = pin
-        .get("members")
-        .and_then(|v| v.as_array())
+        .members
+        .as_deref()
         .and_then(|arr| {
             arr.iter()
                 .find(|m| m.get("id").and_then(|v| v.as_str()) == Some(member_id))
@@ -1264,12 +1228,11 @@ pub(super) fn handle_remove_category_member(
             return err_json(&format_share_http_error(&e));
         }
         if let Some(cm) = find_cat_by_shared_id_mut(&mut store.workspace, sc_id) {
-            if let Some(Value::Array(arr)) = cm
-                .shared_category
-                .as_mut()
-                .and_then(|p| p.get_mut("members"))
-            {
-                arr.retain(|x| x.get("id").and_then(|v| v.as_str()) != Some(member_id));
+            if let Some(mut cur_pin) = cat_pin(cm) {
+                if let Some(ref mut arr) = cur_pin.members {
+                    arr.retain(|x| x.get("id").and_then(|v| v.as_str()) != Some(member_id));
+                }
+                cm.shared_category = Some(cur_pin.to_value());
             }
         }
         store.pending = true;

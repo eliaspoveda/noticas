@@ -7,9 +7,9 @@ use super::invites::{
 };
 use super::offers::{handle_accept_offer, handle_decline_offer, handle_offers, AcceptOfferReq};
 use super::{
-    capture_local_shared_snapshot, collect_workspace_ids_except, copy_task_images,
+    capture_local_shared_snapshot, cat_pin, collect_workspace_ids_except, copy_task_images,
     empty_image_folder, find_cat_by_shared_id_mut, find_list_by_shared_id, format_share_http_error,
-    format_sync_row_error, open_account_key_bundle, strip_at_and_apply_reminders,
+    format_sync_row_error, list_pin, open_account_key_bundle, strip_at_and_apply_reminders,
     sync_and_return_board, sync_and_return_board_from, ShareCtx, ShareSession,
 };
 use crate::http::SupabaseClient;
@@ -244,13 +244,7 @@ fn handle_leave_list(
     if in_shared_category(&list) {
         return err_json("Leave the shared category to leave this list.");
     }
-    if list
-        .shared
-        .as_ref()
-        .and_then(|p| p.get("owner"))
-        .and_then(|v| v.as_str())
-        == Some(acc.id.as_str())
-    {
+    if list_pin(&list).is_some_and(|p| p.owner == acc.id) {
         return err_json(
             "Owners cannot leave a shared list. Stop sharing or transfer ownership instead.",
         );
@@ -304,13 +298,7 @@ pub(super) fn handle_unshare_or_delete_list(
     if in_shared_category(&list) {
         return err_json("Manage sharing from the shared category.");
     }
-    if list
-        .shared
-        .as_ref()
-        .and_then(|p| p.get("owner"))
-        .and_then(|v| v.as_str())
-        != Some(acc.id.as_str())
-    {
+    if list_pin(&list).is_none_or(|p| p.owner != acc.id) {
         return err_json("Only the owner can perform this action.");
     }
     // Hydrate latest before taking back / deleting, then re-locate by sharedId so stale indices
@@ -335,13 +323,7 @@ pub(super) fn handle_unshare_or_delete_list(
     if in_shared_category(&latest_list) {
         return err_json("Manage sharing from the shared category.");
     }
-    if latest_list
-        .shared
-        .as_ref()
-        .and_then(|p| p.get("owner"))
-        .and_then(|v| v.as_str())
-        != Some(acc.id.as_str())
-    {
+    if list_pin(&latest_list).is_none_or(|p| p.owner != acc.id) {
         return err_json("Only the owner can perform this action.");
     }
 
@@ -447,13 +429,7 @@ fn handle_leave_category(
     else {
         return err_json("Shared category not found.");
     };
-    if store.workspace.categories[ci]
-        .shared_category
-        .as_ref()
-        .and_then(|p| p.get("owner"))
-        .and_then(|v| v.as_str())
-        == Some(acc.id.as_str())
-    {
+    if cat_pin(&store.workspace.categories[ci]).is_some_and(|p| p.owner == acc.id) {
         return err_json("Owners cannot leave a shared category. Stop sharing or delete it instead.");
     }
     let snap = capture_local_shared_snapshot(&store.workspace);
@@ -505,13 +481,7 @@ pub(super) fn handle_unshare_or_delete_category(
     else {
         return err_json("Shared category not found.");
     };
-    if store.workspace.categories[ci]
-        .shared_category
-        .as_ref()
-        .and_then(|p| p.get("owner"))
-        .and_then(|v| v.as_str())
-        != Some(acc.id.as_str())
-    {
+    if cat_pin(&store.workspace.categories[ci]).is_none_or(|p| p.owner != acc.id) {
         return err_json("Only the owner can perform this action.");
     }
     let snap = capture_local_shared_snapshot(&store.workspace);
@@ -526,13 +496,7 @@ pub(super) fn handle_unshare_or_delete_category(
     else {
         return err_json("Shared category not found.");
     };
-    if store.workspace.categories[ci]
-        .shared_category
-        .as_ref()
-        .and_then(|p| p.get("owner"))
-        .and_then(|v| v.as_str())
-        != Some(acc.id.as_str())
-    {
+    if cat_pin(&store.workspace.categories[ci]).is_none_or(|p| p.owner != acc.id) {
         return err_json("Only the owner can perform this action.");
     }
 

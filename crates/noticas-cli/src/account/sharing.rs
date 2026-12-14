@@ -16,7 +16,8 @@ use noticas_core::shared_list::{merge_shared_list, read_shared_list};
 use noticas_remote::{
     cas_save_shared_list, decrypt_and_read_category_row, decrypt_and_read_list_row,
     is_not_allowed_error, open_category_grant_from_row, open_list_grant_from_row, CasSaveParams,
-    CasSaveResult, CategoryGrantOpen, ListGrantOpen, MemberIdentity,
+    CasSaveResult, CategoryGrantOpen, CategoryMemberRow, ListGrantOpen, ListMemberRow,
+    MemberIdentity, SharedCategoryRow, SharedListRow, SharedPin,
 };
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -413,11 +414,13 @@ pub(super) fn save_shared_list_with_retry(
             clashes: 0,
             retried: false,
         },
-        Ok(CasSaveResult::Conflict(crow)) => {
-            let cep = crow
-                .get("epoch")
-                .and_then(|v| v.as_i64())
-                .unwrap_or(req.row_epoch);
+        Ok(CasSaveResult::Conflict(crow_val)) => {
+            let Some(crow) = SharedListRow::from_value(&crow_val) else {
+                return SharedSaveOutcome::PendingKept {
+                    message: retry_later_note,
+                };
+            };
+            let cep = crow.epoch.unwrap_or(req.row_epoch);
             let ck: Option<Zeroizing<[u8; 32]>> = if cep == req.save_epoch {
                 Some(Zeroizing::new(*req.save_key))
             } else if cep == req.row_epoch {
@@ -441,8 +444,7 @@ pub(super) fn save_shared_list_with_retry(
             };
             let crev = dec.revision;
             let cgen = crow
-                .get("generation")
-                .and_then(|v| v.as_u64())
+                .generation
                 .map(|g| g.max(dec.generation))
                 .unwrap_or_else(|| dec.generation.max(req.expected_gen + 1));
             let clean_cloud = dec.content;
@@ -555,8 +557,10 @@ pub(super) fn hydrate_shared_state(
     let mut cat_epochs: HashMap<String, i64> = HashMap::new();
     let mut aside_lists: Vec<(String, List)> = Vec::new();
     for cat in &mut workspace.categories {
-        let (Some(sc_id), Some(pin)) = (cat.shared_category_id.clone(), cat.shared_category.clone())
-        else {
+        let (Some(sc_id), Some(pin)) = (
+            cat.shared_category_id.clone(),
+            cat.shared_category.as_ref().and_then(SharedPin::from_value),
+        ) else {
             continue;
         };
         let rec_name = format!("category.{sc_id}");
@@ -566,7 +570,7 @@ pub(super) fn hydrate_shared_state(
             .as_ref()
             .and_then(|r| r.get("epoch"))
             .and_then(|v| v.as_i64())
-            .unwrap_or_else(|| pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1));
+            .unwrap_or(pin.epoch);
 
         if synced {
             let crow_q = format!(
@@ -576,19 +580,18 @@ pub(super) fn hydrate_shared_state(
                 "/rest/v1/noticas_category_members?category_id=eq.{sc_id}&user_id=eq.{}&select=category_id,user_id,epoch,role,wrapped_key,signature",
                 ctx.account.id
             );
-            if let Ok(Value::Array(crows)) = ctx.client.rest_get(ctx.token, &crow_q) {
-                if let Some(crow) = crows.first() {
-                    let epoch = crow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
-                    let floor = pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
-                    let owner = pin.get("owner").and_then(|v| v.as_str()).unwrap_or("");
-                    let signing_key = pin
-                        .get("signingKey")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("");
+            if let Ok(raw_crows) = ctx.client.rest_get(ctx.token, &crow_q) {
+                if let Some(crow) = SharedCategoryRow::vec_from_value(raw_crows)
+                    .and_then(|v| v.into_iter().next())
+                {
+                    let epoch = crow.epoch.unwrap_or(1);
+                    let floor = pin.epoch;
                     let mut ckey: Option<Zeroizing<[u8; 32]>> = None;
 
-                    if let Ok(Value::Array(mrows)) = ctx.client.rest_get(ctx.token, &mrow_q) {
-                        if let Some(mrow) = mrows.first() {
+                    if let Ok(raw_mrows) = ctx.client.rest_get(ctx.token, &mrow_q) {
+                        if let Some(mrow) = CategoryMemberRow::vec_from_value(raw_mrows)
+                            .and_then(|v| v.into_iter().next())
+                        {
                             if let (Some(sk), Some(mp)) = (my_secret.as_ref(), my_pub) {
                                 if let Some((k, _, _)) = open_category_grant_from_row(
                                     &MemberIdentity {
@@ -598,12 +601,12 @@ pub(super) fn hydrate_shared_state(
                                     },
                                     &CategoryGrantOpen {
                                         category_id: &sc_id,
-                                        owner_id: owner,
-                                        signing_key,
+                                        owner_id: &pin.owner,
+                                        signing_key: &pin.signing_key,
                                         floor,
                                         fallback_epoch: epoch,
                                     },
-                                    mrow,
+                                    &mrow,
                                 ) {
                                     ckey = Some(k);
                                 }
@@ -621,7 +624,7 @@ pub(super) fn hydrate_shared_state(
                     }
                     if let Some(k) = ckey {
                         if let Some(dec) =
-                            decrypt_and_read_category_row(&k, &sc_id, crow, epoch, floor)
+                            decrypt_and_read_category_row(&k, &sc_id, &crow, epoch, floor)
                         {
                             cat_epoch = dec.epoch;
                             cat_content = Some(dec.content.clone());
@@ -681,12 +684,19 @@ pub(super) fn hydrate_shared_state(
                         sort_order: None,
                         tasks: Vec::new(),
                         shared_id: Some(lid.to_string()),
-                        shared: Some(json!({
-                            "category": sc_id,
-                            "owner": pin.get("owner").and_then(|v| v.as_str()).unwrap_or(""),
-                            "signingKey": pin.get("signingKey").and_then(|v| v.as_str()).unwrap_or(""),
-                            "epoch": cat_epoch,
-                        })),
+                        shared: Some(
+                            SharedPin {
+                                owner: pin.owner.clone(),
+                                signing_key: pin.signing_key.clone(),
+                                epoch: cat_epoch,
+                                members: None,
+                                viewer: None,
+                                category: Some(sc_id.clone()),
+                                handed_over: None,
+                                extra: Default::default(),
+                            }
+                            .to_value(),
+                        ),
                         reminders: None,
                         sharing: None,
                         unavailable: None,
@@ -740,16 +750,14 @@ pub(super) fn hydrate_shared_state(
 
     // 2. Collect all shared lists (standalone + inside shared categories)
     let ids_snapshot = short_ids(workspace);
-    let mut shared_refs: Vec<(String, String, Value, bool)> = Vec::new();
+    let mut shared_refs: Vec<(String, String, SharedPin, bool)> = Vec::new();
     for cat in &workspace.categories {
         for list in &cat.lists {
-            if let (Some(sid), Some(pin)) = (&list.shared_id, &list.shared) {
-                shared_refs.push((
-                    list.id.clone(),
-                    sid.clone(),
-                    pin.clone(),
-                    in_shared_category(list),
-                ));
+            if let (Some(sid), Some(pin)) = (
+                &list.shared_id,
+                list.shared.as_ref().and_then(SharedPin::from_value),
+            ) {
+                shared_refs.push((list.id.clone(), sid.clone(), pin, in_shared_category(list)));
             }
         }
     }
@@ -772,9 +780,7 @@ pub(super) fn hydrate_shared_state(
             .and_then(|r| r.get("role"))
             .and_then(|v| v.as_str())
             .map(|s| s.to_string());
-        if cached_role.is_none()
-            && pin.get("viewer").and_then(|v| v.as_bool()) == Some(true)
-        {
+        if cached_role.is_none() && pin.is_viewer() {
             cached_role = Some("viewer".to_string());
         }
         let mut list_key: Option<Zeroizing<[u8; 32]>> = cached
@@ -786,7 +792,7 @@ pub(super) fn hydrate_shared_state(
             .as_ref()
             .and_then(|r| r.get("epoch"))
             .and_then(|v| v.as_i64())
-            .unwrap_or_else(|| pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1));
+            .unwrap_or(pin.epoch);
 
         let mut pending_content = readable(cached.as_ref().and_then(|r| r.get("pending")));
 
@@ -795,11 +801,14 @@ pub(super) fn hydrate_shared_state(
                 "/rest/v1/noticas_shared_lists?id=eq.{sid}&select=id,owner_id,epoch,revision,generation,ciphertext"
             );
             if let Ok(Value::Array(lrows)) = ctx.client.rest_get(ctx.token, &list_q) {
-                if let Some(lrow) = lrows.first() {
-                    out.rows.insert(sid.clone(), lrow.clone());
-                    let epoch = lrow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
+                if let Some(lrow_val) = lrows.first() {
+                    let Some(lrow) = SharedListRow::from_value(lrow_val) else {
+                        continue;
+                    };
+                    out.rows.insert(sid.clone(), lrow_val.clone());
+                    let epoch = lrow.epoch.unwrap_or(1);
                     epoch_val = epoch;
-                    let floor = pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
+                    let floor = pin.epoch;
 
                     if *in_cat {
                         if let Some(kmap) = category_list_keys.get(sid) {
@@ -817,10 +826,11 @@ pub(super) fn hydrate_shared_state(
                             "/rest/v1/noticas_list_members?list_id=eq.{sid}&user_id=eq.{}&select=list_id,user_id,epoch,role,wrapped_key,signature",
                             ctx.account.id
                         );
-                        if let Ok(Value::Array(grows)) = ctx.client.rest_get(ctx.token, &grant_q) {
-                            if let Some(grow) = grows.first() {
-                                let role =
-                                    grow.get("role").and_then(|v| v.as_str()).unwrap_or("editor");
+                        if let Ok(raw_grows) = ctx.client.rest_get(ctx.token, &grant_q) {
+                            if let Some(grow) = ListMemberRow::vec_from_value(raw_grows)
+                                .and_then(|v| v.into_iter().next())
+                            {
+                                let role = grow.role.as_deref().unwrap_or("editor");
                                 cached_role = Some(role.to_string());
                                 if let (Some(sk), Some(mp)) = (my_secret.as_ref(), my_pub) {
                                     if let Some((k, _, _)) = open_list_grant_from_row(
@@ -834,7 +844,7 @@ pub(super) fn hydrate_shared_state(
                                             pin,
                                             fallback_epoch: epoch,
                                         },
-                                        grow,
+                                        &grow,
                                     ) {
                                         list_key = Some(k);
                                     }
@@ -844,11 +854,11 @@ pub(super) fn hydrate_shared_state(
                     }
 
                     if let Some(ref k) = list_key {
-                        let rev = lrow.get("revision").and_then(|v| v.as_str()).unwrap_or("");
-                        let gen = lrow.get("generation").and_then(|v| v.as_u64()).unwrap_or(1);
+                        let rev = lrow.revision.as_deref().unwrap_or("");
+                        let gen = lrow.generation.unwrap_or(1);
                         let short = short_of(&ids_snapshot, board_list_id);
                         let (save_epoch, save_key) = if *in_cat {
-                            let sc_id = pin.get("category").and_then(|v| v.as_str()).unwrap_or("");
+                            let sc_id = pin.category.as_deref().unwrap_or("");
                             let target_ep = cat_epochs.get(sc_id).copied().unwrap_or(epoch);
                             if target_ep > epoch {
                                 if let Some(nk) = category_list_keys
@@ -888,7 +898,7 @@ pub(super) fn hydrate_shared_state(
 
                             if cached_rev != Some(rev) && gen >= cached_gen {
                                 let Some(dec) =
-                                    decrypt_and_read_list_row(k, sid, lrow, epoch, floor, now)
+                                    decrypt_and_read_list_row(k, sid, &lrow, epoch, floor, now)
                                 else {
                                     stuck_sids.insert(sid.clone());
                                     continue;
@@ -1023,7 +1033,7 @@ pub(super) fn hydrate_shared_state(
                                     ) {
                                         *rescue_ws_changed = true;
                                     }
-                                    let mut updated_row = lrow.clone();
+                                    let mut updated_row = lrow_val.clone();
                                     if let Some(o) = updated_row.as_object_mut() {
                                         o.insert(
                                             "revision".to_string(),
@@ -1077,7 +1087,7 @@ pub(super) fn hydrate_shared_state(
                                     ) {
                                         *rescue_ws_changed = true;
                                     }
-                                    let mut updated_row = lrow.clone();
+                                    let mut updated_row = lrow_val.clone();
                                     if let Some(o) = updated_row.as_object_mut() {
                                         o.insert(
                                             "revision".to_string(),
@@ -1123,7 +1133,7 @@ pub(super) fn hydrate_shared_state(
                         // never shown or saved from what this computer kept.
                         content = None;
                         if let Some(dec) =
-                            decrypt_and_read_list_row(k, sid, lrow, epoch, floor, now)
+                            decrypt_and_read_list_row(k, sid, &lrow, epoch, floor, now)
                         {
                             out.keys.insert(sid.clone(), (k.clone(), dec.epoch));
                             content = Some(dec.content.clone());
@@ -1144,7 +1154,7 @@ pub(super) fn hydrate_shared_state(
         if let Some(k) = list_key {
             out.keys.entry(sid.clone()).or_insert((k.clone(), epoch_val));
             if *in_cat {
-                let sc_id = pin.get("category").and_then(|v| v.as_str()).unwrap_or("");
+                let sc_id = pin.category.as_deref().unwrap_or("");
                 let target_ep = cat_epochs.get(sc_id).copied().unwrap_or(epoch_val);
                 if target_ep > epoch_val {
                     if let Some(nk) = category_list_keys

@@ -18,7 +18,7 @@ use noticas_core::reminders::now_unix_ms;
 use noticas_core::seeded::{is_starter_image, random_uuid};
 use noticas_remote::{
     open_account_key_bundle_from_session, open_member_category_grant, open_member_list_grant,
-    CategoryGrantOpen, ListGrantOpen, MemberIdentity,
+    CategoryGrantOpen, ListGrantOpen, MemberIdentity, SharedPin,
 };
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
@@ -434,10 +434,18 @@ pub(super) fn find_cat_by_shared_id<'a>(ws: &'a Workspace, sc_id: &str) -> Optio
         .find(|c| c.shared_category_id.as_deref() == Some(sc_id))
 }
 
+pub(super) fn list_pin(list: &List) -> Option<SharedPin> {
+    list.shared.as_ref().and_then(SharedPin::from_value)
+}
+
+pub(super) fn cat_pin(cat: &Category) -> Option<SharedPin> {
+    cat.shared_category.as_ref().and_then(SharedPin::from_value)
+}
+
 pub(super) fn open_my_list_grant(
     ctx: &RemoteCtx<'_>,
     sid: &str,
-    pin: &Value,
+    pin: &SharedPin,
     expected_epoch: i64,
 ) -> Option<(Zeroizing<[u8; 32]>, i64, String)> {
     open_member_list_grant(

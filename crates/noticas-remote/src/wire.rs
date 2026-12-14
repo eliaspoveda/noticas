@@ -8,13 +8,11 @@ pub struct SharedListRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub category_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub epoch: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub generation: Option<i64>,
+    pub generation: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ciphertext: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -23,10 +21,26 @@ pub struct SharedListRow {
     pub deleted_at: Option<String>,
 }
 
+impl SharedListRow {
+    pub fn from_value(v: &Value) -> Option<Self> {
+        serde_json::from_value(v.clone()).ok()
+    }
+
+    pub fn vec_from_value(v: Value) -> Option<Vec<Self>> {
+        serde_json::from_value(v).ok()
+    }
+
+    pub fn is_deleted(&self) -> bool {
+        self.deleted_at.is_some()
+    }
+
+    pub fn is_rotation_due(&self) -> bool {
+        self.rotation_due == Some(true)
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SharedCategoryRow {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -34,11 +48,25 @@ pub struct SharedCategoryRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub generation: Option<i64>,
+    pub generation: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ciphertext: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rotation_due: Option<bool>,
+}
+
+impl SharedCategoryRow {
+    pub fn from_value(v: &Value) -> Option<Self> {
+        serde_json::from_value(v.clone()).ok()
+    }
+
+    pub fn vec_from_value(v: Value) -> Option<Vec<Self>> {
+        serde_json::from_value(v).ok()
+    }
+
+    pub fn is_rotation_due(&self) -> bool {
+        self.rotation_due == Some(true)
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -59,6 +87,20 @@ pub struct ListMemberRow {
     pub accepted_at: Option<String>,
 }
 
+impl ListMemberRow {
+    pub fn from_value(v: &Value) -> Option<Self> {
+        serde_json::from_value(v.clone()).ok()
+    }
+
+    pub fn vec_from_value(v: Value) -> Option<Vec<Self>> {
+        serde_json::from_value(v).ok()
+    }
+
+    pub fn is_accepted(&self) -> bool {
+        self.accepted_at.is_some()
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CategoryMemberRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -77,11 +119,31 @@ pub struct CategoryMemberRow {
     pub accepted_at: Option<String>,
 }
 
+impl CategoryMemberRow {
+    pub fn from_value(v: &Value) -> Option<Self> {
+        serde_json::from_value(v.clone()).ok()
+    }
+
+    pub fn vec_from_value(v: Value) -> Option<Vec<Self>> {
+        serde_json::from_value(v).ok()
+    }
+
+    pub fn is_accepted(&self) -> bool {
+        self.accepted_at.is_some()
+    }
+}
+
+fn default_epoch_one() -> i64 {
+    1
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HandedOverPin {
+    #[serde(default)]
     pub owner: String,
-    #[serde(rename = "signingKey")]
+    #[serde(default, rename = "signingKey")]
     pub signing_key: String,
+    #[serde(default = "default_epoch_one")]
     pub epoch: i64,
 }
 
@@ -91,9 +153,11 @@ fn is_not_true(v: &Option<bool>) -> bool {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SharedPin {
+    #[serde(default)]
     pub owner: String,
-    #[serde(rename = "signingKey")]
+    #[serde(default, rename = "signingKey")]
     pub signing_key: String,
+    #[serde(default = "default_epoch_one")]
     pub epoch: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub members: Option<Vec<Value>>,
@@ -114,6 +178,10 @@ impl SharedPin {
 
     pub fn to_value(&self) -> Value {
         serde_json::to_value(self).unwrap_or(Value::Null)
+    }
+
+    pub fn is_viewer(&self) -> bool {
+        self.viewer == Some(true)
     }
 
     pub fn signer_for_epoch(&self, grant_epoch: i64) -> (&str, &str) {

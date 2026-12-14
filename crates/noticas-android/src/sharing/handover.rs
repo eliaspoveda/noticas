@@ -1,33 +1,37 @@
 use super::hydrate::hydrate_and_sync_shared;
 use super::rotation::rotate_shared_list_key;
 use super::{
-    capture_local_shared_snapshot, find_list_by_shared_id, format_share_http_error,
+    capture_local_shared_snapshot, find_list_by_shared_id, format_share_http_error, list_pin,
     open_my_list_grant, ShareCtx,
 };
 use crate::http::SupabaseClient;
 use crate::{err_json, LocalStore};
 use noticas_core::crypto::is_account_public_key;
 use noticas_core::shared_crypto::{make_list_handover, open_list_handover, HandoverMember};
+use noticas_remote::{HandedOverPin, SharedPin};
 use serde_json::{json, Value};
 
 pub(super) fn follow_handovers(
     client: &SupabaseClient,
     token: &str,
     sid: &str,
-    pin: &Value,
+    pin: &SharedPin,
     target_owner: &str,
-) -> Option<(Value, Vec<HandoverMember>)> {
+) -> Option<(SharedPin, Vec<HandoverMember>)> {
     let q = format!(
         "/rest/v1/noticas_list_handovers?list_id=eq.{sid}&select=epoch,from_owner,to_owner,payload,signature"
     );
     let Value::Array(rows) = client.rest_get(token, &q).ok()? else {
         return None;
     };
-    let mut cur_owner = pin.get("owner").and_then(|v| v.as_str())?.to_string();
-    let mut cur_skey = pin.get("signingKey").and_then(|v| v.as_str())?.to_string();
-    let mut cur_epoch = pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
+    if pin.owner.is_empty() || pin.signing_key.is_empty() {
+        return None;
+    }
+    let mut cur_owner = pin.owner.clone();
+    let mut cur_skey = pin.signing_key.clone();
+    let mut cur_epoch = pin.epoch;
     let mut after = cur_epoch - 1;
-    let mut last_handed: Option<Value> = None;
+    let mut last_handed: Option<HandedOverPin> = None;
     let mut members: Vec<HandoverMember> = Vec::new();
     let mut steps = 0usize;
 
@@ -53,11 +57,11 @@ pub(super) fn follow_handovers(
         if handover.epoch != next_epoch || handover.to != next_to {
             return None;
         }
-        last_handed = Some(json!({
-            "owner": cur_owner,
-            "signingKey": cur_skey,
-            "epoch": handover.epoch,
-        }));
+        last_handed = Some(HandedOverPin {
+            owner: cur_owner.clone(),
+            signing_key: cur_skey.clone(),
+            epoch: handover.epoch,
+        });
         after = handover.epoch;
         cur_owner = handover.to;
         cur_skey = handover.signing_key;
@@ -65,14 +69,14 @@ pub(super) fn follow_handovers(
         members = handover.members;
     }
 
-    let mut new_pin = pin.as_object().cloned().unwrap_or_default();
-    new_pin.insert("owner".to_string(), Value::String(cur_owner));
-    new_pin.insert("signingKey".to_string(), Value::String(cur_skey));
-    new_pin.insert("epoch".to_string(), Value::from(cur_epoch));
+    let mut new_pin = pin.clone();
+    new_pin.owner = cur_owner;
+    new_pin.signing_key = cur_skey;
+    new_pin.epoch = cur_epoch;
     if let Some(h) = last_handed {
-        new_pin.insert("handedOver".to_string(), h);
+        new_pin.handed_over = Some(h);
     }
-    Some((Value::Object(new_pin), members))
+    Some((new_pin, members))
 }
 
 pub(super) fn handle_request_handover(
@@ -88,21 +92,16 @@ pub(super) fn handle_request_handover(
     let Some(list) = find_list_by_shared_id(&store.workspace, sid).cloned() else {
         return err_json("Shared list not found.");
     };
-    let Some(pin) = list.shared.clone() else {
+    let Some(pin) = list_pin(&list) else {
         return err_json("Missing shared metadata.");
     };
-    if pin.get("owner").and_then(|v| v.as_str()) != Some(acc.id.as_str()) {
+    if pin.owner != acc.id {
         return err_json("Only the owner can transfer ownership.");
     }
     // Flush edits & rotate if just taken over
     let snap = capture_local_shared_snapshot(&store.workspace);
     let _ = hydrate_and_sync_shared(&ctx.session(), store, &snap, ctx.now);
-    if pin
-        .get("handedOver")
-        .and_then(|h| h.get("epoch"))
-        .and_then(|v| v.as_i64())
-        .is_some_and(|he| pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1) <= he)
-    {
+    if pin.handed_over.as_ref().is_some_and(|h| pin.epoch <= h.epoch) {
         if let Err(e) = rotate_shared_list_key(&ctx.remote(), store, sid, &[]) {
             return err_json(&e);
         }
@@ -128,22 +127,19 @@ pub(super) fn handle_request_handover(
     };
 
     let cur_pin = find_list_by_shared_id(&store.workspace, sid)
-        .and_then(|l| l.shared.clone())
+        .and_then(list_pin)
         .unwrap_or(pin);
-    let cur_epoch = cur_pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
-    let (_, g_epoch, _) = match open_my_list_grant(&ctx.remote(), sid, &cur_pin, cur_epoch) {
+    let (_, g_epoch, _) = match open_my_list_grant(&ctx.remote(), sid, &cur_pin, cur_pin.epoch) {
         Some(v) => v,
         None => return err_json("Could not verify owner grant."),
     };
     let members: Vec<HandoverMember> = cur_pin
-        .get("members")
-        .and_then(|v| v.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|m| serde_json::from_value::<HandoverMember>(m.clone()).ok())
-                .collect()
-        })
-        .unwrap_or_default();
+        .members
+        .as_deref()
+        .unwrap_or(&[])
+        .iter()
+        .filter_map(|m| serde_json::from_value::<HandoverMember>(m.clone()).ok())
+        .collect();
 
     let (payload, signature) = match make_list_handover(
         &keys.signing_key,

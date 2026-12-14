@@ -3,8 +3,8 @@ use crate::crypto::{
 };
 use crate::error::{CoreError, CoreResult, WorkspaceLimitDetail};
 use crate::reminders::{
-    is_valid_id, is_valid_reminder, later_reminder, next_reminder, normalize_reminder,
-    own_reminder, series_reminder, Reminder, DEFAULT_REMINDER_TIME,
+    is_valid_date, is_valid_id, is_valid_reminder, is_valid_time, later_reminder, next_reminder,
+    normalize_reminder, own_reminder, series_reminder, Reminder, DEFAULT_REMINDER_TIME,
 };
 use crate::seeded::{random_uuid, starter_image, ImageRef, SeededWords};
 use crate::shared_crypto::is_epoch;
@@ -1063,13 +1063,25 @@ pub fn assert_workspace_limits(workspace: &Workspace) -> CoreResult<()> {
             category_name: None,
         }));
     }
-    if crate::backup::serialized_backup_len(workspace)? > MAX_WORKSPACE_BYTES {
+    let (personal, shared_lists) = split_board(workspace);
+    if crate::backup::serialized_backup_len(&personal)? > MAX_WORKSPACE_BYTES {
         return Err(CoreError::WorkspaceLimit(WorkspaceLimitDetail::size()));
+    }
+    for (sid, list) in &shared_lists {
+        let content = crate::shared_list::shared_list_content(list, &workspace.trash);
+        let bytes = serde_json::to_string(&content)
+            .map_err(|e| CoreError::InvalidInput(e.to_string()))?
+            .len();
+        if bytes > crate::shared_crypto::MAX_SHARED_LIST_BYTES {
+            return Err(CoreError::WorkspaceLimit(
+                WorkspaceLimitDetail::shared_list_size(Some(sid.clone())),
+            ));
+        }
     }
     Ok(())
 }
 
-/// Drops expired trash, enforces 200-per-scope cap, and greedily sheds oldest trash entries to fit `MAX_WORKSPACE_BYTES`.
+/// Drops expired trash, enforces 200-per-scope cap, and greedily sheds oldest trash entries to fit `MAX_WORKSPACE_BYTES` / `MAX_SHARED_LIST_BYTES`.
 pub fn fit_workspace_limits(workspace: &mut Workspace, now_ms: i64) -> CoreResult<Vec<TrashEntry>> {
     // 1. Filter expired and cap per shared scope to last TRASH_LIMIT
     let mut buckets: HashMap<Option<String>, Vec<usize>> = HashMap::new();
@@ -1105,13 +1117,34 @@ pub fn fit_workspace_limits(workspace: &mut Workspace, now_ms: i64) -> CoreResul
                 if !has_any {
                     return Err(CoreError::WorkspaceLimit(d.clone()));
                 }
-                let serialized_len = crate::backup::serialized_backup_len(workspace)?;
-                let mut excess = serialized_len.saturating_sub(MAX_WORKSPACE_BYTES) as isize;
+                let (personal, shared_lists) = split_board(workspace);
+                let (current_bytes, limit_bytes) = if let Some(ref sid) = target_shared {
+                    let bytes = shared_lists
+                        .get(sid)
+                        .map(|list| {
+                            let content =
+                                crate::shared_list::shared_list_content(list, &workspace.trash);
+                            serde_json::to_string(&content)
+                                .map(|s| s.len())
+                                .unwrap_or(0)
+                        })
+                        .unwrap_or(0);
+                    (bytes, crate::shared_crypto::MAX_SHARED_LIST_BYTES)
+                } else {
+                    (
+                        crate::backup::serialized_backup_len(&personal)?,
+                        MAX_WORKSPACE_BYTES,
+                    )
+                };
+                let mut excess = current_bytes.saturating_sub(limit_bytes) as isize;
+                let mut dropped_any = false;
                 let mut remaining = Vec::with_capacity(workspace.trash.len());
                 for entry in workspace.trash.drain(..) {
-                    if excess > 0 && entry.shared == target_shared {
-                        let entry_bytes = serde_json::to_string(&entry).map(|s| s.len()).unwrap_or(0) as isize + 1;
+                    if (!dropped_any || excess > 0) && entry.shared == target_shared {
+                        let entry_bytes =
+                            serde_json::to_string(&entry).map(|s| s.len()).unwrap_or(0) as isize + 1;
                         excess -= entry_bytes;
+                        dropped_any = true;
                         dropped_for_size.push(entry);
                     } else {
                         remaining.push(entry);
@@ -1963,6 +1996,18 @@ pub fn parse_shared_task(text: &str) -> (String, String) {
 }
 
 /// Applies a high-level workspace transition action (JSON object matching `packages/core/src/model.js:transition`).
+fn check_item_limits(title: &str, details: &str, notes: bool) -> CoreResult<()> {
+    if utf16_len(title) > TITLE_LIMIT || utf16_len(details) > DETAILS_LIMIT {
+        return Err(CoreError::InvalidInput(if notes {
+            "Write a note of up to 10,000 characters, with a title of up to 1,024.".to_string()
+        } else {
+            "Add a title (up to 1,024 characters) and details (up to 10,000 characters)."
+                .to_string()
+        }));
+    }
+    Ok(())
+}
+
 pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResult<Workspace> {
     let kind = action
         .get("type")
@@ -2281,24 +2326,30 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             let list_id = action.get("listId").and_then(|v| v.as_str()).unwrap_or("");
             let list = find_list_mut(&mut next, list_id)?;
             let notes = is_notes_list(list);
-            let title = one_line(action.get("title").and_then(|v| v.as_str()).unwrap_or(""));
-            let details = action.get("details").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let title = js_trim(&one_line(action.get("title").and_then(|v| v.as_str()).unwrap_or(""))).to_string();
+            let details = js_trim(action.get("details").and_then(|v| v.as_str()).unwrap_or("")).to_string();
             let images: Option<Vec<ImageRef>> = action
                 .get("images")
                 .and_then(|v| serde_json::from_value(v.clone()).ok())
                 .filter(|v: &Vec<ImageRef>| !v.is_empty());
             if notes {
-                if title.is_empty() && js_trim(&details).is_empty() && images.is_none() {
+                if title.is_empty() && details.is_empty() && images.is_none() {
                     return Err(CoreError::InvalidInput("Give the note a title or details.".to_string()));
                 }
             } else if title.is_empty() {
                 return Err(CoreError::InvalidInput("Give the task a title.".to_string()));
             }
-            let reminder: Option<Reminder> = action
-                .get("reminder")
-                .and_then(|v| serde_json::from_value::<Reminder>(v.clone()).ok())
-                .and_then(|r| normalize_reminder(&r))
-                .map(|r| if is_shared_list(list) { own_reminder(&r) } else { r });
+            check_item_limits(&title, &details, notes)?;
+            let reminder: Option<Reminder> = match action.get("reminder") {
+                Some(v) if !v.is_null() && !notes => {
+                    let parsed: Reminder = serde_json::from_value(v.clone())
+                        .map_err(|_| CoreError::InvalidInput("Invalid reminder.".to_string()))?;
+                    let norm = normalize_reminder(&parsed)
+                        .ok_or_else(|| CoreError::InvalidInput("Invalid reminder.".to_string()))?;
+                    Some(if is_shared_list(list) { own_reminder(&norm) } else { norm })
+                }
+                _ => None,
+            };
             let id = action
                 .get("id")
                 .and_then(|v| v.as_str())
@@ -2306,14 +2357,14 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 .unwrap_or_else(random_uuid);
             let item = Item {
                 id,
-                title: truncate_utf16(&title, TITLE_LIMIT),
-                details: truncate_utf16(&details, DETAILS_LIMIT),
+                title,
+                details,
                 done: false,
                 created: if notes { Some(now_ms) } else { None },
                 edited: if notes { Some(now_ms) } else { None },
                 completed_order: None,
                 parent_id: None,
-                reminder: if notes { None } else { reminder },
+                reminder,
                 images,
                 at: None,
             };
@@ -2345,10 +2396,12 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                     "A subtask cannot have subtasks of its own.".to_string(),
                 ));
             }
-            let title = one_line(action.get("title").and_then(|v| v.as_str()).unwrap_or(""));
+            let title = js_trim(&one_line(action.get("title").and_then(|v| v.as_str()).unwrap_or(""))).to_string();
+            let details = js_trim(action.get("details").and_then(|v| v.as_str()).unwrap_or("")).to_string();
             if title.is_empty() {
                 return Err(CoreError::InvalidInput("Give the subtask a title.".to_string()));
             }
+            check_item_limits(&title, &details, false)?;
             let id = action
                 .get("id")
                 .and_then(|v| v.as_str())
@@ -2364,11 +2417,8 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 insert_at,
                 Item {
                     id,
-                    title: truncate_utf16(&title, TITLE_LIMIT),
-                    details: truncate_utf16(
-                        action.get("details").and_then(|v| v.as_str()).unwrap_or(""),
-                        DETAILS_LIMIT,
-                    ),
+                    title,
+                    details,
                     done: false,
                     created: None,
                     edited: None,
@@ -2384,23 +2434,30 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             let task_id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
             let (list, tidx) = find_task_mut(&mut next, task_id)?;
             let notes = is_notes_list(list);
-            let mut changed = false;
+            let mut next_title = list.tasks[tidx].title.clone();
+            let mut next_details = list.tasks[tidx].details.clone();
             if let Some(title_raw) = action.get("title").and_then(|v| v.as_str()) {
-                let t = truncate_utf16(&one_line(title_raw), TITLE_LIMIT);
-                if !notes && t.is_empty() {
+                next_title = js_trim(&one_line(title_raw)).to_string();
+                if !notes && next_title.is_empty() {
                     return Err(CoreError::InvalidInput("Give the task a title.".to_string()));
-                }
-                if list.tasks[tidx].title != t {
-                    list.tasks[tidx].title = t;
-                    changed = true;
                 }
             }
             if let Some(details_raw) = action.get("details").and_then(|v| v.as_str()) {
-                let d = truncate_utf16(details_raw, DETAILS_LIMIT);
-                if list.tasks[tidx].details != d {
-                    list.tasks[tidx].details = d;
-                    changed = true;
-                }
+                next_details = js_trim(details_raw).to_string();
+            }
+            let has_images = list.tasks[tidx].images.as_ref().is_some_and(|v| !v.is_empty());
+            if notes && next_title.is_empty() && next_details.is_empty() && !has_images {
+                return Err(CoreError::InvalidInput("Give the note a title or details.".to_string()));
+            }
+            check_item_limits(&next_title, &next_details, notes)?;
+            let mut changed = false;
+            if list.tasks[tidx].title != next_title {
+                list.tasks[tidx].title = next_title;
+                changed = true;
+            }
+            if list.tasks[tidx].details != next_details {
+                list.tasks[tidx].details = next_details;
+                changed = true;
             }
             if notes && changed {
                 list.tasks[tidx].edited = Some(now_ms);
@@ -2463,8 +2520,26 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
         "task.later" => {
             let task_id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
             let date = action.get("date").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let time = action.get("time").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(|s| s.to_string());
+            let raw_time = action.get("time");
+            let time = match raw_time {
+                None | Some(Value::Null) => None,
+                Some(Value::String(s)) if s.is_empty() => None,
+                Some(Value::String(s)) if is_valid_time(s) => Some(s.clone()),
+                Some(_) => {
+                    return Err(CoreError::InvalidInput(
+                        "Choose a valid reminder date and time.".to_string(),
+                    ));
+                }
+            };
+            if !is_valid_date(&date) {
+                return Err(CoreError::InvalidInput(
+                    "Choose a valid reminder date and time.".to_string(),
+                ));
+            }
             let (list, tidx) = find_task_mut(&mut next, task_id)?;
+            if is_notes_list(list) {
+                return Err(CoreError::InvalidInput("Notes have no reminders.".to_string()));
+            }
             if let Some(ref existing) = list.tasks[tidx].reminder {
                 list.tasks[tidx].reminder = Some(later_reminder(existing, date, time));
             } else {
@@ -2757,7 +2832,17 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 "category" => {
                     let cat: Category = serde_json::from_value(entry.entity)
                         .map_err(|_| CoreError::InvalidInput("Invalid trash category.".to_string()))?;
-                    let pos = entry.index.min(next.categories.len());
+                    let mut index = entry.index as isize;
+                    for later in &mut next.trash[entry_idx..] {
+                        if later.kind == "category" {
+                            if (later.index as isize) < index {
+                                index -= 1;
+                            } else {
+                                later.index += 1;
+                            }
+                        }
+                    }
+                    let pos = (index.max(0) as usize).min(next.categories.len());
                     next.categories.insert(pos, cat);
                 }
                 "list" => {
@@ -2768,23 +2853,68 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                         .categories
                         .iter()
                         .position(|c| c.id == cat_id)
-                        .or_else(|| if next.categories.is_empty() { None } else { Some(0) })
-                        .ok_or_else(|| CoreError::NotFound("No category to restore into.".to_string()))?;
+                        .ok_or_else(|| {
+                            CoreError::NotFound("Restore the containing category or list first.".to_string())
+                        })?;
+                    let mut index = entry.index as isize;
+                    for later in &mut next.trash[entry_idx..] {
+                        if later.kind == "list" && later.category_id == entry.category_id {
+                            if (later.index as isize) < index {
+                                index -= 1;
+                            } else {
+                                later.index += 1;
+                            }
+                        }
+                    }
                     let cat = &mut next.categories[cat_idx];
-                    let pos = entry.index.min(cat.lists.len());
+                    let pos = (index.max(0) as usize).min(cat.lists.len());
                     cat.lists.insert(pos, list);
                 }
                 "task" => {
                     let item: Item = serde_json::from_value(entry.entity)
                         .map_err(|_| CoreError::InvalidInput("Invalid trash task.".to_string()))?;
+                    let cat_id = entry.category_id.as_deref();
                     let list_id = entry.list_id.as_deref().unwrap_or("");
-                    let list = find_list_mut(&mut next, list_id)?;
-                    let pos = entry.index.min(list.tasks.len());
-                    list.tasks.insert(pos, item);
-                    if let Some(children) = entry.children {
-                        for (i, child) in children.into_iter().enumerate() {
-                            list.tasks.insert((pos + 1 + i).min(list.tasks.len()), child);
+                    let loc = next.categories.iter().enumerate().find_map(|(ci, c)| {
+                        if let Some(cid) = cat_id {
+                            if c.id != cid {
+                                return None;
+                            }
                         }
+                        c.lists.iter().position(|l| l.id == list_id).map(|li| (ci, li))
+                    });
+                    let Some((ci, li)) = loc else {
+                        return Err(CoreError::NotFound(
+                            "Restore the containing category or list first.".to_string(),
+                        ));
+                    };
+                    let mut restored = Vec::with_capacity(
+                        1 + entry.children.as_ref().map(|c| c.len()).unwrap_or(0),
+                    );
+                    restored.push(item);
+                    if let Some(children) = entry.children {
+                        restored.extend(children);
+                    }
+                    let restored_len = restored.len();
+                    let mut index = entry.index as isize;
+                    for later in &mut next.trash[entry_idx..] {
+                        if later.kind == "task"
+                            && later.category_id == entry.category_id
+                            && later.list_id == entry.list_id
+                        {
+                            if (later.index as isize) < index {
+                                index -= 1 + later.children.as_ref().map(|c| c.len()).unwrap_or(0) as isize;
+                            } else {
+                                later.index += restored_len;
+                            }
+                        }
+                    }
+                    let list = &mut next.categories[ci].lists[li];
+                    let notes = is_notes_list(list);
+                    fit_to_list(notes, &mut restored, now_ms);
+                    let pos = (index.max(0) as usize).min(list.tasks.len());
+                    for (i, r) in restored.into_iter().enumerate() {
+                        list.tasks.insert((pos + i).min(list.tasks.len()), r);
                     }
                 }
                 _ => return Err(CoreError::InvalidInput("Unknown trash kind.".to_string())),
@@ -3025,5 +3155,248 @@ mod toggle_parent_tests {
         }), base_now).unwrap();
         let reopened = transition(&edited_rem, &json!({ "type": "task.toggle", "id": "t1" }), base_now).unwrap();
         assert!(reopened.categories[0].lists[0].tasks.iter().any(|t| t.id == "t2"));
+    }
+}
+
+#[cfg(test)]
+mod wave4_core_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn shared_lists_do_not_count_toward_personal_workspace_byte_cap_or_purge_personal_trash() {
+        let now = 1_800_000_000_000i64;
+        let sid = "11111111-1111-4111-8111-111111111111";
+        let owner = "22222222-2222-4222-8222-222222222222";
+        let mut ws = initial_state(Some(owner));
+        let cat_id = ws.categories[0].id.clone();
+        let personal_list_id = ws.categories[0].lists[0].id.clone();
+
+        // ~650 KB personal items + ~120 KB personal trash (< 1 MiB personal total)
+        let big = "p".repeat(8_000);
+        for i in 0..80 {
+            ws.categories[0].lists[0].tasks.push(Item {
+                id: format!("pt-{i}"),
+                title: format!("Personal {i}"),
+                details: big.clone(),
+                done: false,
+                created: None,
+                edited: None,
+                completed_order: None,
+                parent_id: None,
+                reminder: None,
+                images: None,
+                at: None,
+            });
+        }
+        for i in 0..15 {
+            ws.trash.push(TrashEntry {
+                kind: "task".to_string(),
+                entity: json!({ "id": format!("ptrash-{i}"), "title": format!("Trashed {i}"), "details": big, "done": false }),
+                index: 0,
+                category_id: Some(cat_id.clone()),
+                list_id: Some(personal_list_id.clone()),
+                children: None,
+                deleted: Some(now - 1000),
+                shared: None,
+                replaced: None,
+            });
+        }
+
+        // + ~320 KB hydrated shared list (< 384 KiB shared cap, but combined > 1 MiB)
+        let sbig = "s".repeat(8_000);
+        let shared_tasks: Vec<Item> = (0..38)
+            .map(|i| Item {
+                id: format!("st-{i}"),
+                title: format!("Shared {i}"),
+                details: sbig.clone(),
+                done: false,
+                created: None,
+                edited: None,
+                completed_order: None,
+                parent_id: None,
+                reminder: None,
+                images: None,
+                at: None,
+            })
+            .collect();
+        let shared_list = List {
+            id: "shared-ptr-1".to_string(),
+            name: "Shared".to_string(),
+            kind: None,
+            sort_order: None,
+            tasks: shared_tasks,
+            shared_id: Some(sid.to_string()),
+            shared: Some(json!({
+                "owner": owner,
+                "signingKey": format!("v1.{}", "A".repeat(87)),
+                "epoch": 1
+            })),
+            reminders: None,
+            sharing: None,
+            unavailable: None,
+        };
+        ws.categories[0].lists.push(shared_list);
+
+        assert_workspace_limits(&ws).expect("personal + shared within individual caps must pass");
+        let dropped = fit_workspace_limits(&mut ws, now).expect("fit_workspace_limits should succeed");
+        assert!(dropped.is_empty(), "personal trash must not be purged because of hydrated shared list");
+        assert_eq!(ws.trash.len(), 15);
+    }
+
+    #[test]
+    fn shared_list_exceeding_shared_bytes_errors_with_shared_size_and_only_sheds_its_own_trash() {
+        let now = 1_800_000_000_000i64;
+        let sid = "11111111-1111-4111-8111-111111111111";
+        let owner = "22222222-2222-4222-8222-222222222222";
+        let mut ws = initial_state(Some(owner));
+        let cat_id = ws.categories[0].id.clone();
+        let personal_list_id = ws.categories[0].lists[0].id.clone();
+
+        // Personal trash entry must stay untouched
+        ws.trash.push(TrashEntry {
+            kind: "task".to_string(),
+            entity: json!({ "id": "keep-personal", "title": "Keep personal", "details": "", "done": false }),
+            index: 0,
+            category_id: Some(cat_id.clone()),
+            list_id: Some(personal_list_id),
+            children: None,
+            deleted: Some(now - 1000),
+            shared: None,
+            replaced: None,
+        });
+
+        let sbig = "s".repeat(9_000);
+        let shared_tasks: Vec<Item> = (0..40)
+            .map(|i| Item {
+                id: format!("st-{i}"),
+                title: format!("Shared {i}"),
+                details: sbig.clone(),
+                done: false,
+                created: None,
+                edited: None,
+                completed_order: None,
+                parent_id: None,
+                reminder: None,
+                images: None,
+                at: None,
+            })
+            .collect();
+        ws.categories[0].lists.push(List {
+            id: "shared-ptr-1".to_string(),
+            name: "Shared".to_string(),
+            kind: None,
+            sort_order: None,
+            tasks: shared_tasks,
+            shared_id: Some(sid.to_string()),
+            shared: Some(json!({
+                "owner": owner,
+                "signingKey": format!("v1.{}", "A".repeat(87)),
+                "epoch": 1
+            })),
+            reminders: None,
+            sharing: None,
+            unavailable: None,
+        });
+        for i in 0..5 {
+            ws.trash.push(TrashEntry {
+                kind: "task".to_string(),
+                entity: json!({ "id": format!("strash-{i}"), "title": format!("Shared trash {i}"), "details": sbig, "done": false }),
+                index: 0,
+                category_id: Some(cat_id.clone()),
+                list_id: Some("shared-ptr-1".to_string()),
+                children: None,
+                deleted: Some(now - 500 + i as i64),
+                shared: Some(sid.to_string()),
+                replaced: None,
+            });
+        }
+
+        let err = assert_workspace_limits(&ws).unwrap_err();
+        assert_eq!(err.error_code(), Some("shared-size"));
+
+        let dropped = fit_workspace_limits(&mut ws, now).unwrap();
+        assert!(!dropped.is_empty());
+        assert!(dropped.iter().all(|e| e.shared.as_deref() == Some(sid)));
+        assert!(ws.trash.iter().any(|e| e.shared.is_none()), "personal trash stays intact");
+    }
+
+    #[test]
+    fn undo_orphaned_list_errors_instead_of_restoring_into_shared_category_zero() {
+        let now = 1_800_000_000_000i64;
+        let owner = "22222222-2222-4222-8222-222222222222";
+        let sc_id = "33333333-3333-4333-8333-333333333333";
+        let mut ws = initial_state(Some(owner));
+        // Make categories[0] a shared category
+        ws.categories[0].shared_category_id = Some(sc_id.to_string());
+        ws.categories[0].shared_category = Some(json!({
+            "owner": owner,
+            "signingKey": format!("v1.{}", "A".repeat(87)),
+            "epoch": 1
+        }));
+        ws.categories[0].lists.clear();
+
+        let personal_cat_id = ws.categories[1].id.clone();
+        let personal_list_id = ws.categories[1].lists[0].id.clone();
+        ws = transition(&ws, &json!({ "type": "list.delete", "id": personal_list_id }), now).unwrap();
+        ws = transition(&ws, &json!({ "type": "category.delete", "id": personal_cat_id }), now + 1).unwrap();
+
+        let err = transition(&ws, &json!({ "type": "undo", "id": personal_list_id }), now + 2).unwrap_err();
+        assert!(err.to_string().contains("Restore the containing category or list first"), "got: {err}");
+    }
+
+    #[test]
+    fn undo_task_applies_fit_to_list_after_kind_conversion() {
+        let now = 1_800_000_000_000i64;
+        let mut ws = initial_state(Some("me"));
+        let notes_id = ws.categories[0].lists[2].id.clone();
+        ws = transition(&ws, &json!({
+            "type": "task.add",
+            "listId": notes_id,
+            "id": "untitled-note",
+            "title": "",
+            "details": "First line becomes title\nSecond line stays"
+        }), now).unwrap();
+        ws = transition(&ws, &json!({ "type": "task.delete", "id": "untitled-note" }), now + 1).unwrap();
+        ws = transition(&ws, &json!({ "type": "list.kind", "id": notes_id, "kind": "tasks" }), now + 2).unwrap();
+
+        let restored = transition(&ws, &json!({ "type": "undo", "id": "untitled-note" }), now + 3)
+            .expect("restoring an untitled note into a converted task list must fit_to_list cleanly");
+        let list = restored.categories[0].lists.iter().find(|l| l.id == notes_id).unwrap();
+        let item = list.tasks.iter().find(|t| t.id == "untitled-note").unwrap();
+        assert_eq!(item.title, "First line becomes title");
+        assert_eq!(item.details, "Second line stays");
+        assert!(validate_state(&restored));
+    }
+
+    #[test]
+    fn task_add_edit_subtask_reject_oversized_text_and_invalid_reminder() {
+        let now = 1_800_000_000_000i64;
+        let ws = initial_state(Some("me"));
+        let list_id = ws.categories[0].lists[0].id.clone();
+        let task_id = ws.categories[0].lists[0].tasks[0].id.clone();
+        let long_title = "t".repeat(TITLE_LIMIT + 1);
+        let long_details = "d".repeat(DETAILS_LIMIT + 1);
+
+        assert!(transition(&ws, &json!({ "type": "task.add", "listId": list_id, "title": long_title }), now).is_err());
+        assert!(transition(&ws, &json!({ "type": "task.add", "listId": list_id, "title": "Ok", "details": long_details }), now).is_err());
+        assert!(transition(&ws, &json!({ "type": "task.subtask.add", "listId": list_id, "parentId": task_id, "title": long_title }), now).is_err());
+        assert!(transition(&ws, &json!({ "type": "task.subtask.add", "listId": list_id, "parentId": task_id, "title": "Ok", "details": long_details }), now).is_err());
+        assert!(transition(&ws, &json!({ "type": "task.edit", "id": task_id, "title": long_title }), now).is_err());
+        assert!(transition(&ws, &json!({ "type": "task.edit", "id": task_id, "details": long_details }), now).is_err());
+
+        // Invalid reminder (every = 1000 > 999) must error rather than silently dropping the reminder
+        assert!(transition(&ws, &json!({
+            "type": "task.add",
+            "listId": list_id,
+            "title": "Pay rent",
+            "reminder": { "date": "2027-01-01", "repeat": { "every": 1000, "unit": "day" } }
+        }), now).is_err());
+        assert!(transition(&ws, &json!({
+            "type": "task.add",
+            "listId": list_id,
+            "title": "Pay rent",
+            "reminder": { "date": "2027-01-01", "repeat": { "every": 1, "unit": "day", "weekdays": [1] } }
+        }), now).is_err());
     }
 }

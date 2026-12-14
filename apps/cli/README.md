@@ -4,14 +4,14 @@
 
 ## Install
 
-`noticas` is a standalone static Linux binary with no runtime dependencies (no Node.js required to run it).
+`noticas` is a single Linux binary; it doesn't need Node.js to run.
 
 ```sh
 npm install -g noticas        # or copy the static `noticas` binary onto your PATH
 noticas login                 # email and password; the password is not kept
 ```
 
-To build the static binary from source:
+To build it from source (the musl build is static, with no runtime dependencies at all):
 
 ```sh
 cargo build --release -p noticas-cli                                   # native Linux binary

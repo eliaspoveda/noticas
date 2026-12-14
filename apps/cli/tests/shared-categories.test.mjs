@@ -170,3 +170,44 @@ test('with_shared_lists enforces CATEGORY_LIMIT (25) when shared categories are 
   assert.equal(snap.workspace.categories.length, 25);
   assert.ok(validateState(structuredClone(snap.workspace)));
 });
+
+test('CLI writes to an un-migrated list inside a rotated shared category use the category epoch and rotated key', async t => {
+  const { server, http, pat, hers, his, categoryId } = await sharedHome(t);
+  const bob = await server.account('bob@example.com');
+  const devBob = await device(t, server, bob);
+  await hers.shared.inviteToCategory(categoryId, 'bob@example.com');
+  await hers.round();
+  const [bobOffer] = await devBob.shared.categoryOffers();
+  assert.equal(await devBob.shared.acceptCategory(bobOffer), 'added');
+  for (let i = 0; i < 2; i++) await devBob.round();
+
+  // Remove Bob to rotate category key to epoch 2, blocking noticas_save_shared_list so list rows stay at epoch 1.
+  let blockListSave = true;
+  server.failure = call => (blockListSave && call.rpc === 'noticas_save_shared_list') ? { message: 'Failed to fetch' } : undefined;
+  await hers.shared.removeFromCategory(categoryId, bob.id);
+  await hers.round();
+  blockListSave = false;
+  server.failure = null;
+
+  const catRowBefore = server.tables.noticas_shared_categories.find(r => r.id === categoryId);
+  assert.ok(catRowBefore.epoch >= 2, 'category rotated to epoch >= 2');
+  const groceriesRowBefore = server.tables.noticas_shared_lists.find(r => r.category_id === categoryId);
+  assert.equal(groceriesRowBefore.epoch, 1, 'list row on server is still at epoch 1 before CLI edit');
+
+  // Fresh CLI signs into Pat, loads rotated category key (epoch 2), and writes to Groceries.
+  const cli = await http.computer(pat);
+  assert.equal((await cli.answering('yes', 'scope', 'shared', 'on')).code, 0);
+  const shown = (await cli.run('show')).json;
+  const groceries = shown.categories.find(c => c.shared).lists[0];
+  const added = await cli.run('task', 'add', groceries.id, 'After rotation');
+  assert.equal(added.code, 0, added.err);
+
+  const groceriesRowAfter = server.tables.noticas_shared_lists.find(r => r.id === groceriesRowBefore.id);
+  assert.equal(groceriesRowAfter.epoch, catRowBefore.epoch, 'CLI write upgraded list row to category epoch');
+
+  for (let i = 0; i < 2; i++) {
+    await hers.round();
+    await his.round();
+  }
+  assert.ok(his.list('Groceries').tasks.some(t => t.title === 'After rotation'), 'collaborator decrypts item written under rotated category key');
+});

@@ -28,9 +28,10 @@ function sendJson(res, status, data) {
 }
 
 /** Runs the compiled native `noticas` binary with piped stdin. */
-export function execCli(argv, { folder, url, input = '', env: extraEnv = {} }) {
+export function execCli(argv, { folder, url, input = '', env: extraEnv = {}, cwd = undefined }) {
   return new Promise((resolve, reject) => {
     const child = spawn(NOTICAS_BIN, argv, {
+      ...(cwd ? { cwd } : {}),
       env: {
         ...process.env,
         NOTICAS_HOME: folder,

@@ -211,10 +211,12 @@ pub fn validate_list_standalone(name: &str, kind: Option<&str>, tasks: &[Item], 
                 reminders: None,
                 sharing: None,
                 unavailable: None,
+                ..Default::default()
             }],
             shared_category_id: None,
             shared_category: None,
             sharing: None,
+            ..Default::default()
         }],
         trash: trash
             .iter()
@@ -225,6 +227,7 @@ pub fn validate_list_standalone(name: &str, kind: Option<&str>, tasks: &[Item], 
                 e
             })
             .collect(),
+        ..Default::default()
     };
     validate_state(&ws)
 }
@@ -361,6 +364,7 @@ pub fn read_shared_list(raw: &Value, now_ms: i64) -> CoreResult<Value> {
             deleted,
             shared: None,
             replaced,
+            ..Default::default()
         };
         if !trash_expired(&te, now_ms) {
             trash.push(te);
@@ -869,6 +873,7 @@ pub fn merge_shared_list(
             deleted: Some(now_ms),
             shared: None,
             replaced: Some(Value::Object(rep)),
+            ..Default::default()
         });
     }
 
@@ -1126,12 +1131,14 @@ mod overflow_tests {
                 reminder: Some(serde_json::from_value(json!({ "date": "2031-05-06" })).unwrap()),
                 images: None,
                 at: None,
+                ..Default::default()
             }],
             shared_id: Some(sid.to_string()),
             shared: None,
             reminders: None,
             sharing: None,
             unavailable: None,
+            ..Default::default()
         };
         let board_trash = vec![TrashEntry {
             kind: "task".to_string(),
@@ -1157,10 +1164,12 @@ mod overflow_tests {
                 reminder: Some(serde_json::from_value(json!({ "date": "2031-05-08" })).unwrap()),
                 images: None,
                 at: None,
+                ..Default::default()
             }]),
             deleted: Some(now),
             shared: Some(sid.to_string()),
             replaced: None,
+            ..Default::default()
         }];
         let stamped = stamp_shared_list(Some(&prev), &board_list, &board_trash, now + 10);
         let trash_entry = &stamped["trash"][0];
@@ -1181,6 +1190,7 @@ mod overflow_tests {
             deleted: Some(now),
             shared: Some(sid.to_string()),
             replaced: None,
+            ..Default::default()
         }];
         let stamped_same = stamp_shared_list(Some(&prev), &board_list, &clean_board_trash, now + 10);
         assert_eq!(stamped_same, prev);

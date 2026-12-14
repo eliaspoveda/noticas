@@ -1072,7 +1072,9 @@ export function transition(current, action, report) {
     // whoever removes its last image deletes the note instead.
     case 'task.images': {
       if (!item) break;
-      const images = imagesValue(action.images);
+      const images = typeof action.removeId === 'string' && action.removeId
+        ? (item.images ?? []).filter(image => image.id !== action.removeId)
+        : imagesValue(action.images);
       if (!images.length && !item.title && !item.details) throw new Error('A note needs some text or an image.');
       if (images.length) item.images = images;
       else delete item.images;

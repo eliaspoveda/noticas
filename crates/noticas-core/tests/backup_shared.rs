@@ -35,10 +35,12 @@ fn board(tasks: Vec<Item>) -> noticas_core::model::Workspace {
             reminders: None,
             sharing: None,
             unavailable: None,
+            ..Default::default()
         }],
         shared_category_id: Some(CATEGORY.into()),
         shared_category: Some(json!({ "owner": OWNER, "signingKey": key, "epoch": 1 })),
         sharing: None,
+        ..Default::default()
     });
     ws
 }

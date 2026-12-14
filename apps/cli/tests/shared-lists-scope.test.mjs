@@ -274,6 +274,16 @@ test('a task moved with its pictures between the person’s own lists and a shar
   const home = await cli.run('task', 'move', eggs.id, '--list', own.id);
   assert.equal(home.code, 0, home.err);
   assert.deepEqual(server.files.get(`${sam.id}/${back.id}`)?.bytes, new Uint8Array([4, 5]), 'and one moved out of the list is in his own');
+
+  // When storage download fails during a cross-container move, CLI refuses the move instead of dropping the picture.
+  const transientImg = newImage(400, 300);
+  app.act({ type: 'task.add', categoryId: app.board.categories[0].id, listId: own.id, id: 'fail-img-task', title: 'Fragile photo', details: '', images: [transientImg] });
+  await app.round();
+  server.failure = call => call.path?.includes(transientImg.id) ? { status: 500, message: 'storage down' } : undefined;
+  const failedMove = await cli.run('task', 'move', 'fail-img-task', '--list', groceries.id);
+  assert.equal(failedMove.code, 1, 'cross-container move must fail if image download fails');
+  assert.equal(server.files.get(`${list.id}/${transientImg.id}`), undefined);
+  server.failure = null;
 });
 
 test('someone who can only view a shared list is still refused when their role can’t be read, and the list stays available', async t => {

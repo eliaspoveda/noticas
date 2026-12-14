@@ -8,7 +8,9 @@ use noticas_core::model::{
     suggest_category_icon, task_children, transition, Category, Item, List, Workspace,
     CATEGORY_ICONS, TRASH_DAYS, TRASH_LIMIT,
 };
-use noticas_core::reminders::{is_valid_date, is_valid_time, now_unix_ms};
+use noticas_core::reminders::{
+    is_valid_date, is_valid_reminder, is_valid_time, now_unix_ms, Reminder,
+};
 use noticas_core::seeded::random_uuid;
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
@@ -183,8 +185,8 @@ fn build_reminder_value(
             Some(s) => s
                 .parse()
                 .ok()
-                .filter(|&n| (1..=9999).contains(&n))
-                .ok_or("--every takes a whole number from 1.")?,
+                .filter(|&n| (1..=999).contains(&n))
+                .ok_or("--every takes a whole number from 1 to 999.")?,
             None => 1,
         };
         let has_wd = parsed.values.contains_key("weekdays");
@@ -203,11 +205,21 @@ fn build_reminder_value(
         rep.insert("every".to_string(), Value::from(every));
         rep.insert("unit".to_string(), Value::String(unit.to_string()));
         if let Some(wd_str) = parsed.values.get("weekdays") {
+            if unit != "week" {
+                return Err("--weekdays only applies when repeating weekly (--unit week).".to_string());
+            }
             let mut wds = Vec::new();
+            let mut seen = HashSet::new();
             for part in wd_str.split(',') {
                 let d = parse_weekday(part)
                     .ok_or("--weekdays takes days such as mon,wed,fri.")?;
+                if !seen.insert(d) {
+                    return Err("--weekdays cannot repeat the same day twice.".to_string());
+                }
                 wds.push(d);
+            }
+            if wds.is_empty() {
+                return Err("--weekdays takes days such as mon,wed,fri.".to_string());
             }
             rep.insert("weekdays".to_string(), serde_json::to_value(wds).unwrap());
         }
@@ -221,13 +233,20 @@ fn build_reminder_value(
             let c: u32 = cnt
                 .parse()
                 .ok()
-                .filter(|&n| (1..=9999).contains(&n))
-                .ok_or("--count takes a whole number from 1.")?;
+                .filter(|&n| (1..=999).contains(&n))
+                .ok_or("--count takes a whole number from 1 to 999.")?;
             rep.insert("count".to_string(), Value::from(c));
         }
         rem.insert("repeat".to_string(), Value::Object(rep));
     }
-    Ok(Value::Object(rem))
+    let val = Value::Object(rem);
+    let valid = serde_json::from_value::<Reminder>(val.clone())
+        .map(|r| is_valid_reminder(&r))
+        .unwrap_or(false);
+    if !valid {
+        return Err("Invalid reminder.".to_string());
+    }
+    Ok(val)
 }
 
 fn chosen_place(p: &ParsedArgs) -> Result<Option<&'static str>, String> {

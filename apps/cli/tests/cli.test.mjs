@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createBackupFile, newImage, parseBackup, readBackupFile } from '../../../packages/core/src/core.js';
+import { createBackupFile, decryptWorkspaceSnapshot, encryptWorkspace, newImage, parseBackup, readBackupFile } from '../../../packages/core/src/core.js';
 import { withoutLessons } from '../../../packages/board/tests/fixtures.mjs';
 import { sharedListsServer } from '../../../packages/board/tests/shared-lists-server.mjs';
 import { device as jsDevice } from '../../../packages/board/tests/shared-lists-devices.mjs';
@@ -412,4 +412,166 @@ test('cross-client: JS @noticas/core and native Rust noticas binary sync and 3-w
   const rustTitles = (await rustCli.run('show', listId)).json.tasks.map(x => x.title);
   assert.ok(rustTitles.includes('From JS WebCrypto'));
   assert.ok(rustTitles.includes('From Rust CLI'));
+});
+
+test('same-account login preserves offline edits, backups, and scope while switching accounts clears them', async t => {
+  const cloud = await startSimpleServer(t, email, password);
+  const computer = device(t, cloud);
+  await computer.login();
+  const [personal, work] = (await computer.run(['show'])).json.categories;
+  const list = personal.lists[1].id;
+  assert.equal((await computer.run(['scope', 'set', personal.id])).code, 0);
+  assert.equal((await computer.run(['task', 'add', list, 'Before offline'])).code, 0);
+  const backupsBefore = readdirSync(join(computer.folder, 'backups'));
+  assert.equal(backupsBefore.length, 1);
+
+  // Leave an offline edit waiting on disk
+  cloud.beforeUpdate = async () => { cloud.offline = true; throw new TypeError('fetch failed'); };
+  const waiting = await computer.run(['task', 'add', list, 'Offline waiting']);
+  assert.equal(waiting.code, 0);
+  assert.match(waiting.json.sync, /uploads with the next command/);
+  cloud.offline = false;
+
+  // Re-login to the SAME account (e.g. after session expiry): must keep scope, backups, and offline edits!
+  const relogin = await computer.login();
+  assert.equal(relogin.code, 0, relogin.err);
+  assert.equal(existsSync(join(computer.folder, 'scope.json')), true);
+  assert.equal(readdirSync(join(computer.folder, 'backups')).length, 2);
+  assert.equal((await computer.run(['show', work.id])).code, 1, 'category scope survived re-login');
+
+  // Next command flushes the preserved offline edit to the cloud
+  const shown = await computer.run(['show', list]);
+  assert.equal(shown.code, 0, shown.err);
+  assert.ok(taskTitles(shown.json).includes('Offline waiting'));
+
+  // Switching to a DIFFERENT account must forget the old folder cleanly
+  const otherEmail = 'other@noticas.test';
+  const otherCloud = await startSimpleServer(t, otherEmail, password);
+  otherCloud.user.id = '99999999-9999-4999-8999-999999999999';
+  const switched = await execCli(['login', '--email', otherEmail], {
+    folder: computer.folder,
+    url: otherCloud.url,
+    input: `${password}\n`,
+  });
+  assert.equal(switched.code, 0, switched.err);
+  assert.equal(existsSync(join(computer.folder, 'scope.json')), false);
+  assert.equal(existsSync(join(computer.folder, 'backups')), false);
+});
+
+test('merge base is preserved when open_workspace upload fails or commit retries after 409, and missing base does not fabricate starter workspace', async t => {
+  const cloud = await startSimpleServer(t, email, password);
+  const first = device(t, cloud), second = device(t, cloud);
+  await first.login();
+  await second.login();
+  const list = (await first.run(['show'])).json.categories[0].lists[1].id;
+  await first.run(['task', 'add', list, 'Base item']);
+
+  // 1. Offline edit E1 on first
+  cloud.beforeUpdate = async () => { cloud.offline = true; throw new TypeError('fetch failed'); };
+  assert.equal((await first.run(['task', 'add', list, 'Offline E1'])).code, 0);
+  cloud.offline = false;
+
+  // Concurrent edit E2 on second
+  assert.equal((await second.run(['task', 'add', list, 'Cloud E2'])).code, 0);
+
+  // open_workspace merges E1 + E2, then its upload fails offline -> synced must become false and base must stay R2 (without E1)
+  cloud.beforeUpdate = async () => { cloud.offline = true; throw new TypeError('fetch failed'); };
+  const offlineAttempt = await first.run(['task', 'add', list, 'Local E3']);
+  assert.equal(offlineAttempt.code, 1);
+  cloud.offline = false;
+
+  // Now second adds E4 (advancing cloud to R3); first syncs and MUST preserve E1, E2, and E4
+  assert.equal((await second.run(['task', 'add', list, 'Cloud E4'])).code, 0);
+  const syncedShown = await first.run(['show', list]);
+  assert.equal(syncedShown.code, 0, syncedShown.err);
+  assert.deepEqual(taskTitles(syncedShown.json).sort(), ['Base item', 'Cloud E2', 'Cloud E4', 'Offline E1']);
+
+  // 2. In commit(): attempt 0 hits 409 (second adds Theirs -> R4), merges, then attempt 1 fails offline
+  cloud.beforeUpdate = async () => {
+    assert.equal((await second.run(['task', 'add', list, 'Theirs R4'])).code, 0);
+    cloud.beforeUpdate = async () => { cloud.offline = true; throw new TypeError('fetch failed'); };
+  };
+  const retriedOffline = await first.run(['task', 'add', list, 'Mine retry']);
+  assert.equal(retriedOffline.code, 0, retriedOffline.err);
+  assert.match(retriedOffline.json.sync, /saved on this computer/);
+  cloud.offline = false;
+
+  // Verify rec.base matches R4 (has Theirs R4, NOT Mine retry) and next sync with concurrent R5 keeps Mine retry
+  const kvPath = join(first.folder, 'workspace', `noticas.account.${cloud.user.id}.sync.v1`);
+  const savedRec = JSON.parse(readFileSync(kvPath, 'utf8'));
+  assert.equal(savedRec.revision, cloud.row.revision);
+  assert.equal(savedRec.base?.revision, cloud.row.revision);
+  const baseTitles = savedRec.base.workspace.categories[0].lists[1].tasks.map(t => t.title);
+  assert.ok(baseTitles.includes('Theirs R4'));
+  assert.equal(baseTitles.includes('Mine retry'), false);
+
+  assert.equal((await second.run(['task', 'add', list, 'Cloud R5'])).code, 0);
+  const afterR5 = (await first.run(['show', list])).json;
+  assert.deepEqual(taskTitles(afterR5).sort(), ['Base item', 'Cloud E2', 'Cloud E4', 'Cloud R5', 'Mine retry', 'Offline E1', 'Theirs R4']);
+
+  // 3. When revision is Some and base is None (and cloud moved), do NOT fabricate initialState and delete cloud categories
+  assert.equal((await second.run(['category', 'delete', (await second.run(['show'])).json.categories[2].id])).code, 0);
+  const wsKey = new Uint8Array(Buffer.from(JSON.parse(readFileSync(join(first.folder, 'secrets.json'), 'utf8'))['workspace-key'], 'base64url'));
+  const cryptoKey = await crypto.subtle.importKey('raw', wsKey, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+  const snap = await decryptWorkspaceSnapshot(cryptoKey, cloud.user.id, cloud.row);
+  // Rename Personal category on cloud, while first has stale revision + pending + base: null
+  const customCloud = structuredClone(snap.workspace);
+  customCloud.categories[0].name = 'Cloud Personal';
+  const newRev = crypto.randomUUID();
+  cloud.row.revision = newRev;
+  cloud.row.ciphertext = await encryptWorkspace(cryptoKey, cloud.user.id, newRev, customCloud, snap.generation + 1);
+
+  const curRec = JSON.parse(readFileSync(kvPath, 'utf8'));
+  curRec.revision = '00000000-0000-4000-8000-000000000099';
+  curRec.pending = '00000000-0000-4000-8000-000000000098';
+  delete curRec.base;
+  writeFileSync(kvPath, JSON.stringify(curRec));
+
+  const recovered = await first.run(['show']);
+  assert.equal(recovered.code, 0, recovered.err);
+  assert.match(recovered.err, /earlier command left waiting/);
+  assert.equal(recovered.json.categories[0].name, 'Cloud Personal');
+});
+
+test('workspace byte limit error is not misclassified as unreachable and does not leave un-uploadable pending state', async t => {
+  const cloud = await startSimpleServer(t, email, password);
+  const computer = device(t, cloud);
+  await computer.login();
+  const list = (await computer.run(['show'])).json.categories[0].lists[1].id;
+
+  // Fill workspace close to 1 MiB (e.g. ~1,038,000 bytes) via direct encrypted cloud snapshot
+  const wsKeyB64 = JSON.parse(readFileSync(join(computer.folder, 'secrets.json'), 'utf8'))['workspace-key'];
+  const cryptoKey = await crypto.subtle.importKey('raw', new Uint8Array(Buffer.from(wsKeyB64, 'base64url')), { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+  const snap = await decryptWorkspaceSnapshot(cryptoKey, cloud.user.id, cloud.row);
+  const big = 'x'.repeat(9_900);
+  for (let i = 0; i < 103; i++) {
+    snap.workspace.categories[0].lists[1].tasks.push({ id: `fill-${i}`, title: `Fill ${i}`, details: big, done: false });
+  }
+  // Attach a hidden shared list pointer holding large reminders (~20 KB) so personal-only without_shared_lists is under 1 MiB,
+  // while full split_board exceeds 1 MiB once the shared pointer is re-attached
+  snap.workspace.version = 3;
+  snap.workspace.categories[0].lists.push({
+    id: 'shared-ptr-fill',
+    name: 'Shared Ptr',
+    tasks: [],
+    sharedId: '11111111-1111-4111-8111-111111111111',
+    shared: {
+      owner: cloud.user.id,
+      signingKey: `v1.${'A'.repeat(87)}`,
+      epoch: 1,
+    },
+    reminders: Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`rem-task-${String(i).padStart(4, '0')}`, { date: '2030-01-01' }])),
+  });
+  const rev = crypto.randomUUID();
+  cloud.row.revision = rev;
+  cloud.row.ciphertext = await encryptWorkspace(cryptoKey, cloud.user.id, rev, snap.workspace, snap.generation + 1);
+
+  const res = await computer.run(['task', 'add', list, 'Over limit', '--details', 'y'.repeat(9000)]);
+  assert.equal(res.code, 1);
+  assert.doesNotMatch(res.err, /could not be reached/i);
+  assert.match(res.err, /Noticas is full/);
+
+  const kvPath = join(computer.folder, 'workspace', `noticas.account.${cloud.user.id}.sync.v1`);
+  const savedRec = JSON.parse(readFileSync(kvPath, 'utf8'));
+  assert.equal(savedRec.pending, null);
 });

@@ -10,6 +10,12 @@ import { trustedStamp, trustedTime } from './trusted-time.js';
 
 export const uid = () => crypto.randomUUID();
 export const taskCount = category => category.lists.reduce((n, list) => n + list.tasks.length, 0);
+/** How many tasks and how many notes the lists hold. */
+export function itemCounts(lists) {
+  const counts = { tasks: 0, notes: 0 };
+  for (const list of lists) for (const item of list.tasks) counts[item.kind === 'note' ? 'notes' : 'tasks']++;
+  return counts;
+}
 
 const searchCharacters = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter() : null;
 
@@ -139,17 +145,17 @@ export function groupTasks(tasks) {
     let root;
     for (const task of group) {
       if (root && task.parentId === root) parents.set(task.id, root);
-      else root = task.id;
+      else root = isNote(task) ? undefined : task.id;
     }
   }
   return { active, completed, parents };
 }
 
-// How a list shows its items: in the order they were put (manual), by name, or by reminder, soonest first. Notes
-// have no reminders, so a notes list sorted by reminder, as a task list turned into one by someone it is shared
-// with could be, shows in its own order.
+// How a list shows its items: in the order they were put (manual), by name, or by reminder, soonest first. Sorted,
+// a list shows its tasks first and its notes after them: by name, both are sorted; by reminder, notes have none to
+// sort by and keep their own order.
 export const SORT_ORDERS = ['manual', 'name', 'reminder'];
-export const sortOrderOf = list => list?.sortOrder === 'name' || (list?.sortOrder === 'reminder' && !isNotesList(list)) ? list.sortOrder : 'manual';
+export const sortOrderOf = list => list?.sortOrder === 'name' || list?.sortOrder === 'reminder' ? list.sortOrder : 'manual';
 /** Whether a list puts its items in an order of its own, so they aren't moved by hand. */
 export const isSortedList = list => sortOrderOf(list) !== 'manual';
 
@@ -167,6 +173,7 @@ const byReminder = (a, b) => {
 export function sortedTaskGroups(tasks, sortOrder) {
   const groups = groupTasks(tasks);
   if (sortOrder !== 'name' && sortOrder !== 'reminder') return groups;
+  const notes = groups.active.filter(isNote);
   const compare = sortOrder === 'name' ? byName : byReminder;
   const sort = items => {
     const blocks = [];
@@ -177,7 +184,9 @@ export function sortedTaskGroups(tasks, sortOrder) {
     blocks.sort((a, b) => compare(a[0], b[0]));
     return blocks.flatMap(([root, ...children]) => [root, ...children.sort(compare)]);
   };
-  return { ...groups, active: sort(groups.active), completed: sortOrder === 'name' ? sort(groups.completed) : groups.completed };
+  const open = sort(groups.active.filter(task => !isNote(task)));
+  const active = [...open, ...(sortOrder === 'name' ? [...notes].sort(byName) : notes)];
+  return { ...groups, active, completed: sortOrder === 'name' ? sort(groups.completed) : groups.completed };
 }
 
 const canAddSubtasks = (task, tasks) => !tasks.some(parent => parent.id === task.parentId);
@@ -281,15 +290,14 @@ function withdrawNextOccurrence(list, item, actionNow) {
 /** @param {string} name @param {any[]} tasks @param {string} [id] */
 const createList = (name, tasks, id = uid()) => ({ id, name, tasks });
 
-// A list is for tasks or for notes. A notes list is marked `kind: 'notes'`; a list with no kind is for tasks, as
-// every list was before notes. Notes are saved where tasks are, in the list's `tasks`, so that a note and a task
-// can turn into each other and everything that moves, merges and restores tasks does the same for notes.
+// A list holds tasks and notes, in one order. A note is marked `kind: 'note'`; an item with no kind is a task, as
+// every item was before notes. Both are saved in the list's `tasks`, so that a note and a task can turn into each
+// other and everything that moves, merges and restores tasks does the same for notes.
 //
 // A note is its text (`details`) with an optional title, and the times it was made and last edited. It has no
-// completion, reminder or subtasks. The saved format only adds to what came before, so nothing saved earlier
-// needs converting. A change an older Noticas would misread is a different matter: see the version numbers.
-export const isNotesList = list => list?.kind === 'notes';
-const listKinds = ['tasks', 'notes'];
+// completion, reminder or subtasks. See the version numbers for what an older Noticas would misread.
+export const isNote = item => item?.kind === 'note';
+const itemKinds = ['task', 'note'];
 
 // A note without a title is named by the first line of its text, and one that is only images is called Image.
 export function itemName(item) {
@@ -298,6 +306,7 @@ export function itemName(item) {
 
 // A task that becomes a note counts as made at that moment. A note coming back from Undo keeps its own times.
 function toNote(item, now) {
+  item.kind = 'note';
   item.done = false;
   delete item.completedOrder;
   delete item.reminder;
@@ -308,6 +317,7 @@ function toNote(item, now) {
 
 // A task needs a title, so an untitled note gives it the first line of its text.
 function toTask(item) {
+  delete item.kind;
   delete item.created;
   delete item.edited;
   if (item.title.trim()) return;
@@ -325,20 +335,70 @@ function toTask(item) {
   item.details = [overflow, ...rest].join('\n').trim();
 }
 
-// Items take the form of the list they land in.
-export function fitToList(list, items, now) {
+/**
+ * Gives each item the form of its kind: a note loses what only a task has, and a task what only a note has. A
+ * task whose parent is a note, or is not among `items`, stands on its own. `items` is a whole list's.
+ */
+export function fitItems(items, now) {
   for (const item of items) {
-    if (isNotesList(list)) toNote(item, now);
-    else toTask(item);
+    if (isNote(item)) {
+      if (item.done || item.completedOrder !== undefined || item.reminder !== undefined || item.parentId !== undefined) toNote(item, now);
+    } else if (item.kind !== undefined || item.created !== undefined || item.edited !== undefined || !item.title.trim()) toTask(item);
   }
+  const notes = new Set(items.filter(isNote).map(item => item.id));
+  for (const item of items) if (item.parentId !== undefined && notes.has(item.parentId)) delete item.parentId;
 }
 
-function setListKind(list, kind, now) {
-  if (kind === 'notes') list.kind = 'notes';
-  else delete list.kind;
-  // Notes have no reminders to sort by.
-  if (kind === 'notes' && list.sortOrder === 'reminder') delete list.sortOrder;
-  fitToList(list, list.tasks, now);
+// Turns a task into a note or a note into a task, in place. A task's reminder goes with it, and its subtasks stay
+// where they are as tasks of their own.
+function setItemKind(list, item, kind, now) {
+  if (kind === 'note') {
+    if (isNote(item)) return;
+    for (const child of taskChildren(list.tasks, item.id)) delete child.parentId;
+    toNote(item, now);
+    item.created = now;
+    item.edited = now;
+  } else if (isNote(item)) toTask(item);
+}
+
+// TEMPORARY: lists were once for tasks or for notes, a notes list marked `kind: 'notes'` and its items unmarked.
+// This turns every such list into a plain one whose items are marked as notes, in the workspace, its trash and the
+// contents of shared lists. Remove it, with every caller, once every account and shared list has been saved by a
+// Noticas that has it (workspace version 8, shared list version 2), as the plan for mixed lists says.
+export function convertNotesLists(lists, deleted = []) {
+  /** @type {Set<string>} */
+  const notesLists = new Set();
+  for (const list of lists) {
+    if (list?.kind !== 'notes') continue;
+    delete list.kind;
+    if (list.sortOrder === 'reminder') delete list.sortOrder;
+    notesLists.add(list.id);
+    for (const item of list.tasks ?? []) markNote(item);
+  }
+  // Deleted items keep their list's kind through `listId`.
+  for (const entry of deleted) {
+    if (entry?.kind === 'task' && notesLists.has(entry.listId)) markNote(entry.entity);
+  }
+  return notesLists.size > 0;
+}
+function markNote(item) {
+  if (!item || typeof item !== 'object') return;
+  item.kind = 'note';
+  item.done = false;
+  delete item.completedOrder;
+  delete item.reminder;
+  delete item.parentId;
+}
+/** TEMPORARY, with convertNotesLists: the same for a whole workspace. */
+export function convertWorkspaceNotesLists(workspace) {
+  if (!workspace || !Array.isArray(workspace.categories)) return workspace;
+  const trash = Array.isArray(workspace.trash) ? workspace.trash : [];
+  const lists = [
+    ...workspace.categories.flatMap(category => Array.isArray(category?.lists) ? category.lists : []),
+    ...trash.flatMap(entry => entry?.kind === 'list' ? [entry.entity] : entry?.kind === 'category' && Array.isArray(entry.entity?.lists) ? entry.entity.lists : []),
+  ];
+  if (convertNotesLists(lists, trash)) stampVersion(workspace);
+  return workspace;
 }
 
 // A list shared with other people. Its items and its deletions are kept in a shared list of their own, one
@@ -362,8 +422,14 @@ export const isSharedCategory = category => typeof category?.sharedCategoryId ==
 export const inSharedCategory = list => isSharedList(list) && typeof list.shared?.category === 'string';
 export const SHARED_CATEGORY_MOVE = 'A list shared on its own can’t move into a shared category. Remove the people on it first.';
 export const SHARED_CATEGORY_MOVE_OUT = 'A list in a shared category is shared with everyone in it, so it can’t simply move to another category. Moving it out in the Noticas app leaves you a copy and deletes it for everyone in the category.';
-/** The newest shape of a shared list's contents this Noticas reads. */
-export const SHARED_LIST_VERSION = 1;
+/**
+ * The newest shape of a shared list's contents this Noticas reads. Version 2 added notes among tasks: an older
+ * Noticas would turn a note in a list of tasks into a task, so a shared list says it is version 2 while it holds a
+ * note, in its items or its trash, and version 1 otherwise.
+ */
+export const SHARED_LIST_VERSION = 2;
+/** The version a shared list's contents need for what they hold. */
+export const sharedListVersion = content => [...(content.tasks ?? []), ...(content.trash ?? []).map(entry => entry.entity)].some(isNote) ? 2 : 1;
 export const SHARED_LIST_UNAVAILABLE = 'This shared list isn’t available right now.';
 
 // A reminder on a shared task is one person's own alert: it never repeats, since completing a repeating task
@@ -383,8 +449,8 @@ function sharedListContent(list, trash) {
       ...entry, entity: withoutReminder(entry.entity), ...(entry.children && { children: entry.children.map(withoutReminder) }),
     })),
   };
-  if (list.kind) content.kind = list.kind;
   if (list.at) content.at = list.at;
+  content.version = sharedListVersion(content);
   return content;
 }
 
@@ -394,12 +460,11 @@ export function fillSharedList(pointer, content) {
   /** @type {Record<string, any>} */
   const filled = {
     ...list, name: content.name,
-    tasks: content.tasks.map(task => Object.hasOwn(reminders, task.id) && !task.done && content.kind !== 'notes'
+    tasks: content.tasks.map(task => Object.hasOwn(reminders, task.id) && !task.done && !isNote(task)
       ? { ...task, reminder: reminders[task.id] } : task),
   };
-  if (content.kind) filled.kind = content.kind;
-  else delete filled.kind;
-  if (content.kind === 'notes' && filled.sortOrder === 'reminder') delete filled.sortOrder;
+  // TEMPORARY, with convertNotesLists: a pointer saved before lists held both kept the list's kind.
+  delete filled.kind;
   if (content.at) filled.at = content.at;
   delete filled.unavailable;
   return filled;
@@ -464,15 +529,12 @@ const openCount = tasks => tasks.reduce((n, task) => n + (task?.done === true ? 
 function listCountProblem(list) {
   if (!Array.isArray(list?.tasks)) return null;
   const sharedList = isSharedList(list);
-  const notes = isNotesList(list);
   if ((sharedList ? list.tasks.length : openCount(list.tasks)) <= MAX_TASKS_PER_LIST) return null;
   const name = `“${list.name}”`;
   const message = sharedList
-    ? notes ? `${name} is shared and can have up to ${MAX_TASKS_PER_LIST} notes. Delete some to make room.`
-      : `${name} is shared and can have up to ${MAX_TASKS_PER_LIST} tasks, completed ones included. Delete some of its completed tasks to make room.`
-    : notes ? `${name} can have up to ${MAX_TASKS_PER_LIST} notes. Move or delete some to make room.`
-      : `${name} can have up to ${MAX_TASKS_PER_LIST} open tasks. Complete, move or delete some to make room.`;
-  return { code: 'list', message, listId: list.id, listName: list.name, notes, sharedList };
+    ? `${name} is shared and can have up to ${MAX_TASKS_PER_LIST} tasks and notes, completed tasks included. Delete some to make room.`
+    : `${name} can have up to ${MAX_TASKS_PER_LIST} open tasks and notes. Complete, move or delete some to make room.`;
+  return { code: 'list', message, listId: list.id, listName: list.name, sharedList };
 }
 
 /**
@@ -620,7 +682,11 @@ export function fitWorkspaceLimits(workspace, now = Date.now()) {
 //
 // Version 7 added shared categories. A version that came before would take a shared category for one of the
 // person's own, so a workspace says it is version 7 while it holds one.
-export const WORKSPACE_VERSION = 7;
+//
+// Version 8 let a list hold tasks and notes together, each note marked `kind: 'note'`, where before a list was for
+// one or the other. A version that came before would turn every note in a list of tasks into a task, so a workspace
+// says it is version 8 while it holds a note, in a list or in the trash.
+export const WORKSPACE_VERSION = 8;
 const hasSharedCategory = workspace => workspace.categories.some(isSharedCategory);
 const hasSharedList = workspace => workspace.categories.some(category => category.lists.some(isSharedList));
 function pastOldCounts(workspace) {
@@ -647,7 +713,12 @@ function holdsLaterOccurrence(workspace) {
   const deletedTasks = (workspace.trash ?? []).filter(entry => entry.kind === 'task').flatMap(entry => [entry.entity, ...(entry.children ?? [])]);
   return [...lists.flatMap(tasks), ...deletedTasks].some(task => task.reminder?.occurrence);
 }
-const versionOf = workspace => hasSharedCategory(workspace) ? 7 : holdsLaterOccurrence(workspace) ? 6 : sortsByReminder(workspace) ? 5 : pastOldCounts(workspace) ? 4 : hasSharedList(workspace) ? 3 : hasImages(workspace) ? 2 : 1;
+function holdsNote(workspace) {
+  const lists = [...workspace.categories.flatMap(category => category.lists), ...(workspace.trash ?? [])
+    .flatMap(entry => entry.kind === 'list' ? [entry.entity] : entry.kind === 'category' ? entry.entity.lists : [])];
+  return lists.some(list => list.tasks.some(isNote)) || (workspace.trash ?? []).some(entry => entry.kind === 'task' && isNote(entry.entity));
+}
+const versionOf = workspace => holdsNote(workspace) ? 8 : hasSharedCategory(workspace) ? 7 : holdsLaterOccurrence(workspace) ? 6 : sortsByReminder(workspace) ? 5 : pastOldCounts(workspace) ? 4 : hasSharedList(workspace) ? 3 : hasImages(workspace) ? 2 : 1;
 
 /** Sets the version a workspace needs for what it holds. Everything that changes a workspace ends with this. */
 export function stampVersion(workspace) {
@@ -693,9 +764,10 @@ export function initialState(owner) {
   // reorder them, so devices on two versions agree.
   const id = typeof owner === 'string' && owner ? starterIds(owner) : uid;
   const [personal, personalTodo, shopping, work, workTodo] = Array.from({ length: 9 }, id);
-  const notes = { ...createList('Notes', [], id()), kind: 'notes' };
+  const notes = createList('Notes', [], id());
   Array.from({ length: 5 }, id);
   const task = (title, details = '') => ({ id: id(), title, details, done: false });
+  const note = (title, details = '') => ({ ...task(title, details), kind: 'note' });
   const withParent = (parent, children) => children.map(child => ({ ...child, parentId: parent.id }));
   const tour = task('Tick this task to mark it as completed');
   const lessons = [
@@ -717,11 +789,11 @@ export function initialState(owner) {
     task('Order a new laptop charger'),
   ];
   const workNotes = [
-    task('Kickoff with the design team', '- Launch moves to spring\n- Sam owns the budget\n- Next check-in on Thursday'),
-    task('Visitor Wi-Fi', 'Network: Office-Guest\nThe password is on the reception desk.'),
+    note('Kickoff with the design team', '- Launch moves to spring\n- Sam owns the budget\n- Next check-in on Thursday'),
+    note('Visitor Wi-Fi', 'Network: Office-Guest\nThe password is on the reception desk.'),
   ];
   // Personal's notes hold one with a picture, to show that a note can.
-  const flowers = { ...task('Grandma’s favourite flowers', 'Michaelmas daisy'), images: [starterImage(owner)] };
+  const flowers = { ...note('Grandma’s favourite flowers', 'Michaelmas daisy'), images: [starterImage(owner)] };
   const cake = task('Cake');
   const groceries = [
     cake,
@@ -730,7 +802,7 @@ export function initialState(owner) {
     task('Beer'),
     task('Pizzas'),
   ];
-  notes.tasks = [task('Sherlock Holmes address', '221B Baker Street, London'), flowers];
+  notes.tasks = [note('Sherlock Holmes address', '221B Baker Street, London'), flowers];
   // Trip has no reminders: every device of the account starts the same workspace, and a reminder would need a date.
   const [trip, packingId, bookingId, tripNotesId] = Array.from({ length: 4 }, id);
   const toiletries = task('Toiletries');
@@ -743,13 +815,13 @@ export function initialState(owner) {
   ];
   const booking = [task('Flights'), task('Hotel'), task('Airport transfer')];
   const tripNotes = [
-    task('Flight details', 'Flight NT 482, seat 14A\nCheck-in closes 45 minutes before departure.'),
-    task('Hotel Miramar', '12 Harbour Road\nCheck-in from 3 pm.'),
+    note('Flight details', 'Flight NT 482, seat 14A\nCheck-in closes 45 minutes before departure.'),
+    note('Hotel Miramar', '12 Harbour Road\nCheck-in from 3 pm.'),
   ];
   const categories = [
     { id: personal, name: 'Personal', icon: 'home', lists: [createList('Tasks', lessons, personalTodo), createList('Shopping List', groceries, shopping), notes] },
-    { id: work, name: 'Work', icon: 'briefcase', lists: [createList('Tasks', workTasks, workTodo), { ...createList('Notes', workNotes, workNotesId), kind: 'notes' }] },
-    { id: trip, name: 'Trip', icon: 'plane', lists: [createList('Packing', packing, packingId), createList('To book', booking, bookingId), { ...createList('Notes', tripNotes, tripNotesId), kind: 'notes' }] },
+    { id: work, name: 'Work', icon: 'briefcase', lists: [createList('Tasks', workTasks, workTodo), createList('Notes', workNotes, workNotesId)] },
+    { id: trip, name: 'Trip', icon: 'plane', lists: [createList('Packing', packing, packingId), createList('To book', booking, bookingId), createList('Notes', tripNotes, tripNotesId)] },
   ];
   return stampVersion({ ...emptyState(), categories, selectedId: categories[0].id });
 }
@@ -860,7 +932,7 @@ export function transition(current, action, report) {
   // A shared list the board can't show has no items here to change, and nothing may be put into it.
   const destination = action.toListId === undefined ? null
     : categories.find(c => c.id === (action.toCategoryId || category?.id))?.lists.find(c => c.id === action.toListId);
-  if ((list?.unavailable || destination?.unavailable) && /^task\.|^list\.(kind|restore|rename|delete-completed|restore-completed)$/.test(action.type)) {
+  if ((list?.unavailable || destination?.unavailable) && /^task\.|^list\.(rename|delete-completed|restore-completed)$/.test(action.type)) {
     throw new Error(SHARED_LIST_UNAVAILABLE);
   }
   const deletedEntry = action.type === 'undo' && (action.deletedId === undefined ? trash.at(-1) : trash.find(entry => entry.entity.id === action.deletedId));
@@ -905,9 +977,7 @@ export function transition(current, action, report) {
     }
     case 'list.add': {
       if (!category) break;
-      const added = createList(listNameValue(action.name), [], action.id || undefined);
-      if (action.kind === 'notes') added.kind = 'notes';
-      category.lists.push(added);
+      category.lists.push(createList(listNameValue(action.name), [], action.id || undefined));
       break;
     }
     case 'list.import': {
@@ -919,25 +989,8 @@ export function transition(current, action, report) {
       if (!validateState(state)) throw new Error('This list could not be added.');
       break;
     }
-    case 'list.kind': if (list && listKinds.includes(action.kind)) setListKind(list, action.kind, now); break;
-    case 'list.restore': {
-      // Undo for a change of kind puts the list's items back as they were. Only those still in it: what was moved
-      // out or deleted since stays where it went, and what came in since stays too, taking the list's restored form.
-      if (!list || !Array.isArray(action.tasks) || !listKinds.includes(action.kind)) break;
-      if (action.kind === 'notes') list.kind = 'notes';
-      else delete list.kind;
-      const saved = new Map(action.tasks.map(item => [item.id, item]));
-      const items = list.tasks.map(item => (saved.has(item.id) ? structuredClone(saved.get(item.id)) : item));
-      fitToList(list, items.filter(item => !saved.has(item.id)), now);
-      // A subtask whose parent has left the list stands on its own.
-      const ids = new Set(items.map(item => item.id));
-      for (const item of items) if (item.parentId && !ids.has(item.parentId)) delete item.parentId;
-      list.tasks = items;
-      if (!validateState(state)) throw new Error('That list could not be put back.');
-      break;
-    }
     case 'list.rename': if (list) list.name = listNameValue(action.name); break;
-    case 'list.sort': if (list && SORT_ORDERS.includes(action.sortOrder) && !(action.sortOrder === 'reminder' && isNotesList(list))) list.sortOrder = action.sortOrder; break;
+    case 'list.sort': if (list && SORT_ORDERS.includes(action.sortOrder)) list.sortOrder = action.sortOrder; break;
     case 'list.delete': {
       if (!list) break;
       // A list in a shared category is deleted for everyone in it, and kept in the category's Recently deleted: its
@@ -1000,9 +1053,9 @@ export function transition(current, action, report) {
     case 'task.add': {
       if (!list) break;
       const images = imagesValue(action.images);
-      if (isNotesList(list)) {
+      if (action.kind === 'note') {
         list.tasks.splice(addIndex(list.tasks, action), 0,
-          { id: action.id || uid(), ...noteValue(action, images.length > 0), done: false, created: now, edited: now, ...withImages(images) });
+          { id: action.id || uid(), kind: 'note', ...noteValue(action, images.length > 0), done: false, created: now, edited: now, ...withImages(images) });
         break;
       }
       const task = {
@@ -1017,10 +1070,10 @@ export function transition(current, action, report) {
       list.tasks.splice(addIndex(list.tasks, action), 0, task, ...children);
       break;
     }
-    case 'task.subtask.add': if (item && !isNotesList(list)) addSubtasks(list.tasks, item, [action]); break;
+    case 'task.subtask.add': if (item && !isNote(item)) addSubtasks(list.tasks, item, [action]); break;
     case 'task.edit': {
       if (!item) break;
-      if (isNotesList(list)) {
+      if (isNote(item)) {
         const note = noteValue(action, Boolean(item.images?.length));
         if (note.title !== item.title || note.details !== item.details) Object.assign(item, note, { edited: now });
         break;
@@ -1035,7 +1088,7 @@ export function transition(current, action, report) {
       break;
     }
     case 'task.toggle': {
-      if (!item || isNotesList(list)) break;
+      if (!item || isNote(item)) break;
       if (item.done) {
         const children = taskChildren(list.tasks, item.id);
         const actionNow = action.now ? new Date(action.now) : new Date(now);
@@ -1078,22 +1131,24 @@ export function transition(current, action, report) {
       if (!images.length && !item.title && !item.details) throw new Error('A note needs some text or an image.');
       if (images.length) item.images = images;
       else delete item.images;
-      if (isNotesList(list)) item.edited = now;
+      if (isNote(item)) item.edited = now;
       break;
     }
     case 'task.reminder': {
-      if (!item || isNotesList(list)) break;
+      if (!item || isNote(item)) break;
       if (action.reminder) item.reminder = reminderValue(action.reminder);
       else delete item.reminder;
       break;
     }
     // Puts an open task's reminder off until another day and time, keeping how it repeats: Later on its notification.
     case 'task.later': {
-      if (!item?.reminder || item.done || isNotesList(list)) break;
+      if (!item?.reminder || item.done || isNote(item)) break;
       if (!isReminderDate(action.date) || !isReminderTime(action.time)) throw new Error('Choose a valid reminder date and time.');
       item.reminder = laterReminder(item.reminder, action.date, action.time);
       break;
     }
+    // Turns a task into a note or a note into a task, where it is (setItemKind).
+    case 'task.kind': if (item && itemKinds.includes(action.kind)) setItemKind(list, item, action.kind, now); break;
     case 'task.delete': {
       if (!item) break;
       // A parent takes its child tasks with it. They wait in its undo entry and come back with it.
@@ -1109,23 +1164,26 @@ export function transition(current, action, report) {
       const destinationCategory = action.toCategoryId === undefined ? category : categories.find(c => c.id === action.toCategoryId);
       const destination = destinationCategory?.lists.find(c => c.id === action.toListId);
       if (!item || !destination || !Number.isInteger(action.index)) break;
-      const subtasks = action.withSubtasks ? taskChildren(list.tasks, item.id) : [];
-      if (isNotesList(destination) || isNotesList(list)) {
-        // Notes have no completion or nesting, so the item and any subtasks land in a row and take the list's form.
-        const moving = [item, ...subtasks];
-        list.tasks = list.tasks.filter(task => !moving.includes(task));
-        const done = !isNotesList(destination) && action.done === true;
-        const index = Math.max(0, Math.min(destination.tasks.length, action.index));
-        destination.tasks.splice(index, 0, ...moving);
-        fitToList(destination, moving, now);
-        for (const task of moving) {
-          task.done = done;
-          delete task.completedOrder;
-          delete task.parentId;
+      // A note has no completion or nesting, and goes wherever it is put, except between a task and its subtasks:
+      // it goes after them.
+      if (isNote(item)) {
+        move(list.tasks, item, action.index, destination.tasks);
+        const tasks = destination.tasks;
+        const at = tasks.indexOf(item);
+        let after = at;
+        for (let i = at + 1; i < tasks.length; i++) {
+          if (tasks[i].done) continue;
+          const parentAt = tasks[i].parentId === undefined ? -1 : tasks.findIndex(task => task.id === tasks[i].parentId);
+          if (parentAt < 0 || parentAt > at) break;
+          after = i;
         }
-        if (done) prependCompletedTasks(destination.tasks, moving);
+        if (after > at) tasks.splice(after, 0, ...tasks.splice(at, 1));
         break;
       }
+      const subtasks = action.withSubtasks ? taskChildren(list.tasks, item.id) : [];
+      // A task goes under a task, never under a note.
+      // A copy, so the caller's action is left as it was.
+      if (action.parentId && isNote(destination.tasks.find(task => task.id === action.parentId))) action = { ...action, parentId: undefined };
       if (subtasks.length) {
         moveTaskWithChildren(list, destination, item, subtasks, action);
         // Tasks nest one level deep. An open task whose subtasks are all completed looks like any other task on the
@@ -1169,8 +1227,8 @@ export function transition(current, action, report) {
         if (live) {
           const given = action.values ?? { [entry.replaced.field]: entry.entity[entry.replaced.field] };
           const text = { title: live.title, details: live.details, ...(typeof given.title === 'string' && { title: given.title }), ...(typeof given.details === 'string' && { details: given.details }) };
-          const value = isNotesList(parentList) ? noteValue(text, Boolean(live.images?.length)) : taskValue(text);
-          if (value.title !== live.title || value.details !== live.details) Object.assign(live, value, isNotesList(parentList) ? { edited: now } : {});
+          const value = isNote(live) ? noteValue(text, Boolean(live.images?.length)) : taskValue(text);
+          if (value.title !== live.title || value.details !== live.details) Object.assign(live, value, isNote(live) ? { edited: now } : {});
           trash.splice(entryIndex, 1);
           break;
         }
@@ -1187,8 +1245,8 @@ export function transition(current, action, report) {
         else later.index += restored.length;
       }
       items.splice(Math.min(Math.max(0, index), items.length), 0, ...restored);
-      // The list may have changed kind since the deletion.
-      if (entry.kind === 'task') fitToList(parentList, restored, now);
+      // Each item comes back in the form of its own kind, and a subtask whose parent has become a note stands alone.
+      if (entry.kind === 'task') fitItems(items, now);
       state.selectedId = entry.kind === 'category' ? entry.entity.id : entry.categoryId;
       trash.splice(entryIndex, 1);
       break;
@@ -1221,7 +1279,7 @@ export function transition(current, action, report) {
       break;
     }
     case 'task.restore': {
-      // Undo for a move that changed an item's form puts the saved copies back where they were.
+      // Undo for turning an item into a note or a task puts the saved copies back where they were.
       if (!list || !Array.isArray(action.items) || !Number.isInteger(action.index)) break;
       const ids = new Set(action.items.map(saved => saved.id));
       for (const peerCategory of categories) {
@@ -1251,10 +1309,11 @@ export function validateState(s) {
   const id = value => typeof value === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(value) && !seen.has(value) && !!seen.add(value);
   const name = (value, limit) => typeof value === 'string' && value.trim().length > 0 && value.length <= limit;
   const stamp = value => value === undefined || (Number.isSafeInteger(value) && value > 0);
-  // A note may have no title, as long as it has text; a task always has one. `untitled` says which is being checked.
-  const taskOk = (t, untitled = false) => t && id(t.id) && typeof t.title === 'string' && t.title.length <= TITLE_LIMIT && typeof t.details === 'string' && t.details.length <= 10000
+  // A note may have no title, as long as it has text; a task always has one. `untitled` lets any item go without, as
+  // a deleted one may.
+  const taskOk = (t, untitled = false) => t && id(t.id) && (t.kind === undefined || t.kind === 'note') && typeof t.title === 'string' && t.title.length <= TITLE_LIMIT && typeof t.details === 'string' && t.details.length <= 10000
     && areImages(t.images)
-    && (t.title.trim().length > 0 || (untitled && (t.details.trim().length > 0 || t.images !== undefined))) && typeof t.done === 'boolean'
+    && (t.title.trim().length > 0 || ((untitled || t.kind === 'note') && (t.details.trim().length > 0 || t.images !== undefined))) && typeof t.done === 'boolean'
     && stamp(t.created) && stamp(t.edited)
     && (t.completedOrder === undefined || (Number.isSafeInteger(t.completedOrder) && t.completedOrder > 0))
     && (t.parentId === undefined || (typeof t.parentId === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(t.parentId) && t.parentId !== t.id))
@@ -1274,7 +1333,7 @@ export function validateState(s) {
       && Number.isSafeInteger(c.shared.handedOver.epoch) && c.shared.handedOver.epoch >= 1 && c.shared.handedOver.epoch <= MAX_LIST_EPOCH))
     && (c.reminders === undefined || (!!c.reminders && typeof c.reminders === 'object' && !Array.isArray(c.reminders)
       && Object.entries(c.reminders).every(([task, reminder]) => /^[a-zA-Z0-9-]{1,80}$/.test(task) && isReminder(reminder))));
-  const listOk = c => c && id(c.id) && (c.kind === undefined || c.kind === 'notes') && (c.sortOrder === undefined || SORT_ORDERS.includes(c.sortOrder)) && name(c.name, LIST_NAME_LIMIT) && Array.isArray(c.tasks) && !listCountProblem(c) && c.tasks.every(t => taskOk(t, c.kind === 'notes'))
+  const listOk = c => c && id(c.id) && c.kind === undefined && (c.sortOrder === undefined || SORT_ORDERS.includes(c.sortOrder)) && name(c.name, LIST_NAME_LIMIT) && Array.isArray(c.tasks) && !listCountProblem(c) && c.tasks.every(t => taskOk(t))
     && (c.sharedId === undefined || pointerOk(c));
   const sharedCategoryOk = c => typeof c.sharedCategoryId === 'string' && uuidPattern.test(c.sharedCategoryId) && !!c.sharedCategory
     && typeof c.sharedCategory === 'object' && typeof c.sharedCategory.owner === 'string' && uuidPattern.test(c.sharedCategory.owner)

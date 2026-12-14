@@ -1,7 +1,7 @@
 use crate::crypto::is_uuid_lower;
 use crate::error::{CoreError, CoreResult};
 use crate::model::{
-    fit_to_list, is_valid_icon, trash_expired, truncate_utf16, utf16_len, validate_state, Category,
+    fit_items, is_note, is_valid_icon, mark_note, mark_note_value, trash_expired, truncate_utf16, utf16_len, validate_state, Category,
     Item, List, TrashEntry, Workspace, LIST_ITEM_LIMIT, LIST_NAME_LIMIT, MAX_IMAGES_PER_ITEM,
     TRASH_LIMIT,
 };
@@ -12,8 +12,55 @@ use serde_json::{Map, Value};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
-pub const SHARED_LIST_VERSION: u64 = 1;
+/// The newest shape of a shared list's contents this Noticas reads. Version 2 added notes among tasks: an older
+/// Noticas would turn a note in a list of tasks into a task, so a shared list says it is version 2 while it holds a
+/// note, in its items or its trash, and version 1 otherwise.
+pub const SHARED_LIST_VERSION: u64 = 2;
 pub const SHARED_CATEGORY_VERSION: u64 = 1;
+
+/// The version a shared list's contents need for what they hold (model.js sharedListVersion).
+pub fn shared_list_version(tasks: &[Item], trash: &[TrashEntry]) -> u64 {
+    if tasks.iter().any(is_note)
+        || trash.iter().any(|e| e.entity.get("kind").and_then(|v| v.as_str()) == Some("note"))
+    {
+        2
+    } else {
+        1
+    }
+}
+
+/// TEMPORARY, with `convert_workspace_notes_lists`: turns saved contents of a shared list that was for notes into
+/// a plain list whose items are marked as notes, for contents kept on a device without being read again. Returns
+/// whether anything changed.
+pub fn convert_shared_list_content(content: &mut Value) -> bool {
+    let Some(obj) = content.as_object_mut() else {
+        return false;
+    };
+    if obj.get("kind").and_then(|v| v.as_str()) != Some("notes") {
+        return false;
+    }
+    obj.remove("kind");
+    if let Some(tasks) = obj.get_mut("tasks").and_then(|v| v.as_array_mut()) {
+        for item in tasks {
+            mark_note_value(item);
+        }
+    }
+    if let Some(trash) = obj.get_mut("trash").and_then(|v| v.as_array_mut()) {
+        for entry in trash {
+            if let Some(entity) = entry.get_mut("entity") {
+                mark_note_value(entity);
+            }
+        }
+    }
+    let note = |v: &Value| v.get("kind").and_then(|k| k.as_str()) == Some("note");
+    let holds_note = obj.get("tasks").and_then(|v| v.as_array()).is_some_and(|a| a.iter().any(note))
+        || obj
+            .get("trash")
+            .and_then(|v| v.as_array())
+            .is_some_and(|a| a.iter().any(|e| e.get("entity").is_some_and(note)));
+    obj.insert("version".to_string(), Value::from(if holds_note { 2 } else { 1 }));
+    true
+}
 
 /// 32-bit FNV-1a hash over UTF-16 code units matching `shared-lists.js:markOf`.
 pub fn mark_of(text: &str) -> String {
@@ -158,11 +205,8 @@ pub fn shared_list_content(list: &List, trash: &[TrashEntry]) -> Value {
         None => Vec::new(),
     };
     let mut out = Map::new();
-    out.insert("version".to_string(), Value::from(SHARED_LIST_VERSION));
+    out.insert("version".to_string(), Value::from(shared_list_version(&tasks, &list_trash)));
     out.insert("name".to_string(), Value::String(list.name.clone()));
-    if let Some(ref k) = list.kind {
-        out.insert("kind".to_string(), Value::String(k.clone()));
-    }
     out.insert(
         "tasks".to_string(),
         serde_json::to_value(&tasks).unwrap_or(Value::Array(Vec::new())),
@@ -189,7 +233,7 @@ pub fn shared_list_fits(content: &Value) -> bool {
     text.len() <= MAX_SHARED_LIST_BYTES
 }
 
-pub fn validate_list_standalone(name: &str, kind: Option<&str>, tasks: &[Item], trash: &[TrashEntry]) -> bool {
+pub fn validate_list_standalone(name: &str, tasks: &[Item], trash: &[TrashEntry]) -> bool {
     let cat_id = "shared-cat-validate".to_string();
     let list_id = "list".to_string();
     let ws = Workspace {
@@ -203,7 +247,6 @@ pub fn validate_list_standalone(name: &str, kind: Option<&str>, tasks: &[Item], 
             lists: vec![List {
                 id: list_id.clone(),
                 name: name.to_string(),
-                kind: kind.map(|s| s.to_string()),
                 sort_order: None,
                 tasks: tasks.to_vec(),
                 shared_id: None,
@@ -298,7 +341,8 @@ pub fn read_shared_list(raw: &Value, now_ms: i64) -> CoreResult<Value> {
         return Err(CoreError::InvalidSharedList);
     };
     let kind = obj.get("kind").and_then(|v| v.as_str());
-    if ver != SHARED_LIST_VERSION
+    // Any version up to this Noticas's own is read; `kind` was a list's, when a list was for tasks or for notes.
+    if ver < 1
         || js_trim(name).is_empty()
         || utf16_len(name) > LIST_NAME_LIMIT
         || (obj.contains_key("kind") && kind != Some("notes"))
@@ -318,7 +362,6 @@ pub fn read_shared_list(raw: &Value, now_ms: i64) -> CoreResult<Value> {
     for t in raw_tasks {
         tasks.push(read_item_val(t, now_ms)?);
     }
-    fit_to_list(kind == Some("notes"), &mut tasks, now_ms);
 
     let mut trash = Vec::new();
     for entry in raw_trash {
@@ -373,7 +416,18 @@ pub fn read_shared_list(raw: &Value, now_ms: i64) -> CoreResult<Value> {
     if trash.len() > TRASH_LIMIT {
         trash = trash.split_off(trash.len() - TRASH_LIMIT);
     }
-    if !validate_list_standalone(name, kind, &tasks, &trash) {
+    // TEMPORARY: a list that was for notes has its items marked as notes (convert_workspace_notes_lists).
+    if kind == Some("notes") {
+        for item in &mut tasks {
+            mark_note(item);
+        }
+        for entry in &mut trash {
+            mark_note_value(&mut entry.entity);
+        }
+    }
+    // An item that doesn't fit its kind, as a completed note, takes its kind's form.
+    fit_items(&mut tasks, now_ms);
+    if !validate_list_standalone(name, &tasks, &trash) {
         return Err(CoreError::InvalidSharedList);
     }
 
@@ -384,13 +438,10 @@ pub fn read_shared_list(raw: &Value, now_ms: i64) -> CoreResult<Value> {
             out.insert(k.clone(), v.clone());
         }
     }
-    out.insert("version".to_string(), Value::from(SHARED_LIST_VERSION));
+    out.insert("version".to_string(), Value::from(shared_list_version(&tasks, &trash)));
     out.insert("name".to_string(), Value::String(name.to_string()));
     out.insert("tasks".to_string(), serde_json::to_value(&tasks).unwrap());
     out.insert("trash".to_string(), serde_json::to_value(&trash).unwrap());
-    if let Some(k) = kind {
-        out.insert("kind".to_string(), Value::String(k.to_string()));
-    }
     if let Some(at) = clamp_times(obj.get("at"), now_ms) {
         out.insert("at".to_string(), Value::Object(at));
     }
@@ -406,18 +457,12 @@ pub fn stamp_shared_list(previous: Option<&Value>, next_list: &List, trash: &[Tr
     let prev_obj = previous.and_then(|v| v.as_object());
     let prev_at = prev_obj.and_then(|o| o.get("at")).and_then(|v| v.as_object());
     let prev_name = prev_obj.and_then(|o| o.get("name")).and_then(|v| v.as_str());
-    let prev_kind = prev_obj.and_then(|o| o.get("kind")).and_then(|v| v.as_str());
 
     let mut list_at = prev_at.cloned();
     if previous.is_some() && prev_name != Some(next_list.name.as_str()) {
         let m = list_at.get_or_insert_with(Map::new);
         let old = m.get("name").and_then(|v| v.as_i64()).unwrap_or(0);
         m.insert("name".to_string(), Value::from(now_ms.max(old + 1)));
-    }
-    if previous.is_some() && prev_kind != next_list.kind.as_deref() {
-        let m = list_at.get_or_insert_with(Map::new);
-        let old = m.get("kind").and_then(|v| v.as_i64()).unwrap_or(0);
-        m.insert("kind".to_string(), Value::from(now_ms.max(old + 1)));
     }
 
     let mut prev_tasks: HashMap<String, Item> = HashMap::new();
@@ -468,16 +513,16 @@ pub fn stamp_shared_list(previous: Option<&Value>, next_list: &List, trash: &[Tr
             }
         }
     }
-    out.insert("version".to_string(), Value::from(SHARED_LIST_VERSION));
+    let clean_trash: Vec<TrashEntry> = trash.iter().map(strip_shared_trash_entry).collect();
+    out.insert(
+        "version".to_string(),
+        Value::from(shared_list_version(&stamped_tasks, &clean_trash)),
+    );
     out.insert("name".to_string(), Value::String(next_list.name.clone()));
-    if let Some(ref k) = next_list.kind {
-        out.insert("kind".to_string(), Value::String(k.clone()));
-    }
     out.insert(
         "tasks".to_string(),
         serde_json::to_value(&stamped_tasks).unwrap_or(Value::Array(Vec::new())),
     );
-    let clean_trash: Vec<TrashEntry> = trash.iter().map(strip_shared_trash_entry).collect();
     out.insert(
         "trash".to_string(),
         serde_json::to_value(&clean_trash).unwrap_or(Value::Array(Vec::new())),
@@ -752,7 +797,6 @@ pub fn merge_shared_list(
 
     let get_at = |v: &Value, f: &str| v.get("at").and_then(|a| a.get(f)).and_then(|x| x.as_i64()).unwrap_or(0);
     let mut name = cloud.get("name").cloned();
-    let mut kind = cloud.get("kind").cloned();
     let mut at_map: Option<Map<String, Value>> = cloud.get("at").and_then(|v| v.as_object()).cloned();
 
     let dev_name = device.get("name");
@@ -769,23 +813,7 @@ pub fn merge_shared_list(
             .insert("name".to_string(), Value::from(get_at(device, "name")));
     }
 
-    let dev_kind = device.get("kind");
-    let cloud_kind = cloud.get("kind");
-    let base_kind = base.and_then(|b| b.get("kind"));
-    let base_kind_at = base.map(|b| get_at(b, "kind")).unwrap_or(0);
-    if dev_kind != cloud_kind
-        && !(base.is_some() && dev_kind == base_kind && get_at(device, "kind") == base_kind_at)
-        && ((base.is_some() && cloud_kind == base_kind && get_at(cloud, "kind") == base_kind_at)
-            || json_newer(dev_kind, get_at(device, "kind"), cloud_kind, get_at(cloud, "kind")))
-    {
-        kind = dev_kind.cloned();
-        at_map
-            .get_or_insert_with(Map::new)
-            .insert("kind".to_string(), Value::from(get_at(device, "kind")));
-    }
-
-    let is_notes = kind.as_ref().and_then(|v| v.as_str()) == Some("notes");
-    fit_to_list(is_notes, &mut merged_tasks, now_ms);
+    fit_items(&mut merged_tasks, now_ms);
 
     // Trash merge
     let trash_id = |e: &TrashEntry| -> String {
@@ -906,12 +934,12 @@ pub fn merge_shared_list(
     let mut out = cloud.as_object().cloned().unwrap_or_default();
     out.remove("at");
     out.remove("kind");
-    out.insert("version".to_string(), Value::from(SHARED_LIST_VERSION));
+    out.insert(
+        "version".to_string(),
+        Value::from(shared_list_version(&merged_tasks, &final_trash)),
+    );
     if let Some(nv) = name {
         out.insert("name".to_string(), nv);
-    }
-    if let Some(kv) = kind {
-        out.insert("kind".to_string(), kv);
     }
     out.insert("tasks".to_string(), serde_json::to_value(&merged_tasks).unwrap());
     out.insert("trash".to_string(), serde_json::to_value(&final_trash).unwrap());
@@ -931,6 +959,11 @@ pub fn merge_shared_list(
         final_trash.drain(0..drop_n);
         out.insert("trash".to_string(), serde_json::to_value(&final_trash).unwrap());
     }
+    // The version says what is written: shedding the only trashed note leaves a list of tasks.
+    out.insert(
+        "version".to_string(),
+        Value::from(shared_list_version(&merged_tasks, &final_trash)),
+    );
 
     let final_val = Value::Object(out);
     if !shared_list_fits(&final_val) {
@@ -946,7 +979,7 @@ pub fn merge_shared_list(
             };
             changed_locally && theirs.is_none_or(|t| items_edited(item, t))
         });
-        let edited_meta = final_val.get("name") != cloud_name || final_val.get("kind") != cloud_kind;
+        let edited_meta = final_val.get("name") != cloud_name;
         let overflow: Vec<Item> = dev_list
             .into_iter()
             .filter(|t| !base_tasks.contains_key(&t.id) && !cloud_map.contains_key(&t.id))
@@ -966,8 +999,7 @@ pub fn merge_shared_list(
     }
 
     let final_name = final_val.get("name").and_then(|v| v.as_str()).unwrap_or("");
-    let final_kind = final_val.get("kind").and_then(|v| v.as_str());
-    if !validate_list_standalone(final_name, final_kind, &merged_tasks, &final_trash) {
+    if !validate_list_standalone(final_name, &merged_tasks, &final_trash) {
         return MergedSharedList {
             content: None,
             clashes: Vec::new(),
@@ -1100,6 +1132,23 @@ mod overflow_tests {
     }
 
     #[test]
+    fn shedding_the_only_trashed_note_leaves_version_one() {
+        let now = 1_800_000_000_000i64;
+        let big = "x".repeat(9_000);
+        let tasks: Vec<Value> = (0..40).map(|i| make_item(&format!("a{i}"), &big)).collect();
+        let note = json!({ "id": "n1", "kind": "note", "title": "", "details": "y".repeat(40_000), "done": false });
+        let content = json!({
+            "version": 2, "name": "Groceries", "tasks": tasks,
+            "trash": [{ "kind": "task", "entity": note, "deleted": now - 1_000 }],
+        });
+        assert!(!shared_list_fits(&content));
+        let merged = merge_shared_list(Some(&content), &content, &content, now);
+        let out = merged.content.expect("fits once the trash is shed");
+        assert_eq!(out["trash"].as_array().map(|a| a.len()), Some(0));
+        assert_eq!(out["version"], json!(1));
+    }
+
+    #[test]
     fn stamp_shared_list_strips_board_metadata_and_reminders_from_trash() {
         let now = 1_800_000_000_000i64;
         let sid = "11111111-1111-4111-8111-111111111111";
@@ -1117,7 +1166,6 @@ mod overflow_tests {
         let board_list = List {
             id: "board-list".to_string(),
             name: "Groceries".to_string(),
-            kind: None,
             sort_order: None,
             tasks: vec![Item {
                 id: "t1".to_string(),

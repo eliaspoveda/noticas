@@ -1,12 +1,12 @@
 // The shared lists in a backup. A backup holds the person's own workspace, as it always has, and beside it the
-// shared lists their device could read when it was made: each list's name, kind, the category it was in and its
+// shared lists their device could read when it was made: each list's name, the category it was in and its
 // items as the board showed them, the person's own reminders included. Restoring never changes a shared list for
 // anyone: each comes back as a list of the person's own, named "… (from backup)", with new IDs, unless the shared
 // list is on the board holding the same items, when there is nothing to bring back.
 //
 // They sit under the backup's `shared` key, which an older Noticas ignores, so its restores go on working.
 import {
-  assertWorkspaceLimits, CATEGORY_NAME_LIMIT, isNotesList, isSharedCategory, isSharedList, LIST_NAME_LIMIT, stampVersion, uid, validateList, validateState,
+  assertWorkspaceLimits, CATEGORY_NAME_LIMIT, convertNotesLists, isSharedCategory, isSharedList, LIST_NAME_LIMIT, stampVersion, uid, validateList, validateState,
 } from './model.js';
 
 export const FROM_BACKUP = ' (from backup)';
@@ -22,7 +22,7 @@ export function sharedListsForBackup(board) {
     for (const list of category.lists) {
       if (!isSharedList(list) || list.unavailable) continue;
       lists.push({
-        sharedId: list.sharedId, name: list.name, ...(isNotesList(list) ? { kind: 'notes' } : {}), category: category.name,
+        sharedId: list.sharedId, name: list.name, category: category.name,
         tasks: withoutStamps(list.tasks),
       });
     }
@@ -39,10 +39,13 @@ export function readSharedBackupLists(value) {
   const lists = [];
   for (const entry of value.slice(0, MAX_SHARED_IN_BACKUP)) {
     if (!isObject(entry) || typeof entry.name !== 'string' || !Array.isArray(entry.tasks)) continue;
-    const list = { id: uid(), name: entry.name.trim() ? entry.name : 'List', ...(entry.kind === 'notes' ? { kind: 'notes' } : {}), tasks: entry.tasks };
+    const list = { id: uid(), name: entry.name.trim() ? entry.name : 'List', kind: entry.kind, tasks: structuredClone(entry.tasks) };
+    // TEMPORARY: a backup made when lists were for tasks or for notes (convertNotesLists).
+    convertNotesLists([list]);
+    delete list.kind;
     if (!validateList({ ...list, name: list.name.slice(0, LIST_NAME_LIMIT) })) continue;
     lists.push({
-      ...(typeof entry.sharedId === 'string' ? { sharedId: entry.sharedId } : {}), name: list.name, ...(list.kind ? { kind: list.kind } : {}),
+      ...(typeof entry.sharedId === 'string' ? { sharedId: entry.sharedId } : {}), name: list.name,
       category: typeof entry.category === 'string' ? entry.category : '', tasks: withoutStamps(list.tasks),
     });
   }
@@ -60,7 +63,7 @@ function fromBackupName(name) {
 function ownCopy(entry) {
   const ids = new Map(entry.tasks.map(item => [item.id, uid()]));
   return {
-    id: uid(), name: fromBackupName(entry.name), ...(entry.kind ? { kind: entry.kind } : {}),
+    id: uid(), name: fromBackupName(entry.name),
     tasks: entry.tasks.map(item => {
       const copy = { ...item, id: ids.get(item.id) };
       if (item.parentId !== undefined) {

@@ -205,7 +205,6 @@ mod wave4_core_tests {
         let shared_list = List {
             id: "shared-ptr-1".to_string(),
             name: "Shared".to_string(),
-            kind: None,
             sort_order: None,
             tasks: shared_tasks,
             shared_id: Some(sid.to_string()),
@@ -270,7 +269,6 @@ mod wave4_core_tests {
         ws.categories[0].lists.push(List {
             id: "shared-ptr-1".to_string(),
             name: "Shared".to_string(),
-            kind: None,
             sort_order: None,
             tasks: shared_tasks,
             shared_id: Some(sid.to_string()),
@@ -333,27 +331,110 @@ mod wave4_core_tests {
     }
 
     #[test]
-    fn undo_task_applies_fit_to_list_after_kind_conversion() {
+    fn undo_restores_an_untitled_note_as_a_note_in_any_list() {
         let now = 1_800_000_000_000i64;
         let mut ws = initial_state(Some("me"));
-        let notes_id = ws.categories[0].lists[2].id.clone();
+        let tasks_id = ws.categories[0].lists[0].id.clone();
         ws = transition(&ws, &json!({
             "type": "task.add",
-            "listId": notes_id,
+            "listId": tasks_id,
+            "kind": "note",
             "id": "untitled-note",
             "title": "",
-            "details": "First line becomes title\nSecond line stays"
+            "details": "First line\nSecond line"
         }), now).unwrap();
+        assert_eq!(ws.version, WORKSPACE_VERSION);
         ws = transition(&ws, &json!({ "type": "task.delete", "id": "untitled-note" }), now + 1).unwrap();
-        ws = transition(&ws, &json!({ "type": "list.kind", "id": notes_id, "kind": "tasks" }), now + 2).unwrap();
-
-        let restored = transition(&ws, &json!({ "type": "undo", "id": "untitled-note" }), now + 3)
-            .expect("restoring an untitled note into a converted task list must fit_to_list cleanly");
-        let list = restored.categories[0].lists.iter().find(|l| l.id == notes_id).unwrap();
+        let restored = transition(&ws, &json!({ "type": "undo", "id": "untitled-note" }), now + 3).unwrap();
+        let list = restored.categories[0].lists.iter().find(|l| l.id == tasks_id).unwrap();
         let item = list.tasks.iter().find(|t| t.id == "untitled-note").unwrap();
-        assert_eq!(item.title, "First line becomes title");
-        assert_eq!(item.details, "Second line stays");
+        assert!(is_note(item));
+        assert_eq!(item.title, "");
+        assert_eq!(item.created, Some(now));
         assert!(validate_state(&restored));
+    }
+
+    #[test]
+    fn task_kind_turns_items_into_each_other_in_place() {
+        let now = 1_800_000_000_000i64;
+        let ws = initial_state(Some("me"));
+        let list = &ws.categories[0].lists[0];
+        let (list_id, parent, child) = (list.id.clone(), list.tasks[0].id.clone(), list.tasks[1].id.clone());
+        let ws = transition(&ws, &json!({ "type": "task.reminder", "id": parent, "reminder": { "date": "2027-01-01" } }), now).unwrap();
+
+        // Task -> note: the reminder goes, the subtasks stay where they are as tasks of their own.
+        let noted = transition(&ws, &json!({ "type": "task.kind", "id": parent, "kind": "note" }), now + 1).unwrap();
+        let tasks = &noted.categories[0].lists[0].tasks;
+        assert!(is_note(&tasks[0]));
+        assert_eq!(tasks[0].reminder, None);
+        assert_eq!((tasks[0].created, tasks[0].edited), (Some(now + 1), Some(now + 1)));
+        assert_eq!(tasks[1].id, child);
+        assert_eq!(tasks[1].parent_id, None);
+        assert_eq!(noted.version, 8);
+        assert!(group_tasks(tasks).parents.is_empty());
+
+        // A note can't take subtasks, reminders or completion.
+        assert!(transition(&noted, &json!({ "type": "task.subtask.add", "listId": list_id, "parentId": parent, "title": "x" }), now).is_err());
+        assert!(transition(&noted, &json!({ "type": "task.toggle", "id": parent }), now).is_err());
+        assert!(transition(&noted, &json!({ "type": "task.reminder", "id": parent, "reminder": { "date": "2027-01-01" } }), now).is_err());
+
+        // Note -> task, an untitled one taking the first line of its text, and an image-only one "Image".
+        let blank = transition(&noted, &json!({ "type": "task.edit", "id": parent, "title": "", "details": "Line one\nLine two" }), now + 2).unwrap();
+        let tasked = transition(&blank, &json!({ "type": "task.kind", "id": parent, "kind": "task" }), now + 3).unwrap();
+        let t = &tasked.categories[0].lists[0].tasks[0];
+        assert!(!is_note(t));
+        assert_eq!((t.title.as_str(), t.details.as_str()), ("Line one", "Line two"));
+        assert_eq!((t.created, t.edited), (None, None));
+        assert_eq!(tasked.version, 8, "the starter's other notes still need version 8");
+    }
+
+    #[test]
+    fn moving_a_note_between_a_task_and_its_subtasks_puts_it_after_them() {
+        let now = 1_800_000_000_000i64;
+        let ws = initial_state(Some("me"));
+        let list_id = ws.categories[0].lists[0].id.clone();
+        let parent = ws.categories[0].lists[0].tasks[0].id.clone();
+        let ws = transition(&ws, &json!({ "type": "task.add", "listId": list_id, "kind": "note", "id": "n1", "title": "Note", "last": true }), now).unwrap();
+        let moved = transition(&ws, &json!({ "type": "task.move", "id": "n1", "listId": list_id, "toIndex": 1 }), now).unwrap();
+        let ids: Vec<&str> = moved.categories[0].lists[0].tasks.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids[4], "n1");
+        // A task can't be put under a note.
+        let under = transition(&moved, &json!({ "type": "task.move", "id": parent, "listId": list_id, "parentId": "n1", "last": true }), now).unwrap();
+        let p = under.categories[0].lists[0].tasks.iter().find(|t| t.id == parent).unwrap();
+        assert_eq!(p.parent_id, None);
+        // Moving into another list keeps the kind.
+        let other = ws.categories[0].lists[1].id.clone();
+        let across = transition(&ws, &json!({ "type": "task.move", "id": "n1", "listId": other }), now).unwrap();
+        assert!(is_note(&across.categories[0].lists[1].tasks[0]));
+    }
+
+    #[test]
+    fn old_notes_lists_are_converted_on_load() {
+        let ws = initial_state(Some("me"));
+        let mut raw = serde_json::to_value(&ws).unwrap();
+        raw["version"] = json!(7);
+        let list = &mut raw["categories"][0]["lists"][2];
+        list["kind"] = json!("notes");
+        list["sortOrder"] = json!("reminder");
+        for t in list["tasks"].as_array_mut().unwrap() {
+            t.as_object_mut().unwrap().remove("kind");
+            t["done"] = json!(true);
+        }
+        let list_id = list["id"].clone();
+        raw["trash"] = json!([{
+            "kind": "task", "entity": { "id": "gone", "title": "", "details": "Body", "done": false, "reminder": { "date": "2027-01-01" } },
+            "index": 0, "categoryId": raw["categories"][0]["id"], "listId": list_id, "deleted": 1
+        }]);
+        let parsed: Workspace = serde_json::from_value(raw).unwrap();
+        assert!(!validate_state(&parsed));
+        let ws = normalize_workspace(parsed).unwrap();
+        let list = &ws.categories[0].lists[2];
+        assert!(list.extra.get("kind").is_none());
+        assert_eq!(list.sort_order, None);
+        assert!(list.tasks.iter().all(|t| is_note(t) && !t.done && t.created.is_none()));
+        assert_eq!(ws.trash[0].entity["kind"], json!("note"));
+        assert!(ws.trash[0].entity.get("reminder").is_none());
+        assert_eq!(ws.version, 8);
     }
 
     #[test]
@@ -448,6 +529,7 @@ mod wave4_core_tests {
         let note_only_img = transition(&next, &json!({
             "type": "task.add",
             "listId": notes_id,
+            "kind": "note",
             "id": "photo-only",
             "title": "",
             "details": "",

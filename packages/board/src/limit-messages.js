@@ -1,4 +1,4 @@
-import { isNotesList, isSharedList, itemName, LIST_ITEM_LIMIT, OPEN_ITEM_LIMIT } from './core.js';
+import { isSharedList, itemName, LIST_ITEM_LIMIT, OPEN_ITEM_LIMIT } from './core.js';
 
 // What a person reads when a change would pass one of Noticas's limits: what was full, what wasn't done, and what
 // they can do about it. The core's own sentence, which the command line prints, says the limit alone; here the
@@ -22,8 +22,8 @@ function attempt(action, state) {
     case 'task.add': return { outcome: 'added', item: itemName({ title: action.title ?? '', details: action.details ?? '', images: action.images }) };
     case 'task.toggle': return task?.done ? { outcome: 'reopened', item: itemName(task) } : {};
     case 'task.move': return task ? { outcome: 'moved', item: itemName(task) } : {};
+    case 'task.kind': return task ? { outcome: action.kind === 'note' ? 'turned into a note' : 'turned into a task', item: itemName(task) } : {};
     case 'list.move': return list && action.toCategoryId ? { outcome: 'moved', item: list.name } : {};
-    case 'list.kind': return list && action.kind === 'notes' ? { outcome: 'notes', list } : {};
     case 'undo': {
       const entry = action.deletedId === undefined ? state.trash.at(-1) : state.trash.find(each => each.entity.id === action.deletedId);
       if (!entry) return {};
@@ -41,12 +41,11 @@ function subject(error, state) {
       const count = !list ? 0 : error.sharedList ? list.tasks.length : openCount(list.tasks);
       const name = quote(error.listName);
       const full = count >= LIST_ITEM_LIMIT;
-      if (error.sharedList && !error.notes) {
-        return full ? `${name} has ${LIMIT} tasks, completed ones included, the most a shared list can have`
-          : `${name} can have up to ${LIMIT} tasks, completed ones included`;
+      if (error.sharedList) {
+        return full ? `${name} has ${LIMIT} tasks and notes, completed tasks included, the most a shared list can have`
+          : `${name} can have up to ${LIMIT} tasks and notes, completed tasks included`;
       }
-      const things = error.notes ? 'notes' : 'open tasks';
-      return full ? `${name} has ${LIMIT} ${things}, the most a ${error.sharedList ? 'shared ' : ''}list can have` : `${name} can have up to ${LIMIT} ${things}`;
+      return full ? `${name} has ${LIMIT} open tasks and notes, the most a list can have` : `${name} can have up to ${LIMIT} open tasks and notes`;
     }
     case 'total': {
       const count = allLists(state).reduce((n, list) => n + (isSharedList(list) ? 0 : openCount(list.tasks)), 0);
@@ -67,11 +66,11 @@ function subject(error, state) {
 function remedy(error) {
   switch (error.code) {
     case 'list':
-      if (error.sharedList) return error.notes ? 'Delete some of its notes to make room.' : 'Delete some of its completed tasks to make room.';
-      return error.notes ? 'Move or delete some of its notes to make room.' : 'Complete, move or delete some of its tasks to make room.';
+      if (error.sharedList) return 'Delete some of its completed tasks or notes to make room.';
+      return 'Complete, move or delete some of its tasks or notes to make room.';
     case 'total': return 'Complete or delete some to make room.';
     case 'size': return 'Delete completed tasks or notes you no longer need to make room.';
-    case 'shared-size': return 'Delete some of its tasks, completed ones included, to make room.';
+    case 'shared-size': return 'Delete some of its tasks or notes, completed tasks included, to make room.';
     case 'categories': return 'Delete a category to make room.';
     case 'lists': return 'Move or delete one of its lists to make room.';
     default: return '';
@@ -86,13 +85,8 @@ function remedy(error) {
 export function limitMessage(error, action, state) {
   const what = subject(error, state);
   if (!what) return error.message;
-  const { outcome, item, list } = attempt(action, state);
-  // A task list's completed tasks become notes, and every note counts.
-  if (outcome === 'notes' && error.code === 'list' && error.listId === list.id) {
-    return `${quote(list.name)} has ${list.tasks.length.toLocaleString('en')} tasks counting completed ones, and a notes list can have up to ${LIMIT}. Delete its completed tasks first.`;
-  }
-  const result = outcome === 'notes' ? 'it stays a task list'
-    : outcome === 'reopened' ? `${quote(item)} stays completed`
+  const { outcome, item } = attempt(action, state);
+  const result = outcome === 'reopened' ? `${quote(item)} stays completed`
     : outcome ? `${quote(item)} wasn’t ${outcome}`
     : error.code === 'size' || error.code === 'shared-size' ? 'this change wasn’t saved' : '';
   return `${what}${result ? `, so ${result}` : ''}. ${remedy(error)}`;
@@ -107,7 +101,7 @@ export function partialMoveMessage(moved, total, error, list) {
 }
 
 /** Whether a list has completed tasks to offer deleting when Noticas is full. */
-export const hasCompleted = list => Boolean(list) && !isNotesList(list) && !isSharedList(list) && list.tasks.some(task => task.done);
+export const hasCompleted = list => Boolean(list) && !isSharedList(list) && list.tasks.some(task => task.done);
 
 const entryName = entry => entry.kind === 'task' ? itemName(entry.entity) : entry.entity.name;
 

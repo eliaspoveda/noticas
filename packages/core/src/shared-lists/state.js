@@ -68,7 +68,7 @@
  *   roleOf: (sharedId: string) => string | null,
  *   viewOnly: (next: any) => boolean,
  *   save: (next: any, preferenceOnly?: boolean) => boolean,
- *   carry: (sharedId: string, started: any[], items: any[], list?: { name?: string, kind?: string, categoryId?: string | null }) => void,
+ *   carry: (sharedId: string, started: any[], items: any[], list?: { name?: string, categoryId?: string | null }) => void,
  *   beforeMerge: (base: any, device: any, cloud: any) => any,
  *   contentOf: (list: any) => any,
  * }} SharedListsProjectionMethods

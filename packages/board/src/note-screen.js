@@ -5,7 +5,7 @@ import { icon } from './icons.js';
 import { attachBullets, showBullets } from './bullets.js';
 import { iconButton, placeHTML, resizeTaskInput, workspaceLimitHTML } from './view.js';
 import { attachListPicker, listPickerHTML } from './list-picker.js';
-import { TITLE_LIMIT, isNotesList } from './core.js';
+import { TITLE_LIMIT } from './core.js';
 import { dismissOnBackdrop } from './dialogs.js';
 import { attachImageField, imageAddHTML, imageErrorHTML, imageTilesHTML } from './image-views.js';
 import { moveCardPage, onScreen } from './card-page-motion.js';
@@ -140,11 +140,6 @@ export function showNoteScreen({
         if (!flush() || !move(destination)) return false;
         edited = true;
         picker.close();
-        // In a task list it is a task, which this page can't show.
-        if (!isNotesList(destination)) {
-          close();
-          return true;
-        }
         currentId = destination.id;
         const group = listGroups().find(item => item.lists.some(list => list.id === destination.id));
         /** @type {HTMLElement} */ (pickList.querySelector('span')).innerHTML = placeHTML(group?.name, destination.name);

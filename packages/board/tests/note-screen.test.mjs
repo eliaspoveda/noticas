@@ -134,8 +134,7 @@ test('removing the last image from an image-only note preserves and flushes newl
   try {
     const { showNoteScreen } = await import('../src/note-screen.js');
     const pic = newImage(800, 600);
-    let state = transition(exampleWorkspace(), { type: 'list.kind', listId: 'ideas', kind: 'notes' });
-    state = transition(state, { type: 'task.add', listId: 'ideas', id: 'photo-note', images: [pic] });
+    let state = transition(exampleWorkspace(), { type: 'task.add', listId: 'ideas', id: 'photo-note', kind: 'note', images: [pic] });
     const note = state.categories[0].lists.find(l => l.id === 'ideas').tasks.find(t => t.id === 'photo-note');
 
     let closedResult = null;
@@ -181,8 +180,7 @@ test('removing the last image from a note that has no typed text still removes t
   try {
     const { showNoteScreen } = await import('../src/note-screen.js');
     const pic = newImage(800, 600);
-    let state = transition(exampleWorkspace(), { type: 'list.kind', listId: 'ideas', kind: 'notes' });
-    state = transition(state, { type: 'task.add', listId: 'ideas', id: 'photo-note', images: [pic] });
+    const state = transition(exampleWorkspace(), { type: 'task.add', listId: 'ideas', id: 'photo-note', kind: 'note', images: [pic] });
     const note = state.categories[0].lists.find(l => l.id === 'ideas').tasks.find(t => t.id === 'photo-note');
 
     let closedResult = null;

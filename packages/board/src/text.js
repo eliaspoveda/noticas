@@ -5,8 +5,7 @@ import { icon } from './icons.js';
 export const copy = {
   newCategory: 'New category', addList: 'Add list', newList: 'New list', defaultCategory: 'Inbox', defaultList: 'To do', listName: 'List name', addTask: 'Add task',
   addNote: 'Add note', addToList: 'Add to this list', deleteNote: 'Delete note', noteTitle: 'Title', noteText: 'Description',
-  listKind: 'This list holds', listKindTasks: 'Tasks', listKindNotes: 'Notes', createList: 'Create list', completedRestored: 'Completed tasks put back.', changeToNotes: 'Change to notes list', changeToTasks: 'Change to task list',
-  kindChangeOneAtATime: 'Move tasks into a notes list, or notes into a task list, one at a time.',
+  kindTask: 'Task', kindNote: 'Note', createList: 'Create list', completedRestored: 'Completed tasks put back.', turnIntoNote: 'Turn into note', turnIntoTask: 'Turn into task',
   noteAdded: 'Note added.', noteSaved: 'Note saved.', noteDiscarded: 'Empty note discarded.',
   scrollLists: 'Scroll lists', scrollTasks: 'Scroll tasks', previousList: 'Previous list', nextList: 'Next list',
   listArrowKeys: 'Use the Left and Right keys on your keyboard.',
@@ -176,7 +175,7 @@ export const copy = {
   recoveryAddFailed: 'Couldn’t add this list. Try again.',
   recentlyDeleted: 'Recently deleted', restore: 'Restore', deleteForever: 'Delete forever', deleteAllForever: 'Delete all forever', emptyRecentlyDeleted: 'Empty Recently deleted',
   trashEmptied: 'Recently deleted is empty.', trashEmpty: 'Nothing deleted recently.',
-  trashTask: 'Task', trashNote: 'Note', trashList: 'List', trashNotesList: 'Notes list', trashCategory: 'Category',
+  trashTask: 'Task', trashNote: 'Note', trashList: 'List', trashCategory: 'Category',
   trashContainerGone: 'Its list is no longer kept, so it can’t come back.', trashShared: 'Shared list',
   dataAndBackups: 'Data & backups',
   backups: 'Backups', backupsDetail: 'A backup is a file with all your categories, lists and tasks, and their images. Keep one somewhere safe, or use it to move your lists to another device.',
@@ -270,7 +269,7 @@ export const copy = {
     // ticked, which completes its two open subtasks with it, Renew passport and Buy travel insurance are
     // selected and carried together from Home to Trip, a packing item is deleted, and Work's Today list is cleared in a
     // quick run. A task with subtasks lists the open ones; `done` counts every completed task in the list, subtasks
-    // included, such as the birthday's Book a table. A list with `notes` is a notes list, which shows that Noticas keeps
+    // included, such as the birthday's Book a table. A list with `notes` holds only notes, which shows that Noticas keeps
     // notes and ideas as well as tasks; the board only looks at its notes.
     typed: ['Pick up dry cleaning', 'Book airport taxi'],
     categories: [
@@ -510,6 +509,9 @@ export const phrases = {
   completedTaskCount: n => `${n} completed ${n === 1 ? 'task' : 'tasks'}`,
   listCount: n => `${n} ${n === 1 ? 'list' : 'lists'}`,
   noteCount: n => `${n} ${n === 1 ? 'note' : 'notes'}`,
+  // A list's or category's items: both kinds when both are there, otherwise the one that is.
+  itemCount: ({ tasks, notes }) => tasks && notes ? `${phrases.taskCount(tasks)} and ${phrases.noteCount(notes)}`
+    : notes ? phrases.noteCount(notes) : phrases.taskCount(tasks),
   subtaskCount: n => `${n} ${n === 1 ? 'subtask' : 'subtasks'}`,
   restoreFirst: name => `Restore “${name}” first`,
   restoreItem: name => `Restore “${name}”`,
@@ -528,9 +530,9 @@ export const phrases = {
   imageUsage: (used, quota) => `${megabytes(used)} of ${megabytes(quota)}`,
   imagesNearlyFull: (used, quota) => `Image storage is almost full: ${megabytes(used)} of ${megabytes(quota)} used. Remove images you no longer need to make room.`,
   listShortcut: (label, arrow) => `${label} (${arrow} on keyboard)`,
-  completed: n => `Completed (${n})`,
+  completed: n => `Completed tasks (${n})`,
   deleteTitle: (kind, name) => `Delete ${kind} “${name}”?`,
-  deleteScope: (kind, lists, tasks) => kind === 'category' ? `This will remove the category, its ${phrases.listCount(lists)}, and ${phrases.taskCount(tasks)}. You can undo this deletion.` : `This will remove the list and ${phrases.taskCount(tasks)} inside it. You can undo this deletion.`,
+  deleteScope: (kind, lists, items) => kind === 'category' ? `This will remove the category, its ${phrases.listCount(lists)}, and ${phrases.itemCount(items)}. You can undo this deletion.` : `This will remove the list and ${phrases.itemCount(items)} inside it. You can undo this deletion.`,
   deleted: name => `“${name}” deleted.`,
   shareTitle: list => `Share “${list}”`,
   shareTitleShared: list => `Sharing “${list}”`,
@@ -649,7 +651,7 @@ export const phrases = {
   accountDeleteJoinedCategories: n => n === 1 ? 'You will be taken out of the category someone else shares with you. Everyone else in it keeps it.'
     : `You will be taken out of the ${n} categories other people share with you. Everyone else in them keeps them.`,
   startOverJoined: n => n === 1 ? 'You will be taken off the list someone else shares with you.' : `You will be taken off the ${n} lists other people share with you.`,
-  categoryDeleteOwnScope: (lists, tasks) => `Its ${phrases.listCount(lists)} and ${phrases.taskCount(tasks)} are deleted with it, and Undo brings them back.`,
+  categoryDeleteOwnScope: (lists, items) => `Its ${phrases.listCount(lists)} and ${phrases.itemCount(items)} are deleted with it, and Undo brings them back.`,
   categoryDeleteHandOverScope: (who, category) => `It moves to “${category}”, and ${who}, who has been on it longest, is asked to take it over. It stays yours until they say yes.`,
   categoryDeleteAskNamed: who => `Ask ${who} to take it over`,
   categoryDeleteMoveTo: list => `Move “${list}” to`,
@@ -681,9 +683,11 @@ export const phrases = {
   listMoved: (list, category) => `“${list}” moved to “${category}”.`,
   editField: (field, title) => `Edit ${field === 'title' ? 'title' : 'details'}: ${title}`,
   openTask: title => `Open task: ${title}`,
-  openNote: name => `Open note: ${name}`, dragNote: name => `Move note: ${name}`, emptyNotes: name => `No notes in “${name}” yet.`,
-  nowNotes: name => `“${name}” now holds notes.`, nowTasks: name => `“${name}” now holds tasks.`,
-  movedAsNote: list => `Moved to “${list}” as a note.`, movedAsTask: list => `Moved to “${list}” as a task.`,
+  openNote: name => `Open note: ${name}`, dragNote: name => `Move note: ${name}`,
+  nowNote: name => `“${name}” is now a note.`, nowTask: name => `“${name}” is now a task.`,
+  // Turning a task into a note, when it has what a note can't keep.
+  turnIntoNoteBody: (reminder, subtasks) => `${[reminder && 'Its reminder is removed', subtasks && `its ${phrases.subtaskCount(subtasks)} ${subtasks === 1 ? 'becomes an ordinary task' : 'become ordinary tasks'}`]
+    .filter(Boolean).join(', and ').replace(/^i/, 'I')}. Undo puts it back as it was.`,
   complete: title => `Complete task: ${title}`, reopen: title => `Reopen task: ${title}`,
   menu: name => `Options for ${name}`, drag: name => `Drag ${name} to reorder`,
   dragTask: title => `Move task: ${title}`,
@@ -702,7 +706,7 @@ export const phrases = {
   taskAddedToCategory: (count, list, category) => `${count > 1 ? 'Tasks' : 'Task'} added to “${list}” in “${category}”.`,
   noteAddedToCategory: (count, list, category) => `${count > 1 ? 'Notes' : 'Note'} added to “${list}” in “${category}”.`,
   taskPosition: (list, index, total) => `Task moved to ${list}, position ${index + 1} of ${total}.`,
-  selected: name => `${name} selected.`, created: name => `“${name}” created.`, renamed: name => `Renamed to “${name}”.`, iconChanged: name => `Changed the icon for “${name}”.`, emptyList: name => `No tasks in “${name}” yet.`,
+  selected: name => `${name} selected.`, created: name => `“${name}” created.`, renamed: name => `Renamed to “${name}”.`, iconChanged: name => `Changed the icon for “${name}”.`, emptyList: name => `No tasks or notes in “${name}” yet.`,
 };
 // Several tasks, several notes, or a mix of the two.
 function itemsNoun(notes, tasks) { return !notes ? 'tasks' : !tasks ? 'notes' : 'items'; }

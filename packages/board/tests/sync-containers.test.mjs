@@ -386,3 +386,15 @@ test('the memory record store saves a record only over the stamp it was read wit
   assert.equal(await store.get('a'), null);
   assert.deepEqual(await store.ids(), ['b/c']);
 });
+
+test('a record read from the store is brought up to date before it is used', async t => {
+  const store = memoryRecordStore();
+  await store.put('list', { content: 'old', revision: null, pending: null, sent: null }, null);
+  const container = createContainer({
+    id: 'list', store, remote: { head: async () => null, open: async () => null, save: async () => null }, merge: (base, mine) => ({ content: mine }),
+    online: () => false, upgrade: record => ({ ...record, content: `${record.content}, upgraded` }),
+  });
+  t.after(() => container.stop());
+  await container.load();
+  assert.equal(container.content, 'old, upgraded');
+});

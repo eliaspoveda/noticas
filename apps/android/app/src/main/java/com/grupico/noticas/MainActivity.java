@@ -133,6 +133,12 @@ public final class MainActivity extends Activity
     private String noticeKey = "";
     private FrameLayout fabView;
     private NoticasIcons.IconView fabIcon;
+    // The smaller button beside the + that adds a note to the list on screen, as the + adds a task.
+    private FrameLayout noteFabView;
+    private NoticasIcons.IconView noteFabIcon;
+    private TextView fabLabel;
+    private TextView noteFabLabel;
+    private static final int ADD_FAB_WIDTH = 112;
     private CategoryBarView categoryBar;
 
     private BoardAdapter boardAdapter;
@@ -278,10 +284,11 @@ public final class MainActivity extends Activity
         }
         if (typing == typingOnBoard) return;
         typingOnBoard = typing;
-        if (fabView != null) {
-            fabView.animate().cancel();
-            fabView.setClickable(!typing);
-            fabView.animate().alpha(typing ? 0f : 1f).translationY(typing ? UiStyle.dp(this, 8) : 0f)
+        for (View fab : new View[]{fabView, noteFabView}) {
+            if (fab == null) continue;
+            fab.animate().cancel();
+            fab.setClickable(!typing);
+            fab.animate().alpha(typing ? 0f : 1f).translationY(typing ? UiStyle.dp(this, 8) : 0f)
                     .setDuration(150).setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start();
         }
     }
@@ -895,32 +902,51 @@ public final class MainActivity extends Activity
         boardOverlay.setClipChildren(false);
         listTabBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> placeInviteBanner());
 
-        // Sharp 56x56dp Floating Action Button (.add-task-fab, 0dp corners, 0 elevation)
-        fabView = new FrameLayout(this);
-        fabView.setClickable(true);
-        fabView.setFocusable(true);
-        fabView.setElevation(0f);
-        fabView.setContentDescription("Add task");
-        fabIcon = new NoticasIcons.IconView(this, "plus", 24f, palette.primaryInk);
-        fabIcon.setBaseStrokeWidth(2.2f);
-        fabView.addView(fabIcon, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
-        fabView.setOnClickListener(v -> {
-            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            if (toasts != null) toasts.clearUndo();
-            Sounds.play("addOpen");
-            JSONObject activeList = getCurrentVisibleList();
-            if (activeList != null) {
-                onQuickAdd(activeList.optString("id"), "notes".equals(activeList.optString("kind")));
-            }
-        });
-        boardOverlay.addView(fabView, new FrameLayout.LayoutParams(
-                UiStyle.dp(this, 56), UiStyle.dp(this, 56), Gravity.BOTTOM | Gravity.END));
+        // Two sharp 56dp floating buttons, + Task at the bottom and + Note above it, one width (.add-fabs): 0dp corners,
+        // 0 elevation, for the list on screen.
+        fabView = buildAddFab(false);
+        noteFabView = buildAddFab(true);
         toasts = new ToastStack(this, boardOverlay);
         toasts.setTheme(palette, fonts);
 
         rootContainer.addView(boardOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private FrameLayout buildAddFab(boolean note) {
+        FrameLayout fab = new FrameLayout(this);
+        fab.setClickable(true);
+        fab.setFocusable(true);
+        fab.setElevation(0f);
+        fab.setContentDescription(note ? "Add note" : "Add task");
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+        NoticasIcons.IconView plus = new NoticasIcons.IconView(this, "plus", 22f, palette.primaryInk);
+        plus.setBaseStrokeWidth(2.2f);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(this, 22), UiStyle.dp(this, 22));
+        ilp.rightMargin = UiStyle.dp(this, 8);
+        row.addView(plus, ilp);
+        TextView label = new TextView(this);
+        label.setText(note ? "Note" : "Task");
+        label.setTypeface(fonts.regular);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        label.setTextColor(palette.primaryInk);
+        label.setSingleLine(true);
+        row.addView(label);
+        fab.addView(row, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+        if (note) { noteFabIcon = plus; noteFabLabel = label; } else { fabIcon = plus; fabLabel = label; }
+        fab.setOnClickListener(v -> {
+            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            if (toasts != null) toasts.clearUndo();
+            Sounds.play("addOpen");
+            JSONObject activeList = getCurrentVisibleList();
+            if (activeList != null) onQuickAdd(activeList.optString("id"), note);
+        });
+        boardOverlay.addView(fab, new FrameLayout.LayoutParams(
+                UiStyle.dp(this, ADD_FAB_WIDTH), UiStyle.dp(this, 56), Gravity.BOTTOM | Gravity.END));
+        return fab;
     }
 
     private void renderBoard() {
@@ -1045,7 +1071,22 @@ public final class MainActivity extends Activity
         // Update sharp 56x56dp FAB (phone mode with >= 1 list)
         fabView.setBackground(UiStyle.pressedFill(palette.primaryFill, palette.foreground));
         fabIcon.setTint(palette.primaryInk);
+        fabLabel.setTextColor(palette.primaryInk);
         fabView.setVisibility(!tabletMode && listCount > 0 ? View.VISIBLE : View.GONE);
+        // + Note is the second choice: the selection colour with a 1dp edge (.add-note-fab), under the solid + Task.
+        android.graphics.drawable.GradientDrawable noteFill = new android.graphics.drawable.GradientDrawable();
+        noteFill.setColor(palette.selection);
+        noteFill.setStroke(UiStyle.dp(this, 1), palette.fieldLine);
+        android.graphics.drawable.GradientDrawable notePressed = new android.graphics.drawable.GradientDrawable();
+        notePressed.setColor(palette.surface);
+        notePressed.setStroke(UiStyle.dp(this, 1), palette.fieldLine);
+        android.graphics.drawable.StateListDrawable noteStates = new android.graphics.drawable.StateListDrawable();
+        noteStates.addState(new int[]{android.R.attr.state_pressed}, notePressed);
+        noteStates.addState(new int[0], noteFill);
+        noteFabView.setBackground(noteStates);
+        noteFabIcon.setTint(palette.foreground);
+        noteFabLabel.setTextColor(palette.foreground);
+        noteFabView.setVisibility(fabView.getVisibility());
 
         applyCurrentInsets();
     }
@@ -1433,9 +1474,15 @@ public final class MainActivity extends Activity
         flp.rightMargin = UiStyle.dp(this, 24);
         flp.bottomMargin = baseBottom + UiStyle.dp(this, 16);
         fabView.setLayoutParams(flp);
+        if (noteFabView != null) {
+            FrameLayout.LayoutParams nlp = (FrameLayout.LayoutParams) noteFabView.getLayoutParams();
+            nlp.rightMargin = flp.rightMargin;
+            nlp.bottomMargin = flp.bottomMargin + UiStyle.dp(this, 56 + 16);
+            noteFabView.setLayoutParams(nlp);
+        }
 
         boolean fabVisible = fabView.getVisibility() == View.VISIBLE;
-        int fabTop = fabVisible ? (flp.bottomMargin + UiStyle.dp(this, 56) + UiStyle.dp(this, 12))
+        int fabTop = fabVisible ? (flp.bottomMargin + UiStyle.dp(this, 56 + 16 + 56) + UiStyle.dp(this, 12))
                 : (baseBottom + UiStyle.dp(this, catVisible ? 16 : 24));
 
         boolean bannerVisible = noticeBanner.getVisibility() == View.VISIBLE;
@@ -1597,7 +1644,6 @@ public final class MainActivity extends Activity
                 anchor,
                 activeList.optString("id"),
                 activeList.optString("name", "List"),
-                "notes".equals(activeList.optString("kind")),
                 !activeList.optString("sharedId").isEmpty());
     }
 
@@ -1809,12 +1855,12 @@ public final class MainActivity extends Activity
         if (tab != null) {
             onDropOnListTab(c.taskId, tab);
         } else {
-            JSONObject target = findListObj(drop[0]);
             try {
                 JSONObject act = new JSONObject().put("type", "task.move").put("id", c.taskId).put("listId", drop[0]);
                 if (drop[1] != null) act.put("after", drop[1]);
                 else act.put("first", true);
-                if (target == null || !"notes".equals(target.optString("kind"))) act.put("parentId", "");
+                // A task lands at the top level; a note has no parent to leave. Neither changes kind.
+                if (!c.note) act.put("parentId", "");
                 dispatch(act);
             } catch (JSONException ignored) {}
         }
@@ -1846,15 +1892,15 @@ public final class MainActivity extends Activity
 
     @Override
     public void onDropOnListTab(String taskId, String targetListId) {
-        JSONObject target = findListObj(targetListId);
+        boolean note = TaskOrder.isNote(findTaskObj(taskId, null));
         try {
             JSONObject act = new JSONObject()
                     .put("type", "task.move")
                     .put("id", taskId)
                     .put("listId", targetListId)
                     .put("first", true);
-            // A task lands at the top level of a task list; a notes list has no subtasks to speak of.
-            if (target == null || !"notes".equals(target.optString("kind"))) act.put("parentId", "");
+            // A task lands at the top level of the list; a note has no parent to leave. Neither changes kind.
+            if (!note) act.put("parentId", "");
             dispatch(act);
         } catch (JSONException ignored) {}
     }
@@ -2115,7 +2161,7 @@ public final class MainActivity extends Activity
         }
         String categoryId = categoryIdOfList(listId);
         if (categoryId != null && board != null && !categoryId.equals(board.optString("selectedId"))) onSelectCategory(categoryId);
-        TaskAndNoteScreens.showNewItemSheet(this, findCategoryNameForList(listId), list, this,
+        TaskAndNoteScreens.showNewItemSheet(this, findCategoryNameForList(listId), list, false, this,
                 SharedTask.fromText(text), images, added -> {
                     if (added != null) {
                         SharedTask.rememberList(this, added);
@@ -2225,7 +2271,7 @@ public final class MainActivity extends Activity
                 for (int k = 0; k < tasks.length(); k++) {
                     JSONObject t = tasks.optJSONObject(k);
                     if (t != null && taskId.equals(t.optString("id"))) {
-                        if ("notes".equals(l.optString("kind"))) {
+                        if (TaskOrder.isNote(t)) {
                             TaskAndNoteScreens.showNoteScreen(this, catName, l, t, this);
                         } else {
                             TaskAndNoteScreens.showTaskScreen(this, catName, l, t, this);
@@ -2272,7 +2318,7 @@ public final class MainActivity extends Activity
     }
 
     @Override
-    public void onListMenu(View anchor, String listId, String listName, boolean isNotes, boolean isShared) {
+    public void onListMenu(View anchor, String listId, String listName, boolean isShared) {
         JSONObject l = findListObj(listId);
         if (l == null) return;
         String curCatId = currentCategory != null ? currentCategory.optString("id", "") : "";
@@ -2296,11 +2342,6 @@ public final class MainActivity extends Activity
                 targetCatId -> {
                     try {
                         dispatch(new JSONObject().put("type", "list.move").put("id", listId).put("categoryId", targetCatId));
-                    } catch (JSONException ignored) {}
-                },
-                () -> {
-                    try {
-                        dispatch(new JSONObject().put("type", "list.kind").put("id", listId).put("kind", isNotes ? "tasks" : "notes"));
                     } catch (JSONException ignored) {}
                 },
                 order -> {
@@ -2331,13 +2372,13 @@ public final class MainActivity extends Activity
                             } catch (JSONException ignored) {}
                         }
                     };
-                    JSONArray items = l.optJSONArray("tasks");
-                    int n = items != null ? items.length() : 0;
-                    if (n == 0) { remove.run(); return; }
+                    int[] counts = new int[2];
+                    TaskOrder.addItemCounts(l, counts);
+                    if (counts[0] + counts[1] == 0) { remove.run(); return; }
                     UiStyle.showConfirmDialog(
                         this, palette, fonts,
                         "Delete list “" + listName + "”?",
-                        "This will remove the list and " + n + " " + (n == 1 ? "task" : "tasks") + " inside it. You can undo this deletion.",
+                        "This will remove the list and " + TaskOrder.countWords(counts[0], counts[1]) + " inside it. You can undo this deletion.",
                         "Cancel", "Delete", true, remove);
                 },
                 () -> {
@@ -2384,10 +2425,10 @@ public final class MainActivity extends Activity
     }
 
     @Override
-    public void onQuickAdd(String listId, boolean isNotes) {
+    public void onQuickAdd(String listId, boolean note) {
         JSONObject l = findListObj(listId);
         if (l != null) {
-            TaskAndNoteScreens.showNewItemSheet(this, findCategoryNameForList(listId), l, this);
+            TaskAndNoteScreens.showNewItemSheet(this, findCategoryNameForList(listId), l, note, this);
         }
     }
 
@@ -2451,7 +2492,8 @@ public final class MainActivity extends Activity
         JSONArray tasks = listOut[0].optJSONArray("tasks");
         for (int i = 0; tasks != null && i < tasks.length(); i++) {
             JSONObject t = tasks.optJSONObject(i);
-            if (t == null || t.optBoolean("done")) continue;
+            // Notes stay: a list is cleared when its tasks are.
+            if (t == null || t.optBoolean("done") || TaskOrder.isNote(t)) continue;
             String id = t.optString("id");
             if (id.equals(taskId) || taskId.equals(t.optString("parentId"))) continue;
             if (held.contains(id) || held.contains(t.optString("parentId"))) continue;
@@ -2552,7 +2594,7 @@ public final class MainActivity extends Activity
     }
 
     @Override
-    public void onOpenItem(String listId, String taskId, boolean isNotes) {
+    public void onOpenItem(String listId, String taskId, boolean note) {
         openTaskById(taskId);
     }
 
@@ -2852,15 +2894,16 @@ public final class MainActivity extends Activity
                     return () -> toasts.showUndo("Deleted " + n + " completed " + (n == 1 ? "task" : "tasks") + ".",
                             () -> undoWith(restore));
                 }
-                case "list.kind": {
-                    JSONObject list = findListObj(id);
-                    if (list == null) return null;
-                    String name = list.optString("name");
-                    String kind = action.optString("kind");
-                    String was = "notes".equals(list.optString("kind")) ? "notes" : "tasks";
-                    JSONObject restore = new JSONObject().put("type", "list.kind").put("id", id).put("kind", was);
-                    String message = "notes".equals(kind) ? "“" + name + "” now holds notes." : "“" + name + "” now holds tasks.";
-                    return () -> toasts.showUndo(message, () -> undoWith(restore));
+                case "task.kind": {
+                    JSONObject[] in = new JSONObject[1];
+                    JSONObject item = findTaskObj(id, in);
+                    if (item == null) return null;
+                    boolean toNote = "note".equals(action.optString("kind"));
+                    if (toNote == TaskOrder.isNote(item)) return null;
+                    List<JSONObject> restore = kindRestore(item, in[0], toNote);
+                    String name = TaskOrder.itemName(item);
+                    String message = "“" + name + "” is now " + (toNote ? "a note." : "a task.");
+                    return () -> toasts.showUndo(message, () -> undoWithAll(restore));
                 }
                 default:
                     return null;
@@ -2868,6 +2911,110 @@ public final class MainActivity extends Activity
         } catch (JSONException e) {
             return null;
         }
+    }
+
+    // What puts an item back as it was before it turned into the other kind: the kind itself, then what the turn
+    // dropped or filled in. A task gets back its parent, its completion, its reminder and its subtasks, each after
+    // the item it followed, which the turn left in place; an untitled note gets back its text, from which the turn gave it a title.
+    private static List<JSONObject> kindRestore(JSONObject item, JSONObject list, boolean toNote) throws JSONException {
+        String id = item.optString("id");
+        List<JSONObject> restore = new ArrayList<>();
+        restore.add(new JSONObject().put("type", "task.kind").put("id", id).put("kind", toNote ? "task" : "note"));
+        if (!toNote) {
+            if (item.optString("title", "").trim().isEmpty()) {
+                restore.add(new JSONObject().put("type", "task.edit").put("id", id)
+                        .put("title", "").put("details", item.optString("details", "")));
+            }
+            return restore;
+        }
+        JSONArray tasks = list != null ? list.optJSONArray("tasks") : null;
+        String listId = list != null ? list.optString("id") : "";
+        // A subtask gets back its parent, in the place it had; the turn left the item where it was.
+        String parentId = item.optString("parentId", "");
+        if (!parentId.isEmpty()) {
+            String after = null;
+            for (int i = 1; tasks != null && i < tasks.length(); i++) {
+                JSONObject t = tasks.optJSONObject(i);
+                JSONObject before = tasks.optJSONObject(i - 1);
+                if (t != null && before != null && id.equals(t.optString("id"))) { after = before.optString("id"); break; }
+            }
+            JSONObject move = new JSONObject().put("type", "task.move").put("id", id).put("listId", listId)
+                    .put("parentId", parentId);
+            if (after != null) move.put("after", after);
+            else move.put("first", true);
+            restore.add(move);
+        }
+        // A completed task is completed again, before its reminder comes back so a repeating one starts no new
+        // occurrence, and before its subtasks rejoin it (they stayed completed). It goes to the top of Completed.
+        if (item.optBoolean("done")) {
+            restore.add(new JSONObject().put("type", "task.toggle").put("id", id));
+        }
+        JSONObject reminder = item.optJSONObject("reminder");
+        if (reminder != null) {
+            restore.add(new JSONObject().put("type", "task.reminder").put("id", id)
+                    .put("reminder", new JSONObject(reminder.toString())));
+        }
+        for (int i = 1; tasks != null && i < tasks.length(); i++) {
+            JSONObject t = tasks.optJSONObject(i);
+            JSONObject before = tasks.optJSONObject(i - 1);
+            if (t == null || before == null || !id.equals(t.optString("parentId", ""))) continue;
+            restore.add(new JSONObject().put("type", "task.move").put("id", t.optString("id")).put("listId", listId)
+                    .put("parentId", id).put("after", before.optString("id")));
+        }
+        return restore;
+    }
+
+    private void undoWithAll(List<JSONObject> restore) {
+        if (restore.isEmpty()) return;
+        undoWith(restore.get(0));
+        // In order, after the first: the core takes changes one at a time, in the order they are sent.
+        for (int i = 1; i < restore.size(); i++) dispatchQuietly(restore.get(i));
+    }
+
+    @Override
+    public void turnItemInto(String taskId, String kind, Runnable onConfirmed) {
+        // Once the edits the screen has just saved are on the board, so the question and Undo see them.
+        ioPool.execute(() -> mainHandler.post(() -> turnItemIntoNow(taskId, kind, onConfirmed)));
+    }
+
+    private void turnItemIntoNow(String taskId, String kind, Runnable onConfirmed) {
+        JSONObject item = findTaskObj(taskId, null);
+        if (item == null) return;
+        boolean toNote = "note".equals(kind);
+        Runnable turn = () -> {
+            if (onConfirmed != null) onConfirmed.run();
+            try {
+                dispatch(new JSONObject().put("type", "task.kind").put("id", taskId).put("kind", toNote ? "note" : "task"));
+            } catch (JSONException ignored) {}
+            // Opened again in its new form, once the board has it: after the change's own render, which queues first.
+            ioPool.execute(() -> mainHandler.post(() -> openTaskById(taskId)));
+        };
+        // A task's reminder and subtasks don't stay with a note, so turning one that has either asks first
+        // (app.js turnItemKind, text.js turnIntoNoteBody).
+        boolean hasReminder = toNote && item.optJSONObject("reminder") != null;
+        int subtasks = toNote ? subtaskCount(taskId) : 0;
+        if (!hasReminder && subtasks == 0) {
+            turn.run();
+            return;
+        }
+        List<String> parts = new ArrayList<>();
+        if (hasReminder) parts.add("its reminder is removed");
+        if (subtasks > 0) parts.add("its " + subtasks + (subtasks == 1 ? " subtask becomes an ordinary task" : " subtasks become ordinary tasks"));
+        String body = String.join(", and ", parts);
+        body = Character.toUpperCase(body.charAt(0)) + body.substring(1) + ". Undo puts it back as it was.";
+        UiStyle.showConfirmDialog(this, palette, fonts, "Turn into note?", body, "Cancel", "Turn into note", false, turn);
+    }
+
+    private int subtaskCount(String taskId) {
+        JSONObject[] in = new JSONObject[1];
+        if (findTaskObj(taskId, in) == null || in[0] == null) return 0;
+        JSONArray tasks = in[0].optJSONArray("tasks");
+        int n = 0;
+        for (int i = 0; tasks != null && i < tasks.length(); i++) {
+            JSONObject t = tasks.optJSONObject(i);
+            if (t != null && taskId.equals(t.optString("parentId", ""))) n++;
+        }
+        return n;
     }
 
     private void undoDelete(String entityId) {
@@ -2953,7 +3100,8 @@ public final class MainActivity extends Activity
                 boolean othersOpen = false;
                 for (int i = 0; tasks != null && i < tasks.length(); i++) {
                     JSONObject t = tasks.optJSONObject(i);
-                    if (t == null || t.optBoolean("done")) continue;
+                    // Notes stay open: only tasks count towards clearing the list.
+                    if (t == null || t.optBoolean("done") || TaskOrder.isNote(t)) continue;
                     if (isHeld(t.optString("id")) || isHeld(t.optString("parentId"))) continue;
                     if (id.equals(t.optString("parentId"))) open++;
                     else if (!id.equals(t.optString("id"))) othersOpen = true;

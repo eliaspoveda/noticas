@@ -134,7 +134,6 @@ fn bug18_save_shared_list_cas_conflict_remerges_and_error_preserves_local_edits(
     let base_list = List {
         id: "l-local".into(),
         name: "Groceries".into(),
-        kind: None,
         sort_order: None,
         tasks: vec![make_item("t-base", "Milk")],
         shared_id: Some(sid.into()),
@@ -346,7 +345,6 @@ fn bug19_and_20_rotate_list_key_handles_cas_conflict_and_preserves_merge_base() 
     let base_list = List {
         id: "l-local".into(),
         name: "Shared".into(),
-        kind: None,
         sort_order: None,
         tasks: vec![make_item("t-1", "Initial")],
         shared_id: Some(sid.into()),
@@ -756,7 +754,6 @@ fn bug21_shared_category_cas_conflict_retry_create_and_30_list_cap_set_aside() {
     let pre_list = List {
         id: "own-pre-list".into(),
         name: "Stranded List".into(),
-        kind: None,
         sort_order: None,
         tasks: vec![make_item("t-stranded", "Keep me")],
         shared_id: None,
@@ -877,7 +874,6 @@ fn bug21_shared_category_cas_conflict_retry_create_and_30_list_cap_set_aside() {
     let new_own = List {
         id: own_list_id.into(),
         name: "New List".into(),
-        kind: None,
         sort_order: None,
         tasks: vec![make_item("t-new", "Promoted task")],
         shared_id: None,
@@ -972,7 +968,6 @@ fn bug21_shared_category_cas_conflict_retry_create_and_30_list_cap_set_aside() {
     let overflow_list = List {
         id: "overflow-local-1".into(),
         name: "Do Not Drop Me".into(),
-        kind: None,
         sort_order: None,
         tasks: vec![make_item("t-overflow", "Important offline item")],
         shared_id: None,

@@ -1,5 +1,5 @@
 import {
-  fillSharedList, fitWorkspaceLimits, isSharedCategory, isSharedList, splitBoard, stampVersion, TRASH_LIMIT, uid,
+  fillSharedList, fitWorkspaceLimits, isNote, isSharedCategory, isSharedList, splitBoard, stampVersion, TRASH_LIMIT, uid,
 } from '../model.js';
 import { sharedCategoriesOnce } from '../shared-categories.js';
 import { mergeSharedList, stampSharedList } from '../shared-list.js';
@@ -225,24 +225,21 @@ export function createSharedListsProjection(ctx) {
   }
 
   // A reminder is the person's own, kept on the pointer by task: one for a task that someone finished or deleted
-  // goes, so it alerts nobody, and turning the list into notes clears its reminders and reminder sort order.
+  // goes, so it alerts nobody, and so does one for a task someone turned into a note.
   // The reminder is in the workspace and its task in the list, and the two arrive apart, so only a task this
   // device saw in the list, or sees finished in it, counts: one that isn't there yet keeps its reminder.
   function dropReminders(sharedId, previous, content) {
     const pointer = pointerOf(sync.workspace, sharedId);
     if (!pointer || !content) return;
-    const notes = content.kind === 'notes';
     const reminders = pointer.reminders;
-    const clearSort = notes && pointer.sortOrder === 'reminder';
-    if (!reminders && !clearSort) return;
+    if (!reminders) return;
     const before = new Set(previous?.tasks.map(item => item.id));
     const tasks = new Map(content.tasks.map(item => [item.id, item]));
-    const over = id => notes || (tasks.has(id) ? tasks.get(id).done : before.has(id));
-    if (!clearSort && (!reminders || !Object.keys(reminders).some(over))) return;
-    edit(workspace => changeList(workspace, sharedId, ({ reminders: kept = {}, sortOrder, ...list }) => {
+    const over = id => tasks.has(id) ? tasks.get(id).done || isNote(tasks.get(id)) : before.has(id);
+    if (!Object.keys(reminders).some(over)) return;
+    edit(workspace => changeList(workspace, sharedId, ({ reminders: kept = {}, ...list }) => {
       const left = Object.fromEntries(Object.entries(kept).filter(([id]) => !over(id)));
-      const sort = notes && sortOrder === 'reminder' ? {} : (sortOrder ? { sortOrder } : {});
-      return { ...list, ...sort, ...(Object.keys(left).length ? { reminders: left } : {}) };
+      return { ...list, ...(Object.keys(left).length ? { reminders: left } : {}) };
     }));
   }
 
@@ -535,10 +532,10 @@ export function createSharedListsProjection(ctx) {
    */
   const roleOf = sharedId => lists.get(sharedId)?.container.role ?? (pointerOf(sync.workspace, sharedId)?.shared.viewer ? 'viewer' : null);
 
-  // The first list shared with this account to view only whose name, kind or items a board would change. Its
+  // The first list shared with this account to view only whose name or items a board would change. Its
   // trash is left out: every change to a board drops the deletions that are past their time from each list's
   // trash, which is no change of the person's, and a deletion or a restore of theirs changes the items.
-  const changeable = content => ({ name: content.name, kind: content.kind, tasks: content.tasks });
+  const changeable = content => ({ name: content.name, tasks: content.tasks });
   function changedViewOnly(contents) {
     for (const [sharedId, content] of contents) {
       const entry = lists.get(sharedId);
@@ -550,7 +547,7 @@ export function createSharedListsProjection(ctx) {
 
   /**
    * Whether a board the app is about to save changes a list that was shared with this account to view only: its
-   * name, its kind or its items. The server would refuse the save, so the app refuses the change
+   * name or its items. The server would refuse the save, so the app refuses the change
    * and says why. The person's own reminders on its tasks are theirs and no change to the list. Returns the
    * list as the board has it, or null.
    */
@@ -699,15 +696,14 @@ export function createSharedListsProjection(ctx) {
   /**
    * Applies edits made to a list's items in the workspace to the shared list those items have since moved into,
    * by item ID. `started` are the items as they were before the edits and `items` as they are after.
-   * @param {string} sharedId @param {any[]} started @param {any[]} items @param {{ name?: string, kind?: string, categoryId?: string | null }} [list]
+   * @param {string} sharedId @param {any[]} started @param {any[]} items @param {{ name?: string, categoryId?: string | null }} [list]
    */
-  function carry(sharedId, started, items, { name, kind, categoryId = null } = {}) {
+  function carry(sharedId, started, items, { name, categoryId = null } = {}) {
     const pointer = pointerOf(sync.workspace, sharedId);
     const entry = open(sharedId, categoryId ?? holderOf(sync.workspace, sharedId)?.shared?.category ?? null);
     if (!pointer) awaited.add(sharedId);
     const reminders = ownReminders(items);
-    const listKind = kind ?? pointer?.kind;
-    const as = tasks => ({ version: 1, name: name ?? pointer?.name ?? 'List', ...(listKind ? { kind: listKind } : {}), tasks: tasks.map(withoutReminder), trash: [] });
+    const as = tasks => ({ version: 1, name: name ?? pointer?.name ?? 'List', tasks: tasks.map(withoutReminder), trash: [] });
     const base = as(started);
     const edited = stampSharedList(base, as(items), now());
     const latest = entry.container.content;
@@ -764,7 +760,7 @@ export function createSharedListsProjection(ctx) {
       }
       moves.push({
         sharedId: pointer.sharedId, categoryId: pointer.shared?.category ?? null,
-        started: started && !isSharedList(started) ? started.tasks : [], items: plain.tasks, name: pointer.name, kind: pointer.kind,
+        started: started && !isSharedList(started) ? started.tasks : [], items: plain.tasks, name: pointer.name,
       });
       sides[side] = changeListById(sides[side], id, () => ({ ...pointer }));
     }
@@ -783,7 +779,7 @@ export function createSharedListsProjection(ctx) {
   }
 
   // The contents a list of the workspace has as a shared list.
-  const contentOf = list => stampSharedList(null, { version: 1, name: list.name, ...(list.kind ? { kind: list.kind } : {}), tasks: list.tasks.map(withoutReminder), trash: [] }, now());
+  const contentOf = list => stampSharedList(null, { version: 1, name: list.name, tasks: list.tasks.map(withoutReminder), trash: [] }, now());
 
   return {
     tell, say, pins, takingOver, edit, raiseFloor, noteRole, fetchHeads, heads, open, close, track,

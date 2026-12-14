@@ -5,7 +5,7 @@ use crate::format::{
 };
 use noticas_core::crypto::trusted_stamp;
 use noticas_core::model::{
-    group_tasks, is_notes_list, is_shared_category, is_shared_list, search_tasks,
+    group_tasks, is_note, is_shared_category, is_shared_list, search_tasks,
     suggest_category_icon, task_children, transition, Category, Item, List, Workspace,
     CATEGORY_ICONS, TRASH_DAYS, TRASH_LIMIT,
 };
@@ -435,9 +435,14 @@ fn move_item_in_state(
         }
     };
 
-    if is_notes_list(target_list) || is_notes_list(src_list) {
+    // A note goes wherever it is put, as a note: it has no nesting, and one put between a task and its subtasks goes
+    // after them.
+    if is_note(task) {
         if under.is_some() {
             return Err("Notes have no subtasks.".to_string());
+        }
+        if anchor.is_some_and(|a| a.done) {
+            return Err(format!("--{} takes an open task.", where_opt.unwrap()));
         }
         let to_idx = index_among(where_opt.unwrap_or("first"), anchor);
         return apply_preserving_selection(
@@ -483,6 +488,9 @@ fn move_item_in_state(
     }
 
     if let Some(par) = parent {
+        if is_note(par) {
+            return Err("Notes have no subtasks: a task goes under a task.".to_string());
+        }
         if !others.iter().any(|o| o.id == par.id) {
             return Err("A subtask goes under a task in the list it is moving to.".to_string());
         }
@@ -583,7 +591,8 @@ pub fn execute(state: &Workspace, argv: &[String], ctx: &mut ExecContext) -> Res
         "category add" | "category edit" | "category move" | "category delete"
         | "list add" | "list edit" | "list move" | "list delete" | "list clear-completed"
         | "task add" | "task edit" | "task done" | "task reopen" | "task remind" | "task move"
-        | "task delete" | "note add" | "note edit" | "note move" | "note delete" => {
+        | "task delete" | "task to-note" | "note add" | "note edit" | "note move" | "note delete"
+        | "note to-task" => {
             (two.as_str(), &argv[2..])
         }
         _ => match argv[0].as_str() {
@@ -699,6 +708,9 @@ pub fn execute(state: &Workspace, argv: &[String], ctx: &mut ExecContext) -> Res
                     let (_, (cat, list, item)) = all_items.iter().find(|(id, _)| id == &h.task_id)?;
                     let mut obj = Map::new();
                     obj.insert("id".to_string(), Value::String(short_of(&ids, &item.id)));
+                    // As `show` reports it.
+                    let kind = if is_note(item) { "note" } else { "task" };
+                    obj.insert("kind".to_string(), Value::String(kind.to_string()));
                     if !item.title.is_empty() {
                         obj.insert("title".to_string(), Value::String(item.title.clone()));
                     }
@@ -975,7 +987,7 @@ pub fn execute(state: &Workspace, argv: &[String], ctx: &mut ExecContext) -> Res
             })
         }
         "list add" => {
-            let p = parse_args(rest, &["notes"], &["as"], usage)?;
+            let p = parse_args(rest, &[], &["as"], usage)?;
             if p.positionals.len() != 2 {
                 return Err(format!("Usage: noticas {usage}"));
             }
@@ -988,14 +1000,9 @@ pub fn execute(state: &Workspace, argv: &[String], ctx: &mut ExecContext) -> Res
                 ));
             }
             let new_id = random_uuid();
-            let kind = if *p.flags.get("notes").unwrap_or(&false) {
-                Some("notes")
-            } else {
-                None
-            };
             let next = apply_preserving_selection(
                 state,
-                &json!({ "type": "list.add", "categoryId": cid, "id": new_id, "name": p.positionals[1], "kind": kind }),
+                &json!({ "type": "list.add", "categoryId": cid, "id": new_id, "name": p.positionals[1] }),
                 now,
             )?;
             if let Some(alias) = p.values.get("as") {
@@ -1009,12 +1016,12 @@ pub fn execute(state: &Workspace, argv: &[String], ctx: &mut ExecContext) -> Res
             })
         }
         "list edit" => {
-            let p = parse_args(rest, &[], &["name", "kind", "sort"], usage)?;
+            let p = parse_args(rest, &[], &["name", "sort"], usage)?;
             if p.positionals.len() != 1 {
                 return Err(format!("Usage: noticas {usage}"));
             }
-            if !p.values.contains_key("name") && !p.values.contains_key("kind") && !p.values.contains_key("sort") {
-                return Err("Give a new --name, --kind or --sort.".to_string());
+            if !p.values.contains_key("name") && !p.values.contains_key("sort") {
+                return Err("Give a new --name or --sort.".to_string());
             }
             let lr = resolve_ref(&p.positionals[0], &ctx.names)?;
             let (lid, (cat, list)) = pick(&all_lists, lr, "list")?;
@@ -1024,26 +1031,16 @@ pub fn execute(state: &Workspace, argv: &[String], ctx: &mut ExecContext) -> Res
                     "The shared category {scid} is shared with other people, so here only the tasks and notes in its lists can be changed. Rename it, and add, rename, move or reorder its lists, in the Noticas app."
                 ));
             }
-            if is_shared_list(list) && (p.values.contains_key("name") || p.values.contains_key("kind")) {
+            if is_shared_list(list) && p.values.contains_key("name") {
                 check_shared_list_editable(list, &ids, &ctx.about, false)?;
             }
             let mut next = state.clone();
             if let Some(name) = p.values.get("name") {
                 next = apply_preserving_selection(&next, &json!({ "type": "list.rename", "id": lid, "name": name }), now)?;
             }
-            if let Some(kind) = p.values.get("kind") {
-                if kind != "tasks" && kind != "notes" {
-                    return Err("--kind is tasks or notes.".to_string());
-                }
-                next = apply_preserving_selection(&next, &json!({ "type": "list.kind", "id": lid, "kind": kind }), now)?;
-            }
             if let Some(sort) = p.values.get("sort") {
                 if !matches!(sort.as_str(), "manual" | "name" | "reminder") {
                     return Err("--sort is manual, name or reminder.".to_string());
-                }
-                let final_notes = p.values.get("kind").map(|k| k == "notes").unwrap_or_else(|| is_notes_list(list));
-                if final_notes && sort == "reminder" {
-                    return Err("Notes have no reminders: sort a notes list by manual or name.".to_string());
                 }
                 next = apply_preserving_selection(&next, &json!({ "type": "list.sort", "id": lid, "sortOrder": sort }), now)?;
             }
@@ -1210,6 +1207,9 @@ pub fn execute(state: &Workspace, argv: &[String], ctx: &mut ExecContext) -> Res
                 ],
                 usage,
             )?;
+            if cmd == "note add" && p.values.contains_key("subtask-of") {
+                return Err("Notes have no subtasks.".to_string());
+            }
             let where_opt = chosen_place(&p)?;
             let new_id = random_uuid();
             let next = if let Some(parent_ref) = p.values.get("subtask-of") {
@@ -1218,7 +1218,7 @@ pub fn execute(state: &Workspace, argv: &[String], ctx: &mut ExecContext) -> Res
                 }
                 let pr = resolve_ref(parent_ref, &ctx.names)?;
                 let (pid, (_, list, parent)) = pick(&all_items, pr, "task or note")?;
-                if is_notes_list(list) {
+                if is_note(parent) {
                     return Err("Notes have no subtasks.".to_string());
                 }
                 if parent.parent_id.is_some() {
@@ -1276,14 +1276,15 @@ pub fn execute(state: &Workspace, argv: &[String], ctx: &mut ExecContext) -> Res
                 cur
             } else {
                 if p.positionals.is_empty() {
-                    return Err("Say which list: noticas task add <list> <title>".to_string());
+                    return Err(format!("Say which list: noticas {cmd} <list> <title>"));
                 }
                 let lr = resolve_ref(&p.positionals[0], &ctx.names)?;
                 let (lid, (_, list)) = pick(&all_lists, lr, "list")?;
                 if is_shared_list(list) {
                     check_shared_list_editable(list, &ids, &ctx.about, false)?;
                 }
-                let notes = is_notes_list(list);
+                // Any list holds tasks and notes: the command says which this is.
+                let notes = cmd == "note add";
                 let title = p.positionals.get(1).cloned().unwrap_or_default();
                 let details = p.values.get("details").cloned().unwrap_or_default();
                 let has_rem_opts = p.values.contains_key("date")
@@ -1326,6 +1327,9 @@ pub fn execute(state: &Workspace, argv: &[String], ctx: &mut ExecContext) -> Res
                 act.insert("id".to_string(), Value::String(new_id.clone()));
                 act.insert("title".to_string(), Value::String(title));
                 act.insert("details".to_string(), Value::String(details));
+                if notes {
+                    act.insert("kind".to_string(), Value::String("note".to_string()));
+                }
                 if let Some(rem) = reminder {
                     act.insert("reminder".to_string(), rem);
                 }
@@ -1382,7 +1386,7 @@ pub fn execute(state: &Workspace, argv: &[String], ctx: &mut ExecContext) -> Res
             }
             let r = resolve_ref(&p.positionals[0], &ctx.names)?;
             let (tid, (_, list, item)) = pick(&all_items, r, "task or note")?;
-            if is_notes_list(list) {
+            if is_note(item) {
                 return Err("Notes cannot be completed.".to_string());
             }
             if is_shared_list(list) {
@@ -1419,8 +1423,8 @@ pub fn execute(state: &Workspace, argv: &[String], ctx: &mut ExecContext) -> Res
                 return Err("Give a date as YYYY-MM-DD, or --clear to remove the reminder.".to_string());
             }
             let r = resolve_ref(&p.positionals[0], &ctx.names)?;
-            let (tid, (_, list, _)) = pick(&all_items, r, "task or note")?;
-            if is_notes_list(list) {
+            let (tid, (_, list, item)) = pick(&all_items, r, "task or note")?;
+            if is_note(item) {
                 return Err("Notes have no reminders.".to_string());
             }
             if is_shared_list(list) {
@@ -1452,17 +1456,57 @@ pub fn execute(state: &Workspace, argv: &[String], ctx: &mut ExecContext) -> Res
                 changed: true,
             })
         }
+        // Turns a task into a note, or a note into a task, where it is. A task's reminder goes and its subtasks stay
+        // as tasks of their own; an untitled note takes the first line of its text as its title.
+        "task to-note" | "note to-task" => {
+            let p = parse_args(rest, &[], &[], usage)?;
+            if p.positionals.len() != 1 {
+                return Err(format!("Usage: noticas {usage}"));
+            }
+            let r = resolve_ref(&p.positionals[0], &ctx.names)?;
+            let (tid, (_, list, item)) = pick(&all_items, r, "task or note")?;
+            let to_note = cmd == "task to-note";
+            if is_shared_list(list) {
+                check_shared_list_editable(list, &ids, &ctx.about, false)?;
+            }
+            if is_note(item) == to_note {
+                return Ok(ExecResult {
+                    state: state.clone(),
+                    output: json!({ "ok": true }),
+                    changed: false,
+                });
+            }
+            let next = apply_preserving_selection(
+                state,
+                &json!({ "type": "task.kind", "id": tid, "kind": if to_note { "note" } else { "task" } }),
+                now,
+            )?;
+            Ok(ExecResult {
+                state: next,
+                output: json!({ "ok": true }),
+                changed: true,
+            })
+        }
         "task move" | "note move" => {
+            let notes = cmd == "note move";
             let p = parse_args(rest, &["first", "last"], &["list", "subtask-of", "before", "after"], usage)?;
             if p.positionals.len() != 1 {
                 return Err(format!("Usage: noticas {usage}"));
+            }
+            if notes && p.values.contains_key("subtask-of") {
+                return Err("Notes have no subtasks.".to_string());
             }
             let where_opt = chosen_place(&p)?;
             if where_opt.is_none()
                 && !p.values.contains_key("list")
                 && !p.values.contains_key("subtask-of")
             {
-                return Err("Say where: --list <id>, --subtask-of <task>, --before <id>, --after <id>, --first or --last.".to_string());
+                return Err(if notes {
+                    "Say where: --list <id>, --before <id>, --after <id>, --first or --last.".to_string()
+                } else {
+                    "Say where: --list <id>, --subtask-of <task>, --before <id>, --after <id>, --first or --last."
+                        .to_string()
+                });
             }
             let r = resolve_ref(&p.positionals[0], &ctx.names)?;
             let (tid, (_, _, item)) = pick(&all_items, r, "task or note")?;

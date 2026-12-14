@@ -1,4 +1,4 @@
-import { fitToList, fitWorkspaceLimits, itemName, stampVersion, TRASH_LIMIT, trashExpired, validateState } from './model.js';
+import { fitItems, fitWorkspaceLimits, itemName, stampVersion, TRASH_LIMIT, trashExpired, validateState } from './model.js';
 import { nextReminder } from './reminders.js';
 import { trustedStamp } from './trusted-time.js';
 import { WorkspaceLimitError } from './workspace-backup.js';
@@ -22,6 +22,7 @@ const withoutNext = reminder => {
   return rest;
 };
 const fieldNames = { name: 'Name', kind: 'Kind', title: 'Title', details: 'Details', done: 'Completion', parent: 'Location', reminder: 'Reminder', icon: 'Icon', images: 'Images' };
+const describeKind = kind => kind === 'note' ? 'Note' : 'Task';
 const describeImages = images => !images?.length ? 'No images' : images.length === 1 ? '1 image' : `${images.length} images`;
 const describeReminder = reminder => !reminder ? 'No reminder'
   : [reminder.date, reminder.time, reminder.repeat && `repeats every ${reminder.repeat.every} ${reminder.repeat.unit}`].filter(Boolean).join(' ');
@@ -441,7 +442,7 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
         : value(`field:${id}:${field}`, title,
           Object.hasOwn(fieldNames, field) ? fieldNames[field] : field,
           before?.fields[field], fromDevice.fields[field], fromCloud.fields[field],
-          field === 'images' ? describeImages : undefined)]).filter(([, merged]) => merged !== undefined));
+          field === 'images' ? describeImages : field === 'kind' ? describeKind : undefined)]).filter(([, merged]) => merged !== undefined));
       // An open task has no place among the completed, whichever device's answer left it open.
       if (fields.done === false && fromDevice.fields.completedOrder !== fromCloud.fields.completedOrder) delete fields.completedOrder;
       item = { ...fromDevice, parent, fields };
@@ -475,19 +476,8 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
       if (kind === 'category') item.lists = children(id);
       if (kind === 'list') {
         item.tasks = children(id);
-        if (item.kind === 'notes') {
-          if (item.sortOrder === 'reminder') delete item.sortOrder;
-          for (const task of item.tasks) {
-            if (task.done || task.completedOrder !== undefined || task.reminder !== undefined || task.parentId !== undefined) {
-              task.done = false;
-              delete task.completedOrder;
-              delete task.reminder;
-              delete task.parentId;
-            }
-          }
-        } else {
-          fitToList(item, item.tasks, now);
-        }
+        // Each item takes the form of its kind, whichever device turned it into a note or a task.
+        fitItems(item.tasks, now);
       }
       return item;
     });

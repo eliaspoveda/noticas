@@ -10,6 +10,16 @@ import { withoutLessons } from './fixtures.mjs';
 export const ok = async request => { const { data, error } = await request; if (error) throw Object.assign(new Error(error.message), error); return data; };
 export const task = (id, fields = {}) => ({ id, title: id, details: '', done: false, ...fields });
 
+/** Deletes a device's notes for good, as the starter workspace's would otherwise keep it version 8. */
+export function dropNotes(self) {
+  for (const category of self.board.categories) {
+    for (const list of category.lists) {
+      for (const item of list.tasks.filter(each => each.kind === 'note')) self.act({ type: 'task.delete', categoryId: category.id, listId: list.id, taskId: item.id });
+    }
+  }
+  self.act({ type: 'trash.purge' });
+}
+
 export function memoryStorage() {
   return Object.create({
     getItem(name) { return this[name] ?? null; },

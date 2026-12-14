@@ -138,10 +138,6 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
                 .and_then(|v| v.as_str())
                 .unwrap_or("Shared list")
                 .to_string();
-            let list_kind = content
-                .get("kind")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string());
             let count = content
                 .get("tasks")
                 .and_then(|v| v.as_array())
@@ -173,7 +169,6 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
                     target_cat.lists.push(List {
                         id: random_uuid(),
                         name: name.clone(),
-                        kind: list_kind.clone(),
                         sort_order: None,
                         tasks: Vec::new(),
                         shared_id: Some(sid.to_string()),
@@ -189,7 +184,6 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
                 list_offers.push(json!({
                     "sharedId": sid,
                     "name": name,
-                    "kind": list_kind,
                     "count": count,
                     "role": role,
                     "from": from_email,
@@ -810,10 +804,6 @@ pub(super) fn handle_accept_offer(
                     .and_then(|v| v.as_str())
                     .unwrap_or("Shared list")
                     .to_string(),
-                kind: content
-                    .get("kind")
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string()),
                 sort_order: None,
                 tasks: Vec::new(),
                 shared_id: Some(sid.to_string()),

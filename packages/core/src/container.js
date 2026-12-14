@@ -42,7 +42,9 @@ const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
  *   uploaded?: (change: { revision: string, previous: string | null, content: any }) => void,
  *   canUpload?: () => boolean,
  *   permanent?: (error: any) => boolean,
+ *   upgrade?: (record: any) => any,
  * }} options
+ * `upgrade` brings a record read from the store, perhaps saved by an older version, up to date.
  * `changed` runs when the status changes. `applied` runs when the contents change other than through `save`: the
  * cloud's copy arrived, was merged with this device's, or another tab's record was taken up. `lost` is this device's
  * version when it could not be combined and gave way. `canUpload` can hold an upload back for now. `permanent` says
@@ -52,6 +54,7 @@ const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 export function createContainer({
   id, store, remote, merge, online = () => navigator.onLine, wake = () => {}, changed = () => {}, applied = () => {},
   uploaded = () => {}, canUpload = () => true, permanent = error => Boolean(error?.code || error?.status),
+  upgrade = record => record,
 }) {
   /** The record, or null before this device holds one. @type {any} */
   let record = null;
@@ -108,7 +111,7 @@ export function createContainer({
     }
     if (stored.stamp === stamp) return;
     stamp = stored.stamp;
-    const mine = record, theirs = stored.record;
+    const mine = record, theirs = upgrade(stored.record);
     if (!mine || !dirty) {
       record = theirs;
       settled = theirs.content;
@@ -137,7 +140,7 @@ export function createContainer({
     loading ??= (async () => {
       const stored = await store.get(id);
       if (stored && !record) {
-        record = stored.record;
+        record = upgrade(stored.record);
         stamp = stored.stamp;
         settled = record.content;
         restStatus();

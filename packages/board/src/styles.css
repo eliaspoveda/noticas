@@ -1551,11 +1551,28 @@ input.list-title-input[type="text"] {
 }
 @media (prefers-reduced-motion:reduce) { .control-tooltip>span { animation:none } }
 .task-list,.completed-task-list { display:flex; flex-direction:column }
-/* A task list's open tasks and its completed ones are two cards, with the page showing between them as between a
-   notes list's cards. The first task starts as far below its card's top as a note's title does. */
-.list:not([data-kind="notes"]) .task-list:has(>:is([data-task]:not([hidden]),[data-held-task],.task-draft,.task-drop-child)) {
-  padding-block:var(--space-2); background:var(--surface)
+/* A list is a column of cards, with the page showing between them. Tasks one after another share a card, and every
+   note is a card of its own: two notes are rarely about the same thing, and the gap says so in a way rows of tasks
+   don't. Completed tasks are a card of their own at the foot of the list. The list paints the cards' colour behind
+   all its rows, so rows sliding past each other while a task is dragged never leave a hole, and each note paints
+   the page in the gaps beside it. A card of tasks starts as far below its top as a note's title does, and ends as
+   far above its bottom. A task row hidden while its parent is dragged still counts as one of its card's tasks, so the
+   card keeps its size around it and the list doesn't change height when the parent is put back. */
+.task-list:has(>:is([data-task]:not([hidden]),[data-held-task],.task-draft,.task-drop-child)) { background:var(--surface) }
+.task-list:has(>:not(.note,.note-draft,[hidden]):nth-child(1 of :not([hidden]))) { padding-block-start:var(--space-2) }
+.task-list:has(>:not(.note,.note-draft,[hidden]):nth-last-child(1 of :not([hidden]))) { padding-block-end:var(--space-2) }
+/* Tasks after a note start a card a gap below it, the gap being the note's. */
+.task-list>:not(.note,.note-draft,[hidden]):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*)):not(:nth-child(1 of :not([hidden]))) { margin-block-start:calc(2 * var(--space-2)) }
+.list .task-list>:is(.note,.note-draft) {
+  --gap-above:0 0 transparent; --gap-below:0 0 transparent;
+  box-shadow:var(--gap-above),var(--gap-below)
 }
+.list .task-list>:is(.note,.note-draft):not(:nth-child(1 of :not([hidden]))) {
+  margin-block-start:var(--space-2); --gap-above:0 calc(-1 * var(--space-2)) var(--paper)
+}
+/* After tasks, a note leaves their card its padding before its gap. */
+.list .task-list>:is(.note,.note-draft):is(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*)) { margin-block-start:calc(2 * var(--space-2)) }
+.list .task-list>:is(.note,.note-draft):has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden])) { --gap-below:0 var(--space-2) var(--paper) }
 .task-draft {
   display:grid; grid-template-rows:minmax(0,1fr); overflow:clip;
   transition:grid-template-rows var(--duration-medium) var(--ease),opacity var(--duration-fast) ease
@@ -1564,28 +1581,28 @@ input.list-title-input[type="text"] {
 .task-draft>.task { align-self:start }
 /* A new task's highlight reaches up to its card's top edge when first, and down to its bottom edge when last.
    The draft clips its task while it opens and closes, letting only the active edge reach show past it. */
-.list:not([data-kind="notes"]) .task-list>.task-draft:is(:first-child,:nth-last-child(1 of :not([hidden]))) {
+.task-list>.task-draft:not(.note-draft):is(:not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*)),:not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden])))) {
   overflow:visible; clip-path:inset(var(--draft-clip-top,0) -1px var(--draft-clip-bottom,0))
 }
-.list:not([data-kind="notes"]) .task-list>.task-draft:first-child { --draft-clip-top:calc(-1 * var(--space-2)) }
-.list:not([data-kind="notes"]) .task-list>.task-draft:nth-last-child(1 of :not([hidden])):not([inert]) { --draft-clip-bottom:calc(-1 * var(--space-2)) }
-.list:not([data-kind="notes"]) .task-list>.task-draft:first-child>.task>.task-highlight::before {
+.task-list>.task-draft:not(.note-draft):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*)) { --draft-clip-top:calc(-1 * var(--space-2)) }
+.task-list>.task-draft:not(.note-draft):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden]))):not([inert]) { --draft-clip-bottom:calc(-1 * var(--space-2)) }
+.task-list>.task-draft:not(.note-draft):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*))>.task>.task-highlight::before {
   content:''; position:absolute; inset-inline:0; bottom:100%; height:calc(var(--space-2) + 1px); background:inherit; pointer-events:none
 }
-.list:not([data-kind="notes"]) .task-list>.task-draft:nth-last-child(1 of :not([hidden]))>.task>.task-highlight::after {
+.task-list>.task-draft:not(.note-draft):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden])))>.task>.task-highlight::after {
   content:''; position:absolute; inset-inline:0; top:100%; height:var(--space-2); background:inherit; pointer-events:none
 }
 /* The list scrolls up to a new task's draft before it opens. Scroll anchoring would then keep the first task in
    place as the draft grows above it, scrolling the draft's fields back out of view. */
 .list-body:has(.task-draft) { overflow-anchor:none }
-/* While a new list is named on a board, it offers to hold notes instead, above where its first card will be. */
+/* While a new list is named on a board, Create list sits above where its first card will be. */
 .new-list-setup { display:flex; flex-direction:column; align-items:stretch; gap:var(--space-2-5); margin:0 0 var(--space-3) }
-.list-kind-picker.new-list-kind { margin:0 }
-.list-kind-picker.new-list-kind .theme-picker { display:grid; grid-template-columns:1fr 1fr }
 .new-list-create { width:100%; min-height:32px; padding-block:0; padding-inline:var(--space-3); font-size:var(--text-sm) }
-/* Until the new list is named and its kind chosen, it offers no Add task or Add note, which would pre-empt the choice. */
-.list:has(.new-list-kind) .list-head>.task-add-button { display:none }
-.list-kind-picker.new-list-kind .theme-option { width:auto; height:32px; padding-inline:var(--space-3); font-size:var(--text-sm) }
+/* Until the new list is named, it offers no Add task or Add note. */
+.list:has(.new-list-setup) .list-head>.task-add-button { display:none }
+/* Phones add from one button, whose sheet asks whether it is a task or a note; wider screens show Add note beside
+   Add task. */
+.list-head>.note-add-button { display:none }
 .list-head {
   --task-highlight-inset:var(--space-1-5);
   --task-highlight-block-padding:var(--space-2);
@@ -1652,20 +1669,20 @@ body.category-manager-open #desktop-category-manage,
 /* The first open task's highlight reaches up to its card's top edge, and the last open or completed task's down to
    its card's bottom edge, across the card's padding. The reach is drawn beside the highlight, which keeps the row's
    own size, because a dropped task lands on its highlight's box. */
-.list:not([data-kind="notes"]) .task-list>.task:nth-child(1 of :not([hidden]))>.task-highlight::before,
-.list:not([data-kind="notes"]) :is(.task-list,.completed-task-list)>.task:nth-last-child(1 of :not([hidden]))>.task-highlight::after {
+.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*))>.task-highlight::before,
+:is(.task-list>.task:not(.note):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])))>.task-highlight::after {
   content:''; position:absolute; inset-inline:0; height:var(--space-2); background:inherit; pointer-events:none
 }
-.list:not([data-kind="notes"]) .task-list>.task:nth-child(1 of :not([hidden]))>.task-highlight::before { bottom:100% }
-.list:not([data-kind="notes"]) :is(.task-list,.completed-task-list)>.task:nth-last-child(1 of :not([hidden]))>.task-highlight::after { top:100% }
+.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*))>.task-highlight::before { bottom:100% }
+:is(.task-list>.task:not(.note):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])))>.task-highlight::after { top:100% }
 /* The row also takes the pointer across that reach, so hovering or clicking the card's edge is hovering or clicking
    the row the highlight shows there. Rows keep their boxes, so nothing moves when another task becomes first or last. */
-.list:not([data-kind="notes"]) .task-list>.task:nth-child(1 of :not([hidden]))::before,
-.list:not([data-kind="notes"]) :is(.task-list,.completed-task-list)>.task:nth-last-child(1 of :not([hidden]))::after {
+.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*))::before,
+:is(.task-list>.task:not(.note):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])))::after {
   content:''; position:absolute; inset-inline:-1px; height:calc(var(--space-2) + 1px)
 }
-.list:not([data-kind="notes"]) .task-list>.task:nth-child(1 of :not([hidden]))::before { bottom:100% }
-.list:not([data-kind="notes"]) :is(.task-list,.completed-task-list)>.task:nth-last-child(1 of :not([hidden]))::after { top:100% }
+.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*))::before { bottom:100% }
+:is(.task-list>.task:not(.note):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])))::after { top:100% }
 /* Switch mouse hover highlights at once in both directions, so moving between rows never fades the new row in after the old one is gone. */
 :where(.mouse-hover) .task:not(.task-editing,.task-menu-open,.task-delete-held) .task-highlight { transition:none }
 .task-highlight,.task-drag-ghost { border-radius:0 }
@@ -1816,6 +1833,22 @@ body.category-manager-open #desktop-category-manage,
 /* A row sliding down can overlap the drop slot and take its hover during landing. */
 .task.task-drop-placeholder { z-index:1; outline:none; box-shadow:none }
 .task-drop-placeholder>* { visibility:hidden }
+/* The slot a task will land in is a gap in its card, the page showing through as it does between cards, and so is
+   the slot of each subtask carried with it. At the top or foot of its card the gap takes in the card's padding too. */
+.list :is(.task-list,.completed-task-list)>.task.task-drop-placeholder:not(.note) {
+  --slot-above:0 0 transparent; --slot-below:0 0 transparent; --slot-indent:0 0 transparent; --slot-indent-below:0 0 transparent;
+  background:var(--paper); box-shadow:var(--slot-above),var(--slot-below),var(--slot-indent),var(--slot-indent-below)
+}
+/* A subtask's slot also takes in the indent beside it. */
+.list :is(.task-list,.completed-task-list)>.task.task-drop-placeholder[data-parent-task] { --slot-indent:calc(-1 * var(--task-indent)) 0 var(--paper) }
+.list .task-list>.task.task-drop-placeholder:not(.note):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*)),
+.list .completed-task-list>.task.task-drop-placeholder:nth-child(1 of :not([hidden])) { --slot-above:0 calc(-1 * var(--space-2)) var(--paper) }
+.list .task-list>.task.task-drop-placeholder:not(.note):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden]))),
+.list .completed-task-list>.task.task-drop-placeholder:nth-last-child(1 of :not([hidden])) { --slot-below:0 var(--space-2) var(--paper) }
+.list .task-list>.task.task-drop-placeholder[data-parent-task]:not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden]))),
+.list .completed-task-list>.task.task-drop-placeholder[data-parent-task]:nth-last-child(1 of :not([hidden])) {
+  --slot-indent-below:calc(-1 * var(--task-indent)) var(--space-2) var(--paper)
+}
 .task.task-drag-ghost {
   padding-inline:calc(var(--list-inset) + var(--task-indent,0px) + var(--task-drag-gutter-start))
     calc(var(--list-inset) + var(--task-drag-gutter-end));
@@ -2164,26 +2197,22 @@ body.category-manager-open #desktop-category-manage,
     var(--edit-stroke-top),var(--edit-stroke-bottom)
 }
 .task:is(.task-editing,.task-edit-panel):not(.task-edit-panel+.task-edit-panel)>.task-highlight,
-.list:not([data-kind="notes"])
-  :is(.task-list>.task:nth-child(1 of :not([hidden])),.task-list>.task-draft:first-child>.task):is(.task-editing,.task-edit-panel)
+:is(.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*)),.task-list>.task-draft:not(.note-draft):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*))>.task):is(.task-editing,.task-edit-panel)
   >.task-highlight::before {
   --edit-stroke-top:inset 0 var(--edit-stroke) var(--accent)
 }
-.list:not([data-kind="notes"])
-  :is(.task-list>.task:nth-child(1 of :not([hidden])),.task-list>.task-draft:first-child>.task):is(.task-editing,.task-edit-panel)
+:is(.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*)),.task-list>.task-draft:not(.note-draft):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*))>.task):is(.task-editing,.task-edit-panel)
   >.task-highlight {
   --edit-stroke-top:0 0 transparent
 }
 .task:is(.task-editing,.task-edit-panel):not(:has(+.task-edit-panel,+.task-inline-subtasks:not([inert],.task-inline-subtasks-apart))
   )>.task-highlight,
-.list:not([data-kind="notes"])
-  :is(.task-list>.task:nth-last-child(1 of :not([hidden])),.completed-task-list>.task:nth-last-child(1 of :not([hidden])),.task-list>.task-draft:nth-last-child(1 of :not([hidden]))>.task):is(.task-editing,.task-edit-panel)
+:is(.task-list>.task:not(.note):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])),.task-list>.task-draft:not(.note-draft):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden])))>.task):is(.task-editing,.task-edit-panel)
   >.task-highlight::after,
 .task-inline-subtasks:not([inert],.task-inline-subtasks-apart) .task-subtask-editor::before {
   --edit-stroke-bottom:inset 0 calc(-1 * var(--edit-stroke)) var(--accent)
 }
-.list:not([data-kind="notes"])
-  :is(.task-list>.task:nth-last-child(1 of :not([hidden])),.completed-task-list>.task:nth-last-child(1 of :not([hidden])),.task-list>.task-draft:nth-last-child(1 of :not([hidden]))>.task):is(.task-editing,.task-edit-panel)
+:is(.task-list>.task:not(.note):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])),.task-list>.task-draft:not(.note-draft):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden])))>.task):is(.task-editing,.task-edit-panel)
   >.task-highlight {
   --edit-stroke-bottom:0 0 transparent
 }
@@ -3395,6 +3424,13 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     margin-inline:calc(-1 * var(--list-inset)); padding-inline:calc(var(--list-inset) + 1px);
     background:var(--surface)
   }
+  /* Add task and Add note share the row as two cards of one width side by side, parted as the header's own items
+     are. The name's row keeps List options at its end, past the name. */
+  .list-head:has(>.note-add-button) { grid-template-columns:minmax(0,1fr) minmax(0,1fr) }
+  .list-head:has(>.note-add-button)>h2 { grid-area:1 / 1 / auto / -1; padding-inline-end:calc(var(--list-action-width) + var(--list-head-gap)) }
+  .list-head:has(>.note-add-button)>[data-action="list.menu"] { grid-area:1 / 2; justify-self:end }
+  .list-head>.task-add-button:has(+.note-add-button) { grid-area:2 / 1; margin-inline-end:0 }
+  .list-head>.note-add-button { grid-area:2 / 2; margin-inline-start:0 }
   /* Its label and plus are as quiet as List options beside the name, so the tasks below lead the list; the card
      keeps its colour, and hovering or focusing it lights the label in the highlight colour. */
   .list-head>.task-add-button { color:var(--quiet-icon) }
@@ -3495,19 +3531,22 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .dialog-actions { margin-top:var(--space-5) }
   .board-empty { padding:0 var(--space-5) }
 }
-/* Phones add tasks from one floating button at the bottom right, where the thumb rests, for the list on screen.
-   Wider screens keep Add task in each list's header, where it's clear which list it adds to. */
-.add-task-fab { display:none }
+/* Phones add from two floating buttons at the bottom right, where the thumb rests, for the list on screen: + Task at
+   the bottom and + Note above it, one width. Wider screens keep them in each list's header, where it's clear which
+   list they add to. */
+.add-fabs { display:none }
 .list-navigation>[data-action="list.menu"] { display:none }
 @media (width <= 720px), ((pointer:coarse) and (height <= 540px)) {
   body {
     --fab-height:56px;
+    /* Both buttons and the gap between them. */
+    --fabs-height:calc(2 * var(--fab-height) + var(--space-4));
     --fab-bottom:calc(16px + max(var(--category-bar-space),var(--safe-area-bottom)));
     /* Measured from the bottom of the board, which ends at the category bar. */
-    --fab-clearance:calc(var(--fab-bottom) - var(--category-bar-space) + var(--fab-height) + var(--space-3))
+    --fab-clearance:calc(var(--fab-bottom) - var(--category-bar-space) + var(--fabs-height) + var(--space-3))
   }
   /* Banners sit above the floating add button, never below it. */
-  body:has(.add-task-fab) { --notice-bottom:calc(var(--fab-bottom) + var(--fab-height) + 12px) }
+  body:has(.add-task-fab) { --notice-bottom:calc(var(--fab-bottom) + var(--fabs-height) + 12px) }
   /* With Add task floating and List options beside the tabs, each list's header row is left empty,
      so it only shows while the list is being renamed. */
   main:has(.add-task-fab) .list-head:not(:has(.list-title-input)) { display:none }
@@ -3517,19 +3556,28 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   main:has(.add-task-fab) .list-navigation>[data-action="list.menu"] {
     display:inline-flex; width:var(--control-lg); min-width:var(--control-lg); margin-inline-start:var(--space-2)
   }
+  .add-fabs {
+    position:fixed; z-index:3; display:grid; gap:var(--space-4);
+    inset-inline-end:max(24px,env(safe-area-inset-right)); bottom:var(--fab-bottom)
+  }
   .add-task-fab {
-    position:fixed; z-index:3; display:grid; place-items:center;
-    inset-inline-end:max(24px,env(safe-area-inset-right)); bottom:var(--fab-bottom);
-    width:var(--fab-height); height:var(--fab-height); padding:0;
+    position:relative; display:flex; align-items:center; justify-content:center; gap:var(--space-2);
+    height:var(--fab-height); padding:0 var(--space-5) 0 var(--space-4);
     border:0; border-radius:0; background:var(--primary-fill); color:var(--primary-ink);
+    font:inherit; font-size:var(--text-lg); white-space:nowrap;
     transition:opacity var(--duration-fast) var(--ease), translate var(--duration-fast) var(--ease)
   }
-  /* Tasks scroll under the button, so a tap that only just misses it would open one. An unseen margin around it
-     takes those taps as its own. */
-  .add-task-fab::before { content:""; position:absolute; inset:-12px }
-  .add-task-fab svg { width:24px; height:24px; stroke-width:2.2 }
+  /* Tasks scroll under the buttons, so a tap that only just misses one would open a task. An unseen margin around
+     them takes those taps as their own; between the two, each keeps its own half of the gap. */
+  .add-task-fab::before { content:""; position:absolute; inset:calc(-1 * var(--space-2)) -12px }
+  .add-note-fab::before { inset-block-start:-12px }
+  .add-task-fab:not(.add-note-fab)::before { inset-block-end:-12px }
+  .add-task-fab svg { width:22px; height:22px; stroke-width:2.2 }
   .add-task-fab:focus-visible { outline:var(--focus-ring); outline-offset:3px }
   .add-task-fab:active { background:var(--primary-fill-pressed) }
+  /* + Note is the second choice: the theme's selection colour with an edge, under the solid + Task. */
+  .add-note-fab { background:var(--selected); color:var(--ink); box-shadow:inset 0 0 0 1px var(--field-line) }
+  .add-note-fab:active { background:var(--surface) }
   /* Out of the way while something is typed, so it never covers a field. While something is dragged it stays in sight
      but lets the drag pass through it. */
   main:has(:is(input:not([type="checkbox"],[type="radio"],[type="range"]),textarea):focus) .add-task-fab {
@@ -3548,7 +3596,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     scroll-padding-bottom:calc(max(var(--fab-clearance),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px))
   }
   /* Messages show above the button (and above any banner sitting over it). */
-  body:has(.add-task-fab) :is(body > .toast-stack,#category-manager .toast-stack) { bottom:calc(var(--fab-bottom) + var(--fab-height) + 12px) }
+  body:has(.add-task-fab) :is(body > .toast-stack,#category-manager .toast-stack) { bottom:calc(var(--fab-bottom) + var(--fabs-height) + 12px) }
   body:has(.add-task-fab):has(#board-notices>:not([hidden])) > .toast-stack { bottom:calc(var(--notice-bottom) + var(--notice-height,0px) + 12px) }
 }
 @media(forced-colors:active) { .add-task-fab { border:1px solid ButtonText } }
@@ -3994,28 +4042,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 }
 .task-drag-ghost:has(>.task-drag-count) .task-title>[data-action="task.menu"] { visibility:hidden }
 
-/* Notes lists hold notes instead of tasks, with no checkbox and no Completed section. */
-.list[data-kind="notes"] .completed-section-container { display:none }
-/* A notes list is not one surface holding rows: each note is a card of its own in the list's colour, with the page
-   showing between them. Two notes are rarely about the same thing, and the gap says so in a way the rows of a task
-   list don't. The header keeps its own colour, so it doesn't read as one more card. */
-/* The cards run the full width of the header, so the list reserves no gutter for a scroll bar. One shows, beside
-   the cards, only once the notes outgrow the list. */
-.list[data-kind="notes"] .list-body { scrollbar-gutter:auto }
-/* On a desktop board, though, a note opens in place and can grow past the bottom of the list. A scroll bar showing
-   up then narrowed every card and wrapped the open note's text differently from its card, so a line's last word
-   jumped to the next line. There the list keeps its gutter, as a task list does, so the cards never change width;
-   its header ends where they do (list-scroll.js). */
-@media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) {
-  :root:not([data-platform="android"]) .list[data-kind="notes"] .list-body { scrollbar-gutter:stable }
-  /* Firefox draws its own scroll bar in padding that comes and goes with it; a notes list keeps that padding. */
-  @supports selector(::-moz-range-thumb) {
-    @media (any-hover:hover) and (forced-colors:none) {
-      :root:not([data-platform="android"]) .list[data-kind="notes"] .list-body { padding-inline-end:var(--list-scrollbar-width) }
-    }
-  }
-}
-.list[data-kind="notes"] .task-list { gap:var(--space-2) }
+/* Notes have no checkbox. */
 .task.note {
   grid-template-columns:minmax(0,1fr); padding-block:var(--space-4); background:var(--surface); cursor:pointer
 }
@@ -4026,7 +4053,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
    each other, so it still reads as part of the note. Editing in place keeps the gap, so nothing moves. */
 :root .task.note { --task-detail-spacing:var(--space-1) }
 /* The gap a dragged note will land in is the page between the cards, not an empty card. */
-.task.note.task-drop-placeholder { background:transparent }
+.task.note.task-drop-placeholder { background:var(--paper) }
 /* A note edited in place: its title and text become fields at the size they show at, as a task's do, so nothing
    moves. */
 .note-editing { cursor:text }
@@ -4038,12 +4065,12 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:var(--note-text-lines,6); overflow:hidden;
   position:relative; z-index:1; pointer-events:none
 }
-/* Notes lists unclamp temporarily while measuring natural heights, and leave notes unclamped when they fit. */
-.list[data-kind="notes"].notes-measuring .note-text-lines,
-.list[data-kind="notes"] .note-text-lines[data-unclamped] { display:block; -webkit-line-clamp:none }
+/* A list's notes unclamp temporarily while measuring natural heights, and leave notes unclamped when they fit. */
+.list.notes-measuring .note-text-lines,
+.note-text-lines[data-unclamped] { display:block; -webkit-line-clamp:none }
 /* When a note has room to show whole, keep its blank lines at full line height instead of collapsing them. */
-.list[data-kind="notes"].notes-measuring .note-paragraph+.note-paragraph,
-.list[data-kind="notes"] .note-text-lines[data-unclamped] .note-paragraph+.note-paragraph {
+.list.notes-measuring .note-paragraph+.note-paragraph,
+.note-text-lines[data-unclamped] .note-paragraph+.note-paragraph {
   margin-block-start:calc(var(--blank-lines,1) * var(--task-detail-line-height))
 }
 .note-text-lines a { pointer-events:auto }
@@ -4160,11 +4187,6 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 @keyframes card-page-scale-out { to { scale:var(--card-page-scale,1) } }
 @keyframes card-page-scale-in { from { scale:calc(1 / var(--card-page-scale,1)) } }
 @keyframes card-page-rise { from { opacity:0; translate:0 32px } }
-
-/* The New list page asks whether the list holds tasks or notes. */
-.list-kind-picker { min-width:0; margin:var(--space-5) 0 0; padding:0; border:0 }
-.list-kind-picker>.field-label { margin-block-start:0; padding:0 }
-.list-kind-picker .theme-option { height:var(--control-lg); padding-inline:var(--space-4); font-size:var(--text-md) }
 
 /* On screens wider than a phone, outside Android, the categories, search and settings sit in a sidebar along the left
    edge, which gives the lists the screen's full height. Collapsed, it keeps the category icons, as the phone's bar

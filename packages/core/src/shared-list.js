@@ -1,7 +1,7 @@
 // The contents of a shared list, and how two people's versions of one are brought together.
 //
 // A shared list is saved as one encrypted row (shared-list-crypto.js). Inside it is
-// `{ version, name, kind?, tasks, trash, at? }`: the list's name, whether it holds notes, its items in order, and
+// `{ version, name, tasks, trash, at? }`: the list's name, its tasks and notes in order, and
 // its own trash, the deletions everyone on the list can restore. Items are what a list in the workspace holds,
 // without reminders, which stay each person's own.
 //
@@ -20,12 +20,12 @@
 // - both moved or regrouped the same task: the newer move wins;
 // - both reordered the list: the order already saved stays, and items only this device has go beside their neighbours;
 // - both changed the trash: every deletion from both is kept, then trimmed as the trash trims itself;
-// - an item that doesn't fit the list's kind takes the list's form;
+// - an item takes the form of its own kind: a note is never completed, nested or reminded;
 // - the merged list would pass a limit: the oldest deletions give way first, and if that isn't enough the saved
 //   list stays as it is and what this device added is handed back (`overflow`);
 // - anything else that can't be combined: the saved list wins (`content` is null).
 import { MAX_IMAGES_PER_ITEM } from './images.js';
-import { fitToList, LIST_NAME_LIMIT, SHARED_LIST_VERSION, TRASH_LIMIT, trashExpired, validateList } from './model.js';
+import { convertNotesLists, fitItems, LIST_NAME_LIMIT, SHARED_LIST_VERSION, sharedListVersion, TRASH_LIMIT, trashExpired, validateList } from './model.js';
 import { InvalidSharedListError, MAX_SHARED_LIST_BYTES } from './shared-list-crypto.js';
 import { trustedStamp } from './trusted-time.js';
 import { isNewerVersion, NewerWorkspaceError } from './workspace-backup.js';
@@ -35,6 +35,7 @@ const MAX_ITEMS = 500;
 const encoder = new TextEncoder();
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+// `kind` was a list's, when a list was for tasks or for notes (convertNotesLists).
 const knownFields = new Set(['version', 'name', 'kind', 'tasks', 'trash', 'at']);
 // The fields of an item that hold what a person wrote. Text that loses a clash is kept; a tick or a date is not.
 const textFields = new Set(['title', 'details']);
@@ -86,14 +87,13 @@ function readReplaced(value, now) {
 export function readSharedList(value, now = trustedStamp(Date.now())) {
   if (!isObject(value)) throw new InvalidSharedListError();
   if (isNewerVersion(value.version, SHARED_LIST_VERSION)) throw new NewerWorkspaceError();
-  if (value.version !== SHARED_LIST_VERSION || typeof value.name !== 'string' || !value.name.trim() || value.name.length > LIST_NAME_LIMIT
+  if (!Number.isInteger(value.version) || value.version < 1 || typeof value.name !== 'string' || !value.name.trim() || value.name.length > LIST_NAME_LIMIT
     || (value.kind !== undefined && value.kind !== 'notes') || !Array.isArray(value.tasks) || !Array.isArray(value.trash)
     || value.tasks.length > MAX_ITEMS) {
     throw new InvalidSharedListError();
   }
   const tasks = value.tasks.map(item => readItem(item, now));
-  // An item that doesn't fit the list's kind, as an untitled note in a task list, takes the list's form.
-  fitToList({ kind: value.kind }, tasks, now);
+  // An item that doesn't fit its kind, as a completed note, takes its kind's form.
   const trash = value.trash.map(entry => {
     if (!isObject(entry) || entry.kind !== 'task') throw new InvalidSharedListError();
     /** @type {Record<string, any>} */
@@ -107,12 +107,31 @@ export function readSharedList(value, now = trustedStamp(Date.now())) {
     if (replaced) read.replaced = replaced;
     return read;
   }).filter(entry => !trashExpired(entry, now)).slice(-TRASH_LIMIT);
-  const list = { id: 'list', name: value.name, tasks, ...(value.kind && { kind: value.kind }) };
+  // TEMPORARY: a list that was for notes has its items marked as notes (convertNotesLists).
+  convertNotesLists([{ id: 'list', kind: value.kind, tasks }], trash.map(entry => ({ ...entry, listId: 'list' })));
+  fitItems(tasks, now);
+  const list = { id: 'list', name: value.name, tasks };
   if (!validateList(list, trash)) throw new InvalidSharedListError();
   const unknown = Object.fromEntries(Object.entries(value).filter(([field]) => !knownFields.has(field)));
   const at = times(value.at, now);
-  const content = { ...unknown, version: SHARED_LIST_VERSION, name: value.name, tasks, trash, ...(value.kind && { kind: value.kind }), ...(at && { at }) };
+  const content = { ...unknown, version: 1, name: value.name, tasks, trash, ...(at && { at }) };
+  content.version = sharedListVersion(content);
   if (!sharedListFits(content)) throw new InvalidSharedListError();
+  return content;
+}
+
+/**
+ * TEMPORARY, with convertNotesLists: a shared list's contents saved on this device before lists held both, which
+ * still carry the list's `kind`, with its items marked as notes. Changes `content` in place and returns it.
+ * @param {any} content
+ */
+export function convertSharedListContent(content) {
+  if (!isObject(content) || content.kind !== 'notes') return content;
+  const tasks = Array.isArray(content.tasks) ? content.tasks : [];
+  const trash = Array.isArray(content.trash) ? content.trash : [];
+  convertNotesLists([{ id: 'list', kind: 'notes', tasks }], trash.map(entry => ({ ...entry, listId: 'list' })));
+  delete content.kind;
+  content.version = sharedListVersion(content);
   return content;
 }
 
@@ -137,8 +156,8 @@ export function stampSharedList(previous, next, now = trustedStamp(Date.now())) 
   const { at: _, ...content } = next;
   let at = previous?.at;
   if (previous && next.name !== previous.name) at = { ...at, name: Math.max(now, (previous.at?.name ?? 0) + 1) };
-  if (previous && next.kind !== previous.kind) at = { ...at, kind: Math.max(now, (previous.at?.kind ?? 0) + 1) };
-  return { ...unknown, ...content, tasks, ...(at && { at }) };
+  const stamped = { ...unknown, ...content, tasks, ...(at && { at }) };
+  return { ...stamped, version: sharedListVersion(stamped) };
 }
 
 // The later edit wins; equal times break the same way on every device.
@@ -243,18 +262,13 @@ export function mergeSharedList(base, device, cloud, now = trustedStamp(Date.now
       }
     }
   }
-  let name = cloud.name, kind = cloud.kind, at = cloud.at;
+  let name = cloud.name, at = cloud.at;
   if (device.name !== cloud.name && !(base && device.name === base.name)
     && ((base && cloud.name === base.name) || newer(device.name, cloud.name, device.at?.name ?? 0, cloud.at?.name ?? 0))) {
     name = device.name;
     at = { ...at, name: device.at?.name ?? 0 };
   }
-  if (device.kind !== cloud.kind && !(base && device.kind === base.kind && (device.at?.kind ?? 0) === (base.at?.kind ?? 0))
-    && ((base && cloud.kind === base.kind && (cloud.at?.kind ?? 0) === (base.at?.kind ?? 0)) || newer(device.kind, cloud.kind, device.at?.kind ?? 0, cloud.at?.kind ?? 0))) {
-    kind = device.kind;
-    at = { ...at, kind: device.at?.kind ?? 0 };
-  }
-  fitToList({ kind }, tasks, now);
+  fitItems(tasks, now);
 
   // Every deletion from both is kept. One that either side took out of the trash, by restoring it or by deleting
   // it for good, stays out.
@@ -287,12 +301,15 @@ export function mergeSharedList(base, device, cloud, now = trustedStamp(Date.now
     }).slice(-TRASH_LIMIT);
 
   const { at: _, kind: _kind, ...rest } = cloud;
-  let content = { ...rest, name, ...(kind && { kind }), tasks, trash, ...(at && { at }) };
+  let content = { ...rest, name, tasks, trash, ...(at && { at }) };
+  content.version = sharedListVersion(content);
   // The oldest deletions give way first.
   while (!sharedListFits(content) && content.trash.length) content = { ...content, trash: content.trash.slice(Math.ceil(content.trash.length / 4)) };
+  // A note that only stayed in the deletions given way no longer makes it the newer version.
+  content.version = sharedListVersion(content);
   if (!sharedListFits(content)) {
     // The saved list stays as it is. When this device only added new items, hand them back for a personal list
-    // next to it; when it also edited existing items (or the list's name/kind), return `content: null` so the
+    // next to it; when it also edited existing items (or the list's name), return `content: null` so the
     // caller preserves the full local list in Recovery copies and notifies the user instead of dropping edits.
     const overflow = device.tasks.filter(item => !original.has(item.id) && !remote.has(item.id));
     const editedExisting = device.tasks.some(item => {
@@ -302,11 +319,11 @@ export function mergeSharedList(base, device, cloud, now = trustedStamp(Date.now
       const changedLocally = before ? edited(item, before) : true;
       return changedLocally && (!theirs || edited(item, theirs));
     });
-    const editedMeta = name !== cloud.name || kind !== cloud.kind;
+    const editedMeta = name !== cloud.name;
     if (!overflow.length || editedExisting || editedMeta) return { content: null };
     return { content: cloud, overflow };
   }
-  const list = { id: 'list', name: content.name, tasks: content.tasks, ...(content.kind && { kind: content.kind }) };
+  const list = { id: 'list', name: content.name, tasks: content.tasks };
   if (!validateList(list, content.trash)) return { content: null };
   // Only a clash whose losing text is still kept is worth asking about.
   const held = new Set(content.trash.map(entry => entry.entity.id));

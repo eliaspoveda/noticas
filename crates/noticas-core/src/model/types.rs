@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use unicode_normalization::UnicodeNormalization;
 use unicode_segmentation::UnicodeSegmentation;
 
-pub const WORKSPACE_VERSION: u64 = 7;
+pub const WORKSPACE_VERSION: u64 = 8;
 pub const CATEGORY_NAME_LIMIT: usize = 24;
 pub const LIST_NAME_LIMIT: usize = 40;
 pub const TITLE_LIMIT: usize = 1024;
@@ -64,8 +64,6 @@ pub struct Category {
 pub struct List {
     pub id: String,
     pub name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub kind: Option<String>,
     #[serde(rename = "sortOrder", skip_serializing_if = "Option::is_none")]
     pub sort_order: Option<String>,
     pub tasks: Vec<Item>,
@@ -86,6 +84,9 @@ pub struct List {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Item {
     pub id: String,
+    /// `Some("note")` for a note; a task has no kind (model.js isNote).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
     pub title: String,
     pub details: String,
     pub done: bool,
@@ -319,8 +320,10 @@ pub fn normalize_search_query(query: &str) -> String {
     }
 }
 
-pub fn is_notes_list(list: &List) -> bool {
-    list.kind.as_deref() == Some("notes")
+/// A list holds tasks and notes in one order; a note is marked `kind: "note"` and an item without a kind is a task
+/// (model.js isNote).
+pub fn is_note(item: &Item) -> bool {
+    item.kind.as_deref() == Some("note")
 }
 
 pub fn is_shared_list(list: &List) -> bool {
@@ -388,7 +391,7 @@ pub fn split_board(board: &Workspace) -> (Workspace, HashMap<String, List>) {
 pub fn sort_order_of(list: &List) -> &'static str {
     match list.sort_order.as_deref() {
         Some("name") => "name",
-        Some("reminder") if !is_notes_list(list) => "reminder",
+        Some("reminder") => "reminder",
         _ => "manual",
     }
 }
@@ -526,8 +529,40 @@ pub fn workspace_images(workspace: &Workspace) -> HashMap<String, ImageRef> {
     map
 }
 
+fn value_is_note(v: &Value) -> bool {
+    v.get("kind").and_then(|k| k.as_str()) == Some("note")
+}
+
+fn value_list_holds_note(list: &Value) -> bool {
+    list.get("tasks")
+        .and_then(|t| t.as_array())
+        .is_some_and(|tasks| tasks.iter().any(value_is_note))
+}
+
+/// Whether a workspace holds a note, in a list or in the trash (model.js holdsNote).
+fn holds_note(workspace: &Workspace) -> bool {
+    workspace
+        .categories
+        .iter()
+        .any(|c| c.lists.iter().any(|l| l.tasks.iter().any(is_note)))
+        || workspace.trash.iter().any(|e| match e.kind.as_str() {
+            "task" => value_is_note(&e.entity),
+            "list" => value_list_holds_note(&e.entity),
+            "category" => e
+                .entity
+                .get("lists")
+                .and_then(|l| l.as_array())
+                .is_some_and(|lists| lists.iter().any(value_list_holds_note)),
+            _ => false,
+        })
+}
+
 /// Exact port of `packages/core/src/model.js:stampVersion`.
 pub fn stamp_version(workspace: &mut Workspace) {
+    if holds_note(workspace) {
+        workspace.version = 8;
+        return;
+    }
     if workspace.categories.iter().any(is_shared_category) {
         workspace.version = 7;
         return;
@@ -770,6 +805,7 @@ pub fn initial_state(owner: Option<&str>) -> Workspace {
     };
     let mk_note = |nid: String, title: &str, details: &str, images: Option<Vec<ImageRef>>| Item {
         id: nid,
+        kind: Some("note".to_string()),
         title: title.to_string(),
         details: details.to_string(),
         done: false,
@@ -794,7 +830,6 @@ pub fn initial_state(owner: Option<&str>) -> Workspace {
                     List {
                         id: personal_todo,
                         name: "Tasks".to_string(),
-                        kind: None,
                         sort_order: None,
                         tasks: vec![
                             mk_task(tour.clone(), "Tick this task to mark it as completed", None),
@@ -812,7 +847,6 @@ pub fn initial_state(owner: Option<&str>) -> Workspace {
                     List {
                         id: shopping,
                         name: "Shopping List".to_string(),
-                        kind: None,
                         sort_order: None,
                         tasks: vec![
                             mk_task(cake.clone(), "Cake", None),
@@ -835,7 +869,6 @@ pub fn initial_state(owner: Option<&str>) -> Workspace {
                     List {
                         id: personal_notes_id,
                         name: "Notes".to_string(),
-                        kind: Some("notes".to_string()),
                         sort_order: None,
                         tasks: vec![
                             mk_note(sherlock, "Sherlock Holmes address", "221B Baker Street, London", None),
@@ -867,7 +900,6 @@ pub fn initial_state(owner: Option<&str>) -> Workspace {
                     List {
                         id: work_todo,
                         name: "Tasks".to_string(),
-                        kind: None,
                         sort_order: None,
                         tasks: vec![
                             mk_task(review.clone(), "Prepare the quarterly review", None),
@@ -887,7 +919,6 @@ pub fn initial_state(owner: Option<&str>) -> Workspace {
                     List {
                         id: work_notes_id,
                         name: "Notes".to_string(),
-                        kind: Some("notes".to_string()),
                         sort_order: None,
                         tasks: vec![
                             mk_note(
@@ -924,7 +955,6 @@ pub fn initial_state(owner: Option<&str>) -> Workspace {
                     List {
                         id: packing_id,
                         name: "Packing".to_string(),
-                        kind: None,
                         sort_order: None,
                         tasks: vec![
                             mk_task(toiletries.clone(), "Toiletries", None),
@@ -945,7 +975,6 @@ pub fn initial_state(owner: Option<&str>) -> Workspace {
                     List {
                         id: booking_id,
                         name: "To book".to_string(),
-                        kind: None,
                         sort_order: None,
                         tasks: vec![
                             mk_task(flights, "Flights", None),
@@ -962,7 +991,6 @@ pub fn initial_state(owner: Option<&str>) -> Workspace {
                     List {
                         id: trip_notes_id,
                         name: "Notes".to_string(),
-                        kind: Some("notes".to_string()),
                         sort_order: None,
                         tasks: vec![
                             mk_note(
@@ -1021,7 +1049,8 @@ pub fn group_tasks(tasks: &[Item]) -> GroupedTasks<'_> {
                     continue;
                 }
             }
-            root = Some(task.id.as_str());
+            // A note is never a parent.
+            root = if is_note(task) { None } else { Some(task.id.as_str()) };
         }
     }
     GroupedTasks {
@@ -1037,8 +1066,11 @@ pub fn sorted_task_groups<'a>(tasks: &'a [Item], sort_order: &str) -> GroupedTas
         return grouped;
     }
     // Group active tasks into (root, children) units and sort roots (and children within each root)
+    // Sorted, a list shows its open tasks first and its notes after them: by name the notes are sorted too, by
+    // reminder they keep their own order (model.js sortedTaskGroups).
+    let mut notes: Vec<&Item> = grouped.active.iter().copied().filter(|t| is_note(t)).collect();
     let mut units: Vec<(&Item, Vec<&Item>)> = Vec::new();
-    for task in &grouped.active {
+    for task in grouped.active.iter().filter(|t| !is_note(t)) {
         if grouped.parents.contains_key(&task.id) {
             if let Some(last) = units.last_mut() {
                 last.1.push(*task);
@@ -1068,6 +1100,10 @@ pub fn sorted_task_groups<'a>(tasks: &'a [Item], sort_order: &str) -> GroupedTas
         active.push(root);
         active.extend(subs);
     }
+    if sort_order == "name" {
+        notes.sort_by_key(|n| item_name(n).to_lowercase());
+    }
+    active.extend(notes);
     GroupedTasks {
         active,
         completed: grouped.completed,
@@ -1118,6 +1154,7 @@ pub fn prepend_completed_tasks(tasks: &mut [Item], group_ids: &[String]) {
 }
 
 pub fn to_note(item: &mut Item, now_ms: i64) {
+    item.kind = Some("note".to_string());
     item.done = false;
     item.completed_order = None;
     item.reminder = None;
@@ -1131,6 +1168,7 @@ pub fn to_note(item: &mut Item, now_ms: i64) {
 }
 
 pub fn to_task(item: &mut Item) {
+    item.kind = None;
     item.created = None;
     item.edited = None;
     if js_trim(&item.title).is_empty() {
@@ -1166,13 +1204,145 @@ pub fn to_task(item: &mut Item) {
     }
 }
 
-pub fn fit_to_list(notes: bool, tasks: &mut [Item], now_ms: i64) {
-    for item in tasks.iter_mut() {
-        if notes {
-            to_note(item, now_ms);
-        } else {
+/// Gives each item the form of its kind: a note loses what only a task has, and a task what only a note has. A task
+/// whose parent is a note stands on its own. `items` is a whole list's (model.js fitItems).
+pub fn fit_items(items: &mut [Item], now_ms: i64) {
+    for item in items.iter_mut() {
+        if is_note(item) {
+            if item.done || item.completed_order.is_some() || item.reminder.is_some() || item.parent_id.is_some() {
+                to_note(item, now_ms);
+            }
+        } else if item.kind.is_some()
+            || item.created.is_some()
+            || item.edited.is_some()
+            || js_trim(&item.title).is_empty()
+        {
             to_task(item);
         }
+    }
+    let notes: HashSet<String> = items.iter().filter(|i| is_note(i)).map(|i| i.id.clone()).collect();
+    for item in items.iter_mut() {
+        if item.parent_id.as_ref().is_some_and(|p| notes.contains(p)) {
+            item.parent_id = None;
+        }
+    }
+}
+
+/// Turns the task at `index` into a note or the note into a task, in place (model.js setItemKind). A task's reminder
+/// goes with it, and its subtasks stay where they are as tasks of their own.
+pub fn set_item_kind(tasks: &mut [Item], index: usize, note: bool, now_ms: i64) {
+    if note {
+        if is_note(&tasks[index]) {
+            return;
+        }
+        let id = tasks[index].id.clone();
+        for child in tasks.iter_mut() {
+            if child.parent_id.as_deref() == Some(id.as_str()) {
+                child.parent_id = None;
+            }
+        }
+        let item = &mut tasks[index];
+        to_note(item, now_ms);
+        item.created = Some(now_ms);
+        item.edited = Some(now_ms);
+    } else if is_note(&tasks[index]) {
+        to_task(&mut tasks[index]);
+    }
+}
+
+// TEMPORARY: lists were once for tasks or for notes, a notes list marked `kind: "notes"` and its items unmarked.
+// These turn every such list into a plain one whose items are marked as notes, in the workspace, its trash, the
+// contents of shared lists and the shared lists of backups (model.js convertNotesLists). Remove them, with every
+// caller, once every account and shared list has been saved by a Noticas that has them (workspace version 8, shared
+// list version 2), as the plan for mixed lists says.
+
+/// TEMPORARY (see above): marks one item, as JSON, as a note.
+pub fn mark_note_value(item: &mut Value) {
+    let Some(obj) = item.as_object_mut() else {
+        return;
+    };
+    obj.insert("kind".to_string(), Value::String("note".to_string()));
+    obj.insert("done".to_string(), Value::Bool(false));
+    obj.remove("completedOrder");
+    obj.remove("reminder");
+    obj.remove("parentId");
+}
+
+/// TEMPORARY (see above): marks one item as a note, without inventing its times.
+pub fn mark_note(item: &mut Item) {
+    item.kind = Some("note".to_string());
+    item.done = false;
+    item.completed_order = None;
+    item.reminder = None;
+    item.parent_id = None;
+}
+
+/// TEMPORARY (see above): converts a list given as JSON. Returns its ID when it was a notes list.
+pub fn convert_notes_list_value(list: &mut Value) -> Option<String> {
+    let obj = list.as_object_mut()?;
+    if obj.get("kind").and_then(|v| v.as_str()) != Some("notes") {
+        return None;
+    }
+    obj.remove("kind");
+    if obj.get("sortOrder").and_then(|v| v.as_str()) == Some("reminder") {
+        obj.remove("sortOrder");
+    }
+    if let Some(tasks) = obj.get_mut("tasks").and_then(|v| v.as_array_mut()) {
+        for item in tasks {
+            mark_note_value(item);
+        }
+    }
+    Some(obj.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string())
+}
+
+/// TEMPORARY (see above): converts a typed list, whose old kind is kept in `extra`. Returns whether it was a notes
+/// list.
+pub fn convert_notes_list(list: &mut List) -> bool {
+    if list.extra.get("kind").and_then(|v| v.as_str()) != Some("notes") {
+        return false;
+    }
+    list.extra.remove("kind");
+    if list.sort_order.as_deref() == Some("reminder") {
+        list.sort_order = None;
+    }
+    for item in &mut list.tasks {
+        mark_note(item);
+    }
+    true
+}
+
+/// TEMPORARY (see above): the same for a whole workspace, its trash included, re-stamping its version when anything
+/// changed (model.js convertWorkspaceNotesLists).
+pub fn convert_workspace_notes_lists(workspace: &mut Workspace) {
+    let mut notes_lists: HashSet<String> = HashSet::new();
+    for cat in &mut workspace.categories {
+        for list in &mut cat.lists {
+            if convert_notes_list(list) {
+                notes_lists.insert(list.id.clone());
+            }
+        }
+    }
+    for entry in &mut workspace.trash {
+        match entry.kind.as_str() {
+            "list" => notes_lists.extend(convert_notes_list_value(&mut entry.entity)),
+            "category" => {
+                if let Some(lists) = entry.entity.get_mut("lists").and_then(|v| v.as_array_mut()) {
+                    for list in lists {
+                        notes_lists.extend(convert_notes_list_value(list));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    // Deleted items keep their list's kind through `listId`.
+    for entry in &mut workspace.trash {
+        if entry.kind == "task" && entry.list_id.as_ref().is_some_and(|l| notes_lists.contains(l)) {
+            mark_note_value(&mut entry.entity);
+        }
+    }
+    if !notes_lists.is_empty() {
+        stamp_version(workspace);
     }
 }
 

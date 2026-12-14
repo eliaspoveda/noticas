@@ -304,7 +304,7 @@ test('a closed Completed section counts the tasks it has not drawn, and a droppe
     f.pointer('a1');
     f.doc.emit('pointermove', { pointerId: 1, clientX: 360, clientY: list.section.getBoundingClientRect().top + 20 });
     assert.deepEqual(list.completed.children, [f.elements.get('a1')]);
-    assert.equal(list.section.querySelector('.completed-label').textContent, 'Completed (8)');
+    assert.equal(list.section.querySelector('.completed-label').textContent, 'Completed tasks (8)');
     assert.equal(list.section.open, false);
     f.doc.emit('pointerup', { pointerId: 1, clientX: 360, clientY: list.section.getBoundingClientRect().top + 20 });
     assert.deepEqual(f.commits, [['a1', 'a', 'b', 0, true, null]]);
@@ -328,7 +328,7 @@ test('a keyboard move into a closed Completed section draws its tasks first and 
     assert.deepEqual(drew, ['b']);
     assert.equal(destination.section.open, true);
     assert.deepEqual(destination.completed.children.map(element => element.dataset.task), ['b1', 'a1']);
-    assert.equal(destination.section.querySelector('.completed-label').textContent, 'Completed (2)');
+    assert.equal(destination.section.querySelector('.completed-label').textContent, 'Completed tasks (2)');
     f.key('Enter');
     assert.deepEqual(f.commits, [['a1', 'a', 'b', 1, true, null]]);
   } finally { f.cleanup(); }

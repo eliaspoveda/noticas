@@ -1,7 +1,7 @@
 import { copy as t, phrases as p, escapeHTML as e, linkify } from './text.js';
 import { icon } from './icons.js';
 import { account } from './account.js';
-import { TITLE_LIMIT, isNotesList, isSharedCategory, itemName, listTabLabel, sortOrderOf, sortedTaskGroups, taskCount } from './core.js';
+import { TITLE_LIMIT, isNote, isSharedCategory, itemName, listTabLabel, sortOrderOf, sortedTaskGroups, taskCount } from './core.js';
 import { reminderChipHTML } from './reminder-format.js';
 import { categoryIcon } from './category-icons.js';
 import { showBullets } from './bullets.js';
@@ -334,12 +334,6 @@ export function taskDraftHTML() {
   </div>`;
 }
 
-// Every item in a notes list shows, whatever an older version of the app saved on it.
-function notesInOrder(list) {
-  if (list.sortOrder !== 'name') return list.tasks;
-  return [...list.tasks].sort((a, b) => itemName(a).localeCompare(itemName(b), undefined, { sensitivity: 'base', numeric: true }));
-}
-
 // How many completed tasks an open Completed section draws at first, and how many more each "Show more" adds.
 export const COMPLETED_BATCH = 100;
 
@@ -359,20 +353,24 @@ export function completedCards(list, count, { completed, parents } = sortedTaskG
 // closed Completed section holds no cards, and an open one its first `expanded` (true for the first batch);
 // `data-undrawn` says how many were left out. The app draws them when the section opens or more are asked for
 // (drawCompleted in app.js).
+//
+// A list holds tasks and notes in one order. Tasks in a row share a card and each note is a card of its own; the
+// cards are drawn by the page's styles from the order of the items, so a card dragged elsewhere joins or leaves a
+// card of tasks as it moves.
 export function listHTML(list, expanded, emptyHint = '') {
-  const notes = isNotesList(list);
-  const groups = notes ? { active: [], completed: [], parents: new Map() } : sortedTaskGroups(list.tasks, sortOrderOf(list));
+  const groups = sortedTaskGroups(list.tasks, sortOrderOf(list));
   const { active, completed, parents } = groups;
   const cards = completedCards(list, expanded === true ? COMPLETED_BATCH : Number(expanded) || 0, groups);
   const attrs = `data-id="${list.id}"`;
   // A list shared with other people says so beside its name. One that can't be shown now says why where its items would be.
   const sharedMark = list.sharedId ? `<span class="list-shared" role="img" aria-label="${t.sharedList}" data-tooltip="${t.sharedList}">${icon('people')}</span>` : '';
   const unavailable = !list.unavailable ? '' : list.unavailable === 'loading' ? t.sharedLoading : list.unavailable === 'clash' ? t.sharedClash : t.sharedUnavailable;
-  return `<section id="board-list-${list.id}" class="list" data-list="${list.id}" data-kind="${notes ? 'notes' : 'tasks'}" data-sort-order="${sortOrderOf(list)}"${list.sharedId ? ' data-shared' : ''}${unavailable ? ' data-unavailable' : ''} aria-label="${e(list.name)}">
+  return `<section id="board-list-${list.id}" class="list" data-list="${list.id}" data-sort-order="${sortOrderOf(list)}"${list.sharedId ? ' data-shared' : ''}${unavailable ? ' data-unavailable' : ''} aria-label="${e(list.name)}">
     <header class="list-head">
       <h2><button type="button" class="list-title-drag" data-drag
         aria-label="${e(p.drag(list.name))}" aria-describedby="list-move-help">${e(list.name)}</button>${sharedMark}</h2>
-      ${button('task.add', notes ? t.addNote : t.addTask, 'plus', 'task-add-button', `${attrs}${unavailable ? ' disabled' : ''}`)}
+      ${button('task.add', t.kindTask, 'plus', 'task-add-button', `${attrs} aria-label="${t.addTask}"${unavailable ? ' disabled' : ''}`)}
+      ${button('task.add', t.kindNote, 'plus', 'task-add-button note-add-button', `${attrs} data-kind="note" aria-label="${t.addNote}"${unavailable ? ' disabled' : ''}`)}
       ${iconButton('list.menu', p.menu(list.name), 'dots', `${attrs} aria-haspopup="menu" aria-expanded="false"`, null)}
     </header>
     <div class="list-body">
@@ -380,10 +378,9 @@ export function listHTML(list, expanded, emptyHint = '') {
         <input class="list-scrollbar" type="range" min="0" aria-orientation="vertical" aria-label="${t.scrollTasks}" hidden>
       </div>
       <div class="list-content">
-        <div class="task-list">${notes ? notesInOrder(list).map(note => noteHTML(note, list.id)).join('')
-    : active.map(task => taskHTML(task, list.id, parents.get(task.id))).join('')}</div>
+        <div class="task-list">${active.map(item => isNote(item) ? noteHTML(item, list.id) : taskHTML(item, list.id, parents.get(item.id))).join('')}</div>
         ${unavailable ? `<p class="list-empty-hint">${e(unavailable)}</p>`
-    : list.tasks.length ? '' : `<p class="list-empty-hint"${emptyHint && !notes ? ' data-first-task' : ''}>${e(notes ? p.emptyNotes(list.name) : emptyHint || p.emptyList(list.name))}</p>`}
+    : list.tasks.length ? '' : `<p class="list-empty-hint"${emptyHint ? ' data-first-task' : ''}>${e(emptyHint || p.emptyList(list.name))}</p>`}
         <div class="completed-section-container">
           <details class="completed-section"${cards.drawn ? ' open' : ''}${cards.undrawn ? ` data-undrawn="${cards.undrawn}"` : ''}>
             <summary class="completed-toggle"><span class="completed-label">${p.completed(completed.length)}</span></summary>
@@ -461,7 +458,10 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
         tabindex="0"${loading ? ' aria-busy="true"' : ''}>
         ${contents}
       </div>
-      ${hasLists && !loading ? `<button type="button" data-action="task.add" class="add-task-fab" aria-label="${t.addToList}">${icon('plus')}</button>` : ''}
+      ${hasLists && !loading ? `<div class="add-fabs" role="group" aria-label="${t.addToList}">
+        <button type="button" data-action="task.add" data-kind="note" class="add-task-fab add-note-fab" aria-label="${t.addNote}">${icon('plus')}<span>${t.kindNote}</span></button>
+        <button type="button" data-action="task.add" class="add-task-fab" aria-label="${t.addTask}">${icon('plus')}<span>${t.kindTask}</span></button>
+      </div>` : ''}
       ${cat?.lists.length > 1 ? `<div class="board-navigation" role="group" aria-label="${t.scrollLists}" hidden>
         ${iconButton('board.scroll', t.previousList, 'chevron-left', 'aria-controls="board" aria-describedby="board-navigation-help" aria-keyshortcuts="ArrowLeft" data-direction="-1"', p.listShortcut(t.previousList, '←'))}
         ${iconButton('board.scroll', t.nextList, 'chevron-right', 'aria-controls="board" aria-describedby="board-navigation-help" aria-keyshortcuts="ArrowRight" data-direction="1"', p.listShortcut(t.nextList, '→'))}

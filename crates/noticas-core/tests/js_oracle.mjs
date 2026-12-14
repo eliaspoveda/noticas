@@ -16,6 +16,7 @@ import { nextReminder } from '../../../packages/core/src/reminders.js';
 import { mergeWorkspace } from '../../../packages/core/src/workspace-merge.js';
 import { mergeSharedList, readSharedList, stampSharedList } from '../../../packages/core/src/shared-list.js';
 import { createBackupFile, readBackupFile } from '../../../packages/core/src/backup-archive.js';
+import { normalizeWorkspace } from '../../../packages/core/src/storage.js';
 
 async function importAesKey(b64, usages = ['encrypt', 'decrypt']) {
   return crypto.subtle.importKey('raw', fromBase64url(b64), { name: 'AES-GCM', length: 256 }, true, usages);
@@ -57,6 +58,7 @@ function makeBaseWorkspace(rng, seed) {
   const t3 = mkId('task');
   const t4 = mkId('task');
   const t5 = mkId('task');
+  const t6 = mkId('task');
   return {
     version: 1,
     selectedId: c1,
@@ -72,12 +74,13 @@ function makeBaseWorkspace(rng, seed) {
               { id: t2, title: 'Sub Alpha', details: '', done: false, parentId: t1 },
               { id: t3, title: 'Beta', details: 'Details B', done: false },
               { id: t4, title: 'Gamma', details: '', done: true, completedOrder: 1 },
+              { id: t6, kind: 'note', title: '', details: 'Mixed note', done: false, created: 1000, edited: 1000 },
             ],
           },
           {
-            id: l2, name: 'Notes', kind: 'notes',
+            id: l2, name: 'Notes',
             tasks: [
-              { id: t5, title: 'Note 1', details: 'Body 1', done: false, created: 1000, edited: 1000 },
+              { id: t5, kind: 'note', title: 'Note 1', details: 'Body 1', done: false, created: 1000, edited: 1000 },
             ],
           },
         ],
@@ -97,7 +100,7 @@ function mutateWorkspace(base, rng, sideTag, now) {
   let state = structuredClone(base);
   const steps = 1 + Math.floor(rng() * 4);
   for (let s = 0; s < steps; s++) {
-    const pick = Math.floor(rng() * 11);
+    const pick = Math.floor(rng() * 13);
     const cats = state.categories;
     if (!cats.length) break;
     const cat = cats[Math.floor(rng() * cats.length)];
@@ -111,6 +114,7 @@ function mutateWorkspace(base, rng, sideTag, now) {
         state = transition(state, {
           type: 'task.add', listId: list.id, id,
           title: `Task ${sideTag} ${s}`, details: rng() > 0.5 ? `Info ${sideTag}` : '',
+          ...(rng() > 0.7 ? { kind: 'note' } : {}),
           now,
         });
       } else if (pick === 1 && task) {
@@ -120,7 +124,7 @@ function mutateWorkspace(base, rng, sideTag, now) {
           details: rng() > 0.5 ? `${task.details} +${sideTag}` : task.details,
           now,
         });
-      } else if (pick === 2 && task && list.kind !== 'notes') {
+      } else if (pick === 2 && task && task.kind !== 'note') {
         state = transition(state, { type: 'task.toggle', id: task.id, now });
       } else if (pick === 3 && task) {
         state = transition(state, { type: 'task.delete', id: task.id, now });
@@ -142,7 +146,7 @@ function mutateWorkspace(base, rng, sideTag, now) {
         state = transition(state, { type: 'category.rename', id: cat.id, name: `Cat ${sideTag} ${s}`, now });
       } else if (pick === 8 && list && lists.length >= 2) {
         state = transition(state, { type: 'list.delete', id: list.id, now });
-      } else if (pick === 9 && task && list.kind !== 'notes') {
+      } else if (pick === 9 && task && task.kind !== 'note') {
         state = transition(state, {
           type: 'task.reminder', id: task.id,
           reminder: rng() > 0.3 ? { date: '2027-03-15', time: '10:30' } : null,
@@ -150,6 +154,15 @@ function mutateWorkspace(base, rng, sideTag, now) {
         });
       } else if (pick === 10) {
         state = transition(state, { type: 'haptics', enabled: rng() > 0.5, now });
+      } else if (pick === 11 && task) {
+        state = transition(state, { type: 'task.kind', id: task.id, kind: task.kind === 'note' ? 'task' : 'note', now });
+      } else if (pick === 12 && task) {
+        const allLists = cats.flatMap(c => c.lists);
+        const dest = allLists[Math.floor(rng() * allLists.length)];
+        const destCat = cats.find(c => c.lists.includes(dest));
+        state = transition(state, {
+          type: 'task.move', id: task.id, toCategoryId: destCat.id, toListId: dest.id, index: Math.floor(rng() * (dest.tasks.length + 1)), now,
+        });
       }
     } catch {
       // Ignore invalid random transitions (e.g. moving subtask)
@@ -163,14 +176,16 @@ function makeBaseSharedList(rng, seed) {
   const t1 = mkId('st');
   const t2 = mkId('st');
   const t3 = mkId('st');
+  const t4 = mkId('st');
   return {
-    version: 1,
+    version: 2,
     name: 'Shared Groceries',
     at: { name: 1000 },
     tasks: [
       { id: t1, title: 'Milk', details: '2L', done: false, at: { _: 1000 } },
       { id: t2, title: 'Organic', details: '', done: false, parentId: t1, at: { _: 1000 } },
       { id: t3, title: 'Bread', details: 'Sourdough', done: false, at: { _: 1000 } },
+      { id: t4, kind: 'note', title: '', details: 'Shop opens at 9', done: false, created: 1000, edited: 1000, at: { _: 1000 } },
     ],
     trash: [],
   };
@@ -180,19 +195,21 @@ function mutateSharedList(base, rng, sideTag, now) {
   const list = {
     id: 'list',
     name: base.name,
-    ...(base.kind ? { kind: base.kind } : {}),
     tasks: structuredClone(base.tasks).map(({ at: _, ...t }) => t),
   };
   const trash = structuredClone(base.trash);
   const steps = 1 + Math.floor(rng() * 4);
   for (let s = 0; s < steps; s++) {
-    const pick = Math.floor(rng() * 7);
+    const pick = Math.floor(rng() * 8);
     if (pick === 0) {
+      const note = rng() > 0.7;
       list.tasks.splice(Math.floor(rng() * (list.tasks.length + 1)), 0, {
         id: `sn-${sideTag}-${s}-${Math.floor(rng() * 1e6)}`,
-        title: `Item ${sideTag} ${s}`,
-        details: rng() > 0.5 ? `Note ${sideTag}` : '',
+        ...(note ? { kind: 'note' } : {}),
+        title: note && rng() > 0.5 ? '' : `Item ${sideTag} ${s}`,
+        details: note || rng() > 0.5 ? `Note ${sideTag}` : '',
         done: false,
+        ...(note ? { created: now, edited: now } : {}),
       });
     } else if (pick === 1 && list.tasks.length) {
       const t = list.tasks[Math.floor(rng() * list.tasks.length)];
@@ -221,9 +238,20 @@ function mutateSharedList(base, rng, sideTag, now) {
       list.name = `Shared ${sideTag} ${s}`;
     } else if (pick === 6 && trash.length) {
       trash.pop();
+    } else if (pick === 7 && list.tasks.length) {
+      // Turns an item into the other kind, the way setItemKind does.
+      const t = list.tasks[Math.floor(rng() * list.tasks.length)];
+      if (t.kind === 'note') {
+        delete t.kind; delete t.created; delete t.edited;
+        if (!t.title.trim()) t.title = t.details.trim().split('\n')[0].trim() || 'Image';
+      } else {
+        for (const child of list.tasks) if (child.parentId === t.id) delete child.parentId;
+        Object.assign(t, { kind: 'note', done: false, created: now, edited: now });
+        delete t.completedOrder; delete t.parentId;
+      }
     }
   }
-  const next = { version: 1, name: list.name, ...(list.kind ? { kind: list.kind } : {}), tasks: list.tasks, trash };
+  const next = { version: 1, name: list.name, tasks: list.tasks, trash };
   return stampSharedList(base, next, now);
 }
 
@@ -420,9 +448,10 @@ async function handle(req) {
       for (let i = 0; i < req.count; i++) {
         const seed = req.seedStart + i;
         const rng = mulberry32(seed);
-        const base = makeBaseSharedList(rng, seed);
-        const device = mutateSharedList(base, rng, 'D', now + 1000 + (seed % 5));
-        const cloud = mutateSharedList(base, rng, 'C', now + 1000 + ((seed + 2) % 5));
+        // Each side is read as a device reads what it decrypts, so items that don't fit their kind take its form.
+        const base = readSharedList(makeBaseSharedList(rng, seed), now + 5000);
+        const device = readSharedList(mutateSharedList(base, rng, 'D', now + 1000 + (seed % 5)), now + 5000);
+        const cloud = readSharedList(mutateSharedList(base, rng, 'C', now + 1000 + ((seed + 2) % 5)), now + 5000);
         const expected = mergeSharedList(base, device, cloud, now + 5000);
         const encryptThis = i < req.encryptCount;
         if (encryptThis) {
@@ -441,6 +470,13 @@ async function handle(req) {
         }
       }
       return { cases };
+    }
+    case 'normalize_workspace': {
+      try {
+        return { ok: true, workspace: normalizeWorkspace(structuredClone(req.workspace)) };
+      } catch (err) {
+        return { ok: false, ...errInfo(err) };
+      }
     }
     case 'read_shared_list': {
       try {

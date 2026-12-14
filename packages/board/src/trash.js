@@ -1,5 +1,5 @@
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
-import { isNotesList, itemName, TRASH_DAYS, TRASH_LIMIT } from './core.js';
+import { isNote, itemName, TRASH_DAYS, TRASH_LIMIT } from './core.js';
 import { button, categoryIconHTML, compactDialogHTML, iconButton } from './view.js';
 import { icon } from './icons.js';
 
@@ -37,15 +37,14 @@ export function trashEntryDetails(state, entry) {
     return { kind: t.trashCategory, name: entry.entity.name, where: p.listCount(entry.entity.lists.length), blocked, category: entry.entity };
   }
   if (entry.kind === 'list') {
-    const count = entry.entity.tasks.length;
-    const notes = isNotesList(entry.entity);
+    const notes = entry.entity.tasks.filter(isNote).length;
     return {
-      kind: notes ? t.trashNotesList : t.trashList, name: entry.entity.name, blocked,
-      where: [categoryName, notes ? p.noteCount(count) : p.taskCount(count)].filter(Boolean).join(' · '),
+      kind: t.trashList, name: entry.entity.name, blocked,
+      where: [categoryName, p.itemCount({ tasks: entry.entity.tasks.length - notes, notes })].filter(Boolean).join(' · '),
     };
   }
   const list = allLists(state).find(list => list.id === entry.listId);
-  const note = isNotesList(list) || (!entry.entity.title && Boolean(entry.entity.details));
+  const note = isNote(entry.entity) || (!entry.entity.title && Boolean(entry.entity.details));
   const subtasks = entry.children?.length ? p.subtaskCount(entry.children.length) : '';
   // A deletion from a shared list is shown under that list's name, and marked as everyone's. A text that lost
   // to a newer edit there is shown as what it is: restoring it puts it back into its task or note.

@@ -2283,15 +2283,15 @@ final class SettingsAndScreens {
         }
         if ("list".equals(kind)) {
             JSONArray ts = entity.optJSONArray("tasks");
-            int n = ts != null ? ts.length() : 0;
-            boolean notes = "notes".equals(entity.optString("kind"));
-            String count = n + " " + (notes ? (n == 1 ? "note" : "notes") : (n == 1 ? "task" : "tasks"));
+            int n = ts != null ? ts.length() : 0, notes = 0;
+            for (int i = 0; i < n; i++) if (TaskOrder.isNote(ts.optJSONObject(i))) notes++;
+            String count = TaskOrder.countWords(n - notes, notes);
             String where = categoryName.isEmpty() ? count : categoryName + " · " + count;
-            return new String[]{notes ? "Notes list" : "List", entity.optString("name"), where, blocked, "notes"};
+            return new String[]{"List", entity.optString("name"), where, blocked, "notes"};
         }
         JSONObject list = null;
         for (JSONObject l : allLists) if (listId.equals(l.optString("id"))) { list = l; break; }
-        boolean note = (list != null && "notes".equals(list.optString("kind")))
+        boolean note = TaskOrder.isNote(entity)
                 || (entity.optString("title", "").isEmpty() && !entity.optString("details", "").isEmpty());
         JSONArray children = entry.optJSONArray("children");
         JSONObject replaced = entry.optJSONObject("replaced");
@@ -3198,16 +3198,12 @@ final class SettingsAndScreens {
                     JSONArray ls = cat.optJSONArray("lists");
                     int lists = ls != null ? ls.length() : 0;
                     if (lists == 0) { remove.run(); return; }
-                    int tasks = 0;
-                    for (int k = 0; k < lists; k++) {
-                        JSONObject l = ls.optJSONObject(k);
-                        JSONArray ts = l != null ? l.optJSONArray("tasks") : null;
-                        if (ts != null) tasks += ts.length();
-                    }
+                    int[] items = new int[2];
+                    for (int k = 0; k < lists; k++) TaskOrder.addItemCounts(ls.optJSONObject(k), items);
                     UiStyle.showConfirmDialog(ctx, p, fonts,
                             "Delete category “" + cat.optString("name") + "”?",
                             "This will remove the category, its " + lists + (lists == 1 ? " list" : " lists") + ", and "
-                                    + tasks + (tasks == 1 ? " task" : " tasks") + ". You can undo this deletion.",
+                                    + TaskOrder.countWords(items[0], items[1]) + ". You can undo this deletion.",
                             "Cancel", "Delete", true, remove);
                 });
                 row.addView(del, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
@@ -3857,7 +3853,6 @@ final class SettingsAndScreens {
     static void showNewListScreen(Context ctx, Host host, String categoryId) {
         ThemePalette p = host.palette();
         UiStyle.Fonts fonts = host.fonts();
-        final String[] chosenKind = {"tasks"};
         final EditText[] nameRef = new EditText[1];
 
         Dialog dlg = new Dialog(ctx, android.R.style.Theme_NoTitleBar) {
@@ -3884,7 +3879,7 @@ final class SettingsAndScreens {
 
         LinearLayout shell = buildSettingsPageShell(ctx, host, "New list", true, dlg::onBackPressed, null);
 
-        // .new-list-page .compact-dialog-body: label 13px/500 4px above a 49px field, the kind picker 32px below.
+        // .new-list-page .compact-dialog-body: label 13px/500 4px above a 49px field. Every list holds tasks and notes.
         LinearLayout body = new LinearLayout(ctx);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
@@ -3898,35 +3893,6 @@ final class SettingsAndScreens {
         nameInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
         nameRef[0] = nameInput;
         body.addView(nameInput, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 49)));
-
-        body.addView(newListLabel(ctx, p, fonts, "This list holds", 32));
-        LinearLayout kindRow = new LinearLayout(ctx);
-        kindRow.setOrientation(LinearLayout.HORIZONTAL);
-
-        // .theme-option: auto width, 44px, 16px across; the chosen one --accent 16% with a 1px accent edge.
-        final TextView[] pills = new TextView[2];
-        final Runnable refreshKind = () -> {
-            for (int i = 0; i < 2; i++) {
-                boolean on = (i == 0) == "tasks".equals(chosenKind[0]);
-                pills[i].setBackground(UiStyle.sharpBox(
-                        on ? androidx.core.graphics.ColorUtils.setAlphaComponent(p.accent, 41) : 0x00000000,
-                        on ? p.accent : p.line, UiStyle.dp(ctx, 1)));
-                pills[i].setTextColor(on ? p.foreground : p.muted);
-                pills[i].setTypeface(fonts.regular);
-            }
-        };
-        pills[0] = choicePill(ctx, p, fonts, "Tasks", true, () -> { chosenKind[0] = "tasks"; refreshKind.run(); });
-        pills[1] = choicePill(ctx, p, fonts, "Notes", false, () -> { chosenKind[0] = "notes"; refreshKind.run(); });
-        for (int i = 0; i < 2; i++) {
-            pills[i].setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            pills[i].setPadding(UiStyle.dp(ctx, 16), 0, UiStyle.dp(ctx, 16), 0);
-            pills[i].setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 44));
-            if (i > 0) plp.leftMargin = UiStyle.dp(ctx, 12);
-            kindRow.addView(pills[i], plp);
-        }
-        refreshKind.run();
-        body.addView(kindRow);
 
         shell.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -3964,8 +3930,7 @@ final class SettingsAndScreens {
                         .put("type", "list.add")
                         .put("categoryId", categoryId)
                         .put("id", listId)
-                        .put("name", name)
-                        .put("kind", chosenKind[0]));
+                        .put("name", name));
             } catch (JSONException ignored) {}
             dlg.dismiss();
         };
@@ -4133,21 +4098,5 @@ final class SettingsAndScreens {
             Sounds.play(next ? "switchOn" : "switchOff");
         });
         return row;
-    }
-
-    private static TextView choicePill(
-            Context ctx, ThemePalette p, UiStyle.Fonts fonts, String label, boolean selected, Runnable onClick) {
-        TextView tv = new TextView(ctx);
-        tv.setText(label);
-        tv.setTypeface(selected ? fonts.bold : fonts.regular);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        tv.setTextColor(selected ? p.foreground : p.muted);
-        tv.setGravity(Gravity.CENTER);
-        tv.setBackground(UiStyle.sharpBox(
-                selected ? p.accentTint : p.surface,
-                selected ? p.accent : p.selection,
-                UiStyle.dp(ctx, selected ? 2 : 1)));
-        tv.setOnClickListener(v -> onClick.run());
-        return tv;
     }
 }

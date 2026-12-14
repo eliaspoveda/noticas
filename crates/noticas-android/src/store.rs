@@ -10,7 +10,7 @@ use noticas_core::crypto::{
     base64url, decrypt_image, encrypt_image, from_base64url, new_workspace_key, trusted_stamp,
 };
 use noticas_core::model::{
-    assert_workspace_limits, initial_state, is_notes_list, is_shared_category, normalize_workspace,
+    assert_workspace_limits, initial_state, is_note, is_shared_category, normalize_workspace,
     search_tasks, split_board, stamp_version, transition, validate_state, List, Workspace,
 };
 use noticas_core::reminders::{date_from_day, day_number, epoch_ms_to_ymd_hm, now_unix_ms};
@@ -478,7 +478,17 @@ pub(crate) fn read_local_store(dir: &Path) -> Option<LocalStore> {
             set_local_unreadable(Some(SAVED_BY_NEWER));
             None
         }
-        Ok(store) => {
+        Ok(mut store) => {
+            // TEMPORARY: lists once were for tasks or for notes (convert_workspace_notes_lists).
+            noticas_core::model::convert_workspace_notes_lists(&mut store.workspace);
+            if let Some(base) = store.base.as_mut() {
+                noticas_core::model::convert_workspace_notes_lists(&mut base.workspace);
+            }
+            for saved in store.shared_lists.values_mut() {
+                if let Some(content) = saved.get_mut("content") {
+                    noticas_core::shared_list::convert_shared_list_content(content);
+                }
+            }
             set_local_unreadable(None);
             store.stamp.set(runtime().store_stamp.load(std::sync::atomic::Ordering::SeqCst));
             put_cached_store(key, file_stamp, &store);
@@ -975,9 +985,8 @@ pub(crate) fn search_impl(storage_dir: &str, query: &str) -> String {
         HashMap::with_capacity(total_tasks);
     for cat in &store.workspace.categories {
         for list in &cat.lists {
-            let is_note = is_notes_list(list);
             for task in &list.tasks {
-                index.entry(task.id.as_str()).or_insert((task, list, cat, is_note));
+                index.entry(task.id.as_str()).or_insert((task, list, cat, is_note(task)));
             }
         }
     }
@@ -1252,7 +1261,6 @@ pub(crate) fn import_backup_impl(storage_dir: &str, bytes: &[u8]) -> String {
                     lists.push(List {
                         id: random_uuid(),
                         name: lname,
-                        kind: None,
                         sort_order: None,
                         tasks,
                         shared_id: None,

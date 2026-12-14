@@ -39,6 +39,9 @@ fn validate_item(item: &Item, allow_untitled: bool, seen: &mut HashSet<String>) 
     if !is_valid_id(&item.id) || !seen.insert(item.id.clone()) {
         return false;
     }
+    if item.kind.as_deref().is_some_and(|k| k != "note") {
+        return false;
+    }
     if utf16_len(&item.title) > TITLE_LIMIT || utf16_len(&item.details) > DETAILS_LIMIT {
         return false;
     }
@@ -53,7 +56,9 @@ fn validate_item(item: &Item, allow_untitled: bool, seen: &mut HashSet<String>) 
             }
         }
     }
-    let has_content = if allow_untitled {
+    // A note may have no title, as long as it has text or images; a task always has one. `allow_untitled` lets any
+    // item go without, as a deleted one may.
+    let has_content = if allow_untitled || is_note(item) {
         !js_trim(&item.title).is_empty()
             || !js_trim(&item.details).is_empty()
             || item.images.is_some()
@@ -143,10 +148,9 @@ pub fn validate_list(list: &List, seen: &mut HashSet<String>) -> bool {
     if js_trim(&list.name).is_empty() || utf16_len(&list.name) > LIST_NAME_LIMIT {
         return false;
     }
-    if let Some(ref k) = list.kind {
-        if k != "notes" {
-            return false;
-        }
+    // A list has no kind of its own any more: its items each have theirs.
+    if list.extra.contains_key("kind") {
+        return false;
     }
     if let Some(ref s) = list.sort_order {
         if !matches!(s.as_str(), "manual" | "name" | "reminder") {
@@ -174,9 +178,8 @@ pub fn validate_list(list: &List, seen: &mut HashSet<String>) -> bool {
             }
         }
     }
-    let notes = is_notes_list(list);
     for task in &list.tasks {
-        if !validate_item(task, notes, seen) {
+        if !validate_item(task, false, seen) {
             return false;
         }
     }
@@ -325,7 +328,6 @@ pub fn assert_workspace_limits(workspace: &Workspace) -> CoreResult<()> {
             shared: None,
             list_id: None,
             list_name: None,
-            notes: None,
             shared_list: None,
             category_name: None,
         }));
@@ -339,38 +341,26 @@ pub fn assert_workspace_limits(workspace: &Workspace) -> CoreResult<()> {
                 shared: None,
                 list_id: None,
                 list_name: None,
-                notes: None,
-                shared_list: None,
+                    shared_list: None,
                 category_name: Some(cat.name.clone()),
             }));
         }
         for list in &cat.lists {
             let shared = is_shared_list(list);
-            let notes = is_notes_list(list);
             let count = if shared {
                 list.tasks.len()
             } else {
                 list.tasks.iter().filter(|t| !t.done).count()
             };
             if count > LIST_ITEM_LIMIT {
-                let message = if shared && notes {
+                let message = if shared {
                     format!(
-                        "“{}” is shared and can have up to {LIST_ITEM_LIMIT} notes. Delete some to make room.",
-                        list.name
-                    )
-                } else if shared {
-                    format!(
-                        "“{}” is shared and can have up to {LIST_ITEM_LIMIT} tasks, completed ones included. Delete some of its completed tasks to make room.",
-                        list.name
-                    )
-                } else if notes {
-                    format!(
-                        "“{}” can have up to {LIST_ITEM_LIMIT} notes. Move or delete some to make room.",
+                        "“{}” is shared and can have up to {LIST_ITEM_LIMIT} tasks and notes, completed tasks included. Delete some to make room.",
                         list.name
                     )
                 } else {
                     format!(
-                        "“{}” can have up to {LIST_ITEM_LIMIT} open tasks. Complete, move or delete some to make room.",
+                        "“{}” can have up to {LIST_ITEM_LIMIT} open tasks and notes. Complete, move or delete some to make room.",
                         list.name
                     )
                 };
@@ -380,7 +370,6 @@ pub fn assert_workspace_limits(workspace: &Workspace) -> CoreResult<()> {
                     shared: list.shared_id.clone(),
                     list_id: Some(list.id.clone()),
                     list_name: Some(list.name.clone()),
-                    notes: Some(notes),
                     shared_list: Some(shared),
                     category_name: None,
                 }));
@@ -397,7 +386,6 @@ pub fn assert_workspace_limits(workspace: &Workspace) -> CoreResult<()> {
             shared: None,
             list_id: None,
             list_name: None,
-            notes: None,
             shared_list: None,
             category_name: None,
         }));
@@ -507,6 +495,8 @@ pub fn normalize_workspace(mut workspace: Workspace) -> CoreResult<Workspace> {
     {
         workspace.selected_id = workspace.categories.first().map(|c| c.id.clone());
     }
+    // TEMPORARY: lists once were for tasks or for notes (convert_workspace_notes_lists).
+    convert_workspace_notes_lists(&mut workspace);
     assert_workspace_limits(&workspace)?;
     if !validate_state(&workspace) {
         return Err(CoreError::InvalidInput("Invalid workspace state.".to_string()));

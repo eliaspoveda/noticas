@@ -35,7 +35,8 @@ test('sharing a list moves its items into a shared list and leaves a pointer whe
   assert.deepEqual(saved.tasks, []);
   assert.equal(saved.sharing, undefined);
   assert.deepEqual(saved.shared, { owner: pat.id, signingKey: pat.keys.signingPublicKey, epoch: 1 });
-  assert.equal(hers.sync.workspace.version, 3);
+  // The starter workspace's notes make it version 8, past the 3 a pointer needs.
+  assert.equal(hers.sync.workspace.version, 8);
   assert.ok(validateState(hers.sync.workspace));
   // Her reminder stays hers, as a single alert, and is not in the list.
   assert.deepEqual(saved.reminders, { eggs: { date: '2030-01-01' } });
@@ -120,7 +121,7 @@ test('an invite can be declined, and then nothing of the list reaches that accou
   assert.equal((await hers.shared.people(id))[0].state, 'missing');
   await his.round();
   assert.equal(his.list('Groceries'), undefined);
-  assert.equal(his.sync.workspace.version, 2);
+  assert.equal(his.sync.workspace.version, 8);
 });
 
 test('an address already on the list and a changed key are each refused with a reason', async t => {
@@ -155,7 +156,7 @@ test('a list too large to be shared is refused before anything changes, and the 
   const list = hers.sync.workspace.categories[0].lists.find(each => each.id === 'groceries');
   assert.equal(list.sharing, undefined);
   assert.equal(list.tasks.length, 2);
-  assert.equal(hers.sync.workspace.version, 2);
+  assert.equal(hers.sync.workspace.version, 8);
 });
 
 test('sharing that is interrupted is finished the next time the app runs, and the list is made only once', async t => {
@@ -179,7 +180,7 @@ test('sharing that is interrupted is finished the next time the app runs, and th
   const noted = first.sync.workspace.categories[0].lists.find(each => each.id === 'groceries');
   assert.ok(noted.sharing.id);
   assert.equal(noted.tasks.length, 1);
-  assert.equal(first.sync.workspace.version, 2);
+  assert.equal(first.sync.workspace.version, 8);
   first.act({ type: 'task.add', categoryId: category, listId: 'groceries', id: 'eggs', title: 'eggs' });
   await first.round();
   first.sync.stop();
@@ -267,7 +268,7 @@ test('the owner deletes a list for everyone: it leaves both boards, and the othe
   await hers.shared.deleteForEveryone(id);
   await hers.round();
   assert.equal(hers.list('Groceries'), undefined);
-  assert.equal(hers.sync.workspace.version, 2);
+  assert.equal(hers.sync.workspace.version, 8);
   assert.deepEqual(server.tables.noticas_shared_lists, []);
   await his.round();
   assert.equal(his.list('Groceries'), undefined);
@@ -325,7 +326,7 @@ test('a list shared in order to invite someone stays the person’s own when the
   assert.equal(noted(hers).sharing, undefined);
   assert.equal(noted(hers).sharedId, undefined);
   assert.deepEqual(noted(hers).tasks.map(item => item.title), ['milk']);
-  assert.equal(hers.sync.workspace.version, 2);
+  assert.equal(hers.sync.workspace.version, 8);
   await hers.round();
   assert.deepEqual(await hers.store.ids(), []);
   assert.deepEqual(hers.notices, []);
@@ -502,7 +503,7 @@ test('a list deleted for everyone goes to its owner’s Recently deleted as a li
   assert.deepEqual(Object.keys(entry.entity).filter(key => ['sharedId', 'shared', 'reminders', 'at', 'unavailable'].includes(key)), []);
   assert.equal(entry.entity.tasks.some(item => 'at' in item), false);
   assert.ok(validateState(hers.sync.workspace));
-  assert.equal(hers.sync.workspace.version, 2);
+  assert.equal(hers.sync.workspace.version, 8);
   assert.deepEqual([hers.sync.recoveries(), hers.shared.recoveries(), hers.notices], [[], [], []]);
   // The task Sam deleted from the list is not in her Recently deleted on its own any more.
   assert.deepEqual(hers.board.trash.map(each => each.entity.id), ['groceries']);

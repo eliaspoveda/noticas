@@ -221,12 +221,11 @@ final class PopoverMenus {
             View anchor, JSONObject list, JSONObject board, String currentCategoryId,
             boolean authenticated, String accountId, ThemePalette p, UiStyle.Fonts fonts,
             Runnable onRename, Runnable onShare, Consumer<String> onMoveToCategory,
-            Runnable onToggleKind, Consumer<String> onSort, Runnable onDeleteCompleted,
+            Consumer<String> onSort, Runnable onDeleteCompleted,
             Runnable onDeleteList, Runnable onLeaveSharedList) {
         if (list == null) return;
         Context ctx = anchor.getContext();
         boolean unavailable = !list.optString("unavailable").isEmpty();
-        boolean isNotes = "notes".equals(list.optString("kind"));
         String sharedId = list.optString("sharedId", "");
         boolean isShared = !sharedId.isEmpty();
         JSONObject sh = list.optJSONObject("shared");
@@ -238,10 +237,10 @@ final class PopoverMenus {
 
         int completedCount = 0;
         JSONArray tasks = list.optJSONArray("tasks");
-        if (tasks != null && !isNotes) {
+        if (tasks != null) {
             for (int i = 0; i < tasks.length(); i++) {
                 JSONObject t = tasks.optJSONObject(i);
-                if (t != null && t.optBoolean("done")) completedCount++;
+                if (t != null && t.optBoolean("done") && !TaskOrder.isNote(t)) completedCount++;
             }
         }
 
@@ -278,15 +277,6 @@ final class PopoverMenus {
                     }));
         }
 
-        if (!unavailable && (!isShared || !isViewer) && !inSharedCategory) {
-            col.addView(menuRow(ctx, p, fonts, null, 0,
-                    isNotes ? "Change to task list" : "Change to notes list",
-                    p.foreground, true, false, false, v -> {
-                        dismiss.run();
-                        onToggleKind.run();
-                    }));
-        }
-
         col.addView(menuDivider(ctx, p));
         col.addView(menuSectionLabel(ctx, p, fonts, "Sort by"));
         col.addView(sortRadioRow(ctx, p, fonts, "My order", "manual".equals(sortOrder), v -> {
@@ -297,16 +287,14 @@ final class PopoverMenus {
             dismiss.run();
             onSort.accept("name");
         }));
-        if (!isNotes) {
-            col.addView(sortRadioRow(ctx, p, fonts, "By reminder", "reminder".equals(sortOrder), v -> {
-                dismiss.run();
-                onSort.accept("reminder");
-            }));
-        }
+        col.addView(sortRadioRow(ctx, p, fonts, "By reminder", "reminder".equals(sortOrder), v -> {
+            dismiss.run();
+            onSort.accept("reminder");
+        }));
 
         col.addView(menuDivider(ctx, p));
 
-        if (!isNotes && !unavailable && isOwner) {
+        if (!unavailable && isOwner) {
             col.addView(menuRow(ctx, p, fonts, null, 0, "Delete completed tasks",
                     p.danger, completedCount > 0, false, false, v -> {
                         dismiss.run();
@@ -449,19 +437,25 @@ final class PopoverMenus {
     }
 
     /** 1-item `⋮` delete menu inside `#task-screen` and `#note-screen` (Section 1.2b). */
-    static void showSingleDeleteMenu(
-            View anchor, String label, ThemePalette p, UiStyle.Fonts fonts, Runnable onDelete) {
+    /** A task's or a note's menu: turn it into the other kind, or delete it. */
+    static void showItemMenu(
+            View anchor, boolean note, ThemePalette p, UiStyle.Fonts fonts, Runnable onTurn, Runnable onDelete) {
         Context ctx = anchor.getContext();
         LinearLayout col = new LinearLayout(ctx);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
 
         final PopupWindow[] holder = new PopupWindow[1];
-        col.addView(menuRow(ctx, p, fonts, "trash", 20f, label, p.danger, true, false, false, v -> {
+        col.addView(menuRow(ctx, p, fonts, note ? "task-check" : "notes", 20f,
+                note ? "Turn into task" : "Turn into note", p.foreground, true, false, false, v -> {
+                    if (holder[0] != null) holder[0].dismiss();
+                    onTurn.run();
+                }));
+        col.addView(menuRow(ctx, p, fonts, "trash", 20f, note ? "Delete note" : "Delete task", p.danger, true, false, false, v -> {
             if (holder[0] != null) holder[0].dismiss();
             onDelete.run();
         }));
-        holder[0] = showAnchored(anchor, col, 170, p, true);
+        holder[0] = showAnchored(anchor, col, 190, p, true);
     }
 
     /** Bottom destination list picker sheet (`dialog.list-picker`, Section 6.3): `"Add to"` or `"Move to"`. */

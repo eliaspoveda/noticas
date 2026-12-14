@@ -7,7 +7,8 @@ use noticas_core::crypto::{
 };
 use noticas_core::error::CoreError;
 use noticas_core::model::{
-    initial_state, normalize_search_query, search_tasks, strip_emojis, Workspace,
+    initial_state, normalize_search_query, normalize_workspace, search_tasks, strip_emojis,
+    Workspace,
 };
 use noticas_core::reminders::{next_reminder, Reminder};
 use noticas_core::seeded::ImageRef;
@@ -85,6 +86,74 @@ fn canonicalize_json(v: &Value) -> Value {
         }
         Value::Array(a) => Value::Array(a.iter().map(canonicalize_json).collect()),
         other => other.clone(),
+    }
+}
+
+/// TEMPORARY, with the conversion of notes lists: an old workspace and an old shared list load the same in both.
+#[test]
+fn differential_old_notes_lists_convert_the_same() {
+    let mut js = JsOracle::spawn();
+    let now = 1_800_000_000_000i64;
+    let mut raw = serde_json::to_value(initial_state(Some("conv-owner"))).unwrap();
+    raw["version"] = json!(7);
+    let cat_id = raw["categories"][0]["id"].clone();
+    for cat in raw["categories"].as_array_mut().unwrap() {
+        for list in cat["lists"].as_array_mut().unwrap() {
+            let notes = list["tasks"].as_array().unwrap().iter().any(|t| t["kind"] == "note");
+            for t in list["tasks"].as_array_mut().unwrap() {
+                t.as_object_mut().unwrap().remove("kind");
+            }
+            if notes {
+                list["kind"] = json!("notes");
+                list["sortOrder"] = json!("reminder");
+                list["tasks"][0]["done"] = json!(true);
+                list["tasks"][0]["completedOrder"] = json!(3);
+            }
+        }
+    }
+    let notes_list = raw["categories"][0]["lists"][2]["id"].clone();
+    let deleted_list = json!({
+        "id": "old-deleted-notes", "name": "Old", "kind": "notes",
+        "tasks": [{ "id": "old-n1", "title": "", "details": "Body", "done": false }]
+    });
+    raw["trash"] = json!([
+        { "kind": "task", "entity": { "id": "gone-1", "title": "", "details": "Text", "done": false, "reminder": { "date": "2027-01-01" } },
+          "index": 0, "categoryId": cat_id, "listId": notes_list, "deleted": now },
+        { "kind": "list", "entity": deleted_list, "index": 0, "categoryId": cat_id, "deleted": now },
+        { "kind": "task", "entity": { "id": "gone-2", "title": "In old", "details": "", "done": true, "completedOrder": 2 },
+          "index": 0, "categoryId": cat_id, "listId": "old-deleted-notes", "deleted": now }
+    ]);
+    let js_res = js.call(json!({ "op": "normalize_workspace", "workspace": raw }));
+    assert_eq!(js_res["ok"], Value::Bool(true), "{js_res}");
+    let parsed: Workspace = serde_json::from_value(raw).unwrap();
+    let rust_ws = normalize_workspace(parsed).unwrap();
+    assert_eq!(rust_ws.version, 8);
+    assert_eq!(
+        canonicalize_json(&serde_json::to_value(&rust_ws).unwrap()),
+        canonicalize_json(&js_res["workspace"])
+    );
+
+    for (kind, version) in [(json!("notes"), 1), (Value::Null, 1), (Value::Null, 2), (json!("notes"), 3)] {
+        let mut list = json!({
+            "version": version, "name": "Old shared",
+            "tasks": [
+                { "id": "s1", "title": "", "details": "Body", "done": true, "completedOrder": 1, "at": { "_": 5 } },
+                { "id": "s2", "title": "Two", "details": "", "done": false, "parentId": "s1" },
+                { "id": "s3", "kind": "note", "title": "Three", "details": "", "done": true }
+            ],
+            "trash": [{ "kind": "task", "entity": { "id": "s4", "title": "", "details": "Gone", "done": false }, "index": 0, "deleted": now }]
+        });
+        if !kind.is_null() {
+            list["kind"] = kind;
+        }
+        let js_res = js.call(json!({ "op": "read_shared_list", "value": list, "nowMs": now }));
+        match read_shared_list(&list, now) {
+            Ok(content) => {
+                assert_eq!(js_res["ok"], Value::Bool(true), "{list} {js_res}");
+                assert_eq!(canonicalize_json(&content), canonicalize_json(&js_res["content"]), "{list}");
+            }
+            Err(e) => assert_eq!(js_res["ok"], Value::Bool(false), "{list}: Rust {e:?}, JS {js_res}"),
+        }
     }
 }
 

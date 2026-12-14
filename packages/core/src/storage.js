@@ -1,4 +1,4 @@
-import { emptyState, initialState, TRASH_LIMIT, validateState, workspaceCountError, WORKSPACE_VERSION } from './model.js';
+import { convertWorkspaceNotesLists, emptyState, initialState, TRASH_LIMIT, validateState, workspaceCountError, WORKSPACE_VERSION } from './model.js';
 import {
   BACKUP_FORMAT, BACKUP_VERSION, backupJsonLimit, encodeWorkspaceData, isNewerVersion, MAX_BACKUP_JSON_BYTES, NEWER_WORKSPACE_ERROR,
   NewerWorkspaceError, serializeBackup, workspaceSizeError, WorkspaceLimitError,
@@ -42,6 +42,10 @@ export function normalizeWorkspace(state) {
       }
     }
   }
+  // TEMPORARY: lists once were for tasks or for notes (convertNotesLists). After the limits are counted, unlike the
+  // Rust core, because a backup still names lists as columns until normalizeCategory has run. Only a completed item
+  // in an old notes list, which Noticas never made, counts differently.
+  convertWorkspaceNotesLists(state);
   if (!validateState(state)) throw new Error('The workspace data is invalid.');
   if (!state.categories.some(c => c.id === state.selectedId)) state.selectedId = state.categories[0]?.id ?? null;
   encodeWorkspaceData(serializeBackup(state));

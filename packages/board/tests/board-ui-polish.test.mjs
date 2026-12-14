@@ -48,8 +48,11 @@ test('styles.css fixes the Settings blade backdrop, secondary-page close, and bo
   assert.ok(!css.includes('dialog.account-panel-dialog.beside::backdrop { inset:0 0 0 var(--account-panel-left,0px) }'));
   assert.ok(css.includes('dialog.account-panel-dialog.beside[open]:not(.dialog-closing,.dialog-navigating)::backdrop {\n    animation:fade-in var(--duration-slower) cubic-bezier(.16,1,.3,1)\n  }'));
   assert.ok(css.includes('dialog.account-panel-dialog.beside[open].dialog-closing::backdrop {\n    transition:background-color 180ms var(--ease-exit)\n  }'));
-  assert.ok(css.includes('.list:not([data-kind="notes"]) .task-list>.task-draft:nth-last-child(1 of :not([hidden]))>.task>.task-highlight::after'));
-  assert.ok(css.includes('.task-list>.task-draft:nth-last-child(1 of :not([hidden]))>.task):is(.task-editing,.task-edit-panel)'));
+  // The last task card's draft is the last in its run of tasks: a note after it starts a card of its own.
+  const lastInRun = ':not(.note-draft):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden])))';
+  assert.ok(css.includes(`.task-list>.task-draft${lastInRun}>.task>.task-highlight::after`));
+  assert.ok(css.includes(`.task-list>.task-draft${lastInRun}>.task):is(.task-editing,.task-edit-panel)`));
+  assert.ok(!css.includes('data-kind="notes"'));
 });
 
 test('the mobile category bar is omitted when there is only one category and rendered with two or more', () => {

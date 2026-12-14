@@ -8,7 +8,10 @@ import { linkify, linkLabel } from '../src/text.js';
 const memory = () => { const data = new Map(); return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), data }; };
 
 function checkStarterWorkspace(workspace, owner) {
-  const shape = workspace.categories.map(c => [c.name, c.icon, c.lists.map(l => [l.name, l.kind ?? 'tasks'])]);
+  // Lists have no kind: each starter list holds only tasks or only notes.
+  for (const list of workspace.categories.flatMap(c => c.lists)) assert.equal(list.kind, undefined);
+  const holds = list => [...new Set(list.tasks.map(item => item.kind === 'note' ? 'notes' : 'tasks'))].join(' and ');
+  const shape = workspace.categories.map(c => [c.name, c.icon, c.lists.map(l => [l.name, holds(l)])]);
   assert.deepEqual(shape, [
     ['Personal', 'home', [['Tasks', 'tasks'], ['Shopping List', 'tasks'], ['Notes', 'notes']]],
     ['Work', 'briefcase', [['Tasks', 'tasks'], ['Notes', 'notes']]],
@@ -40,7 +43,8 @@ function checkStarterWorkspace(workspace, owner) {
   ]);
   // The picture ships with the apps, so its reference is the same on every device of the account.
   assert.deepEqual(notes.tasks[1].images[0], starterImage(owner));
-  assert.equal(workspace.version, 2);
+  // It holds notes, which an older Noticas would turn into tasks, so it is version 8.
+  assert.equal(workspace.version, 8);
   // Work shows a category in use: a few tasks, one with steps, and notes beside them, none of them done.
   const [workTasks, workNotes] = workspace.categories[1].lists;
   const work = groupTasks(workTasks.tasks);
@@ -836,20 +840,29 @@ test('a list sorted by reminder shows the soonest first, then tasks without one 
   assert.equal(sorted.categories[0].lists[0].sortOrder, 'reminder');
   assert.ok(isSortedList(sorted.categories[0].lists[0]));
   assert.ok(!isSortedList(other));
-  // Older Noticas would refuse this sort order as damaged, so the workspace asks them to update. The starter
-  // workspace's picture makes it version 2.
-  assert.equal(state.version, 2);
-  assert.equal(sorted.version, 5);
+  // Older Noticas would refuse this sort order as damaged, so the workspace asks them to update. Without the starter
+  // workspace's notes, that is version 5; its picture alone makes it version 2.
+  const plain = structuredClone(state);
+  for (const category of plain.categories) category.lists = category.lists.filter(each => !each.tasks.some(item => item.kind === 'note'));
+  const plainSorted = act(plain, { type: 'list.sort', listId: list.id, sortOrder: 'reminder' });
+  assert.equal(act(plain, { type: 'list.rename', listId: list.id, name: 'Tasks' }).version, 1);
+  assert.equal(plainSorted.version, 5);
+  assert.equal(act(plainSorted, { type: 'list.sort', listId: list.id, sortOrder: 'manual' }).version, 1);
+  // With its notes, the starter workspace is version 8 either way.
+  assert.equal(state.version, 8);
+  assert.equal(sorted.version, 8);
   assert.ok(validateState(sorted));
   assert.equal(parseBackup(serializeBackup(sorted)).categories[0].lists[0].sortOrder, 'reminder');
-  assert.equal(act(sorted, { type: 'list.sort', listId: list.id, sortOrder: 'manual' }).version, 2);
 
-  // Notes have no reminders: a notes list isn't sorted by them, and a list that becomes one goes back to its own order.
+  // Any list can be sorted by reminder. Sorted, its tasks come first and its notes after them: by reminder, the notes
+  // keep their own order; by name, they are sorted too.
+  const note = (id, title) => ({ id, title, details: '', done: false, kind: 'note' });
+  const mixed = [note('zebra', 'Zebra'), task('b', { date: '2026-12-20' }), note('apple', 'Apple'), task('a', null), task('c', { date: '2026-12-01' })];
+  assert.deepEqual(sortedTaskGroups(mixed, 'reminder').active.map(t => t.id), ['c', 'b', 'a', 'zebra', 'apple']);
+  assert.deepEqual(sortedTaskGroups(mixed, 'name').active.map(t => t.id), ['a', 'b', 'c', 'apple', 'zebra']);
   const notes = state.categories[0].lists[2];
-  assert.equal(act(state, { type: 'list.sort', listId: notes.id, sortOrder: 'reminder' }).categories[0].lists[2].sortOrder, undefined);
-  const turned = act(sorted, { type: 'list.kind', listId: list.id, kind: 'notes' });
-  assert.equal(turned.categories[0].lists[0].sortOrder, undefined);
-  assert.equal(sortOrderOf({ kind: 'notes', sortOrder: 'reminder' }), 'manual');
+  assert.equal(act(state, { type: 'list.sort', listId: notes.id, sortOrder: 'reminder' }).categories[0].lists[2].sortOrder, 'reminder');
+  assert.equal(sortOrderOf({ sortOrder: 'reminder' }), 'reminder');
 });
 
 test('deleting a parent task deletes its child tasks, and Undo brings them all back in place', () => {

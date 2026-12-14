@@ -15,7 +15,7 @@ test('a closed Completed section draws no cards and says how many it left out', 
   assert.deepEqual(drawnCards(html), []);
   assert.match(html, /<details class="completed-section" data-undrawn="2">/);
   assert.match(html, /class="completed-more" data-action="completed.more">/);
-  assert.match(html, /class="completed-label">Completed \(2\)</);
+  assert.match(html, /class="completed-label">Completed tasks \(2\)</);
   assert.match(html, /data-task="open"/);
 });
 
@@ -36,7 +36,7 @@ test('an open Completed section draws its first batch, counts the rest and offer
   assert.equal(drawnCards(html).length, COMPLETED_BATCH);
   assert.equal(drawnCards(html)[0], 't0');
   assert.match(html, /<details class="completed-section" open data-undrawn="30">/);
-  assert.match(html, new RegExp(`class="completed-label">Completed \\(${COMPLETED_BATCH + 30}\\)<`));
+  assert.match(html, new RegExp(`class="completed-label">Completed tasks \\(${COMPLETED_BATCH + 30}\\)<`));
   assert.match(html, /class="completed-more" data-action="completed.more">Show more</);
   // The app passes how many the section showed before, so a redraw keeps the ones already brought.
   assert.equal(drawnCards(listHTML(long, COMPLETED_BATCH + 10)).length, COMPLETED_BATCH + 10);

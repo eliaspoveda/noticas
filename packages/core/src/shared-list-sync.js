@@ -11,7 +11,7 @@
 // each one checked against the key pinned before it, and pins the owner they lead to. Without such a chain to
 // the owner the server names, the list is refused as before.
 import { createContainer } from './container.js';
-import { mergeSharedList, readSharedList } from './shared-list.js';
+import { convertSharedListContent, mergeSharedList, readSharedList } from './shared-list.js';
 import {
   decryptSharedList, encryptSharedList, InvalidSharedListError, ListGrantError, openListGrant, openListHandover, StaleListEpochError,
 } from './shared-list-crypto.js';
@@ -178,7 +178,14 @@ export function createSharedListContainer({ id, owner, client, store, pins, repi
 
   const container = createContainer({
     id, store, remote, merge: (base, device, cloud) => mergeSharedList(base, device, cloud, now()),
-    permanent: sharedListErrorIsPermanent, ...options,
+    permanent: sharedListErrorIsPermanent,
+    // TEMPORARY, with convertNotesLists: a copy saved here before lists held both.
+    upgrade: record => {
+      convertSharedListContent(record?.content);
+      convertSharedListContent(record?.base?.content);
+      return record;
+    },
+    ...options,
   });
   return {
     ...container,

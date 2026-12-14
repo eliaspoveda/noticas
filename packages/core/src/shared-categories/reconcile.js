@@ -51,7 +51,7 @@ export function createCategoryReconcile(ctx) {
       const lists = [...live.map(each => {
         const loaded = listEntry(each.id)?.container.content;
         return pointers.get(each.id) ?? {
-          id: uid(), name: loaded?.name ?? 'List', ...(loaded?.kind ? { kind: loaded.kind } : {}), tasks: [], sharedId: each.id,
+          id: uid(), name: loaded?.name ?? 'List', tasks: [], sharedId: each.id,
           shared: { owner: pin.owner, signingKey: pin.signingKey, epoch: 1, category: categoryId },
         };
       }), ...own.slice(0, room)];

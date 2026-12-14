@@ -2,7 +2,7 @@
 //! sync.js reviewCloud keeps it: sync stops, the board says edits need review, and the person chooses each change,
 //! or the whole workspace to keep (sync-dialog.js showSyncDialog). The version not kept stays as a recovery copy.
 
-use noticas_core::model::{item_name, Category, Item, List, Workspace};
+use noticas_core::model::{is_note, item_name, Category, Item, List, Workspace};
 use noticas_core::workspace_merge::MergeIssue;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -60,9 +60,11 @@ pub fn read(dir: &Path, account_id: &str) -> Option<Conflict> {
     if account_id.is_empty() {
         return None;
     }
-    let c: Conflict = fs::read_to_string(path(dir, account_id))
+    let mut c: Conflict = fs::read_to_string(path(dir, account_id))
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())?;
+    // TEMPORARY: a conflict kept when lists were for tasks or for notes (convert_workspace_notes_lists).
+    noticas_core::model::convert_workspace_notes_lists(&mut c.workspace);
     (c.account_id == account_id).then_some(c)
 }
 
@@ -100,19 +102,18 @@ fn describe_category(c: &Category) -> String {
     format!("{}, {}", plural(c.lists.len(), "list", "lists"), plural(task_count(c), "item", "items"))
 }
 
-fn is_notes(l: &List) -> bool {
-    l.kind.as_deref() == Some("notes")
-}
-
 fn describe_list(l: &List) -> String {
     if l.shared_id.is_some() {
         return "Shared list".into();
     }
-    let n = l.tasks.len();
-    if n == 0 {
-        return if is_notes(l) { "Empty notes list" } else { "Empty list" }.into();
+    let notes = l.tasks.iter().filter(|t| is_note(t)).count();
+    let tasks = l.tasks.len() - notes;
+    match (tasks, notes) {
+        (0, 0) => "Empty list".into(),
+        (t, 0) => plural(t, "task", "tasks"),
+        (0, n) => plural(n, "note", "notes"),
+        (t, n) => format!("{}, {}", plural(t, "task", "tasks"), plural(n, "note", "notes")),
     }
-    if is_notes(l) { plural(n, "note", "notes") } else { plural(n, "task", "tasks") }
 }
 
 fn reminder_value(t: &Item) -> Option<Value> {
@@ -249,10 +250,6 @@ pub fn differences(device: &Workspace, cloud: &Workspace) -> Vec<Value> {
                     dp.push(format!("Category: {}", dc.name));
                     cp.push(format!("Category: {}", cc.name));
                 }
-                if is_notes(dl) != is_notes(cl) {
-                    dp.push(format!("Kind: {}", if is_notes(dl) { "Notes" } else { "Tasks" }));
-                    cp.push(format!("Kind: {}", if is_notes(cl) { "Notes" } else { "Tasks" }));
-                }
                 if !dp.is_empty() {
                     out.push(diff(&dl.name, format!("{} · List", dc.name), dp.join("\n"), cp.join("\n")));
                 }
@@ -278,6 +275,10 @@ pub fn differences(device: &Workspace, cloud: &Workspace) -> Vec<Value> {
                 if dl.id != cl.id {
                     dp.push(format!("List: {} › {}", dc.name, dl.name));
                     cp.push(format!("List: {} › {}", cc.name, cl.name));
+                }
+                if is_note(dt) != is_note(ct) {
+                    dp.push(if is_note(dt) { "Note" } else { "Task" }.into());
+                    cp.push(if is_note(ct) { "Note" } else { "Task" }.into());
                 }
                 let or_empty = |s: &str| if s.is_empty() { "Empty".to_string() } else { s.to_string() };
                 if dt.title != ct.title {
@@ -348,5 +349,24 @@ mod tests {
         assert!(d.iter().any(|x| x["device"].as_str().unwrap().starts_with("Title: Changed here")));
         assert!(differences(&cloud, &cloud).is_empty());
         assert!(count(&cloud).contains("categories"));
+    }
+
+    #[test]
+    fn a_conflict_kept_from_a_notes_list_reads_as_notes() {
+        let dir = std::env::temp_dir().join(format!("noticas-conflict-{}", noticas_core::seeded::random_uuid()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut current = initial_state(Some("me"));
+        let mut ws = serde_json::to_value(&current).unwrap();
+        ws["categories"][0]["lists"][0]["kind"] = json!("notes");
+        let c = json!({ "account_id": "me", "revision": "r1", "generation": 1, "workspace": ws });
+        fs::write(path(&dir, "me"), c.to_string()).unwrap();
+        let read_back = read(&dir, "me").unwrap();
+        noticas_core::model::convert_workspace_notes_lists(&mut current);
+        for t in &mut current.categories[0].lists[0].tasks {
+            noticas_core::model::mark_note(t);
+        }
+        current.version = read_back.workspace.version;
+        assert!(differences(&read_back.workspace, &current).is_empty());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

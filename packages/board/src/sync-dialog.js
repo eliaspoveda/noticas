@@ -31,9 +31,10 @@ function describeCategory(category) {
 
 function describeList(list) {
   if (list.sharedId !== undefined) return 'Shared list';
-  const n = list.tasks.length;
-  if (!n) return list.kind === 'notes' ? 'Empty notes list' : 'Empty list';
-  return list.kind === 'notes' ? plural(n, 'note', 'notes') : plural(n, 'task', 'tasks');
+  const notes = list.tasks.filter(item => item.kind === 'note').length;
+  const tasks = list.tasks.length - notes;
+  if (!tasks && !notes) return 'Empty list';
+  return [tasks && plural(tasks, 'task', 'tasks'), notes && plural(notes, 'note', 'notes')].filter(Boolean).join(', ');
 }
 
 function describeItem(task) {
@@ -92,10 +93,6 @@ export function workspaceDifferences(deviceWorkspace, cloudWorkspace) {
       const cldParts = [];
       if (dev.list.name !== cld.list.name) { devParts.push(`Name: ${dev.list.name}`); cldParts.push(`Name: ${cld.list.name}`); }
       if (dev.category.id !== cld.category.id) { devParts.push(`Category: ${dev.category.name}`); cldParts.push(`Category: ${cld.category.name}`); }
-      if ((dev.list.kind ?? 'tasks') !== (cld.list.kind ?? 'tasks')) {
-        devParts.push(`Kind: ${dev.list.kind === 'notes' ? 'Notes' : 'Tasks'}`);
-        cldParts.push(`Kind: ${cld.list.kind === 'notes' ? 'Notes' : 'Tasks'}`);
-      }
       if (devParts.length) diffs.push({ title: dev.list.name, context: `${dev.category.name} · List`, device: devParts.join('\n'), cloud: cldParts.join('\n') });
     }
   }
@@ -115,6 +112,10 @@ export function workspaceDifferences(deviceWorkspace, cloudWorkspace) {
       if (dev.list.id !== cld.list.id) {
         devParts.push(`List: ${dev.category.name} › ${dev.list.name}`);
         cldParts.push(`List: ${cld.category.name} › ${cld.list.name}`);
+      }
+      if ((dev.task.kind === 'note') !== (cld.task.kind === 'note')) {
+        devParts.push(dev.task.kind === 'note' ? 'Note' : 'Task');
+        cldParts.push(cld.task.kind === 'note' ? 'Note' : 'Task');
       }
       if ((dev.task.title ?? '') !== (cld.task.title ?? '')) {
         devParts.push(`Title: ${dev.task.title || 'Empty'}`);

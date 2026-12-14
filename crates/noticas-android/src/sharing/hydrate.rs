@@ -250,14 +250,16 @@ fn show_shared_content(list: &mut List, content: &Value) {
     if let Some(n) = content.get("name").and_then(|v| v.as_str()) {
         list.name = n.to_string();
     }
-    list.kind = content
-        .get("kind")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string());
+    // TEMPORARY, with convert_workspace_notes_lists: a pointer saved before lists held both kept the list's kind.
+    list.extra.remove("kind");
     if let Some(tv) = content.get("tasks") {
         if let Ok(mut tasks) = serde_json::from_value::<Vec<Item>>(tv.clone()) {
             if let Some(ref rems) = list.reminders {
                 for t in &mut tasks {
+                    // A note has no reminder (model.js fillSharedList).
+                    if noticas_core::model::is_note(t) {
+                        continue;
+                    }
                     if let Some(rv) = rems.get(&t.id) {
                         if let Ok(r) = serde_json::from_value(rv.clone()) {
                             t.reminder = Some(r);
@@ -851,7 +853,6 @@ fn reconcile_category_pointers(
                         List {
                             id: random_uuid(),
                             name: "Shared list".to_string(),
-                            kind: None,
                             sort_order: None,
                             tasks: Vec::new(),
                             shared_id: Some(lid.to_string()),
@@ -1531,7 +1532,6 @@ fn merge_and_save_shared_list(
                 List {
                     id: random_uuid(),
                     name: shown_name.to_string(),
-                    kind: list.kind.clone(),
                     sort_order: None,
                     tasks,
                     shared_id: None,

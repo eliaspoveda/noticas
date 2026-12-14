@@ -33,11 +33,12 @@ test('tasks, subtasks, and notes accept emojis in titles and details', () => {
     details: '🔥',
   });
 
-  state = act(state, { type: 'list.add', categoryId, id: 'notes-1', name: '📝 Notes', kind: 'notes' });
+  state = act(state, { type: 'list.add', categoryId, id: 'notes-1', name: '📝 Notes' });
   state = act(state, {
     type: 'task.add',
     categoryId,
     listId: 'notes-1',
+    kind: 'note',
     id: 'n-emoji',
     title: '💡 Ideas',
     details: 'Build a 🚀 app with 👨‍👩‍👧‍👦 support',
@@ -46,6 +47,7 @@ test('tasks, subtasks, and notes accept emojis in titles and details', () => {
     type: 'task.add',
     categoryId,
     listId: 'notes-1',
+    kind: 'note',
     id: 'n-emoji-only',
     title: '',
     details: '🌈✨',
@@ -70,15 +72,16 @@ test('tasks, subtasks, and notes accept emojis in titles and details', () => {
 test('converting a long untitled note with emojis to a task does not split a surrogate pair', () => {
   let state = blankStarter();
   const categoryId = state.categories[0].id;
-  state = act(state, { type: 'list.add', categoryId, id: 'notes-long', name: 'Notes', kind: 'notes' });
+  state = act(state, { type: 'list.add', categoryId, id: 'notes-long', name: 'Notes' });
   const details = `${'a'.repeat(TITLE_LIMIT - 1)}😀tail`;
-  state = act(state, { type: 'task.add', categoryId, listId: 'notes-long', id: 'n-long', title: '', details });
-  state = act(state, { type: 'list.kind', categoryId, listId: 'notes-long', kind: 'tasks' });
+  state = act(state, { type: 'task.add', categoryId, listId: 'notes-long', id: 'n-long', kind: 'note', title: '', details });
+  state = act(state, { type: 'task.kind', categoryId, listId: 'notes-long', taskId: 'n-long', kind: 'task' });
 
   const converted = state.categories[0].lists.find(list => list.id === 'notes-long').tasks[0];
   assert.ok(converted.title.length <= TITLE_LIMIT);
   assert.equal(converted.title, 'a'.repeat(TITLE_LIMIT - 1));
   assert.equal(converted.details, '😀tail');
+  assert.equal(converted.kind, undefined);
   assert.ok(validateState(state));
 });
 

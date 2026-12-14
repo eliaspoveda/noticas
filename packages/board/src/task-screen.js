@@ -1,4 +1,4 @@
-import { TITLE_LIMIT, isNotesList, isSortedList, parentForNewSubtasks, taskChildren, uid } from './core.js';
+import { TITLE_LIMIT, isSortedList, parentForNewSubtasks, taskChildren, uid } from './core.js';
 import { copy as t, escapeHTML as e, linkButtonsHTML, phrases as p } from './text.js';
 import { focusSubtaskInput, syncPromptValue, focusQuietly } from './focus.js';
 import { icon } from './icons.js';
@@ -23,8 +23,8 @@ export function showTaskScreen({
 }) {
   const isDraft = Boolean(create);
   // A new note: a title that may be left empty and a description, with no completion, reminder or subtasks. A new
-  // task's sheet becomes a new note's when a notes list is picked for it, and back.
-  let noteDraft = isDraft && note;
+  // item's sheet asks whether it is a task or a note, and becomes the other's when the other is picked.
+  const noteDraft = isDraft && note;
   // A task can go to a list in any category, so its picker groups every list under its category.
   const groups = listGroups?.length ? listGroups : null;
   const choosable = groups ? groups.flatMap(group => group.lists) : lists;
@@ -438,11 +438,14 @@ export function showTaskScreen({
 
   function draftFields() {
     commitSubtasks();
+    const images = imageField.images().length ? { images: imageField.images() } : {};
+    // A note keeps what is typed in its title and text; the reminder and subtasks wait in case it becomes a task again.
+    if (noteDraft) return { kind: 'note', title: title.value.trim(), details: details.value.trim(), subtasks: [], ...images };
     return {
       title: title.value.trim(), details: details.value.trim(),
       subtasks: draftSubtasks.filter(subtask => subtask.title),
       ...(reminder ? { reminder } : {}),
-      ...(imageField.images().length ? { images: imageField.images() } : {}),
+      ...images,
     };
   }
 
@@ -652,17 +655,6 @@ export function showTaskScreen({
     choose(destination) {
       if (persisted()) {
         if (!commit() || !move(destination)) return false;
-        // There it is a note, which this page can't show, so the page goes back into the note's row.
-        if (isNotesList(destination)) {
-          edited = true;
-          close('note');
-          return true;
-        }
-        if (isDraft && noteDraft) {
-          noteDraft = false;
-          showKind();
-          updateSaveButton();
-        }
         if (subtaskParentId !== task.id) {
           // The moved task is now a root, so its former siblings stay in the original list.
           subtaskParentId = task.id;
@@ -672,11 +664,6 @@ export function showTaskScreen({
         }
         addSubtask.hidden = false;
         edited = true;
-      } else if (isNotesList(destination) !== noteDraft) {
-        // What is typed stays; a note has no reminder or subtasks, and a task needs a title.
-        noteDraft = isNotesList(destination);
-        showKind();
-        updateSaveButton();
       }
       list = destination;
       trigger.querySelector('span').innerHTML = placeOf(list);

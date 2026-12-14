@@ -87,7 +87,7 @@
   font-size:var(--text-md);
   color:var(--ink);
   background:var(--paper);
-  /* Every scrollbar takes the theme's thumb colour. Their size stays the browser's own, so they remain easy to see and grab. */
+  /* Every scrollbar takes the theme's faint thumb colour. Their size stays the browser's own, so they remain easy to grab. */
   scrollbar-color:var(--scroll-thumb) transparent
 }
 /* Colour themes are Omarchy's, each light or dark as in Omarchy, with the values from its colors.toml. The app's
@@ -109,8 +109,10 @@
   /* Field borders keep 3:1 on the background and on lists in every theme, so a field shows where it is. The theme's dark
      foreground is too faint for that on light themes and Tokyo Night. */
   --field-line:color-mix(in srgb,var(--theme-foreground) 71%,var(--theme-background));
-  /* Scrollbars share the field border colour, the app's one edge colour. */
-  --scroll-thumb:var(--field-line);
+  /* Scrollbars sit well below the field borders so they don't draw the eye; a thumb being dragged takes the full
+     field border colour. */
+  --scroll-thumb:color-mix(in srgb,var(--theme-foreground) 32%,var(--theme-background));
+  --scroll-thumb-active:var(--field-line);
   /* Empty task fields and their icons take subtle text, not the theme's dark foreground, which is too faint to read. */
   --task-placeholder:var(--subtle);
   --ink:var(--theme-foreground);
@@ -1452,7 +1454,7 @@ dialog.pointer-over-sidebar { cursor:pointer }
       width:var(--scrollbar-thumb-size); height:clamp(min(18px,100%),var(--list-thumb-height),100%);
       background:var(--list-scrollbar-thumb); border:0; border-radius:0
     }
-    .list-scrollbar:active::-moz-range-thumb { background:var(--scroll-thumb) }
+    .list-scrollbar:active::-moz-range-thumb { background:var(--scroll-thumb-active) }
     .list-body:is(.completed-expanding,.completed-collapsing) input.list-scrollbar:not([hidden]) { pointer-events:none }
   }
 }
@@ -1495,6 +1497,7 @@ dialog.pointer-over-sidebar { cursor:pointer }
     background:var(--list-scrollbar-thumb) padding-box; border:solid transparent; border-radius:0;
     border-width:2px calc((var(--list-scrollbar-width) - var(--scrollbar-thumb-size)) / 2)
   }
+  .list-body::-webkit-scrollbar-thumb:active { background-color:var(--scroll-thumb-active) }
 }
 .list-title-drag {
   display:block; width:fit-content; max-width:100%; min-height:var(--control-md); padding:var(--space-1) 0;

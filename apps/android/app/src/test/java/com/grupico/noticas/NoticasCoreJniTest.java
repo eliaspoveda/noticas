@@ -6,10 +6,15 @@ import org.junit.Test;
 
 import java.io.File;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -401,5 +406,451 @@ public final class NoticasCoreJniTest {
         JSONObject res = new JSONObject(raw);
         assertFalse(res.getBoolean("ok"));
         assertFalse(res.optString("error").isEmpty());
+    }
+
+    private static JSONObject findListBySharedId(JSONObject board, String sharedId) throws Exception {
+        JSONArray cats = board.getJSONArray("categories");
+        for (int i = 0; i < cats.length(); i++) {
+            JSONArray lists = cats.getJSONObject(i).getJSONArray("lists");
+            for (int j = 0; j < lists.length(); j++) {
+                JSONObject l = lists.getJSONObject(j);
+                if (sharedId.equals(l.optString("sharedId"))) {
+                    return l;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static List<String> taskTitles(JSONObject list) throws Exception {
+        List<String> out = new ArrayList<>();
+        JSONArray tasks = list.optJSONArray("tasks");
+        if (tasks == null) return out;
+        for (int i = 0; i < tasks.length(); i++) {
+            out.add(tasks.getJSONObject(i).optString("title"));
+        }
+        return out;
+    }
+
+    @Test
+    public void wave3Bug18SaveSharedListCasConflictAndHttpErrorPreserveAndMergeOverJni() throws Exception {
+        try (MockSupabaseServer cloud = new MockSupabaseServer()) {
+            String url = cloud.baseUrl();
+            String pk = "sb_publishable_test";
+            String aliceDir = tempDir().getAbsolutePath();
+            String bobDir = tempDir().getAbsolutePath();
+            long now = 1_800_100_000_000L;
+
+            JSONObject aliceUp = new JSONObject(NoticasCore.nativeSignUp(aliceDir, url, pk, "a18@noticas.test", "alice-pw-123"));
+            assertTrue(NoticasCore.nativeSignUp(bobDir, url, pk, "b18@noticas.test", "bob-pw-123") != null);
+            String aliceListId = aliceUp.getJSONObject("board")
+                    .getJSONArray("categories").getJSONObject(0)
+                    .getJSONArray("lists").getJSONObject(0).getString("id");
+
+            JSONObject shared = new JSONObject(NoticasCore.nativeShareAction(
+                    aliceDir, url, pk,
+                    new JSONObject().put("type", "share_list").put("listId", aliceListId)
+                            .put("email", "b18@noticas.test").put("role", "editor").toString()));
+            assertTrue(shared.getBoolean("ok"));
+            String sid = shared.getString("sharedId");
+
+            JSONObject bobAcc = new JSONObject(NoticasCore.nativeShareAction(
+                    bobDir, url, pk,
+                    new JSONObject().put("type", "accept_offer").put("offerKind", "list").put("sharedId", sid).toString()));
+            String bobListId = bobAcc.getString("listId");
+
+            // Bob commits snap1 (no extra item yet beyond initial) and syncs Alice once so Alice has baseline
+            assertTrue(new JSONObject(NoticasCore.nativeSync(aliceDir, url, pk)).getBoolean("ok"));
+            JSONObject snap1 = new JSONObject(cloud.sharedLists.get(sid).toString());
+
+            // Bob adds "Bob Concurrent" and captures encrypted snap2, then rolls server back to snap1 until save hook fires
+            assertTrue(new JSONObject(NoticasCore.nativeTransition(
+                    bobDir, new JSONObject().put("type", "task.add").put("listId", bobListId).put("title", "Bob Concurrent").toString(),
+                    now + 100)).getBoolean("ok"));
+            assertTrue(new JSONObject(NoticasCore.nativeSync(bobDir, url, pk)).getBoolean("ok"));
+            JSONObject snap2 = new JSONObject(cloud.sharedLists.get(sid).toString());
+            cloud.sharedLists.put(sid, snap1);
+
+            // Alice adds "Alice Offline" locally; first sync fails save RPC with 500 -> must NOT wipe "Alice Offline"
+            assertTrue(new JSONObject(NoticasCore.nativeTransition(
+                    aliceDir, new JSONObject().put("type", "task.add").put("listId", aliceListId).put("title", "Alice Offline").toString(),
+                    now + 200)).getBoolean("ok"));
+            AtomicInteger mode = new AtomicInteger(1); // 1 = 500 error, 2 = inject snap2 CAS once, 0 = normal
+            cloud.hooks.add((ex, actor, method, path, q, body) -> {
+                if ("POST".equals(method) && "/rest/v1/rpc/noticas_save_shared_list".equals(path)) {
+                    int m = mode.getAndSet(0);
+                    if (m == 1) {
+                        MockSupabaseServer.sendJson(ex, 500, "{\"message\":\"transient error\"}");
+                        return true;
+                    }
+                    if (m == 2) {
+                        cloud.sharedLists.put(sid, snap2);
+                        return false;
+                    }
+                }
+                return false;
+            });
+
+            JSONObject s1 = new JSONObject(NoticasCore.nativeSync(aliceDir, url, pk));
+            assertTrue(s1.getBoolean("ok"));
+            List<String> titlesAfter500 = taskTitles(findListBySharedId(s1.getJSONObject("board"), sid));
+            assertTrue("500 must preserve Alice Offline: " + titlesAfter500, titlesAfter500.contains("Alice Offline"));
+
+            // Next sync triggers CAS [snap2] on first save -> re-merges and saves BOTH Alice Offline and Bob Concurrent
+            mode.set(2);
+            JSONObject s2 = new JSONObject(NoticasCore.nativeSync(aliceDir, url, pk));
+            assertTrue(s2.getBoolean("ok"));
+            List<String> titlesMerged = taskTitles(findListBySharedId(s2.getJSONObject("board"), sid));
+            assertTrue("Merged must contain Alice Offline: " + titlesMerged, titlesMerged.contains("Alice Offline"));
+            assertTrue("Merged must contain Bob Concurrent: " + titlesMerged, titlesMerged.contains("Bob Concurrent"));
+
+            // Verify Bob receives "Alice Offline" too
+            JSONObject bobFinal = new JSONObject(NoticasCore.nativeSync(bobDir, url, pk));
+            List<String> bobTitles = taskTitles(findListBySharedId(bobFinal.getJSONObject("board"), sid));
+            assertTrue(bobTitles.contains("Alice Offline"));
+            assertTrue(bobTitles.contains("Bob Concurrent"));
+        }
+    }
+
+    @Test
+    public void wave3Bug19And20RotateListKeyCasConflictAndMergeBaseOverJni() throws Exception {
+        try (MockSupabaseServer cloud = new MockSupabaseServer()) {
+            String url = cloud.baseUrl();
+            String pk = "sb_publishable_test";
+            String aliceDir = tempDir().getAbsolutePath();
+            String bobDir = tempDir().getAbsolutePath();
+            String carolDir = tempDir().getAbsolutePath();
+            long now = 1_800_200_000_000L;
+
+            JSONObject aliceUp = new JSONObject(NoticasCore.nativeSignUp(aliceDir, url, pk, "a19@noticas.test", "alice-pw-123"));
+            NoticasCore.nativeSignUp(bobDir, url, pk, "b19@noticas.test", "bob-pw-123");
+            String carolId = new JSONObject(NoticasCore.nativeSignUp(carolDir, url, pk, "c19@noticas.test", "carol-pw-123")).getString("accountId");
+
+            String aliceListId = aliceUp.getJSONObject("board")
+                    .getJSONArray("categories").getJSONObject(0)
+                    .getJSONArray("lists").getJSONObject(0).getString("id");
+            String sid = new JSONObject(NoticasCore.nativeShareAction(
+                    aliceDir, url, pk,
+                    new JSONObject().put("type", "share_list").put("listId", aliceListId)
+                            .put("email", "b19@noticas.test").put("role", "editor").toString())).getString("sharedId");
+            String bobListId = new JSONObject(NoticasCore.nativeShareAction(
+                    bobDir, url, pk,
+                    new JSONObject().put("type", "accept_offer").put("offerKind", "list").put("sharedId", sid).toString())).getString("listId");
+            assertTrue(new JSONObject(NoticasCore.nativeShareAction(
+                    aliceDir, url, pk,
+                    new JSONObject().put("type", "invite_list").put("sharedId", sid)
+                            .put("email", "c19@noticas.test").put("role", "viewer").toString())).getBoolean("ok"));
+            assertTrue(new JSONObject(NoticasCore.nativeSync(aliceDir, url, pk)).getBoolean("ok"));
+
+            JSONObject snap1 = new JSONObject(cloud.sharedLists.get(sid).toString());
+            assertTrue(new JSONObject(NoticasCore.nativeTransition(
+                    bobDir, new JSONObject().put("type", "task.add").put("listId", bobListId).put("title", "Bob v2 Task").toString(),
+                    now + 100)).getBoolean("ok"));
+            assertTrue(new JSONObject(NoticasCore.nativeSync(bobDir, url, pk)).getBoolean("ok"));
+            JSONObject snap2 = new JSONObject(cloud.sharedLists.get(sid).toString());
+
+            // Bug 19: Persistent CAS conflict on rotate fails cleanly and leaves pin.epoch at 1
+            AtomicInteger mode = new AtomicInteger(1); // 1 = always CAS conflict, 2 = inject snap2 once
+            cloud.hooks.add((ex, actor, method, path, q, body) -> {
+                if ("POST".equals(method) && "/rest/v1/rpc/noticas_rotate_list_key".equals(path)) {
+                    if (mode.get() == 1) {
+                        MockSupabaseServer.sendJson(ex, 200, new JSONArray().put(snap2).toString());
+                        return true;
+                    }
+                    if (mode.compareAndSet(2, 0)) {
+                        cloud.sharedLists.put(sid, snap2);
+                        return false;
+                    }
+                }
+                return false;
+            });
+
+            JSONObject failRot = new JSONObject(NoticasCore.nativeShareAction(
+                    aliceDir, url, pk,
+                    new JSONObject().put("type", "remove_list_member").put("sharedId", sid).put("memberId", carolId).toString()));
+            assertFalse(failRot.getBoolean("ok"));
+            JSONObject openAfterFail = new JSONObject(NoticasCore.nativeOpenLocal(aliceDir, false));
+            assertEquals(1, findListBySharedId(openAfterFail.getJSONObject("board"), sid)
+                    .getJSONObject("shared").getInt("epoch"));
+
+            // Bug 19 + 20: Single CAS conflict retries & rotates to epoch 2, and next sync keeps Bob v2 Task
+            cloud.sharedLists.put(sid, snap1);
+            mode.set(2);
+            JSONObject okRot = new JSONObject(NoticasCore.nativeShareAction(
+                    aliceDir, url, pk,
+                    new JSONObject().put("type", "remove_list_member").put("sharedId", sid).put("memberId", carolId).toString()));
+            assertTrue(okRot.optString("error"), okRot.getBoolean("ok"));
+            assertEquals(2, cloud.sharedLists.get(sid).getInt("epoch"));
+
+            JSONObject synced = new JSONObject(NoticasCore.nativeSync(aliceDir, url, pk));
+            assertTrue(synced.getBoolean("ok"));
+            List<String> titles = taskTitles(findListBySharedId(synced.getJSONObject("board"), sid));
+            assertTrue("Bug 20: Bob v2 Task must not be deleted after rotation: " + titles, titles.contains("Bob v2 Task"));
+        }
+    }
+
+    @Test
+    public void wave3Bug21SharedCategory30ListCapSetsAsideOverflowListOverJni() throws Exception {
+        try (MockSupabaseServer cloud = new MockSupabaseServer()) {
+            String url = cloud.baseUrl();
+            String pk = "sb_publishable_test";
+            String aliceDir = tempDir().getAbsolutePath();
+            String bobDir = tempDir().getAbsolutePath();
+            long now = 1_800_300_000_000L;
+
+            JSONObject aliceUp = new JSONObject(NoticasCore.nativeSignUp(aliceDir, url, pk, "a21@noticas.test", "alice-pw-123"));
+            NoticasCore.nativeSignUp(bobDir, url, pk, "b21@noticas.test", "bob-pw-123");
+            String aliceCatId = aliceUp.getJSONObject("board").getJSONArray("categories").getJSONObject(0).getString("id");
+            // Ensure Alice has a second personal category so overflow has an explicit personal home to move into
+            JSONObject addCat = new JSONObject(NoticasCore.nativeTransition(
+                    aliceDir, new JSONObject().put("type", "category.add").put("name", "Home Backup Cat").toString(), now));
+            assertTrue(addCat.getBoolean("ok"));
+
+            JSONObject sharedCat = new JSONObject(NoticasCore.nativeShareAction(
+                    aliceDir, url, pk,
+                    new JSONObject().put("type", "share_category").put("categoryId", aliceCatId)
+                            .put("email", "b21@noticas.test").toString()));
+            assertTrue(sharedCat.optString("error"), sharedCat.getBoolean("ok"));
+            String scId = sharedCat.getString("sharedCategoryId");
+
+            JSONObject bobAcc = new JSONObject(NoticasCore.nativeShareAction(
+                    bobDir, url, pk,
+                    new JSONObject().put("type", "accept_offer").put("offerKind", "category").put("categoryId", scId).toString()));
+            assertTrue(bobAcc.optString("error"), bobAcc.getBoolean("ok"));
+            String bobCatLocalId = bobAcc.getJSONObject("board").getString("selectedId");
+
+            // Fill shared category to 30 lists via Bob
+            int currentCount = 0;
+            JSONArray aliceLists0 = findCategoryBySharedId(sharedCat.getJSONObject("board"), scId).getJSONArray("lists");
+            currentCount = aliceLists0.length();
+            for (int i = currentCount; i < 30; i++) {
+                assertTrue(new JSONObject(NoticasCore.nativeTransition(
+                        bobDir,
+                        new JSONObject().put("type", "list.add").put("categoryId", bobCatLocalId).put("name", "Fill " + i).toString(),
+                        now + i)).getBoolean("ok"));
+            }
+            assertTrue(new JSONObject(NoticasCore.nativeSync(bobDir, url, pk)).getBoolean("ok"));
+
+            // Offline, Alice adds one more local list inside the shared category (will exceed 30!)
+            JSONObject overAdd = new JSONObject(NoticasCore.nativeTransition(
+                    aliceDir,
+                    new JSONObject().put("type", "list.add").put("categoryId", aliceCatId).put("name", "Overflow List").toString(),
+                    now + 5000));
+            assertTrue(overAdd.getBoolean("ok"));
+            String overflowListId = findListByName(overAdd.getJSONObject("board"), "Overflow List").getString("id");
+            assertTrue(new JSONObject(NoticasCore.nativeTransition(
+                    aliceDir,
+                    new JSONObject().put("type", "task.add").put("listId", overflowListId).put("title", "Saved Overflow Item").toString(),
+                    now + 5001)).getBoolean("ok"));
+
+            JSONObject synced = new JSONObject(NoticasCore.nativeSync(aliceDir, url, pk));
+            assertTrue(synced.getBoolean("ok"));
+            JSONObject syncedBoard = synced.getJSONObject("board");
+            assertTrue(findListByNameInCategory(findCategoryBySharedId(syncedBoard, scId), "Overflow List") == null);
+            JSONObject movedList = findListByName(syncedBoard, "Overflow List");
+            assertNotNull("30-list overflow must set list aside into a personal category, not drop it", movedList);
+            assertTrue(taskTitles(movedList).contains("Saved Overflow Item"));
+            assertTrue(synced.optJSONArray("notices") != null && synced.getJSONArray("notices").length() >= 1);
+        }
+    }
+
+    @Test
+    public void wave3Bug22CorruptUtf8WorkspaceProtectedOverJni() throws Exception {
+        String dir = tempDir().getAbsolutePath();
+        JSONObject opened = new JSONObject(NoticasCore.nativeOpenLocal(dir, true));
+        assertTrue(opened.getBoolean("ok"));
+        File wsFile = new File(dir, "workspace.json");
+        assertTrue(wsFile.exists());
+
+        byte[] invalidUtf8 = new byte[]{(byte) 0xff, (byte) 0xfe, 0x00, (byte) 0x80};
+        Files.write(wsFile.toPath(), invalidUtf8);
+
+        JSONObject afterCorrupt = new JSONObject(NoticasCore.nativeOpenLocal(dir, true));
+        assertTrue(afterCorrupt.getBoolean("ok"));
+        assertArrayEquals("openLocal must never overwrite unreadable workspace.json", invalidUtf8, Files.readAllBytes(wsFile.toPath()));
+    }
+
+    @Test
+    public void wave3Bug24SignOutWithPendingImageUploadRestoresAndUploadsOverJni() throws Exception {
+        try (MockSupabaseServer cloud = new MockSupabaseServer()) {
+            String url = cloud.baseUrl();
+            String pk = "sb_publishable_test";
+            String dir = tempDir().getAbsolutePath();
+            long now = 1_800_400_000_000L;
+
+            JSONObject su = new JSONObject(NoticasCore.nativeSignUp(dir, url, pk, "u24@noticas.test", "user-pw-123"));
+            assertTrue(su.getBoolean("ok"));
+            String taskId = su.getJSONObject("board")
+                    .getJSONArray("categories").getJSONObject(0)
+                    .getJSONArray("lists").getJSONObject(0)
+                    .getJSONArray("tasks").getJSONObject(0).getString("id");
+
+            byte[] jpeg = new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 9, 8, 7};
+            assertTrue(new JSONObject(NoticasCore.nativeAttachImage(dir, url, pk, taskId, jpeg, 64, 64, now)).getBoolean("ok"));
+
+            // Simulate workspace sync succeeding while image storage POST returns 500 -> pending==false, waiting>0!
+            AtomicBoolean failUpload = new AtomicBoolean(true);
+            cloud.hooks.add((ex, actor, method, path, q, body) -> {
+                if (failUpload.get() && "POST".equals(method) && path.startsWith("/storage/v1/object/noticas-images/")) {
+                    MockSupabaseServer.sendJson(ex, 500, "{\"message\":\"storage outage\"}");
+                    return true;
+                }
+                return false;
+            });
+
+            JSONObject synced = new JSONObject(NoticasCore.nativeSync(dir, url, pk));
+            assertTrue(synced.getBoolean("ok"));
+            assertTrue("Queued image upload keeps hasPendingSync true", synced.getBoolean("hasPendingSync"));
+            assertTrue(cloud.storage.isEmpty());
+
+            // Sign out, clear 500 hook, sign back in -> image_uploads.json is restored & image uploaded!
+            failUpload.set(false);
+            assertTrue(new JSONObject(NoticasCore.nativeSignOut(dir, url, pk)).getBoolean("ok"));
+            JSONObject reIn = new JSONObject(NoticasCore.nativeSignIn(dir, url, pk, "u24@noticas.test", "user-pw-123"));
+            assertTrue(reIn.getBoolean("ok"));
+            assertFalse("Uploaded after sign-in", cloud.storage.isEmpty());
+            assertFalse("Pending upload cleared after sign-in sync", reIn.getBoolean("hasPendingSync"));
+        }
+    }
+
+    @Test
+    public void wave3Bug25And27BackupFetchesUncachedSharedImageAndUnconfirmedSkipsTidyOverJni() throws Exception {
+        try (MockSupabaseServer cloud = new MockSupabaseServer()) {
+            String url = cloud.baseUrl();
+            String pk = "sb_publishable_test";
+            String aliceDir = tempDir().getAbsolutePath();
+            String bobDir = tempDir().getAbsolutePath();
+            long now = 1_800_500_000_000L;
+
+            JSONObject aliceUp = new JSONObject(NoticasCore.nativeSignUp(aliceDir, url, pk, "a25@noticas.test", "alice-pw-123"));
+            NoticasCore.nativeSignUp(bobDir, url, pk, "b25@noticas.test", "bob-pw-123");
+            String aliceListId = aliceUp.getJSONObject("board")
+                    .getJSONArray("categories").getJSONObject(0)
+                    .getJSONArray("lists").getJSONObject(0).getString("id");
+            String sid = new JSONObject(NoticasCore.nativeShareAction(
+                    aliceDir, url, pk,
+                    new JSONObject().put("type", "share_list").put("listId", aliceListId)
+                            .put("email", "b25@noticas.test").put("role", "editor").toString())).getString("sharedId");
+            String bobListId = new JSONObject(NoticasCore.nativeShareAction(
+                    bobDir, url, pk,
+                    new JSONObject().put("type", "accept_offer").put("offerKind", "list").put("sharedId", sid).toString())).getString("listId");
+
+            byte[] sharedJpeg = new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 42, 43, 44, 45};
+            JSONObject bobAdd = new JSONObject(NoticasCore.nativeTransition(
+                    bobDir, new JSONObject().put("type", "task.add").put("listId", bobListId).put("title", "With Shared Img").toString(),
+                    now));
+            String bobTaskId = findTaskByTitle(findListBySharedId(bobAdd.getJSONObject("board"), sid), "With Shared Img").getString("id");
+            assertTrue(new JSONObject(NoticasCore.nativeAttachImage(bobDir, url, pk, bobTaskId, sharedJpeg, 80, 60, now + 10)).getBoolean("ok"));
+            assertTrue(new JSONObject(NoticasCore.nativeSync(bobDir, url, pk)).getBoolean("ok"));
+
+            // Alice syncs to get metadata ONLY (does NOT call nativeLoadImage -> uncached locally!)
+            JSONObject aliceSynced = new JSONObject(NoticasCore.nativeSync(aliceDir, url, pk));
+            JSONObject imgRef = findTaskByTitle(findListBySharedId(aliceSynced.getJSONObject("board"), sid), "With Shared Img")
+                    .getJSONArray("images").getJSONObject(0);
+            String imgId = imgRef.getString("id");
+            assertFalse("Image must not be cached locally before export", new File(aliceDir, "images/" + imgId + ".bin").exists());
+
+            // Bug 27: export backup MUST download uncached shared-list image from `sid/` folder
+            byte[] backupBytes = NoticasCore.nativeExportBackup(aliceDir, url, pk, "backup");
+            assertTrue(backupBytes.length > 0);
+            String dirRestore = tempDir().getAbsolutePath();
+            assertTrue(new JSONObject(NoticasCore.nativeImportBackup(dirRestore, backupBytes)).getBoolean("ok"));
+            byte[] restoredImg = NoticasCore.nativeLoadImage(dirRestore, "", "", "", imgRef.toString());
+            assertArrayEquals("Bug 27: exported backup must include uncached shared-list image", sharedJpeg, restoredImg);
+
+            // Bug 25: Bob adds a stale/cloud-only image + new revision on server, Alice fails single-list GET (500) ->
+            // collect MUST NOT delete anything in sid's cloud folder!
+            String staleCloudKey = sid + "/99999999-9999-4999-8999-999999999999";
+            cloud.storage.put(staleCloudKey, new byte[]{1, 2, 3});
+            cloud.storageCreatedAt.put(staleCloudKey, "2020-01-01T00:00:00Z");
+            cloud.sharedLists.get(sid).put("revision", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb99");
+            new File(aliceDir, "images_collected").delete();
+            cloud.hooks.add((ex, actor, method, path, q, body) -> {
+                if ("GET".equals(method) && "/rest/v1/noticas_shared_lists".equals(path) && q.containsKey("id")) {
+                    MockSupabaseServer.sendJson(ex, 500, "{\"message\":\"list fetch failed\"}");
+                    return true;
+                }
+                return false;
+            });
+
+            assertTrue(new JSONObject(NoticasCore.nativeSync(aliceDir, url, pk)).getBoolean("ok"));
+            assertTrue("Bug 25: cloud objects for unconfirmed shared list must not be deleted",
+                    cloud.storageDeletes.stream().noneMatch(k -> k.startsWith(sid + "/")));
+            assertTrue(cloud.storage.containsKey(staleCloudKey));
+        }
+    }
+
+    @Test
+    public void wave3Bug26SignOutClearsConflictAndScopesPerAccountOverJni() throws Exception {
+        try (MockSupabaseServer cloud = new MockSupabaseServer()) {
+            String url = cloud.baseUrl();
+            String pk = "sb_publishable_test";
+            String dev1 = tempDir().getAbsolutePath();
+            String dev2 = tempDir().getAbsolutePath();
+            long now = 1_800_600_000_000L;
+
+            JSONObject up1 = new JSONObject(NoticasCore.nativeSignUp(dev1, url, pk, "a26@noticas.test", "alice-pw-123"));
+            assertTrue(new JSONObject(NoticasCore.nativeSync(dev1, url, pk)).getBoolean("ok"));
+            JSONObject in2 = new JSONObject(NoticasCore.nativeSignIn(dev2, url, pk, "a26@noticas.test", "alice-pw-123"));
+            assertTrue(in2.getBoolean("ok"));
+
+            String taskId = up1.getJSONObject("board")
+                    .getJSONArray("categories").getJSONObject(0)
+                    .getJSONArray("lists").getJSONObject(0)
+                    .getJSONArray("tasks").getJSONObject(0).getString("id");
+            assertTrue(new JSONObject(NoticasCore.nativeTransition(
+                    dev2, new JSONObject().put("type", "task.edit").put("id", taskId).put("title", "Dev2 Edit").toString(), now + 10)).getBoolean("ok"));
+            assertTrue(new JSONObject(NoticasCore.nativeSync(dev2, url, pk)).getBoolean("ok"));
+            assertTrue(new JSONObject(NoticasCore.nativeTransition(
+                    dev1, new JSONObject().put("type", "task.edit").put("id", taskId).put("title", "Dev1 Edit").toString(), now + 20)).getBoolean("ok"));
+
+            JSONObject conflicted = new JSONObject(NoticasCore.nativeSync(dev1, url, pk));
+            assertEquals("conflict", conflicted.getString("syncStatus"));
+            assertFalse(conflicted.isNull("conflict"));
+
+            // Sign out dev1 and sign into another account in dev1 -> conflict must NOT persist or leak
+            assertTrue(new JSONObject(NoticasCore.nativeSignOut(dev1, url, pk)).getBoolean("ok"));
+            JSONObject bobIn = new JSONObject(NoticasCore.nativeSignUp(dev1, url, pk, "b26@noticas.test", "bob-pw-123"));
+            assertTrue(bobIn.getBoolean("ok"));
+            assertTrue(bobIn.isNull("conflict"));
+        }
+    }
+
+    private static JSONObject findTaskByTitle(JSONObject list, String title) throws Exception {
+        JSONArray tasks = list.getJSONArray("tasks");
+        for (int i = 0; i < tasks.length(); i++) {
+            JSONObject t = tasks.getJSONObject(i);
+            if (title.equals(t.optString("title"))) return t;
+        }
+        throw new AssertionError("Task not found: " + title);
+    }
+
+    private static JSONObject findCategoryBySharedId(JSONObject board, String scId) throws Exception {
+        JSONArray cats = board.getJSONArray("categories");
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.getJSONObject(i);
+            if (scId.equals(c.optString("sharedCategoryId"))) return c;
+        }
+        return null;
+    }
+
+    private static JSONObject findListByName(JSONObject board, String name) throws Exception {
+        JSONArray cats = board.getJSONArray("categories");
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject found = findListByNameInCategory(cats.getJSONObject(i), name);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private static JSONObject findListByNameInCategory(JSONObject cat, String name) throws Exception {
+        if (cat == null) return null;
+        JSONArray lists = cat.optJSONArray("lists");
+        if (lists == null) return null;
+        for (int j = 0; j < lists.length(); j++) {
+            JSONObject l = lists.getJSONObject(j);
+            if (name.equals(l.optString("name"))) return l;
+        }
+        return null;
     }
 }

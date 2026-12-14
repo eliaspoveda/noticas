@@ -502,7 +502,7 @@ dependencies = [
 
 [[package]]
 name = "noticas-android"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "base64 0.22.1",
  "noticas-core",
@@ -515,7 +515,7 @@ dependencies = [
 
 [[package]]
 name = "noticas-cli"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "base64 0.22.1",
  "libc",
@@ -528,7 +528,7 @@ dependencies = [
 
 [[package]]
 name = "noticas-core"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
@@ -549,7 +549,7 @@ dependencies = [
 
 [[package]]
 name = "noticas-remote"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "noticas-core",
  "oxitls-rustcrypto-provider",

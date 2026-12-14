@@ -16,7 +16,7 @@ use noticas_core::shared_crypto::{
 use noticas_core::shared_list::{
     shared_list_fits, stamp_shared_list, SHARED_CATEGORY_VERSION,
 };
-use noticas_remote::{check_cas_rpc, CasSaveResult};
+use noticas_remote::{cas_save_shared_category, CasSaveResult};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::path::Path;
@@ -1054,21 +1054,21 @@ pub(super) fn handle_share_category(
             .unwrap()
             .insert("lists".to_string(), Value::Array(entries_arr));
         let crev2 = random_uuid();
-        let ct2 = match encrypt_shared_category(&ckey, &sc_id, &crev2, 2, epoch, &cat_content) {
-            Ok(c) => c,
-            Err(e) => return err_json(&e.to_string()),
-        };
-        match check_cas_rpc(client.rpc(
+        let cas_res = match cas_save_shared_category(
+            client,
             token,
-            "noticas_save_shared_category",
-            &json!({
-                "p_id": sc_id,
-                "p_expected_revision": crev,
-                "p_new_revision": crev2,
-                "p_epoch": epoch,
-                "p_ciphertext": ct2,
-            }),
-        )) {
+            &sc_id,
+            &crev,
+            &crev2,
+            epoch,
+            2,
+            &ckey,
+            &cat_content,
+        ) {
+            Ok(r) => r,
+            Err(e) => return err_json(&e),
+        };
+        match cas_res {
             Ok(CasSaveResult::Saved) => {}
             Ok(CasSaveResult::Conflict(_)) => {
                 if client

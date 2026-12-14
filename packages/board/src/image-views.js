@@ -583,21 +583,54 @@ export function attachImageField({ field, scope, addButton: given = null, librar
     /** @type {HTMLElement | null} */ (tiles.querySelector(`[data-image-id="${CSS.escape(undo.image.id)}"]`))?.focus({ preventScroll: true });
   }
 
+  let activeAdds = 0;
+  let queuedFiles = 0;
+  let addQueue = Promise.resolve();
   async function add(files) {
     if (!files.length) return;
+    const queued = files.length;
+    activeAdds++;
+    queuedFiles += queued;
     error.hidden = true;
     addButton.disabled = true;
-    render(current, imagesToPrepare(files, current));
-    const result = await addImageFiles(library, files, current, (list, waiting) => {
-      if (!signal.aborted) render(list, waiting);
-    });
-    addButton.disabled = false;
-    if (signal.aborted) return;
-    render();
-    if (result.added && !set(result.images)) result.error = t.imageFailed;
-    else if (result.added) playSound('image');
-    error.textContent = result.error;
-    error.hidden = !result.error;
+    render(current, Math.min(queuedFiles, Math.max(0, MAX_IMAGES_PER_ITEM - current.length)));
+    const run = async () => {
+      queuedFiles = Math.max(0, queuedFiles - queued);
+      if (signal.aborted) return;
+      const before = [...current];
+      const result = await addImageFiles(library, files, before, (list, waiting) => {
+        if (!signal.aborted) render(list, Math.min(waiting + queuedFiles, Math.max(0, MAX_IMAGES_PER_ITEM - list.length)));
+      });
+      if (signal.aborted) return;
+      const added = result.images.slice(before.length);
+      let nextError = result.error;
+      let merged = current;
+      let addedCount = 0;
+      if (added.length) {
+        const existingIds = new Set(current.map(item => item.id));
+        const room = Math.max(0, MAX_IMAGES_PER_ITEM - current.length);
+        const appendable = added.filter(item => !existingIds.has(item.id)).slice(0, room);
+        addedCount = appendable.length;
+        if (appendable.length < added.length && !nextError) nextError = t.imageLimit;
+        merged = [...current, ...appendable];
+      }
+      render();
+      if (addedCount && !set(merged)) nextError = t.imageFailed;
+      else if (addedCount) playSound('image');
+      error.textContent = nextError;
+      error.hidden = !nextError;
+    };
+    const pending = addQueue.then(run, run);
+    addQueue = pending;
+    try {
+      await pending;
+    } finally {
+      activeAdds--;
+      if (activeAdds === 0) {
+        addButton.disabled = false;
+        if (!signal.aborted) render();
+      }
+    }
   }
 
   // A tap on Add image while a field is being typed in leaves the focus there, so the phone's keyboard stays up.

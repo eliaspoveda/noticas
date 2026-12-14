@@ -271,10 +271,15 @@ async function fixture(initialWorkspace = exampleWorkspace(), options = {}) {
               remove: () => { card.nextElementSibling = null; },
             };
           };
+          let imageButton, imageStrip, imageError, reminderClear;
           card.querySelector = selector => {
             if (selector === '.task-subtask-inputs') return subtasks;
             if (selector === ':scope>.task-reminder-prompt') return card.reminderRow ?? null;
             if (selector === '.task-inline-reminder') return reminderButton;
+            if (selector === '.task-inline-reminder-clear') return (reminderClear ??= node());
+            if (selector === '.image-field-add') return (imageButton ??= node());
+            if (selector === '.task-draft-images') return (imageStrip ??= node());
+            if (selector === '.image-field-error') return (imageError ??= node());
             if (selector === '.task-text') return card.taskText;
             if (selector.startsWith('.task-image')) {
               const imageId = selector.match(/data-image-id="([^"]+)"/)?.[1];
@@ -1166,4 +1171,227 @@ test('inline untitled task draft keeps beforeunload active when an image is past
   } finally {
     f.cleanup();
   }
+});
+
+test('inline addTask serializes concurrent pastes so neither picture is overwritten', async () => {
+  const f = await fixture();
+  try {
+    const origCreate = f.doc.createElement.bind(f.doc);
+    let releaseFirst;
+    const firstSlow = new Promise(resolve => { releaseFirst = resolve; });
+    let bitmapCount = 0;
+    globalThis.createImageBitmap = async () => {
+      bitmapCount++;
+      if (bitmapCount === 1) await firstSlow;
+      return { width: 200, height: 100, close() {} };
+    };
+    const title = f.add();
+    title.value = 'Concurrent photos';
+    const file = name => new File([new Uint8Array([1, 2, 3])], name, { type: 'image/png' });
+    f.doc.emit('paste', { target: title, clipboardData: { files: [file('one.png')], items: [] } });
+    await delay(5);
+    f.doc.emit('paste', { target: title, clipboardData: { files: [file('two.png')], items: [] } });
+    await delay(5);
+    releaseFirst();
+    await delay(40);
+    f.blur(title);
+
+    const added = f.saved().categories[0].lists[0].tasks.find(t => t.title === 'Concurrent photos');
+    assert.ok(added);
+    assert.equal(added.images?.length, 2, 'both concurrently pasted images must survive');
+    void origCreate;
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('saveOpenEdits flushes inline text on pagehide even while image viewer or reminder picker is open', async () => {
+  // 1. Existing note edited, then image viewer opened, then pagehide fires -> text is saved.
+  const img = newImage(120, 90);
+  const wsWithNote = transition(
+    transition(exampleWorkspace(), { type: 'list.kind', listId: 'ideas', kind: 'notes' }),
+    { type: 'task.add', listId: 'ideas', id: 'note-1', title: 'Initial', details: 'Old body', images: [img] },
+  );
+  const f1 = await fixture(wsWithNote);
+  try {
+    const ideas = f1.listFor('ideas');
+    const card = ideas.card(noteHTML(wsWithNote.categories[0].lists[1].tasks[0], 'ideas'));
+    card.dataset.task = 'note-1';
+    card.classList.add('note');
+    const openTrigger = Object.assign(f1.doc.createElement('button'), { parentElement: card, dataset: { action: 'note.open' } });
+    openTrigger.closest = selector => selector === '[data-action]' ? openTrigger : selector === '[data-task]' ? card : null;
+    card.openTrigger = openTrigger;
+    ideas.cards.push(card);
+
+    await f1.click(card.openTrigger);
+    assert.equal(card.classList.contains('note-editing'), true);
+    const title = card.querySelector('[name="title"]');
+    title.value = 'Updated title while viewing';
+    await f1.click(card.images[0]);
+    assert.ok(f1.viewer(), 'image viewer must be open');
+
+    f1.win.emit('pagehide');
+    const saved = f1.saved().categories[0].lists[1].tasks.find(t => t.id === 'note-1');
+    assert.equal(saved.title, 'Updated title while viewing', 'pagehide must flush text even with image viewer open');
+    assert.equal(card.classList.contains('note-editing'), true, 'note edit stays open for viewer return');
+  } finally {
+    f1.cleanup();
+  }
+
+  // 2. Existing task edited + image viewer opened -> pagehide flushes text and keeps editor open.
+  const wsWithTaskImg = transition(exampleWorkspace(), { type: 'task.images', listId: 'today', taskId: 'draft', images: [img] });
+  const fTask = await fixture(wsWithTaskImg);
+  try {
+    const task = fTask.saved().categories[0].lists[0].tasks.find(item => item.id === 'draft');
+    const card = fTask.list.card(taskHTML(task, fTask.listId));
+    card.outerHTML = taskHTML(task, fTask.listId);
+    fTask.list.cards.push(card);
+    const title = fTask.editTitle(card);
+    title.value = 'Flushed inline task title';
+    await fTask.click(card.images[0]);
+    assert.ok(fTask.viewer());
+    fTask.win.emit('pagehide');
+    assert.equal(
+      fTask.saved().categories[0].lists[0].tasks.find(item => item.id === 'draft').title,
+      'Flushed inline task title',
+      'pagehide must flush inline task edit with image viewer open',
+    );
+    assert.equal(card.classList.contains('task-editing'), true);
+  } finally {
+    fTask.cleanup();
+  }
+
+  // 3. New inline task draft with typed title + image viewer open -> pagehide persists without duplicating on later close.
+  const f2 = await fixture();
+  try {
+    const title = f2.add();
+    title.value = 'Flushed draft task';
+    f2.doc.emit('paste', { target: title, clipboardData: { files: [new File([new Uint8Array([1, 2, 3])], 'a.png', { type: 'image/png' })], items: [] } });
+    await delay(25);
+    const strip = f2.list.draft.querySelector('.task-draft-images');
+    const imageId = strip.innerHTML.match(/data-image-id="([^"]+)"/)?.[1];
+    assert.ok(imageId, 'pasted image rendered on task draft');
+    const tile = Object.assign(f2.doc.createElement('button'), {
+      parentElement: strip,
+      dataset: { imageId },
+      closest(s) { return s.startsWith('.task-image') ? this : null; },
+    });
+    strip.emit('click', { detail: 1, target: tile });
+    await delay(5);
+    assert.ok(f2.viewer(), 'image viewer open on task draft');
+    f2.win.emit('pagehide');
+    const tasksAfterFlush = f2.saved().categories[0].lists[0].tasks.filter(t => t.title === 'Flushed draft task');
+    assert.equal(tasksAfterFlush.length, 1, 'flushed task draft must be persisted during pagehide');
+    await f2.click(f2.viewer().querySelector('[data-viewer="close"]'));
+    title.focus();
+    title.value = 'Flushed draft task edited';
+    f2.blur(title);
+    await delay(10);
+    const matching = f2.saved().categories[0].lists[0].tasks.filter(t => t.id === tasksAfterFlush[0].id);
+    assert.equal(matching.length, 1);
+    assert.equal(matching[0].title, 'Flushed draft task edited');
+  } finally {
+    f2.cleanup();
+  }
+
+  // 4. Inline task draft with pickingImages open (Add image clicked) -> pagehide flushes text cleanly!
+  const f3 = await fixture();
+  try {
+    const origCreate3 = f3.doc.createElement.bind(f3.doc);
+    let resolvePicker;
+    f3.doc.createElement = tag => {
+      const el = origCreate3(tag);
+      if (tag.toLowerCase() === 'input') {
+        el.click = () => {
+          new Promise(r => { resolvePicker = r; }).then(() => el.emit('cancel'));
+        };
+      }
+      return el;
+    };
+    const title = f3.add();
+    title.value = 'Typed before file picker';
+    f3.list.draft.querySelector('.image-field-add').emit('click');
+    await delay(5);
+    f3.win.emit('pagehide');
+    assert.equal(
+      f3.saved().categories[0].lists[0].tasks.some(t => t.title === 'Typed before file picker'),
+      true,
+      'pagehide must flush inline draft even while file picker is open',
+    );
+    resolvePicker?.();
+  } finally {
+    f3.cleanup();
+  }
+});
+
+test('deleteCompletedTasks catches up concurrent completions before snapshotting Undo and undoPictureMove checks source first', async () => {
+  // 1. deleteCompletedTasks catch-up snapshot
+  let ws = exampleWorkspace();
+  ws = transition(ws, { type: 'task.add', listId: 'today', id: 'done-1', title: 'Done 1' });
+  ws = transition(ws, { type: 'task.toggle', listId: 'today', taskId: 'done-1' });
+  const wsWithTab2 = transition(
+    transition(ws, { type: 'task.add', listId: 'today', id: 'done-2', title: 'Done from Tab 2' }),
+    { type: 'task.toggle', listId: 'today', taskId: 'done-2' },
+  );
+  let capturedUndoBtn = null;
+  const f1 = await fixture(ws);
+  try {
+    const editor = f1.doc.querySelector('#editor');
+    let confirmBtn;
+    Object.defineProperty(editor, 'innerHTML', {
+      configurable: true,
+      set() {
+        confirmBtn = Object.assign(f1.doc.createElement('button'), { id: 'confirm-delete' });
+      },
+    });
+    editor.showModal = () => { editor.open = true; };
+    editor.close = () => { editor.open = false; };
+    editor.querySelector = selector => selector === '#confirm-delete' ? confirmBtn : null;
+
+    const toastHost = f1.doc.querySelector('#toast');
+    const origInsertBefore = toastHost.insertBefore.bind(toastHost);
+    toastHost.insertBefore = el => {
+      origInsertBefore(el);
+      const m = String(el.innerHTML ?? '').match(/data-action="(list\.undo-delete-completed)"/);
+      if (m) {
+        capturedUndoBtn = Object.assign(f1.doc.createElement('button'), {
+          parentElement: el,
+          dataset: { action: m[1] },
+          closest(s) {
+            if (s === '[data-action]') return this;
+            if (s === '.toast' || s === '[data-toast]') return el;
+            return null;
+          },
+        });
+        el.children = [capturedUndoBtn];
+      }
+      return el;
+    };
+
+    const trigger = Object.assign(f1.doc.createElement('button'), {
+      dataset: { action: 'list.delete-completed', id: 'today' },
+      closest(s) { return s === '[data-action]' ? this : null; },
+    });
+    await f1.click(trigger);
+    assert.ok(confirmBtn, 'delete-completed confirmation opened');
+
+    // Before clicking confirm, Tab 2 completes another task!
+    f1.otherTabSaves(wsWithTab2);
+    confirmBtn.onclick();
+    assert.equal(f1.saved().categories[0].lists[0].tasks.some(t => t.done), false, 'all completed tasks deleted');
+    assert.ok(capturedUndoBtn && toastHost.children.length > 0, 'undo toast rendered');
+
+    await f1.click(capturedUndoBtn);
+    const doneTitles = f1.saved().categories[0].lists[0].tasks.filter(t => t.done).map(t => t.title);
+    assert.equal(doneTitles.includes('Done 1'), true);
+    assert.equal(doneTitles.includes('Done from Tab 2'), true, 'concurrently completed task from Tab 2 must also be restored');
+  } finally {
+    f1.cleanup();
+  }
+
+  // 2. App source calls images.collectSoon() on restoreWorkspace and addRecoveredList and validates source before removing in undoPictureMove.
+  const src = await readFile(new URL('../src/app.js', import.meta.url), 'utf8');
+  assert.match(src, /function restoreWorkspace[\s\S]*?images\.collectSoon\(\)/);
+  assert.match(src, /function addRecoveredList[\s\S]*?images\.collectSoon\(\)/);
+  assert.match(src, /function undoPictureMove[\s\S]*?canRestoreSource\(\)/);
 });

@@ -19,10 +19,11 @@ use noticas_core::crypto::{
     encrypt_workspace, from_base64url, import_recovery_code, is_uuid_lower, new_account_key_pair,
     new_recovery_code, new_signing_key_pair, new_workspace_key, normalize_account_email,
     open_workspace_key, reminder_entry_id, seal_reminder, seal_workspace_key, trust_saved_session,
+    trusted_stamp,
 };
 use noticas_core::model::{
-    initial_state, is_notes_list, normalize_workspace, search_tasks, split_board, stamp_version,
-    transition, List, Workspace,
+    assert_workspace_limits, initial_state, is_notes_list, is_shared_category, normalize_workspace,
+    search_tasks, split_board, stamp_version, transition, validate_state, List, Workspace,
 };
 use noticas_core::reminders::{
     date_from_day, day_number, epoch_ms_to_ymd_hm, now_unix_ms, reminder_moment_ms,
@@ -89,13 +90,45 @@ fn dir_path(storage_dir: &str) -> PathBuf {
     PathBuf::from(storage_dir)
 }
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+static ACCOUNT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static NEXT_ATOMIC_TMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn hold_account_lock() -> std::sync::MutexGuard<'static, ()> {
+    ACCOUNT_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
     }
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, path).map_err(|e| e.to_string())
+    let seq = NEXT_ATOMIC_TMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = PathBuf::from(format!("{}.{}.{seq}.tmp", path.display(), std::process::id()));
+    let write_res = (|| -> Result<(), std::io::Error> {
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        Ok(())
+    })();
+    if let Err(e) = write_res {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
+    if let Err(e) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        if let Ok(d) = fs::File::open(parent) {
+            let _ = d.sync_all();
+        }
+    }
+    Ok(())
 }
 
 fn read_theme(dir: &Path) -> ThemePrefs {
@@ -111,13 +144,30 @@ fn write_theme(dir: &Path, theme: &ThemePrefs) -> Result<(), String> {
 }
 
 fn read_account(dir: &Path) -> Option<AccountState> {
+    let _guard = hold_account_lock();
     fs::read_to_string(dir.join("account.json"))
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
 }
 
 fn write_account(dir: &Path, acc: &AccountState) -> Result<(), String> {
+    let _guard = hold_account_lock();
     let text = serde_json::to_string(acc).map_err(|e| e.to_string())?;
+    write_atomic(&dir.join("account.json"), text.as_bytes())
+}
+
+fn update_account<F>(dir: &Path, fallback: &mut AccountState, mutate: F) -> Result<(), String>
+where
+    F: FnOnce(&mut AccountState),
+{
+    let _guard = hold_account_lock();
+    let mut latest = fs::read_to_string(dir.join("account.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_else(|| fallback.clone());
+    mutate(&mut latest);
+    *fallback = latest.clone();
+    let text = serde_json::to_string(&latest).map_err(|e| e.to_string())?;
     write_atomic(&dir.join("account.json"), text.as_bytes())
 }
 
@@ -310,7 +360,7 @@ fn affected_lists_for_action<'a>(ws: &'a Workspace, action: &Value) -> Vec<&'a L
 fn preserve_failed_replay_edits(dir: &Path, disk_ws: Option<&Workspace>, failed: &[Value]) -> Result<(), String> {
     let acc = read_account(dir).ok_or_else(|| "Cannot save recovery copy without an active account.".to_string())?;
     let ws = disk_ws.ok_or_else(|| "Cannot save recovery copy: previous local workspace is missing.".to_string())?;
-    let now = now_unix_ms();
+    let now = trusted_stamp(now_unix_ms());
     let mut seen_list_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut kept_any = false;
     for action in failed {
@@ -761,7 +811,7 @@ fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64) -> String 
         stamp: Default::default(),
     });
 
-    let now = if now_ms > 0 { now_ms } else { now_unix_ms() };
+    let now = trusted_stamp(if now_ms > 0 { now_ms } else { now_unix_ms() });
     let kind = action.get("type").and_then(|v| v.as_str()).unwrap_or("");
     if kind == "sync.resolve" || kind == "sync.resolveMerge" {
         return resolve_conflict(&dir, &mut store, acc.as_ref(), &action, now);
@@ -809,8 +859,14 @@ fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64) -> String 
             .workspace
             .categories
             .iter()
-            .position(|c| c.id == cat_id)
-            .or(if store.workspace.categories.is_empty() { None } else { Some(0) })
+            .position(|c| c.id == cat_id && !is_shared_category(c))
+            .or_else(|| {
+                store
+                    .workspace
+                    .categories
+                    .iter()
+                    .position(|c| !is_shared_category(c))
+            })
         else {
             return err_json("Add a category first, then add this list to it.");
         };
@@ -822,8 +878,17 @@ fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64) -> String 
         let Some(list) = crate::recovery::as_own_list(&copy) else {
             return err_json("This copy holds no list.");
         };
-        store.workspace.categories[ci].lists.push(list);
-        stamp_version(&mut store.workspace);
+        let mut next_ws = store.workspace.clone();
+        next_ws.categories[ci].lists.push(list);
+        stamp_version(&mut next_ws);
+        if let Err(e) = assert_workspace_limits(&next_ws) {
+            return err_json(&e.to_string());
+        }
+        if !validate_state(&next_ws) {
+            return err_json("Couldn’t add this list.");
+        }
+        crate::images::note_change(&dir, &store.workspace, &next_ws);
+        store.workspace = next_ws;
         store.pending = true;
         if let Err(e) = write_local_store(&dir, &store) {
             return err_json(&e);
@@ -877,7 +942,7 @@ fn resolve_conflict(dir: &Path, store: &mut LocalStore, acc: Option<&AccountStat
     if action.get("type").and_then(|v| v.as_str()) == Some("sync.resolve") {
         let choice = action.get("choice").and_then(|v| v.as_str()).unwrap_or("");
         if choice == "cloud" {
-            let id = store.revision.clone().unwrap_or_else(random_uuid);
+            let id = random_uuid();
             if !crate::recovery::keep_workspace(dir, &a.id, "device", &id, &device_ws, now) {
                 return err_json("There is no space for the recovery copy. Download the backups below and free some site storage before continuing.");
             }
@@ -1566,8 +1631,7 @@ fn valid_token(dir: &Path, client: &SupabaseClient, acc: &mut AccountState, forc
         if let Some(rt) = acc.session.get("refresh_token").and_then(|v| v.as_str()).map(|s| s.to_string()) {
             match client.refresh_token(&rt) {
                 Ok(refreshed) => {
-                    acc.session = refreshed;
-                    let _ = write_account(dir, acc);
+                    let _ = update_account(dir, acc, |a| a.session = refreshed.clone());
                 }
                 Err(e) if e.is_unreachable() => return Err("offline".to_string()),
                 Err(_) => return Err("Session expired. Sign in again.".to_string()),
@@ -1628,7 +1692,7 @@ fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
         }
     };
 
-    let now = now_unix_ms();
+    let now = trusted_stamp(now_unix_ms());
     let _round = begin_long();
     let read = read_for_long(&dir);
     if read.is_none() && local_unreadable().is_some() {
@@ -2185,13 +2249,14 @@ fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, actio
             }
             return err_json("Couldn’t save your name. Try again.");
         }
-        if let Some(user_obj) = acc.session.get_mut("user").and_then(|v| v.as_object_mut()) {
-            let meta = user_obj.entry("user_metadata").or_insert_with(|| json!({}));
-            if let Some(m) = meta.as_object_mut() {
-                m.insert("noticas_name".to_string(), Value::String(trimmed));
+        let _ = update_account(&dir, &mut acc, |a| {
+            if let Some(user_obj) = a.session.get_mut("user").and_then(|v| v.as_object_mut()) {
+                let meta = user_obj.entry("user_metadata").or_insert_with(|| json!({}));
+                if let Some(m) = meta.as_object_mut() {
+                    m.insert("noticas_name".to_string(), Value::String(trimmed.clone()));
+                }
             }
-        }
-        let _ = write_account(&dir, &acc);
+        });
         let store = read_local_store_locked(&dir).unwrap_or_else(|| LocalStore {
             workspace: initial_state(Some(&acc.id)),
             revision: None,
@@ -2237,8 +2302,7 @@ fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, actio
             return err_json("Couldn’t change your password. Check your connection and try again.");
         }
         if let Ok(fresh) = client.sign_in_with_password(&address, &new_derived.credential) {
-            acc.session = fresh;
-            let _ = write_account(&dir, &acc);
+            let _ = update_account(&dir, &mut acc, |a| a.session = fresh.clone());
         }
         return json!({ "ok": true }).to_string();
     }
@@ -2344,9 +2408,12 @@ fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, actio
         if user.get("email").and_then(|v| v.as_str()).map(normalize_account_email).as_deref() != Some(next.as_str()) {
             return answer(&pending, Some("Couldn’t change your email. Check your connection and try again."));
         }
-        acc.email = next.clone();
-        if let Some(obj) = acc.session.as_object_mut() { obj.insert("user".into(), user.clone()); }
-        let _ = write_account(&dir, &acc);
+        let _ = update_account(&dir, &mut acc, |a| {
+            a.email = next.clone();
+            if let Some(obj) = a.session.as_object_mut() {
+                obj.insert("user".into(), user.clone());
+            }
+        });
         let mut payload = pending.get("credentials").cloned().unwrap_or(json!({}));
         payload["current_password"] = pending.get("currentPassword").cloned().unwrap_or(Value::Null);
         if client.update_user(&token, &payload).is_err() {
@@ -2356,8 +2423,7 @@ fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, actio
         }
         let cred = payload.get("password").and_then(|v| v.as_str()).unwrap_or("").to_string();
         if let Ok(fresh) = client.sign_in_with_password(&next, &cred) {
-            acc.session = fresh;
-            let _ = write_account(&dir, &acc);
+            let _ = update_account(&dir, &mut acc, |a| a.session = fresh.clone());
         }
         return json!({ "ok": true, "email": next }).to_string();
     }
@@ -2390,11 +2456,13 @@ fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, actio
             "data": { "noticas_password_key": sealed, "noticas_password_email": email } })).is_err() {
             return err_json("Couldn’t change your email. Check your connection and try again.");
         }
-        acc.email = email.clone();
-        if let Ok(fresh) = client.sign_in_with_password(&email, &next_derived.credential) {
-            acc.session = fresh;
-        }
-        let _ = write_account(&dir, &acc);
+        let fresh = client.sign_in_with_password(&email, &next_derived.credential).ok();
+        let _ = update_account(&dir, &mut acc, |a| {
+            a.email = email.clone();
+            if let Some(ref s) = fresh {
+                a.session = s.clone();
+            }
+        });
         return json!({ "ok": true, "email": email }).to_string();
     }
     // Whether the email changed without its sign-in details (emailChangeUnfinished).
@@ -2406,8 +2474,7 @@ fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, actio
         let previous = meta.and_then(|m| m.get("noticas_password_email")).and_then(|v| v.as_str())
             .map(normalize_account_email).unwrap_or_else(|| email.clone());
         if !email.is_empty() && email != acc.email {
-            acc.email = email.clone();
-            let _ = write_account(&dir, &acc);
+            let _ = update_account(&dir, &mut acc, |a| a.email = email.clone());
         }
         return json!({ "ok": true, "email": email, "unfinished": has_key && previous != email }).to_string();
     }
@@ -2726,9 +2793,12 @@ fn import_backup_impl(storage_dir: &str, bytes: &[u8]) -> String {
                 Err(e) => return err_json(&e.to_string()),
             };
             let (merged, _, _) = with_backup_shared_lists(merged, &shared, &store.workspace);
+            crate::images::note_change(&dir, &store.workspace, &merged);
             store.workspace = merged;
             store.pending = true;
-            let _ = write_local_store(&dir, &store);
+            if let Err(e) = write_local_store(&dir, &store) {
+                return err_json(&e);
+            }
             return ok_board_response(&dir, &store, acc.as_ref(), "pending");
         }
         if let Ok(gt) = serde_json::from_str::<Value>(text) {
@@ -2763,6 +2833,7 @@ fn import_backup_impl(storage_dir: &str, bytes: &[u8]) -> String {
                                 reminder: None,
                                 images: None,
                                 at: None,
+                                ..Default::default()
                             });
                         }
                     }
@@ -2777,6 +2848,7 @@ fn import_backup_impl(storage_dir: &str, bytes: &[u8]) -> String {
                         reminders: None,
                         sharing: None,
                         unavailable: None,
+                        ..Default::default()
                     });
                 }
                 if !lists.is_empty() {
@@ -2788,11 +2860,15 @@ fn import_backup_impl(storage_dir: &str, bytes: &[u8]) -> String {
                         shared_category_id: None,
                         shared_category: None,
                         sharing: None,
+                        ..Default::default()
                     });
                     if let Ok(norm) = normalize_workspace(ws) {
+                        crate::images::note_change(&dir, &store.workspace, &norm);
                         store.workspace = norm;
                         store.pending = true;
-                        let _ = write_local_store(&dir, &store);
+                        if let Err(e) = write_local_store(&dir, &store) {
+                            return err_json(&e);
+                        }
                         return ok_board_response(&dir, &store, acc.as_ref(), "pending");
                     }
                 }
@@ -3968,6 +4044,148 @@ mod carry_tests {
 
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn wave4_recovery_add_excludes_shared_categories_and_resolves_conflict_with_fresh_ids() {
+        let _serial = hold(&TEST_SERIAL);
+        let dir = std::env::temp_dir().join(format!("noticas-android-wave4-{}", random_uuid()));
+        fs::create_dir_all(&dir).unwrap();
+        let owner = "11111111-1111-4111-8111-111111111111";
+        let sc_id = "22222222-2222-4222-8222-222222222222";
+        let shared_cid = "33333333-3333-4333-8333-333333333333";
+        let acc = AccountState {
+            id: owner.into(),
+            email: "a@test.local".into(),
+            workspace_key_b64: base64url(&*new_workspace_key()),
+            session: json!({ "access_token": "tok" }),
+        };
+        write_account(&dir, &acc).unwrap();
+
+        let mut ws = initial_state(Some(owner));
+        let personal_cid = ws.categories[0].id.clone();
+        ws.categories[0].id = shared_cid.into();
+        ws.categories[0].shared_category_id = Some(sc_id.into());
+        ws.categories[0].shared_category = Some(json!({
+            "owner": owner,
+            "signingKey": format!("v1.{}", "A".repeat(87)),
+            "epoch": 1
+        }));
+        ws.categories[0].lists.clear();
+        ws.categories[1].id = personal_cid.clone();
+        ws.selected_id = Some(shared_cid.into());
+
+        let store = LocalStore {
+            workspace: ws,
+            revision: Some("rev-same".into()),
+            generation: 1,
+            pending: false,
+            base: None,
+            shared_lists: HashMap::new(),
+            shared_categories: HashMap::new(),
+            stamp: Default::default(),
+        };
+        write_local_store(&dir, &store).unwrap();
+
+        let kept_list = List {
+            id: "rec-list-1".into(),
+            name: "Recovered".into(),
+            kind: None,
+            sort_order: None,
+            tasks: vec![],
+            shared_id: None,
+            shared: None,
+            reminders: None,
+            sharing: None,
+            unavailable: None,
+            ..Default::default()
+        };
+        assert!(crate::recovery::keep(&dir, owner, &kept_list, 1_800_000_000_000));
+        let copy_id = crate::recovery::read(&dir, owner)[0].id.clone();
+        let resp: Value = serde_json::from_str(&transition_impl(
+            &dir.to_string_lossy(),
+            &json!({ "type": "recovery.add", "id": copy_id, "categoryId": shared_cid }).to_string(),
+            1_800_000_000_100,
+        ))
+        .unwrap();
+        assert_eq!(resp["ok"], json!(true));
+        let after = read_local_store(&dir).unwrap();
+        assert!(after.workspace.categories[0].lists.is_empty(), "shared category must not receive recovery list");
+        assert!(after.workspace.categories[1].lists.iter().any(|l| l.name == "Recovered"));
+
+        // resolve_conflict("cloud") twice on same base revision keeps distinct recovery copies.
+        for step in 0..2 {
+            let mut st = read_local_store(&dir).unwrap();
+            st.revision = Some("rev-same".into());
+            write_local_store(&dir, &st).unwrap();
+            crate::conflict::write(
+                &dir,
+                &crate::conflict::Conflict {
+                    account_id: owner.into(),
+                    revision: format!("cloud-rev-{step}"),
+                    generation: 2 + step as u64,
+                    workspace: initial_state(Some(owner)),
+                    older: false,
+                    first: false,
+                    complex: true,
+                    limit: None,
+                    issues: None,
+                    choices: HashMap::new(),
+                },
+            );
+            let res: Value = serde_json::from_str(&transition_impl(
+                &dir.to_string_lossy(),
+                &json!({ "type": "sync.resolve", "choice": "cloud" }).to_string(),
+                1_800_000_001_000 + step as i64,
+            ))
+            .unwrap();
+            assert_eq!(res["ok"], json!(true));
+        }
+        assert_eq!(crate::recovery::read(&dir, owner).len(), 2);
+
+        // Concurrent write_account + update_account calls do not lose updates or produce corrupt JSON.
+        std::thread::scope(|s| {
+            for t in 0..8 {
+                let d = &dir;
+                let a = &acc;
+                s.spawn(move || {
+                    for iter in 0..10 {
+                        let mut next = a.clone();
+                        let _ = update_account(d, &mut next, |cur| {
+                            cur.session["marker"] = json!(format!("{t}-{iter}"));
+                        });
+                    }
+                });
+            }
+        });
+        let latest = read_account(&dir).expect("concurrent writes leave valid JSON");
+        assert!(latest.session.get("marker").and_then(|v| v.as_str()).is_some());
+
+        // import_backup_impl propagates write_local_store failures on both JSON backup and Google Tasks branches.
+        use std::os::unix::fs::PermissionsExt;
+        let ro_dir = dir.join("readonly");
+        fs::create_dir_all(&ro_dir).unwrap();
+        let ro_store = LocalStore {
+            workspace: initial_state(Some(owner)),
+            revision: Some("rev-ro".into()),
+            generation: 1,
+            pending: false,
+            base: None,
+            shared_lists: HashMap::new(),
+            shared_categories: HashMap::new(),
+            stamp: Default::default(),
+        };
+        write_local_store(&ro_dir, &ro_store).unwrap();
+        fs::set_permissions(&ro_dir, fs::Permissions::from_mode(0o555)).unwrap();
+        let backup_json = noticas_core::backup::serialize_backup(&ro_store.workspace).unwrap();
+        let r_json: Value = serde_json::from_str(&import_backup_impl(&ro_dir.to_string_lossy(), backup_json.as_bytes())).unwrap();
+        assert_eq!(r_json["ok"], json!(false));
+        let gt_json = json!({ "items": [{ "title": "Tasks", "items": [{ "title": "One", "status": "needsAction" }] }] }).to_string();
+        let r_gt: Value = serde_json::from_str(&import_backup_impl(&ro_dir.to_string_lossy(), gt_json.as_bytes())).unwrap();
+        assert_eq!(r_gt["ok"], json!(false));
+        fs::set_permissions(&ro_dir, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
 
 #[cfg(test)]
@@ -4043,6 +4261,7 @@ mod bench_tests {
                             reminder: None,
                             images: None,
                             at: None,
+                            ..Default::default()
                         });
                     }
                 } else {
@@ -4096,6 +4315,7 @@ mod bench_tests {
                             reminder,
                             images: None,
                             at: None,
+                            ..Default::default()
                         });
                         for si in 0..2 {
                             global_item += 1;
@@ -4113,6 +4333,7 @@ mod bench_tests {
                                 reminder: None,
                                 images: None,
                                 at: None,
+                                ..Default::default()
                             });
                         }
                     }
@@ -4133,6 +4354,7 @@ mod bench_tests {
                             reminder: None,
                             images: None,
                             at: None,
+                            ..Default::default()
                         });
                         completed_ord += 1;
                     }
@@ -4149,6 +4371,7 @@ mod bench_tests {
                     reminders: None,
                     sharing: None,
                     unavailable: None,
+                    ..Default::default()
                 });
             }
             categories.push(Category {
@@ -4159,6 +4382,7 @@ mod bench_tests {
                 shared_category_id: None,
                 shared_category: None,
                 sharing: None,
+                ..Default::default()
             });
         }
 
@@ -4168,6 +4392,7 @@ mod bench_tests {
             selected_id: Some(category_ids[0].clone()),
             haptics: true,
             trash: Vec::new(),
+            ..Default::default()
         };
         let ws = normalize_workspace(ws).expect("large benchmark fixture must be valid");
         (ws, category_ids, first_task_list_id, second_task_list_id, toggle_task_id, move_task_id)

@@ -932,13 +932,10 @@ final class TaskAndNoteScreens {
         refreshImages[0] = () -> {
             String shId = curList[0].optString("sharedId", "");
             populateImageGallery(ctx, imgRow, shId, curImages[0], 88, p, host, idx -> {
-                curImages[0] = removeAtIndex(curImages[0], idx);
                 try {
-                    host.dispatch(new JSONObject()
-                            .put("type", "task.images")
-                            .put("id", taskId)
-                            .put("images", curImages[0]));
+                    host.dispatch(buildImageRemoveAction(taskId, curImages[0], idx));
                 } catch (JSONException ignored) {}
+                curImages[0] = removeAtIndex(curImages[0], idx);
                 refreshImages[0].run();
             }, (idx, edited) -> {
                 curImages[0] = replaceAtIndex(curImages[0], idx, edited);
@@ -1529,13 +1526,24 @@ final class TaskAndNoteScreens {
             return false;
         });
 
+        final java.util.Set<String> removedNoteImageIds = new java.util.HashSet<>();
         final Runnable[] refreshImages = new Runnable[1];
         refreshImages[0] = () -> {
             String shId = curList[0].optString("sharedId", "");
             populateImageGallery(ctx, imgRow, shId, curImages[0], 120, p, host, idx -> {
+                JSONObject removeAction = null;
+                try {
+                    removeAction = buildImageRemoveAction(noteId, curImages[0], idx);
+                    String rid = removeAction.optString("removeId", "");
+                    if (!rid.isEmpty()) removedNoteImageIds.add(rid);
+                } catch (JSONException ignored) {}
                 curImages[0] = removeAtIndex(curImages[0], idx);
+                int remainingImages = countRemainingNoteImages(
+                        findTaskInBoard(host.currentBoard(), noteId),
+                        curImages[0],
+                        removedNoteImageIds);
                 ImageRemoveAction act = decideNoteAfterImageRemoval(
-                        curImages[0].length(),
+                        remainingImages,
                         titleInput.getText().toString(),
                         detailsInput.getText().toString(),
                         savedTitle[0],
@@ -1553,12 +1561,7 @@ final class TaskAndNoteScreens {
                     autoSaveHandler.removeCallbacks(debouncedNoteSave);
                     dispatchNoteTextEdit.run();
                 }
-                try {
-                    host.dispatch(new JSONObject()
-                            .put("type", "task.images")
-                            .put("id", noteId)
-                            .put("images", curImages[0]));
-                } catch (JSONException ignored) {}
+                if (removeAction != null) host.dispatch(removeAction);
                 refreshImages[0].run();
             }, (idx, edited) -> {
                 curImages[0] = replaceAtIndex(curImages[0], idx, edited);
@@ -2184,7 +2187,7 @@ final class TaskAndNoteScreens {
         return out;
     }
 
-    private static JSONArray removeAtIndex(JSONArray src, int removeIdx) {
+    static JSONArray removeAtIndex(JSONArray src, int removeIdx) {
         JSONArray out = new JSONArray();
         if (src != null) {
             for (int i = 0; i < src.length(); i++) {
@@ -2192,6 +2195,32 @@ final class TaskAndNoteScreens {
             }
         }
         return out;
+    }
+
+    static JSONObject buildImageRemoveAction(String taskId, JSONArray before, int removeIdx) throws JSONException {
+        JSONObject ref = before != null ? before.optJSONObject(removeIdx) : null;
+        String removedId = ref != null ? ref.optString("id", "") : "";
+        JSONObject action = new JSONObject().put("type", "task.images").put("id", taskId);
+        if (!removedId.isEmpty()) {
+            return action.put("removeId", removedId);
+        }
+        return action.put("images", removeAtIndex(before, removeIdx));
+    }
+
+    static int countRemainingNoteImages(JSONObject liveTask, JSONArray localAfterRemove, java.util.Set<String> removedIds) {
+        if (liveTask != null) {
+            JSONArray liveImages = liveTask.optJSONArray("images");
+            if (liveImages != null) {
+                int count = 0;
+                for (int i = 0; i < liveImages.length(); i++) {
+                    JSONObject img = liveImages.optJSONObject(i);
+                    String id = img != null ? img.optString("id", "") : "";
+                    if (removedIds == null || !removedIds.contains(id)) count++;
+                }
+                return count;
+            }
+        }
+        return localAfterRemove != null ? localAfterRemove.length() : 0;
     }
 
     private static String findTaskTitle(JSONObject list, String taskId) {

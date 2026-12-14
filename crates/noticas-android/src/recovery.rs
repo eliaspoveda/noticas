@@ -48,8 +48,7 @@ fn write(dir: &Path, account: &str, copies: &[RecoveryCopy]) -> bool {
         return fs::remove_file(&p).is_ok() || !p.exists();
     }
     let Ok(s) = serde_json::to_string(copies) else { return false };
-    let tmp = p.with_extension("json.tmp");
-    fs::write(&tmp, s).is_ok() && fs::rename(&tmp, &p).is_ok()
+    crate::write_atomic(&p, s.as_bytes()).is_ok()
 }
 
 /// Keeps a copy of the list as this device has it. False when it couldn't be written.

@@ -106,4 +106,24 @@ public final class TaskAndNoteScreensTest {
         assertTrue("Manifest should include uiMode in configChanges", xml.contains("uiMode"));
         assertTrue("Manifest should include keyboard in configChanges", xml.contains("keyboard|"));
     }
+
+    @Test
+    public void wave4_buildImageRemoveActionUsesRemoveIdAndCountsLiveSyncedImages() throws Exception {
+        org.json.JSONArray imgs = new org.json.JSONArray()
+                .put(new org.json.JSONObject().put("id", "img-1").put("key", "k1"))
+                .put(new org.json.JSONObject().put("id", "img-2").put("key", "k2"));
+        org.json.JSONObject action = TaskAndNoteScreens.buildImageRemoveAction("task-1", imgs, 0);
+        assertEquals("task.images", action.getString("type"));
+        assertEquals("task-1", action.getString("id"));
+        assertEquals("img-1", action.getString("removeId"));
+        assertFalse(action.has("images"));
+
+        // Concurrently synced img-sync keeps remaining note image count non-zero even after local removes img-1.
+        org.json.JSONObject liveNote = new org.json.JSONObject().put("images", new org.json.JSONArray()
+                .put(new org.json.JSONObject().put("id", "img-1"))
+                .put(new org.json.JSONObject().put("id", "img-sync")));
+        java.util.Set<String> removed = new java.util.HashSet<>();
+        removed.add("img-1");
+        assertEquals(1, TaskAndNoteScreens.countRemainingNoteImages(liveNote, new org.json.JSONArray(), removed));
+    }
 }

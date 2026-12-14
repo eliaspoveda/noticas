@@ -1614,8 +1614,9 @@ function dropTaskFromCategory(carried, toListId, index, done, parentId) {
 }
 
 // Ctrl-click (⌘-click on a Mac) picks several tasks, or several lists, to move together: dragging one of them
-// brings the rest along. A plain click or Escape lets them go.
-const selection = { kind: null, ids: new Set() };
+// brings the rest along. Ctrl-Shift-click (⌘-Shift-click) adds every item from the last one picked to the one clicked,
+// as file managers do. A plain click or Escape lets them go.
+const selection = { kind: null, ids: new Set(), anchor: null };
 let pendingTaskBatch = null;
 let pendingListBatch = null;
 const selectionClass = { task: 'task-selected', list: 'list-selected' };
@@ -1636,19 +1637,42 @@ function paintSelection() {
   }
   if (!selection.ids.size) selection.kind = null;
 }
+function announceSelection(kind) {
+  const size = selection.ids.size;
+  announce(size ? `${size} ${kind === 'task' ? (size === 1 ? 'task' : 'tasks') : (size === 1 ? 'list' : 'lists')} selected.`
+    : 'Selection cleared.');
+}
 function toggleSelection(kind, id) {
   if (selection.kind !== kind) selection.ids.clear();
   selection.kind = kind;
   if (selection.ids.has(id)) selection.ids.delete(id);
   else selection.ids.add(id);
+  selection.anchor = selection.ids.has(id) ? id : null;
   paintSelection();
-  const size = selection.ids.size;
-  announce(size ? `${size} ${kind === 'task' ? (size === 1 ? 'task' : 'tasks') : (size === 1 ? 'list' : 'lists')} selected.`
-    : 'Selection cleared.');
+  announceSelection(kind);
+}
+// The items on screen, in board order, from the last one picked to `id`, both included, join the selection. With
+// nothing picked yet, or the anchor gone, it picks `id` alone and starts from there.
+function selectRange(kind, id) {
+  const board = app.querySelector('#board');
+  const elements = board ? [...board.querySelectorAll(kind === 'task' ? '[data-task]' : ':scope > .list')]
+    .filter(element => element.checkVisibility()) : [];
+  const ids = elements.map(element => kind === 'task' ? element.dataset.task : element.dataset.list);
+  const from = selection.kind === kind && selection.anchor !== null ? ids.indexOf(selection.anchor) : -1;
+  const to = ids.indexOf(id);
+  if (from < 0 || to < 0) {
+    if (!selection.ids.has(id)) toggleSelection(kind, id);
+    else selection.anchor = id;
+    return;
+  }
+  for (const rangeId of ids.slice(Math.min(from, to), Math.max(from, to) + 1)) selection.ids.add(rangeId);
+  paintSelection();
+  announceSelection(kind);
 }
 function clearSelection() {
   if (!selection.ids.size) return false;
   selection.ids.clear();
+  selection.anchor = null;
   paintSelection();
   return true;
 }
@@ -1683,19 +1707,20 @@ function selectionBatch(kind, id) {
 }
 document.addEventListener('click', event => {
   if (!selection.ids.size && !(event.ctrlKey || event.metaKey)) return;
-  if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey) {
     if (!event.shiftKey && !event.altKey) clearSelection();
     return;
   }
+  const pick = event.shiftKey ? selectRange : toggleSelection;
   const board = event.target.closest('#board');
   if (!board || dragController?.isDragging()) return;
   const card = event.target.closest('[data-task]');
   const head = !card && event.target.closest('.list-head');
   if (card && !event.target.closest('a, label, input, textarea, [data-action="task.menu"]')
       && !card.querySelector('.task-inline-input')) {
-    toggleSelection('task', card.dataset.task);
+    pick('task', card.dataset.task);
   } else if (head && !event.target.closest('[data-action], input')) {
-    toggleSelection('list', head.closest('.list').dataset.list);
+    pick('list', head.closest('.list').dataset.list);
   } else return;
   event.preventDefault();
   event.stopImmediatePropagation();

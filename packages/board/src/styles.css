@@ -4311,15 +4311,18 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   /* The name is set as the categories' names are, at the font's own line height and a pixel lower, so its capitals sit
      level with the middle of the mark and of Search's lens: at the header's line height of 1 they draw a pixel higher. */
   :root:not([data-platform="android"]) .sidebar-brand span {
-    line-height:normal; translate:0 1px; transition:opacity var(--duration-fast) var(--ease)
+    line-height:normal; translate:0 1px; transition:opacity var(--duration-fast) var(--ease),translate var(--duration-fast) var(--ease)
   }
   /* A name cut short reads as broken, so in a sidebar too narrow for it, between the mark and Search, the mark stands
      alone. The header's content stops short of Search, so the room it needs is the mark's 40px column and the name,
      about 4.2em in a monospace font. */
   @container (width < calc(40px + 4.6em)) {
-    :root:not([data-platform="android"]) .sidebar-brand span { opacity:0 }
+    :root:not([data-platform="android"]) .sidebar-brand span { opacity:0; translate:calc(-1 * var(--space-2)) 1px }
   }
-  :root:not([data-platform="android"])[data-sidebar="collapsed"] .sidebar-brand { opacity:0 }
+  /* Collapsed, Search takes the mark's column, so the mark shrinks away beneath it and the name tucks back into the
+     mark as it fades. */
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] .sidebar-brand svg { opacity:0; scale:.6 }
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] .sidebar-brand span { opacity:0; translate:calc(-1 * var(--space-2)) 1px }
   :root:not([data-platform="android"]) .category-navigation>[data-action="settings"] {
     grid-area:settings; justify-self:start; width:var(--control-md); min-width:var(--control-md); height:var(--control-md)
   }
@@ -4423,11 +4426,20 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) and (prefers-reduced-motion:no-preference) {
   :root:not([data-platform="android"]) .topbar { transition:width var(--duration-medium) var(--ease) }
   /* Names fade out as the sidebar starts to narrow and back in once it has nearly opened. */
-  :root:not([data-platform="android"]) :is(.category-tab .category-name,.category-add-row .category-name,.sidebar-brand,.topbar .category-navigation>[data-action="settings"]>span) {
+  :root:not([data-platform="android"]) :is(.category-tab .category-name,.category-add-row .category-name,.topbar .category-navigation>[data-action="settings"]>span) {
     transition:opacity var(--duration-fast) var(--ease) calc(var(--duration-medium) - var(--duration-fast))
   }
-  :root:not([data-platform="android"])[data-sidebar="collapsed"] :is(.category-tab .category-name,.category-add-row .category-name,.sidebar-brand,.topbar .category-navigation>[data-action="settings"]>span) {
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] :is(.category-tab .category-name,.category-add-row .category-name,.topbar .category-navigation>[data-action="settings"]>span) {
     transition:opacity var(--duration-fast) var(--ease)
+  }
+  /* Opening, the mark grows back as soon as Search has slid off it, and the name slides out of the mark once the
+     sidebar has room for it (the container query above); closing, the name tucks in at once and the mark shrinks as
+     Search arrives over it. */
+  :root:not([data-platform="android"]) .sidebar-brand svg {
+    transition:opacity var(--duration-fast) var(--ease) calc(var(--duration-medium) / 5),scale var(--duration-fast) var(--ease) calc(var(--duration-medium) / 5)
+  }
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] .sidebar-brand :is(svg,span) {
+    transition:opacity var(--duration-quick) var(--ease-exit),scale var(--duration-fast) var(--ease-exit),translate var(--duration-quick) var(--ease-exit)
   }
   /* New category's name fades in and out with the pointer at once, rather than waiting on the sidebar's width. */
   :root:not([data-platform="android"]):not([data-sidebar="collapsed"]) .category-add-row .category-name {

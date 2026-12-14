@@ -47,13 +47,6 @@ pub(super) const MAX_CAS_RETRIES: usize = 5;
 // How long a change of key that didn't go through waits before a sync tries it again (shared-lists.js ROTATE_AGAIN).
 pub(super) const ROTATE_AGAIN_MS: i64 = 10_000;
 
-/// What the board says when a shared list goes from it (the web's sharedListNotice), taken by the next board
-/// response as its `notices`.
-/// Each is `{ "message", "copies" }`: `copies` when a recovery copy was kept, for the toast's Show.
-pub(super) static GONE_NOTICES: std::sync::Mutex<Vec<Value>> = std::sync::Mutex::new(Vec::new());
-pub(super) static LAST_ROTATION: std::sync::Mutex<Option<HashMap<String, i64>>> =
-    std::sync::Mutex::new(None);
-
 pub fn open_account_key_bundle(
     acc: &AccountState,
     ws_key: &[u8; 32],
@@ -61,17 +54,15 @@ pub fn open_account_key_bundle(
     open_account_key_bundle_from_session(&acc.session, ws_key)
 }
 
+/// What the board says when a shared list goes from it (the web's sharedListNotice), taken by the next board
+/// response as its `notices`.
+/// Each is `{ "message", "copies" }`: `copies` when a recovery copy was kept, for the toast's Show.
 pub(crate) fn push_notice(n: Value) {
-    if let Ok(mut v) = GONE_NOTICES.lock() {
-        v.push(n);
-    }
+    crate::runtime::runtime().push_notice(n);
 }
 
 pub(crate) fn take_gone_notices() -> Vec<Value> {
-    GONE_NOTICES
-        .lock()
-        .map(|mut v| std::mem::take(&mut *v))
-        .unwrap_or_default()
+    crate::runtime::runtime().take_gone_notices()
 }
 
 /// The web's words for a shared list that went from the board, from the server's note of why.

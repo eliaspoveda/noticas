@@ -3,8 +3,8 @@ use super::invites::{invite_to_category_helper, invite_to_list_helper};
 use super::{
     find_cat_by_shared_id, find_cat_by_shared_id_mut, find_list_by_shared_id,
     find_list_by_shared_id_mut, format_share_http_error, open_account_key_bundle,
-    open_my_list_grant, push_notice, timestamp_ms, AccountKeyBundle, LAST_ROTATION,
-    MAX_CAS_RETRIES, ROTATE_AGAIN_MS,
+    open_my_list_grant, push_notice, timestamp_ms, AccountKeyBundle, MAX_CAS_RETRIES,
+    ROTATE_AGAIN_MS,
 };
 use crate::http::SupabaseClient;
 use crate::{AccountState, LocalStore};
@@ -35,15 +35,7 @@ pub(super) fn rotation_may_run(id: &str, now: i64) -> bool {
 
 /// Whether the background job `key` may run now, at most once every `every` ms, noting the run.
 pub(super) fn may_run(key: &str, every: i64, now: i64) -> bool {
-    let Ok(mut guard) = LAST_ROTATION.lock() else {
-        return true;
-    };
-    let map = guard.get_or_insert_with(HashMap::new);
-    if map.get(key).is_some_and(|t| now - t < every) {
-        return false;
-    }
-    map.insert(key.to_string(), now);
-    true
+    crate::runtime::runtime().may_run(key, every, now)
 }
 
 /// The people the owner's record marks as being removed (`removing`), whom a change of key leaves out.

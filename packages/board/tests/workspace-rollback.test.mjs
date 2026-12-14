@@ -32,7 +32,7 @@ test('the generation is authenticated, and other envelopes are refused', async (
   }
 });
 
-async function setup(t) {
+async function setup(t, { intercept } = {}) {
   const key = await newWorkspaceKey();
   const cloud = { row: null };
   cloud.write = async (workspace, generation = (cloud.row ? generationOf(cloud.row) : 0) + 1) => {
@@ -47,9 +47,12 @@ async function setup(t) {
         eq(field, value) { filters.set(field, value); return this; },
         select() { return this; },
         async maybeSingle() {
-          if (filters.has('revision') && filters.get('revision') !== cloud.row?.revision) return { data: null };
-          if (type === 'write') cloud.row = values;
-          return { data: cloud.row };
+          const miss = filters.has('revision') && filters.get('revision') !== cloud.row?.revision;
+          const result = !miss && type === 'write'
+            ? (cloud.row = values)
+            : miss ? null : cloud.row;
+          if (intercept) await intercept(type, values, filters);
+          return { data: result };
         },
       };
     };
@@ -103,7 +106,7 @@ async function setup(t) {
     assert.equal(sync.status.mode, 'synced', sync.status.detail);
     assert.equal(record().revision, cloud.row.revision);
   }
-  return { key, cloud, open, waitFor, waitForCloud, record };
+  return { key, cloud, open, waitFor, waitForCloud, record, storage, storageKey };
 }
 
 test('a device keeps its newer copy when the cloud is restored to an older snapshot', async t => {
@@ -299,4 +302,97 @@ test('each time the cloud copy is chosen, the device copy it replaces is kept as
   assert.equal(copies.length, 2);
   assert.ok(copies.some(ids => ids.has('first')), 'the copy replaced the second time is kept too');
   assert.ok(copies.some(ids => !ids.has('first') && !ids.has('second')));
+});
+
+test('adopt() invalidates in-flight upload() so stale responses cannot regress revision, generation, or record.base', async t => {
+  let holdWrite = null;
+  let resumeWrite = null;
+  const { cloud, open, waitFor, record, storage, storageKey } = await setup(t, {
+    async intercept(type) {
+      if (type === 'write' && holdWrite) {
+        await holdWrite;
+      }
+    },
+  });
+  const start = await cloud.write(exampleWorkspace(), 1);
+  const tab1 = await open({ workspace: exampleWorkspace(), revision: start.revision, generation: 1, pending: null, sent: null });
+  await waitFor(tab1, 'synced');
+
+  // Hold Tab 1's upload() write response on the wire after the server commits it.
+  holdWrite = new Promise(resolve => { resumeWrite = resolve; });
+  const tab1Work = add(tab1.workspace, 'tab1-stale');
+  assert.ok(tab1.saveWorkspace(tab1Work));
+  tab1.wake();
+  for (let i = 0; i < 100 && !record().sent; i++) await delay(5);
+  assert.ok(record().sent, 'Tab 1 upload has sent and is awaiting server response');
+
+  // Meanwhile Tab 2 saves a newer local change (with generation 5 and its own pending ID) to shared storage, and Tab 1 adopts it!
+  const tab2Work = add(exampleWorkspace(), 'tab2-newer');
+  const tab2Pending = crypto.randomUUID();
+  storage.setItem(storageKey, JSON.stringify({
+    workspace: tab2Work,
+    revision: start.revision,
+    generation: 5,
+    pending: tab2Pending,
+    sent: null,
+    base: { revision: start.revision, workspace: exampleWorkspace() },
+  }));
+  assert.equal(tab1.adopt(), true);
+  assert.equal(record().generation, 5);
+  assert.equal(record().pending, tab2Pending);
+
+  // Release Tab 1's stale suspended upload response!
+  const sentRevision = cloud.row.revision;
+  assert.notEqual(sentRevision, start.revision);
+  resumeWrite();
+  await delay(30);
+
+  // Tab 1's adopted revision, generation, and record.base MUST NOT be regressed or overwritten by the pre-adopt upload.
+  assert.notEqual(record().revision, sentRevision, 'stale pre-adopt upload must not call acknowledge()');
+  assert.equal(record().generation, 5);
+  assert.deepEqual(record().base, { revision: start.revision, workspace: exampleWorkspace() });
+  assert.ok(taskIds(tab1.workspace).has('tab2-newer'));
+});
+
+test('adopt() invalidates in-flight openCloud() so stale cloud snapshots cannot raise bogus conflicts', async t => {
+  let holdSnapshot = null;
+  let resumeSnapshot = null;
+  let captureReads = false;
+  const { cloud, open, waitFor, record, storage, storageKey } = await setup(t, {
+    async intercept(type, _values, filters) {
+      if (type === 'read' && captureReads && filters.has('revision') && holdSnapshot) {
+        await holdSnapshot;
+      }
+    },
+  });
+  const gen1 = await cloud.write(exampleWorkspace(), 1);
+  const tab1 = await open({ workspace: exampleWorkspace(), revision: gen1.revision, generation: 1, pending: null, sent: null });
+  await waitFor(tab1, 'synced');
+
+  // Cloud moves to gen 2; Tab 1 begins openCloud(gen2) and suspends on fetching the ciphertext.
+  const gen2Work = add(exampleWorkspace(), 'from-gen2');
+  await cloud.write(gen2Work, 2);
+  holdSnapshot = new Promise(resolve => { resumeSnapshot = resolve; });
+  captureReads = true;
+  tab1.wake();
+  await delay(20);
+
+  // While Tab 1 is mid-openCloud(gen2), Tab 2 already pulled/uploaded gen 5 and Tab 1 adopts gen 5!
+  const gen5Work = add(gen2Work, 'from-gen5');
+  const gen5 = await cloud.write(gen5Work, 5);
+  storage.setItem(storageKey, JSON.stringify({
+    workspace: gen5Work,
+    revision: gen5.revision,
+    generation: 5,
+    pending: null,
+    sent: null,
+  }));
+  assert.equal(tab1.adopt(), true);
+  captureReads = false;
+  resumeSnapshot();
+  await delay(30);
+
+  assert.equal(tab1.conflict, null, 'stale pre-adopt openCloud() response must not trigger older-generation conflict');
+  assert.equal(record().revision, gen5.revision);
+  assert.equal(record().generation, 5);
 });

@@ -528,6 +528,925 @@ pub(super) fn save_shared_list_with_retry(
     }
 }
 
+#[derive(Default)]
+struct SharedCategoryMeta {
+    list_keys: HashMap<String, HashMap<String, String>>,
+    epochs: HashMap<String, i64>,
+    aside_lists: Vec<(String, List)>,
+}
+
+struct SharedListRef {
+    board_list_id: String,
+    sid: String,
+    pin: SharedPin,
+    in_cat: bool,
+}
+
+struct ListHydrationEnv<'a> {
+    ctx: &'a SyncContext<'a>,
+    store: &'a FileRecordStore,
+    identity: Option<&'a MemberIdentity<'a>>,
+    cat_list_keys: &'a HashMap<String, HashMap<String, String>>,
+    cat_epochs: &'a HashMap<String, i64>,
+    ids_snapshot: &'a HashMap<String, String>,
+    synced: bool,
+    now: i64,
+}
+
+struct ListHydrationState<'a> {
+    workspace: &'a mut Workspace,
+    out: &'a mut HydratedSharedState,
+    notices: &'a mut Vec<String>,
+    rescue_ws_changed: &'a mut bool,
+    stuck_sids: &'a mut HashSet<String>,
+}
+
+struct CachedSharedList {
+    record: Option<Value>,
+    content: Option<Value>,
+    role: Option<String>,
+    key: Option<Zeroizing<[u8; 32]>>,
+    epoch: i64,
+    pending: Option<Value>,
+}
+
+struct PendingFlushContext<'a> {
+    list_ref: &'a SharedListRef,
+    short_lid: &'a str,
+    lrow: &'a SharedListRow,
+    lrow_val: &'a Value,
+    row_key: &'a [u8; 32],
+    row_epoch: i64,
+    save_key: Zeroizing<[u8; 32]>,
+    save_epoch: i64,
+    cached: Option<&'a Value>,
+    role: &'a Option<String>,
+}
+
+enum PendingPreMerge {
+    Ready {
+        to_upload: Value,
+        pre_overflow: Vec<Item>,
+    },
+    Done,
+}
+
+enum PendingFlushOutcome {
+    Done,
+    RefusedReadCloud,
+}
+
+fn resolve_category_key(
+    ctx: &SyncContext<'_>,
+    identity: Option<&MemberIdentity<'_>>,
+    sc_id: &str,
+    pin: &SharedPin,
+    epoch: i64,
+    cached: Option<&Value>,
+) -> Option<Zeroizing<[u8; 32]>> {
+    let mrow_q = format!(
+        "/rest/v1/noticas_category_members?category_id=eq.{sc_id}&user_id=eq.{}&select=category_id,user_id,epoch,role,wrapped_key,signature",
+        ctx.account.id
+    );
+    if let Ok(raw_mrows) = ctx.client.rest_get(ctx.token, &mrow_q) {
+        if let Some(mrow) =
+            CategoryMemberRow::vec_from_value(raw_mrows).and_then(|v| v.into_iter().next())
+        {
+            if let Some(identity) = identity {
+                if let Some((k, _, _)) = open_category_grant_from_row(
+                    identity,
+                    &CategoryGrantOpen {
+                        category_id: sc_id,
+                        owner_id: &pin.owner,
+                        signing_key: &pin.signing_key,
+                        floor: pin.epoch,
+                        fallback_epoch: epoch,
+                    },
+                    &mrow,
+                ) {
+                    return Some(k);
+                }
+            }
+        }
+    }
+    cached
+        .and_then(|r| r.get("key"))
+        .and_then(|v| v.as_str())
+        .and_then(import_list_key)
+}
+
+fn fetch_shared_category_content(
+    ctx: &SyncContext<'_>,
+    store: &FileRecordStore,
+    identity: Option<&MemberIdentity<'_>>,
+    sc_id: &str,
+    pin: &SharedPin,
+    cached: Option<&Value>,
+) -> Option<(i64, Value)> {
+    let crow_q = format!(
+        "/rest/v1/noticas_shared_categories?id=eq.{sc_id}&select=id,owner_id,epoch,revision,generation,ciphertext"
+    );
+    let raw_crows = ctx.client.rest_get(ctx.token, &crow_q).ok()?;
+    let crow = SharedCategoryRow::vec_from_value(raw_crows).and_then(|v| v.into_iter().next())?;
+    let epoch = crow.epoch.unwrap_or(1);
+    let ckey = resolve_category_key(ctx, identity, sc_id, pin, epoch, cached)?;
+    let dec = decrypt_and_read_category_row(&ckey, sc_id, &crow, epoch, pin.epoch)?;
+
+    let rec_name = format!("category.{sc_id}");
+    let prev_stamp = store.get(&rec_name).map(|e| e.stamp);
+    let _ = store.put(
+        &rec_name,
+        json!({
+            "content": dec.content,
+            "revision": dec.revision,
+            "generation": dec.generation,
+            "epoch": dec.epoch,
+            "key": export_list_key(&ckey),
+        }),
+        prev_stamp.as_deref(),
+    );
+    Some((dec.epoch, dec.content))
+}
+
+fn reconcile_shared_category_lists(
+    cat: &mut Category,
+    sc_id: &str,
+    pin: &SharedPin,
+    cat_epoch: i64,
+    cc: &Value,
+    meta: &mut SharedCategoryMeta,
+) {
+    let Some(entries) = cc.get("lists").and_then(|v| v.as_array()) else {
+        return;
+    };
+    let mut existing: HashMap<String, List> = HashMap::new();
+    let mut personal_unpromoted: Vec<List> = Vec::new();
+    for l in cat.lists.drain(..) {
+        if let Some(ref sid) = l.shared_id {
+            existing.insert(sid.clone(), l);
+        } else {
+            personal_unpromoted.push(l);
+        }
+    }
+    for entry in entries {
+        let Some(lid) = entry.get("id").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if let Some(keys_obj) = entry.get("keys").and_then(|v| v.as_object()) {
+            let mut kmap = HashMap::new();
+            for (ep, kv) in keys_obj {
+                if let Some(ks) = kv.as_str() {
+                    kmap.insert(ep.clone(), ks.to_string());
+                }
+            }
+            meta.list_keys.insert(lid.to_string(), kmap);
+        }
+        let list_ptr = existing.remove(lid).unwrap_or_else(|| List {
+            id: random_uuid(),
+            name: "Shared list".to_string(),
+            kind: None,
+            sort_order: None,
+            tasks: Vec::new(),
+            shared_id: Some(lid.to_string()),
+            shared: Some(
+                SharedPin {
+                    owner: pin.owner.clone(),
+                    signing_key: pin.signing_key.clone(),
+                    epoch: cat_epoch,
+                    members: None,
+                    viewer: None,
+                    category: Some(sc_id.to_string()),
+                    handed_over: None,
+                    extra: Default::default(),
+                }
+                .to_value(),
+            ),
+            reminders: None,
+            sharing: None,
+            unavailable: None,
+            ..Default::default()
+        });
+        cat.lists.push(list_ptr);
+    }
+    let room = LISTS_PER_CATEGORY_LIMIT.saturating_sub(cat.lists.len());
+    let mut overflow = if personal_unpromoted.len() > room {
+        personal_unpromoted.split_off(room)
+    } else {
+        Vec::new()
+    };
+    cat.lists.extend(personal_unpromoted);
+    for extra in overflow.drain(..) {
+        meta.aside_lists.push((cat.id.clone(), extra));
+    }
+}
+
+fn hydrate_single_shared_category(
+    ctx: &SyncContext<'_>,
+    store: &FileRecordStore,
+    identity: Option<&MemberIdentity<'_>>,
+    cat: &mut Category,
+    synced: bool,
+    meta: &mut SharedCategoryMeta,
+) {
+    let (Some(sc_id), Some(pin)) = (
+        cat.shared_category_id.clone(),
+        cat.shared_category.as_ref().and_then(SharedPin::from_value),
+    ) else {
+        return;
+    };
+    let rec_name = format!("category.{sc_id}");
+    let cached = store.get(&rec_name).map(|e| e.record);
+    let mut cat_content = cached.as_ref().and_then(|r| r.get("content")).cloned();
+    let mut cat_epoch = cached
+        .as_ref()
+        .and_then(|r| r.get("epoch"))
+        .and_then(|v| v.as_i64())
+        .unwrap_or(pin.epoch);
+
+    if synced {
+        if let Some((ep, content)) =
+            fetch_shared_category_content(ctx, store, identity, &sc_id, &pin, cached.as_ref())
+        {
+            cat_epoch = ep;
+            cat_content = Some(content);
+        }
+    }
+
+    let Some(ref cc) = cat_content else {
+        return;
+    };
+    meta.epochs.insert(sc_id.clone(), cat_epoch);
+    if let Some(name) = cc.get("name").and_then(|v| v.as_str()) {
+        cat.name = name.to_string();
+    }
+    if let Some(ic) = cc.get("icon").and_then(|v| v.as_str()) {
+        cat.icon = Some(ic.to_string());
+    }
+    reconcile_shared_category_lists(cat, &sc_id, &pin, cat_epoch, cc, meta);
+}
+
+fn hydrate_shared_categories(
+    ctx: &SyncContext<'_>,
+    store: &FileRecordStore,
+    identity: Option<&MemberIdentity<'_>>,
+    workspace: &mut Workspace,
+    synced: bool,
+) -> SharedCategoryMeta {
+    let mut meta = SharedCategoryMeta::default();
+    for cat in &mut workspace.categories {
+        hydrate_single_shared_category(ctx, store, identity, cat, synced, &mut meta);
+    }
+    meta
+}
+
+fn rescue_aside_category_lists(workspace: &mut Workspace, aside_lists: Vec<(String, List)>) {
+    if aside_lists.is_empty() {
+        return;
+    }
+    let now_aside = trusted_stamp(now_unix_ms());
+    for (src_cat_id, list) in aside_lists {
+        let mut placed = false;
+        for target_cat in &mut workspace.categories {
+            if !is_shared_category(target_cat)
+                && target_cat.lists.len() < LISTS_PER_CATEGORY_LIMIT
+            {
+                target_cat.lists.push(list.clone());
+                placed = true;
+                break;
+            }
+        }
+        if !placed {
+            let entity = serde_json::to_value(&list).unwrap_or(Value::Null);
+            workspace.trash.push(TrashEntry {
+                kind: "list".to_string(),
+                entity,
+                index: 0,
+                category_id: Some(src_cat_id),
+                list_id: None,
+                children: None,
+                deleted: Some(now_aside),
+                shared: None,
+                replaced: None,
+                ..Default::default()
+            });
+        }
+    }
+}
+
+fn collect_shared_list_refs(workspace: &Workspace) -> Vec<SharedListRef> {
+    let mut shared_refs = Vec::new();
+    for cat in &workspace.categories {
+        for list in &cat.lists {
+            if let (Some(sid), Some(pin)) = (
+                &list.shared_id,
+                list.shared.as_ref().and_then(SharedPin::from_value),
+            ) {
+                shared_refs.push(SharedListRef {
+                    board_list_id: list.id.clone(),
+                    sid: sid.clone(),
+                    pin,
+                    in_cat: in_shared_category(list),
+                });
+            }
+        }
+    }
+    shared_refs
+}
+
+fn load_cached_shared_list(
+    store: &FileRecordStore,
+    sid: &str,
+    pin: &SharedPin,
+    now: i64,
+) -> CachedSharedList {
+    // What this computer kept of a shared list is used only when it reads as a shared list. The folder may hold
+    // records another Noticas wrote, as the Node command line did, whose `pending` is a revision and not content:
+    // sent as content, it once replaced every list of a shared category with `null`.
+    let readable = |value: Option<&Value>| value.filter(|v| read_shared_list(v, now).is_ok()).cloned();
+    let record = store.get(sid).map(|e| e.record);
+    let content = readable(record.as_ref().and_then(|r| r.get("content")));
+    let mut role = record
+        .as_ref()
+        .and_then(|r| r.get("role"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    if role.is_none() && pin.is_viewer() {
+        role = Some("viewer".to_string());
+    }
+    let key = record
+        .as_ref()
+        .and_then(|r| r.get("key"))
+        .and_then(|v| v.as_str())
+        .and_then(import_list_key);
+    let epoch = record
+        .as_ref()
+        .and_then(|r| r.get("epoch"))
+        .and_then(|v| v.as_i64())
+        .unwrap_or(pin.epoch);
+    let pending = readable(record.as_ref().and_then(|r| r.get("pending")));
+    CachedSharedList {
+        record,
+        content,
+        role,
+        key,
+        epoch,
+        pending,
+    }
+}
+
+fn resolve_cloud_list_key(
+    env: &ListHydrationEnv<'_>,
+    list_ref: &SharedListRef,
+    epoch: i64,
+    cached_key: Option<Zeroizing<[u8; 32]>>,
+    cached_role: &mut Option<String>,
+) -> Option<Zeroizing<[u8; 32]>> {
+    let mut list_key = cached_key;
+    if list_ref.in_cat {
+        if let Some(k) = env
+            .cat_list_keys
+            .get(&list_ref.sid)
+            .and_then(|kmap| kmap.get(&epoch.to_string()))
+            .and_then(|ks| import_list_key(ks))
+        {
+            list_key = Some(k);
+        }
+        if cached_role.is_none() {
+            *cached_role = Some("editor".to_string());
+        }
+        return list_key;
+    }
+
+    let grant_q = format!(
+        "/rest/v1/noticas_list_members?list_id=eq.{}&user_id=eq.{}&select=list_id,user_id,epoch,role,wrapped_key,signature",
+        list_ref.sid, env.ctx.account.id
+    );
+    let Ok(raw_grows) = env.ctx.client.rest_get(env.ctx.token, &grant_q) else {
+        return list_key;
+    };
+    let Some(grow) = ListMemberRow::vec_from_value(raw_grows).and_then(|v| v.into_iter().next())
+    else {
+        return list_key;
+    };
+    let role = grow.role.as_deref().unwrap_or("editor");
+    *cached_role = Some(role.to_string());
+    if let Some(identity) = env.identity {
+        if let Some((k, _, _)) = open_list_grant_from_row(
+            identity,
+            &ListGrantOpen {
+                list_id: &list_ref.sid,
+                pin: &list_ref.pin,
+                fallback_epoch: epoch,
+            },
+            &grow,
+        ) {
+            list_key = Some(k);
+        }
+    }
+    list_key
+}
+
+fn resolve_save_key(
+    env: &ListHydrationEnv<'_>,
+    list_ref: &SharedListRef,
+    base_epoch: i64,
+    base_key: &Zeroizing<[u8; 32]>,
+) -> (i64, Zeroizing<[u8; 32]>) {
+    if list_ref.in_cat {
+        let sc_id = list_ref.pin.category.as_deref().unwrap_or("");
+        let target_ep = env.cat_epochs.get(sc_id).copied().unwrap_or(base_epoch);
+        if target_ep > base_epoch {
+            if let Some(nk) = env
+                .cat_list_keys
+                .get(&list_ref.sid)
+                .and_then(|km| km.get(&target_ep.to_string()))
+                .and_then(|ks| import_list_key(ks))
+            {
+                return (target_ep, nk);
+            }
+        }
+    }
+    (base_epoch, base_key.clone())
+}
+
+fn with_updated_row_meta(lrow_val: &Value, rev: &str, gen: u64, epoch: i64) -> Value {
+    let mut updated_row = lrow_val.clone();
+    if let Some(o) = updated_row.as_object_mut() {
+        o.insert("revision".to_string(), Value::String(rev.to_string()));
+        o.insert("generation".to_string(), Value::from(gen));
+        o.insert("epoch".to_string(), Value::from(epoch));
+    }
+    updated_row
+}
+
+fn commit_clean_shared_list(
+    store: &FileRecordStore,
+    sid: &str,
+    content: Value,
+    meta: &SharedRecordMeta<'_>,
+    out: &mut HydratedSharedState,
+) {
+    put_clean_shared_record(store, sid, &content, meta);
+    out.keys
+        .insert(sid.to_string(), (Zeroizing::new(*meta.key), meta.epoch));
+    if let Some(r) = meta.role.clone() {
+        out.roles.insert(sid.to_string(), r);
+    }
+    out.contents.insert(sid.to_string(), content);
+}
+
+fn prepare_pending_upload(
+    env: &ListHydrationEnv<'_>,
+    flush: &PendingFlushContext<'_>,
+    pend: &Value,
+    state: &mut ListHydrationState<'_>,
+) -> PendingPreMerge {
+    let sid = &flush.list_ref.sid;
+    let rev = flush.lrow.revision.as_deref().unwrap_or("");
+    let gen = flush.lrow.generation.unwrap_or(1);
+    let cached_rev = flush
+        .cached
+        .and_then(|r| r.get("revision"))
+        .and_then(|v| v.as_str());
+    let cached_gen = flush
+        .cached
+        .and_then(|r| r.get("generation"))
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let cached_base = flush.cached.and_then(|r| r.get("base"));
+
+    if cached_rev == Some(rev) || gen < cached_gen {
+        return PendingPreMerge::Ready {
+            to_upload: pend.clone(),
+            pre_overflow: Vec::new(),
+        };
+    }
+
+    let Some(dec) = decrypt_and_read_list_row(
+        flush.row_key,
+        sid,
+        flush.lrow,
+        flush.row_epoch,
+        flush.list_ref.pin.epoch,
+        env.now,
+    ) else {
+        state.stuck_sids.insert(sid.clone());
+        return PendingPreMerge::Done;
+    };
+    let clean_cloud = dec.content;
+    let pre_merged = merge_shared_list(cached_base, pend, &clean_cloud, env.now);
+    if !pre_merged.clashes.is_empty() {
+        state.notices.push(format!(
+            "Someone else changed the same item in the shared list {} while your edit was waiting, so your text was kept in the trash to restore.",
+            flush.short_lid
+        ));
+    }
+
+    let meta = SharedRecordMeta {
+        revision: rev,
+        generation: gen,
+        epoch: flush.row_epoch,
+        role: flush.role,
+        key: flush.row_key,
+    };
+    match pre_merged.content {
+        None => {
+            let bpath = backup_shared_value_as_not_uploaded(
+                env.ctx.folder,
+                flush.short_lid,
+                pend,
+                env.now,
+            );
+            state.notices.push(format!(
+                "The waiting change to the shared list {} could not be combined with changes made since, so it was not kept. This computer’s copy is in {bpath}.",
+                flush.short_lid
+            ));
+            let rescue = OverflowRescue {
+                sid,
+                short_lid: flush.short_lid,
+                cloud_content: &clean_cloud,
+                overflow: &pre_merged.overflow,
+                now: env.now,
+            };
+            if rescue_shared_overflow(env.ctx.folder, &rescue, state.workspace, state.notices) {
+                *state.rescue_ws_changed = true;
+            }
+            commit_clean_shared_list(env.store, sid, clean_cloud, &meta, state.out);
+            PendingPreMerge::Done
+        }
+        Some(mc) if mc == clean_cloud && flush.save_epoch <= flush.row_epoch => {
+            let rescue = OverflowRescue {
+                sid,
+                short_lid: flush.short_lid,
+                cloud_content: &clean_cloud,
+                overflow: &pre_merged.overflow,
+                now: env.now,
+            };
+            if rescue_shared_overflow(env.ctx.folder, &rescue, state.workspace, state.notices) {
+                *state.rescue_ws_changed = true;
+            }
+            commit_clean_shared_list(env.store, sid, clean_cloud, &meta, state.out);
+            PendingPreMerge::Done
+        }
+        Some(mc) => PendingPreMerge::Ready {
+            to_upload: mc,
+            pre_overflow: pre_merged.overflow,
+        },
+    }
+}
+
+fn flush_pending_shared_list(
+    env: &ListHydrationEnv<'_>,
+    flush: &PendingFlushContext<'_>,
+    pend: Value,
+    state: &mut ListHydrationState<'_>,
+) -> PendingFlushOutcome {
+    let PendingPreMerge::Ready {
+        to_upload,
+        pre_overflow,
+    } = prepare_pending_upload(env, flush, &pend, state)
+    else {
+        return PendingFlushOutcome::Done;
+    };
+
+    let sid = &flush.list_ref.sid;
+    let rev = flush.lrow.revision.as_deref().unwrap_or("");
+    let gen = flush.lrow.generation.unwrap_or(1);
+    let save_req = SharedListSaveRequest {
+        sid,
+        short_lid: flush.short_lid,
+        row_key: flush.row_key,
+        row_epoch: flush.row_epoch,
+        save_key: &flush.save_key,
+        save_epoch: flush.save_epoch,
+        cat_list_keys: env.cat_list_keys.get(sid),
+        floor: flush.list_ref.pin.epoch,
+        expected_rev: rev,
+        expected_gen: gen,
+        base_for_merge: flush.cached.and_then(|r| r.get("base")),
+        to_upload: &to_upload,
+        orig_pending: &pend,
+        now: env.now,
+    };
+
+    match save_shared_list_with_retry(env.ctx.client, env.ctx.token, env.ctx.folder, &save_req) {
+        SharedSaveOutcome::Saved {
+            content: saved_c,
+            revision: saved_rev,
+            generation: saved_gen,
+            overflow,
+            clashes,
+            retried,
+        } => {
+            let final_overflow = if retried { overflow } else { pre_overflow };
+            if clashes > 0 {
+                state.notices.push(format!(
+                    "Someone else changed the same item in the shared list {} while your edit was waiting, so your text was kept in the trash to restore.",
+                    flush.short_lid
+                ));
+            }
+            let rescue = OverflowRescue {
+                sid,
+                short_lid: flush.short_lid,
+                cloud_content: &saved_c,
+                overflow: &final_overflow,
+                now: env.now,
+            };
+            if rescue_shared_overflow(env.ctx.folder, &rescue, state.workspace, state.notices) {
+                *state.rescue_ws_changed = true;
+            }
+            state.out.rows.insert(
+                sid.clone(),
+                with_updated_row_meta(flush.lrow_val, &saved_rev, saved_gen, flush.save_epoch),
+            );
+            let meta = SharedRecordMeta {
+                revision: &saved_rev,
+                generation: saved_gen,
+                epoch: flush.save_epoch,
+                role: flush.role,
+                key: &flush.save_key,
+            };
+            commit_clean_shared_list(env.store, sid, saved_c, &meta, state.out);
+            state
+                .out
+                .save_keys
+                .insert(sid.clone(), (flush.save_key.clone(), flush.save_epoch));
+            PendingFlushOutcome::Done
+        }
+        SharedSaveOutcome::LostAdoptCloud {
+            cloud,
+            revision: saved_rev,
+            generation: saved_gen,
+            epoch: adopted_ep,
+            key: adopted_key,
+            overflow,
+            backup_path,
+        } => {
+            state.notices.push(format!(
+                "The waiting change to the shared list {} could not be combined with changes made since, so it was not kept. This computer’s copy is in {backup_path}.",
+                flush.short_lid
+            ));
+            let rescue = OverflowRescue {
+                sid,
+                short_lid: flush.short_lid,
+                cloud_content: &cloud,
+                overflow: &overflow,
+                now: env.now,
+            };
+            if rescue_shared_overflow(env.ctx.folder, &rescue, state.workspace, state.notices) {
+                *state.rescue_ws_changed = true;
+            }
+            state.out.rows.insert(
+                sid.clone(),
+                with_updated_row_meta(flush.lrow_val, &saved_rev, saved_gen, adopted_ep),
+            );
+            let meta = SharedRecordMeta {
+                revision: &saved_rev,
+                generation: saved_gen,
+                epoch: adopted_ep,
+                role: flush.role,
+                key: &adopted_key,
+            };
+            commit_clean_shared_list(env.store, sid, cloud, &meta, state.out);
+            PendingFlushOutcome::Done
+        }
+        SharedSaveOutcome::PendingKept { .. } => {
+            // Preserve existing pending + base record untouched and mark list unavailable
+            state.stuck_sids.insert(sid.clone());
+            PendingFlushOutcome::Done
+        }
+        SharedSaveOutcome::Refused42501 => {
+            env.store.remove(sid);
+            state.notices.push(format!(
+                "The server refused the changes to the shared list {} that earlier commands left waiting on this computer, so they are not in the list. The list is read again with the next command.",
+                flush.short_lid
+            ));
+            PendingFlushOutcome::RefusedReadCloud
+        }
+    }
+}
+
+/// Hydrates a single shared list from the cloud when online. Returns `true` if
+/// hydration for this list is already complete (skipping cached-state fallback).
+fn hydrate_cloud_shared_list(
+    env: &ListHydrationEnv<'_>,
+    list_ref: &SharedListRef,
+    cached: &mut CachedSharedList,
+    state: &mut ListHydrationState<'_>,
+) -> bool {
+    if !env.synced {
+        return false;
+    }
+    let sid = &list_ref.sid;
+    let list_q = format!(
+        "/rest/v1/noticas_shared_lists?id=eq.{sid}&select=id,owner_id,epoch,revision,generation,ciphertext"
+    );
+    let Ok(Value::Array(lrows)) = env.ctx.client.rest_get(env.ctx.token, &list_q) else {
+        return false;
+    };
+    let Some(lrow_val) = lrows.first() else {
+        return false;
+    };
+    let Some(lrow) = SharedListRow::from_value(lrow_val) else {
+        return true;
+    };
+    state.out.rows.insert(sid.clone(), lrow_val.clone());
+
+    let epoch = lrow.epoch.unwrap_or(1);
+    cached.epoch = epoch;
+    cached.key = resolve_cloud_list_key(env, list_ref, epoch, cached.key.take(), &mut cached.role);
+
+    let Some(ref k) = cached.key else {
+        return false;
+    };
+    let short = short_of(env.ids_snapshot, &list_ref.board_list_id);
+    let (save_epoch, save_key) = resolve_save_key(env, list_ref, epoch, k);
+    state
+        .out
+        .save_keys
+        .insert(sid.clone(), (save_key.clone(), save_epoch));
+
+    // First flush any pending local change from an earlier command
+    if let Some(pend) = cached.pending.take() {
+        let flush = PendingFlushContext {
+            list_ref,
+            short_lid: &short,
+            lrow: &lrow,
+            lrow_val,
+            row_key: k,
+            row_epoch: epoch,
+            save_key,
+            save_epoch,
+            cached: cached.record.as_ref(),
+            role: &cached.role,
+        };
+        if matches!(
+            flush_pending_shared_list(env, &flush, pend, state),
+            PendingFlushOutcome::Done
+        ) {
+            return true;
+        }
+    }
+
+    // The server's copy decides: one that can't be opened or read leaves the list unavailable,
+    // never shown or saved from what this computer kept.
+    cached.content = None;
+    if let Some(dec) =
+        decrypt_and_read_list_row(k, sid, &lrow, epoch, list_ref.pin.epoch, env.now)
+    {
+        state.out.keys.insert(sid.clone(), (k.clone(), dec.epoch));
+        cached.content = Some(dec.content.clone());
+        let meta = SharedRecordMeta {
+            revision: &dec.revision,
+            generation: dec.generation,
+            epoch: dec.epoch,
+            role: &cached.role,
+            key: k,
+        };
+        put_clean_shared_record(env.store, sid, &dec.content, &meta);
+    }
+    false
+}
+
+fn populate_hydrated_list_state(
+    env: &ListHydrationEnv<'_>,
+    list_ref: &SharedListRef,
+    cached: CachedSharedList,
+    state: &mut ListHydrationState<'_>,
+) {
+    let sid = &list_ref.sid;
+    if let Some(k) = cached.key {
+        state
+            .out
+            .keys
+            .entry(sid.clone())
+            .or_insert((k.clone(), cached.epoch));
+        let (save_ep, save_k) = resolve_save_key(env, list_ref, cached.epoch, &k);
+        state
+            .out
+            .save_keys
+            .entry(sid.clone())
+            .or_insert((save_k, save_ep));
+    }
+    if let Some(r) = cached.role {
+        state.out.roles.insert(sid.clone(), r);
+    }
+    if !state.stuck_sids.contains(sid) {
+        if let Some(c) = cached.content {
+            state.out.contents.insert(sid.clone(), c);
+        }
+    }
+}
+
+fn hydrate_single_shared_list(
+    env: &ListHydrationEnv<'_>,
+    list_ref: &SharedListRef,
+    state: &mut ListHydrationState<'_>,
+) {
+    let mut cached = load_cached_shared_list(env.store, &list_ref.sid, &list_ref.pin, env.now);
+    if hydrate_cloud_shared_list(env, list_ref, &mut cached, state) {
+        return;
+    }
+    populate_hydrated_list_state(env, list_ref, cached, state);
+}
+
+fn hydrate_shared_lists(
+    env: &ListHydrationEnv<'_>,
+    shared_refs: &[SharedListRef],
+    state: &mut ListHydrationState<'_>,
+) {
+    for list_ref in shared_refs {
+        hydrate_single_shared_list(env, list_ref, state);
+    }
+}
+
+fn apply_hydrated_content_to_list(
+    cat_id: &str,
+    sid: &str,
+    list: &mut List,
+    content: &Value,
+    shared_trash: &mut Vec<TrashEntry>,
+) {
+    if let Some(name) = content.get("name").and_then(|v| v.as_str()) {
+        list.name = name.to_string();
+    }
+    list.kind = content
+        .get("kind")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    if let Some(tasks_val) = content.get("tasks") {
+        if let Ok(mut tasks) = serde_json::from_value::<Vec<Item>>(tasks_val.clone()) {
+            if let Some(ref rems) = list.reminders {
+                for task in &mut tasks {
+                    if let Some(rval) = rems.get(&task.id) {
+                        if let Ok(r) = serde_json::from_value(rval.clone()) {
+                            task.reminder = Some(r);
+                        }
+                    }
+                }
+            }
+            list.tasks = tasks;
+        }
+    }
+    if let Some(del_arr) = content.get("trash").and_then(|v| v.as_array()) {
+        for d in del_arr {
+            let Some(ent) = d.get("entity") else {
+                continue;
+            };
+            let children = d
+                .get("children")
+                .and_then(|c| serde_json::from_value(c.clone()).ok());
+            let deleted = d.get("deleted").and_then(|v| v.as_i64());
+            let index = d.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+            shared_trash.push(TrashEntry {
+                kind: "task".to_string(),
+                entity: ent.clone(),
+                index,
+                category_id: Some(cat_id.to_string()),
+                list_id: Some(list.id.clone()),
+                children,
+                deleted,
+                shared: Some(sid.to_string()),
+                replaced: d.get("replaced").cloned(),
+                ..Default::default()
+            });
+        }
+    }
+    list.unavailable = None;
+}
+
+fn apply_hydrated_shared_lists_to_workspace(
+    workspace: &mut Workspace,
+    contents: &HashMap<String, Value>,
+    stuck_sids: &HashSet<String>,
+) {
+    let mut shared_trash: Vec<TrashEntry> = Vec::new();
+    for cat in &mut workspace.categories {
+        let cat_id = cat.id.clone();
+        for list in &mut cat.lists {
+            let Some(sid) = list.shared_id.clone() else {
+                continue;
+            };
+            if stuck_sids.contains(&sid) {
+                list.tasks = Vec::new();
+                list.unavailable = Some(UNAVAILABLE_MSG.to_string());
+                continue;
+            }
+            if let Some(content) = contents.get(&sid) {
+                apply_hydrated_content_to_list(&cat_id, &sid, list, content, &mut shared_trash);
+            } else {
+                list.tasks = Vec::new();
+                list.unavailable = Some(UNAVAILABLE_MSG.to_string());
+            }
+        }
+    }
+    if !shared_trash.is_empty() {
+        workspace.trash.retain(|e| e.shared.is_none());
+        workspace.trash.extend(shared_trash);
+        workspace.trash.sort_by_key(|e| e.deleted.unwrap_or(0));
+    }
+}
+
 pub(super) fn hydrate_shared_state(
     ctx: &SyncContext<'_>,
     workspace: &mut Workspace,
@@ -551,706 +1470,50 @@ pub(super) fn hydrate_shared_state(
         (Some(p), Some(pr)) => open_account_private_key(ctx.workspace_key, p, pr).ok(),
         _ => None,
     };
+    let identity = match (my_pub, my_secret.as_ref()) {
+        (Some(public_key), Some(private_key)) => Some(MemberIdentity {
+            user_id: &ctx.account.id,
+            public_key,
+            private_key,
+        }),
+        _ => None,
+    };
 
     // 1. Hydrate shared categories first so we collect list keys and epochs from each category's content
-    let mut category_list_keys: HashMap<String, HashMap<String, String>> = HashMap::new();
-    let mut cat_epochs: HashMap<String, i64> = HashMap::new();
-    let mut aside_lists: Vec<(String, List)> = Vec::new();
-    for cat in &mut workspace.categories {
-        let (Some(sc_id), Some(pin)) = (
-            cat.shared_category_id.clone(),
-            cat.shared_category.as_ref().and_then(SharedPin::from_value),
-        ) else {
-            continue;
-        };
-        let rec_name = format!("category.{sc_id}");
-        let cached = store.get(&rec_name).map(|e| e.record);
-        let mut cat_content = cached.as_ref().and_then(|r| r.get("content")).cloned();
-        let mut cat_epoch = cached
-            .as_ref()
-            .and_then(|r| r.get("epoch"))
-            .and_then(|v| v.as_i64())
-            .unwrap_or(pin.epoch);
+    let cat_meta = hydrate_shared_categories(ctx, &store, identity.as_ref(), workspace, synced);
+    rescue_aside_category_lists(workspace, cat_meta.aside_lists);
 
-        if synced {
-            let crow_q = format!(
-                "/rest/v1/noticas_shared_categories?id=eq.{sc_id}&select=id,owner_id,epoch,revision,generation,ciphertext"
-            );
-            let mrow_q = format!(
-                "/rest/v1/noticas_category_members?category_id=eq.{sc_id}&user_id=eq.{}&select=category_id,user_id,epoch,role,wrapped_key,signature",
-                ctx.account.id
-            );
-            if let Ok(raw_crows) = ctx.client.rest_get(ctx.token, &crow_q) {
-                if let Some(crow) = SharedCategoryRow::vec_from_value(raw_crows)
-                    .and_then(|v| v.into_iter().next())
-                {
-                    let epoch = crow.epoch.unwrap_or(1);
-                    let floor = pin.epoch;
-                    let mut ckey: Option<Zeroizing<[u8; 32]>> = None;
-
-                    if let Ok(raw_mrows) = ctx.client.rest_get(ctx.token, &mrow_q) {
-                        if let Some(mrow) = CategoryMemberRow::vec_from_value(raw_mrows)
-                            .and_then(|v| v.into_iter().next())
-                        {
-                            if let (Some(sk), Some(mp)) = (my_secret.as_ref(), my_pub) {
-                                if let Some((k, _, _)) = open_category_grant_from_row(
-                                    &MemberIdentity {
-                                        user_id: &ctx.account.id,
-                                        public_key: mp,
-                                        private_key: sk,
-                                    },
-                                    &CategoryGrantOpen {
-                                        category_id: &sc_id,
-                                        owner_id: &pin.owner,
-                                        signing_key: &pin.signing_key,
-                                        floor,
-                                        fallback_epoch: epoch,
-                                    },
-                                    &mrow,
-                                ) {
-                                    ckey = Some(k);
-                                }
-                            }
-                        }
-                    }
-                    if ckey.is_none() {
-                        if let Some(kstr) = cached
-                            .as_ref()
-                            .and_then(|r| r.get("key"))
-                            .and_then(|v| v.as_str())
-                        {
-                            ckey = import_list_key(kstr);
-                        }
-                    }
-                    if let Some(k) = ckey {
-                        if let Some(dec) =
-                            decrypt_and_read_category_row(&k, &sc_id, &crow, epoch, floor)
-                        {
-                            cat_epoch = dec.epoch;
-                            cat_content = Some(dec.content.clone());
-                            let prev_stamp = store.get(&rec_name).map(|e| e.stamp);
-                            let _ = store.put(
-                                &rec_name,
-                                json!({
-                                    "content": dec.content,
-                                    "revision": dec.revision,
-                                    "generation": dec.generation,
-                                    "epoch": dec.epoch,
-                                    "key": export_list_key(&k),
-                                }),
-                                prev_stamp.as_deref(),
-                            );
-                        }
-                    }
-                }
-            }
-        }
-
-        if let Some(ref cc) = cat_content {
-            cat_epochs.insert(sc_id.clone(), cat_epoch);
-            if let Some(name) = cc.get("name").and_then(|v| v.as_str()) {
-                cat.name = name.to_string();
-            }
-            if let Some(ic) = cc.get("icon").and_then(|v| v.as_str()) {
-                cat.icon = Some(ic.to_string());
-            }
-            if let Some(entries) = cc.get("lists").and_then(|v| v.as_array()) {
-                let mut existing: HashMap<String, List> = HashMap::new();
-                let mut personal_unpromoted: Vec<List> = Vec::new();
-                for l in cat.lists.drain(..) {
-                    if let Some(ref sid) = l.shared_id {
-                        existing.insert(sid.clone(), l);
-                    } else {
-                        personal_unpromoted.push(l);
-                    }
-                }
-                for entry in entries {
-                    let Some(lid) = entry.get("id").and_then(|v| v.as_str()) else {
-                        continue;
-                    };
-                    if let Some(keys_obj) = entry.get("keys").and_then(|v| v.as_object()) {
-                        let mut kmap = HashMap::new();
-                        for (ep, kv) in keys_obj {
-                            if let Some(ks) = kv.as_str() {
-                                kmap.insert(ep.clone(), ks.to_string());
-                            }
-                        }
-                        category_list_keys.insert(lid.to_string(), kmap);
-                    }
-                    let list_ptr = existing.remove(lid).unwrap_or_else(|| List {
-                        id: random_uuid(),
-                        name: "Shared list".to_string(),
-                        kind: None,
-                        sort_order: None,
-                        tasks: Vec::new(),
-                        shared_id: Some(lid.to_string()),
-                        shared: Some(
-                            SharedPin {
-                                owner: pin.owner.clone(),
-                                signing_key: pin.signing_key.clone(),
-                                epoch: cat_epoch,
-                                members: None,
-                                viewer: None,
-                                category: Some(sc_id.clone()),
-                                handed_over: None,
-                                extra: Default::default(),
-                            }
-                            .to_value(),
-                        ),
-                        reminders: None,
-                        sharing: None,
-                        unavailable: None,
-                        ..Default::default()
-                    });
-                    cat.lists.push(list_ptr);
-                }
-                let room = LISTS_PER_CATEGORY_LIMIT.saturating_sub(cat.lists.len());
-                let mut overflow = if personal_unpromoted.len() > room {
-                    personal_unpromoted.split_off(room)
-                } else {
-                    Vec::new()
-                };
-                cat.lists.extend(personal_unpromoted);
-                for extra in overflow.drain(..) {
-                    aside_lists.push((cat.id.clone(), extra));
-                }
-            }
-        }
-    }
-    if !aside_lists.is_empty() {
-        let now_aside = trusted_stamp(now_unix_ms());
-        for (src_cat_id, list) in aside_lists {
-            let mut placed = false;
-            for target_cat in &mut workspace.categories {
-                if !is_shared_category(target_cat)
-                    && target_cat.lists.len() < LISTS_PER_CATEGORY_LIMIT
-                {
-                    target_cat.lists.push(list.clone());
-                    placed = true;
-                    break;
-                }
-            }
-            if !placed {
-                let entity = serde_json::to_value(&list).unwrap_or(Value::Null);
-                workspace.trash.push(TrashEntry {
-                    kind: "list".to_string(),
-                    entity,
-                    index: 0,
-                    category_id: Some(src_cat_id),
-                    list_id: None,
-                    children: None,
-                    deleted: Some(now_aside),
-                    shared: None,
-                    replaced: None,
-                    ..Default::default()
-                });
-            }
-        }
-    }
-
-    // 2. Collect all shared lists (standalone + inside shared categories)
+    // 2. Collect and hydrate all shared lists (standalone + inside shared categories)
     let ids_snapshot = short_ids(workspace);
-    let mut shared_refs: Vec<(String, String, SharedPin, bool)> = Vec::new();
-    for cat in &workspace.categories {
-        for list in &cat.lists {
-            if let (Some(sid), Some(pin)) = (
-                &list.shared_id,
-                list.shared.as_ref().and_then(SharedPin::from_value),
-            ) {
-                shared_refs.push((list.id.clone(), sid.clone(), pin, in_shared_category(list)));
-            }
-        }
-    }
+    let shared_refs = collect_shared_list_refs(workspace);
     if shared_refs.is_empty() {
         return out;
     }
 
     let now = trusted_stamp(now_unix_ms());
-    let mut stuck_sids: HashSet<String> = HashSet::new();
-
-    // What this computer kept of a shared list is used only when it reads as a shared list. The folder may hold
-    // records another Noticas wrote, as the Node command line did, whose `pending` is a revision and not content:
-    // sent as content, it once replaced every list of a shared category with `null`.
-    let readable = |value: Option<&Value>| value.filter(|v| read_shared_list(v, now).is_ok()).cloned();
-    for (board_list_id, sid, pin, in_cat) in &shared_refs {
-        let cached = store.get(sid).map(|e| e.record);
-        let mut content = readable(cached.as_ref().and_then(|r| r.get("content")));
-        let mut cached_role = cached
-            .as_ref()
-            .and_then(|r| r.get("role"))
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string());
-        if cached_role.is_none() && pin.is_viewer() {
-            cached_role = Some("viewer".to_string());
-        }
-        let mut list_key: Option<Zeroizing<[u8; 32]>> = cached
-            .as_ref()
-            .and_then(|r| r.get("key"))
-            .and_then(|v| v.as_str())
-            .and_then(import_list_key);
-        let mut epoch_val = cached
-            .as_ref()
-            .and_then(|r| r.get("epoch"))
-            .and_then(|v| v.as_i64())
-            .unwrap_or(pin.epoch);
-
-        let mut pending_content = readable(cached.as_ref().and_then(|r| r.get("pending")));
-
-        if synced {
-            let list_q = format!(
-                "/rest/v1/noticas_shared_lists?id=eq.{sid}&select=id,owner_id,epoch,revision,generation,ciphertext"
-            );
-            if let Ok(Value::Array(lrows)) = ctx.client.rest_get(ctx.token, &list_q) {
-                if let Some(lrow_val) = lrows.first() {
-                    let Some(lrow) = SharedListRow::from_value(lrow_val) else {
-                        continue;
-                    };
-                    out.rows.insert(sid.clone(), lrow_val.clone());
-                    let epoch = lrow.epoch.unwrap_or(1);
-                    epoch_val = epoch;
-                    let floor = pin.epoch;
-
-                    if *in_cat {
-                        if let Some(kmap) = category_list_keys.get(sid) {
-                            if let Some(ks) = kmap.get(&epoch.to_string()) {
-                                if let Some(k) = import_list_key(ks) {
-                                    list_key = Some(k);
-                                }
-                            }
-                        }
-                        if cached_role.is_none() {
-                            cached_role = Some("editor".to_string());
-                        }
-                    } else {
-                        let grant_q = format!(
-                            "/rest/v1/noticas_list_members?list_id=eq.{sid}&user_id=eq.{}&select=list_id,user_id,epoch,role,wrapped_key,signature",
-                            ctx.account.id
-                        );
-                        if let Ok(raw_grows) = ctx.client.rest_get(ctx.token, &grant_q) {
-                            if let Some(grow) = ListMemberRow::vec_from_value(raw_grows)
-                                .and_then(|v| v.into_iter().next())
-                            {
-                                let role = grow.role.as_deref().unwrap_or("editor");
-                                cached_role = Some(role.to_string());
-                                if let (Some(sk), Some(mp)) = (my_secret.as_ref(), my_pub) {
-                                    if let Some((k, _, _)) = open_list_grant_from_row(
-                                        &MemberIdentity {
-                                            user_id: &ctx.account.id,
-                                            public_key: mp,
-                                            private_key: sk,
-                                        },
-                                        &ListGrantOpen {
-                                            list_id: sid,
-                                            pin,
-                                            fallback_epoch: epoch,
-                                        },
-                                        &grow,
-                                    ) {
-                                        list_key = Some(k);
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if let Some(ref k) = list_key {
-                        let rev = lrow.revision.as_deref().unwrap_or("");
-                        let gen = lrow.generation.unwrap_or(1);
-                        let short = short_of(&ids_snapshot, board_list_id);
-                        let (save_epoch, save_key) = if *in_cat {
-                            let sc_id = pin.category.as_deref().unwrap_or("");
-                            let target_ep = cat_epochs.get(sc_id).copied().unwrap_or(epoch);
-                            if target_ep > epoch {
-                                if let Some(nk) = category_list_keys
-                                    .get(sid)
-                                    .and_then(|km| km.get(&target_ep.to_string()))
-                                    .and_then(|ks| import_list_key(ks))
-                                {
-                                    (target_ep, nk)
-                                } else {
-                                    (epoch, k.clone())
-                                }
-                            } else {
-                                (epoch, k.clone())
-                            }
-                        } else {
-                            (epoch, k.clone())
-                        };
-                        out.save_keys
-                            .insert(sid.clone(), (save_key.clone(), save_epoch));
-
-                        // First flush any pending local change from an earlier command
-                        if let Some(pend) = pending_content.take() {
-                            let cached_rev = cached
-                                .as_ref()
-                                .and_then(|r| r.get("revision"))
-                                .and_then(|v| v.as_str());
-                            let cached_gen = cached
-                                .as_ref()
-                                .and_then(|r| r.get("generation"))
-                                .and_then(|v| v.as_u64())
-                                .unwrap_or(0);
-                            let cached_base = cached.as_ref().and_then(|r| r.get("base"));
-
-                            let mut pre_overflow: Vec<Item> = Vec::new();
-                            let mut to_upload = pend.clone();
-                            let mut handled_already = false;
-
-                            if cached_rev != Some(rev) && gen >= cached_gen {
-                                let Some(dec) =
-                                    decrypt_and_read_list_row(k, sid, &lrow, epoch, floor, now)
-                                else {
-                                    stuck_sids.insert(sid.clone());
-                                    continue;
-                                };
-                                let clean_cloud = dec.content;
-                                let pre_merged =
-                                    merge_shared_list(cached_base, &pend, &clean_cloud, now);
-                                if !pre_merged.clashes.is_empty() {
-                                    notices.push(format!(
-                                        "Someone else changed the same item in the shared list {short} while your edit was waiting, so your text was kept in the trash to restore."
-                                    ));
-                                }
-                                match pre_merged.content {
-                                    None => {
-                                        let bpath = backup_shared_value_as_not_uploaded(
-                                            ctx.folder, &short, &pend, now,
-                                        );
-                                        notices.push(format!(
-                                            "The waiting change to the shared list {short} could not be combined with changes made since, so it was not kept. This computer’s copy is in {bpath}."
-                                        ));
-                                        let rescue = OverflowRescue {
-                                            sid,
-                                            short_lid: &short,
-                                            cloud_content: &clean_cloud,
-                                            overflow: &pre_merged.overflow,
-                                            now,
-                                        };
-                                        if rescue_shared_overflow(
-                                            ctx.folder, &rescue, workspace, notices,
-                                        ) {
-                                            *rescue_ws_changed = true;
-                                        }
-                                        let meta = SharedRecordMeta {
-                                            revision: rev,
-                                            generation: gen,
-                                            epoch,
-                                            role: &cached_role,
-                                            key: k,
-                                        };
-                                        put_clean_shared_record(&store, sid, &clean_cloud, &meta);
-                                        out.keys.insert(sid.clone(), (k.clone(), epoch));
-                                        if let Some(r) = cached_role.clone() {
-                                            out.roles.insert(sid.clone(), r);
-                                        }
-                                        out.contents.insert(sid.clone(), clean_cloud);
-                                        handled_already = true;
-                                    }
-                                    Some(mc) if mc == clean_cloud && save_epoch <= epoch => {
-                                        let rescue = OverflowRescue {
-                                            sid,
-                                            short_lid: &short,
-                                            cloud_content: &clean_cloud,
-                                            overflow: &pre_merged.overflow,
-                                            now,
-                                        };
-                                        if rescue_shared_overflow(
-                                            ctx.folder, &rescue, workspace, notices,
-                                        ) {
-                                            *rescue_ws_changed = true;
-                                        }
-                                        let meta = SharedRecordMeta {
-                                            revision: rev,
-                                            generation: gen,
-                                            epoch,
-                                            role: &cached_role,
-                                            key: k,
-                                        };
-                                        put_clean_shared_record(&store, sid, &clean_cloud, &meta);
-                                        out.keys.insert(sid.clone(), (k.clone(), epoch));
-                                        if let Some(r) = cached_role.clone() {
-                                            out.roles.insert(sid.clone(), r);
-                                        }
-                                        out.contents.insert(sid.clone(), clean_cloud);
-                                        handled_already = true;
-                                    }
-                                    Some(mc) => {
-                                        pre_overflow = pre_merged.overflow;
-                                        to_upload = mc;
-                                    }
-                                }
-                            }
-                            if handled_already {
-                                continue;
-                            }
-
-                            let save_req = SharedListSaveRequest {
-                                sid,
-                                short_lid: &short,
-                                row_key: k,
-                                row_epoch: epoch,
-                                save_key: &save_key,
-                                save_epoch,
-                                cat_list_keys: category_list_keys.get(sid),
-                                floor,
-                                expected_rev: rev,
-                                expected_gen: gen,
-                                base_for_merge: cached_base,
-                                to_upload: &to_upload,
-                                orig_pending: &pend,
-                                now,
-                            };
-                            match save_shared_list_with_retry(
-                                ctx.client,
-                                ctx.token,
-                                ctx.folder,
-                                &save_req,
-                            ) {
-                                SharedSaveOutcome::Saved {
-                                    content: saved_c,
-                                    revision: saved_rev,
-                                    generation: saved_gen,
-                                    overflow,
-                                    clashes,
-                                    retried,
-                                } => {
-                                    let final_overflow =
-                                        if retried { overflow } else { pre_overflow };
-                                    if clashes > 0 {
-                                        notices.push(format!(
-                                            "Someone else changed the same item in the shared list {short} while your edit was waiting, so your text was kept in the trash to restore."
-                                        ));
-                                    }
-                                    let rescue = OverflowRescue {
-                                        sid,
-                                        short_lid: &short,
-                                        cloud_content: &saved_c,
-                                        overflow: &final_overflow,
-                                        now,
-                                    };
-                                    if rescue_shared_overflow(
-                                        ctx.folder, &rescue, workspace, notices,
-                                    ) {
-                                        *rescue_ws_changed = true;
-                                    }
-                                    let mut updated_row = lrow_val.clone();
-                                    if let Some(o) = updated_row.as_object_mut() {
-                                        o.insert(
-                                            "revision".to_string(),
-                                            Value::String(saved_rev.clone()),
-                                        );
-                                        o.insert(
-                                            "generation".to_string(),
-                                            Value::from(saved_gen),
-                                        );
-                                        o.insert("epoch".to_string(), Value::from(save_epoch));
-                                    }
-                                    out.rows.insert(sid.clone(), updated_row);
-                                    let meta = SharedRecordMeta {
-                                        revision: &saved_rev,
-                                        generation: saved_gen,
-                                        epoch: save_epoch,
-                                        role: &cached_role,
-                                        key: &save_key,
-                                    };
-                                    put_clean_shared_record(&store, sid, &saved_c, &meta);
-                                    out.keys
-                                        .insert(sid.clone(), (save_key.clone(), save_epoch));
-                                    out.save_keys.insert(sid.clone(), (save_key, save_epoch));
-                                    if let Some(r) = cached_role.clone() {
-                                        out.roles.insert(sid.clone(), r);
-                                    }
-                                    out.contents.insert(sid.clone(), saved_c);
-                                    continue;
-                                }
-                                SharedSaveOutcome::LostAdoptCloud {
-                                    cloud,
-                                    revision: saved_rev,
-                                    generation: saved_gen,
-                                    epoch: adopted_ep,
-                                    key: adopted_key,
-                                    overflow,
-                                    backup_path,
-                                } => {
-                                    notices.push(format!(
-                                        "The waiting change to the shared list {short} could not be combined with changes made since, so it was not kept. This computer’s copy is in {backup_path}."
-                                    ));
-                                    let rescue = OverflowRescue {
-                                        sid,
-                                        short_lid: &short,
-                                        cloud_content: &cloud,
-                                        overflow: &overflow,
-                                        now,
-                                    };
-                                    if rescue_shared_overflow(
-                                        ctx.folder, &rescue, workspace, notices,
-                                    ) {
-                                        *rescue_ws_changed = true;
-                                    }
-                                    let mut updated_row = lrow_val.clone();
-                                    if let Some(o) = updated_row.as_object_mut() {
-                                        o.insert(
-                                            "revision".to_string(),
-                                            Value::String(saved_rev.clone()),
-                                        );
-                                        o.insert(
-                                            "generation".to_string(),
-                                            Value::from(saved_gen),
-                                        );
-                                        o.insert("epoch".to_string(), Value::from(adopted_ep));
-                                    }
-                                    out.rows.insert(sid.clone(), updated_row);
-                                    let meta = SharedRecordMeta {
-                                        revision: &saved_rev,
-                                        generation: saved_gen,
-                                        epoch: adopted_ep,
-                                        role: &cached_role,
-                                        key: &adopted_key,
-                                    };
-                                    put_clean_shared_record(&store, sid, &cloud, &meta);
-                                    out.keys.insert(sid.clone(), (adopted_key, adopted_ep));
-                                    if let Some(r) = cached_role.clone() {
-                                        out.roles.insert(sid.clone(), r);
-                                    }
-                                    out.contents.insert(sid.clone(), cloud);
-                                    continue;
-                                }
-                                SharedSaveOutcome::PendingKept { .. } => {
-                                    // Preserve existing pending + base record untouched and mark list unavailable
-                                    stuck_sids.insert(sid.clone());
-                                    continue;
-                                }
-                                SharedSaveOutcome::Refused42501 => {
-                                    store.remove(sid);
-                                    notices.push(format!(
-                                        "The server refused the changes to the shared list {short} that earlier commands left waiting on this computer, so they are not in the list. The list is read again with the next command."
-                                    ));
-                                }
-                            }
-                        }
-
-                        // The server's copy decides: one that can't be opened or read leaves the list unavailable,
-                        // never shown or saved from what this computer kept.
-                        content = None;
-                        if let Some(dec) =
-                            decrypt_and_read_list_row(k, sid, &lrow, epoch, floor, now)
-                        {
-                            out.keys.insert(sid.clone(), (k.clone(), dec.epoch));
-                            content = Some(dec.content.clone());
-                            let meta = SharedRecordMeta {
-                                revision: &dec.revision,
-                                generation: dec.generation,
-                                epoch: dec.epoch,
-                                role: &cached_role,
-                                key: k,
-                            };
-                            put_clean_shared_record(&store, sid, &dec.content, &meta);
-                        }
-                    }
-                }
-            }
-        }
-
-        if let Some(k) = list_key {
-            out.keys.entry(sid.clone()).or_insert((k.clone(), epoch_val));
-            if *in_cat {
-                let sc_id = pin.category.as_deref().unwrap_or("");
-                let target_ep = cat_epochs.get(sc_id).copied().unwrap_or(epoch_val);
-                if target_ep > epoch_val {
-                    if let Some(nk) = category_list_keys
-                        .get(sid)
-                        .and_then(|km| km.get(&target_ep.to_string()))
-                        .and_then(|ks| import_list_key(ks))
-                    {
-                        out.save_keys.entry(sid.clone()).or_insert((nk, target_ep));
-                    }
-                }
-            }
-            out.save_keys.entry(sid.clone()).or_insert((k, epoch_val));
-        }
-        if let Some(r) = cached_role {
-            out.roles.insert(sid.clone(), r);
-        }
-        if !stuck_sids.contains(sid) {
-            if let Some(c) = content {
-                out.contents.insert(sid.clone(), c);
-            }
-        }
-    }
-    out.cat_list_keys = category_list_keys;
+    let mut stuck_sids = HashSet::new();
+    let env = ListHydrationEnv {
+        ctx,
+        store: &store,
+        identity: identity.as_ref(),
+        cat_list_keys: &cat_meta.list_keys,
+        cat_epochs: &cat_meta.epochs,
+        ids_snapshot: &ids_snapshot,
+        synced,
+        now,
+    };
+    let mut state = ListHydrationState {
+        workspace,
+        out: &mut out,
+        notices,
+        rescue_ws_changed,
+        stuck_sids: &mut stuck_sids,
+    };
+    hydrate_shared_lists(&env, &shared_refs, &mut state);
+    out.cat_list_keys = cat_meta.list_keys;
 
     // 3. Populate hydrated list tasks/name/kind and surface shared-list deleted items into board trash
-    let mut shared_trash: Vec<TrashEntry> = Vec::new();
-    for cat in &mut workspace.categories {
-        let cat_id = cat.id.clone();
-        for list in &mut cat.lists {
-            if let Some(ref sid) = list.shared_id {
-                if stuck_sids.contains(sid) {
-                    list.tasks = Vec::new();
-                    list.unavailable = Some(UNAVAILABLE_MSG.to_string());
-                    continue;
-                }
-                if let Some(content) = out.contents.get(sid) {
-                    if let Some(name) = content.get("name").and_then(|v| v.as_str()) {
-                        list.name = name.to_string();
-                    }
-                    list.kind = content
-                        .get("kind")
-                        .and_then(|v| v.as_str())
-                        .map(|s| s.to_string());
-                    if let Some(tasks_val) = content.get("tasks") {
-                        if let Ok(mut tasks) =
-                            serde_json::from_value::<Vec<Item>>(tasks_val.clone())
-                        {
-                            if let Some(ref rems) = list.reminders {
-                                for task in &mut tasks {
-                                    if let Some(rval) = rems.get(&task.id) {
-                                        if let Ok(r) = serde_json::from_value(rval.clone()) {
-                                            task.reminder = Some(r);
-                                        }
-                                    }
-                                }
-                            }
-                            list.tasks = tasks;
-                        }
-                    }
-                    if let Some(del_arr) = content.get("trash").and_then(|v| v.as_array()) {
-                        for d in del_arr {
-                            if let Some(ent) = d.get("entity") {
-                                let children = d
-                                    .get("children")
-                                    .and_then(|c| serde_json::from_value(c.clone()).ok());
-                                let deleted = d.get("deleted").and_then(|v| v.as_i64());
-                                let index =
-                                    d.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-                                shared_trash.push(TrashEntry {
-                                    kind: "task".to_string(),
-                                    entity: ent.clone(),
-                                    index,
-                                    category_id: Some(cat_id.clone()),
-                                    list_id: Some(list.id.clone()),
-                                    children,
-                                    deleted,
-                                    shared: Some(sid.clone()),
-                                    replaced: d.get("replaced").cloned(),
-                                    ..Default::default()
-                                });
-                            }
-                        }
-                    }
-                    list.unavailable = None;
-                } else {
-                    list.tasks = Vec::new();
-                    list.unavailable = Some(UNAVAILABLE_MSG.to_string());
-                }
-            }
-        }
-    }
-    if !shared_trash.is_empty() {
-        workspace.trash.retain(|e| e.shared.is_none());
-        workspace.trash.extend(shared_trash);
-        workspace.trash.sort_by_key(|e| e.deleted.unwrap_or(0));
-    }
+    apply_hydrated_shared_lists_to_workspace(workspace, &out.contents, &stuck_sids);
 
     out
 }

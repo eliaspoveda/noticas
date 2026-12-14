@@ -647,6 +647,7 @@ mod chrono_tests {
 
     #[test]
     fn copy_task_images_persists_locally_propagates_errors_and_queues_on_quota() {
+        let _serial = crate::hold_test_serial();
         use noticas_core::model::Item;
         use noticas_core::seeded::ImageRef;
         use serde_json::json;
@@ -847,6 +848,7 @@ mod wave3_tests {
 
     #[test]
     fn bug18_save_shared_list_cas_conflict_remerges_and_error_preserves_local_edits() {
+        let _serial = crate::hold_test_serial();
         let alice_id = "11111111-1111-4111-8111-111111111111";
         let bob_id = "22222222-2222-4222-8222-222222222222";
         let sid = "33333333-3333-4333-8333-333333333333";
@@ -1049,6 +1051,7 @@ mod wave3_tests {
 
     #[test]
     fn bug19_and_20_rotate_list_key_handles_cas_conflict_and_preserves_merge_base() {
+        let _serial = crate::hold_test_serial();
         let alice_id = "11111111-1111-4111-8111-111111111111";
         let bob_id = "22222222-2222-4222-8222-222222222222";
         let carol_id = "44444444-4444-4444-8444-444444444444";
@@ -1269,6 +1272,7 @@ mod wave3_tests {
 
     #[test]
     fn bug20_rotate_category_key_preserves_merge_base_with_concurrent_rename() {
+        let _serial = crate::hold_test_serial();
         let alice_id = "11111111-1111-4111-8111-111111111111";
         let carol_id = "44444444-4444-4444-8444-444444444444";
         let sc_id = "55555555-5555-4555-8555-555555555555";
@@ -1436,6 +1440,7 @@ mod wave3_tests {
 
     #[test]
     fn bug21_shared_category_cas_conflict_retry_create_and_30_list_cap_set_aside() {
+        let _serial = crate::hold_test_serial();
         let alice_id = "11111111-1111-4111-8111-111111111111";
         let sc_id = "66666666-6666-4666-8666-666666666666";
         let alice = make_account(alice_id, "alice@test.local");

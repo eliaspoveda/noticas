@@ -2,6 +2,7 @@ package com.grupico.noticas;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -51,11 +52,15 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /**
@@ -112,6 +117,7 @@ public final class MainActivity extends Activity
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Runnable reminderListener = this::drainReminderActions;
     private final Map<String, String> activeListByCategory = new HashMap<>();
+    private final LinkedHashMap<Dialog, Runnable> openDialogs = new LinkedHashMap<>();
 
     private FrameLayout rootContainer;
     private FrameLayout boardOverlay;
@@ -348,6 +354,8 @@ public final class MainActivity extends Activity
     @Override
     protected void onPause() {
         inView = false;
+        flushPendingEditsNow();
+        drainIoPool(500L);
         super.onPause();
     }
 
@@ -373,6 +381,9 @@ public final class MainActivity extends Activity
         mainHandler.removeCallbacks(periodicSync);
         if (toasts != null) toasts.pause();
         watchNetwork(false);
+        // Flush any open editor, active subtask, inline rename, or held toggle before syncing and stopping.
+        flushPendingEditsNow();
+        drainIoPool(1000L);
         // Leaving Noticas sends what was changed here, the category chosen included, before Android may close it.
         if (BuildConfig.AUTHENTICATED && signedIn && board != null) {
             mainHandler.removeCallbacks(editSync);
@@ -421,9 +432,76 @@ public final class MainActivity extends Activity
         if (Reminders.actionsListener == reminderListener) Reminders.actionsListener = null;
         mainHandler.removeCallbacks(showSyncBarRunnable);
         mainHandler.removeCallbacks(editSync);
-        ioPool.shutdownNow();
+        // Flush and close open editors before shutting down ioPool so pending disk writes finish cleanly.
+        flushPendingEditsNow();
+        for (Dialog d : new ArrayList<>(openDialogs.keySet())) {
+            try {
+                if (d.isShowing()) d.dismiss();
+            } catch (Exception ignored) {}
+        }
+        openDialogs.clear();
+        drainAndShutdown(ioPool, 1500L);
         netPool.shutdownNow();
         super.onDestroy();
+    }
+
+    @Override
+    public void registerOpenDialog(Dialog dialog, Runnable flushBeforeClose) {
+        if (dialog != null) {
+            openDialogs.put(dialog, flushBeforeClose);
+        }
+    }
+
+    @Override
+    public void unregisterOpenDialog(Dialog dialog) {
+        if (dialog != null) {
+            openDialogs.remove(dialog);
+        }
+    }
+
+    private void runIo(Runnable task) {
+        if (task == null || ioPool.isShutdown()) return;
+        try {
+            ioPool.execute(task);
+        } catch (RejectedExecutionException ignored) {}
+    }
+
+    private void flushPendingEditsNow() {
+        if (boardAdapter != null && boardAdapter.isRenaming()) {
+            boardAdapter.finishRename(false);
+        }
+        for (Runnable flusher : new ArrayList<>(openDialogs.values())) {
+            if (flusher != null) {
+                flusher.run();
+            }
+        }
+        mainHandler.removeCallbacks(flushToggles);
+        flushToggles.run();
+    }
+
+    private void drainIoPool(long timeoutMs) {
+        if (ioPool.isShutdown()) return;
+        CountDownLatch latch = new CountDownLatch(1);
+        try {
+            ioPool.execute(latch::countDown);
+            latch.await(timeoutMs, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException | InterruptedException ignored) {}
+    }
+
+    static boolean drainAndShutdown(ExecutorService pool, long timeoutMs) {
+        if (pool == null) return true;
+        pool.shutdown();
+        try {
+            if (!pool.awaitTermination(timeoutMs, TimeUnit.MILLISECONDS)) {
+                pool.shutdownNow();
+                return false;
+            }
+            return true;
+        } catch (InterruptedException e) {
+            pool.shutdownNow();
+            Thread.currentThread().interrupt();
+            return false;
+        }
     }
 
     private boolean isSystemDark() {
@@ -2390,7 +2468,7 @@ public final class MainActivity extends Activity
 
     // A change whose sound and toast were already given.
     private void dispatchQuietly(JSONObject action) {
-        ioPool.execute(() -> {
+        runIo(() -> {
             JSONObject obj = parseCoreJson(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
             mainHandler.post(() -> {
                 applyCoreResponse(obj);
@@ -2662,7 +2740,7 @@ public final class MainActivity extends Activity
         Runnable toast = undoToastFor(action);
         if (toast != null) mainHandler.postDelayed(toast, 60);
         final java.util.Set<String> before = "task.add".equals(action.optString("type")) ? allTaskIds() : null;
-        ioPool.execute(() -> {
+        runIo(() -> {
             JSONObject obj = parseCoreJson(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
             mainHandler.post(() -> {
                 applyCoreResponse(obj);

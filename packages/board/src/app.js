@@ -5970,7 +5970,7 @@ document.addEventListener('click', event => {
       addList(target);
       break;
     case 'list.rename': editListTitle(id); break;
-    case 'list.share': showShare(id); break;
+    case 'list.share': showShare(id, target); break;
     case 'category.share': {
       const trigger = menu?.trigger || target;
       closeMenu();
@@ -7050,12 +7050,12 @@ function showCategoryDeleted(categoryId) {
 }
 // The Share list page: sharing a list of the person's own, inviting someone to one they own, and for a list
 // shared with them, who shared it.
-function showShare(listId) {
+function showShare(listId, trigger = null) {
   const category = current();
   const find = () => state.categories.flatMap(each => each.lists).find(list => list.id === listId);
   const list = category?.lists.find(each => each.id === listId);
   if (!list || !shared || list.unavailable) return;
-  const returnTo = menu?.trigger;
+  const returnTo = menu?.trigger || trigger;
   let sharedId = list.sharedId ?? null;
   let people = null;
   const owner = () => !sharedId || find()?.shared?.owner === account.id || !find()?.shared;

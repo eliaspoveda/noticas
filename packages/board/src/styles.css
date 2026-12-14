@@ -1542,6 +1542,11 @@ input.list-title-input[type="text"] {
 /* List options is a quiet icon, so the list's name leads its header; it never hides, as it is where a list is renamed,
    sorted and deleted. Its own hover and its open state still light it fully. */
 .list-head>[data-action="list.menu"] { color:var(--quiet-icon) }
+/* A shared list's people button sits just before List options, as quiet as it is. */
+.list-head:has(>.list-share-button) { grid-template-columns:minmax(0,1fr) auto auto }
+.list-head>.list-share-button { grid-area:1 / 2; color:var(--quiet-icon) }
+.list-head>.list-share-button svg { width:18px; height:18px }
+.list-head:has(>.list-share-button)>[data-action="list.menu"] { grid-area:1 / 3 }
 .control-tooltip { position:fixed; z-index:var(--layer-tooltip); width:max-content; max-width:min(320px,calc(100vw - 16px)); padding-block:var(--space-3) 0 }
 .control-tooltip.above { padding-block:0 var(--space-3) }
 .control-tooltip.beside { padding:0 0 0 var(--space-3) }
@@ -3446,11 +3451,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
      It sits right under the name's row, whose own height still parts them a little more than the cards are parted,
      so the name reads as the heading of all of them while as much of the list as possible stays in view. */
   .list-head h2:has(>.list-title-drag) { display:block }
-  /* A shared list's mark sits on the name's line, after it. */
-  .list[data-shared] .list-head h2:has(>:is(.list-title-drag,.list-title-input)) { display:flex; align-items:center }
-  .list[data-shared] :is(.list-title-drag,.list-title-input) { min-width:0 }
-  /* While the name is edited, its field takes the line and the mark stays at its end. */
-  .list[data-shared] .list-title-input { flex:1 }
   .list-head>.task-add-button {
     display:grid; grid-area:2 / 1 / auto / -1;
     margin-inline:calc(-1 * var(--list-inset)); padding-inline:calc(var(--list-inset) + 1px);
@@ -3461,6 +3461,11 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .list-head:has(>.note-add-button) { grid-template-columns:minmax(0,1fr) minmax(0,1fr) }
   .list-head:has(>.note-add-button)>h2 { grid-area:1 / 1 / auto / -1; padding-inline-end:calc(var(--list-action-width) + var(--list-head-gap)) }
   .list-head:has(>.note-add-button)>[data-action="list.menu"] { grid-area:1 / 2; justify-self:end }
+  /* A shared list's people button comes just before List options, and the name stops short of both. */
+  .list-head:has(>.note-add-button)>.list-share-button {
+    grid-area:1 / 2; justify-self:end; margin-inline-end:calc(var(--list-action-width) + var(--list-head-gap) - var(--list-menu-overhang))
+  }
+  .list-head:has(>.note-add-button):has(>.list-share-button)>h2 { padding-inline-end:calc(2 * (var(--list-action-width) + var(--list-head-gap))) }
   .list-head>.task-add-button:has(+.note-add-button) { grid-area:2 / 1; margin-inline-end:0 }
   .list-head>.note-add-button { grid-area:2 / 2; margin-inline-start:0 }
   /* Its label and plus are as quiet as List options beside the name, so the tasks below lead the list; the card
@@ -4702,8 +4707,6 @@ body.picture-dragging, body.picture-dragging * { cursor:grabbing !important }
 .image-drop-gap.closing { pointer-events:none }
 
 /* Shared lists */
-.list-shared { display:inline-flex; flex:none; vertical-align:middle; margin-inline-start:var(--space-2); color:var(--muted) }
-.list-shared svg { width:16px; height:16px }
 .share-people { margin:0 0 var(--space-3); padding:0; list-style:none }
 /* The address stays on one line while it fits: what doesn't fit beside it goes to a second line with Remove. */
 .share-person { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:flex-end; gap:var(--space-1) var(--space-3); padding-block:var(--space-2); border-bottom:1px solid var(--line) }

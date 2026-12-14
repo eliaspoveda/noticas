@@ -362,15 +362,21 @@ export function listHTML(list, expanded, emptyHint = '') {
   const { active, completed, parents } = groups;
   const cards = completedCards(list, expanded === true ? COMPLETED_BATCH : Number(expanded) || 0, groups);
   const attrs = `data-id="${list.id}"`;
-  // A list shared with other people says so beside its name. One that can't be shown now says why where its items would be.
-  const sharedMark = list.sharedId ? `<span class="list-shared" role="img" aria-label="${t.sharedList}" data-tooltip="${t.sharedList}">${icon('people')}</span>` : '';
+  // One that can't be shown now says why where its items would be.
   const unavailable = !list.unavailable ? '' : list.unavailable === 'loading' ? t.sharedLoading : list.unavailable === 'clash' ? t.sharedClash : t.sharedUnavailable;
+  // A list shared with other people says so with a button beside its options, which opens who it is shared with: the
+  // list's own sharing, or its category's when it is shared with the category.
+  const inCategory = typeof list.shared?.category === 'string';
+  const sharedLabel = inCategory ? t.sharedCategory : t.sharedList;
+  const sharedButton = list.sharedId ? button(inCategory ? 'category.share' : 'list.share', sharedLabel, 'people', 'icon-button list-share-button',
+    `aria-label="${sharedLabel}" data-tooltip="${sharedLabel}" ${inCategory ? '' : attrs} aria-haspopup="dialog"${unavailable ? ' disabled' : ''}`) : '';
   return `<section id="board-list-${list.id}" class="list" data-list="${list.id}" data-sort-order="${sortOrderOf(list)}"${list.sharedId ? ' data-shared' : ''}${unavailable ? ' data-unavailable' : ''} aria-label="${e(list.name)}">
     <header class="list-head">
       <h2><button type="button" class="list-title-drag" data-drag
-        aria-label="${e(p.drag(list.name))}" aria-describedby="list-move-help">${e(list.name)}</button>${sharedMark}</h2>
+        aria-label="${e(p.drag(list.name))}" aria-describedby="list-move-help">${e(list.name)}</button></h2>
       ${button('task.add', t.kindTask, 'plus', 'task-add-button', `${attrs} aria-label="${t.addTask}"${unavailable ? ' disabled' : ''}`)}
       ${button('task.add', t.kindNote, 'plus', 'task-add-button note-add-button', `${attrs} data-kind="note" aria-label="${t.addNote}"${unavailable ? ' disabled' : ''}`)}
+      ${sharedButton}
       ${iconButton('list.menu', p.menu(list.name), 'dots', `${attrs} aria-haspopup="menu" aria-expanded="false"`, null)}
     </header>
     <div class="list-body">

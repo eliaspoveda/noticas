@@ -5,12 +5,12 @@ use super::invites::{
     handle_remove_category_member, handle_remove_list_member, handle_share_category,
     handle_share_list,
 };
-use super::offers::{handle_accept_offer, handle_decline_offer, handle_offers};
+use super::offers::{handle_accept_offer, handle_decline_offer, handle_offers, AcceptOfferReq};
 use super::{
     capture_local_shared_snapshot, collect_workspace_ids_except, copy_task_images,
     empty_image_folder, find_cat_by_shared_id_mut, find_list_by_shared_id, format_share_http_error,
     format_sync_row_error, open_account_key_bundle, strip_at_and_apply_reminders,
-    sync_and_return_board, sync_and_return_board_from,
+    sync_and_return_board, sync_and_return_board_from, ShareCtx, ShareSession,
 };
 use crate::http::SupabaseClient;
 use crate::{err_json, sync_workspace_row, AccountState, LocalStore};
@@ -107,54 +107,54 @@ pub fn execute_share_action(
         Err(msg) => return err_json(&msg),
     };
 
+    let ctx = ShareCtx {
+        dir,
+        acc,
+        ws_key,
+        keys: &keys,
+        client,
+        token,
+        now,
+    };
+    let session = ctx.session();
+    let remote = ctx.remote();
+
     match parsed {
-        ShareAction::Offers => handle_offers(dir, acc, ws_key, &keys, client, token, store, now),
+        ShareAction::Offers => handle_offers(&ctx, store),
 
         ShareAction::ShareList {
             list_id,
             email,
             role,
-        } => handle_share_list(
-            dir, acc, ws_key, &keys, client, token, store, &list_id, &email, &role, now,
-        ),
+        } => handle_share_list(&ctx, store, &list_id, &email, &role),
 
         ShareAction::InviteList {
             shared_id,
             email,
             role,
-        } => handle_invite_list(
-            dir, acc, ws_key, &keys, client, token, store, &shared_id, &email, &role, now,
-        ),
+        } => handle_invite_list(&ctx, store, &shared_id, &email, &role),
 
-        ShareAction::ListMembers { shared_id } => {
-            handle_list_members(acc, &keys, client, token, store, &shared_id, now)
-        }
+        ShareAction::ListMembers { shared_id } => handle_list_members(&remote, store, &shared_id),
 
         ShareAction::RemoveListMember {
             shared_id,
             member_id,
-        } => handle_remove_list_member(
-            dir, acc, ws_key, &keys, client, token, store, &shared_id, &member_id, now,
-        ),
+        } => handle_remove_list_member(&ctx, store, &shared_id, &member_id),
 
-        ShareAction::LeaveList { shared_id } => {
-            handle_leave_list(dir, acc, ws_key, client, token, store, &shared_id, now)
+        ShareAction::LeaveList { shared_id } => handle_leave_list(&session, store, &shared_id, now),
+
+        ShareAction::UnshareList { shared_id } => {
+            handle_unshare_or_delete_list(&session, store, &shared_id, false, now)
         }
 
-        ShareAction::UnshareList { shared_id } => handle_unshare_or_delete_list(
-            dir, acc, ws_key, client, token, store, &shared_id, false, now,
-        ),
-
-        ShareAction::DeleteSharedList { shared_id } => handle_unshare_or_delete_list(
-            dir, acc, ws_key, client, token, store, &shared_id, true, now,
-        ),
+        ShareAction::DeleteSharedList { shared_id } => {
+            handle_unshare_or_delete_list(&session, store, &shared_id, true, now)
+        }
 
         ShareAction::RequestHandover {
             shared_id,
             to_user_id,
-        } => handle_request_handover(
-            dir, acc, ws_key, &keys, client, token, store, &shared_id, &to_user_id, now,
-        ),
+        } => handle_request_handover(&ctx, store, &shared_id, &to_user_id),
 
         ShareAction::WithdrawHandover { shared_id } => {
             handle_withdraw_handover(client, token, &shared_id)
@@ -167,19 +167,15 @@ pub fn execute_share_action(
             shared_category_id,
             unnamed,
         } => handle_accept_offer(
-            dir,
-            acc,
-            ws_key,
-            &keys,
-            client,
-            token,
+            &ctx,
             store,
-            &offer_kind,
-            &shared_id,
-            &category_id,
-            &shared_category_id,
-            unnamed,
-            now,
+            &AcceptOfferReq {
+                offer_kind: &offer_kind,
+                shared_id: &shared_id,
+                category_id: &category_id,
+                shared_category_id: &shared_category_id,
+                unnamed,
+            },
         ),
 
         ShareAction::DeclineOffer {
@@ -196,110 +192,52 @@ pub fn execute_share_action(
             &shared_category_id,
         ),
 
-        ShareAction::ShareCategory { category_id, email } => handle_share_category(
-            dir, acc, ws_key, &keys, client, token, store, &category_id, &email, now,
-        ),
+        ShareAction::ShareCategory { category_id, email } => {
+            handle_share_category(&ctx, store, &category_id, &email)
+        }
 
         ShareAction::InviteCategory {
             shared_category_id,
             email,
-        } => handle_invite_category(
-            dir,
-            acc,
-            ws_key,
-            &keys,
-            client,
-            token,
-            store,
-            &shared_category_id,
-            &email,
-            now,
-        ),
+        } => handle_invite_category(&ctx, store, &shared_category_id, &email),
 
         ShareAction::CategoryMembers { shared_category_id } => {
-            handle_category_members(acc, &keys, client, token, store, &shared_category_id, now)
+            handle_category_members(&remote, store, &shared_category_id)
         }
 
         ShareAction::RemoveCategoryMember {
             shared_category_id,
             member_id,
-        } => handle_remove_category_member(
-            dir,
-            acc,
-            ws_key,
-            &keys,
-            client,
-            token,
-            store,
-            &shared_category_id,
-            &member_id,
-            now,
-        ),
+        } => handle_remove_category_member(&ctx, store, &shared_category_id, &member_id),
 
-        ShareAction::LeaveCategory { shared_category_id } => handle_leave_category(
-            dir,
-            acc,
-            ws_key,
-            client,
-            token,
-            store,
-            &shared_category_id,
-            now,
-        ),
+        ShareAction::LeaveCategory { shared_category_id } => {
+            handle_leave_category(&session, store, &shared_category_id, now)
+        }
 
-        ShareAction::UnshareCategory { shared_category_id } => handle_unshare_or_delete_category(
-            dir,
-            acc,
-            ws_key,
-            client,
-            token,
-            store,
-            &shared_category_id,
-            false,
-            now,
-        ),
+        ShareAction::UnshareCategory { shared_category_id } => {
+            handle_unshare_or_delete_category(&session, store, &shared_category_id, false, now)
+        }
 
         ShareAction::DeleteSharedCategory { shared_category_id } => {
-            handle_unshare_or_delete_category(
-                dir,
-                acc,
-                ws_key,
-                client,
-                token,
-                store,
-                &shared_category_id,
-                true,
-                now,
-            )
+            handle_unshare_or_delete_category(&session, store, &shared_category_id, true, now)
         }
 
         ShareAction::DeleteCategoryList {
             shared_category_id,
             shared_id,
-        } => handle_delete_category_list(
-            dir,
-            acc,
-            ws_key,
-            client,
-            token,
-            store,
-            &shared_category_id,
-            &shared_id,
-        ),
+        } => handle_delete_category_list(&session, store, &shared_category_id, &shared_id),
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn handle_leave_list(
-    dir: &Path,
-    acc: &AccountState,
-    ws_key: &[u8; 32],
-    client: &SupabaseClient,
-    token: &str,
+    session: &ShareSession<'_>,
     store: &mut LocalStore,
     sid: &str,
     now: i64,
 ) -> String {
+    let acc = session.acc;
+    let client = session.client;
+    let token = session.token;
     let Some(list) = find_list_by_shared_id(&store.workspace, sid).cloned() else {
         return err_json("Shared list not found.");
     };
@@ -319,7 +257,7 @@ fn handle_leave_list(
     }
     // Flush local edits first
     let snap = capture_local_shared_snapshot(&store.workspace);
-    let _ = hydrate_and_sync_shared(dir, acc, ws_key, client, token, store, &snap, now);
+    let _ = hydrate_and_sync_shared(session, store, &snap, now);
 
     if let Err(e) = client.rpc(token, "noticas_leave_list", &json!({ "p_list_id": sid })) {
         return err_json(&format_share_http_error(&e));
@@ -333,21 +271,21 @@ fn handle_leave_list(
         .retain(|e| e.shared.as_deref() != Some(sid));
     store.shared_lists.remove(sid);
     store.pending = true;
-    sync_and_return_board(dir, acc, ws_key, client, token, store, &[])
+    sync_and_return_board(session, store, &[])
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn handle_unshare_or_delete_list(
-    dir: &Path,
-    acc: &AccountState,
-    ws_key: &[u8; 32],
-    client: &SupabaseClient,
-    token: &str,
+    session: &ShareSession<'_>,
     store: &mut LocalStore,
     sid: &str,
     delete_for_everyone: bool,
     now: i64,
 ) -> String {
+    let dir = session.dir;
+    let acc = session.acc;
+    let ws_key = session.ws_key;
+    let client = session.client;
+    let token = session.token;
     let pos = store
         .workspace
         .categories
@@ -378,7 +316,7 @@ pub(super) fn handle_unshare_or_delete_list(
     // Hydrate latest before taking back / deleting, then re-locate by sharedId so stale indices
     // captured before hydration can never corrupt another list or panic.
     let snap = capture_local_shared_snapshot(&store.workspace);
-    let _ = hydrate_and_sync_shared(dir, acc, ws_key, client, token, store, &snap, now);
+    let _ = hydrate_and_sync_shared(session, store, &snap, now);
     let Some((ci, li)) = store
         .workspace
         .categories
@@ -489,20 +427,18 @@ pub(super) fn handle_unshare_or_delete_list(
         return err_json(&format_share_http_error(&e));
     }
     empty_image_folder(client, token, sid);
-    sync_and_return_board_from(dir, acc, ws_key, client, token, store, others, &[])
+    sync_and_return_board_from(session, store, others, &[])
 }
 
-#[allow(clippy::too_many_arguments)]
 fn handle_leave_category(
-    dir: &Path,
-    acc: &AccountState,
-    ws_key: &[u8; 32],
-    client: &SupabaseClient,
-    token: &str,
+    session: &ShareSession<'_>,
     store: &mut LocalStore,
     sc_id: &str,
     now: i64,
 ) -> String {
+    let acc = session.acc;
+    let client = session.client;
+    let token = session.token;
     let Some(ci) = store
         .workspace
         .categories
@@ -521,7 +457,7 @@ fn handle_leave_category(
         return err_json("Owners cannot leave a shared category. Stop sharing or delete it instead.");
     }
     let snap = capture_local_shared_snapshot(&store.workspace);
-    let _ = hydrate_and_sync_shared(dir, acc, ws_key, client, token, store, &snap, now);
+    let _ = hydrate_and_sync_shared(session, store, &snap, now);
 
     if let Err(e) = client.rpc(
         token,
@@ -546,21 +482,21 @@ fn handle_leave_category(
             .map(|c| c.id.clone());
     }
     store.pending = true;
-    sync_and_return_board(dir, acc, ws_key, client, token, store, &[])
+    sync_and_return_board(session, store, &[])
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn handle_unshare_or_delete_category(
-    dir: &Path,
-    acc: &AccountState,
-    ws_key: &[u8; 32],
-    client: &SupabaseClient,
-    token: &str,
+    session: &ShareSession<'_>,
     store: &mut LocalStore,
     sc_id: &str,
     delete_for_everyone: bool,
     now: i64,
 ) -> String {
+    let dir = session.dir;
+    let acc = session.acc;
+    let ws_key = session.ws_key;
+    let client = session.client;
+    let token = session.token;
     let Some(ci) = store
         .workspace
         .categories
@@ -579,7 +515,7 @@ pub(super) fn handle_unshare_or_delete_category(
         return err_json("Only the owner can perform this action.");
     }
     let snap = capture_local_shared_snapshot(&store.workspace);
-    let _ = hydrate_and_sync_shared(dir, acc, ws_key, client, token, store, &snap, now);
+    let _ = hydrate_and_sync_shared(session, store, &snap, now);
 
     // Re-locate category by shared_category_id after hydration so stale indices can never be used.
     let Some(ci) = store
@@ -713,22 +649,17 @@ pub(super) fn handle_unshare_or_delete_category(
     for sid in &sids_to_empty {
         empty_image_folder(client, token, sid);
     }
-    sync_and_return_board_from(dir, acc, ws_key, client, token, store, others, &[])
+    sync_and_return_board_from(session, store, others, &[])
 }
 
-#[allow(clippy::too_many_arguments)]
 fn handle_delete_category_list(
-    dir: &Path,
-    acc: &AccountState,
-    ws_key: &[u8; 32],
-    client: &SupabaseClient,
-    token: &str,
+    session: &ShareSession<'_>,
     store: &mut LocalStore,
     sc_id: &str,
     sid: &str,
 ) -> String {
-    if let Err(e) = client.rpc(
-        token,
+    if let Err(e) = session.client.rpc(
+        session.token,
         "noticas_delete_category_list",
         &json!({ "p_list_id": sid }),
     ) {
@@ -739,7 +670,7 @@ fn handle_delete_category_list(
     }
     store.shared_lists.remove(sid);
     store.pending = true;
-    sync_and_return_board(dir, acc, ws_key, client, token, store, &[])
+    sync_and_return_board(session, store, &[])
 }
 
 #[cfg(test)]

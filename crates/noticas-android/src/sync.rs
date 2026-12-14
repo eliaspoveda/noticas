@@ -250,12 +250,15 @@ pub(crate) fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) ->
     }
 
     // 2. Hydrate shared categories & shared lists (and save any modified shared lists / categories)
+    let share_session = crate::sharing::ShareSession {
+        dir: &dir,
+        acc: &acc,
+        ws_key: &ws_key,
+        client: &client,
+        token: &token,
+    };
     let (shared_dirty, confirmed_lists) = crate::sharing::hydrate_and_sync_shared_with_confirmed(
-        &dir,
-        &acc,
-        &ws_key,
-        &client,
-        &token,
+        &share_session,
         &mut store,
         &local_shared_snap,
         now,

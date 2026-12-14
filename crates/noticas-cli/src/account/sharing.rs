@@ -15,7 +15,8 @@ use noticas_core::shared_crypto::{export_list_key, import_list_key};
 use noticas_core::shared_list::{merge_shared_list, read_shared_list};
 use noticas_remote::{
     cas_save_shared_list, decrypt_and_read_category_row, decrypt_and_read_list_row,
-    is_not_allowed_error, open_category_grant_from_row, open_list_grant_from_row, CasSaveResult,
+    is_not_allowed_error, open_category_grant_from_row, open_list_grant_from_row, CasSaveParams,
+    CasSaveResult, CategoryGrantOpen, ListGrantOpen, MemberIdentity,
 };
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -389,13 +390,15 @@ pub(super) fn save_shared_list_with_retry(
     let Ok(cas_res) = cas_save_shared_list(
         client,
         token,
-        req.sid,
-        req.expected_rev,
-        &new_rev,
-        req.save_epoch,
-        req.expected_gen + 1,
-        req.save_key,
-        req.to_upload,
+        &CasSaveParams {
+            id: req.sid,
+            expected_revision: req.expected_rev,
+            new_revision: &new_rev,
+            save_epoch: req.save_epoch,
+            next_generation: req.expected_gen + 1,
+            save_key: req.save_key,
+            content: req.to_upload,
+        },
     ) else {
         return SharedSaveOutcome::PendingKept {
             message: retry_later_note,
@@ -476,13 +479,15 @@ pub(super) fn save_shared_list_with_retry(
             let Ok(retry_res) = cas_save_shared_list(
                 client,
                 token,
-                req.sid,
-                &crev,
-                &rrev,
-                req.save_epoch,
-                cgen + 1,
-                req.save_key,
-                &mc,
+                &CasSaveParams {
+                    id: req.sid,
+                    expected_revision: &crev,
+                    new_revision: &rrev,
+                    save_epoch: req.save_epoch,
+                    next_generation: cgen + 1,
+                    save_key: req.save_key,
+                    content: &mc,
+                },
             ) else {
                 return SharedSaveOutcome::PendingKept {
                     message: retry_later_note,
@@ -586,14 +591,18 @@ pub(super) fn hydrate_shared_state(
                         if let Some(mrow) = mrows.first() {
                             if let (Some(sk), Some(mp)) = (my_secret.as_ref(), my_pub) {
                                 if let Some((k, _, _)) = open_category_grant_from_row(
-                                    sk,
-                                    &ctx.account.id,
-                                    mp,
-                                    &sc_id,
-                                    owner,
-                                    signing_key,
-                                    floor,
-                                    epoch,
+                                    &MemberIdentity {
+                                        user_id: &ctx.account.id,
+                                        public_key: mp,
+                                        private_key: sk,
+                                    },
+                                    &CategoryGrantOpen {
+                                        category_id: &sc_id,
+                                        owner_id: owner,
+                                        signing_key,
+                                        floor,
+                                        fallback_epoch: epoch,
+                                    },
                                     mrow,
                                 ) {
                                     ckey = Some(k);
@@ -815,12 +824,16 @@ pub(super) fn hydrate_shared_state(
                                 cached_role = Some(role.to_string());
                                 if let (Some(sk), Some(mp)) = (my_secret.as_ref(), my_pub) {
                                     if let Some((k, _, _)) = open_list_grant_from_row(
-                                        sk,
-                                        &ctx.account.id,
-                                        mp,
-                                        sid,
-                                        pin,
-                                        epoch,
+                                        &MemberIdentity {
+                                            user_id: &ctx.account.id,
+                                            public_key: mp,
+                                            private_key: sk,
+                                        },
+                                        &ListGrantOpen {
+                                            list_id: sid,
+                                            pin,
+                                            fallback_epoch: epoch,
+                                        },
                                         grow,
                                     ) {
                                         list_key = Some(k);

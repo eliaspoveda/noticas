@@ -75,69 +75,65 @@ pub fn decrypt_and_read_category_row(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
+pub struct CasSaveParams<'a> {
+    pub id: &'a str,
+    pub expected_revision: &'a str,
+    pub new_revision: &'a str,
+    pub save_epoch: i64,
+    pub next_generation: u64,
+    pub save_key: &'a [u8; 32],
+    pub content: &'a Value,
+}
+
 pub fn cas_save_shared_list(
     client: &SupabaseClient,
     token: &str,
-    list_id: &str,
-    expected_revision: &str,
-    new_revision: &str,
-    save_epoch: i64,
-    next_generation: u64,
-    save_key: &[u8; 32],
-    content: &Value,
+    params: &CasSaveParams<'_>,
 ) -> Result<Result<CasSaveResult, HttpError>, String> {
     let ct = encrypt_shared_list(
-        save_key,
-        list_id,
-        new_revision,
-        next_generation,
-        save_epoch,
-        content,
+        params.save_key,
+        params.id,
+        params.new_revision,
+        params.next_generation,
+        params.save_epoch,
+        params.content,
     )
     .map_err(|e| e.to_string())?;
     Ok(check_cas_rpc(client.rpc(
         token,
         "noticas_save_shared_list",
         &json!({
-            "p_id": list_id,
-            "p_expected_revision": expected_revision,
-            "p_new_revision": new_revision,
-            "p_epoch": save_epoch,
+            "p_id": params.id,
+            "p_expected_revision": params.expected_revision,
+            "p_new_revision": params.new_revision,
+            "p_epoch": params.save_epoch,
             "p_ciphertext": ct,
         }),
     )))
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn cas_save_shared_category(
     client: &SupabaseClient,
     token: &str,
-    category_id: &str,
-    expected_revision: &str,
-    new_revision: &str,
-    save_epoch: i64,
-    next_generation: u64,
-    save_key: &[u8; 32],
-    content: &Value,
+    params: &CasSaveParams<'_>,
 ) -> Result<Result<CasSaveResult, HttpError>, String> {
     let ct = encrypt_shared_category(
-        save_key,
-        category_id,
-        new_revision,
-        next_generation,
-        save_epoch,
-        content,
+        params.save_key,
+        params.id,
+        params.new_revision,
+        params.next_generation,
+        params.save_epoch,
+        params.content,
     )
     .map_err(|e| e.to_string())?;
     Ok(check_cas_rpc(client.rpc(
         token,
         "noticas_save_shared_category",
         &json!({
-            "p_id": category_id,
-            "p_expected_revision": expected_revision,
-            "p_new_revision": new_revision,
-            "p_epoch": save_epoch,
+            "p_id": params.id,
+            "p_expected_revision": params.expected_revision,
+            "p_new_revision": params.new_revision,
+            "p_epoch": params.save_epoch,
             "p_ciphertext": ct,
         }),
     )))

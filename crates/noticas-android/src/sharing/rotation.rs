@@ -3,7 +3,7 @@ use super::invites::{invite_to_category_helper, invite_to_list_helper};
 use super::{
     find_cat_by_shared_id, find_cat_by_shared_id_mut, find_list_by_shared_id,
     find_list_by_shared_id_mut, format_share_http_error, open_account_key_bundle,
-    open_my_list_grant, push_notice, timestamp_ms, AccountKeyBundle, MAX_CAS_RETRIES,
+    open_my_list_grant, push_notice, timestamp_ms, RemoteCtx, ShareCtx, MAX_CAS_RETRIES,
     ROTATE_AGAIN_MS,
 };
 use crate::http::SupabaseClient;
@@ -27,6 +27,8 @@ use zeroize::Zeroizing;
 // checks its record of a list's people against the server (RECORD_AGAIN).
 const ASK_AGAIN_MS: i64 = 60_000;
 const RECORD_AGAIN_MS: i64 = 5 * 60_000;
+
+type RotatedListKeyMap = HashMap<String, (Option<Zeroizing<[u8; 32]>>, Zeroizing<[u8; 32]>)>;
 
 /// Whether a change of key for `id` may be tried now, noting the try.
 pub(super) fn rotation_may_run(id: &str, now: i64) -> bool {
@@ -67,6 +69,17 @@ pub(crate) fn owner_upkeep(
     let Ok(keys) = open_account_key_bundle(acc, ws_key) else {
         return false;
     };
+    let ctx = ShareCtx {
+        dir,
+        acc,
+        ws_key,
+        keys: &keys,
+        client,
+        token,
+        now,
+    };
+    let session = ctx.session();
+    let remote = ctx.remote();
     let owned: Vec<(String, Value)> = store
         .workspace
         .categories
@@ -100,7 +113,7 @@ pub(crate) fn owner_upkeep(
         if ask || record {
             let before =
                 find_list_by_shared_id(&store.workspace, &sid).and_then(|l| l.shared.clone());
-            let _ = settle_owned_list(acc, &keys, client, token, store, &sid, &pin, now, ask);
+            let _ = settle_owned_list(&remote, store, &sid, &pin, ask);
             let after =
                 find_list_by_shared_id(&store.workspace, &sid).and_then(|l| l.shared.clone());
             dirty |= before != after;
@@ -206,17 +219,7 @@ pub(crate) fn owner_upkeep(
             {
                 continue;
             }
-            let res = handle_unshare_or_delete_category(
-                dir,
-                acc,
-                ws_key,
-                client,
-                token,
-                store,
-                &sc_id,
-                false,
-                now,
-            );
+            let res = handle_unshare_or_delete_category(&session, store, &sc_id, false, now);
             dirty |= serde_json::from_str::<Value>(&res)
                 .ok()
                 .and_then(|v| v.get("ok")?.as_bool())
@@ -236,7 +239,7 @@ pub(crate) fn owner_upkeep(
             let before = find_cat_by_shared_id(&store.workspace, &sc_id)
                 .and_then(|c| c.shared_category.clone());
             for em in waiting {
-                let _ = invite_to_category_helper(acc, &keys, client, token, store, &sc_id, &em, now);
+                let _ = invite_to_category_helper(&remote, store, &sc_id, &em);
             }
             let after = find_cat_by_shared_id(&store.workspace, &sc_id)
                 .and_then(|c| c.shared_category.clone());
@@ -258,17 +261,7 @@ pub(crate) fn owner_upkeep(
         {
             continue;
         }
-        let res = handle_unshare_or_delete_list(
-            dir,
-            acc,
-            ws_key,
-            client,
-            token,
-            store,
-            &sid,
-            false,
-            now,
-        );
+        let res = handle_unshare_or_delete_list(&session, store, &sid, false, now);
         dirty |= serde_json::from_str::<Value>(&res)
             .ok()
             .and_then(|v| v.get("ok")?.as_bool())
@@ -280,18 +273,17 @@ pub(crate) fn owner_upkeep(
 /// The owner's upkeep of a list it shares (shared-lists.js considerInvites and considerRecord): an invite to an
 /// address that has since got an account is turned into a grant (`settle_invites`), and someone the owner's signature
 /// gave the key to whom the record lost is put back (always). Returns the list's member rows as the server has them.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn settle_owned_list(
-    acc: &AccountState,
-    keys: &AccountKeyBundle,
-    client: &SupabaseClient,
-    token: &str,
+    ctx: &RemoteCtx<'_>,
     store: &mut LocalStore,
     sid: &str,
     pin: &Value,
-    now: i64,
     settle_invites: bool,
 ) -> Vec<Value> {
+    let acc = ctx.acc;
+    let keys = ctx.keys;
+    let client = ctx.client;
+    let token = ctx.token;
     let record_snapshot = if !settle_invites {
         Vec::new()
     } else {
@@ -305,7 +297,7 @@ pub(super) fn settle_owned_list(
             let em = m.get("email").and_then(|v| v.as_str()).unwrap_or("");
             let rl = m.get("role").and_then(|v| v.as_str()).unwrap_or("editor");
             if !em.is_empty() {
-                let _ = invite_to_list_helper(acc, keys, client, token, store, sid, em, rl, now);
+                let _ = invite_to_list_helper(ctx, store, sid, em, rl);
             }
         }
     }
@@ -401,17 +393,17 @@ pub(super) fn settle_owned_list(
     mrows
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn rotate_shared_list_key(
-    acc: &AccountState,
-    keys: &AccountKeyBundle,
-    client: &SupabaseClient,
-    token: &str,
+    ctx: &RemoteCtx<'_>,
     store: &mut LocalStore,
     sid: &str,
     removed_ids: &[String],
-    now: i64,
 ) -> Result<i64, String> {
+    let acc = ctx.acc;
+    let keys = ctx.keys;
+    let client = ctx.client;
+    let token = ctx.token;
+    let now = ctx.now;
     let list = find_list_by_shared_id(&store.workspace, sid)
         .ok_or_else(|| "Shared list not found.".to_string())?;
     let pin = list
@@ -455,7 +447,7 @@ pub(super) fn rotate_shared_list_key(
         let ct = lrow.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
         let floor = pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
 
-        let (cur_key, _, _) = open_my_list_grant(acc, keys, client, token, sid, pin, cur_epoch)
+        let (cur_key, _, _) = open_my_list_grant(ctx, sid, pin, cur_epoch)
             .ok_or_else(|| "Could not open current list key.".to_string())?;
         let (raw, dec_gen) = decrypt_shared_list(&cur_key, sid, &rev, cur_epoch, ct, floor)
             .map_err(|e| e.to_string())?;
@@ -629,17 +621,17 @@ pub(super) fn rotate_shared_list_key(
     Err("Key rotation conflicted with another change; try again.".to_string())
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn rotate_shared_category_key(
-    acc: &AccountState,
-    keys: &AccountKeyBundle,
-    client: &SupabaseClient,
-    token: &str,
+    ctx: &RemoteCtx<'_>,
     store: &mut LocalStore,
     sc_id: &str,
     removed_ids: &[String],
-    now: i64,
 ) -> Result<i64, String> {
+    let acc = ctx.acc;
+    let keys = ctx.keys;
+    let client = ctx.client;
+    let token = ctx.token;
+    let now = ctx.now;
     let cat = find_cat_by_shared_id(&store.workspace, sc_id)
         .ok_or_else(|| "Shared category not found.".to_string())?;
     let pin = cat
@@ -658,10 +650,7 @@ pub(super) fn rotate_shared_category_key(
     );
     let removed_set: HashSet<&str> = removed_ids.iter().map(|s| s.as_str()).collect();
     let mut cached_row: Option<Value> = None;
-    let mut rotated: Option<(
-        i64,
-        HashMap<String, (Option<Zeroizing<[u8; 32]>>, Zeroizing<[u8; 32]>)>,
-    )> = None;
+    let mut rotated: Option<(i64, RotatedListKeyMap)> = None;
 
     for attempt in 0..MAX_CAS_RETRIES {
         let crow = if let Some(r) = cached_row.take().filter(|r| {
@@ -804,8 +793,8 @@ pub(super) fn rotate_shared_category_key(
         }
 
         // Rekey every list in content.lists and content.deleted for next_epoch while keeping cur_epoch key
-        let mut new_list_keys: HashMap<String, (Option<Zeroizing<[u8; 32]>>, Zeroizing<[u8; 32]>)> =
-            HashMap::new();
+        let mut new_list_keys: RotatedListKeyMap = HashMap::new();
+        let cur_epoch_key = cur_epoch.to_string();
         for field in ["lists", "deleted"] {
             if let Some(arr) = content.get_mut(field).and_then(|v| v.as_array_mut()) {
                 for entry in arr.iter_mut() {
@@ -819,7 +808,7 @@ pub(super) fn rotate_shared_category_key(
                     }
                     let old_k = entry
                         .get("keys")
-                        .and_then(|v| v.get(&cur_epoch.to_string()))
+                        .and_then(|v| v.get(cur_epoch_key.as_str()))
                         .and_then(|v| v.as_str())
                         .and_then(import_list_key);
                     let (fresh_k, _) = new_list_key(next_epoch).map_err(|e| e.to_string())?;
@@ -828,10 +817,10 @@ pub(super) fn rotate_shared_category_key(
                     next_km.insert(next_epoch.to_string(), Value::String(fresh_str));
                     if let Some(old_str) = entry
                         .get("keys")
-                        .and_then(|v| v.get(&cur_epoch.to_string()))
+                        .and_then(|v| v.get(cur_epoch_key.as_str()))
                         .and_then(|v| v.as_str())
                     {
-                        next_km.insert(cur_epoch.to_string(), Value::String(old_str.to_string()));
+                        next_km.insert(cur_epoch_key.clone(), Value::String(old_str.to_string()));
                     }
                     if let Some(obj) = entry.as_object_mut() {
                         obj.insert("keys".to_string(), Value::Object(next_km));

@@ -1090,8 +1090,6 @@ pub(crate) fn store_image_impl(storage_dir: &str, jpeg_bytes: &[u8], width: i32,
 
 pub(crate) fn attach_image_impl(
     storage_dir: &str,
-    supabase_url: &str,
-    pub_key: &str,
     task_id: &str,
     jpeg_bytes: &[u8],
     width: i32,
@@ -1105,8 +1103,6 @@ pub(crate) fn attach_image_impl(
 
     // The picture goes up with the sync that follows, from the queue the change below adds it to, and again at
     // each sync until the server has it. Using `"add"` appends atomically under STORE_LOCK and on replay.
-    let _ = (supabase_url, pub_key);
-
     let act = json!({
         "type": "task.images",
         "id": task_id,

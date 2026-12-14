@@ -3,11 +3,11 @@ use super::invites::fetch_names_map;
 use super::rotation::rotate_shared_list_key;
 use super::{
     find_cat_by_shared_id, find_list_by_shared_id, find_list_by_shared_id_mut,
-    format_share_http_error, sync_and_return_board, AccountKeyBundle, MAX_CATEGORIES,
+    format_share_http_error, sync_and_return_board, ShareCtx, MAX_CATEGORIES,
     MAX_LISTS_PER_CATEGORY,
 };
 use crate::http::SupabaseClient;
-use crate::{err_json, AccountState, LocalStore};
+use crate::{err_json, LocalStore};
 use noticas_core::crypto::is_account_public_key;
 use noticas_core::model::{is_shared_category, Category, List};
 use noticas_core::seeded::random_uuid;
@@ -19,19 +19,21 @@ use noticas_core::shared_list::{read_shared_category, read_shared_list};
 use noticas_remote::{decrypt_and_read_category_row, decrypt_and_read_list_row};
 use serde_json::{json, Value};
 use std::collections::HashSet;
-use std::path::Path;
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn handle_offers(
-    dir: &Path,
-    acc: &AccountState,
-    ws_key: &[u8; 32],
-    keys: &AccountKeyBundle,
-    client: &SupabaseClient,
-    token: &str,
-    store: &mut LocalStore,
-    now: i64,
-) -> String {
+pub(super) struct AcceptOfferReq<'a> {
+    pub offer_kind: &'a str,
+    pub shared_id: &'a str,
+    pub category_id: &'a str,
+    pub shared_category_id: &'a str,
+    pub unnamed: bool,
+}
+
+pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> String {
+    let acc = ctx.acc;
+    let keys = ctx.keys;
+    let client = ctx.client;
+    let token = ctx.token;
+    let now = ctx.now;
     let known_lists: HashSet<String> = store
         .workspace
         .categories
@@ -408,7 +410,7 @@ pub(super) fn handle_offers(
 
     if adopted_any {
         store.pending = true;
-        let _ = sync_and_return_board(dir, acc, ws_key, client, token, store, &[]);
+        let _ = sync_and_return_board(&ctx.session(), store, &[]);
     }
 
     json!({
@@ -420,22 +422,21 @@ pub(super) fn handle_offers(
     .to_string()
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn handle_accept_offer(
-    dir: &Path,
-    acc: &AccountState,
-    ws_key: &[u8; 32],
-    keys: &AccountKeyBundle,
-    client: &SupabaseClient,
-    token: &str,
+    ctx: &ShareCtx<'_>,
     store: &mut LocalStore,
-    offer_kind: &str,
-    shared_id: &str,
-    category_id: &str,
-    shared_category_id: &str,
-    unnamed: bool,
-    now: i64,
+    req: &AcceptOfferReq<'_>,
 ) -> String {
+    let acc = ctx.acc;
+    let keys = ctx.keys;
+    let client = ctx.client;
+    let token = ctx.token;
+    let now = ctx.now;
+    let offer_kind = req.offer_kind;
+    let shared_id = req.shared_id;
+    let category_id = req.category_id;
+    let shared_category_id = req.shared_category_id;
+    let unnamed = req.unnamed;
     match offer_kind {
         "handover" => {
             let sid = shared_id;
@@ -508,14 +509,10 @@ pub(super) fn handle_accept_offer(
                 }
                 store.pending = true;
                 // Rotate key immediately so new owner issues their own epoch+1 key
-                let _ = rotate_shared_list_key(acc, keys, client, token, store, sid, &[], now);
+                let _ = rotate_shared_list_key(&ctx.remote(), store, sid, &[]);
             }
             sync_and_return_board(
-                dir,
-                acc,
-                ws_key,
-                client,
-                token,
+                &ctx.session(),
                 store,
                 &[("handoverStatus", Value::String(status))],
             )
@@ -528,7 +525,7 @@ pub(super) fn handle_accept_offer(
                 shared_category_id
             };
             if find_cat_by_shared_id(&store.workspace, cid).is_some() {
-                return sync_and_return_board(dir, acc, ws_key, client, token, store, &[]);
+                return sync_and_return_board(&ctx.session(), store, &[]);
             }
             if store.workspace.categories.len() >= MAX_CATEGORIES {
                 return err_json("You already have the maximum number of categories (25).");
@@ -628,11 +625,7 @@ pub(super) fn handle_accept_offer(
             store.workspace.selected_id = Some(new_cat_id);
             store.pending = true;
             sync_and_return_board(
-                dir,
-                acc,
-                ws_key,
-                client,
-                token,
+                &ctx.session(),
                 store,
                 &[("status", Value::String("added".to_string()))],
             )
@@ -641,7 +634,7 @@ pub(super) fn handle_accept_offer(
         _ => {
             let sid = shared_id;
             if find_list_by_shared_id(&store.workspace, sid).is_some() {
-                return sync_and_return_board(dir, acc, ws_key, client, token, store, &[]);
+                return sync_and_return_board(&ctx.session(), store, &[]);
             }
             if unnamed {
                 if let Err(e) = client.rpc(
@@ -805,11 +798,7 @@ pub(super) fn handle_accept_offer(
             });
             store.pending = true;
             sync_and_return_board(
-                dir,
-                acc,
-                ws_key,
-                client,
-                token,
+                &ctx.session(),
                 store,
                 &[("listId", Value::String(new_list_id))],
             )

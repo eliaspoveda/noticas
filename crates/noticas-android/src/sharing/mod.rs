@@ -18,6 +18,7 @@ use noticas_core::reminders::now_unix_ms;
 use noticas_core::seeded::{is_starter_image, random_uuid};
 use noticas_remote::{
     open_account_key_bundle_from_session, open_member_category_grant, open_member_list_grant,
+    CategoryGrantOpen, ListGrantOpen, MemberIdentity,
 };
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
@@ -46,6 +47,75 @@ pub(super) const MAX_CATEGORIES: usize = 25;
 pub(super) use noticas_remote::MAX_CAS_RETRIES;
 // How long a change of key that didn't go through waits before a sync tries it again (shared-lists.js ROTATE_AGAIN).
 pub(super) const ROTATE_AGAIN_MS: i64 = 10_000;
+
+#[derive(Clone, Copy)]
+pub struct ShareSession<'a> {
+    pub dir: &'a Path,
+    pub acc: &'a AccountState,
+    pub ws_key: &'a [u8; 32],
+    pub client: &'a SupabaseClient,
+    pub token: &'a str,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ShareCtx<'a> {
+    pub dir: &'a Path,
+    pub acc: &'a AccountState,
+    pub ws_key: &'a [u8; 32],
+    pub keys: &'a AccountKeyBundle,
+    pub client: &'a SupabaseClient,
+    pub token: &'a str,
+    pub now: i64,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct RemoteCtx<'a> {
+    pub acc: &'a AccountState,
+    pub keys: &'a AccountKeyBundle,
+    pub client: &'a SupabaseClient,
+    pub token: &'a str,
+    pub now: i64,
+}
+
+impl<'a> ShareCtx<'a> {
+    pub(super) fn session(&self) -> ShareSession<'a> {
+        ShareSession {
+            dir: self.dir,
+            acc: self.acc,
+            ws_key: self.ws_key,
+            client: self.client,
+            token: self.token,
+        }
+    }
+
+    pub(super) fn remote(&self) -> RemoteCtx<'a> {
+        RemoteCtx {
+            acc: self.acc,
+            keys: self.keys,
+            client: self.client,
+            token: self.token,
+            now: self.now,
+        }
+    }
+
+    pub(super) fn member_identity(&self) -> MemberIdentity<'a> {
+        MemberIdentity {
+            user_id: &self.acc.id,
+            public_key: &self.keys.public_key,
+            private_key: &self.keys.private_key,
+        }
+    }
+}
+
+impl<'a> RemoteCtx<'a> {
+    pub(super) fn member_identity(&self) -> MemberIdentity<'a> {
+        MemberIdentity {
+            user_id: &self.acc.id,
+            public_key: &self.keys.public_key,
+            private_key: &self.keys.private_key,
+        }
+    }
+}
 
 pub fn open_account_key_bundle(
     acc: &AccountState,
@@ -97,9 +167,11 @@ pub(super) fn gone_message(
     })
 }
 
+pub type LocalCategorySnapshot = (String, Option<String>, Vec<String>, Vec<List>);
+
 pub struct LocalSharedSnapshot {
     pub lists: HashMap<String, (List, Vec<TrashEntry>)>,
-    pub categories: HashMap<String, (String, Option<String>, Vec<String>, Vec<List>)>,
+    pub categories: HashMap<String, LocalCategorySnapshot>,
 }
 
 pub fn capture_local_shared_snapshot(ws: &Workspace) -> LocalSharedSnapshot {
@@ -363,91 +435,73 @@ pub(super) fn find_cat_by_shared_id<'a>(ws: &'a Workspace, sc_id: &str) -> Optio
 }
 
 pub(super) fn open_my_list_grant(
-    acc: &AccountState,
-    keys: &AccountKeyBundle,
-    client: &SupabaseClient,
-    token: &str,
+    ctx: &RemoteCtx<'_>,
     sid: &str,
     pin: &Value,
     expected_epoch: i64,
 ) -> Option<(Zeroizing<[u8; 32]>, i64, String)> {
     open_member_list_grant(
-        client,
-        token,
-        &acc.id,
-        &keys.public_key,
-        &keys.private_key,
-        sid,
-        pin,
-        expected_epoch,
+        ctx.client,
+        ctx.token,
+        &ctx.member_identity(),
+        &ListGrantOpen {
+            list_id: sid,
+            pin,
+            fallback_epoch: expected_epoch,
+        },
         true,
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn open_category_grant_for_acc(
-    acc: &AccountState,
-    keys: &AccountKeyBundle,
-    client: &SupabaseClient,
-    token: &str,
-    sc_id: &str,
-    owner: &str,
-    skey: &str,
-    floor: i64,
-    fallback_epoch: i64,
+    ctx: &RemoteCtx<'_>,
+    grant: &CategoryGrantOpen<'_>,
 ) -> Option<(Zeroizing<[u8; 32]>, i64)> {
-    open_member_category_grant(
-        client,
-        token,
-        &acc.id,
-        &keys.public_key,
-        &keys.private_key,
-        sc_id,
-        owner,
-        skey,
-        floor,
-        fallback_epoch,
-        false,
-    )
-    .map(|(k, e, _)| (k, e))
+    open_member_category_grant(ctx.client, ctx.token, &ctx.member_identity(), grant, false)
+        .map(|(k, e, _)| (k, e))
 }
 
 pub(super) fn sync_and_return_board(
-    dir: &Path,
-    acc: &AccountState,
-    ws_key: &[u8; 32],
-    client: &SupabaseClient,
-    token: &str,
+    session: &ShareSession<'_>,
     store: &mut LocalStore,
     extra: &[(&str, Value)],
 ) -> String {
     let snap = capture_local_shared_snapshot(&store.workspace);
-    sync_and_return_board_from(dir, acc, ws_key, client, token, store, snap, extra)
+    sync_and_return_board_from(session, store, snap, extra)
 }
 
 /// As sync_and_return_board, with the shared lists as they were before the workspace was last uploaded. Uploading
 /// it leaves shared lists without their tasks in the store, so a snapshot taken after that would read as every task
 /// of every other shared list deleted, and push those lists empty.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn sync_and_return_board_from(
-    dir: &Path,
-    acc: &AccountState,
-    ws_key: &[u8; 32],
-    client: &SupabaseClient,
-    token: &str,
+    session: &ShareSession<'_>,
     store: &mut LocalStore,
     snap: LocalSharedSnapshot,
     extra: &[(&str, Value)],
 ) -> String {
     let now = trusted_stamp(now_unix_ms());
-    let _ = sync_workspace_row(acc, ws_key, client, token, store, now);
-    let dirty = hydrate_and_sync_shared(dir, acc, ws_key, client, token, store, &snap, now);
+    let _ = sync_workspace_row(
+        session.acc,
+        session.ws_key,
+        session.client,
+        session.token,
+        store,
+        now,
+    );
+    let dirty = hydrate_and_sync_shared(session, store, &snap, now);
     if dirty {
         store.pending = true;
-        let _ = sync_workspace_row(acc, ws_key, client, token, store, now);
+        let _ = sync_workspace_row(
+            session.acc,
+            session.ws_key,
+            session.client,
+            session.token,
+            store,
+            now,
+        );
     }
-    let _ = crate::commit_store(dir, store);
-    let base = ok_board_response(dir, store, Some(acc), "synced");
+    let _ = crate::commit_store(session.dir, store);
+    let base = ok_board_response(session.dir, store, Some(session.acc), "synced");
     if extra.is_empty() {
         return base;
     }

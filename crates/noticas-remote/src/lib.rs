@@ -8,11 +8,12 @@ pub use helpers::{
     check_cas_rpc, format_share_http_error, is_category_limit_error, is_not_allowed_error,
     is_retryable_rotation_error, open_account_key_bundle_from_session,
     open_category_grant_from_row, open_list_grant_from_row, open_member_category_grant,
-    open_member_list_grant, timestamp_ms, AccountKeyBundle,
+    open_member_list_grant, timestamp_ms, AccountKeyBundle, CategoryGrantOpen, ListGrantOpen,
+    MemberIdentity,
 };
 pub use sync::{
     cas_save_shared_category, cas_save_shared_list, decrypt_and_read_category_row,
-    decrypt_and_read_list_row, DecryptedRow, MAX_CAS_RETRIES,
+    decrypt_and_read_list_row, CasSaveParams, DecryptedRow, MAX_CAS_RETRIES,
 };
 pub use wire::{
     CasSaveResult, CategoryMemberRow, HandedOverPin, ListMemberRow, ShareAction,
@@ -360,13 +361,18 @@ mod tests {
             "epoch": 2,
         });
 
+        let member = MemberIdentity {
+            user_id: member_id,
+            public_key: &member_acc_pair.public_key,
+            private_key: &member_sk,
+        };
         let (opened_key, opened_epoch, opened_role) = open_list_grant_from_row(
-            &member_sk,
-            member_id,
-            &member_acc_pair.public_key,
-            list_id,
-            &pin,
-            1,
+            &member,
+            &ListGrantOpen {
+                list_id,
+                pin: &pin,
+                fallback_epoch: 1,
+            },
             &mrow,
         )
         .expect("normal list grant should open");
@@ -381,12 +387,12 @@ mod tests {
             "epoch": 3,
         });
         assert!(open_list_grant_from_row(
-            &member_sk,
-            member_id,
-            &member_acc_pair.public_key,
-            list_id,
-            &high_floor_pin,
-            1,
+            &member,
+            &ListGrantOpen {
+                list_id,
+                pin: &high_floor_pin,
+                fallback_epoch: 1,
+            },
             &mrow,
         )
         .is_none());
@@ -419,12 +425,12 @@ mod tests {
             }
         });
         let (h_key, h_ep, h_role) = open_list_grant_from_row(
-            &member_sk,
-            member_id,
-            &member_acc_pair.public_key,
-            list_id,
-            &handed_pin,
-            1,
+            &member,
+            &ListGrantOpen {
+                list_id,
+                pin: &handed_pin,
+                fallback_epoch: 1,
+            },
             &handed_mrow,
         )
         .expect("handed-over list grant should open");
@@ -481,15 +487,20 @@ mod tests {
         });
 
         // Uses fallback_epoch when mrow omits epoch
+        let member = MemberIdentity {
+            user_id: member_id,
+            public_key: &member_acc_pair.public_key,
+            private_key: &member_sk,
+        };
         let (opened_key, opened_epoch, opened_role) = open_category_grant_from_row(
-            &member_sk,
-            member_id,
-            &member_acc_pair.public_key,
-            cat_id,
-            owner_id,
-            &owner_sign_pair.public_key,
-            2,
-            3,
+            &member,
+            &CategoryGrantOpen {
+                category_id: cat_id,
+                owner_id,
+                signing_key: &owner_sign_pair.public_key,
+                floor: 2,
+                fallback_epoch: 3,
+            },
             &mrow,
         )
         .expect("category grant should open");
@@ -499,14 +510,14 @@ mod tests {
 
         // Floor > grant epoch must reject
         assert!(open_category_grant_from_row(
-            &member_sk,
-            member_id,
-            &member_acc_pair.public_key,
-            cat_id,
-            owner_id,
-            &owner_sign_pair.public_key,
-            4,
-            3,
+            &member,
+            &CategoryGrantOpen {
+                category_id: cat_id,
+                owner_id,
+                signing_key: &owner_sign_pair.public_key,
+                floor: 4,
+                fallback_epoch: 3,
+            },
             &mrow,
         )
         .is_none());

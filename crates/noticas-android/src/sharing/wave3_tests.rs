@@ -256,9 +256,16 @@ fn bug18_save_shared_list_cas_conflict_remerges_and_error_preserves_local_edits(
         stamp: Default::default(),
     };
 
+    let session = ShareSession {
+        dir: &dir,
+        acc: &alice.acc,
+        ws_key: &alice.ws_key,
+        client: &client,
+        token: "tok",
+    };
     srv_state.lock().unwrap().force_500 = true;
     let snap1 = capture_local_shared_snapshot(&store.workspace);
-    hydrate_and_sync_shared(&dir, &alice.acc, &alice.ws_key, &client, "tok", &mut store, &snap1, now + 200);
+    hydrate_and_sync_shared(&session, &mut store, &snap1, now + 200);
     assert!(
         store.workspace.categories[0].lists[0].tasks.iter().any(|t| t.id == "t-alice"),
         "Bug 18: 500 error on noticas_save_shared_list must NOT wipe Alice's local edit"
@@ -275,7 +282,7 @@ fn bug18_save_shared_list_cas_conflict_remerges_and_error_preserves_local_edits(
         st.save_calls = 0;
     }
     let snap2 = capture_local_shared_snapshot(&store.workspace);
-    hydrate_and_sync_shared(&dir, &alice.acc, &alice.ws_key, &client, "tok", &mut store, &snap2, now + 300);
+    hydrate_and_sync_shared(&session, &mut store, &snap2, now + 300);
 
     let local_ids: Vec<&str> = store.workspace.categories[0].lists[0]
         .tasks
@@ -474,14 +481,16 @@ fn bug19_and_20_rotate_list_key_handles_cas_conflict_and_preserves_merge_base() 
 
     // Bug 19: Persistent CAS conflict must return Err and NOT advance pin.epoch (which would lock owner out via epoch_floor!)
     let res_fail = rotate_shared_list_key(
-        &alice.acc,
-        &alice.keys,
-        &client,
-        "tok",
+        &RemoteCtx {
+            acc: &alice.acc,
+            keys: &alice.keys,
+            client: &client,
+            token: "tok",
+            now: now + 100,
+        },
         &mut store,
         sid,
         &[carol_id.to_string()],
-        now + 100,
     );
     assert!(res_fail.is_err(), "Bug 19: exhausted CAS conflicts on rotate_list_key must return Err");
     assert_eq!(
@@ -502,14 +511,16 @@ fn bug19_and_20_rotate_list_key_handles_cas_conflict_and_preserves_merge_base() 
         st.row["ciphertext"] = json!(ct_v1);
     }
     let res_ok = rotate_shared_list_key(
-        &alice.acc,
-        &alice.keys,
-        &client,
-        "tok",
+        &RemoteCtx {
+            acc: &alice.acc,
+            keys: &alice.keys,
+            client: &client,
+            token: "tok",
+            now: now + 200,
+        },
         &mut store,
         sid,
         &[carol_id.to_string()],
-        now + 200,
     );
     assert_eq!(res_ok, Ok(2), "Bug 19: CAS conflict on rotate_list_key must retry and succeed at epoch 2");
     assert_eq!(
@@ -518,7 +529,14 @@ fn bug19_and_20_rotate_list_key_handles_cas_conflict_and_preserves_merge_base() 
     );
 
     let snap = capture_local_shared_snapshot(&store.workspace);
-    hydrate_and_sync_shared(&dir, &alice.acc, &alice.ws_key, &client, "tok", &mut store, &snap, now + 300);
+    let session = ShareSession {
+        dir: &dir,
+        acc: &alice.acc,
+        ws_key: &alice.ws_key,
+        client: &client,
+        token: "tok",
+    };
+    hydrate_and_sync_shared(&session, &mut store, &snap, now + 300);
     let ids: Vec<&str> = store.workspace.categories[0].lists[0]
         .tasks
         .iter()
@@ -676,19 +694,28 @@ fn bug20_rotate_category_key_preserves_merge_base_with_concurrent_rename() {
     };
 
     let res = rotate_shared_category_key(
-        &alice.acc,
-        &alice.keys,
-        &client,
-        "tok",
+        &RemoteCtx {
+            acc: &alice.acc,
+            keys: &alice.keys,
+            client: &client,
+            token: "tok",
+            now: now + 100,
+        },
         &mut store,
         sc_id,
         &[carol_id.to_string()],
-        now + 100,
     );
     assert_eq!(res, Ok(2), "Bug 19: category rotate CAS conflict must retry and succeed");
 
     let snap = capture_local_shared_snapshot(&store.workspace);
-    hydrate_and_sync_shared(&dir, &alice.acc, &alice.ws_key, &client, "tok", &mut store, &snap, now + 200);
+    let session = ShareSession {
+        dir: &dir,
+        acc: &alice.acc,
+        ws_key: &alice.ws_key,
+        client: &client,
+        token: "tok",
+    };
+    hydrate_and_sync_shared(&session, &mut store, &snap, now + 200);
     assert_eq!(
         store.workspace.categories[0].name, "Team Renamed by Bob",
         "Bug 20: category rename by Bob must NOT be reverted to Team v1"
@@ -888,8 +915,15 @@ fn bug21_shared_category_cas_conflict_retry_create_and_30_list_cap_set_aside() {
         stamp: Default::default(),
     };
 
+    let session = ShareSession {
+        dir: &dir,
+        acc: &alice.acc,
+        ws_key: &alice.ws_key,
+        client: &client,
+        token: "tok",
+    };
     let snap = capture_local_shared_snapshot(&store.workspace);
-    hydrate_and_sync_shared(&dir, &alice.acc, &alice.ws_key, &client, "tok", &mut store, &snap, now + 100);
+    hydrate_and_sync_shared(&session, &mut store, &snap, now + 100);
 
     let shared_c = store.workspace.categories.iter().find(|c| c.shared_category_id.as_deref() == Some(sc_id)).unwrap();
     assert_eq!(shared_c.lists.len(), 2, "both already_in retry and CAS-retried new list must be present");
@@ -975,7 +1009,7 @@ fn bug21_shared_category_cas_conflict_retry_create_and_30_list_cap_set_aside() {
     };
     let _ = take_gone_notices();
     let snap3 = capture_local_shared_snapshot(&store3.workspace);
-    hydrate_and_sync_shared(&dir, &alice.acc, &alice.ws_key, &client, "tok", &mut store3, &snap3, now + 400);
+    hydrate_and_sync_shared(&session, &mut store3, &snap3, now + 400);
 
     let moved_to_personal = store3
         .workspace

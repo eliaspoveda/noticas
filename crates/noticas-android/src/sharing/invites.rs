@@ -2,10 +2,10 @@ use super::rotation::{rotate_shared_category_key, rotate_shared_list_key, settle
 use super::{
     copy_task_images, empty_image_folder, find_cat_by_shared_id, find_cat_by_shared_id_mut,
     find_list_by_shared_id, find_list_by_shared_id_mut, format_share_http_error,
-    open_my_list_grant, own_reminders_map, sync_and_return_board, AccountKeyBundle,
+    open_my_list_grant, own_reminders_map, sync_and_return_board, RemoteCtx, ShareCtx,
 };
 use crate::http::SupabaseClient;
-use crate::{err_json, AccountState, LocalStore};
+use crate::{err_json, LocalStore};
 use noticas_core::crypto::{is_account_public_key, is_uuid_lower, normalize_account_email};
 use noticas_core::model::{in_shared_category, is_shared_list, List, Workspace};
 use noticas_core::seeded::random_uuid;
@@ -16,10 +16,9 @@ use noticas_core::shared_crypto::{
 use noticas_core::shared_list::{
     shared_list_fits, stamp_shared_list, SHARED_CATEGORY_VERSION,
 };
-use noticas_remote::{cas_save_shared_category, CasSaveResult};
+use noticas_remote::{cas_save_shared_category, CasSaveParams, CasSaveResult};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
-use std::path::Path;
 
 fn check_tofu_public_key(
     ws: &Workspace,
@@ -78,18 +77,18 @@ fn check_tofu_public_key(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn invite_to_list_helper(
-    acc: &AccountState,
-    keys: &AccountKeyBundle,
-    client: &SupabaseClient,
-    token: &str,
+    ctx: &RemoteCtx<'_>,
     store: &mut LocalStore,
     sid: &str,
     email: &str,
     role: &str,
-    now: i64,
 ) -> Result<&'static str, String> {
+    let acc = ctx.acc;
+    let keys = ctx.keys;
+    let client = ctx.client;
+    let token = ctx.token;
+    let now = ctx.now;
     let address = normalize_account_email(email);
     if address.is_empty() || !address.contains('@') {
         return Err("Enter a valid email address.".to_string());
@@ -109,7 +108,7 @@ pub(super) fn invite_to_list_helper(
         .and_then(|v| v.as_i64())
         .is_some_and(|he| pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1) <= he)
     {
-        rotate_shared_list_key(acc, keys, client, token, store, sid, &[], now)?;
+        rotate_shared_list_key(ctx, store, sid, &[])?;
     }
 
     let res = client
@@ -187,7 +186,7 @@ pub(super) fn invite_to_list_helper(
         .and_then(|l| l.shared.clone())
         .ok_or_else(|| "Shared list not found.".to_string())?;
     let cur_epoch = pin_now.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
-    let (lkey, g_epoch, _) = open_my_list_grant(acc, keys, client, token, sid, &pin_now, cur_epoch)
+    let (lkey, g_epoch, _) = open_my_list_grant(ctx, sid, &pin_now, cur_epoch)
         .ok_or_else(|| "Could not open list key.".to_string())?;
 
     let grant = make_list_grant(
@@ -254,17 +253,17 @@ pub(super) fn invite_to_list_helper(
     Ok("invited")
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn invite_to_category_helper(
-    acc: &AccountState,
-    keys: &AccountKeyBundle,
-    client: &SupabaseClient,
-    token: &str,
+    ctx: &RemoteCtx<'_>,
     store: &mut LocalStore,
     sc_id: &str,
     email: &str,
-    now: i64,
 ) -> Result<&'static str, String> {
+    let acc = ctx.acc;
+    let keys = ctx.keys;
+    let client = ctx.client;
+    let token = ctx.token;
+    let now = ctx.now;
     let address = normalize_account_email(email);
     if address.is_empty() || !address.contains('@') {
         return Err("Enter a valid email address.".to_string());
@@ -458,20 +457,21 @@ pub(super) fn fetch_names_map(
     map
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn handle_share_list(
-    dir: &Path,
-    acc: &AccountState,
-    ws_key: &[u8; 32],
-    keys: &AccountKeyBundle,
-    client: &SupabaseClient,
-    token: &str,
+    ctx: &ShareCtx<'_>,
     store: &mut LocalStore,
     list_id: &str,
     email: &str,
     role: &str,
-    now: i64,
 ) -> String {
+    let dir = ctx.dir;
+    let acc = ctx.acc;
+    let keys = ctx.keys;
+    let client = ctx.client;
+    let token = ctx.token;
+    let now = ctx.now;
+    let session = ctx.session();
+    let remote = ctx.remote();
     let email = email.trim();
     let found = store
         .workspace
@@ -493,14 +493,10 @@ pub(super) fn handle_share_list(
     }
     if let Some(existing_sid) = orig_list.shared_id.clone() {
         if !email.is_empty() {
-            match invite_to_list_helper(acc, keys, client, token, store, &existing_sid, email, role, now) {
+            match invite_to_list_helper(&remote, store, &existing_sid, email, role) {
                 Ok(status) => {
                     return sync_and_return_board(
-                        dir,
-                        acc,
-                        ws_key,
-                        client,
-                        token,
+                        &session,
                         store,
                         &[
                             ("sharedId", Value::String(existing_sid)),
@@ -512,11 +508,7 @@ pub(super) fn handle_share_list(
             }
         }
         return sync_and_return_board(
-            dir,
-            acc,
-            ws_key,
-            client,
-            token,
+            &session,
             store,
             &[("sharedId", Value::String(existing_sid))],
         );
@@ -589,7 +581,7 @@ pub(super) fn handle_share_list(
 
     let mut invite_status = "shared";
     if !email.is_empty() {
-        match invite_to_list_helper(acc, keys, client, token, store, &shared_id, email, role, now) {
+        match invite_to_list_helper(&remote, store, &shared_id, email, role) {
             Ok(st) => invite_status = st,
             Err(e) => {
                 // Roll back so list is not left shared with nobody (delete DB row before storage cleanup).
@@ -606,11 +598,7 @@ pub(super) fn handle_share_list(
         }
     }
     sync_and_return_board(
-        dir,
-        acc,
-        ws_key,
-        client,
-        token,
+        &session,
         store,
         &[
             ("sharedId", Value::String(shared_id)),
@@ -619,27 +607,16 @@ pub(super) fn handle_share_list(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn handle_invite_list(
-    dir: &Path,
-    acc: &AccountState,
-    ws_key: &[u8; 32],
-    keys: &AccountKeyBundle,
-    client: &SupabaseClient,
-    token: &str,
+    ctx: &ShareCtx<'_>,
     store: &mut LocalStore,
     sid: &str,
     email: &str,
     role: &str,
-    now: i64,
 ) -> String {
-    match invite_to_list_helper(acc, keys, client, token, store, sid, email, role, now) {
+    match invite_to_list_helper(&ctx.remote(), store, sid, email, role) {
         Ok(st) => sync_and_return_board(
-            dir,
-            acc,
-            ws_key,
-            client,
-            token,
+            &ctx.session(),
             store,
             &[("inviteStatus", Value::String(st.to_string()))],
         ),
@@ -647,16 +624,14 @@ pub(super) fn handle_invite_list(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn handle_list_members(
-    acc: &AccountState,
-    keys: &AccountKeyBundle,
-    client: &SupabaseClient,
-    token: &str,
+    ctx: &RemoteCtx<'_>,
     store: &mut LocalStore,
     sid: &str,
-    now: i64,
 ) -> String {
+    let acc = ctx.acc;
+    let client = ctx.client;
+    let token = ctx.token;
     let Some(list) = find_list_by_shared_id(&store.workspace, sid).cloned() else {
         return err_json("Shared list not found.");
     };
@@ -689,7 +664,7 @@ pub(super) fn handle_list_members(
     }
 
     // Owner: settle any pending invites whose invitees now have accounts, and verify provenPeople
-    let mrows = settle_owned_list(acc, keys, client, token, store, sid, &pin, now, true);
+    let mrows = settle_owned_list(ctx, store, sid, &pin, true);
 
     let final_record = find_list_by_shared_id(&store.workspace, sid)
         .and_then(|l| l.shared.as_ref())
@@ -797,19 +772,16 @@ pub(super) fn handle_list_members(
     .to_string()
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn handle_remove_list_member(
-    dir: &Path,
-    acc: &AccountState,
-    ws_key: &[u8; 32],
-    keys: &AccountKeyBundle,
-    client: &SupabaseClient,
-    token: &str,
+    ctx: &ShareCtx<'_>,
     store: &mut LocalStore,
     sid: &str,
     member_id: &str,
-    now: i64,
 ) -> String {
+    let acc = ctx.acc;
+    let client = ctx.client;
+    let token = ctx.token;
+    let session = ctx.session();
     let Some(list) = find_list_by_shared_id(&store.workspace, sid).cloned() else {
         return err_json("Shared list not found.");
     };
@@ -828,7 +800,7 @@ pub(super) fn handle_remove_list_member(
         })
         .cloned();
     let Some(m) = member else {
-        return sync_and_return_board(dir, acc, ws_key, client, token, store, &[]);
+        return sync_and_return_board(&session, store, &[]);
     };
     if m.get("pending").is_some_and(|v| !v.is_null()) {
         let em = m.get("email").and_then(|v| v.as_str()).unwrap_or("");
@@ -849,34 +821,28 @@ pub(super) fn handle_remove_list_member(
             }
         }
         store.pending = true;
-    } else if let Err(e) = rotate_shared_list_key(
-        acc,
-        keys,
-        client,
-        token,
-        store,
-        sid,
-        &[member_id.to_string()],
-        now,
-    ) {
+    } else if let Err(e) =
+        rotate_shared_list_key(&ctx.remote(), store, sid, &[member_id.to_string()])
+    {
         return err_json(&e);
     }
-    sync_and_return_board(dir, acc, ws_key, client, token, store, &[])
+    sync_and_return_board(&session, store, &[])
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn handle_share_category(
-    dir: &Path,
-    acc: &AccountState,
-    ws_key: &[u8; 32],
-    keys: &AccountKeyBundle,
-    client: &SupabaseClient,
-    token: &str,
+    ctx: &ShareCtx<'_>,
     store: &mut LocalStore,
     cat_id: &str,
     email: &str,
-    now: i64,
 ) -> String {
+    let dir = ctx.dir;
+    let acc = ctx.acc;
+    let keys = ctx.keys;
+    let client = ctx.client;
+    let token = ctx.token;
+    let now = ctx.now;
+    let session = ctx.session();
+    let remote = ctx.remote();
     let email = email.trim();
     let Some(ci) = store.workspace.categories.iter().position(|c| c.id == cat_id) else {
         return err_json("Category not found.");
@@ -884,15 +850,10 @@ pub(super) fn handle_share_category(
     let orig_cat = store.workspace.categories[ci].clone();
     if let Some(existing_sc) = orig_cat.shared_category_id.clone() {
         if !email.is_empty() {
-            match invite_to_category_helper(acc, keys, client, token, store, &existing_sc, email, now)
-            {
+            match invite_to_category_helper(&remote, store, &existing_sc, email) {
                 Ok(st) => {
                     return sync_and_return_board(
-                        dir,
-                        acc,
-                        ws_key,
-                        client,
-                        token,
+                        &session,
                         store,
                         &[
                             ("sharedCategoryId", Value::String(existing_sc)),
@@ -904,11 +865,7 @@ pub(super) fn handle_share_category(
             }
         }
         return sync_and_return_board(
-            dir,
-            acc,
-            ws_key,
-            client,
-            token,
+            &session,
             store,
             &[("sharedCategoryId", Value::String(existing_sc))],
         );
@@ -1057,13 +1014,15 @@ pub(super) fn handle_share_category(
         let cas_res = match cas_save_shared_category(
             client,
             token,
-            &sc_id,
-            &crev,
-            &crev2,
-            epoch,
-            2,
-            &ckey,
-            &cat_content,
+            &CasSaveParams {
+                id: &sc_id,
+                expected_revision: &crev,
+                new_revision: &crev2,
+                save_epoch: epoch,
+                next_generation: 2,
+                save_key: &ckey,
+                content: &cat_content,
+            },
         ) {
             Ok(r) => r,
             Err(e) => return err_json(&e),
@@ -1116,7 +1075,7 @@ pub(super) fn handle_share_category(
 
     let mut invite_status = "shared";
     if !email.is_empty() {
-        match invite_to_category_helper(acc, keys, client, token, store, &sc_id, email, now) {
+        match invite_to_category_helper(&remote, store, &sc_id, email) {
             Ok(st) => invite_status = st,
             Err(e) => {
                 let deleted = client
@@ -1140,11 +1099,7 @@ pub(super) fn handle_share_category(
     }
 
     sync_and_return_board(
-        dir,
-        acc,
-        ws_key,
-        client,
-        token,
+        &session,
         store,
         &[
             ("sharedCategoryId", Value::String(sc_id)),
@@ -1153,26 +1108,15 @@ pub(super) fn handle_share_category(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn handle_invite_category(
-    dir: &Path,
-    acc: &AccountState,
-    ws_key: &[u8; 32],
-    keys: &AccountKeyBundle,
-    client: &SupabaseClient,
-    token: &str,
+    ctx: &ShareCtx<'_>,
     store: &mut LocalStore,
     sc_id: &str,
     email: &str,
-    now: i64,
 ) -> String {
-    match invite_to_category_helper(acc, keys, client, token, store, sc_id, email, now) {
+    match invite_to_category_helper(&ctx.remote(), store, sc_id, email) {
         Ok(st) => sync_and_return_board(
-            dir,
-            acc,
-            ws_key,
-            client,
-            token,
+            &ctx.session(),
             store,
             &[("inviteStatus", Value::String(st.to_string()))],
         ),
@@ -1180,16 +1124,14 @@ pub(super) fn handle_invite_category(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn handle_category_members(
-    acc: &AccountState,
-    keys: &AccountKeyBundle,
-    client: &SupabaseClient,
-    token: &str,
+    ctx: &RemoteCtx<'_>,
     store: &mut LocalStore,
     sc_id: &str,
-    now: i64,
 ) -> String {
+    let acc = ctx.acc;
+    let client = ctx.client;
+    let token = ctx.token;
     let Some(cat) = find_cat_by_shared_id(&store.workspace, sc_id).cloned() else {
         return err_json("Shared category not found.");
     };
@@ -1226,7 +1168,7 @@ pub(super) fn handle_category_members(
         if m.get("pending").is_some_and(|v| !v.is_null()) {
             let em = m.get("email").and_then(|v| v.as_str()).unwrap_or("");
             if !em.is_empty() {
-                let _ = invite_to_category_helper(acc, keys, client, token, store, sc_id, em, now);
+                let _ = invite_to_category_helper(ctx, store, sc_id, em);
             }
         }
     }
@@ -1282,19 +1224,16 @@ pub(super) fn handle_category_members(
     .to_string()
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn handle_remove_category_member(
-    dir: &Path,
-    acc: &AccountState,
-    ws_key: &[u8; 32],
-    keys: &AccountKeyBundle,
-    client: &SupabaseClient,
-    token: &str,
+    ctx: &ShareCtx<'_>,
     store: &mut LocalStore,
     sc_id: &str,
     member_id: &str,
-    now: i64,
 ) -> String {
+    let acc = ctx.acc;
+    let client = ctx.client;
+    let token = ctx.token;
+    let session = ctx.session();
     let Some(cat) = find_cat_by_shared_id(&store.workspace, sc_id).cloned() else {
         return err_json("Shared category not found.");
     };
@@ -1313,7 +1252,7 @@ pub(super) fn handle_remove_category_member(
         })
         .cloned();
     let Some(m) = member else {
-        return sync_and_return_board(dir, acc, ws_key, client, token, store, &[]);
+        return sync_and_return_board(&session, store, &[]);
     };
     if m.get("pending").is_some_and(|v| !v.is_null()) {
         let em = m.get("email").and_then(|v| v.as_str()).unwrap_or("");
@@ -1334,17 +1273,10 @@ pub(super) fn handle_remove_category_member(
             }
         }
         store.pending = true;
-    } else if let Err(e) = rotate_shared_category_key(
-        acc,
-        keys,
-        client,
-        token,
-        store,
-        sc_id,
-        &[member_id.to_string()],
-        now,
-    ) {
+    } else if let Err(e) =
+        rotate_shared_category_key(&ctx.remote(), store, sc_id, &[member_id.to_string()])
+    {
         return err_json(&e);
     }
-    sync_and_return_board(dir, acc, ws_key, client, token, store, &[])
+    sync_and_return_board(&session, store, &[])
 }

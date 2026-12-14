@@ -9,9 +9,9 @@ use noticas_core::model::{Item, Workspace};
 use noticas_core::seeded::{is_starter_image, ImageRef};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The account's image storage (images.js IMAGE_QUOTA_BYTES), the mark past which it is nearly full, and the most
@@ -90,8 +90,12 @@ fn queue_lock() -> std::sync::MutexGuard<'static, ()> {
     QUEUE_LOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+pub(crate) fn queue_path(dir: &Path) -> PathBuf {
+    dir.join(QUEUE_FILE)
+}
+
 fn read_queue(dir: &Path) -> Vec<Owed> {
-    fs::read_to_string(dir.join(QUEUE_FILE))
+    fs::read_to_string(queue_path(dir))
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default()
@@ -99,9 +103,9 @@ fn read_queue(dir: &Path) -> Vec<Owed> {
 
 fn write_queue(dir: &Path, queue: &[Owed]) {
     if queue.is_empty() {
-        let _ = fs::remove_file(dir.join(QUEUE_FILE));
+        let _ = fs::remove_file(queue_path(dir));
     } else if let Ok(text) = serde_json::to_string(queue) {
-        let _ = crate::write_atomic(&dir.join(QUEUE_FILE), text.as_bytes());
+        let _ = crate::write_atomic(&queue_path(dir), text.as_bytes());
     }
 }
 
@@ -118,14 +122,14 @@ pub(crate) fn enqueue_owed(dir: &Path, id: &str, folder: &str) -> Result<(), Str
     if !queue.contains(&owed) {
         queue.push(owed);
         let text = serde_json::to_string(&queue).map_err(|e| e.to_string())?;
-        crate::write_atomic(&dir.join(QUEUE_FILE), text.as_bytes())?;
+        crate::write_atomic(&queue_path(dir), text.as_bytes())?;
     }
     Ok(())
 }
 
 /// Forgets the queue, as on signing out.
 pub(crate) fn forget(dir: &Path) {
-    let _ = fs::remove_file(dir.join(QUEUE_FILE));
+    let _ = fs::remove_file(queue_path(dir));
     let _ = fs::remove_file(dir.join(WARNED_FILE));
     let _ = fs::remove_file(dir.join(COLLECTED_FILE));
     TOLD_FULL.store(false, Ordering::Relaxed);
@@ -446,6 +450,7 @@ pub(crate) fn collect(
     client: &SupabaseClient,
     token: &str,
     store: &crate::LocalStore,
+    confirmed_lists: &HashSet<String>,
     now: i64,
 ) {
     if store.pending || store.revision.is_none() || waiting(dir) > 0 {
@@ -476,7 +481,10 @@ pub(crate) fn collect(
     for cat in &store.workspace.categories {
         for list in &cat.lists {
             let (Some(sid), Some(pin)) = (&list.shared_id, &list.shared) else { continue };
-            if list.unavailable.is_some() || pin.get("viewer").and_then(|v| v.as_bool()) == Some(true) {
+            if list.unavailable.is_some()
+                || pin.get("viewer").and_then(|v| v.as_bool()) == Some(true)
+                || !confirmed_lists.contains(sid)
+            {
                 continue;
             }
             let Some(content) = store.shared_lists.get(sid).and_then(|v| v.get("content")) else { continue };
@@ -500,8 +508,14 @@ pub(crate) fn collect(
             clear_folder(dir, client, token, sid, sid, &referenced, &spared, now);
         }
     }
-    // This device's copies: while a shared list can't be shown, nothing says which pictures it holds, so all stay.
-    let hidden = store.workspace.categories.iter().any(|c| c.lists.iter().any(|l| l.unavailable.is_some()));
+    // This device's copies: while a shared list can't be shown or wasn't confirmed in this round,
+    // nothing says which pictures it holds, so all local copies stay.
+    let hidden = store.workspace.categories.iter().any(|c| {
+        c.lists.iter().any(|l| {
+            l.unavailable.is_some()
+                || l.shared_id.as_deref().is_some_and(|sid| !confirmed_lists.contains(sid))
+        })
+    });
     if !hidden {
         if let Ok(entries) = fs::read_dir(dir.join("images")) {
             for entry in entries.flatten() {

@@ -31,6 +31,7 @@ use zeroize::Zeroizing;
 
 const MAX_LISTS_PER_CATEGORY: usize = 30;
 const MAX_CATEGORIES: usize = 25;
+const MAX_CAS_RETRIES: usize = 5;
 
 pub struct AccountKeyBundle {
     pub public_key: String,
@@ -735,11 +736,1138 @@ mod chrono_tests {
     }
 }
 
+#[cfg(test)]
+mod wave3_tests {
+    use super::*;
+    use crate::{AccountState, LocalStore};
+    use noticas_core::crypto::{base64url, new_account_key_pair, new_signing_key_pair, new_workspace_key};
+    use noticas_core::model::{initial_state, Category, Item, List};
+    use noticas_core::shared_crypto::{
+        category_list_id, encrypt_shared_category, encrypt_shared_list, export_list_key,
+        make_list_grant, new_list_key, GrantKind, GrantSubject,
+    };
+    use noticas_core::shared_list::{stamp_shared_list, SHARED_CATEGORY_VERSION};
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
+
+    struct TestAccount {
+        acc: AccountState,
+        ws_key: [u8; 32],
+        keys: AccountKeyBundle,
+    }
+
+    fn make_account(id: &str, email: &str) -> TestAccount {
+        let ws_key = *new_workspace_key();
+        let acc_pair = new_account_key_pair(&ws_key).unwrap();
+        let sign_pair = new_signing_key_pair(&ws_key).unwrap();
+        let acc = AccountState {
+            id: id.to_string(),
+            email: email.to_string(),
+            workspace_key_b64: base64url(&ws_key),
+            session: json!({
+                "access_token": format!("tok-{id}"),
+                "user": {
+                    "id": id,
+                    "email": email,
+                    "user_metadata": {
+                        "noticas_public_key": acc_pair.public_key,
+                        "noticas_private_key": acc_pair.private_key,
+                        "noticas_signing_public_key": sign_pair.public_key,
+                        "noticas_signing_private_key": sign_pair.private_key,
+                    }
+                }
+            }),
+        };
+        let keys = open_account_key_bundle(&acc, &ws_key).unwrap();
+        TestAccount { acc, ws_key, keys }
+    }
+
+    fn spawn_mock<F>(handler: F) -> String
+    where
+        F: Fn(&str, &str, &str) -> (u16, String) + Send + Sync + 'static,
+    {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handler = Arc::new(handler);
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let handler = Arc::clone(&handler);
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let mut raw = Vec::new();
+                    let mut buf = [0u8; 4096];
+                    let mut header_end = None;
+                    let mut content_len = 0usize;
+                    loop {
+                        let n = stream.read(&mut buf).unwrap_or(0);
+                        if n == 0 {
+                            break;
+                        }
+                        raw.extend_from_slice(&buf[..n]);
+                        if header_end.is_none() {
+                            if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                                header_end = Some(pos + 4);
+                                let hdr_str = String::from_utf8_lossy(&raw[..pos]);
+                                for line in hdr_str.lines() {
+                                    if let Some(rest) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                                        content_len = rest.trim().parse().unwrap_or(0);
+                                    }
+                                }
+                            }
+                        }
+                        if let Some(he) = header_end {
+                            if raw.len() >= he + content_len {
+                                break;
+                            }
+                        }
+                    }
+                    let req = String::from_utf8_lossy(&raw);
+                    let first_line = req.lines().next().unwrap_or("");
+                    let mut parts = first_line.split_whitespace();
+                    let method = parts.next().unwrap_or("GET");
+                    let path = parts.next().unwrap_or("/");
+                    let body = header_end.and_then(|he| req.get(he..)).unwrap_or("");
+                    let (status, resp_body) = handler(method, path, body);
+                    let hdr = format!(
+                        "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        resp_body.len()
+                    );
+                    let _ = stream.write_all(hdr.as_bytes());
+                    let _ = stream.write_all(resp_body.as_bytes());
+                });
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    fn make_item(id: &str, title: &str) -> Item {
+        serde_json::from_value(json!({ "id": id, "title": title, "details": "", "done": false })).unwrap()
+    }
+
+    #[test]
+    fn bug18_save_shared_list_cas_conflict_remerges_and_error_preserves_local_edits() {
+        let alice_id = "11111111-1111-4111-8111-111111111111";
+        let bob_id = "22222222-2222-4222-8222-222222222222";
+        let sid = "33333333-3333-4333-8333-333333333333";
+        let alice = make_account(alice_id, "alice@test.local");
+        let bob = make_account(bob_id, "bob@test.local");
+        let now = 1_800_000_000_000i64;
+
+        let (lkey, epoch) = new_list_key(1).unwrap();
+        let grant = make_list_grant(
+            &lkey,
+            &alice.keys.signing_key,
+            &GrantSubject {
+                list_id: sid,
+                epoch,
+                owner_id: alice_id,
+                recipient_id: alice_id,
+                recipient_public_key: &alice.keys.public_key,
+                role: "owner",
+                kind: GrantKind::List,
+            },
+        )
+        .unwrap();
+
+        let base_list = List {
+            id: "l-local".into(),
+            name: "Groceries".into(),
+            kind: None,
+            sort_order: None,
+            tasks: vec![make_item("t-base", "Milk")],
+            shared_id: Some(sid.into()),
+            shared: None,
+            reminders: None,
+            sharing: None,
+            unavailable: None,
+        };
+        let v1_content = stamp_shared_list(None, &base_list, &[], now);
+
+        // Collaborator Bob saved v2 concurrently with task "Eggs"
+        let mut bob_list = base_list.clone();
+        bob_list.tasks.push(make_item("t-bob", "Eggs"));
+        let v2_content = stamp_shared_list(Some(&v1_content), &bob_list, &[], now + 100);
+        let rev_v1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1";
+        let rev_v2 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2";
+        let ct_v1 = encrypt_shared_list(&lkey, sid, rev_v1, 1, epoch, &v1_content).unwrap();
+        let ct_v2 = encrypt_shared_list(&lkey, sid, rev_v2, 2, epoch, &v2_content).unwrap();
+
+        #[derive(Clone)]
+        struct ServerState {
+            row: Value,
+            save_calls: usize,
+            force_500: bool,
+        }
+
+        let srv_state = Arc::new(Mutex::new(ServerState {
+            row: json!({
+                "id": sid,
+                "owner_id": alice_id,
+                "epoch": epoch,
+                "revision": rev_v1,
+                "generation": 1,
+                "ciphertext": ct_v1,
+                "rotation_due": false
+            }),
+            save_calls: 0,
+            force_500: false,
+        }));
+        let srv_h = Arc::clone(&srv_state);
+        let grant_json = json!([{
+            "list_id": sid,
+            "user_id": alice_id,
+            "epoch": epoch,
+            "role": "owner",
+            "wrapped_key": grant.wrapped_key,
+            "signature": grant.signature,
+            "accepted_at": "2026-01-01T00:00:00Z"
+        }]);
+        let rev_v2_srv = rev_v2.to_string();
+        let ct_v2_srv = ct_v2.clone();
+
+        let base_url = spawn_mock(move |method, path, body| {
+            let mut st = srv_h.lock().unwrap();
+            if method == "GET" && path.starts_with("/rest/v1/noticas_shared_lists") {
+                return (200, json!([st.row]).to_string());
+            }
+            if method == "GET" && path.starts_with("/rest/v1/noticas_list_members") {
+                return (200, grant_json.to_string());
+            }
+            if method == "POST" && path == "/rest/v1/rpc/noticas_save_shared_list" {
+                st.save_calls += 1;
+                if st.force_500 {
+                    return (500, json!({ "message": "transient error" }).to_string());
+                }
+                let p: Value = serde_json::from_str(body).unwrap();
+                // Simulate Bob sneaking in v2 right before Alice's first save attempt!
+                if st.save_calls == 1 && st.row["revision"] == rev_v1 {
+                    st.row["revision"] = json!(rev_v2_srv);
+                    st.row["generation"] = json!(2);
+                    st.row["ciphertext"] = json!(ct_v2_srv);
+                    return (200, json!([st.row]).to_string());
+                }
+                if st.row["revision"] != p["p_expected_revision"] {
+                    return (200, json!([st.row]).to_string());
+                }
+                st.row["revision"] = p["p_new_revision"].clone();
+                st.row["epoch"] = p["p_epoch"].clone();
+                st.row["generation"] = json!(st.row["generation"].as_u64().unwrap_or(1) + 1);
+                st.row["ciphertext"] = p["p_ciphertext"].clone();
+                return (200, "[]".to_string());
+            }
+            (200, "[]".to_string())
+        });
+
+        let dir = std::env::temp_dir().join(format!("noticas-bug18-{}", random_uuid()));
+        fs::create_dir_all(&dir).unwrap();
+        let client = SupabaseClient::new(&base_url, "key");
+
+        // Part A: Transient 500 error must NOT wipe Alice's local edit
+        let mut ws_a = initial_state(Some(alice_id));
+        let mut alice_list = base_list.clone();
+        alice_list.shared = Some(json!({
+            "owner": alice_id,
+            "signingKey": alice.keys.signing_public_key,
+            "epoch": epoch,
+            "members": [{ "id": bob_id, "email": "bob@test.local", "role": "editor", "publicKey": bob.keys.public_key }],
+        }));
+        alice_list.tasks.push(make_item("t-alice", "Bread"));
+        ws_a.categories[0].lists = vec![alice_list];
+
+        let mut store = LocalStore {
+            workspace: ws_a,
+            revision: Some("ws-r1".into()),
+            generation: 1,
+            pending: false,
+            base: None,
+            shared_lists: HashMap::from([(
+                sid.to_string(),
+                json!({
+                    "content": v1_content,
+                    "key": export_list_key(&lkey),
+                    "epoch": epoch,
+                    "revision": "stale-rev",
+                }),
+            )]),
+            shared_categories: HashMap::new(),
+            stamp: Default::default(),
+        };
+
+        srv_state.lock().unwrap().force_500 = true;
+        let snap1 = capture_local_shared_snapshot(&store.workspace);
+        hydrate_and_sync_shared(&dir, &alice.acc, &alice.ws_key, &client, "tok", &mut store, &snap1, now + 200);
+        assert!(
+            store.workspace.categories[0].lists[0].tasks.iter().any(|t| t.id == "t-alice"),
+            "Bug 18: 500 error on noticas_save_shared_list must NOT wipe Alice's local edit"
+        );
+        assert_eq!(
+            store.shared_lists[sid]["content"], v1_content,
+            "Bug 18: failed save must leave merge base untouched"
+        );
+
+        // Part B: Next sync succeeds after CAS conflict [v2] by re-merging Alice's Bread + Bob's Eggs!
+        {
+            let mut st = srv_state.lock().unwrap();
+            st.force_500 = false;
+            st.save_calls = 0;
+        }
+        let snap2 = capture_local_shared_snapshot(&store.workspace);
+        hydrate_and_sync_shared(&dir, &alice.acc, &alice.ws_key, &client, "tok", &mut store, &snap2, now + 300);
+
+        let local_ids: Vec<&str> = store.workspace.categories[0].lists[0]
+            .tasks
+            .iter()
+            .map(|t| t.id.as_str())
+            .collect();
+        assert!(local_ids.contains(&"t-alice"), "Alice's Bread must survive CAS retry: {local_ids:?}");
+        assert!(local_ids.contains(&"t-bob"), "Bob's Eggs must survive CAS retry: {local_ids:?}");
+
+        let srv_row = srv_state.lock().unwrap().row.clone();
+        let (raw, _) = noticas_core::shared_crypto::decrypt_shared_list(
+            &lkey,
+            sid,
+            srv_row["revision"].as_str().unwrap(),
+            epoch,
+            srv_row["ciphertext"].as_str().unwrap(),
+            1,
+        )
+        .unwrap();
+        let srv_content = noticas_core::shared_list::read_shared_list(&raw, now + 300).unwrap();
+        let srv_ids: Vec<&str> = srv_content["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|t| t["id"].as_str())
+            .collect();
+        assert!(srv_ids.contains(&"t-alice"), "Server must hold Alice's Bread: {srv_ids:?}");
+        assert!(srv_ids.contains(&"t-bob"), "Server must hold Bob's Eggs: {srv_ids:?}");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bug19_and_20_rotate_list_key_handles_cas_conflict_and_preserves_merge_base() {
+        let alice_id = "11111111-1111-4111-8111-111111111111";
+        let bob_id = "22222222-2222-4222-8222-222222222222";
+        let carol_id = "44444444-4444-4444-8444-444444444444";
+        let sid = "33333333-3333-4333-8333-333333333333";
+        let alice = make_account(alice_id, "alice@test.local");
+        let bob = make_account(bob_id, "bob@test.local");
+        let carol = make_account(carol_id, "carol@test.local");
+        let now = 1_800_000_000_000i64;
+
+        let (lkey, epoch) = new_list_key(1).unwrap();
+        let grant_alice = make_list_grant(
+            &lkey,
+            &alice.keys.signing_key,
+            &GrantSubject {
+                list_id: sid,
+                epoch,
+                owner_id: alice_id,
+                recipient_id: alice_id,
+                recipient_public_key: &alice.keys.public_key,
+                role: "owner",
+                kind: GrantKind::List,
+            },
+        )
+        .unwrap();
+
+        let base_list = List {
+            id: "l-local".into(),
+            name: "Shared".into(),
+            kind: None,
+            sort_order: None,
+            tasks: vec![make_item("t-1", "Initial")],
+            shared_id: Some(sid.into()),
+            shared: Some(json!({
+                "owner": alice_id,
+                "signingKey": alice.keys.signing_public_key,
+                "epoch": epoch,
+                "members": [
+                    { "id": bob_id, "email": "bob@test.local", "role": "editor", "publicKey": bob.keys.public_key },
+                    { "id": carol_id, "email": "carol@test.local", "role": "viewer", "publicKey": carol.keys.public_key }
+                ],
+            })),
+            reminders: None,
+            sharing: None,
+            unavailable: None,
+        };
+        let v1_content = stamp_shared_list(None, &base_list, &[], now);
+        let mut v2_list = base_list.clone();
+        v2_list.tasks.push(make_item("t-bob-v2", "Bob's new task"));
+        let v2_content = stamp_shared_list(Some(&v1_content), &v2_list, &[], now + 50);
+
+        let rev_v1 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1";
+        let rev_v2 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2";
+        let ct_v1 = encrypt_shared_list(&lkey, sid, rev_v1, 1, epoch, &v1_content).unwrap();
+        let ct_v2 = encrypt_shared_list(&lkey, sid, rev_v2, 2, epoch, &v2_content).unwrap();
+
+        struct RotSrv {
+            row: Value,
+            members: Vec<Value>,
+            rot_calls: usize,
+            always_conflict: bool,
+        }
+        let srv = Arc::new(Mutex::new(RotSrv {
+            row: json!({
+                "id": sid,
+                "owner_id": alice_id,
+                "epoch": 1,
+                "revision": rev_v1,
+                "generation": 1,
+                "ciphertext": ct_v1,
+                "rotation_due": false
+            }),
+            members: vec![
+                json!({ "list_id": sid, "user_id": alice_id, "epoch": 1, "role": "owner", "wrapped_key": grant_alice.wrapped_key, "signature": grant_alice.signature, "accepted_at": "2026-01-01T00:00:00Z" }),
+                json!({ "list_id": sid, "user_id": bob_id, "epoch": 1, "role": "editor", "wrapped_key": "w", "signature": "s", "accepted_at": "2026-01-01T00:00:00Z" }),
+                json!({ "list_id": sid, "user_id": carol_id, "epoch": 1, "role": "viewer", "wrapped_key": "w", "signature": "s", "accepted_at": "2026-01-01T00:00:00Z" }),
+            ],
+            rot_calls: 0,
+            always_conflict: true,
+        }));
+        let srv_h = Arc::clone(&srv);
+        let rev_v2_srv = rev_v2.to_string();
+        let ct_v2_srv = ct_v2.clone();
+
+        let base_url = spawn_mock(move |method, path, body| {
+            let mut st = srv_h.lock().unwrap();
+            if method == "GET" && path.starts_with("/rest/v1/noticas_shared_lists") {
+                return (200, json!([st.row]).to_string());
+            }
+            if method == "GET" && path.starts_with("/rest/v1/noticas_list_members") {
+                if path.contains("user_id=eq.") {
+                    return (200, json!([st.members[0]]).to_string());
+                }
+                return (200, Value::Array(st.members.clone()).to_string());
+            }
+            if method == "POST" && path == "/rest/v1/rpc/noticas_rotate_list_key" {
+                st.rot_calls += 1;
+                if st.always_conflict {
+                    st.row["revision"] = json!(rev_v2_srv);
+                    st.row["generation"] = json!(2);
+                    st.row["ciphertext"] = json!(ct_v2_srv);
+                    return (200, json!([st.row]).to_string());
+                }
+                let p: Value = serde_json::from_str(body).unwrap();
+                if st.rot_calls == 1 || st.row["revision"] != p["p_expected_revision"] {
+                    st.row["revision"] = json!(rev_v2_srv);
+                    st.row["generation"] = json!(2);
+                    st.row["ciphertext"] = json!(ct_v2_srv);
+                    return (200, json!([st.row]).to_string());
+                }
+                let new_ep = p["p_new_epoch"].as_i64().unwrap();
+                st.row["revision"] = p["p_new_revision"].clone();
+                st.row["epoch"] = json!(new_ep);
+                st.row["generation"] = json!(st.row["generation"].as_u64().unwrap_or(1) + 1);
+                st.row["ciphertext"] = p["p_ciphertext"].clone();
+                if let Some(rem) = p["p_removed"].as_array() {
+                    let rids: Vec<&str> = rem.iter().filter_map(|v| v.as_str()).collect();
+                    st.members.retain(|m| !rids.contains(&m["user_id"].as_str().unwrap_or("")));
+                }
+                if let Some(grants) = p["p_grants"].as_array() {
+                    for g in grants {
+                        let uid = g["user_id"].as_str().unwrap();
+                        for m in &mut st.members {
+                            if m["user_id"] == uid {
+                                m["epoch"] = json!(new_ep);
+                                m["wrapped_key"] = g["wrapped_key"].clone();
+                                m["signature"] = g["signature"].clone();
+                            }
+                        }
+                    }
+                }
+                return (200, "[]".to_string());
+            }
+            (200, "[]".to_string())
+        });
+
+        let dir = std::env::temp_dir().join(format!("noticas-bug19-20-{}", random_uuid()));
+        fs::create_dir_all(&dir).unwrap();
+        let client = SupabaseClient::new(&base_url, "key");
+
+        let mut ws = initial_state(Some(alice_id));
+        ws.categories[0].lists = vec![base_list];
+        let mut store = LocalStore {
+            workspace: ws,
+            revision: Some("ws-1".into()),
+            generation: 1,
+            pending: false,
+            base: None,
+            shared_lists: HashMap::from([(
+                sid.to_string(),
+                json!({
+                    "content": v1_content,
+                    "key": export_list_key(&lkey),
+                    "epoch": 1,
+                    "revision": rev_v1,
+                }),
+            )]),
+            shared_categories: HashMap::new(),
+            stamp: Default::default(),
+        };
+
+        // Bug 19: Persistent CAS conflict must return Err and NOT advance pin.epoch (which would lock owner out via epoch_floor!)
+        let res_fail = rotate_shared_list_key(
+            &alice.acc,
+            &alice.keys,
+            &client,
+            "tok",
+            &mut store,
+            sid,
+            &[carol_id.to_string()],
+            now + 100,
+        );
+        assert!(res_fail.is_err(), "Bug 19: exhausted CAS conflicts on rotate_list_key must return Err");
+        assert_eq!(
+            store.workspace.categories[0].lists[0].shared.as_ref().unwrap()["epoch"],
+            1,
+            "Bug 19: failed rotation must NOT bump pin.epoch and lock owner out"
+        );
+
+        // Bug 19 + 20: Reset server back to rev_v1, then on first rotate attempt Bob concurrently lands v2 (CAS conflict);
+        // retry succeeds at epoch 2 WITH v2, AND store.shared_lists[sid].content stays v1 (matching store.workspace)
+        // so the subsequent hydrate_and_sync_shared does NOT delete Bob's v2 task!
+        {
+            let mut st = srv.lock().unwrap();
+            st.always_conflict = false;
+            st.rot_calls = 0;
+            st.row["revision"] = json!(rev_v1);
+            st.row["generation"] = json!(1);
+            st.row["ciphertext"] = json!(ct_v1);
+        }
+        let res_ok = rotate_shared_list_key(
+            &alice.acc,
+            &alice.keys,
+            &client,
+            "tok",
+            &mut store,
+            sid,
+            &[carol_id.to_string()],
+            now + 200,
+        );
+        assert_eq!(res_ok, Ok(2), "Bug 19: CAS conflict on rotate_list_key must retry and succeed at epoch 2");
+        assert_eq!(
+            store.shared_lists[sid]["content"], v1_content,
+            "Bug 20: rotate_shared_list_key must NOT advance shared_lists cache to v2 while workspace stays at v1"
+        );
+
+        let snap = capture_local_shared_snapshot(&store.workspace);
+        hydrate_and_sync_shared(&dir, &alice.acc, &alice.ws_key, &client, "tok", &mut store, &snap, now + 300);
+        let ids: Vec<&str> = store.workspace.categories[0].lists[0]
+            .tasks
+            .iter()
+            .map(|t| t.id.as_str())
+            .collect();
+        assert!(ids.contains(&"t-bob-v2"), "Bug 20: Bob's task from v2 must NOT be deleted on next sync: {ids:?}");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bug20_rotate_category_key_preserves_merge_base_with_concurrent_rename() {
+        let alice_id = "11111111-1111-4111-8111-111111111111";
+        let carol_id = "44444444-4444-4444-8444-444444444444";
+        let sc_id = "55555555-5555-4555-8555-555555555555";
+        let alice = make_account(alice_id, "alice@test.local");
+        let carol = make_account(carol_id, "carol@test.local");
+        let now = 1_800_000_000_000i64;
+
+        let (ckey, epoch) = new_list_key(1).unwrap();
+        let grant_alice = make_list_grant(
+            &ckey,
+            &alice.keys.signing_key,
+            &GrantSubject {
+                list_id: sc_id,
+                epoch,
+                owner_id: alice_id,
+                recipient_id: alice_id,
+                recipient_public_key: &alice.keys.public_key,
+                role: "owner",
+                kind: GrantKind::Category,
+            },
+        )
+        .unwrap();
+
+        let v1_cat = json!({
+            "version": SHARED_CATEGORY_VERSION,
+            "name": "Team v1",
+            "icon": "briefcase",
+            "at": { "name": now, "icon": now },
+            "lists": [],
+            "deleted": []
+        });
+        let v2_cat = json!({
+            "version": SHARED_CATEGORY_VERSION,
+            "name": "Team Renamed by Bob",
+            "icon": "briefcase",
+            "at": { "name": now + 50, "icon": now },
+            "lists": [],
+            "deleted": []
+        });
+        let rev_v1 = "cccccccc-cccc-4ccc-8ccc-ccccccccccc1";
+        let rev_v2 = "cccccccc-cccc-4ccc-8ccc-ccccccccccc2";
+        let ct_v1 = encrypt_shared_category(&ckey, sc_id, rev_v1, 1, epoch, &v1_cat).unwrap();
+        let ct_v2 = encrypt_shared_category(&ckey, sc_id, rev_v2, 2, epoch, &v2_cat).unwrap();
+
+        struct CatRotSrv {
+            row: Value,
+            members: Vec<Value>,
+            rot_calls: usize,
+        }
+        let srv = Arc::new(Mutex::new(CatRotSrv {
+            row: json!({
+                "id": sc_id,
+                "owner_id": alice_id,
+                "epoch": 1,
+                "revision": rev_v1,
+                "generation": 1,
+                "ciphertext": ct_v1,
+                "rotation_due": false
+            }),
+            members: vec![
+                json!({ "category_id": sc_id, "user_id": alice_id, "epoch": 1, "role": "owner", "wrapped_key": grant_alice.wrapped_key, "signature": grant_alice.signature, "accepted_at": "2026-01-01T00:00:00Z" }),
+                json!({ "category_id": sc_id, "user_id": carol_id, "epoch": 1, "role": "editor", "wrapped_key": "w", "signature": "s", "accepted_at": "2026-01-01T00:00:00Z" }),
+            ],
+            rot_calls: 0,
+        }));
+        let srv_h = Arc::clone(&srv);
+        let rev_v2_srv = rev_v2.to_string();
+        let ct_v2_srv = ct_v2.clone();
+
+        let base_url = spawn_mock(move |method, path, body| {
+            let mut st = srv_h.lock().unwrap();
+            if method == "GET" && path.starts_with("/rest/v1/noticas_shared_categories") {
+                return (200, json!([st.row]).to_string());
+            }
+            if method == "GET" && path.starts_with("/rest/v1/noticas_category_members") {
+                if path.contains("user_id=eq.") {
+                    return (200, json!([st.members[0]]).to_string());
+                }
+                return (200, Value::Array(st.members.clone()).to_string());
+            }
+            if method == "POST" && path == "/rest/v1/rpc/noticas_rotate_category_key" {
+                st.rot_calls += 1;
+                if st.rot_calls == 1 && st.row["revision"] == rev_v1 {
+                    st.row["revision"] = json!(rev_v2_srv);
+                    st.row["generation"] = json!(2);
+                    st.row["ciphertext"] = json!(ct_v2_srv);
+                    return (200, json!([st.row]).to_string());
+                }
+                let p: Value = serde_json::from_str(body).unwrap();
+                let new_ep = p["p_new_epoch"].as_i64().unwrap();
+                st.row["revision"] = p["p_new_revision"].clone();
+                st.row["epoch"] = json!(new_ep);
+                st.row["generation"] = json!(st.row["generation"].as_u64().unwrap_or(1) + 1);
+                st.row["ciphertext"] = p["p_ciphertext"].clone();
+                if let Some(grants) = p["p_grants"].as_array() {
+                    for g in grants {
+                        let uid = g["user_id"].as_str().unwrap();
+                        for m in &mut st.members {
+                            if m["user_id"] == uid {
+                                m["epoch"] = json!(new_ep);
+                                m["wrapped_key"] = g["wrapped_key"].clone();
+                                m["signature"] = g["signature"].clone();
+                            }
+                        }
+                    }
+                }
+                return (200, "[]".to_string());
+            }
+            (200, "[]".to_string())
+        });
+
+        let dir = std::env::temp_dir().join(format!("noticas-bug20-cat-{}", random_uuid()));
+        fs::create_dir_all(&dir).unwrap();
+        let client = SupabaseClient::new(&base_url, "key");
+
+        let mut ws = initial_state(Some(alice_id));
+        ws.categories[0] = Category {
+            id: "cat-1".into(),
+            name: "Team v1".into(),
+            icon: Some("briefcase".into()),
+            lists: vec![],
+            shared_category_id: Some(sc_id.into()),
+            shared_category: Some(json!({
+                "owner": alice_id,
+                "signingKey": alice.keys.signing_public_key,
+                "epoch": 1,
+                "members": [{ "id": carol_id, "email": "carol@test.local", "publicKey": carol.keys.public_key }]
+            })),
+            sharing: None,
+        };
+
+        let mut store = LocalStore {
+            workspace: ws,
+            revision: Some("ws-1".into()),
+            generation: 1,
+            pending: false,
+            base: None,
+            shared_lists: HashMap::new(),
+            shared_categories: HashMap::from([(sc_id.to_string(), v1_cat.clone())]),
+            stamp: Default::default(),
+        };
+
+        let res = rotate_shared_category_key(
+            &alice.acc,
+            &alice.keys,
+            &client,
+            "tok",
+            &mut store,
+            sc_id,
+            &[carol_id.to_string()],
+            now + 100,
+        );
+        assert_eq!(res, Ok(2), "Bug 19: category rotate CAS conflict must retry and succeed");
+
+        let snap = capture_local_shared_snapshot(&store.workspace);
+        hydrate_and_sync_shared(&dir, &alice.acc, &alice.ws_key, &client, "tok", &mut store, &snap, now + 200);
+        assert_eq!(
+            store.workspace.categories[0].name, "Team Renamed by Bob",
+            "Bug 20: category rename by Bob must NOT be reverted to Team v1"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bug21_shared_category_cas_conflict_retry_create_and_30_list_cap_set_aside() {
+        let alice_id = "11111111-1111-4111-8111-111111111111";
+        let sc_id = "66666666-6666-4666-8666-666666666666";
+        let alice = make_account(alice_id, "alice@test.local");
+        let now = 1_800_000_000_000i64;
+
+        let (ckey, epoch) = new_list_key(1).unwrap();
+        let grant = make_list_grant(
+            &ckey,
+            &alice.keys.signing_key,
+            &GrantSubject {
+                list_id: sc_id,
+                epoch,
+                owner_id: alice_id,
+                recipient_id: alice_id,
+                recipient_public_key: &alice.keys.public_key,
+                role: "owner",
+                kind: GrantKind::Category,
+            },
+        )
+        .unwrap();
+
+        // Scenario 1: CAS conflict on noticas_save_shared_category while promoting local list
+        // Scenario 2: already_in clean["lists"] missing from server rows retries create_category_list
+        let own_list_id = "own-list-1";
+        let pre_sid = category_list_id(sc_id, "own-pre-list");
+        let (pre_lkey, _) = new_list_key(1).unwrap();
+        let pre_list = List {
+            id: "own-pre-list".into(),
+            name: "Stranded List".into(),
+            kind: None,
+            sort_order: None,
+            tasks: vec![make_item("t-stranded", "Keep me")],
+            shared_id: None,
+            shared: None,
+            reminders: None,
+            sharing: None,
+            unavailable: None,
+        };
+        let cat_v1 = json!({
+            "version": SHARED_CATEGORY_VERSION,
+            "name": "Shared Cat",
+            "icon": "home",
+            "at": { "name": now, "icon": now },
+            "lists": [{ "id": pre_sid, "at": now, "keys": { "1": export_list_key(&pre_lkey) } }],
+            "deleted": []
+        });
+        let cat_v2 = json!({
+            "version": SHARED_CATEGORY_VERSION,
+            "name": "Shared Cat v2",
+            "icon": "home",
+            "at": { "name": now + 10, "icon": now },
+            "lists": [{ "id": pre_sid, "at": now, "keys": { "1": export_list_key(&pre_lkey) } }],
+            "deleted": []
+        });
+        let rev_v1 = "dddddddd-dddd-4ddd-8ddd-ddddddddddd1";
+        let rev_v2 = "dddddddd-dddd-4ddd-8ddd-ddddddddddd2";
+        let ct_v1 = encrypt_shared_category(&ckey, sc_id, rev_v1, 1, epoch, &cat_v1).unwrap();
+        let ct_v2 = encrypt_shared_category(&ckey, sc_id, rev_v2, 2, epoch, &cat_v2).unwrap();
+
+        struct CatSrv {
+            cat_row: Value,
+            list_rows: Vec<Value>,
+            save_calls: usize,
+        }
+        let srv = Arc::new(Mutex::new(CatSrv {
+            cat_row: json!({
+                "id": sc_id,
+                "owner_id": alice_id,
+                "epoch": 1,
+                "revision": rev_v1,
+                "generation": 1,
+                "ciphertext": ct_v1,
+                "rotation_due": false
+            }),
+            list_rows: Vec::new(),
+            save_calls: 0,
+        }));
+        let srv_h = Arc::clone(&srv);
+        let grant_json = json!([{
+            "category_id": sc_id,
+            "user_id": alice_id,
+            "epoch": 1,
+            "role": "owner",
+            "wrapped_key": grant.wrapped_key,
+            "signature": grant.signature,
+            "accepted_at": "2026-01-01T00:00:00Z"
+        }]);
+        let rev_v2_srv = rev_v2.to_string();
+        let ct_v2_srv = ct_v2.clone();
+
+        let base_url = spawn_mock(move |method, path, body| {
+            let mut st = srv_h.lock().unwrap();
+            if method == "GET" && path.starts_with("/rest/v1/noticas_shared_categories") {
+                return (200, json!([st.cat_row]).to_string());
+            }
+            if method == "GET" && path.starts_with("/rest/v1/noticas_category_members") {
+                return (200, grant_json.to_string());
+            }
+            if method == "GET" && path.starts_with("/rest/v1/noticas_shared_lists") {
+                if let Some(q_id) = path.split("id=eq.").nth(1).and_then(|s| s.split('&').next()) {
+                    let found: Vec<Value> = st.list_rows.iter().filter(|r| r["id"] == q_id).cloned().collect();
+                    return (200, Value::Array(found).to_string());
+                }
+                return (200, Value::Array(st.list_rows.clone()).to_string());
+            }
+            if method == "POST" && path == "/rest/v1/rpc/noticas_save_shared_category" {
+                st.save_calls += 1;
+                if st.save_calls == 1 && st.cat_row["revision"] == rev_v1 {
+                    st.cat_row["revision"] = json!(rev_v2_srv);
+                    st.cat_row["generation"] = json!(2);
+                    st.cat_row["ciphertext"] = json!(ct_v2_srv);
+                    return (200, json!([st.cat_row]).to_string());
+                }
+                let p: Value = serde_json::from_str(body).unwrap();
+                if st.cat_row["revision"] != p["p_expected_revision"] {
+                    return (200, json!([st.cat_row]).to_string());
+                }
+                st.cat_row["revision"] = p["p_new_revision"].clone();
+                st.cat_row["generation"] = json!(st.cat_row["generation"].as_u64().unwrap_or(1) + 1);
+                st.cat_row["ciphertext"] = p["p_ciphertext"].clone();
+                return (200, "[]".to_string());
+            }
+            if method == "POST" && path == "/rest/v1/rpc/noticas_create_category_list" {
+                let p: Value = serde_json::from_str(body).unwrap();
+                let lid = p["p_list_id"].as_str().unwrap().to_string();
+                st.list_rows.push(json!({
+                    "id": lid,
+                    "category_id": sc_id,
+                    "owner_id": alice_id,
+                    "epoch": p["p_epoch"],
+                    "revision": p["p_revision"],
+                    "generation": 1,
+                    "ciphertext": p["p_ciphertext"],
+                    "rotation_due": false,
+                    "deleted_at": Value::Null
+                }));
+                return (200, "null".to_string());
+            }
+            (200, "[]".to_string())
+        });
+
+        let dir = std::env::temp_dir().join(format!("noticas-bug21-{}", random_uuid()));
+        fs::create_dir_all(&dir).unwrap();
+        let client = SupabaseClient::new(&base_url, "key");
+
+        let mut ws = initial_state(Some(alice_id));
+        let new_own = List {
+            id: own_list_id.into(),
+            name: "New List".into(),
+            kind: None,
+            sort_order: None,
+            tasks: vec![make_item("t-new", "Promoted task")],
+            shared_id: None,
+            shared: None,
+            reminders: None,
+            sharing: None,
+            unavailable: None,
+        };
+        let shared_cat = Category {
+            id: "cat-shared".into(),
+            name: "Shared Cat".into(),
+            icon: Some("home".into()),
+            lists: vec![pre_list, new_own],
+            shared_category_id: Some(sc_id.into()),
+            shared_category: Some(json!({
+                "owner": alice_id,
+                "signingKey": alice.keys.signing_public_key,
+                "epoch": 1,
+                "members": []
+            })),
+            sharing: None,
+        };
+        ws.categories.push(shared_cat);
+
+        let mut store = LocalStore {
+            workspace: ws,
+            revision: Some("ws-1".into()),
+            generation: 1,
+            pending: false,
+            base: None,
+            shared_lists: HashMap::new(),
+            shared_categories: HashMap::from([(sc_id.to_string(), cat_v1)]),
+            stamp: Default::default(),
+        };
+
+        let snap = capture_local_shared_snapshot(&store.workspace);
+        hydrate_and_sync_shared(&dir, &alice.acc, &alice.ws_key, &client, "tok", &mut store, &snap, now + 100);
+
+        let shared_c = store.workspace.categories.iter().find(|c| c.shared_category_id.as_deref() == Some(sc_id)).unwrap();
+        assert_eq!(shared_c.lists.len(), 2, "both already_in retry and CAS-retried new list must be present");
+        assert!(shared_c.lists.iter().all(|l| l.shared_id.is_some()), "both lists promoted with shared_id");
+        assert_eq!(srv.lock().unwrap().list_rows.len(), 2, "both lists created on server");
+
+        // Scenario 3: 30-list cap sets overflow local lists aside into personal category instead of dropping them!
+        let mut full_lists_meta = Vec::new();
+        {
+            let mut st = srv.lock().unwrap();
+            st.list_rows.clear();
+            for i in 0..MAX_LISTS_PER_CATEGORY {
+                let lid = format!("77777777-7777-4777-8777-{i:012x}");
+                let (lk, _) = new_list_key(1).unwrap();
+                let lcontent = json!({ "name": format!("Cap {i}"), "tasks": [], "trash": [] });
+                let lrev = format!("88888888-8888-4888-8888-{i:012x}");
+                let lct = encrypt_shared_list(&lk, &lid, &lrev, 1, 1, &lcontent).unwrap();
+                full_lists_meta.push(json!({ "id": lid, "at": now, "keys": { "1": export_list_key(&lk) } }));
+                st.list_rows.push(json!({
+                    "id": lid,
+                    "category_id": sc_id,
+                    "owner_id": alice_id,
+                    "epoch": 1,
+                    "revision": lrev,
+                    "generation": 1,
+                    "ciphertext": lct,
+                    "rotation_due": false,
+                    "deleted_at": Value::Null
+                }));
+            }
+            let full_cat = json!({
+                "version": SHARED_CATEGORY_VERSION,
+                "name": "Full Cat",
+                "icon": "home",
+                "at": { "name": now, "icon": now },
+                "lists": full_lists_meta,
+                "deleted": []
+            });
+            let f_rev = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1";
+            st.cat_row["revision"] = json!(f_rev);
+            st.cat_row["generation"] = json!(10);
+            st.cat_row["ciphertext"] = json!(encrypt_shared_category(&ckey, sc_id, f_rev, 10, 1, &full_cat).unwrap());
+        }
+
+        let mut ws3 = initial_state(Some(alice_id));
+        let overflow_list = List {
+            id: "overflow-local-1".into(),
+            name: "Do Not Drop Me".into(),
+            kind: None,
+            sort_order: None,
+            tasks: vec![make_item("t-overflow", "Important offline item")],
+            shared_id: None,
+            shared: None,
+            reminders: None,
+            sharing: None,
+            unavailable: None,
+        };
+        ws3.categories.push(Category {
+            id: "cat-shared-full".into(),
+            name: "Full Cat".into(),
+            icon: Some("home".into()),
+            lists: vec![overflow_list],
+            shared_category_id: Some(sc_id.into()),
+            shared_category: Some(json!({
+                "owner": alice_id,
+                "signingKey": alice.keys.signing_public_key,
+                "epoch": 1,
+                "members": []
+            })),
+            sharing: None,
+        });
+        let mut store3 = LocalStore {
+            workspace: ws3,
+            revision: Some("ws-3".into()),
+            generation: 1,
+            pending: false,
+            base: None,
+            shared_lists: HashMap::new(),
+            shared_categories: HashMap::new(),
+            stamp: Default::default(),
+        };
+        let _ = take_gone_notices();
+        let snap3 = capture_local_shared_snapshot(&store3.workspace);
+        hydrate_and_sync_shared(&dir, &alice.acc, &alice.ws_key, &client, "tok", &mut store3, &snap3, now + 400);
+
+        let moved_to_personal = store3
+            .workspace
+            .categories
+            .iter()
+            .filter(|c| !is_shared_category(c))
+            .any(|c| c.lists.iter().any(|l| l.id == "overflow-local-1" && l.tasks.iter().any(|t| t.id == "t-overflow")));
+        assert!(moved_to_personal, "Bug 21: overflow local list at 30-list cap must be set aside into personal category, not dropped");
+        assert!(!take_gone_notices().is_empty(), "Bug 21: user should receive a notice when list is set aside");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+
+enum CasSaveResult {
+    Saved,
+    Conflict(Value),
+}
+
+fn check_cas_rpc(res: Result<Value, HttpError>) -> Result<CasSaveResult, HttpError> {
+    match res {
+        Ok(Value::Array(mut rows)) => {
+            if rows.is_empty() {
+                Ok(CasSaveResult::Saved)
+            } else {
+                Ok(CasSaveResult::Conflict(rows.swap_remove(0)))
+            }
+        }
+        Ok(_) => Err(HttpError::Status {
+            status: 500,
+            body: "Unexpected response from save RPC.".to_string(),
+        }),
+        Err(e) => Err(e),
+    }
+}
+
+fn is_retryable_rotation_error(e: &HttpError) -> bool {
+    matches!(e, HttpError::Status { body, .. } if body.contains("NS001"))
+}
+
+fn is_category_limit_error(e: &HttpError) -> bool {
+    matches!(e, HttpError::Status { body, .. } if body.contains("NL007"))
+}
+
+fn fetch_category_rows(client: &SupabaseClient, token: &str, sc_id: &str) -> Option<HashMap<String, bool>> {
+    let q = format!(
+        "/rest/v1/noticas_shared_lists?category_id=eq.{sc_id}&select=id,epoch,revision,deleted_at"
+    );
+    match client.rest_get(token, &q) {
+        Ok(Value::Array(arr)) => Some(
+            arr.into_iter()
+                .filter_map(|r| {
+                    let id = r.get("id").and_then(|v| v.as_str())?.to_string();
+                    let is_deleted = r.get("deleted_at").is_some_and(|v| !v.is_null());
+                    Some((id, is_deleted))
+                })
+                .collect(),
+        ),
+        _ => None,
+    }
+}
+
+fn open_category_grant_for_acc(
+    acc: &AccountState,
+    keys: &AccountKeyBundle,
+    client: &SupabaseClient,
+    token: &str,
+    sc_id: &str,
+    owner: &str,
+    skey: &str,
+    floor: i64,
+    fallback_epoch: i64,
+) -> Option<(Zeroizing<[u8; 32]>, i64)> {
+    let mrow_q = format!(
+        "/rest/v1/noticas_category_members?category_id=eq.{sc_id}&user_id=eq.{}&select=epoch,role,wrapped_key,signature",
+        acc.id
+    );
+    let Ok(Value::Array(mrows)) = client.rest_get(token, &mrow_q) else {
+        return None;
+    };
+    let mrow = mrows.first()?;
+    let g_epoch = mrow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(fallback_epoch);
+    let role = mrow.get("role").and_then(|v| v.as_str()).unwrap_or("editor");
+    let wk = mrow.get("wrapped_key").and_then(|v| v.as_str()).unwrap_or("");
+    let sig = mrow.get("signature").and_then(|v| v.as_str()).unwrap_or("");
+    open_list_grant(
+        &keys.private_key,
+        skey,
+        wk,
+        sig,
+        floor,
+        &GrantSubject {
+            list_id: sc_id,
+            epoch: g_epoch,
+            owner_id: owner,
+            recipient_id: &acc.id,
+            recipient_public_key: &keys.public_key,
+            role,
+            kind: GrantKind::Category,
+        },
+    )
+    .ok()
+    .map(|(k, _, _)| (k, g_epoch))
+}
+
+fn category_list_aside_message(category_name: &str, list_name: &str, home_name: Option<&str>) -> String {
+    let where_to = match home_name {
+        Some(name) => format!("It is in “{name}” now."),
+        None => "It is in Recently deleted, where you can restore it once the category has room.".to_string(),
+    };
+    format!("“{category_name}” already holds {MAX_LISTS_PER_CATEGORY} lists, so “{list_name}” wasn’t shared. {where_to}")
+}
+
+fn set_aside_category_lists(store: &mut LocalStore, cat_idx: usize, lists: Vec<List>, now: i64) -> bool {
+    if lists.is_empty() {
+        return false;
+    }
+    let Some(shared_cat) = store.workspace.categories.get(cat_idx) else {
+        return false;
+    };
+    let sc_cat_id = shared_cat.id.clone();
+    let cat_display_name = shared_cat.name.clone();
+    let shared_len = shared_cat.lists.len();
+    for list in lists {
+        let list_name = list.name.clone();
+        let home_idx = store
+            .workspace
+            .categories
+            .iter()
+            .position(|c| !is_shared_category(c) && c.lists.len() < MAX_LISTS_PER_CATEGORY);
+        let home_name = if let Some(hi) = home_idx {
+            let name = store.workspace.categories[hi].name.clone();
+            store.workspace.categories[hi].lists.push(list);
+            Some(name)
+        } else {
+            let entity = serde_json::to_value(&list).unwrap_or(Value::Null);
+            store.workspace.trash.push(TrashEntry {
+                kind: "list".to_string(),
+                entity,
+                index: shared_len,
+                category_id: Some(sc_cat_id.clone()),
+                list_id: None,
+                deleted: Some(now),
+                children: None,
+                shared: None,
+                replaced: None,
+            });
+            None
+        };
+        push_notice(json!({
+            "message": category_list_aside_message(&cat_display_name, &list_name, home_name.as_deref()),
+        }));
+    }
+    true
+}
+
 /// Picks the shared list ID for promoting a personal list into a shared category.
 /// Normally deterministic (`category_list_id(sc_id, own_list_id)`), but when that ID collides with a
 /// soft-deleted list in `clean["deleted"]` or a soft-deleted server row (`cat_rows[id] == true`),
 /// mints a fresh UUID so re-adding a list within 30 days cannot collide with the soft-deleted row.
-/// Returns `None` when the list is already present as a live entry in `clean["lists"]`.
+/// Returns `None` when the list is already present in `clean["lists"]` AND has a live server row.
+/// When it is in `clean["lists"]` (`already_in`) but missing from `cat_rows`, returns `Some(candidate)`
+/// so creation can be retried using the key already recorded in `clean["lists"]`.
 fn pick_promoted_category_list_id(
     sc_id: &str,
     own_list_id: &str,
@@ -753,9 +1881,10 @@ fn pick_promoted_category_list_id(
             .is_some_and(|arr| arr.iter().any(|e| e.get("id").and_then(|v| v.as_str()) == Some(id)))
     };
     let candidate = category_list_id(sc_id, own_list_id);
-    let is_deleted = in_arr("deleted", &candidate) || cat_rows.get(&candidate).copied() == Some(true);
+    let on_server = cat_rows.get(&candidate).copied();
+    let is_deleted = in_arr("deleted", &candidate) || on_server == Some(true);
     if !is_deleted {
-        if in_arr("lists", &candidate) {
+        if in_arr("lists", &candidate) && on_server == Some(false) {
             return None;
         }
         return Some(candidate);
@@ -1047,10 +2176,24 @@ pub fn hydrate_and_sync_shared(
     snapshot: &LocalSharedSnapshot,
     now: i64,
 ) -> bool {
+    hydrate_and_sync_shared_with_confirmed(dir, acc, ws_key, client, token, store, snapshot, now).0
+}
+
+pub(crate) fn hydrate_and_sync_shared_with_confirmed(
+    dir: &Path,
+    acc: &AccountState,
+    ws_key: &[u8; 32],
+    client: &SupabaseClient,
+    token: &str,
+    store: &mut LocalStore,
+    snapshot: &LocalSharedSnapshot,
+    now: i64,
+) -> (bool, HashSet<String>) {
     let Ok(keys) = open_account_key_bundle(acc, ws_key) else {
-        return false;
+        return (false, HashSet::new());
     };
     let mut workspace_dirty = false;
+    let mut confirmed_lists: HashSet<String> = HashSet::new();
 
     // 1. Hydrate and propagate edits for shared categories
     let mut cat_list_keys: HashMap<String, HashMap<String, String>> = HashMap::new();
@@ -1094,8 +2237,8 @@ pub fn hydrate_and_sync_shared(
             gone_categories.push(sc_id.clone());
             continue;
         };
-        let epoch = crow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
-        let floor = pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
+        let mut epoch = crow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
+        let mut floor = pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
         let owner = pin.get("owner").and_then(|v| v.as_str()).unwrap_or("");
         // Someone went from a category of this account's (the server marks it), or the record says someone is to
         // be removed: it gets a new key, with them left out (shared-categories.js considerRotation).
@@ -1119,7 +2262,7 @@ pub fn hydrate_and_sync_shared(
             role,
             kind: GrantKind::Category,
         };
-        let Ok((ckey, _, _)) = open_list_grant(&keys.private_key, skey, wk, sig, floor, &subj) else {
+        let Ok((mut ckey, _, _)) = open_list_grant(&keys.private_key, skey, wk, sig, floor, &subj) else {
             continue;
         };
         if epoch > floor {
@@ -1131,6 +2274,7 @@ pub fn hydrate_and_sync_shared(
                 p.insert("epoch".to_string(), Value::from(epoch));
                 workspace_dirty = true;
             }
+            floor = epoch;
         }
         cat_epochs.insert(sc_id.clone(), epoch);
         let mut rev = crow.get("revision").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -1146,146 +2290,238 @@ pub fn hydrate_and_sync_shared(
 
         // Fetch all list rows for this category (live and soft-deleted) before promoting local lists so a
         // soft-deleted row from the past 30 days is never collided with.
-        let cat_rows_q = format!(
-            "/rest/v1/noticas_shared_lists?category_id=eq.{sc_id}&select=id,epoch,revision,deleted_at"
-        );
-        let mut cat_rows: HashMap<String, bool> = match client.rest_get(token, &cat_rows_q) {
-            Ok(Value::Array(arr)) => arr
-                .into_iter()
-                .filter_map(|r| {
-                    let id = r.get("id").and_then(|v| v.as_str())?.to_string();
-                    let is_deleted = r.get("deleted_at").is_some_and(|v| !v.is_null());
-                    Some((id, is_deleted))
-                })
-                .collect(),
-            _ => HashMap::new(),
+        let (mut cat_rows, cat_rows_ok) = match fetch_category_rows(client, token, &sc_id) {
+            Some(m) => (m, true),
+            None => (HashMap::new(), false),
         };
+
+        let mut had_cat_edits = false;
+        let mut cat_save_failed = false;
+        let mut nl007_orig_ids: HashSet<String> = HashSet::new();
 
         // Propagate local shared-category rename/icon/order or newly added lists
         if let Some((loc_name, loc_icon, _loc_order, new_own_lists)) = snapshot.categories.get(&sc_id) {
-            let prev_cached = store.shared_categories.get(&sc_id);
-            let prev_name = prev_cached
-                .and_then(|v| v.get("name"))
-                .and_then(|v| v.as_str());
-            let prev_icon = prev_cached
-                .and_then(|v| v.get("icon"))
-                .and_then(|v| v.as_str());
-            let mut cat_changed = false;
-            if prev_name.is_some() && prev_name != Some(loc_name.as_str()) {
-                if let Some(obj) = clean.as_object_mut() {
-                    obj.insert("name".to_string(), Value::String(loc_name.clone()));
-                    if let Some(at) = obj.get_mut("at").and_then(|v| v.as_object_mut()) {
-                        at.insert("name".to_string(), Value::from(now));
-                    }
-                    cat_changed = true;
-                }
-            }
-            if prev_cached.is_some() && prev_icon != loc_icon.as_deref() {
-                if let Some(obj) = clean.as_object_mut() {
-                    obj.insert(
-                        "icon".to_string(),
-                        loc_icon
-                            .as_ref()
-                            .map(|s| Value::String(s.clone()))
-                            .unwrap_or(Value::Null),
-                    );
-                    if let Some(at) = obj.get_mut("at").and_then(|v| v.as_object_mut()) {
-                        at.insert("icon".to_string(), Value::from(now));
-                    }
-                    cat_changed = true;
-                }
-            }
+            let prev_cached = store.shared_categories.get(&sc_id).cloned();
+            let prev_name = prev_cached.as_ref().and_then(|v| v.get("name")).and_then(|v| v.as_str());
+            let prev_icon = prev_cached.as_ref().and_then(|v| v.get("icon")).and_then(|v| v.as_str());
+            let mut final_promoted: Vec<(String, String, Value, Zeroizing<[u8; 32]>, List)> = Vec::new();
 
-            // Promote any newly added personal lists inside this shared category
-            let mut promoted_lists: Vec<(String, String, Value, Zeroizing<[u8; 32]>, List)> = Vec::new();
-            for own_list in new_own_lists {
-                let Some(sid) = pick_promoted_category_list_id(&sc_id, &own_list.id, &clean, &cat_rows) else {
-                    continue;
-                };
-                let content = stamp_shared_list(None, own_list, &[], now);
-                if !shared_list_fits(&content) {
-                    continue;
-                }
-                if let Ok((lkey, _)) = new_list_key(epoch) {
-                    let lkey_str = export_list_key(&lkey);
-                    if let Some(arr) = clean.get_mut("lists").and_then(|v| v.as_array_mut()) {
-                        if arr.len() < MAX_LISTS_PER_CATEGORY {
-                            arr.push(json!({
-                                "id": sid,
-                                "at": now,
-                                "keys": { epoch.to_string(): lkey_str }
-                            }));
-                            cat_changed = true;
-                            promoted_lists.push((own_list.id.clone(), sid, content, lkey, own_list.clone()));
+            for attempt in 0..MAX_CAS_RETRIES {
+                let mut trial = clean.clone();
+                let mut cat_changed = false;
+                if prev_name.is_some() && prev_name != Some(loc_name.as_str()) {
+                    if let Some(obj) = trial.as_object_mut() {
+                        obj.insert("name".to_string(), Value::String(loc_name.clone()));
+                        if let Some(at) = obj.get_mut("at").and_then(|v| v.as_object_mut()) {
+                            at.insert("name".to_string(), Value::from(now));
                         }
+                        cat_changed = true;
                     }
                 }
-            }
+                if prev_cached.is_some() && prev_icon != loc_icon.as_deref() {
+                    if let Some(obj) = trial.as_object_mut() {
+                        obj.insert(
+                            "icon".to_string(),
+                            loc_icon.as_ref().map(|s| Value::String(s.clone())).unwrap_or(Value::Null),
+                        );
+                        if let Some(at) = obj.get_mut("at").and_then(|v| v.as_object_mut()) {
+                            at.insert("icon".to_string(), Value::from(now));
+                        }
+                        cat_changed = true;
+                    }
+                }
 
-            if cat_changed {
+                // Promote newly added personal lists or retry already-recorded entries missing server list rows.
+                let mut promoted_lists: Vec<(String, String, Value, Zeroizing<[u8; 32]>, List)> = Vec::new();
+                if cat_rows_ok {
+                    for own_list in new_own_lists {
+                        let Some(sid) = pick_promoted_category_list_id(&sc_id, &own_list.id, &trial, &cat_rows) else {
+                            continue;
+                        };
+                        let content = stamp_shared_list(None, own_list, &[], now);
+                        if !shared_list_fits(&content) {
+                            continue;
+                        }
+                        let ep_str = epoch.to_string();
+                        let existing_idx = trial
+                            .get("lists")
+                            .and_then(|v| v.as_array())
+                            .and_then(|arr| arr.iter().position(|e| e.get("id").and_then(|v| v.as_str()) == Some(sid.as_str())));
+
+                        let lkey = if let Some(idx) = existing_idx {
+                            let existing_k = trial["lists"][idx]
+                                .get("keys")
+                                .and_then(|v| v.get(&ep_str))
+                                .and_then(|v| v.as_str())
+                                .and_then(import_list_key);
+                            if let Some(k) = existing_k {
+                                k
+                            } else if let Ok((nk, _)) = new_list_key(epoch) {
+                                let nk_str = export_list_key(&nk);
+                                if let Some(entry_obj) = trial["lists"][idx].as_object_mut() {
+                                    let keys_val = entry_obj.entry("keys").or_insert_with(|| json!({}));
+                                    if let Some(km) = keys_val.as_object_mut() {
+                                        km.insert(ep_str, Value::String(nk_str));
+                                    }
+                                    cat_changed = true;
+                                }
+                                nk
+                            } else {
+                                continue;
+                            }
+                        } else {
+                            let has_room = trial
+                                .get("lists")
+                                .and_then(|v| v.as_array())
+                                .is_some_and(|arr| arr.len() < MAX_LISTS_PER_CATEGORY);
+                            if !has_room {
+                                continue;
+                            }
+                            let Ok((nk, _)) = new_list_key(epoch) else { continue };
+                            let nk_str = export_list_key(&nk);
+                            if let Some(arr) = trial.get_mut("lists").and_then(|v| v.as_array_mut()) {
+                                arr.push(json!({
+                                    "id": sid,
+                                    "at": now,
+                                    "keys": { ep_str: nk_str }
+                                }));
+                                cat_changed = true;
+                            }
+                            nk
+                        };
+                        promoted_lists.push((own_list.id.clone(), sid, content, lkey, own_list.clone()));
+                    }
+                }
+
+                if !cat_changed {
+                    clean = trial;
+                    final_promoted = promoted_lists;
+                    break;
+                }
+
+                had_cat_edits = true;
                 let nrev = random_uuid();
                 let ngen = gen + 1;
-                if let Ok(nct) = encrypt_shared_category(&ckey, &sc_id, &nrev, ngen, epoch, &clean) {
-                    if client
-                        .rpc(
-                            token,
-                            "noticas_save_shared_category",
-                            &json!({
-                                "p_id": sc_id,
-                                "p_expected_revision": rev,
-                                "p_new_revision": nrev,
-                                "p_epoch": epoch,
-                                "p_ciphertext": nct,
-                            }),
-                        )
-                        .is_ok()
-                    {
+                let Ok(nct) = encrypt_shared_category(&ckey, &sc_id, &nrev, ngen, epoch, &trial) else {
+                    cat_save_failed = true;
+                    break;
+                };
+                match check_cas_rpc(client.rpc(
+                    token,
+                    "noticas_save_shared_category",
+                    &json!({
+                        "p_id": sc_id,
+                        "p_expected_revision": rev,
+                        "p_new_revision": nrev,
+                        "p_epoch": epoch,
+                        "p_ciphertext": nct,
+                    }),
+                )) {
+                    Ok(CasSaveResult::Saved) => {
+                        clean = trial;
                         rev = nrev;
                         gen = ngen;
-                        for (orig_id, sid, content, lkey, own_list) in promoted_lists {
-                            let lrev = random_uuid();
-                            if let Ok(lct) = encrypt_shared_list(&lkey, &sid, &lrev, 1, epoch, &content) {
-                                if client
-                                    .rpc(
-                                        token,
-                                        "noticas_create_category_list",
-                                        &json!({
-                                            "p_category_id": sc_id,
-                                            "p_list_id": sid,
-                                            "p_revision": lrev,
-                                            "p_epoch": epoch,
-                                            "p_ciphertext": lct,
-                                        }),
-                                    )
-                                    .is_ok()
-                                {
-                                    cat_rows.insert(sid.clone(), false);
-                                    let _ = copy_task_images(dir, client, token, &own_list.tasks, &acc.id, &sid, false);
-                                    store.shared_lists.insert(
-                                        sid.clone(),
-                                        json!({
-                                            "content": content,
-                                            "key": export_list_key(&lkey),
-                                            "epoch": epoch,
-                                        }),
-                                    );
-                                    // Replace own_list with shared pointer in workspace
-                                    let cat = &mut store.workspace.categories[cat_idx];
-                                    let rems = own_reminders_map(&own_list.tasks);
-                                    if let Some(slot) = cat.lists.iter_mut().find(|l| l.id == orig_id) {
-                                        slot.shared_id = Some(sid.clone());
-                                        slot.shared = Some(json!({
-                                            "category": sc_id,
-                                            "owner": owner,
-                                            "signingKey": skey,
-                                            "epoch": 1,
-                                        }));
-                                        slot.reminders = rems;
-                                    }
-                                    workspace_dirty = true;
-                                }
+                        final_promoted = promoted_lists;
+                        break;
+                    }
+                    Ok(CasSaveResult::Conflict(saved)) => {
+                        if attempt + 1 >= MAX_CAS_RETRIES {
+                            cat_save_failed = true;
+                            break;
+                        }
+                        let new_ep = saved.get("epoch").and_then(|v| v.as_i64()).unwrap_or(epoch);
+                        let new_rev = saved.get("revision").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                        let new_gen = saved.get("generation").and_then(|v| v.as_u64()).unwrap_or(gen);
+                        let new_ct = saved.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
+                        if new_ep > epoch {
+                            let Some((nk, _)) = open_category_grant_for_acc(
+                                acc, &keys, client, token, &sc_id, owner, skey, floor, new_ep,
+                            ) else {
+                                cat_save_failed = true;
+                                break;
+                            };
+                            ckey = nk;
+                            epoch = new_ep;
+                            floor = new_ep;
+                            cat_epochs.insert(sc_id.clone(), epoch);
+                            if let Some(p) = store.workspace.categories[cat_idx]
+                                .shared_category
+                                .as_mut()
+                                .and_then(|v| v.as_object_mut())
+                            {
+                                p.insert("epoch".to_string(), Value::from(epoch));
+                                workspace_dirty = true;
                             }
                         }
+                        let Ok((sraw, sdec_gen)) = decrypt_shared_category(&ckey, &sc_id, &new_rev, epoch, new_ct, floor) else {
+                            cat_save_failed = true;
+                            break;
+                        };
+                        let Ok(sclean) = read_shared_category(&sraw) else {
+                            cat_save_failed = true;
+                            break;
+                        };
+                        clean = sclean;
+                        rev = new_rev;
+                        gen = new_gen.max(sdec_gen);
+                        if let Some(rows_now) = fetch_category_rows(client, token, &sc_id) {
+                            cat_rows = rows_now;
+                        }
+                    }
+                    Err(_) => {
+                        cat_save_failed = true;
+                        break;
+                    }
+                }
+            }
+
+            if !cat_save_failed {
+                for (orig_id, sid, content, lkey, own_list) in final_promoted {
+                    let lrev = random_uuid();
+                    let Ok(lct) = encrypt_shared_list(&lkey, &sid, &lrev, 1, epoch, &content) else {
+                        continue;
+                    };
+                    match client.rpc(
+                        token,
+                        "noticas_create_category_list",
+                        &json!({
+                            "p_category_id": sc_id,
+                            "p_list_id": sid,
+                            "p_revision": lrev,
+                            "p_epoch": epoch,
+                            "p_ciphertext": lct,
+                        }),
+                    ) {
+                        Ok(_) => {
+                            cat_rows.insert(sid.clone(), false);
+                            let _ = copy_task_images(dir, client, token, &own_list.tasks, &acc.id, &sid, false);
+                            store.shared_lists.insert(
+                                sid.clone(),
+                                json!({
+                                    "content": content,
+                                    "key": export_list_key(&lkey),
+                                    "epoch": epoch,
+                                }),
+                            );
+                            let cat = &mut store.workspace.categories[cat_idx];
+                            let rems = own_reminders_map(&own_list.tasks);
+                            if let Some(slot) = cat.lists.iter_mut().find(|l| l.id == orig_id) {
+                                slot.shared_id = Some(sid.clone());
+                                slot.shared = Some(json!({
+                                    "category": sc_id,
+                                    "owner": owner,
+                                    "signingKey": skey,
+                                    "epoch": 1,
+                                }));
+                                slot.reminders = rems;
+                            }
+                            workspace_dirty = true;
+                        }
+                        Err(e) if is_category_limit_error(&e) => {
+                            nl007_orig_ids.insert(orig_id);
+                            break;
+                        }
+                        Err(_) => {}
                     }
                 }
             }
@@ -1296,74 +2532,84 @@ pub fn hydrate_and_sync_shared(
             .filter_map(|(id, is_deleted)| (!*is_deleted).then(|| id.clone()))
             .collect();
 
-        store.shared_categories.insert(sc_id.clone(), clean.clone());
-        let cat = &mut store.workspace.categories[cat_idx];
-        if let Some(n) = clean.get("name").and_then(|v| v.as_str()) {
-            if cat.name != n {
-                cat.name = n.to_string();
-                workspace_dirty = true;
-            }
+        if !cat_save_failed || !had_cat_edits {
+            store.shared_categories.insert(sc_id.clone(), clean.clone());
         }
-        if let Some(ic) = clean.get("icon").and_then(|v| v.as_str()) {
-            if cat.icon.as_deref() != Some(ic) {
-                cat.icon = Some(ic.to_string());
-                workspace_dirty = true;
-            }
-        }
-        if let Some(entries) = clean.get("lists").and_then(|v| v.as_array()) {
-            let mut existing: HashMap<String, List> = HashMap::new();
-            let mut remaining_own: Vec<List> = Vec::new();
-            for l in cat.lists.drain(..) {
-                if let Some(sid) = l.shared_id.clone() {
-                    existing.insert(sid, l);
-                } else {
-                    remaining_own.push(l);
-                }
-            }
-            for e in entries {
-                if let Some(lid) = e.get("id").and_then(|v| v.as_str()) {
-                    if let Some(ko) = e.get("keys").and_then(|v| v.as_object()) {
-                        let mut km = HashMap::new();
-                        for (ep, kv) in ko {
-                            if let Some(ks) = kv.as_str() {
-                                km.insert(ep.clone(), ks.to_string());
-                            }
-                        }
-                        cat_list_keys.insert(lid.to_string(), km);
-                    }
-                    if !live_cat_rows.is_empty() && !live_cat_rows.contains(lid) {
-                        continue;
-                    }
-                    let ptr = existing.remove(lid).unwrap_or_else(|| {
+        let mut aside_lists: Vec<List> = Vec::new();
+        {
+            let cat = &mut store.workspace.categories[cat_idx];
+            if !cat_save_failed || !had_cat_edits {
+                if let Some(n) = clean.get("name").and_then(|v| v.as_str()) {
+                    if cat.name != n {
+                        cat.name = n.to_string();
                         workspace_dirty = true;
-                        List {
-                            id: random_uuid(),
-                            name: "Shared list".to_string(),
-                            kind: None,
-                            sort_order: None,
-                            tasks: Vec::new(),
-                            shared_id: Some(lid.to_string()),
-                            shared: Some(json!({
-                                "category": sc_id,
-                                "owner": owner,
-                                "signingKey": skey,
-                                "epoch": 1,
-                            })),
-                            reminders: None,
-                            sharing: None,
-                            unavailable: None,
-                        }
-                    });
-                    cat.lists.push(ptr);
+                    }
+                }
+                if let Some(ic) = clean.get("icon").and_then(|v| v.as_str()) {
+                    if cat.icon.as_deref() != Some(ic) {
+                        cat.icon = Some(ic.to_string());
+                        workspace_dirty = true;
+                    }
                 }
             }
-            // Preserve any unpromoted local lists so nothing is silently lost
-            for l in remaining_own {
-                if cat.lists.len() < MAX_LISTS_PER_CATEGORY {
-                    cat.lists.push(l);
+            if let Some(entries) = clean.get("lists").and_then(|v| v.as_array()) {
+                let mut existing: HashMap<String, List> = HashMap::new();
+                let mut remaining_own: Vec<List> = Vec::new();
+                for l in cat.lists.drain(..) {
+                    if let Some(sid) = l.shared_id.clone() {
+                        existing.insert(sid, l);
+                    } else {
+                        remaining_own.push(l);
+                    }
+                }
+                for e in entries {
+                    if let Some(lid) = e.get("id").and_then(|v| v.as_str()) {
+                        if let Some(ko) = e.get("keys").and_then(|v| v.as_object()) {
+                            let mut km = HashMap::new();
+                            for (ep, kv) in ko {
+                                if let Some(ks) = kv.as_str() {
+                                    km.insert(ep.clone(), ks.to_string());
+                                }
+                            }
+                            cat_list_keys.insert(lid.to_string(), km);
+                        }
+                        if !live_cat_rows.is_empty() && !live_cat_rows.contains(lid) {
+                            continue;
+                        }
+                        let ptr = existing.remove(lid).unwrap_or_else(|| {
+                            workspace_dirty = true;
+                            List {
+                                id: random_uuid(),
+                                name: "Shared list".to_string(),
+                                kind: None,
+                                sort_order: None,
+                                tasks: Vec::new(),
+                                shared_id: Some(lid.to_string()),
+                                shared: Some(json!({
+                                    "category": sc_id,
+                                    "owner": owner,
+                                    "signingKey": skey,
+                                    "epoch": 1,
+                                })),
+                                reminders: None,
+                                sharing: None,
+                                unavailable: None,
+                            }
+                        });
+                        cat.lists.push(ptr);
+                    }
+                }
+                // Preserve any unpromoted local lists up to the category cap; overflow lists are set aside cleanly.
+                for l in remaining_own {
+                    if !nl007_orig_ids.contains(&l.id) && cat.lists.len() < MAX_LISTS_PER_CATEGORY {
+                        cat.lists.push(l);
+                    } else {
+                        aside_lists.push(l);
+                    }
                 }
             }
         }
+        workspace_dirty |= set_aside_category_lists(store, cat_idx, aside_lists, now);
         let _ = (rev, gen);
     }
 
@@ -1535,6 +2781,7 @@ pub fn hydrate_and_sync_shared(
                 if !unsent {
                     shown_trash.push((sid.clone(), shared_trash_entries(&content, &cat_id, &list.id, &sid)));
                     show_shared_content(list, &content);
+                    confirmed_lists.insert(sid.clone());
                     continue;
                 }
             }
@@ -1593,25 +2840,27 @@ pub fn hydrate_and_sync_shared(
                 continue;
             };
 
-            let rev = lrow.get("revision").and_then(|v| v.as_str()).unwrap_or("");
+            let mut rev = lrow.get("revision").and_then(|v| v.as_str()).unwrap_or("").to_string();
             let ct = lrow.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
             let gen = lrow.get("generation").and_then(|v| v.as_u64()).unwrap_or(1);
-            let Ok((raw, dec_gen)) = decrypt_shared_list(&k, &sid, rev, epoch, ct, floor) else {
+            let mut floor = floor;
+            let mut row_epoch = epoch;
+            let Ok((raw, dec_gen)) = decrypt_shared_list(&k, &sid, &rev, row_epoch, ct, floor) else {
                 list.unavailable = Some("decrypt".to_string());
                 continue;
             };
-            let cur_gen = gen.max(dec_gen);
+            let mut cur_gen = gen.max(dec_gen);
             let Ok(mut clean) = read_shared_list(&raw, now) else {
                 list.unavailable = Some("invalid".to_string());
                 continue;
             };
-            let mut synced_rev = rev.to_string();
+            let mut synced_rev = rev.clone();
 
             // Determine save key/epoch (if list is in a shared category at a higher epoch, save under category epoch)
-            let (save_epoch, save_key) = if in_cat {
+            let (mut save_epoch, mut save_key) = if in_cat {
                 let sc_id = pin.get("category").and_then(|v| v.as_str()).unwrap_or("");
-                let target_ep = cat_epochs.get(sc_id).copied().unwrap_or(epoch);
-                if target_ep > epoch {
+                let target_ep = cat_epochs.get(sc_id).copied().unwrap_or(row_epoch);
+                if target_ep > row_epoch {
                     if let Some(nk) = cat_list_keys
                         .get(&sid)
                         .and_then(|km| km.get(&target_ep.to_string()))
@@ -1619,13 +2868,13 @@ pub fn hydrate_and_sync_shared(
                     {
                         (target_ep, nk)
                     } else {
-                        (epoch, k.clone())
+                        (row_epoch, k.clone())
                     }
                 } else {
-                    (epoch, k.clone())
+                    (row_epoch, k.clone())
                 }
             } else {
-                (epoch, k.clone())
+                (row_epoch, k.clone())
             };
 
             // Merge & upload local edits captured BEFORE workspace sync stripped pointer tasks!
@@ -1641,87 +2890,157 @@ pub fn hydrate_and_sync_shared(
             let prev_copy: Option<Value> = prev_content.cloned();
             let shown_name = list.name.clone();
             let mut clash_entries: HashSet<String> = HashSet::new();
+            let mut save_succeeded = true;
+            let mut final_merged = None;
             let can_write = my_role != "viewer";
             if can_write {
                 if let (Some(prev), Some((local_list, local_trash))) =
                     (prev_content, snapshot.lists.get(&sid))
                 {
                     let stamped = stamp_shared_list(Some(prev), local_list, local_trash, now);
-                    if stamped != *prev || save_epoch > epoch {
-                        let merged = merge_shared_list(Some(prev), &stamped, &clean, now);
-                        // What a merge left out is not dropped without a word (shared-lists.js settle).
-                        clash_entries.extend(merged.clashes.iter().map(|c| c.entry.clone()));
-                        if !merged.clashes.is_empty() {
-                            push_notice(json!({
-                                "message": format!("You and someone else edited the same text at the same time, in “{shown_name}”."),
-                                "review": merged.clashes.iter().map(|c| json!({ "entry": c.entry, "kept": c.kept })).collect::<Vec<_>>(),
-                            }));
-                        }
-                        if !merged.overflow.is_empty() {
-                            let ids: HashSet<&str> = merged.overflow.iter().map(|t| t.id.as_str()).collect();
-                            let tasks: Vec<Item> = merged
-                                .overflow
-                                .iter()
-                                .map(|t| {
-                                    let mut t = t.clone();
-                                    t.at = None;
-                                    if t.parent_id.as_deref().is_some_and(|p| !ids.contains(p)) {
-                                        t.parent_id = None;
+                    if stamped != *prev || save_epoch > row_epoch {
+                        for attempt in 0..MAX_CAS_RETRIES {
+                            let merged = merge_shared_list(Some(prev), &stamped, &clean, now);
+                            if let Some(mc) = merged.content.as_ref().filter(|mc| **mc != clean || save_epoch > row_epoch) {
+                                let nrev = random_uuid();
+                                let ngen = cur_gen + 1;
+                                let Ok(nct) = encrypt_shared_list(&save_key, &sid, &nrev, ngen, save_epoch, mc) else {
+                                    save_succeeded = false;
+                                    break;
+                                };
+                                match check_cas_rpc(client.rpc(
+                                    token,
+                                    "noticas_save_shared_list",
+                                    &json!({
+                                        "p_id": sid,
+                                        "p_expected_revision": rev,
+                                        "p_new_revision": nrev,
+                                        "p_epoch": save_epoch,
+                                        "p_ciphertext": nct,
+                                    }),
+                                )) {
+                                    Ok(CasSaveResult::Saved) => {
+                                        clean = mc.clone();
+                                        synced_rev = nrev;
+                                        cur_gen = ngen;
+                                        final_merged = Some(merged);
+                                        break;
                                     }
-                                    t
-                                })
-                                .collect();
-                            let n = tasks.len();
-                            beside_lists.push((
-                                list.id.clone(),
-                                List {
-                                    id: random_uuid(),
-                                    name: shown_name.clone(),
-                                    kind: list.kind.clone(),
-                                    sort_order: None,
-                                    tasks,
-                                    shared_id: None,
-                                    shared: None,
-                                    reminders: None,
-                                    sharing: None,
-                                    unavailable: None,
-                                },
-                            ));
-                            push_notice(json!({ "message": format!("“{shown_name}” is full. {} in a list of your own next to it.",
-                                if n == 1 { "The item you added is".to_string() } else { format!("The {n} items you added are") }) }));
-                        }
-                        if merged.content.is_none() {
-                            let _ = crate::recovery::keep(dir, &acc.id, local_list, now);
-                            push_notice(json!({ "message": format!("Your changes to “{shown_name}” couldn’t be combined with the others’. Your version is in Recovery copies.") }));
-                        }
-                        // A merge that comes out as the server's copy has nothing to send (shared-lists.js settle).
-                        if let Some(mc) = merged.content.filter(|mc| *mc != clean || save_epoch > epoch) {
-                            let nrev = random_uuid();
-                            if let Ok(nct) = encrypt_shared_list(
-                                &save_key,
-                                &sid,
-                                &nrev,
-                                cur_gen + 1,
-                                save_epoch,
-                                &mc,
-                            ) {
-                                if client
-                                    .rpc(
-                                        token,
-                                        "noticas_save_shared_list",
-                                        &json!({
-                                            "p_id": sid,
-                                            "p_expected_revision": rev,
-                                            "p_new_revision": nrev,
-                                            "p_epoch": save_epoch,
-                                            "p_ciphertext": nct,
-                                        }),
-                                    )
-                                    .is_ok()
-                                {
-                                    clean = mc;
-                                    synced_rev = nrev.clone();
+                                    Ok(CasSaveResult::Conflict(saved)) => {
+                                        if attempt + 1 >= MAX_CAS_RETRIES {
+                                            save_succeeded = false;
+                                            break;
+                                        }
+                                        let new_ep = saved.get("epoch").and_then(|v| v.as_i64()).unwrap_or(row_epoch);
+                                        let new_rev = saved.get("revision").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                                        let new_gen = saved.get("generation").and_then(|v| v.as_u64()).unwrap_or(cur_gen);
+                                        let new_ct = saved.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
+                                        let dk = if in_cat {
+                                            cat_list_keys
+                                                .get(&sid)
+                                                .and_then(|km| km.get(&new_ep.to_string()))
+                                                .and_then(|ks| import_list_key(ks))
+                                                .or_else(|| (new_ep == save_epoch).then(|| save_key.clone()))
+                                                .or_else(|| (new_ep == row_epoch).then(|| k.clone()))
+                                        } else if new_ep == save_epoch {
+                                            Some(save_key.clone())
+                                        } else if new_ep == row_epoch {
+                                            Some(k.clone())
+                                        } else {
+                                            open_my_list_grant(acc, &keys, client, token, &sid, &pin, new_ep)
+                                                .map(|(dk, g_ep, _)| {
+                                                    if g_ep > floor {
+                                                        floor = g_ep;
+                                                        if let Some(obj) = pin.as_object_mut() {
+                                                            obj.insert("epoch".to_string(), Value::from(g_ep));
+                                                            list.shared = Some(pin.clone());
+                                                            workspace_dirty = true;
+                                                        }
+                                                    }
+                                                    dk
+                                                })
+                                        };
+                                        let Some(dk) = dk else {
+                                            save_succeeded = false;
+                                            break;
+                                        };
+                                        let Ok((sraw, sdec_gen)) = decrypt_shared_list(&dk, &sid, &new_rev, new_ep, new_ct, floor) else {
+                                            save_succeeded = false;
+                                            break;
+                                        };
+                                        let Ok(sclean) = read_shared_list(&sraw, now) else {
+                                            save_succeeded = false;
+                                            break;
+                                        };
+                                        rev = new_rev;
+                                        row_epoch = new_ep;
+                                        cur_gen = new_gen.max(sdec_gen);
+                                        clean = sclean;
+                                        synced_rev = rev.clone();
+                                        if row_epoch > save_epoch {
+                                            save_epoch = row_epoch;
+                                            save_key = dk;
+                                        }
+                                    }
+                                    Err(_) => {
+                                        save_succeeded = false;
+                                        break;
+                                    }
                                 }
+                            } else {
+                                final_merged = Some(merged);
+                                break;
+                            }
+                        }
+                        if !save_succeeded {
+                            // Leave store.shared_lists and list.tasks untouched so local edits retry cleanly next sync.
+                            continue;
+                        }
+                        if let Some(merged) = final_merged {
+                            // What a merge left out is not dropped without a word (shared-lists.js settle).
+                            clash_entries.extend(merged.clashes.iter().map(|c| c.entry.clone()));
+                            if !merged.clashes.is_empty() {
+                                push_notice(json!({
+                                    "message": format!("You and someone else edited the same text at the same time, in “{shown_name}”."),
+                                    "review": merged.clashes.iter().map(|c| json!({ "entry": c.entry, "kept": c.kept })).collect::<Vec<_>>(),
+                                }));
+                            }
+                            if !merged.overflow.is_empty() {
+                                let ids: HashSet<&str> = merged.overflow.iter().map(|t| t.id.as_str()).collect();
+                                let tasks: Vec<Item> = merged
+                                    .overflow
+                                    .iter()
+                                    .map(|t| {
+                                        let mut t = t.clone();
+                                        t.at = None;
+                                        if t.parent_id.as_deref().is_some_and(|p| !ids.contains(p)) {
+                                            t.parent_id = None;
+                                        }
+                                        t
+                                    })
+                                    .collect();
+                                let n = tasks.len();
+                                beside_lists.push((
+                                    list.id.clone(),
+                                    List {
+                                        id: random_uuid(),
+                                        name: shown_name.clone(),
+                                        kind: list.kind.clone(),
+                                        sort_order: None,
+                                        tasks,
+                                        shared_id: None,
+                                        shared: None,
+                                        reminders: None,
+                                        sharing: None,
+                                        unavailable: None,
+                                    },
+                                ));
+                                push_notice(json!({ "message": format!("“{shown_name}” is full. {} in a list of your own next to it.",
+                                    if n == 1 { "The item you added is".to_string() } else { format!("The {n} items you added are") }) }));
+                            }
+                            if merged.content.is_none() {
+                                let _ = crate::recovery::keep(dir, &acc.id, local_list, now);
+                                push_notice(json!({ "message": format!("Your changes to “{shown_name}” couldn’t be combined with the others’. Your version is in Recovery copies.") }));
                             }
                         }
                     }
@@ -1788,10 +3107,11 @@ pub fn hydrate_and_sync_shared(
                     "content": clean,
                     "key": export_list_key(&save_key),
                     "epoch": save_epoch,
-                    "revision": if save_epoch == epoch { synced_rev.clone() } else { String::new() },
+                    "revision": if save_epoch == row_epoch { synced_rev.clone() } else { String::new() },
                 }),
             );
             show_shared_content(list, &clean);
+            confirmed_lists.insert(sid.clone());
         }
     }
 
@@ -1837,12 +3157,15 @@ pub fn hydrate_and_sync_shared(
     }
 
     for sid in needs_rotation_after_handover {
-        let _ = rotate_shared_list_key(acc, &keys, client, token, store, &sid, &[], now);
-        workspace_dirty = true;
+        if rotate_shared_list_key(acc, &keys, client, token, store, &sid, &[], now).is_ok() {
+            workspace_dirty = true;
+            confirmed_lists.remove(&sid);
+        }
     }
     for (sid, removed) in list_rotations {
         if rotate_shared_list_key(acc, &keys, client, token, store, &sid, &removed, now).is_ok() {
             workspace_dirty = true;
+            confirmed_lists.remove(&sid);
         }
     }
     for sc_id in gone_categories {
@@ -1851,10 +3174,17 @@ pub fn hydrate_and_sync_shared(
     for (sc_id, removed) in category_rotations {
         if rotate_shared_category_key(acc, &keys, client, token, store, &sc_id, &removed, now).is_ok() {
             workspace_dirty = true;
+            if let Some(cat) = find_cat_by_shared_id(&store.workspace, &sc_id) {
+                for l in &cat.lists {
+                    if let Some(ref sid) = l.shared_id {
+                        confirmed_lists.remove(sid);
+                    }
+                }
+            }
         }
     }
 
-    workspace_dirty
+    (workspace_dirty, confirmed_lists)
 }
 
 /// The owner's upkeep of a list it shares (shared-lists.js considerInvites and considerRecord): an invite to an
@@ -1995,122 +3325,127 @@ fn rotate_shared_list_key(
     let list_q = format!(
         "/rest/v1/noticas_shared_lists?id=eq.{sid}&select=id,owner_id,epoch,revision,generation,ciphertext"
     );
-    let Value::Array(lrows) = client
-        .rest_get(token, &list_q)
-        .map_err(|e| format_share_http_error(&e))?
-    else {
-        return Err("Could not read shared list.".to_string());
-    };
-    let lrow = lrows
-        .first()
-        .ok_or_else(|| "Shared list not found on server.".to_string())?;
-    let cur_epoch = lrow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
-    let rev = lrow
-        .get("revision")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-    let gen = lrow.get("generation").and_then(|v| v.as_u64()).unwrap_or(1);
-    let ct = lrow.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
-    let floor = pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
-
-    let (cur_key, _, _) = open_my_list_grant(acc, keys, client, token, sid, pin, cur_epoch)
-        .ok_or_else(|| "Could not open current list key.".to_string())?;
-    let (raw, dec_gen) = decrypt_shared_list(&cur_key, sid, &rev, cur_epoch, ct, floor)
-        .map_err(|e| e.to_string())?;
-    let content = read_shared_list(&raw, now).map_err(|e| e.to_string())?;
-
     let m_q = format!("/rest/v1/noticas_list_members?list_id=eq.{sid}&select=user_id");
-    // Unread, the list's people are unknown: the change waits rather than leave everyone out.
-    let on_server: HashSet<String> = match client.rest_get(token, &m_q) {
-        Ok(Value::Array(arr)) => arr
-            .into_iter()
-            .filter_map(|r| r.get("user_id").and_then(|v| v.as_str()).map(|s| s.to_string()))
-            .collect(),
-        Ok(_) => return Err("Could not read the list's people.".to_string()),
-        Err(e) => return Err(format_share_http_error(&e)),
-    };
+    let mut cached_row: Option<Value> = None;
 
-    let removed_set: HashSet<&str> = removed_ids.iter().map(|s| s.as_str()).collect();
-    let record = pin
-        .get("members")
-        .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
-    // Someone on the server's list the record doesn't know was added by another of the owner's devices a moment
-    // ago: the change waits for that record to arrive, rather than leave them out (shared-lists.js rotate).
-    let in_record: HashSet<&str> = record.iter().filter_map(|m| m.get("id").and_then(|v| v.as_str())).collect();
-    if on_server.iter().any(|id| id != &acc.id && !in_record.contains(id.as_str())) {
-        return Err("The list's record of its people is behind; the change of key waits for it.".to_string());
-    }
-
-    let next_epoch = cur_epoch + 1;
-    let (next_key, _) = new_list_key(next_epoch).map_err(|e| e.to_string())?;
-    let mut grants: Vec<Value> = Vec::new();
-    // Owner grant
-    let owner_grant = make_list_grant(
-        &next_key,
-        &keys.signing_key,
-        &GrantSubject {
-            list_id: sid,
-            epoch: next_epoch,
-            owner_id: &acc.id,
-            recipient_id: &acc.id,
-            recipient_public_key: &keys.public_key,
-            role: "owner",
-            kind: GrantKind::List,
-        },
-    )
-    .map_err(|e| e.to_string())?;
-    grants.push(json!({
-        "user_id": acc.id,
-        "role": "owner",
-        "wrapped_key": owner_grant.wrapped_key,
-        "signature": owner_grant.signature,
-    }));
-
-    for m in &record {
-        let mid = m.get("id").and_then(|v| v.as_str()).unwrap_or("");
-        if mid.is_empty()
-            || m.get("pending").is_some_and(|v| !v.is_null())
-            || removed_set.contains(mid)
-            || !on_server.contains(mid)
-        {
-            continue;
-        }
-        let Some(mpub) = m.get("publicKey").and_then(|v| v.as_str()) else {
-            continue;
+    for attempt in 0..MAX_CAS_RETRIES {
+        let lrow = if let Some(r) = cached_row.take().filter(|r| {
+            r.get("ciphertext").and_then(|v| v.as_str()).is_some()
+                && r.get("revision").and_then(|v| v.as_str()).is_some()
+        }) {
+            r
+        } else {
+            let Value::Array(lrows) = client
+                .rest_get(token, &list_q)
+                .map_err(|e| format_share_http_error(&e))?
+            else {
+                return Err("Could not read shared list.".to_string());
+            };
+            lrows
+                .into_iter()
+                .next()
+                .ok_or_else(|| "Shared list not found on server.".to_string())?
         };
-        let mrole = m.get("role").and_then(|v| v.as_str()).unwrap_or("editor");
-        let mg = make_list_grant(
+        let cur_epoch = lrow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
+        let rev = lrow.get("revision").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let gen = lrow.get("generation").and_then(|v| v.as_u64()).unwrap_or(1);
+        let ct = lrow.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
+        let floor = pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
+
+        let (cur_key, _, _) = open_my_list_grant(acc, keys, client, token, sid, pin, cur_epoch)
+            .ok_or_else(|| "Could not open current list key.".to_string())?;
+        let (raw, dec_gen) = decrypt_shared_list(&cur_key, sid, &rev, cur_epoch, ct, floor)
+            .map_err(|e| e.to_string())?;
+        let content = read_shared_list(&raw, now).map_err(|e| e.to_string())?;
+
+        // Unread, the list's people are unknown: the change waits rather than leave everyone out.
+        let on_server: HashSet<String> = match client.rest_get(token, &m_q) {
+            Ok(Value::Array(arr)) => arr
+                .into_iter()
+                .filter_map(|r| r.get("user_id").and_then(|v| v.as_str()).map(|s| s.to_string()))
+                .collect(),
+            Ok(_) => return Err("Could not read the list's people.".to_string()),
+            Err(e) => return Err(format_share_http_error(&e)),
+        };
+
+        let removed_set: HashSet<&str> = removed_ids.iter().map(|s| s.as_str()).collect();
+        let record = pin
+            .get("members")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        // Someone on the server's list the record doesn't know was added by another of the owner's devices a moment
+        // ago: the change waits for that record to arrive, rather than leave them out (shared-lists.js rotate).
+        let in_record: HashSet<&str> = record.iter().filter_map(|m| m.get("id").and_then(|v| v.as_str())).collect();
+        if on_server.iter().any(|id| id != &acc.id && !in_record.contains(id.as_str())) {
+            return Err("The list's record of its people is behind; the change of key waits for it.".to_string());
+        }
+
+        let next_epoch = cur_epoch + 1;
+        let (next_key, _) = new_list_key(next_epoch).map_err(|e| e.to_string())?;
+        let mut grants: Vec<Value> = Vec::new();
+        let owner_grant = make_list_grant(
             &next_key,
             &keys.signing_key,
             &GrantSubject {
                 list_id: sid,
                 epoch: next_epoch,
                 owner_id: &acc.id,
-                recipient_id: mid,
-                recipient_public_key: mpub,
-                role: mrole,
+                recipient_id: &acc.id,
+                recipient_public_key: &keys.public_key,
+                role: "owner",
                 kind: GrantKind::List,
             },
         )
         .map_err(|e| e.to_string())?;
         grants.push(json!({
-            "user_id": mid,
-            "role": mrole,
-            "wrapped_key": mg.wrapped_key,
-            "signature": mg.signature,
+            "user_id": acc.id,
+            "role": "owner",
+            "wrapped_key": owner_grant.wrapped_key,
+            "signature": owner_grant.signature,
         }));
-    }
 
-    let nrev = random_uuid();
-    let ngen = gen.max(dec_gen) + 1;
-    let nct = encrypt_shared_list(&next_key, sid, &nrev, ngen, next_epoch, &content)
-        .map_err(|e| e.to_string())?;
+        for m in &record {
+            let mid = m.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            if mid.is_empty()
+                || m.get("pending").is_some_and(|v| !v.is_null())
+                || removed_set.contains(mid)
+                || !on_server.contains(mid)
+            {
+                continue;
+            }
+            let Some(mpub) = m.get("publicKey").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let mrole = m.get("role").and_then(|v| v.as_str()).unwrap_or("editor");
+            let mg = make_list_grant(
+                &next_key,
+                &keys.signing_key,
+                &GrantSubject {
+                    list_id: sid,
+                    epoch: next_epoch,
+                    owner_id: &acc.id,
+                    recipient_id: mid,
+                    recipient_public_key: mpub,
+                    role: mrole,
+                    kind: GrantKind::List,
+                },
+            )
+            .map_err(|e| e.to_string())?;
+            grants.push(json!({
+                "user_id": mid,
+                "role": mrole,
+                "wrapped_key": mg.wrapped_key,
+                "signature": mg.signature,
+            }));
+        }
 
-    client
-        .rpc(
+        let nrev = random_uuid();
+        let ngen = gen.max(dec_gen) + 1;
+        let nct = encrypt_shared_list(&next_key, sid, &nrev, ngen, next_epoch, &content)
+            .map_err(|e| e.to_string())?;
+
+        match check_cas_rpc(client.rpc(
             token,
             "noticas_rotate_list_key",
             &json!({
@@ -2122,33 +3457,55 @@ fn rotate_shared_list_key(
                 "p_grants": grants,
                 "p_removed": removed_ids,
             }),
-        )
-        .map_err(|e| format_share_http_error(&e))?;
-
-    if let Some(list_mut) = find_list_by_shared_id_mut(&mut store.workspace, sid) {
-        if let Some(obj) = list_mut.shared.as_mut().and_then(|v| v.as_object_mut()) {
-            obj.insert("epoch".to_string(), Value::from(next_epoch));
-            if let Some(Value::Array(arr)) = obj.get_mut("members") {
-                // Those removed are gone, and so are people neither on the list nor invited to it: they went on
-                // their own.
-                arr.retain(|m| {
-                    let mid = m.get("id").and_then(|v| v.as_str()).unwrap_or("");
-                    let pending = m.get("pending").is_some_and(|v| !v.is_null());
-                    !removed_set.contains(mid) && (pending || on_server.contains(mid))
-                });
+        )) {
+            Ok(CasSaveResult::Saved) => {
+                if let Some(list_mut) = find_list_by_shared_id_mut(&mut store.workspace, sid) {
+                    if let Some(obj) = list_mut.shared.as_mut().and_then(|v| v.as_object_mut()) {
+                        obj.insert("epoch".to_string(), Value::from(next_epoch));
+                        if let Some(Value::Array(arr)) = obj.get_mut("members") {
+                            // Those removed are gone, and so are people neither on the list nor invited to it: they went on
+                            // their own.
+                            arr.retain(|m| {
+                                let mid = m.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                                let pending = m.get("pending").is_some_and(|v| !v.is_null());
+                                !removed_set.contains(mid) && (pending || on_server.contains(mid))
+                            });
+                        }
+                    }
+                }
+                // Preserve prior merge base (`prev_content`) when present and omit `"revision"` so the next sync
+                // fetches the server's latest copy instead of diffing `workspace` (v1) against `v2`.
+                if let Some(prev_content) = store.shared_lists.get(sid).and_then(|v| v.get("content")).cloned() {
+                    store.shared_lists.insert(
+                        sid.to_string(),
+                        json!({
+                            "content": prev_content,
+                            "key": export_list_key(&next_key),
+                            "epoch": next_epoch,
+                        }),
+                    );
+                } else {
+                    store.shared_lists.remove(sid);
+                }
+                store.pending = true;
+                return Ok(next_epoch);
+            }
+            Ok(CasSaveResult::Conflict(saved)) => {
+                if attempt + 1 >= MAX_CAS_RETRIES {
+                    return Err("Key rotation conflicted with another change; try again.".to_string());
+                }
+                cached_row = Some(saved);
+            }
+            Err(e) => {
+                if attempt + 1 < MAX_CAS_RETRIES && is_retryable_rotation_error(&e) {
+                    cached_row = None;
+                } else {
+                    return Err(format_share_http_error(&e));
+                }
             }
         }
     }
-    store.shared_lists.insert(
-        sid.to_string(),
-        json!({
-            "content": content,
-            "key": export_list_key(&next_key),
-            "epoch": next_epoch,
-        }),
-    );
-    store.pending = true;
-    Ok(next_epoch)
+    Err("Key rotation conflicted with another change; try again.".to_string())
 }
 
 fn rotate_shared_category_key(
@@ -2177,166 +3534,177 @@ fn rotate_shared_category_key(
     let mrow_q = format!(
         "/rest/v1/noticas_category_members?category_id=eq.{sc_id}&select=user_id,epoch,role,wrapped_key,signature"
     );
-    let Value::Array(crows) = client
-        .rest_get(token, &crow_q)
-        .map_err(|e| format_share_http_error(&e))?
-    else {
-        return Err("Could not read shared category.".to_string());
-    };
-    let crow = crows
-        .first()
-        .ok_or_else(|| "Shared category not found on server.".to_string())?;
-    let cur_epoch = crow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
-    let rev = crow.get("revision").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    let gen = crow.get("generation").and_then(|v| v.as_u64()).unwrap_or(1);
-    let ct = crow.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
-    let floor = pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
-
-    let Value::Array(all_mrows) = client
-        .rest_get(token, &mrow_q)
-        .map_err(|e| format_share_http_error(&e))?
-    else {
-        return Err("Could not read category members.".to_string());
-    };
-    let my_mrow = all_mrows
-        .iter()
-        .find(|r| r.get("user_id").and_then(|v| v.as_str()) == Some(acc.id.as_str()))
-        .ok_or_else(|| "Missing owner grant for category.".to_string())?;
-    let (cur_ckey, _, _) = open_list_grant(
-        &keys.private_key,
-        &keys.signing_public_key,
-        my_mrow.get("wrapped_key").and_then(|v| v.as_str()).unwrap_or(""),
-        my_mrow.get("signature").and_then(|v| v.as_str()).unwrap_or(""),
-        floor,
-        &GrantSubject {
-            list_id: sc_id,
-            epoch: my_mrow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(cur_epoch),
-            owner_id: &acc.id,
-            recipient_id: &acc.id,
-            recipient_public_key: &keys.public_key,
-            role: "owner",
-            kind: GrantKind::Category,
-        },
-    )
-    .map_err(|e| e.to_string())?;
-    let (raw, dec_gen) = decrypt_shared_category(&cur_ckey, sc_id, &rev, cur_epoch, ct, floor)
-        .map_err(|e| e.to_string())?;
-    let mut content = read_shared_category(&raw).map_err(|e| e.to_string())?;
-
     let removed_set: HashSet<&str> = removed_ids.iter().map(|s| s.as_str()).collect();
-    let on_server: HashSet<String> = all_mrows
-        .iter()
-        .filter_map(|r| r.get("user_id").and_then(|v| v.as_str()).map(|s| s.to_string()))
-        .collect();
-    let record = pin
-        .get("members")
-        .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
+    let mut cached_row: Option<Value> = None;
+    let mut rotated: Option<(i64, HashMap<String, (Option<Zeroizing<[u8; 32]>>, Zeroizing<[u8; 32]>)>)> = None;
 
-    let next_epoch = cur_epoch + 1;
-    let (next_ckey, _) = new_list_key(next_epoch).map_err(|e| e.to_string())?;
-    let mut grants: Vec<Value> = Vec::new();
-    let owner_grant = make_list_grant(
-        &next_ckey,
-        &keys.signing_key,
-        &GrantSubject {
-            list_id: sc_id,
-            epoch: next_epoch,
-            owner_id: &acc.id,
-            recipient_id: &acc.id,
-            recipient_public_key: &keys.public_key,
-            role: "owner",
-            kind: GrantKind::Category,
-        },
-    )
-    .map_err(|e| e.to_string())?;
-    grants.push(json!({
-        "user_id": acc.id,
-        "role": "owner",
-        "wrapped_key": owner_grant.wrapped_key,
-        "signature": owner_grant.signature,
-    }));
-
-    for m in &record {
-        let mid = m.get("id").and_then(|v| v.as_str()).unwrap_or("");
-        if mid.is_empty()
-            || m.get("pending").is_some_and(|v| !v.is_null())
-            || removed_set.contains(mid)
-            || !on_server.contains(mid)
-        {
-            continue;
-        }
-        let Some(mpub) = m.get("publicKey").and_then(|v| v.as_str()) else {
-            continue;
+    for attempt in 0..MAX_CAS_RETRIES {
+        let crow = if let Some(r) = cached_row.take().filter(|r| {
+            r.get("ciphertext").and_then(|v| v.as_str()).is_some()
+                && r.get("revision").and_then(|v| v.as_str()).is_some()
+        }) {
+            r
+        } else {
+            let Value::Array(crows) = client
+                .rest_get(token, &crow_q)
+                .map_err(|e| format_share_http_error(&e))?
+            else {
+                return Err("Could not read shared category.".to_string());
+            };
+            crows
+                .into_iter()
+                .next()
+                .ok_or_else(|| "Shared category not found on server.".to_string())?
         };
-        let mg = make_list_grant(
+        let cur_epoch = crow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
+        let rev = crow.get("revision").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let gen = crow.get("generation").and_then(|v| v.as_u64()).unwrap_or(1);
+        let ct = crow.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
+        let floor = pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
+
+        let Value::Array(all_mrows) = client
+            .rest_get(token, &mrow_q)
+            .map_err(|e| format_share_http_error(&e))?
+        else {
+            return Err("Could not read category members.".to_string());
+        };
+        let my_mrow = all_mrows
+            .iter()
+            .find(|r| r.get("user_id").and_then(|v| v.as_str()) == Some(acc.id.as_str()))
+            .ok_or_else(|| "Missing owner grant for category.".to_string())?;
+        let (cur_ckey, _, _) = open_list_grant(
+            &keys.private_key,
+            &keys.signing_public_key,
+            my_mrow.get("wrapped_key").and_then(|v| v.as_str()).unwrap_or(""),
+            my_mrow.get("signature").and_then(|v| v.as_str()).unwrap_or(""),
+            floor,
+            &GrantSubject {
+                list_id: sc_id,
+                epoch: my_mrow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(cur_epoch),
+                owner_id: &acc.id,
+                recipient_id: &acc.id,
+                recipient_public_key: &keys.public_key,
+                role: "owner",
+                kind: GrantKind::Category,
+            },
+        )
+        .map_err(|e| e.to_string())?;
+        let (raw, dec_gen) = decrypt_shared_category(&cur_ckey, sc_id, &rev, cur_epoch, ct, floor)
+            .map_err(|e| e.to_string())?;
+        let mut content = read_shared_category(&raw).map_err(|e| e.to_string())?;
+
+        let on_server: HashSet<String> = all_mrows
+            .iter()
+            .filter_map(|r| r.get("user_id").and_then(|v| v.as_str()).map(|s| s.to_string()))
+            .collect();
+        let record = pin
+            .get("members")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+
+        let next_epoch = cur_epoch + 1;
+        let (next_ckey, _) = new_list_key(next_epoch).map_err(|e| e.to_string())?;
+        let mut grants: Vec<Value> = Vec::new();
+        let owner_grant = make_list_grant(
             &next_ckey,
             &keys.signing_key,
             &GrantSubject {
                 list_id: sc_id,
                 epoch: next_epoch,
                 owner_id: &acc.id,
-                recipient_id: mid,
-                recipient_public_key: mpub,
-                role: "editor",
+                recipient_id: &acc.id,
+                recipient_public_key: &keys.public_key,
+                role: "owner",
                 kind: GrantKind::Category,
             },
         )
         .map_err(|e| e.to_string())?;
         grants.push(json!({
-            "user_id": mid,
-            "role": "editor",
-            "wrapped_key": mg.wrapped_key,
-            "signature": mg.signature,
+            "user_id": acc.id,
+            "role": "owner",
+            "wrapped_key": owner_grant.wrapped_key,
+            "signature": owner_grant.signature,
         }));
-    }
 
-    // Rekey every list in content.lists and content.deleted for next_epoch while keeping cur_epoch key
-    let mut new_list_keys: HashMap<String, (Option<Zeroizing<[u8; 32]>>, Zeroizing<[u8; 32]>)> =
-        HashMap::new();
-    for field in ["lists", "deleted"] {
-        if let Some(arr) = content.get_mut(field).and_then(|v| v.as_array_mut()) {
-            for entry in arr.iter_mut() {
-                let lid = entry
-                    .get("id")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                if lid.is_empty() {
-                    continue;
+        for m in &record {
+            let mid = m.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            if mid.is_empty()
+                || m.get("pending").is_some_and(|v| !v.is_null())
+                || removed_set.contains(mid)
+                || !on_server.contains(mid)
+            {
+                continue;
+            }
+            let Some(mpub) = m.get("publicKey").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let mg = make_list_grant(
+                &next_ckey,
+                &keys.signing_key,
+                &GrantSubject {
+                    list_id: sc_id,
+                    epoch: next_epoch,
+                    owner_id: &acc.id,
+                    recipient_id: mid,
+                    recipient_public_key: mpub,
+                    role: "editor",
+                    kind: GrantKind::Category,
+                },
+            )
+            .map_err(|e| e.to_string())?;
+            grants.push(json!({
+                "user_id": mid,
+                "role": "editor",
+                "wrapped_key": mg.wrapped_key,
+                "signature": mg.signature,
+            }));
+        }
+
+        // Rekey every list in content.lists and content.deleted for next_epoch while keeping cur_epoch key
+        let mut new_list_keys: HashMap<String, (Option<Zeroizing<[u8; 32]>>, Zeroizing<[u8; 32]>)> =
+            HashMap::new();
+        for field in ["lists", "deleted"] {
+            if let Some(arr) = content.get_mut(field).and_then(|v| v.as_array_mut()) {
+                for entry in arr.iter_mut() {
+                    let lid = entry
+                        .get("id")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    if lid.is_empty() {
+                        continue;
+                    }
+                    let old_k = entry
+                        .get("keys")
+                        .and_then(|v| v.get(&cur_epoch.to_string()))
+                        .and_then(|v| v.as_str())
+                        .and_then(import_list_key);
+                    let (fresh_k, _) = new_list_key(next_epoch).map_err(|e| e.to_string())?;
+                    let fresh_str = export_list_key(&fresh_k);
+                    let mut next_km = Map::new();
+                    next_km.insert(next_epoch.to_string(), Value::String(fresh_str));
+                    if let Some(old_str) = entry
+                        .get("keys")
+                        .and_then(|v| v.get(&cur_epoch.to_string()))
+                        .and_then(|v| v.as_str())
+                    {
+                        next_km.insert(cur_epoch.to_string(), Value::String(old_str.to_string()));
+                    }
+                    if let Some(obj) = entry.as_object_mut() {
+                        obj.insert("keys".to_string(), Value::Object(next_km));
+                    }
+                    new_list_keys.insert(lid, (old_k, fresh_k));
                 }
-                let old_k = entry
-                    .get("keys")
-                    .and_then(|v| v.get(&cur_epoch.to_string()))
-                    .and_then(|v| v.as_str())
-                    .and_then(import_list_key);
-                let (fresh_k, _) = new_list_key(next_epoch).map_err(|e| e.to_string())?;
-                let fresh_str = export_list_key(&fresh_k);
-                let mut next_km = Map::new();
-                next_km.insert(next_epoch.to_string(), Value::String(fresh_str));
-                if let Some(old_str) = entry
-                    .get("keys")
-                    .and_then(|v| v.get(&cur_epoch.to_string()))
-                    .and_then(|v| v.as_str())
-                {
-                    next_km.insert(cur_epoch.to_string(), Value::String(old_str.to_string()));
-                }
-                if let Some(obj) = entry.as_object_mut() {
-                    obj.insert("keys".to_string(), Value::Object(next_km));
-                }
-                new_list_keys.insert(lid, (old_k, fresh_k));
             }
         }
-    }
 
-    let nrev = random_uuid();
-    let ngen = gen.max(dec_gen) + 1;
-    let nct = encrypt_shared_category(&next_ckey, sc_id, &nrev, ngen, next_epoch, &content)
-        .map_err(|e| e.to_string())?;
+        let nrev = random_uuid();
+        let ngen = gen.max(dec_gen) + 1;
+        let nct = encrypt_shared_category(&next_ckey, sc_id, &nrev, ngen, next_epoch, &content)
+            .map_err(|e| e.to_string())?;
 
-    client
-        .rpc(
+        match check_cas_rpc(client.rpc(
             token,
             "noticas_rotate_category_key",
             &json!({
@@ -2348,8 +3716,31 @@ fn rotate_shared_category_key(
                 "p_grants": grants,
                 "p_removed": removed_ids,
             }),
-        )
-        .map_err(|e| format_share_http_error(&e))?;
+        )) {
+            Ok(CasSaveResult::Saved) => {
+                rotated = Some((next_epoch, new_list_keys));
+                break;
+            }
+            Ok(CasSaveResult::Conflict(saved)) => {
+                if attempt + 1 >= MAX_CAS_RETRIES {
+                    return Err("Key rotation conflicted with another change; try again.".to_string());
+                }
+                cached_row = Some(saved);
+            }
+            Err(e) => {
+                if attempt + 1 < MAX_CAS_RETRIES && is_retryable_rotation_error(&e) {
+                    cached_row = None;
+                } else {
+                    return Err(format_share_http_error(&e));
+                }
+            }
+        }
+    }
+
+    let Some((next_epoch, new_list_keys)) = rotated else {
+        return Err("Key rotation conflicted with another change; try again.".to_string());
+    };
+    let cur_epoch = next_epoch - 1;
 
     // Resave every list in the category under next_epoch with its fresh key
     for (lid, (old_k_opt, new_k)) in new_list_keys {
@@ -2357,39 +3748,37 @@ fn rotate_shared_category_key(
         let lq = format!(
             "/rest/v1/noticas_shared_lists?id=eq.{lid}&select=revision,epoch,generation,ciphertext"
         );
-        if let Ok(Value::Array(lrows)) = client.rest_get(token, &lq) {
-            if let Some(lr) = lrows.first() {
-                let lrev = lr.get("revision").and_then(|v| v.as_str()).unwrap_or("");
-                let lep = lr.get("epoch").and_then(|v| v.as_i64()).unwrap_or(cur_epoch);
-                let lgen = lr.get("generation").and_then(|v| v.as_u64()).unwrap_or(1);
-                let lct = lr.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
-                if lep < next_epoch {
-                    if let Ok((raw_l, dgen)) = decrypt_shared_list(&old_k, &lid, lrev, lep, lct, 1) {
-                        if let Ok(clean_l) = read_shared_list(&raw_l, now) {
-                            let nlrev = random_uuid();
-                            if let Ok(nlct) = encrypt_shared_list(
-                                &new_k,
-                                &lid,
-                                &nlrev,
-                                lgen.max(dgen) + 1,
-                                next_epoch,
-                                &clean_l,
-                            ) {
-                                let _ = client.rpc(
-                                    token,
-                                    "noticas_save_shared_list",
-                                    &json!({
-                                        "p_id": lid,
-                                        "p_expected_revision": lrev,
-                                        "p_new_revision": nlrev,
-                                        "p_epoch": next_epoch,
-                                        "p_ciphertext": nlct,
-                                    }),
-                                );
-                            }
-                        }
-                    }
-                }
+        let Ok(Value::Array(lrows)) = client.rest_get(token, &lq) else { continue };
+        let Some(mut lr) = lrows.into_iter().next() else { continue };
+        for _ in 0..3 {
+            let lrev = lr.get("revision").and_then(|v| v.as_str()).unwrap_or("");
+            let lep = lr.get("epoch").and_then(|v| v.as_i64()).unwrap_or(cur_epoch);
+            let lgen = lr.get("generation").and_then(|v| v.as_u64()).unwrap_or(1);
+            let lct = lr.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
+            if lep >= next_epoch {
+                break;
+            }
+            let Ok((raw_l, dgen)) = decrypt_shared_list(&old_k, &lid, lrev, lep, lct, 1) else {
+                break;
+            };
+            let Ok(clean_l) = read_shared_list(&raw_l, now) else { break };
+            let nlrev = random_uuid();
+            let Ok(nlct) = encrypt_shared_list(&new_k, &lid, &nlrev, lgen.max(dgen) + 1, next_epoch, &clean_l) else {
+                break;
+            };
+            match check_cas_rpc(client.rpc(
+                token,
+                "noticas_save_shared_list",
+                &json!({
+                    "p_id": lid,
+                    "p_expected_revision": lrev,
+                    "p_new_revision": nlrev,
+                    "p_epoch": next_epoch,
+                    "p_ciphertext": nlct,
+                }),
+            )) {
+                Ok(CasSaveResult::Conflict(saved)) => lr = saved,
+                _ => break,
             }
         }
     }
@@ -2409,7 +3798,7 @@ fn rotate_shared_category_key(
             }
         }
     }
-    store.shared_categories.insert(sc_id.to_string(), content);
+    // Keep store.shared_categories unchanged so concurrent server edits aren't overwritten on the next merge.
     store.pending = true;
     Ok(next_epoch)
 }
@@ -3747,7 +5136,7 @@ pub fn execute_share_action(
                     Ok(c) => c,
                     Err(e) => return err_json(&e.to_string()),
                 };
-                if let Err(e) = client.rpc(
+                match check_cas_rpc(client.rpc(
                     token,
                     "noticas_save_shared_category",
                     &json!({
@@ -3757,13 +5146,24 @@ pub fn execute_share_action(
                         "p_epoch": epoch,
                         "p_ciphertext": ct2,
                     }),
-                ) {
-                    if client.rpc(token, "noticas_delete_shared_category", &json!({ "p_id": sc_id })).is_ok() {
-                        for csid in &created_sids {
-                            empty_image_folder(client, token, csid);
+                )) {
+                    Ok(CasSaveResult::Saved) => {}
+                    Ok(CasSaveResult::Conflict(_)) => {
+                        if client.rpc(token, "noticas_delete_shared_category", &json!({ "p_id": sc_id })).is_ok() {
+                            for csid in &created_sids {
+                                empty_image_folder(client, token, csid);
+                            }
                         }
+                        return err_json("Could not save shared category; another change conflicted.");
                     }
-                    return err_json(&format_share_http_error(&e));
+                    Err(e) => {
+                        if client.rpc(token, "noticas_delete_shared_category", &json!({ "p_id": sc_id })).is_ok() {
+                            for csid in &created_sids {
+                                empty_image_folder(client, token, csid);
+                            }
+                        }
+                        return err_json(&format_share_http_error(&e));
+                    }
                 }
             }
 

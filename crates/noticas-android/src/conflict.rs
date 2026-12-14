@@ -27,6 +27,8 @@ impl From<&MergeIssue> for Issue {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Conflict {
+    #[serde(default)]
+    pub account_id: String,
     pub revision: String,
     pub generation: u64,
     pub workspace: Workspace,
@@ -46,22 +48,35 @@ pub struct Conflict {
     pub choices: HashMap<String, Value>,
 }
 
-fn path(dir: &Path) -> PathBuf {
-    dir.join("conflict.json")
-}
-
-pub fn read(dir: &Path) -> Option<Conflict> {
-    fs::read_to_string(path(dir)).ok().and_then(|s| serde_json::from_str(&s).ok())
-}
-
-pub fn write(dir: &Path, c: &Conflict) {
-    if let Ok(s) = serde_json::to_string(c) {
-        let _ = fs::write(path(dir), s);
+fn path(dir: &Path, account_id: &str) -> PathBuf {
+    if account_id.is_empty() {
+        dir.join("conflict.json")
+    } else {
+        dir.join(format!("conflict-{account_id}.json"))
     }
 }
 
-pub fn clear(dir: &Path) {
-    let _ = fs::remove_file(path(dir));
+pub fn read(dir: &Path, account_id: &str) -> Option<Conflict> {
+    if account_id.is_empty() {
+        return None;
+    }
+    let c: Conflict = fs::read_to_string(path(dir, account_id))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())?;
+    (c.account_id == account_id).then_some(c)
+}
+
+pub fn write(dir: &Path, c: &Conflict) {
+    if c.account_id.is_empty() {
+        return;
+    }
+    if let Ok(s) = serde_json::to_string(c) {
+        let _ = crate::write_atomic(&path(dir, &c.account_id), s.as_bytes());
+    }
+}
+
+pub fn clear(dir: &Path, account_id: &str) {
+    let _ = fs::remove_file(path(dir, account_id));
 }
 
 fn task_count(c: &Category) -> usize {
@@ -302,8 +317,9 @@ pub fn differences(device: &Workspace, cloud: &Workspace) -> Vec<Value> {
 }
 
 /// What the board response carries while a conflict waits: enough for the banner and the dialog.
-pub fn summary(dir: &Path, device: &Workspace) -> Value {
-    let Some(c) = read(dir) else { return Value::Null };
+pub fn summary(dir: &Path, account_id: Option<&str>, device: &Workspace) -> Value {
+    let Some(id) = account_id else { return Value::Null };
+    let Some(c) = read(dir, id) else { return Value::Null };
     json!({
         "older": c.older,
         "first": c.first,

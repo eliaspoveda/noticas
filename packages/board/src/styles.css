@@ -3542,9 +3542,9 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 .list-navigation>[data-action="list.menu"] { display:none }
 @media (width <= 720px), ((pointer:coarse) and (height <= 540px)) {
   body {
-    --fab-height:56px;
+    --fab-height:var(--control-lg);
     /* Both buttons and the gap between them. */
-    --fabs-height:calc(2 * var(--fab-height) + var(--space-4));
+    --fabs-height:calc(2 * var(--fab-height) + var(--space-3));
     --fab-bottom:calc(16px + max(var(--category-bar-space),var(--safe-area-bottom)));
     /* Measured from the bottom of the board, which ends at the category bar. */
     --fab-clearance:calc(var(--fab-bottom) - var(--category-bar-space) + var(--fabs-height) + var(--space-3))
@@ -3561,22 +3561,22 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     display:inline-flex; width:var(--control-lg); min-width:var(--control-lg); margin-inline-start:var(--space-2)
   }
   .add-fabs {
-    position:fixed; z-index:3; display:grid; gap:var(--space-4);
+    position:fixed; z-index:3; display:grid; gap:var(--space-3);
     inset-inline-end:max(24px,env(safe-area-inset-right)); bottom:var(--fab-bottom)
   }
   .add-task-fab {
     position:relative; display:flex; align-items:center; justify-content:center; gap:var(--space-2);
-    height:var(--fab-height); padding:0 var(--space-5) 0 var(--space-4);
+    height:var(--fab-height); padding:0 var(--space-4) 0 var(--space-3);
     border:0; border-radius:0; background:var(--primary-fill); color:var(--primary-ink);
     font:inherit; font-size:var(--text-lg); white-space:nowrap;
     transition:opacity var(--duration-fast) var(--ease), translate var(--duration-fast) var(--ease)
   }
   /* Tasks scroll under the buttons, so a tap that only just misses one would open a task. An unseen margin around
      them takes those taps as their own; between the two, each keeps its own half of the gap. */
-  .add-task-fab::before { content:""; position:absolute; inset:calc(-1 * var(--space-2)) -12px }
+  .add-task-fab::before { content:""; position:absolute; inset:calc(-1 * var(--space-1-5)) -12px }
   .add-note-fab::before { inset-block-start:-12px }
   .add-task-fab:not(.add-note-fab)::before { inset-block-end:-12px }
-  .add-task-fab svg { width:22px; height:22px; stroke-width:2.2 }
+  .add-task-fab svg { width:18px; height:18px; stroke-width:2.2 }
   .add-task-fab:focus-visible { outline:var(--focus-ring); outline-offset:3px }
   .add-task-fab:active { background:var(--primary-fill-pressed) }
   /* + Note is the second choice: the theme's selection colour with an edge, under the solid + Task. */

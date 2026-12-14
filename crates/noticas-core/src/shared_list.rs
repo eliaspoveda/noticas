@@ -73,6 +73,59 @@ fn item_to_field_map(item: &Item) -> Map<String, Value> {
     }
 }
 
+fn strip_shared_trash_entry(entry: &TrashEntry) -> TrashEntry {
+    let mut cleaned = entry.clone();
+    cleaned.category_id = None;
+    cleaned.list_id = None;
+    cleaned.shared = None;
+    if let Value::Object(ref mut m) = cleaned.entity {
+        m.remove("reminder");
+    }
+    if let Some(ref mut children) = cleaned.children {
+        for child in children {
+            child.reminder = None;
+        }
+    }
+    cleaned
+}
+
+/// Builds an unstamped shared-list content payload matching JS `model.js:sharedListContent`.
+pub fn shared_list_content(list: &List, trash: &[TrashEntry]) -> Value {
+    let tasks: Vec<Item> = list
+        .tasks
+        .iter()
+        .map(|t| {
+            let mut item = t.clone();
+            item.reminder = None;
+            item
+        })
+        .collect();
+    let sid = list.shared_id.as_deref();
+    let list_trash: Vec<TrashEntry> = match sid {
+        Some(sid) => trash
+            .iter()
+            .filter(|e| e.shared.as_deref() == Some(sid))
+            .map(strip_shared_trash_entry)
+            .collect(),
+        None => Vec::new(),
+    };
+    let mut out = Map::new();
+    out.insert("version".to_string(), Value::from(SHARED_LIST_VERSION));
+    out.insert("name".to_string(), Value::String(list.name.clone()));
+    if let Some(ref k) = list.kind {
+        out.insert("kind".to_string(), Value::String(k.clone()));
+    }
+    out.insert(
+        "tasks".to_string(),
+        serde_json::to_value(&tasks).unwrap_or(Value::Array(Vec::new())),
+    );
+    out.insert(
+        "trash".to_string(),
+        serde_json::to_value(&list_trash).unwrap_or(Value::Array(Vec::new())),
+    );
+    Value::Object(out)
+}
+
 pub fn shared_list_fits(content: &Value) -> bool {
     let len = content
         .get("tasks")
@@ -372,9 +425,10 @@ pub fn stamp_shared_list(previous: Option<&Value>, next_list: &List, trash: &[Tr
         "tasks".to_string(),
         serde_json::to_value(&stamped_tasks).unwrap_or(Value::Array(Vec::new())),
     );
+    let clean_trash: Vec<TrashEntry> = trash.iter().map(strip_shared_trash_entry).collect();
     out.insert(
         "trash".to_string(),
-        serde_json::to_value(trash).unwrap_or(Value::Array(Vec::new())),
+        serde_json::to_value(&clean_trash).unwrap_or(Value::Array(Vec::new())),
     );
     if let Some(at) = list_at {
         if !at.is_empty() {
@@ -974,5 +1028,97 @@ mod overflow_tests {
         assert_eq!(merged3.content.as_ref(), Some(&cloud_one));
         assert_eq!(merged3.overflow.len(), 1);
         assert_eq!(merged3.overflow[0].id, "only-added");
+    }
+
+    #[test]
+    fn stamp_shared_list_strips_board_metadata_and_reminders_from_trash() {
+        let now = 1_800_000_000_000i64;
+        let sid = "11111111-1111-4111-8111-111111111111";
+        let prev = json!({
+            "version": 1,
+            "name": "Groceries",
+            "tasks": [{ "id": "t1", "title": "Milk", "details": "", "done": false, "at": { "_": now } }],
+            "trash": [{
+                "kind": "task",
+                "entity": { "id": "d1", "title": "Deleted", "details": "", "done": false },
+                "index": 0,
+                "deleted": now
+            }]
+        });
+        let board_list = List {
+            id: "board-list".to_string(),
+            name: "Groceries".to_string(),
+            kind: None,
+            sort_order: None,
+            tasks: vec![Item {
+                id: "t1".to_string(),
+                title: "Milk".to_string(),
+                details: String::new(),
+                done: false,
+                created: None,
+                edited: None,
+                completed_order: None,
+                parent_id: None,
+                reminder: Some(serde_json::from_value(json!({ "date": "2031-05-06" })).unwrap()),
+                images: None,
+                at: None,
+            }],
+            shared_id: Some(sid.to_string()),
+            shared: None,
+            reminders: None,
+            sharing: None,
+            unavailable: None,
+        };
+        let board_trash = vec![TrashEntry {
+            kind: "task".to_string(),
+            entity: json!({
+                "id": "d1",
+                "title": "Deleted",
+                "details": "",
+                "done": false,
+                "reminder": { "date": "2031-05-07" }
+            }),
+            index: 0,
+            category_id: Some("cat-1".to_string()),
+            list_id: Some("board-list".to_string()),
+            children: Some(vec![Item {
+                id: "c1".to_string(),
+                title: "Sub".to_string(),
+                details: String::new(),
+                done: false,
+                created: None,
+                edited: None,
+                completed_order: None,
+                parent_id: Some("d1".to_string()),
+                reminder: Some(serde_json::from_value(json!({ "date": "2031-05-08" })).unwrap()),
+                images: None,
+                at: None,
+            }]),
+            deleted: Some(now),
+            shared: Some(sid.to_string()),
+            replaced: None,
+        }];
+        let stamped = stamp_shared_list(Some(&prev), &board_list, &board_trash, now + 10);
+        let trash_entry = &stamped["trash"][0];
+        assert!(trash_entry.get("categoryId").is_none());
+        assert!(trash_entry.get("listId").is_none());
+        assert!(trash_entry.get("shared").is_none());
+        assert!(trash_entry["entity"].get("reminder").is_none());
+        assert!(trash_entry["children"][0].get("reminder").is_none());
+
+        // When trash matches previous (without children), stamped equals prev cleanly
+        let clean_board_trash = vec![TrashEntry {
+            kind: "task".to_string(),
+            entity: json!({ "id": "d1", "title": "Deleted", "details": "", "done": false }),
+            index: 0,
+            category_id: Some("cat-1".to_string()),
+            list_id: Some("board-list".to_string()),
+            children: None,
+            deleted: Some(now),
+            shared: Some(sid.to_string()),
+            replaced: None,
+        }];
+        let stamped_same = stamp_shared_list(Some(&prev), &board_list, &clean_board_trash, now + 10);
+        assert_eq!(stamped_same, prev);
     }
 }

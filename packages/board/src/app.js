@@ -1038,10 +1038,12 @@ function categoryPickerTrigger() {
   const trigger = document.querySelector(compactCategories() ? '#active-category' : '#desktop-category-add');
   return trigger?.offsetParent === null ? settingsTrigger() : trigger;
 }
-function focusCategory(id = state.selectedId) {
+function focusCategory(id = state.selectedId, { quietly = false } = {}) {
   const tab = categoryBar?.shown() ? categoryBar.tab(id)
     : !compactCategories() && document.querySelector(`#category-tab-${id}`);
-  (tab || categoryPickerTrigger())?.focus({ preventScroll: true });
+  const target = tab || categoryPickerTrigger();
+  if (quietly) focusQuietly(target);
+  else target?.focus({ preventScroll: true });
 }
 function selectCategory(id, onSelected = () => focusCategory(id)) {
   closeMenu(false);
@@ -2905,7 +2907,8 @@ function categoryNameDialog(id = null, returnTo) {
     }
     closeDialog(true);
     if (categoryManager.open) renderCategoryManager(id, entity ? 'category.rename' : undefined);
-    else focusCategory(entity?.id ?? state.selectedId);
+    // A new category's tab arrives highlighted as the open one, so it takes focus without the keyboard ring.
+    else focusCategory(entity?.id ?? state.selectedId, { quietly: !entity });
   };
   input.oninput = () => {
     input.setCustomValidity('');

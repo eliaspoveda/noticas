@@ -4366,6 +4366,11 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   }
   /* Collapsing keeps every icon where it was and lets the names narrow away and fade, so nothing jumps while the
      sidebar narrows. Collapsed tabs keep their names for screen readers. */
+  /* The tabs scroll, which clips anything drawn outside them, so the keyboard ring is drawn just inside a tab's edge:
+     outside it, the last tab lost its bottom edge and every tab most of its sides. */
+  :root:not([data-platform="android"],.pointer-focus) .category-tab:focus-visible .category-tab-content {
+    outline-offset:-2px
+  }
   :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-tab { min-width:0 }
   :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-tab .category-name { opacity:0 }
   :root:not([data-platform="android"]) .category-tab-actions { justify-content:flex-start }

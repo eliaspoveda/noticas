@@ -1701,14 +1701,29 @@ body.category-manager-open #desktop-category-manage,
 }
 :where(.mouse-hover)
   :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle,.list-reorder-row):hover,
+:where(.mouse-hover) .task:not([data-parent-task],.task-drop-placeholder,.task-completing):hover
+  ~.task[data-parent-task]:not(.task:not([data-parent-task]):hover~.task:not([data-parent-task])~*),
 .task:is(.task-editing,.task-menu-open,.task-delete-held),
 .completed-drop-target>.completed-toggle {
   --hover-highlight-opacity:1
 }
 /* Rows passing under a still pointer while a list scrolls, or while its tasks settle after a deletion, don't light up;
    the row under it does once they stop. */
-:where(.mouse-hover :is(.scrolling,.layout-settling)) :is(.task:not(.task-editing,.task-menu-open),.completed-toggle):hover {
+:where(.mouse-hover :is(.scrolling,.layout-settling)) :is(.task:not(.task-editing,.task-menu-open),.completed-toggle):hover,
+:where(.mouse-hover :is(.scrolling,.layout-settling)) .task:not([data-parent-task],.task-editing,.task-menu-open):hover
+  ~.task[data-parent-task]:not(.task-editing,.task-menu-open,.task-delete-held) {
   --hover-highlight-opacity:0
+}
+/* Pointing at a task lights its subtasks with it, as one block: theirs reach back across the indent to its edge. As in
+   the edit panel, the block's highlights are opaque, so their overlaps where the rows meet don't show as lines. */
+:where(.mouse-hover) .task:not([data-parent-task]):hover
+  ~.task[data-parent-task]:not(.task:not([data-parent-task]):hover~.task:not([data-parent-task])~*)>.task-highlight {
+  inset-inline-start:calc(-1px - var(--task-indent,0px))
+}
+:where(.mouse-hover) .task:not([data-parent-task]):hover:has(+.task[data-parent-task])>.task-highlight,
+:where(.mouse-hover) .task:not([data-parent-task]):hover
+  ~.task[data-parent-task]:not(.task:not([data-parent-task]):hover~.task:not([data-parent-task])~*)>.task-highlight {
+  background:linear-gradient(var(--hover-highlight) 0 0),var(--surface)
 }
 /* Match the drag preview's highlight before revealing the hovered item. */
 :where(.mouse-drag-hover body:has(>.task-drag-ghost.mouse-drag)) .task-drop-placeholder:hover,

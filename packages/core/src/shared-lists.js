@@ -474,7 +474,7 @@ function mergeTrash(groups) {
  *   accountKeys: (context?: any) => Promise<{ publicKey: string, privateKey: CryptoKey, signingPublicKey: string, signingKey: CryptoKey }>,
  *   now?: () => number, online?: () => boolean, changed?: () => void, notice?: (notice: Record<string, any>) => void,
  *   leaves?: boolean, finishesSharing?: boolean, rotates?: boolean,
- *   images?: { copy: (items: any[], sharedId: string) => Promise<void>, empty: (sharedId: string) => Promise<void>, ready?: (sharedId: string) => boolean, take?: (items: any[], sharedId: string, options?: { all?: boolean }) => Promise<void> } | null,
+ *   images?: { copy: (items: any[], sharedId: string) => Promise<void>, queue?: (items: any[], sharedId: string, from?: string) => void, empty: (sharedId: string) => Promise<void>, ready?: (sharedId: string) => boolean, take?: (items: any[], sharedId: string, options?: { all?: boolean }) => Promise<void> } | null,
  * }} options
  * `sync` is the sync engine that holds the workspace. `accountKeys` gives the account's key pairs, opened with the
  * workspace key. `changed` runs when the board has changed underneath the app: a shared list's contents arrived or
@@ -552,7 +552,7 @@ export function createSharedLists({
   const categories = createSharedCategories({
     sync, client, owner, store, accountKeys, now, online, images, rotates, leaves, finishes: finishesSharing, listOfOwn,
     edit: change => edit(change), tell: () => tell(), say: message => say(message),
-    listEntry: sharedId => lists.get(sharedId), openList: sharedId => open(sharedId),
+    listEntry: sharedId => lists.get(sharedId), openList: (sharedId, categoryId) => open(sharedId, categoryId),
     carry: (sharedId, started, items) => carry(sharedId, started, items),
     contentOf: list => contentOf(list), ownReminders, error: (code, cause) => new SharedListError(code, cause),
   });
@@ -707,7 +707,8 @@ export function createSharedLists({
     return fetched.rows;
   }
 
-  function open(sharedId) {
+  /** @param {string} sharedId @param {string | null} [fallbackCategoryId] */
+  function open(sharedId, fallbackCategoryId = null) {
     const existing = lists.get(sharedId);
     if (existing) return existing;
     /** @type {{ container: any, shown: any, opened: number, reason: string | null, own: boolean, kept?: boolean, tried?: number, told?: boolean, due?: boolean, rotated?: number, settling?: boolean, settled?: boolean, asked?: number, epoch?: number, recorded?: number, listId?: string, foundGone?: number }} */
@@ -716,7 +717,7 @@ export function createSharedLists({
     const entry = { container: null, shown: null, opened: ++fetches, reason: 'loading', own: pins(sharedId)?.owner === owner };
     // A list in a shared category takes its key from the category, and the category does for it what a list's own
     // people, key and handovers would need.
-    const categoryId = holderOf(sync.workspace, sharedId)?.shared?.category ?? null;
+    const categoryId = holderOf(sync.workspace, sharedId)?.shared?.category ?? fallbackCategoryId;
     entry.container = createSharedListContainer({
       id: sharedId, owner, client, store, online, now, accountKeys,
       category: categoryId ? {
@@ -1001,9 +1002,21 @@ export function createSharedLists({
       : { ...category, lists: category.lists.map(list => isSharedList(list) ? list : { ...list, tasks: list.tasks.filter(item => !ids.has(item.id)) }) }),
   });
 
+  const moveConfirmed = (move, flushed) => {
+    const ids = move.items.map(item => item.id);
+    if (move.from && flushed.get(move.from) === false) return false;
+    if (!move.to) return ids.every(id => workspaceIds(sync.workspace, true).has(id));
+    if (!pointerOf(sync.workspace, move.to)) return true;
+    if (flushed.get(move.to) === false) return false;
+    const content = lists.get(move.to)?.container.content;
+    const held = content ? new Set(idsOf(content)) : null;
+    return Boolean(held && ids.every(id => held.has(id)));
+  };
+
   async function finishMoves() {
     const moves = readMoves();
     if (!moves.length) return;
+    const settledMoves = [];
     for (const move of moves) {
       const ids = new Set(move.items.map(item => item.id));
       if (move.to) {
@@ -1013,6 +1026,7 @@ export function createSharedLists({
           const lost = move.items.filter(item => !own.has(item.id));
           // A move this device has let go of meanwhile, as with a list shared with this person that left the board, keeps nothing.
           if (lost.length && readMoves().some(each => each.key === move.key)) keepRecovery('List', { tasks: lost }, move.to);
+          settledMoves.push(move);
           continue;
         }
         const { container } = open(move.to);
@@ -1031,9 +1045,14 @@ export function createSharedLists({
           source.save(stampSharedList(content, { ...content, tasks: content.tasks.filter(item => !ids.has(item.id) && !ids.has(item.parentId)) }, now()));
         }
       }
+      settledMoves.push(move);
     }
-    await Promise.all([...lists.values()].map(entry => entry.container.flush()));
-    forgetMoves(moves.map(move => move.key));
+    const flushed = new Map();
+    await Promise.all([...lists.entries()].map(async ([id, entry]) => {
+      flushed.set(id, (await entry.container.flush()) !== false);
+    }));
+    const doneKeys = settledMoves.filter(move => moveConfirmed(move, flushed)).map(move => move.key);
+    if (doneKeys.length) forgetMoves(doneKeys);
     tell();
   }
 
@@ -1401,37 +1420,76 @@ export function createSharedLists({
     const fixed = categories.saved(current, drawn);
     const workspace = fixed === drawn ? drawn : stampVersion(fixed);
     const moves = movesIn(current, workspace, contents);
-    if (moves.length) sync.writeNote('moves', [...readMoves(), ...moves]);
+    const inbound = moves.filter(move => move.to);
+    const outbound = moves.filter(move => !move.to);
+    /** @type {Map<string, Set<string>>} */
+    const deferredByList = new Map();
+    for (const move of outbound) {
+      let ids = deferredByList.get(move.from);
+      if (!ids) deferredByList.set(move.from, ids = new Set());
+      for (const item of move.items) ids.add(item.id);
+    }
+    const withKeptTasks = (shown, content, ids) => {
+      const have = new Set(idsOf(content));
+      const restore = shown.tasks.filter(item => (ids.has(item.id) || ids.has(item.parentId)) && !have.has(item.id));
+      if (!restore.length) return content;
+      const tasks = [...content.tasks];
+      for (const item of restore) {
+        const at = shown.tasks.indexOf(item);
+        tasks.splice(Math.min(at, tasks.length), 0, item);
+      }
+      return { ...content, tasks };
+    };
+    if (inbound.length) sync.writeNote('moves', [...readMoves(), ...inbound]);
     let behind = false;
-    for (const [sharedId, content] of contents) {
+    const writeListContent = (sharedId, content) => {
       const entry = lists.get(sharedId);
-      if (!entry?.shown || !pointerOf(workspace, sharedId)) continue;
+      if (!entry?.shown || !pointerOf(workspace, sharedId)) return;
       const stamped = stampSharedList(entry.shown, content, now());
-      if (same(stamped, entry.shown)) continue;
+      if (same(stamped, entry.shown)) return;
       // All that can differ in a view-only list here is its trash, tidied by age on the board. That is for the
       // devices of the people who can edit to save: this one's save would be refused.
-      if (roleOf(sharedId) === 'viewer') continue;
+      if (roleOf(sharedId) === 'viewer') return;
       rememberTexts(sharedId, entry.shown, stamped);
       const latest = entry.container.content;
       if (latest === entry.shown) {
         entry.container.save(stamped);
         entry.shown = stamped;
-        continue;
+        return;
       }
       // The list moved on after the board was drawn: the change is merged into it like another person's.
       const merged = mergeSharedList(entry.shown, stamped, latest, now());
       if (merged.content && !same(merged.content, latest)) entry.container.save(merged.content);
       settle(sharedId, { notes: merged, lost: merged.content ? undefined : stamped });
       behind = true;
+    };
+    // Save destination shared lists first so an item moving between lists reaches the destination before leaving its source.
+    const inboundTargets = new Set(inbound.map(move => move.to));
+    const orderedContents = [...contents.entries()].sort(([a], [b]) => Number(inboundTargets.has(b)) - Number(inboundTargets.has(a)));
+    for (const [sharedId, content] of orderedContents) {
+      const entry = lists.get(sharedId);
+      if (!entry?.shown || !pointerOf(workspace, sharedId)) continue;
+      const deferred = deferredByList.get(sharedId);
+      writeListContent(sharedId, deferred ? withKeptTasks(entry.shown, content, deferred) : content);
     }
     const saved = sameWorkspace(workspace, current) ? true : sync.saveWorkspace(workspace, preferenceOnly);
     if (saved) {
       lastBoard = next;
       categories.send(current, workspace);
+      if (outbound.length) {
+        sync.writeNote('moves', [...readMoves(), ...outbound]);
+        for (const sharedId of deferredByList.keys()) writeListContent(sharedId, contents.get(sharedId));
+      }
     }
     if (moves.length) {
-      const touched = moves.flatMap(move => [move.from, move.to]).filter(Boolean).map(id => lists.get(id)?.container.flush());
-      void Promise.all(touched).then(written => { if (saved && written.every(done => done !== false)) forgetMoves(moves.map(move => move.key)); }, () => {});
+      const touchedIds = [...new Set(moves.flatMap(move => [move.from, move.to]).filter(Boolean))];
+      void Promise.all(touchedIds.map(async id => /** @type {const} */ ([id, (await lists.get(id)?.container.flush()) !== false])))
+        .then(results => {
+          if (!saved) return;
+          const flushed = new Map(results);
+          const completed = moves.filter(move => moveConfirmed(move, flushed)).map(move => move.key);
+          if (completed.length) forgetMoves(completed);
+        }, () => {});
     }
     track(sync.workspace);
     if (behind) tell();
@@ -1442,10 +1500,10 @@ export function createSharedLists({
    * Applies edits made to a list's items in the workspace to the shared list those items have since moved into,
    * by item ID. `started` are the items as they were before the edits and `items` as they are after.
    */
-  /** @param {string} sharedId @param {any[]} started @param {any[]} items @param {{ name?: string, kind?: string }} [list] */
-  function carry(sharedId, started, items, { name, kind } = {}) {
+  /** @param {string} sharedId @param {any[]} started @param {any[]} items @param {{ name?: string, kind?: string, categoryId?: string | null }} [list] */
+  function carry(sharedId, started, items, { name, kind, categoryId = null } = {}) {
     const pointer = pointerOf(sync.workspace, sharedId);
-    const entry = open(sharedId);
+    const entry = open(sharedId, categoryId ?? holderOf(sync.workspace, sharedId)?.shared?.category ?? null);
     if (!pointer) awaited.add(sharedId);
     const reminders = ownReminders(items);
     const listKind = kind ?? pointer?.kind;
@@ -1461,6 +1519,11 @@ export function createSharedLists({
     }
     if (pointer && Object.keys(reminders).length) {
       edit(workspace => changeList(workspace, sharedId, list => ({ ...list, reminders: { ...reminders, ...list.reminders } })));
+    }
+    const withImages = items.filter(item => item.images?.length);
+    if (withImages.length) {
+      if (images?.queue) images.queue(withImages, sharedId, '');
+      else if (images?.copy) void images.copy(withImages, sharedId);
     }
     tell();
   }
@@ -1499,7 +1562,10 @@ export function createSharedLists({
         stands(side, plain);
         continue;
       }
-      moves.push({ sharedId: pointer.sharedId, started: started && !isSharedList(started) ? started.tasks : [], items: plain.tasks, name: pointer.name, kind: pointer.kind });
+      moves.push({
+        sharedId: pointer.sharedId, categoryId: pointer.shared?.category ?? null,
+        started: started && !isSharedList(started) ? started.tasks : [], items: plain.tasks, name: pointer.name, kind: pointer.kind,
+      });
       sides[side] = changeListById(sides[side], id, () => ({ ...pointer }));
     }
     if (!moves.length && !settled) return null;

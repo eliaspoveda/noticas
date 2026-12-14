@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import {
-  decryptSharedCategory, encryptSharedCategory, exportListKey, markdownFiles, newListKey, openCategoryGrant, ownWorkspace, restoredWorkspace, SHARED_CATEGORY_MOVE, SHARED_CATEGORY_MOVE_OUT, SharedListError, transition, uid, validateState,
+  decryptSharedCategory, encryptSharedCategory, exportListKey, markdownFiles, newImage, newListKey, openCategoryGrant, ownWorkspace, restoredWorkspace, SHARED_CATEGORY_MOVE, SHARED_CATEGORY_MOVE_OUT, SharedListError, transition, uid, validateState,
 } from '../src/core.js';
 import { sharedListsServer } from './shared-lists-server.mjs';
 import { device, memoryStorage, task } from './shared-lists-devices.mjs';
@@ -1672,4 +1672,183 @@ test('failed category delete or purge RPC never empties shared list image folder
   await assert.rejects(hers.shared.deleteCategoryForEveryone(categoryId));
   assert.deepEqual(emptied, [], 'deleteCategoryForEveryone must not empty images when DB delete fails');
   pat.client.rpc = origRpc;
+});
+
+test('deleteCategoryForEveryone and takeBackCategory gather collaborator lists not yet on the board', async t => {
+  await t.test('takeBackCategory includes collaborator list added just before they left', async t => {
+    const { hers, his, categoryId } = await shared(t);
+    const hisHome = his.category('Home').id;
+    his.act({ type: 'list.add', categoryId: hisHome, id: 'sam-gift', name: 'Sam Gift' });
+    his.act({ type: 'task.add', categoryId: hisHome, listId: 'sam-gift', id: 'keep-me', title: 'Keep me' });
+    for (let turn = 0; turn < 3; turn++) await his.round();
+    await his.shared.leaveCategory(categoryId);
+
+    // Without polling a round first, Pat immediately takes the category back.
+    const taken = await hers.shared.takeBackCategory(categoryId);
+    assert.equal(taken, true);
+    assert.ok(hers.category('Home').lists.some(l => l.name === 'Sam Gift'), 'newly arrived collaborator list must be preserved');
+    assert.deepEqual(hers.titles('Sam Gift'), ['Keep me']);
+  });
+
+  await t.test('deleteCategoryForEveryone includes newly arrived collaborator lists instead of dropping them', async t => {
+    const { hers, his, categoryId } = await shared(t);
+    const hisHome = his.category('Home').id;
+    his.act({ type: 'list.add', categoryId: hisHome, id: 'sam-new', name: 'Sam New' });
+    his.act({ type: 'task.add', categoryId: hisHome, listId: 'sam-new', id: 'dont-drop', title: 'Do not drop' });
+    for (let turn = 0; turn < 3; turn++) await his.round();
+
+    // Without running hers.round() first, Pat deletes the category for everyone.
+    await hers.shared.deleteCategoryForEveryone(categoryId);
+    const deletedCategory = hers.board.trash.find(entry => entry.kind === 'category')?.entity;
+    assert.ok(deletedCategory, 'category is in Recently deleted');
+    const rescued = deletedCategory.lists.find(l => l.name === 'Sam New');
+    assert.ok(rescued, 'newly arrived collaborator list must be included in deleted category backup');
+    assert.deepEqual(rescued.tasks.map(t => t.title), ['Do not drop']);
+  });
+});
+
+test('lost() and leaveCategory() rescue unsent personal lists into a personal category even when no other category exists', async t => {
+  await t.test('lost() creates a personal category when member is removed with an unsent personal list', async t => {
+    let connected = true;
+    const server = sharedListsServer();
+    const [pat, sam] = await Promise.all(['pat@example.com', 'sam@example.com'].map(address => server.account(address)));
+    const samFrom = sam.client.from.bind(sam.client);
+    const samRpc = sam.client.rpc.bind(sam.client);
+    const offline = () => Promise.resolve({ data: null, error: { message: 'Failed to fetch' } });
+    const offlineQuery = new Proxy({}, { get: (_, prop) => prop === 'then' ? (res, rej) => offline().then(res, rej) : () => offlineQuery });
+    sam.client.from = table => connected ? samFrom(table) : offlineQuery;
+    sam.client.rpc = (fn, args) => connected ? samRpc(fn, args) : offline();
+    const [hers, his] = await Promise.all([device(t, server, pat), device(t, server, sam, { online: () => connected })]);
+    hers.act({ type: 'category.add', name: 'Home', id: 'home' });
+    hers.act({ type: 'list.add', categoryId: 'home', name: 'Groceries', id: 'groceries' });
+    await hers.round();
+    const categoryId = await hers.shared.shareCategory('home', { email: 'sam@example.com' });
+    await hers.round();
+    await his.shared.acceptCategory((await his.shared.categoryOffers())[0]);
+    for (let turn = 0; turn < 2; turn++) await his.round();
+
+    // Sam deletes his personal categories so Home (shared) is his only category.
+    for (const cat of [...his.board.categories]) {
+      if (!cat.sharedCategoryId) his.act({ type: 'category.delete', categoryId: cat.id });
+    }
+    await his.round();
+    assert.equal(his.board.categories.length, 1);
+
+    // Offline: Sam adds a personal list inside Home.
+    connected = false;
+    const hisHome = his.category('Home').id;
+    his.act({ type: 'list.add', categoryId: hisHome, id: 'sams-unsent', name: 'Sams Unsent' });
+    his.act({ type: 'task.add', categoryId: hisHome, listId: 'sams-unsent', id: 'note-1', title: 'Must survive removal' });
+
+    await hers.shared.removeFromCategory(categoryId, sam.id);
+    connected = true;
+    for (let turn = 0; turn < 2; turn++) await his.round();
+
+    assert.equal(sharedCategory(his), undefined, 'removed shared category leaves board');
+    const rescued = his.board.categories.find(cat => !cat.sharedCategoryId && cat.lists.some(l => l.name === 'Sams Unsent'));
+    assert.ok(rescued, 'lost() must rescue !isSharedList lists into a created personal category');
+    assert.deepEqual(his.titles('Sams Unsent'), ['Must survive removal']);
+    assert.equal(validateState(his.sync.workspace), true);
+  });
+
+  await t.test('leaveCategory({ dropUnsent: true }) creates a personal category when none exists', async t => {
+    const { server, his, categoryId } = await shared(t);
+    for (const cat of [...his.board.categories]) {
+      if (!cat.sharedCategoryId) his.act({ type: 'category.delete', categoryId: cat.id });
+    }
+    await his.round();
+    assert.equal(his.board.categories.length, 1);
+
+    const hisHome = his.category('Home').id;
+    his.act({ type: 'list.add', categoryId: hisHome, id: 'sams-stuck', name: 'Sams Stuck' });
+    his.act({ type: 'task.add', categoryId: hisHome, listId: 'sams-stuck', id: 's1', title: 'Kept on leave' });
+    server.failure = call => call.rpc === 'noticas_save_shared_category' ? { message: 'refused', code: 'P0001' } : null;
+    await his.shared.leaveCategory(categoryId, { dropUnsent: true });
+    server.failure = null;
+
+    const rescued = his.board.categories.find(cat => !cat.sharedCategoryId && cat.lists.some(l => l.name === 'Sams Stuck'));
+    assert.ok(rescued, 'leaveCategory must create a personal category to rescue personal lists when none exist');
+    assert.deepEqual(his.titles('Sams Stuck'), ['Kept on leave']);
+    assert.equal(validateState(his.sync.workspace), true);
+  });
+});
+
+test('moveOutOfCategory fetches collaborator edits, deduplicates task IDs, and leaves server untouched if workspace commit fails', async t => {
+  const { server, hers, his, categoryId } = await shared(t);
+  const chores = sharedCategory(hers).lists.find(l => l.name === 'Chores');
+
+  // Sam adds a task whose ID collides with one in Pat's own list, and Pat hasn't polled Sam's round yet.
+  const hisHome = his.category('Home').id;
+  his.act({ type: 'task.add', categoryId: hisHome, listId: his.list('Chores').id, id: 'shared-collide', title: 'From Sam' });
+  await his.round();
+
+  hers.act({ type: 'category.add', id: 'own', name: 'Own' });
+  hers.act({ type: 'list.add', categoryId: 'own', id: 'own-list', name: 'Mine' });
+  hers.act({ type: 'task.add', categoryId: 'own', listId: 'own-list', id: 'shared-collide', title: 'From Pat' });
+  await hers.round();
+
+  // Pat moves Chores out without polling a round first: must fetch 'From Sam' AND deduplicate IDs.
+  const movedId = await hers.shared.moveOutOfCategory(categoryId, chores.sharedId, 'own');
+  assert.ok(movedId);
+  assert.equal(validateState(hers.sync.workspace), true, 'colliding task IDs must be deduplicated');
+  assert.deepEqual(hers.titles('Chores'), ['From Sam', 'Dishes']);
+
+  // Now test failure: when workspace save hits STORAGE_CONFLICT, moveOutOfCategory aborts WITHOUT soft-deleting on server.
+  const groceries = sharedCategory(hers).lists.find(l => l.name === 'Groceries');
+  const syncKey = Object.keys(hers.storage).find(k => k.includes('.sync.v1'));
+  hers.storage.setItem(syncKey, hers.storage.getItem(syncKey) + ' ');
+  await rejectsWith(hers.shared.moveOutOfCategory(categoryId, groceries.sharedId, 'own'), 'not-saved');
+  const row = server.tables.noticas_shared_lists.find(r => r.id === groceries.sharedId);
+  assert.equal(row?.deleted_at ?? null, null, 'server shared list must NOT be deleted when workspace commit fails');
+});
+
+test('beforeMerge carry opens category lists with category key and queues image copies', async t => {
+  const server = sharedListsServer();
+  const [pat, sam] = await Promise.all([server.account('pat@example.com'), server.account('sam@example.com')]);
+  const pat1 = await device(t, server, pat);
+  pat1.act({ type: 'category.add', id: 'home', name: 'Home' });
+  pat1.act({ type: 'list.add', categoryId: 'home', id: 'groceries', name: 'Groceries' });
+  pat1.act({ type: 'task.add', categoryId: 'home', listId: 'groceries', id: 'milk', title: 'Milk' });
+  await pat1.round();
+
+  // Device 2 syncs before Home is shared, so it has Groceries as a personal list, then goes offline.
+  let online2 = true;
+  const queued = [];
+  const copied = [];
+  const pat2Images = {
+    copy: async (items, sharedId) => { copied.push({ sharedId, ids: items.flatMap(i => (i.images ?? []).map(img => img.id)) }); },
+    queue: (items, sharedId) => { queued.push({ sharedId, ids: items.flatMap(i => (i.images ?? []).map(img => img.id)) }); },
+    take: async () => {},
+    empty: async () => {},
+    ready: () => true,
+  };
+  const pat2 = await device(t, server, pat, { online: () => online2, images: pat2Images });
+  await pat2.round();
+
+  // Meanwhile pat1 shares Home (including Groceries) with Sam!
+  const categoryId = await pat1.shared.shareCategory('home', { email: sam.email });
+  await pat1.round();
+
+  // Offline, pat2 edits 'milk' and adds a new task with an image to its personal copy of Groceries.
+  online2 = false;
+  const pic = newImage(800, 600);
+  pat2.act({ type: 'task.edit', categoryId: 'home', listId: 'groceries', taskId: 'milk', title: 'Organic Milk', details: '' });
+  pat2.act({ type: 'task.add', categoryId: 'home', listId: 'groceries', id: 'oatmeal', title: 'Oatmeal', images: [pic] });
+
+  // pat2 comes back online and syncs: carry() must open Groceries WITH categoryId and queue image copy.
+  online2 = true;
+  await pat2.round(6);
+
+  const sharedGroceries = pat2.list('Groceries');
+  assert.ok(sharedGroceries?.sharedId);
+  assert.equal(sharedGroceries.shared?.category, categoryId);
+  assert.equal(sharedGroceries.unavailable, undefined, 'category list container must open with category key, not fail with category: null');
+  assert.deepEqual(pat2.titles('Groceries').sort(), ['Oatmeal', 'Organic Milk']);
+  const totalImageOps = [...queued, ...copied];
+  assert.ok(totalImageOps.some(op => op.sharedId === sharedGroceries.sharedId && op.ids.includes(pic.id)),
+    'carry() must queue/copy carried item images into the shared list folder');
+
+  // Pat1 receives carried edits & images on server cleanly.
+  await pat1.round(4);
+  assert.deepEqual(pat1.titles('Groceries').sort(), ['Oatmeal', 'Organic Milk']);
 });

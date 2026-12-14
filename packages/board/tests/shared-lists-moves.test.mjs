@@ -2,7 +2,8 @@
 // tasks and the folder a shared list's pictures are kept in.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boardImages, createImageFiles, ImageQuotaError, newImage, starterImage } from '../src/core.js';
+import { boardImages, createImageFiles, ImageQuotaError, newImage, ownWorkspace, serializeBackup, starterImage, STORAGE_CONFLICT } from '../src/core.js';
+import { encodeWorkspaceData, MAX_WORKSPACE_BYTES } from '../../core/src/workspace-backup.js';
 import { pendingReminders } from '../src/reminder-alerts.js';
 import { sharedListsServer } from './shared-lists-server.mjs';
 import { device, makeSharedList, memoryStorage, pin, task } from './shared-lists-devices.mjs';
@@ -294,4 +295,69 @@ test('a task moved between two shared lists while someone edits it stays in both
   his.act({ type: 'undo', deletedId: his.board.trash[0].entity.id });
   await his.round();
   assert.deepEqual(his.shared.list(party.id).content.tasks.map(item => [item.id, item.title]), [['cake', 'Lemon cake'], ['balloons', 'balloons']]);
+});
+
+test('shared-to-personal move does not remove task from shared container when workspace save fails or conflicts', async t => {
+  const storage = memoryStorage();
+  const { hers, list, server, category, own } = await pair(t, { hers: { storage }, tasks: [task('milk'), task('eggs')] });
+
+  // Case 1: storage conflict on sync.workspace during save() leaves 'eggs' in the shared container.
+  const realKey = Object.keys(storage).find(k => k.includes('.sync.v1'));
+  assert.ok(realKey);
+  storage.setItem(realKey, storage.getItem(realKey) + ' ');
+  server.calls.length = 0;
+
+  assert.throws(() => {
+    hers.act({ type: 'task.move', categoryId: category, listId: hers.list('Groceries').id, taskId: 'eggs', toListId: own, index: 0 });
+  }, new RegExp(STORAGE_CONFLICT.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.equal(hers.shared.list(list.id).content.tasks.some(item => item.id === 'eggs'), true, 'eggs must remain in shared container when workspace save conflicts');
+});
+
+test('shared-to-personal move preserves shared task when workspace limit throws during save()', async t => {
+  const { hers, list, category, own } = await pair(t, { tasks: [task('milk'), task('big', { details: 'z'.repeat(9000) })] });
+  // Fill personal workspace using incompressible JSON fields right under MAX_WORKSPACE_BYTES so moving 'big' overflows inside sync.saveWorkspace().
+  let lcg = 1;
+  const randomChars = n => {
+    let out = '';
+    for (let i = 0; i < n; i++) {
+      lcg = (lcg * 1664525 + 1013904223) >>> 0;
+      out += String.fromCharCode(33 + (lcg % 90));
+    }
+    return out;
+  };
+  const ws = hers.board;
+  const targetList = ws.categories[1].lists[0];
+  while (encodeWorkspaceData(serializeBackup(ownWorkspace(ws))).byteLength < MAX_WORKSPACE_BYTES - 7000) {
+    targetList.tasks.push({ id: `pad-${targetList.tasks.length}`, title: `P${targetList.tasks.length}`, details: randomChars(9000), done: false });
+  }
+  assert.ok(hers.shared.save(ws));
+  await hers.round();
+
+  const groceriesId = hers.list('Groceries').id;
+  const bigTask = hers.list('Groceries').tasks.find(item => item.id === 'big');
+  const nextBoard = structuredClone(hers.board);
+  for (const cat of nextBoard.categories) {
+    for (const l of cat.lists) {
+      if (l.id === groceriesId) l.tasks = l.tasks.filter(item => item.id !== 'big');
+      if (l.id === own && cat.id === category) l.tasks.unshift(structuredClone(bigTask));
+    }
+  }
+  assert.throws(() => {
+    hers.shared.save(nextBoard);
+  }, /Noticas is full/);
+  assert.equal(hers.shared.list(list.id).content.tasks.some(item => item.id === 'big'), true, 'big must stay in shared container when workspace hits size limit');
+});
+
+test('finishMoves() does not forget a shared-to-personal move whose destination lacks the moved IDs', async t => {
+  const storage = memoryStorage(), store = memoryRecordStore();
+  const { hers, pat, server, list } = await pair(t, { hers: { storage, store }, tasks: [task('milk')] });
+  hers.sync.writeNote('moves', [{ key: 'incomplete-personal-move', from: list.id, to: '', items: [{ id: 'milk', title: 'milk', details: '', done: false }] }]);
+
+  // Reopen the device so finishMoves() runs on startup against the incomplete move note.
+  const reopened = await device(t, server, pat, { storage, store });
+  await reopened.round();
+  assert.ok(reopened.shared.list(list.id).content.tasks.some(item => item.id === 'milk'), 'shared list still keeps milk');
+  const remaining = reopened.sync.readNote('moves');
+  assert.equal(Array.isArray(remaining) && remaining.some(m => m.key === 'incomplete-personal-move'), true,
+    'incomplete move must stay in moves note until destination holds the moved IDs');
 });

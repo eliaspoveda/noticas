@@ -85,7 +85,13 @@ export function createBackups({
     error.textContent = available ? '' : t.backupExportUnavailable;
     if (!available || exporting) return;
     if (backupImages(workspace, shared).size) void exportWithPictures(workspace, error, shared);
-    else download(serializeBackup(workspace, shared), '', recordExport);
+    else {
+      try { download(serializeBackup(workspace, shared), '', recordExport); }
+      catch {
+        error.textContent = t.backupExportFailed;
+        error.hidden = false;
+      }
+    }
   }
 
   async function exportWithPictures(workspace, error, shared) {
@@ -205,9 +211,9 @@ export function createBackups({
         error.textContent = t.backupUnreadable;
         return;
       }
-      // A backup without pictures is the workspace alone, which is never larger than this.
+      // A backup without pictures is bounded by MAX_BACKUP_JSON_BYTES; readBackupFile enforces the scaled shared-list cap.
       if (!isZip(bytes) && bytes.length > MAX_BACKUP_JSON_BYTES) {
-        error.textContent = 'Choose a backup file of 4 MiB or smaller.';
+        error.textContent = t.backupTooLarge;
         return;
       }
       let read;

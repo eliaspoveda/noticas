@@ -2,7 +2,7 @@
 // `images/<image id>.jpg`. Any app that opens a zip can read the pictures. A workspace without images is still
 // exported as the .json alone, and both kinds can be restored. This module knows nothing about the DOM or about
 // where the pictures come from.
-import { parseBackupWithShared } from './storage.js';
+import { MAX_BACKUP_JSON_BYTES, parseBackupWithShared } from './storage.js';
 import { serializeBackup } from './workspace-backup.js';
 import { MAX_IMAGE_BYTES, workspaceImages } from './images.js';
 
@@ -196,7 +196,7 @@ export async function readBackupFile(bytes) {
   const json = files.filter(file => jsonName.test(file.name)).sort((a, b) => a.name.length - b.name.length)[0];
   if (!json) throw new Error('Choose a backup exported from Noticas.');
   let text;
-  try { text = decoder.decode(await json.read(4 * 1024 * 1024)); }
+  try { text = decoder.decode(await json.read(MAX_BACKUP_JSON_BYTES)); }
   catch { throw new Error('The backup file could not be read.'); }
   const { workspace, shared } = parseBackupWithShared(text);
   const referenced = backupImages(workspace, shared);

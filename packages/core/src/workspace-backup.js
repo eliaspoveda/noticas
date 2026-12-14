@@ -3,8 +3,15 @@ const encoder = new TextEncoder();
 export const BACKUP_FORMAT = 'noticas-backup';
 export const BACKUP_VERSION = 1;
 export const MAX_WORKSPACE_BYTES = 1024 * 1024;
-// A backup's text: the workspace, up to MAX_WORKSPACE_BYTES, and the shared lists beside it (backup-shared.js).
-export const MAX_BACKUP_JSON_BYTES = 4 * 1024 * 1024;
+// A backup's text: 4 MiB base for the workspace and envelope, plus 512 KiB per shared list up to 128 MiB.
+export const BASE_BACKUP_JSON_BYTES = 4 * 1024 * 1024;
+export const MAX_SHARED_BACKUP_ENTRY_BYTES = 512 * 1024;
+export const MAX_BACKUP_JSON_BYTES = 128 * 1024 * 1024;
+
+/** Maximum UTF-8 JSON bytes allowed for a backup carrying `sharedCount` shared lists. */
+export function backupJsonLimit(sharedCount = 0) {
+  return Math.min(MAX_BACKUP_JSON_BYTES, BASE_BACKUP_JSON_BYTES + Math.max(0, sharedCount) * MAX_SHARED_BACKUP_ENTRY_BYTES);
+}
 export const WORKSPACE_SIZE_ERROR = 'Noticas is full. Delete completed tasks or notes you no longer need to make room.';
 
 /**
@@ -56,5 +63,7 @@ export function serializeBackup(workspace, shared = []) {
     const { listId, ...taskEntry } = entry;
     return { ...taskEntry, columnId: listId };
   });
-  return JSON.stringify({ format: BACKUP_FORMAT, version: BACKUP_VERSION, workspace: { ...workspace, categories, trash }, ...(shared.length ? { shared } : {}) });
+  const raw = JSON.stringify({ format: BACKUP_FORMAT, version: BACKUP_VERSION, workspace: { ...workspace, categories, trash }, ...(shared.length ? { shared } : {}) });
+  if (raw.length > MAX_BACKUP_JSON_BYTES || encoder.encode(raw).byteLength > backupJsonLimit(shared.length)) throw workspaceSizeError();
+  return raw;
 }

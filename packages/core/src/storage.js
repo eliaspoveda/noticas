@@ -1,11 +1,14 @@
 import { emptyState, initialState, TRASH_LIMIT, validateState, workspaceCountError, WORKSPACE_VERSION } from './model.js';
 import {
-  BACKUP_FORMAT, BACKUP_VERSION, encodeWorkspaceData, isNewerVersion, MAX_BACKUP_JSON_BYTES, NEWER_WORKSPACE_ERROR, NewerWorkspaceError, serializeBackup,
-  workspaceSizeError, WorkspaceLimitError,
+  BACKUP_FORMAT, BACKUP_VERSION, backupJsonLimit, encodeWorkspaceData, isNewerVersion, MAX_BACKUP_JSON_BYTES, NEWER_WORKSPACE_ERROR,
+  NewerWorkspaceError, serializeBackup, workspaceSizeError, WorkspaceLimitError,
 } from './workspace-backup.js';
 import { readSharedBackupLists } from './backup-shared.js';
 
-export { serializeBackup, MAX_BACKUP_JSON_BYTES, MAX_WORKSPACE_BYTES, NEWER_WORKSPACE_ERROR, NewerWorkspaceError, WorkspaceLimitError } from './workspace-backup.js';
+export {
+  backupJsonLimit, BASE_BACKUP_JSON_BYTES, MAX_BACKUP_JSON_BYTES, MAX_SHARED_BACKUP_ENTRY_BYTES, MAX_WORKSPACE_BYTES, NEWER_WORKSPACE_ERROR,
+  NewerWorkspaceError, serializeBackup, WorkspaceLimitError,
+} from './workspace-backup.js';
 
 // Keep the original key so Noticas opens existing workspaces.
 export const STORAGE_KEY = 'still.local.v1';
@@ -55,7 +58,9 @@ export function parseBackup(raw) {
  */
 export function parseBackupWithShared(raw) {
   if (typeof raw !== 'string') throw new Error('The backup file does not contain valid JSON.');
-  if (raw.length > MAX_BACKUP_JSON_BYTES || new TextEncoder().encode(raw).byteLength > MAX_BACKUP_JSON_BYTES) throw workspaceSizeError();
+  if (raw.length > MAX_BACKUP_JSON_BYTES) throw workspaceSizeError();
+  const byteLength = new TextEncoder().encode(raw).byteLength;
+  if (byteLength > MAX_BACKUP_JSON_BYTES) throw workspaceSizeError();
   let backup;
   try { backup = JSON.parse(raw); }
   catch { throw new Error('The backup file does not contain valid JSON.'); }
@@ -64,7 +69,9 @@ export function parseBackupWithShared(raw) {
   if (backup.version !== BACKUP_VERSION) throw new Error('This version of Noticas cannot read that backup version.');
   // Without shared lists the backup's text is measured as it always was; with them, the text it would be without.
   encodeWorkspaceData(backup.shared === undefined ? raw : JSON.stringify({ ...backup, shared: undefined }));
-  return { workspace: normalizeWorkspace(backup.workspace), shared: readSharedBackupLists(backup.shared) };
+  const shared = readSharedBackupLists(backup.shared);
+  if (byteLength > backupJsonLimit(shared.length)) throw workspaceSizeError();
+  return { workspace: normalizeWorkspace(backup.workspace), shared };
 }
 
 export function load(storage, key = STORAGE_KEY) {

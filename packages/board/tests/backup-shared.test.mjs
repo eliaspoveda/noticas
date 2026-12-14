@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createBackupFile, FROM_BACKUP, initialState, ownWorkspace, parseBackup, readBackupFile, restoredWorkspace, serializeBackup, sharedListsForBackup,
-  validateState, withBackupSharedLists,
+  createBackupFile, FROM_BACKUP, initialState, ownWorkspace, parseBackup, parseBackupWithShared, readBackupFile, restoredWorkspace,
+  serializeBackup, sharedListsForBackup, validateState, withBackupSharedLists, WorkspaceLimitError,
 } from '../src/core.js';
 
 const OWNER = '11111111-1111-4111-8111-111111111111';
@@ -79,4 +79,51 @@ test('a copy goes into the person’s category of the same name, and a long name
 test('a damaged shared entry is left out and the rest of the backup restores', () => {
   const text = JSON.stringify({ ...JSON.parse(serializeBackup(ownWorkspace(board()))), shared: [{ name: 'Bad', tasks: [{ id: 1 }] }, 'nonsense'] });
   assert.ok(validateState(parseBackup(text)));
+});
+
+test('a backup larger than 4 MiB with many shared lists exports and restores symmetrically', async () => {
+  const details = 'x'.repeat(3500);
+  const shared = Array.from({ length: 15 }, (_, listIndex) => ({
+    name: `Shared ${listIndex}`,
+    category: 'Personal',
+    tasks: Array.from({ length: 100 }, (_, taskIndex) => ({
+      id: `10000000-0000-4000-8000-${String(listIndex * 100 + taskIndex).padStart(12, '0')}`,
+      title: `Task ${taskIndex}`,
+      details,
+      done: false,
+    })),
+  }));
+  const own = ownWorkspace(board());
+  const raw = serializeBackup(own, shared);
+  assert.ok(Buffer.byteLength(raw) > 4 * 1024 * 1024, 'fixture exceeds legacy 4 MiB cap');
+  const parsed = parseBackupWithShared(raw);
+  assert.equal(parsed.shared.length, 15);
+  assert.ok(validateState(parsed.workspace));
+
+  const archive = await createBackupFile(own, async () => null, null, shared);
+  const restored = await readBackupFile(archive.bytes);
+  assert.equal(restored.shared.length, 15);
+  assert.ok(validateState(restored.workspace));
+
+  // Untrusted JSON > 4 MiB with 0 valid shared entries must still be rejected.
+  const bogus = JSON.stringify({
+    ...JSON.parse(serializeBackup(own)),
+    shared: [{ name: 'Bad', tasks: [{ id: 1 }] }, 'y'.repeat(4_500_000)],
+  });
+  assert.throws(() => parseBackupWithShared(bogus), WorkspaceLimitError);
+
+  // Oversized backup exceeding scaled limit for its shared list count is rejected on export and import.
+  const hugeShared = [{
+    name: 'Too Big',
+    category: 'Personal',
+    tasks: Array.from({ length: 495 }, (_, taskIndex) => ({
+      id: `20000000-0000-4000-8000-${String(taskIndex).padStart(12, '0')}`,
+      title: `Task ${taskIndex}`,
+      details: 'z'.repeat(9800),
+      done: false,
+    })),
+  }];
+  assert.throws(() => serializeBackup(own, hugeShared), WorkspaceLimitError);
+  const oversizedRaw = JSON.stringify({ ...JSON.parse(serializeBackup(own)), shared: hugeShared });
+  assert.throws(() => parseBackupWithShared(oversizedRaw), WorkspaceLimitError);
 });

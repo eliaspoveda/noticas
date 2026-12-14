@@ -1,0 +1,236 @@
+use super::AccountMeta;
+use crate::files::{ensure_private_dir, write_private_file};
+use crate::secrets::{SecretBackend, SecretStore};
+use crate::supabase::{ServerConfig, SupabaseClient};
+use noticas_core::crypto::{
+    base64url, derive_account_keys, from_base64url, is_uuid_lower, normalize_account_email,
+    open_workspace_key, trust_saved_session,
+};
+use noticas_core::reminders::now_unix_ms;
+use serde_json::Value;
+use std::fs;
+use std::path::Path;
+use zeroize::Zeroizing;
+
+pub struct UnlockedSession {
+    pub account: AccountMeta,
+    pub client: SupabaseClient,
+    pub access_token: String,
+    pub session_user: Value,
+    pub workspace_key: Zeroizing<[u8; 32]>,
+    pub reachable: bool,
+}
+
+pub fn read_account(folder: &Path) -> Option<AccountMeta> {
+    let text = fs::read_to_string(folder.join("account.json")).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+pub fn forget_folder(folder: &Path) {
+    if let Some(acc) = read_account(folder) {
+        let store = SecretStore::new(folder, SecretBackend::from_str(&acc.secrets));
+        for key in ["workspace-key", "session", "session-user", "session-code-verifier"] {
+            let _ = store.remove(key);
+        }
+    }
+    for name in ["account.json", "secrets.json", "scope.json"] {
+        let _ = fs::remove_file(folder.join(name));
+    }
+    for dir in ["workspace", "lists", "backups"] {
+        let _ = fs::remove_dir_all(folder.join(dir));
+    }
+}
+
+pub fn sign_in(
+    folder: &Path,
+    config: &ServerConfig,
+    email: &str,
+    password: &str,
+) -> Result<(AccountMeta, String), String> {
+    let address = normalize_account_email(email);
+    if address.is_empty() || password.is_empty() {
+        return Err("Enter the email and password of your Noticas account.".to_string());
+    }
+    let derived = derive_account_keys(&address, password);
+    let client = config.client();
+    let session = match client.sign_in_with_password(&address, &derived.credential) {
+        Ok(s) => s,
+        Err(e) => {
+            if e.is_unreachable() {
+                return Err(
+                    "Noticas could not be reached. Check your connection and try again.".to_string(),
+                );
+            }
+            if let Some(j) = e.json_body() {
+                if j.get("error_code").and_then(|v| v.as_str()) == Some("email_not_confirmed")
+                    || j.get("code").and_then(|v| v.as_str()) == Some("email_not_confirmed")
+                {
+                    return Err("This account’s email is not confirmed yet. Finish creating the account in Noticas, then sign in here.".to_string());
+                }
+            }
+            return Err("That email or password is not right.".to_string());
+        }
+    };
+
+    let user = session.get("user").ok_or("That email or password is not right.")?;
+    let user_id = user
+        .get("id")
+        .and_then(|v| v.as_str())
+        .filter(|s| is_uuid_lower(s))
+        .ok_or("That email or password is not right.")?;
+    if user.get("is_anonymous").and_then(|v| v.as_bool()) == Some(true) {
+        return Err("That email or password is not right.".to_string());
+    }
+    let meta = user.get("user_metadata").and_then(|v| v.as_object());
+    let envelope = meta
+        .and_then(|m| m.get("noticas_password_key"))
+        .and_then(|v| v.as_str())
+        .ok_or("The account’s notes could not be unlocked with that password. Sign in to Noticas in the app first.")?;
+    let pw_email = meta
+        .and_then(|m| m.get("noticas_password_email"))
+        .and_then(|v| v.as_str())
+        .map(normalize_account_email)
+        .unwrap_or_else(|| address.clone());
+    let ctx = format!("noticas.password.v1:{pw_email}");
+    let ws_key = open_workspace_key(envelope, &derived.wrapping_key, &ctx)
+        .map_err(|_| "The account’s notes could not be unlocked with that password. Sign in to Noticas in the app first.".to_string())?;
+
+    if let Some(prev) = read_account(folder) {
+        if prev.id != user_id || prev.supabase_url != config.supabase_url {
+            forget_folder(folder);
+        }
+    }
+    ensure_private_dir(folder)?;
+    let store = SecretStore::choose(folder);
+    store.set("workspace-key", &base64url(&*ws_key))?;
+    store.set(
+        "session",
+        &serde_json::to_string(&session).map_err(|e| e.to_string())?,
+    )?;
+
+    let account = AccountMeta {
+        id: user_id.to_string(),
+        email: user
+            .get("email")
+            .and_then(|v| v.as_str())
+            .unwrap_or(&address)
+            .trim()
+            .to_string(),
+        secrets: store.backend().as_str().to_string(),
+        supabase_url: config.supabase_url.clone(),
+    };
+    write_private_file(
+        &folder.join("account.json"),
+        &serde_json::to_string(&account).map_err(|e| e.to_string())?,
+    )?;
+    let key_kept_in = match store.backend() {
+        SecretBackend::Keyring => "the desktop keyring".to_string(),
+        SecretBackend::File => folder.join("secrets.json").to_string_lossy().into_owned(),
+    };
+    Ok((account, key_kept_in))
+}
+
+pub fn sign_out(folder: &Path, config: &ServerConfig) -> bool {
+    let Some(acc) = read_account(folder) else {
+        return false;
+    };
+    let store = SecretStore::new(folder, SecretBackend::from_str(&acc.secrets));
+    if let Ok(Some(sess_raw)) = store.get("session") {
+        if let Ok(sess) = serde_json::from_str::<Value>(&sess_raw) {
+            if let Some(tok) = sess.get("access_token").and_then(|v| v.as_str()) {
+                let client = config.client();
+                let _ = client.sign_out(tok);
+            }
+        }
+    }
+    forget_folder(folder);
+    true
+}
+
+pub(super) fn unlock_and_refresh_session(
+    folder: &Path,
+    config: &ServerConfig,
+) -> Result<UnlockedSession, String> {
+    let account = read_account(folder)
+        .ok_or_else(|| "You are not signed in. Run `noticas login` to sign in.".to_string())?;
+    if account.supabase_url != config.supabase_url {
+        return Err(
+            "This folder is signed in to another server. Run `noticas login` to sign in."
+                .to_string(),
+        );
+    }
+    let store = SecretStore::new(folder, SecretBackend::from_str(&account.secrets));
+    let key_b64 = store.get("workspace-key")?.ok_or_else(|| {
+        "The workspace key is missing from this computer. Run `noticas login` to sign in."
+            .to_string()
+    })?;
+    let key_vec = from_base64url(&key_b64)
+        .map_err(|_| "Your sign-in has expired. Run `noticas login` to sign in.".to_string())?;
+    let key_arr: [u8; 32] = key_vec
+        .try_into()
+        .map_err(|_| "Your sign-in has expired. Run `noticas login` to sign in.".to_string())?;
+    let workspace_key = Zeroizing::new(key_arr);
+
+    let sess_raw = store
+        .get("session")?
+        .ok_or_else(|| "Your sign-in has expired. Run `noticas login` to sign in.".to_string())?;
+    trust_saved_session(Some(&sess_raw));
+    let mut session: Value = serde_json::from_str(&sess_raw)
+        .map_err(|_| "Your sign-in has expired. Run `noticas login` to sign in.".to_string())?;
+    if session
+        .get("user")
+        .and_then(|u| u.get("id"))
+        .and_then(|v| v.as_str())
+        != Some(account.id.as_str())
+    {
+        return Err("Your sign-in has expired. Run `noticas login` to sign in.".to_string());
+    }
+
+    let client = config.client();
+    let now_sec = now_unix_ms() / 1000;
+    let exp_sec = session
+        .get("expires_at")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
+    let mut reachable = true;
+    if exp_sec > 0 && exp_sec <= now_sec + 90 {
+        if let Some(rt) = session
+            .get("refresh_token")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+        {
+            match client.refresh_token(&rt) {
+                Ok(refreshed) => {
+                    session = refreshed;
+                    let s_str = serde_json::to_string(&session).map_err(|e| e.to_string())?;
+                    trust_saved_session(Some(&s_str));
+                    let _ = store.set("session", &s_str);
+                }
+                Err(e) if e.is_unreachable() => {
+                    reachable = false;
+                }
+                Err(_) => {
+                    return Err(
+                        "Your sign-in has expired. Run `noticas login` to sign in.".to_string()
+                    );
+                }
+            }
+        }
+    }
+
+    let access_token = session
+        .get("access_token")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let session_user = session.get("user").cloned().unwrap_or(Value::Null);
+
+    Ok(UnlockedSession {
+        account,
+        client,
+        access_token,
+        session_user,
+        workspace_key,
+        reachable,
+    })
+}

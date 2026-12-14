@@ -1,0 +1,527 @@
+use super::types::*;
+use crate::crypto::{
+    is_account_public_key, is_b64url_chars, is_uuid_lower, trusted_time, MAX_WORKSPACE_BYTES,
+};
+use crate::error::{CoreError, CoreResult, WorkspaceLimitDetail};
+use crate::reminders::{is_valid_id, is_valid_reminder, Reminder};
+use crate::seeded::ImageRef;
+use crate::shared_crypto::is_epoch;
+use crate::unicode_tables::js_trim;
+use serde_json::Value;
+use std::collections::{HashMap, HashSet};
+
+pub fn trash_expired(entry: &TrashEntry, now_ms: i64) -> bool {
+    match entry.deleted {
+        Some(deleted) => deleted <= trusted_time(now_ms) - TRASH_KEPT_MS,
+        None => false,
+    }
+}
+
+pub fn is_valid_icon(icon: &str) -> bool {
+    let b = icon.as_bytes();
+    if b.is_empty() || b.len() > 32 || !b[0].is_ascii_lowercase() {
+        return false;
+    }
+    b[1..]
+        .iter()
+        .all(|&c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+}
+
+pub fn is_valid_image_ref(img: &ImageRef) -> bool {
+    is_uuid_lower(&img.id)
+        && img.key.len() == 43
+        && is_b64url_chars(&img.key)
+        && (1..=20_000).contains(&img.width)
+        && (1..=20_000).contains(&img.height)
+}
+
+fn validate_item(item: &Item, allow_untitled: bool, seen: &mut HashSet<String>) -> bool {
+    if !is_valid_id(&item.id) || !seen.insert(item.id.clone()) {
+        return false;
+    }
+    if utf16_len(&item.title) > TITLE_LIMIT || utf16_len(&item.details) > DETAILS_LIMIT {
+        return false;
+    }
+    if let Some(ref imgs) = item.images {
+        if imgs.is_empty() || imgs.len() > MAX_IMAGES_PER_ITEM {
+            return false;
+        }
+        let mut img_ids = HashSet::new();
+        for img in imgs {
+            if !is_valid_image_ref(img) || !img_ids.insert(img.id.as_str()) {
+                return false;
+            }
+        }
+    }
+    let has_content = if allow_untitled {
+        !js_trim(&item.title).is_empty()
+            || !js_trim(&item.details).is_empty()
+            || item.images.is_some()
+    } else {
+        !js_trim(&item.title).is_empty()
+    };
+    if !has_content {
+        return false;
+    }
+    if let Some(c) = item.created {
+        if c <= 0 {
+            return false;
+        }
+    }
+    if let Some(e) = item.edited {
+        if e <= 0 {
+            return false;
+        }
+    }
+    if let Some(co) = item.completed_order {
+        if co <= 0 {
+            return false;
+        }
+    }
+    if let Some(ref pid) = item.parent_id {
+        if !is_valid_id(pid) || pid == &item.id {
+            return false;
+        }
+    }
+    if let Some(ref rem) = item.reminder {
+        if !is_valid_reminder(rem) {
+            return false;
+        }
+    }
+    true
+}
+
+fn validate_shared_pin(v: &Value) -> bool {
+    let Some(obj) = v.as_object() else {
+        return false;
+    };
+    let owner_ok = obj.get("owner").and_then(|x| x.as_str()).is_some_and(is_uuid_lower);
+    let key_ok = obj
+        .get("signingKey")
+        .and_then(|x| x.as_str())
+        .is_some_and(is_account_public_key);
+    let epoch_ok = obj.get("epoch").and_then(|x| x.as_i64()).is_some_and(is_epoch);
+    if !owner_ok || !key_ok || !epoch_ok {
+        return false;
+    }
+    if let Some(m) = obj.get("members") {
+        if !m.is_array() {
+            return false;
+        }
+    }
+    if let Some(viewer) = obj.get("viewer") {
+        if viewer.as_bool() != Some(true) {
+            return false;
+        }
+    }
+    if let Some(cat) = obj.get("category") {
+        if !cat.as_str().is_some_and(is_uuid_lower) {
+            return false;
+        }
+    }
+    if let Some(ho) = obj.get("handedOver") {
+        let Some(ho_obj) = ho.as_object() else {
+            return false;
+        };
+        if !ho_obj.get("owner").and_then(|x| x.as_str()).is_some_and(is_uuid_lower)
+            || !ho_obj
+                .get("signingKey")
+                .and_then(|x| x.as_str())
+                .is_some_and(is_account_public_key)
+            || !ho_obj.get("epoch").and_then(|x| x.as_i64()).is_some_and(is_epoch)
+        {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn validate_list(list: &List, seen: &mut HashSet<String>) -> bool {
+    if !is_valid_id(&list.id) || !seen.insert(list.id.clone()) {
+        return false;
+    }
+    if js_trim(&list.name).is_empty() || utf16_len(&list.name) > LIST_NAME_LIMIT {
+        return false;
+    }
+    if let Some(ref k) = list.kind {
+        if k != "notes" {
+            return false;
+        }
+    }
+    if let Some(ref s) = list.sort_order {
+        if !matches!(s.as_str(), "manual" | "name" | "reminder") {
+            return false;
+        }
+    }
+    if let Some(ref sid) = list.shared_id {
+        if !is_uuid_lower(sid) {
+            return false;
+        }
+        if !list.shared.as_ref().is_some_and(validate_shared_pin) {
+            return false;
+        }
+    }
+    if let Some(ref rems) = list.reminders {
+        for (tid, rval) in rems {
+            if !is_valid_id(tid) {
+                return false;
+            }
+            let Ok(r) = serde_json::from_value::<Reminder>(rval.clone()) else {
+                return false;
+            };
+            if !is_valid_reminder(&r) {
+                return false;
+            }
+        }
+    }
+    let notes = is_notes_list(list);
+    for task in &list.tasks {
+        if !validate_item(task, notes, seen) {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn validate_category(cat: &Category, seen: &mut HashSet<String>) -> bool {
+    if !is_valid_id(&cat.id) || !seen.insert(cat.id.clone()) {
+        return false;
+    }
+    if js_trim(&cat.name).is_empty() || utf16_len(&cat.name) > CATEGORY_NAME_LIMIT {
+        return false;
+    }
+    if let Some(ref icon) = cat.icon {
+        if !is_valid_icon(icon) {
+            return false;
+        }
+    }
+    if cat.lists.len() > LISTS_PER_CATEGORY_LIMIT {
+        return false;
+    }
+    if let Some(ref scid) = cat.shared_category_id {
+        if !is_uuid_lower(scid) || !cat.shared_category.as_ref().is_some_and(validate_shared_pin) {
+            return false;
+        }
+        for l in &cat.lists {
+            if l.shared_id.is_some() {
+                let list_cat = l
+                    .shared
+                    .as_ref()
+                    .and_then(|s| s.get("category"))
+                    .and_then(|c| c.as_str());
+                if list_cat != Some(scid.as_str()) {
+                    return false;
+                }
+            }
+        }
+    } else {
+        for l in &cat.lists {
+            if l.shared
+                .as_ref()
+                .and_then(|s| s.get("category"))
+                .is_some_and(|v| !v.is_null())
+            {
+                return false;
+            }
+        }
+    }
+    for list in &cat.lists {
+        if !validate_list(list, seen) {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn validate_state(workspace: &Workspace) -> bool {
+    if workspace.version < 1 || workspace.version > WORKSPACE_VERSION {
+        return false;
+    }
+    if workspace.categories.len() > CATEGORY_LIMIT {
+        return false;
+    }
+    let mut seen = HashSet::new();
+    for cat in &workspace.categories {
+        if !validate_category(cat, &mut seen) {
+            return false;
+        }
+    }
+    let mut trash_counts: HashMap<Option<&str>, usize> = HashMap::new();
+    for entry in &workspace.trash {
+        let cnt = trash_counts.entry(entry.shared.as_deref()).or_insert(0);
+        *cnt += 1;
+        if *cnt > TRASH_LIMIT {
+            return false;
+        }
+        if let Some(del) = entry.deleted {
+            if del <= 0 {
+                return false;
+            }
+        }
+        if entry.shared.is_some() && entry.kind != "task" {
+            return false;
+        }
+        if let Some(ref rep) = entry.replaced {
+            if entry.kind != "task"
+                || !rep.get("id").is_some_and(|v| v.is_string())
+                || !matches!(rep.get("field").and_then(|v| v.as_str()), Some("title" | "details"))
+            {
+                return false;
+            }
+        }
+        match entry.kind.as_str() {
+            "category" => {
+                let Ok(cat) = serde_json::from_value::<Category>(entry.entity.clone()) else {
+                    return false;
+                };
+                if !validate_category(&cat, &mut seen) {
+                    return false;
+                }
+            }
+            "list" => {
+                if entry.category_id.is_none() {
+                    return false;
+                }
+                let Ok(list) = serde_json::from_value::<List>(entry.entity.clone()) else {
+                    return false;
+                };
+                if !validate_list(&list, &mut seen) {
+                    return false;
+                }
+            }
+            "task" => {
+                if entry.category_id.is_none() || entry.list_id.is_none() {
+                    return false;
+                }
+                let Ok(item) = serde_json::from_value::<Item>(entry.entity.clone()) else {
+                    return false;
+                };
+                let root_id = item.id.clone();
+                if !validate_item(&item, true, &mut seen) {
+                    return false;
+                }
+                if let Some(ref children) = entry.children {
+                    for child in children {
+                        if child.parent_id.as_deref() != Some(root_id.as_str()) {
+                            return false;
+                        }
+                        if !validate_item(child, false, &mut seen) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            _ => return false,
+        }
+    }
+    true
+}
+
+pub fn assert_workspace_limits(workspace: &Workspace) -> CoreResult<()> {
+    if workspace.categories.len() > CATEGORY_LIMIT {
+        return Err(CoreError::WorkspaceLimit(WorkspaceLimitDetail {
+            message: format!("You can have up to {CATEGORY_LIMIT} categories."),
+            code: Some("categories".to_string()),
+            shared: None,
+            list_id: None,
+            list_name: None,
+            notes: None,
+            shared_list: None,
+            category_name: None,
+        }));
+    }
+    let mut personal_open = 0usize;
+    for cat in &workspace.categories {
+        if cat.lists.len() > LISTS_PER_CATEGORY_LIMIT {
+            return Err(CoreError::WorkspaceLimit(WorkspaceLimitDetail {
+                message: format!("“{}” can have up to {LISTS_PER_CATEGORY_LIMIT} lists.", cat.name),
+                code: Some("lists".to_string()),
+                shared: None,
+                list_id: None,
+                list_name: None,
+                notes: None,
+                shared_list: None,
+                category_name: Some(cat.name.clone()),
+            }));
+        }
+        for list in &cat.lists {
+            let shared = is_shared_list(list);
+            let notes = is_notes_list(list);
+            let count = if shared {
+                list.tasks.len()
+            } else {
+                list.tasks.iter().filter(|t| !t.done).count()
+            };
+            if count > LIST_ITEM_LIMIT {
+                let message = if shared && notes {
+                    format!(
+                        "“{}” is shared and can have up to {LIST_ITEM_LIMIT} notes. Delete some to make room.",
+                        list.name
+                    )
+                } else if shared {
+                    format!(
+                        "“{}” is shared and can have up to {LIST_ITEM_LIMIT} tasks, completed ones included. Delete some of its completed tasks to make room.",
+                        list.name
+                    )
+                } else if notes {
+                    format!(
+                        "“{}” can have up to {LIST_ITEM_LIMIT} notes. Move or delete some to make room.",
+                        list.name
+                    )
+                } else {
+                    format!(
+                        "“{}” can have up to {LIST_ITEM_LIMIT} open tasks. Complete, move or delete some to make room.",
+                        list.name
+                    )
+                };
+                return Err(CoreError::WorkspaceLimit(WorkspaceLimitDetail {
+                    message,
+                    code: Some("list".to_string()),
+                    shared: list.shared_id.clone(),
+                    list_id: Some(list.id.clone()),
+                    list_name: Some(list.name.clone()),
+                    notes: Some(notes),
+                    shared_list: Some(shared),
+                    category_name: None,
+                }));
+            }
+            if !shared {
+                personal_open += count;
+            }
+        }
+    }
+    if personal_open > TOTAL_ITEM_LIMIT {
+        return Err(CoreError::WorkspaceLimit(WorkspaceLimitDetail {
+            message: "Noticas can hold up to 2,000 open tasks and notes. Complete or delete some to make room.".to_string(),
+            code: Some("total".to_string()),
+            shared: None,
+            list_id: None,
+            list_name: None,
+            notes: None,
+            shared_list: None,
+            category_name: None,
+        }));
+    }
+    let (personal, shared_lists) = split_board(workspace);
+    if crate::backup::serialized_backup_len(&personal)? > MAX_WORKSPACE_BYTES {
+        return Err(CoreError::WorkspaceLimit(WorkspaceLimitDetail::size()));
+    }
+    for (sid, list) in &shared_lists {
+        let content = crate::shared_list::shared_list_content(list, &workspace.trash);
+        let bytes = serde_json::to_string(&content)
+            .map_err(|e| CoreError::InvalidInput(e.to_string()))?
+            .len();
+        if bytes > crate::shared_crypto::MAX_SHARED_LIST_BYTES {
+            return Err(CoreError::WorkspaceLimit(
+                WorkspaceLimitDetail::shared_list_size(Some(sid.clone())),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Drops expired trash, enforces 200-per-scope cap, and greedily sheds oldest trash entries to fit `MAX_WORKSPACE_BYTES` / `MAX_SHARED_LIST_BYTES`.
+pub fn fit_workspace_limits(workspace: &mut Workspace, now_ms: i64) -> CoreResult<Vec<TrashEntry>> {
+    // 1. Filter expired and cap per shared scope to last TRASH_LIMIT
+    let mut buckets: HashMap<Option<String>, Vec<usize>> = HashMap::new();
+    for (idx, entry) in workspace.trash.iter().enumerate() {
+        if !trash_expired(entry, now_ms) {
+            buckets.entry(entry.shared.clone()).or_default().push(idx);
+        }
+    }
+    let mut keep = HashSet::new();
+    for indices in buckets.values() {
+        let start = indices.len().saturating_sub(TRASH_LIMIT);
+        for &idx in &indices[start..] {
+            keep.insert(idx);
+        }
+    }
+    let mut new_trash = Vec::with_capacity(keep.len());
+    for (idx, entry) in workspace.trash.drain(..).enumerate() {
+        if keep.contains(&idx) {
+            new_trash.push(entry);
+        }
+    }
+    workspace.trash = new_trash;
+
+    let mut dropped_for_size = Vec::new();
+    loop {
+        match assert_workspace_limits(workspace) {
+            Ok(()) => return Ok(dropped_for_size),
+            Err(CoreError::WorkspaceLimit(ref d))
+                if d.code.as_deref() == Some("size") || d.code.as_deref() == Some("shared-size") =>
+            {
+                let target_shared = d.shared.clone();
+                let has_any = workspace.trash.iter().any(|e| e.shared == target_shared);
+                if !has_any {
+                    return Err(CoreError::WorkspaceLimit(d.clone()));
+                }
+                let (personal, shared_lists) = split_board(workspace);
+                let (current_bytes, limit_bytes) = if let Some(ref sid) = target_shared {
+                    let bytes = shared_lists
+                        .get(sid)
+                        .map(|list| {
+                            let content =
+                                crate::shared_list::shared_list_content(list, &workspace.trash);
+                            serde_json::to_string(&content)
+                                .map(|s| s.len())
+                                .unwrap_or(0)
+                        })
+                        .unwrap_or(0);
+                    (bytes, crate::shared_crypto::MAX_SHARED_LIST_BYTES)
+                } else {
+                    (
+                        crate::backup::serialized_backup_len(&personal)?,
+                        MAX_WORKSPACE_BYTES,
+                    )
+                };
+                let mut excess = current_bytes.saturating_sub(limit_bytes) as isize;
+                let mut dropped_any = false;
+                let mut remaining = Vec::with_capacity(workspace.trash.len());
+                for entry in workspace.trash.drain(..) {
+                    if (!dropped_any || excess > 0) && entry.shared == target_shared {
+                        let entry_bytes =
+                            serde_json::to_string(&entry).map(|s| s.len()).unwrap_or(0) as isize + 1;
+                        excess -= entry_bytes;
+                        dropped_any = true;
+                        dropped_for_size.push(entry);
+                    } else {
+                        remaining.push(entry);
+                    }
+                }
+                workspace.trash = remaining;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+pub fn normalize_workspace(mut workspace: Workspace) -> CoreResult<Workspace> {
+    if workspace.version > WORKSPACE_VERSION {
+        return Err(CoreError::NewerWorkspace);
+    }
+    if !workspace
+        .selected_id
+        .as_deref()
+        .is_some_and(|sid| workspace.categories.iter().any(|c| c.id == sid))
+    {
+        workspace.selected_id = workspace.categories.first().map(|c| c.id.clone());
+    }
+    assert_workspace_limits(&workspace)?;
+    if !validate_state(&workspace) {
+        return Err(CoreError::InvalidInput("Invalid workspace state.".to_string()));
+    }
+    Ok(workspace)
+}
+
+pub(super) fn check_item_limits(title: &str, details: &str, notes: bool) -> CoreResult<()> {
+    if utf16_len(title) > TITLE_LIMIT || utf16_len(details) > DETAILS_LIMIT {
+        return Err(CoreError::InvalidInput(if notes {
+            "Write a note of up to 10,000 characters, with a title of up to 1,024.".to_string()
+        } else {
+            "Add a title (up to 1,024 characters) and details (up to 10,000 characters)."
+                .to_string()
+        }));
+    }
+    Ok(())
+}

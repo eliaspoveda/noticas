@@ -1,0 +1,1048 @@
+use super::types::*;
+use super::validation::{
+    check_item_limits, fit_workspace_limits, is_valid_icon, normalize_workspace, validate_state,
+};
+use crate::error::{CoreError, CoreResult};
+use crate::reminders::{
+    is_valid_date, is_valid_time, later_reminder, next_reminder, normalize_reminder, own_reminder,
+    series_reminder, Reminder,
+};
+use crate::seeded::{random_uuid, ImageRef};
+use crate::unicode_tables::js_trim;
+use serde_json::Value;
+use std::collections::HashSet;
+
+/// Applies a high-level workspace transition action (JSON object matching `packages/core/src/model.js:transition`).
+pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResult<Workspace> {
+    let kind = action
+        .get("type")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| CoreError::InvalidInput("Missing action type.".to_string()))?;
+    let mut next = current.clone();
+
+    match kind {
+        "haptics" => {
+            if let Some(enabled) = action.get("enabled").and_then(|v| v.as_bool()) {
+                next.haptics = enabled;
+            }
+        }
+        "category.select" => {
+            if let Some(id) = action.get("id").and_then(|v| v.as_str()) {
+                if next.categories.iter().any(|c| c.id == id) {
+                    next.selected_id = Some(id.to_string());
+                }
+            }
+        }
+        "category.add" => {
+            let name = js_trim(action.get("name").and_then(|v| v.as_str()).unwrap_or("")).to_string();
+            if name.is_empty() || utf16_len(&name) > CATEGORY_NAME_LIMIT {
+                return Err(CoreError::InvalidInput("Invalid category name.".to_string()));
+            }
+            let id = action
+                .get("id")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(random_uuid);
+            let icon = action
+                .get("icon")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .or_else(|| Some(suggest_category_icon(&name).to_string()));
+            next.categories.push(Category {
+                id: id.clone(),
+                name,
+                icon,
+                lists: Vec::new(),
+                shared_category_id: None,
+                shared_category: None,
+                sharing: None,
+                ..Default::default()
+            });
+            next.selected_id = Some(id);
+        }
+        "category.rename" => {
+            let id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let cat = next
+                .categories
+                .iter_mut()
+                .find(|c| c.id == id)
+                .ok_or_else(|| CoreError::NotFound("Category not found.".to_string()))?;
+            if let Some(name) = action.get("name").and_then(|v| v.as_str()) {
+                let t = js_trim(name).to_string();
+                if t.is_empty() || utf16_len(&t) > CATEGORY_NAME_LIMIT {
+                    return Err(CoreError::InvalidInput("Invalid category name.".to_string()));
+                }
+                cat.name = t;
+            }
+            if let Some(icon) = action.get("icon").and_then(|v| v.as_str()) {
+                if !is_valid_icon(icon) {
+                    return Err(CoreError::InvalidInput("Invalid icon.".to_string()));
+                }
+                cat.icon = Some(icon.to_string());
+            }
+        }
+        "category.move" => {
+            let id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let from = next
+                .categories
+                .iter()
+                .position(|c| c.id == id)
+                .ok_or_else(|| CoreError::NotFound("Category not found.".to_string()))?;
+            let cat = next.categories.remove(from);
+            let to = if let Some(idx) = action.get("toIndex").and_then(|v| v.as_u64()) {
+                (idx as usize).min(next.categories.len())
+            } else if let Some(before) = action.get("before").and_then(|v| v.as_str()) {
+                next.categories
+                    .iter()
+                    .position(|c| c.id == before)
+                    .unwrap_or(next.categories.len())
+            } else if let Some(after) = action.get("after").and_then(|v| v.as_str()) {
+                next.categories
+                    .iter()
+                    .position(|c| c.id == after)
+                    .map(|i| i + 1)
+                    .unwrap_or(next.categories.len())
+            } else if action.get("first").and_then(|v| v.as_bool()) == Some(true) {
+                0
+            } else {
+                next.categories.len()
+            };
+            next.categories.insert(to, cat);
+        }
+        "category.delete" => {
+            let id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let idx = next
+                .categories
+                .iter()
+                .position(|c| c.id == id)
+                .ok_or_else(|| CoreError::NotFound("Category not found.".to_string()))?;
+            if is_shared_category(&next.categories[idx])
+                || next.categories[idx].lists.iter().any(is_shared_list)
+            {
+                return Err(CoreError::InvalidInput(
+                    "Cannot delete a shared category or a category holding a shared list.".to_string(),
+                ));
+            }
+            let removed = next.categories.remove(idx);
+            let entity = serde_json::to_value(&removed)
+                .map_err(|_| CoreError::InvalidInput("Serialize failed.".to_string()))?;
+            next.trash.push(TrashEntry {
+                kind: "category".to_string(),
+                entity,
+                index: idx,
+                category_id: None,
+                list_id: None,
+                children: None,
+                deleted: Some(now_ms),
+                shared: None,
+                replaced: None,
+                ..Default::default()
+            });
+            if next.selected_id.as_deref() == Some(id) {
+                next.selected_id = next.categories.first().map(|c| c.id.clone());
+            }
+        }
+        "list.add" => {
+            let cat_id = action.get("categoryId").and_then(|v| v.as_str()).unwrap_or("");
+            let name = js_trim(action.get("name").and_then(|v| v.as_str()).unwrap_or("")).to_string();
+            if name.is_empty() || utf16_len(&name) > LIST_NAME_LIMIT {
+                return Err(CoreError::InvalidInput("Invalid list name.".to_string()));
+            }
+            if !has_list_title_text(&name) {
+                return Err(CoreError::InvalidInput(
+                    "Include at least one character besides emojis.".to_string(),
+                ));
+            }
+            let cat = next
+                .categories
+                .iter_mut()
+                .find(|c| c.id == cat_id)
+                .ok_or_else(|| CoreError::NotFound("Category not found.".to_string()))?;
+            let id = action
+                .get("id")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(random_uuid);
+            let list_kind = match action.get("kind").and_then(|v| v.as_str()) {
+                Some("notes") => Some("notes".to_string()),
+                _ => None,
+            };
+            cat.lists.push(List {
+                id,
+                name,
+                kind: list_kind,
+                sort_order: None,
+                tasks: Vec::new(),
+                shared_id: None,
+                shared: None,
+                reminders: None,
+                sharing: None,
+                unavailable: None,
+                ..Default::default()
+            });
+        }
+        "list.rename" => {
+            let id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let name = js_trim(action.get("name").and_then(|v| v.as_str()).unwrap_or("")).to_string();
+            if name.is_empty() || utf16_len(&name) > LIST_NAME_LIMIT {
+                return Err(CoreError::InvalidInput("Invalid list name.".to_string()));
+            }
+            if !has_list_title_text(&name) {
+                return Err(CoreError::InvalidInput(
+                    "Include at least one character besides emojis.".to_string(),
+                ));
+            }
+            let list = find_list_mut(&mut next, id)?;
+            list.name = name;
+        }
+        "list.kind" => {
+            let id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let notes = action.get("kind").and_then(|v| v.as_str()) == Some("notes");
+            let list = find_list_mut(&mut next, id)?;
+            list.kind = if notes { Some("notes".to_string()) } else { None };
+            if notes && list.sort_order.as_deref() == Some("reminder") {
+                list.sort_order = None;
+            }
+            fit_to_list(notes, &mut list.tasks, now_ms);
+        }
+        "list.sort" => {
+            let id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let sort = action.get("sortOrder").and_then(|v| v.as_str()).unwrap_or("manual");
+            let list = find_list_mut(&mut next, id)?;
+            if sort == "reminder" && is_notes_list(list) {
+                return Err(CoreError::InvalidInput(
+                    "Notes have no reminders.".to_string(),
+                ));
+            }
+            list.sort_order = match sort {
+                "name" => Some("name".to_string()),
+                "reminder" => Some("reminder".to_string()),
+                _ => None,
+            };
+        }
+        "list.delete" => {
+            let id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let mut found = None;
+            for (ci, cat) in next.categories.iter().enumerate() {
+                if let Some(li) = cat.lists.iter().position(|l| l.id == id) {
+                    found = Some((ci, li, cat.id.clone()));
+                    break;
+                }
+            }
+            let (ci, li, cat_id) =
+                found.ok_or_else(|| CoreError::NotFound("List not found.".to_string()))?;
+            if is_shared_list(&next.categories[ci].lists[li]) {
+                return Err(CoreError::InvalidInput(
+                    "Cannot delete a shared list here.".to_string(),
+                ));
+            }
+            let removed = next.categories[ci].lists.remove(li);
+            let entity = serde_json::to_value(&removed)
+                .map_err(|_| CoreError::InvalidInput("Serialize failed.".to_string()))?;
+            next.trash.push(TrashEntry {
+                kind: "list".to_string(),
+                entity,
+                index: li,
+                category_id: Some(cat_id),
+                list_id: None,
+                children: None,
+                deleted: Some(now_ms),
+                shared: None,
+                replaced: None,
+                ..Default::default()
+            });
+        }
+        "list.delete-completed" => {
+            let id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let list = find_list_mut(&mut next, id)?;
+            list.tasks.retain(|t| !t.done);
+        }
+        "list.restore-completed" => {
+            // Undo for Delete completed tasks puts saved copies back where each was, `items` being
+            // { index, task } in order (core/src/model.js).
+            let id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let items = action
+                .get("items")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .ok_or_else(|| CoreError::InvalidInput("Missing items.".to_string()))?;
+            let list = find_list_mut(&mut next, id)?;
+            let mut present: HashSet<String> = list.tasks.iter().map(|t| t.id.clone()).collect();
+            for entry in items {
+                let Some(index) = entry.get("index").and_then(|v| v.as_u64()) else { continue };
+                let Some(task) = entry.get("task").and_then(|v| serde_json::from_value::<Item>(v.clone()).ok()) else {
+                    continue;
+                };
+                if present.contains(&task.id) {
+                    continue;
+                }
+                let at = (index as usize).min(list.tasks.len());
+                present.insert(task.id.clone());
+                list.tasks.insert(at, task);
+            }
+            if !validate_state(&next) {
+                return Err(CoreError::InvalidInput("Those tasks could not be put back.".to_string()));
+            }
+        }
+        "workspace.delete-completed" => {
+            for cat in &mut next.categories {
+                for list in &mut cat.lists {
+                    if !is_shared_list(list) {
+                        list.tasks.retain(|t| !t.done);
+                    }
+                }
+            }
+        }
+        "list.move" => {
+            let id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let mut found = None;
+            for (ci, cat) in next.categories.iter().enumerate() {
+                if let Some(li) = cat.lists.iter().position(|l| l.id == id) {
+                    found = Some((ci, li));
+                    break;
+                }
+            }
+            let (ci, li) = found.ok_or_else(|| CoreError::NotFound("List not found.".to_string()))?;
+            let list = next.categories[ci].lists.remove(li);
+            let target_cat_id = action
+                .get("categoryId")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| next.categories[ci].id.clone());
+            let target_ci = next
+                .categories
+                .iter()
+                .position(|c| c.id == target_cat_id)
+                .ok_or_else(|| CoreError::NotFound("Category not found.".to_string()))?;
+            let lists = &mut next.categories[target_ci].lists;
+            let pos = if let Some(before) = action.get("before").and_then(|v| v.as_str()) {
+                lists.iter().position(|l| l.id == before).unwrap_or(lists.len())
+            } else if let Some(after) = action.get("after").and_then(|v| v.as_str()) {
+                lists.iter().position(|l| l.id == after).map(|i| i + 1).unwrap_or(lists.len())
+            } else if action.get("first").and_then(|v| v.as_bool()) == Some(true) {
+                0
+            } else {
+                lists.len()
+            };
+            lists.insert(pos, list);
+            for entry in &mut next.trash {
+                if entry.kind == "task" && entry.list_id.as_deref() == Some(id) {
+                    entry.category_id = Some(target_cat_id.clone());
+                }
+            }
+        }
+        "task.add" => {
+            let list_id = action.get("listId").and_then(|v| v.as_str()).unwrap_or("");
+            let list = find_list_mut(&mut next, list_id)?;
+            let notes = is_notes_list(list);
+            let title = js_trim(&one_line(action.get("title").and_then(|v| v.as_str()).unwrap_or(""))).to_string();
+            let details = js_trim(action.get("details").and_then(|v| v.as_str()).unwrap_or("")).to_string();
+            let images: Option<Vec<ImageRef>> = action
+                .get("images")
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .filter(|v: &Vec<ImageRef>| !v.is_empty());
+            if notes {
+                if title.is_empty() && details.is_empty() && images.is_none() {
+                    return Err(CoreError::InvalidInput("Give the note a title or details.".to_string()));
+                }
+            } else if title.is_empty() {
+                return Err(CoreError::InvalidInput("Give the task a title.".to_string()));
+            }
+            check_item_limits(&title, &details, notes)?;
+            let reminder: Option<Reminder> = match action.get("reminder") {
+                Some(v) if !v.is_null() && !notes => {
+                    let parsed: Reminder = serde_json::from_value(v.clone())
+                        .map_err(|_| CoreError::InvalidInput("Invalid reminder.".to_string()))?;
+                    let norm = normalize_reminder(&parsed)
+                        .ok_or_else(|| CoreError::InvalidInput("Invalid reminder.".to_string()))?;
+                    Some(if is_shared_list(list) { own_reminder(&norm) } else { norm })
+                }
+                _ => None,
+            };
+            let id = action
+                .get("id")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(random_uuid);
+            let item = Item {
+                id,
+                title,
+                details,
+                done: false,
+                created: if notes { Some(now_ms) } else { None },
+                edited: if notes { Some(now_ms) } else { None },
+                completed_order: None,
+                parent_id: None,
+                reminder,
+                images,
+                at: None,
+                ..Default::default()
+            };
+            let pos = if let Some(before) = action.get("before").and_then(|v| v.as_str()) {
+                list.tasks.iter().position(|t| t.id == before).unwrap_or(0)
+            } else if let Some(after) = action.get("after").and_then(|v| v.as_str()) {
+                list.tasks.iter().position(|t| t.id == after).map(|i| i + 1).unwrap_or(list.tasks.len())
+            } else if action.get("last").and_then(|v| v.as_bool()) == Some(true) {
+                list.tasks.len()
+            } else {
+                0
+            };
+            list.tasks.insert(pos, item);
+        }
+        "task.subtask.add" => {
+            let list_id = action.get("listId").and_then(|v| v.as_str()).unwrap_or("");
+            let parent_id = action.get("parentId").and_then(|v| v.as_str()).unwrap_or("");
+            let list = find_list_mut(&mut next, list_id)?;
+            if is_notes_list(list) {
+                return Err(CoreError::InvalidInput("Notes have no subtasks.".to_string()));
+            }
+            let p_idx = list
+                .tasks
+                .iter()
+                .position(|t| t.id == parent_id)
+                .ok_or_else(|| CoreError::NotFound("Parent task not found.".to_string()))?;
+            if list.tasks[p_idx].parent_id.is_some() {
+                return Err(CoreError::InvalidInput(
+                    "A subtask cannot have subtasks of its own.".to_string(),
+                ));
+            }
+            let title = js_trim(&one_line(action.get("title").and_then(|v| v.as_str()).unwrap_or(""))).to_string();
+            let details = js_trim(action.get("details").and_then(|v| v.as_str()).unwrap_or("")).to_string();
+            if title.is_empty() {
+                return Err(CoreError::InvalidInput("Give the subtask a title.".to_string()));
+            }
+            check_item_limits(&title, &details, false)?;
+            let id = action
+                .get("id")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(random_uuid);
+            let mut insert_at = p_idx + 1;
+            while insert_at < list.tasks.len()
+                && list.tasks[insert_at].parent_id.as_deref() == Some(parent_id)
+            {
+                insert_at += 1;
+            }
+            list.tasks.insert(
+                insert_at,
+                Item {
+                    id,
+                    title,
+                    details,
+                    done: false,
+                    created: None,
+                    edited: None,
+                    completed_order: None,
+                    parent_id: Some(parent_id.to_string()),
+                    reminder: None,
+                    images: None,
+                    at: None,
+                    ..Default::default()
+                },
+            );
+        }
+        "task.edit" => {
+            let task_id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let (list, tidx) = find_task_mut(&mut next, task_id)?;
+            let notes = is_notes_list(list);
+            let mut next_title = list.tasks[tidx].title.clone();
+            let mut next_details = list.tasks[tidx].details.clone();
+            if let Some(title_raw) = action.get("title").and_then(|v| v.as_str()) {
+                next_title = js_trim(&one_line(title_raw)).to_string();
+                if !notes && next_title.is_empty() {
+                    return Err(CoreError::InvalidInput("Give the task a title.".to_string()));
+                }
+            }
+            if let Some(details_raw) = action.get("details").and_then(|v| v.as_str()) {
+                next_details = js_trim(details_raw).to_string();
+            }
+            let has_images = list.tasks[tidx].images.as_ref().is_some_and(|v| !v.is_empty());
+            if notes && next_title.is_empty() && next_details.is_empty() && !has_images {
+                return Err(CoreError::InvalidInput("Give the note a title or details.".to_string()));
+            }
+            check_item_limits(&next_title, &next_details, notes)?;
+            let mut changed = false;
+            if list.tasks[tidx].title != next_title {
+                list.tasks[tidx].title = next_title;
+                changed = true;
+            }
+            if list.tasks[tidx].details != next_details {
+                list.tasks[tidx].details = next_details;
+                changed = true;
+            }
+            if notes && changed {
+                list.tasks[tidx].edited = Some(now_ms);
+            }
+        }
+        "task.images" => {
+            let task_id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let add_img: Option<ImageRef> = action
+                .get("add")
+                .and_then(|v| serde_json::from_value(v.clone()).ok());
+            let remove_id = action
+                .get("removeId")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty());
+            let given_imgs: Vec<ImageRef> = action
+                .get("images")
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .unwrap_or_default();
+            let (list, tidx) = find_task_mut(&mut next, task_id)?;
+            let imgs: Vec<ImageRef> = if let Some(added) = add_img {
+                let mut cur = list.tasks[tidx].images.clone().unwrap_or_default();
+                if !cur.iter().any(|x| x.id == added.id) {
+                    if cur.len() >= MAX_IMAGES_PER_ITEM {
+                        return Err(CoreError::InvalidInput("Too many images on this item.".to_string()));
+                    }
+                    cur.push(added);
+                }
+                cur
+            } else if let Some(rem_id) = remove_id {
+                let mut cur = list.tasks[tidx].images.clone().unwrap_or_default();
+                cur.retain(|x| x.id != rem_id);
+                cur
+            } else {
+                given_imgs
+            };
+            let notes = is_notes_list(list);
+            if imgs.is_empty()
+                && notes
+                && js_trim(&list.tasks[tidx].title).is_empty()
+                && js_trim(&list.tasks[tidx].details).is_empty()
+            {
+                return Err(CoreError::InvalidInput("Cannot leave a note empty.".to_string()));
+            }
+            list.tasks[tidx].images = if imgs.is_empty() { None } else { Some(imgs) };
+            if notes {
+                list.tasks[tidx].edited = Some(now_ms);
+            }
+        }
+        "task.reminder" => {
+            let task_id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let (list, tidx) = find_task_mut(&mut next, task_id)?;
+            if is_notes_list(list) {
+                return Err(CoreError::InvalidInput("Notes have no reminders.".to_string()));
+            }
+            let shared = is_shared_list(list);
+            let rem = match action.get("reminder") {
+                Some(v) if !v.is_null() => {
+                    let parsed: Reminder = serde_json::from_value(v.clone())
+                        .map_err(|_| CoreError::InvalidInput("Invalid reminder.".to_string()))?;
+                    let norm = normalize_reminder(&parsed)
+                        .ok_or_else(|| CoreError::InvalidInput("Invalid reminder.".to_string()))?;
+                    Some(if shared { own_reminder(&norm) } else { norm })
+                }
+                _ => None,
+            };
+            list.tasks[tidx].reminder = rem;
+        }
+        "task.later" => {
+            let task_id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let date = action.get("date").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let raw_time = action.get("time");
+            let time = match raw_time {
+                None | Some(Value::Null) => None,
+                Some(Value::String(s)) if s.is_empty() => None,
+                Some(Value::String(s)) if is_valid_time(s) => Some(s.clone()),
+                Some(_) => {
+                    return Err(CoreError::InvalidInput(
+                        "Choose a valid reminder date and time.".to_string(),
+                    ));
+                }
+            };
+            if !is_valid_date(&date) {
+                return Err(CoreError::InvalidInput(
+                    "Choose a valid reminder date and time.".to_string(),
+                ));
+            }
+            let (list, tidx) = find_task_mut(&mut next, task_id)?;
+            if is_notes_list(list) {
+                return Err(CoreError::InvalidInput("Notes have no reminders.".to_string()));
+            }
+            if let Some(ref existing) = list.tasks[tidx].reminder {
+                list.tasks[tidx].reminder = Some(later_reminder(existing, date, time));
+            } else {
+                list.tasks[tidx].reminder = Some(Reminder {
+                    date,
+                    time,
+                    repeat: None,
+                    occurrence: None,
+                    next: None,
+                });
+            }
+        }
+        "task.toggle" => {
+            let task_id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let (list, tidx) = find_task_mut(&mut next, task_id)?;
+            if is_notes_list(list) {
+                return Err(CoreError::InvalidInput("Notes cannot be completed.".to_string()));
+            }
+            let completing = !list.tasks[tidx].done;
+            let tid = list.tasks[tidx].id.clone();
+            if completing {
+                let mut group_ids = vec![tid.clone()];
+                let child_indices: Vec<usize> = list
+                    .tasks
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, t)| t.parent_id.as_deref() == Some(tid.as_str()))
+                    .map(|(i, _)| i)
+                    .collect();
+                for &ci in &child_indices {
+                    group_ids.push(list.tasks[ci].id.clone());
+                }
+                let spawned_rem = list.tasks[tidx]
+                    .reminder
+                    .as_ref()
+                    .and_then(|r| next_reminder(r, now_ms));
+                if let Some(ref rem) = list.tasks[tidx].reminder {
+                    list.tasks[tidx].reminder = Some(series_reminder(rem));
+                }
+                list.tasks[tidx].done = true;
+                for &ci in &child_indices {
+                    list.tasks[ci].done = true;
+                }
+                prepend_completed_tasks(&mut list.tasks, &group_ids);
+                if let Some(next_rem) = spawned_rem {
+                    let copy_id = action
+                        .get("nextId")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                        .unwrap_or_else(random_uuid);
+                    let given_child_ids: Option<Vec<String>> = action
+                        .get("nextSubtaskIds")
+                        .and_then(|v| v.as_array())
+                        .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect());
+                    let mut copy = list.tasks[tidx].clone();
+                    copy.id = copy_id.clone();
+                    copy.done = false;
+                    copy.completed_order = None;
+                    copy.reminder = Some(next_rem);
+                    let mut copies = vec![copy];
+                    for (idx, &ci) in child_indices.iter().enumerate() {
+                        let mut c = list.tasks[ci].clone();
+                        c.id = given_child_ids
+                            .as_ref()
+                            .and_then(|ids| ids.get(idx))
+                            .filter(|s| !s.is_empty())
+                            .cloned()
+                            .unwrap_or_else(random_uuid);
+                        c.done = false;
+                        c.completed_order = None;
+                        c.reminder = None;
+                        c.parent_id = Some(copy_id.clone());
+                        copies.push(c);
+                    }
+                    if let Some(ref mut rem) = list.tasks[tidx].reminder {
+                        rem.next = Some(copy_id);
+                    }
+                    let insert_pos = tidx;
+                    for (offset, c) in copies.into_iter().enumerate() {
+                        list.tasks.insert(insert_pos + offset, c);
+                    }
+                }
+            } else {
+                // Reopening. A done parent has every subtask done, so reopening one of them reopens the parent as
+                // well; reopening a parent reopens its subtasks (model.js task.toggle). Undo supplies the IDs that
+                // were open before completion.
+                let reopen_ids: Option<Vec<String>> = action
+                    .get("reopenSubtaskIds")
+                    .and_then(|v| v.as_array())
+                    .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect());
+                list.tasks[tidx].done = false;
+                list.tasks[tidx].completed_order = None;
+                let parent_id = list.tasks[tidx].parent_id.clone();
+                withdraw_next_occurrence(&mut list.tasks, tidx, now_ms);
+                if let Some(pid) = parent_id {
+                    if let Some(pidx) = list.tasks.iter().position(|t| t.id == pid && t.done) {
+                        list.tasks[pidx].done = false;
+                        list.tasks[pidx].completed_order = None;
+                        withdraw_next_occurrence(&mut list.tasks, pidx, now_ms);
+                    }
+                }
+                for t in list.tasks.iter_mut() {
+                    if t.parent_id.as_deref() != Some(tid.as_str()) {
+                        continue;
+                    }
+                    if reopen_ids.as_ref().is_some_and(|ids| !ids.contains(&t.id)) {
+                        continue;
+                    }
+                    t.done = false;
+                    t.completed_order = None;
+                }
+            }
+        }
+        "task.delete" => {
+            let task_id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let mut found = None;
+            for (ci, cat) in next.categories.iter().enumerate() {
+                for (li, list) in cat.lists.iter().enumerate() {
+                    if let Some(ti) = list.tasks.iter().position(|t| t.id == task_id) {
+                        found = Some((ci, li, ti, cat.id.clone(), list.id.clone(), list.shared_id.clone()));
+                        break;
+                    }
+                }
+            }
+            let (ci, li, ti, cat_id, list_id, shared_id) =
+                found.ok_or_else(|| CoreError::NotFound("Task not found.".to_string()))?;
+            let removed = next.categories[ci].lists[li].tasks.remove(ti);
+            let mut children = Vec::new();
+            let mut kept = Vec::with_capacity(next.categories[ci].lists[li].tasks.len());
+            for t in next.categories[ci].lists[li].tasks.drain(..) {
+                if t.parent_id.as_deref() == Some(task_id) {
+                    children.push(t);
+                } else {
+                    kept.push(t);
+                }
+            }
+            next.categories[ci].lists[li].tasks = kept;
+            let entity = serde_json::to_value(&removed)
+                .map_err(|_| CoreError::InvalidInput("Serialize failed.".to_string()))?;
+            next.trash.push(TrashEntry {
+                kind: "task".to_string(),
+                entity,
+                index: ti,
+                category_id: Some(cat_id),
+                list_id: Some(list_id),
+                children: if children.is_empty() { None } else { Some(children) },
+                deleted: Some(now_ms),
+                shared: shared_id,
+                replaced: None,
+                ..Default::default()
+            });
+        }
+        "task.move" => {
+            let task_id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let mut found = None;
+            for (ci, cat) in next.categories.iter().enumerate() {
+                for (li, list) in cat.lists.iter().enumerate() {
+                    if let Some(ti) = list.tasks.iter().position(|t| t.id == task_id) {
+                        found = Some((ci, li, ti));
+                        break;
+                    }
+                }
+            }
+            let (ci, li, ti) = found.ok_or_else(|| CoreError::NotFound("Task not found.".to_string()))?;
+            let mut item = next.categories[ci].lists[li].tasks.remove(ti);
+            let mut children = Vec::new();
+            let mut kept = Vec::new();
+            for t in next.categories[ci].lists[li].tasks.drain(..) {
+                if t.parent_id.as_deref() == Some(task_id) {
+                    children.push(t);
+                } else {
+                    kept.push(t);
+                }
+            }
+            next.categories[ci].lists[li].tasks = kept;
+
+            let target_list_id = action
+                .get("listId")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| next.categories[ci].lists[li].id.clone());
+            let target_list = find_list_mut(&mut next, &target_list_id)?;
+            let target_notes = is_notes_list(target_list);
+            let target_shared = is_shared_list(target_list);
+            if let Some(parent_id) = action.get("parentId").and_then(|v| v.as_str()) {
+                if target_notes {
+                    return Err(CoreError::InvalidInput("Notes have no subtasks.".to_string()));
+                }
+                item.parent_id = if parent_id.is_empty() {
+                    None
+                } else {
+                    Some(parent_id.to_string())
+                };
+            } else if action.get("parentId").is_some_and(|v| v.is_null()) {
+                item.parent_id = None;
+            }
+            if target_shared {
+                if let Some(ref rem) = item.reminder {
+                    item.reminder = Some(own_reminder(rem));
+                }
+            }
+            let mut moving = vec![item];
+            moving.extend(children);
+            fit_to_list(target_notes, &mut moving, now_ms);
+
+            let pos = if let Some(to_idx) = action.get("toIndex").and_then(|v| v.as_u64()) {
+                (to_idx as usize).min(target_list.tasks.len())
+            } else if let Some(before) = action.get("before").and_then(|v| v.as_str()) {
+                target_list.tasks.iter().position(|t| t.id == before).unwrap_or(0)
+            } else if let Some(after) = action.get("after").and_then(|v| v.as_str()) {
+                target_list
+                    .tasks
+                    .iter()
+                    .position(|t| t.id == after)
+                    .map(|i| i + 1)
+                    .unwrap_or(target_list.tasks.len())
+            } else if action.get("last").and_then(|v| v.as_bool()) == Some(true) {
+                target_list.tasks.len()
+            } else {
+                0
+            };
+            for (offset, m) in moving.into_iter().enumerate() {
+                target_list.tasks.insert(pos + offset, m);
+            }
+        }
+        "undo" => {
+            let entry_idx = if let Some(id) = action.get("id").and_then(|v| v.as_str()) {
+                next.trash
+                    .iter()
+                    .rposition(|e| e.entity.get("id").and_then(|v| v.as_str()) == Some(id))
+                    .ok_or_else(|| CoreError::NotFound("Trash entry not found.".to_string()))?
+            } else {
+                next.trash
+                    .len()
+                    .checked_sub(1)
+                    .ok_or_else(|| CoreError::NotFound("The trash is empty.".to_string()))?
+            };
+            let mut entry = next.trash.remove(entry_idx);
+            if let Some(rep) = entry.replaced.take() {
+                // A text that lost a clash in a shared list goes back into the item it was the text of, in place of
+                // the text there now (model.js undo); `values` gives other text instead, as when both are kept.
+                let rid = rep.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let field = rep.get("field").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let list_id = entry.list_id.clone().unwrap_or_default();
+                if let Ok(list) = find_list_mut(&mut next, &list_id) {
+                    let notes = is_notes_list(list);
+                    if let Some(live) = list.tasks.iter_mut().find(|t| t.id == rid) {
+                        let mut title = live.title.clone();
+                        let mut details = live.details.clone();
+                        let given = action.get("values").and_then(|v| v.as_object()).cloned();
+                        let pick = |k: &str| -> Option<String> {
+                            match &given {
+                                Some(g) => g.get(k).and_then(|v| v.as_str()).map(str::to_string),
+                                None if k == field => entry.entity.get(k).and_then(|v| v.as_str()).map(str::to_string),
+                                None => None,
+                            }
+                        };
+                        if let Some(t) = pick("title") {
+                            title = t;
+                        }
+                        if let Some(d) = pick("details") {
+                            details = d;
+                        }
+                        let title = js_trim(&one_line(&title)).to_string();
+                        let details = js_trim(&details).to_string();
+                        let has_image = live.images.as_ref().is_some_and(|i| !i.is_empty());
+                        let valid = if notes { !(title.is_empty() && details.is_empty() && !has_image) } else { !title.is_empty() };
+                        if !valid || title.encode_utf16().count() > TITLE_LIMIT || details.encode_utf16().count() > DETAILS_LIMIT {
+                            return Err(CoreError::InvalidInput(if notes {
+                                "Write a note of up to 10,000 characters, with a title of up to 1,024.".to_string()
+                            } else {
+                                "Add a title (up to 1,024 characters) and details (up to 10,000 characters).".to_string()
+                            }));
+                        }
+                        if title != live.title || details != live.details {
+                            live.title = title;
+                            live.details = details;
+                            if notes {
+                                live.edited = Some(now_ms);
+                            }
+                        }
+                        fit_workspace_limits(&mut next, now_ms)?;
+                        stamp_version(&mut next);
+                        return normalize_workspace(next);
+                    }
+                }
+                // The item is gone: the text comes back as an item of its own.
+            }
+            match entry.kind.as_str() {
+                "category" => {
+                    let cat: Category = serde_json::from_value(entry.entity)
+                        .map_err(|_| CoreError::InvalidInput("Invalid trash category.".to_string()))?;
+                    let mut index = entry.index as isize;
+                    for later in &mut next.trash[entry_idx..] {
+                        if later.kind == "category" {
+                            if (later.index as isize) < index {
+                                index -= 1;
+                            } else {
+                                later.index += 1;
+                            }
+                        }
+                    }
+                    let pos = (index.max(0) as usize).min(next.categories.len());
+                    next.categories.insert(pos, cat);
+                }
+                "list" => {
+                    let list: List = serde_json::from_value(entry.entity)
+                        .map_err(|_| CoreError::InvalidInput("Invalid trash list.".to_string()))?;
+                    let cat_id = entry.category_id.as_deref().unwrap_or("");
+                    let cat_idx = next
+                        .categories
+                        .iter()
+                        .position(|c| c.id == cat_id)
+                        .ok_or_else(|| {
+                            CoreError::NotFound("Restore the containing category or list first.".to_string())
+                        })?;
+                    let mut index = entry.index as isize;
+                    for later in &mut next.trash[entry_idx..] {
+                        if later.kind == "list" && later.category_id == entry.category_id {
+                            if (later.index as isize) < index {
+                                index -= 1;
+                            } else {
+                                later.index += 1;
+                            }
+                        }
+                    }
+                    let cat = &mut next.categories[cat_idx];
+                    let pos = (index.max(0) as usize).min(cat.lists.len());
+                    cat.lists.insert(pos, list);
+                }
+                "task" => {
+                    let item: Item = serde_json::from_value(entry.entity)
+                        .map_err(|_| CoreError::InvalidInput("Invalid trash task.".to_string()))?;
+                    let cat_id = entry.category_id.as_deref();
+                    let list_id = entry.list_id.as_deref().unwrap_or("");
+                    let loc = next.categories.iter().enumerate().find_map(|(ci, c)| {
+                        if let Some(cid) = cat_id {
+                            if c.id != cid {
+                                return None;
+                            }
+                        }
+                        c.lists.iter().position(|l| l.id == list_id).map(|li| (ci, li))
+                    });
+                    let Some((ci, li)) = loc else {
+                        return Err(CoreError::NotFound(
+                            "Restore the containing category or list first.".to_string(),
+                        ));
+                    };
+                    let mut restored = Vec::with_capacity(
+                        1 + entry.children.as_ref().map(|c| c.len()).unwrap_or(0),
+                    );
+                    restored.push(item);
+                    if let Some(children) = entry.children {
+                        restored.extend(children);
+                    }
+                    let restored_len = restored.len();
+                    let mut index = entry.index as isize;
+                    for later in &mut next.trash[entry_idx..] {
+                        if later.kind == "task"
+                            && later.category_id == entry.category_id
+                            && later.list_id == entry.list_id
+                        {
+                            if (later.index as isize) < index {
+                                index -= 1 + later.children.as_ref().map(|c| c.len()).unwrap_or(0) as isize;
+                            } else {
+                                later.index += restored_len;
+                            }
+                        }
+                    }
+                    let list = &mut next.categories[ci].lists[li];
+                    let notes = is_notes_list(list);
+                    fit_to_list(notes, &mut restored, now_ms);
+                    let pos = (index.max(0) as usize).min(list.tasks.len());
+                    for (i, r) in restored.into_iter().enumerate() {
+                        list.tasks.insert((pos + i).min(list.tasks.len()), r);
+                    }
+                }
+                _ => return Err(CoreError::InvalidInput("Unknown trash kind.".to_string())),
+            }
+        }
+        "trash.purge" => {
+            if let Some(id) = action.get("id").and_then(|v| v.as_str()) {
+                next.trash
+                    .retain(|e| e.entity.get("id").and_then(|v| v.as_str()) != Some(id));
+            } else {
+                next.trash.retain(|e| e.shared.is_some());
+            }
+        }
+        _ => {
+            return Err(CoreError::InvalidInput(format!(
+                "Unsupported action type: {kind}"
+            )));
+        }
+    }
+
+    if !next
+        .selected_id
+        .as_deref()
+        .is_some_and(|sid| next.categories.iter().any(|c| c.id == sid))
+    {
+        next.selected_id = next.categories.first().map(|c| c.id.clone());
+    }
+    stamp_version(&mut next);
+    fit_workspace_limits(&mut next, now_ms)?;
+    if !validate_state(&next) {
+        return Err(CoreError::InvalidInput("Invalid workspace state.".to_string()));
+    }
+    Ok(next)
+}
+
+fn withdraw_next_occurrence(tasks: &mut Vec<Item>, tidx: usize, now_ms: i64) {
+    let next_id = match tasks[tidx].reminder.as_ref().and_then(|r| r.next.clone()) {
+        Some(id) => id,
+        None => return,
+    };
+    if let Some(rem) = tasks[tidx].reminder.as_mut() {
+        rem.next = None;
+    }
+    let series_rem = match tasks[tidx].reminder.clone() {
+        Some(r) => r,
+        None => return,
+    };
+    let copy_untouched = if let Some(cidx) = tasks.iter().position(|t| t.id == next_id) {
+        let item_id = tasks[tidx].id.as_str();
+        let orig_children: Vec<&Item> = tasks
+            .iter()
+            .filter(|t| t.parent_id.as_deref() == Some(item_id))
+            .collect();
+        let copies: Vec<&Item> = tasks
+            .iter()
+            .filter(|t| t.parent_id.as_deref() == Some(next_id.as_str()))
+            .collect();
+        let reminder_untouched = tasks[cidx].reminder.as_ref().is_some_and(|cr| {
+            cr.next.is_none()
+                && cr.occurrence.is_none()
+                && series_rem.repeat.is_some()
+                && (next_reminder(&series_rem, now_ms).as_ref() == Some(cr)
+                    || next_reminder(&series_rem, 0).as_ref() == Some(cr))
+        });
+        let subtasks_untouched = copies.len() == orig_children.len()
+            && copies.iter().zip(orig_children.iter()).all(|(child, orig)| {
+                !child.done
+                    && child.title == orig.title
+                    && child.details == orig.details
+                    && child.images == orig.images
+                    && child.reminder.is_none()
+            });
+        !tasks[cidx].done
+            && tasks[cidx].title == tasks[tidx].title
+            && tasks[cidx].details == tasks[tidx].details
+            && tasks[cidx].parent_id == tasks[tidx].parent_id
+            && tasks[cidx].images == tasks[tidx].images
+            && reminder_untouched
+            && subtasks_untouched
+    } else {
+        false
+    };
+    if copy_untouched {
+        tasks.retain(|t| t.id != next_id && t.parent_id.as_deref() != Some(next_id.as_str()));
+    } else if let Some(rem) = tasks[tidx].reminder.as_mut() {
+        rem.repeat = None;
+        rem.occurrence = None;
+    }
+}
+
+fn find_list_mut<'a>(ws: &'a mut Workspace, list_id: &str) -> CoreResult<&'a mut List> {
+    for cat in &mut ws.categories {
+        for list in &mut cat.lists {
+            if list.id == list_id {
+                return Ok(list);
+            }
+        }
+    }
+    Err(CoreError::NotFound("List not found.".to_string()))
+}
+
+fn find_task_mut<'a>(ws: &'a mut Workspace, task_id: &str) -> CoreResult<(&'a mut List, usize)> {
+    for cat in &mut ws.categories {
+        for list in &mut cat.lists {
+            if let Some(idx) = list.tasks.iter().position(|t| t.id == task_id) {
+                return Ok((list, idx));
+            }
+        }
+    }
+    Err(CoreError::NotFound("Task not found.".to_string()))
+}

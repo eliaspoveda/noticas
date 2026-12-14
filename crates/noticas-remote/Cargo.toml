@@ -1,0 +1,15 @@
+[package]
+name = "noticas-remote"
+version = "1.3.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+
+[dependencies]
+noticas-core = { path = "../noticas-core" }
+oxitls-rustcrypto-provider = "0.3"
+p256 = { version = "0.13", default-features = false, features = ["ecdh", "ecdsa", "pkcs8"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
+zeroize = "1.8"

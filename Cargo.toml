@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/noticas-core",
+    "crates/noticas-remote",
     "crates/noticas-cli",
     "crates/noticas-android",
 ]

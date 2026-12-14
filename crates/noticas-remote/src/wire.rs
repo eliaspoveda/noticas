@@ -1,0 +1,257 @@
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SharedListRow {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub epoch: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ciphertext: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation_due: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deleted_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SharedCategoryRow {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub epoch: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ciphertext: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation_due: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ListMemberRow {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub epoch: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wrapped_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepted_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CategoryMemberRow {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub epoch: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wrapped_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepted_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HandedOverPin {
+    pub owner: String,
+    #[serde(rename = "signingKey")]
+    pub signing_key: String,
+    pub epoch: i64,
+}
+
+fn is_not_true(v: &Option<bool>) -> bool {
+    *v != Some(true)
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SharedPin {
+    pub owner: String,
+    #[serde(rename = "signingKey")]
+    pub signing_key: String,
+    pub epoch: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub members: Option<Vec<Value>>,
+    #[serde(default, skip_serializing_if = "is_not_true")]
+    pub viewer: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    #[serde(default, rename = "handedOver", skip_serializing_if = "Option::is_none")]
+    pub handed_over: Option<HandedOverPin>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+impl SharedPin {
+    pub fn from_value(v: &Value) -> Option<Self> {
+        serde_json::from_value(v.clone()).ok()
+    }
+
+    pub fn to_value(&self) -> Value {
+        serde_json::to_value(self).unwrap_or(Value::Null)
+    }
+
+    pub fn signer_for_epoch(&self, grant_epoch: i64) -> (&str, &str) {
+        if let Some(ref h) = self.handed_over {
+            if h.epoch == grant_epoch {
+                return (&h.owner, &h.signing_key);
+            }
+        }
+        (&self.owner, &self.signing_key)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum CasSaveResult {
+    Saved,
+    Conflict(Value),
+}
+
+fn default_editor_role() -> String {
+    "editor".to_string()
+}
+
+fn default_list_offer_kind() -> String {
+    "list".to_string()
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ShareAction {
+    Offers,
+    ShareList {
+        #[serde(default, rename = "listId")]
+        list_id: String,
+        #[serde(default)]
+        email: String,
+        #[serde(default = "default_editor_role")]
+        role: String,
+    },
+    InviteList {
+        #[serde(default, rename = "sharedId")]
+        shared_id: String,
+        #[serde(default)]
+        email: String,
+        #[serde(default = "default_editor_role")]
+        role: String,
+    },
+    ListMembers {
+        #[serde(default, rename = "sharedId")]
+        shared_id: String,
+    },
+    RemoveListMember {
+        #[serde(default, rename = "sharedId")]
+        shared_id: String,
+        #[serde(default, rename = "memberId")]
+        member_id: String,
+    },
+    LeaveList {
+        #[serde(default, rename = "sharedId")]
+        shared_id: String,
+    },
+    UnshareList {
+        #[serde(default, rename = "sharedId")]
+        shared_id: String,
+    },
+    DeleteSharedList {
+        #[serde(default, rename = "sharedId")]
+        shared_id: String,
+    },
+    RequestHandover {
+        #[serde(default, rename = "sharedId")]
+        shared_id: String,
+        #[serde(default, rename = "toUserId")]
+        to_user_id: String,
+    },
+    WithdrawHandover {
+        #[serde(default, rename = "sharedId")]
+        shared_id: String,
+    },
+    AcceptOffer {
+        #[serde(default = "default_list_offer_kind", rename = "offerKind")]
+        offer_kind: String,
+        #[serde(default, rename = "sharedId")]
+        shared_id: String,
+        #[serde(default, rename = "categoryId")]
+        category_id: String,
+        #[serde(default, rename = "sharedCategoryId")]
+        shared_category_id: String,
+        #[serde(default)]
+        unnamed: bool,
+    },
+    DeclineOffer {
+        #[serde(default = "default_list_offer_kind", rename = "offerKind")]
+        offer_kind: String,
+        #[serde(default, rename = "sharedId")]
+        shared_id: String,
+        #[serde(default, rename = "categoryId")]
+        category_id: String,
+        #[serde(default, rename = "sharedCategoryId")]
+        shared_category_id: String,
+    },
+    ShareCategory {
+        #[serde(default, rename = "categoryId")]
+        category_id: String,
+        #[serde(default)]
+        email: String,
+    },
+    InviteCategory {
+        #[serde(default, rename = "sharedCategoryId", alias = "categoryId")]
+        shared_category_id: String,
+        #[serde(default)]
+        email: String,
+    },
+    CategoryMembers {
+        #[serde(default, rename = "sharedCategoryId", alias = "categoryId")]
+        shared_category_id: String,
+    },
+    RemoveCategoryMember {
+        #[serde(default, rename = "sharedCategoryId", alias = "categoryId")]
+        shared_category_id: String,
+        #[serde(default, rename = "memberId")]
+        member_id: String,
+    },
+    LeaveCategory {
+        #[serde(default, rename = "sharedCategoryId", alias = "categoryId")]
+        shared_category_id: String,
+    },
+    UnshareCategory {
+        #[serde(default, rename = "sharedCategoryId", alias = "categoryId")]
+        shared_category_id: String,
+    },
+    DeleteSharedCategory {
+        #[serde(default, rename = "sharedCategoryId", alias = "categoryId")]
+        shared_category_id: String,
+    },
+    DeleteCategoryList {
+        #[serde(default, rename = "sharedCategoryId")]
+        shared_category_id: String,
+        #[serde(default, rename = "sharedId")]
+        shared_id: String,
+    },
+}

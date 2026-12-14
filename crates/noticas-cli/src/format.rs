@@ -1,5 +1,5 @@
 use noticas_core::model::{
-    in_shared_category, is_notes_list, is_shared_category, is_shared_list, item_name,
+    in_shared_category, is_note, is_shared_category, is_shared_list, item_name,
     sort_order_of, sorted_task_groups, Category, Item, List, Workspace,
 };
 use noticas_core::reminders::epoch_ms_to_ymd_hm;
@@ -29,8 +29,8 @@ pub const USAGES: &[&str] = &[
     "category edit <id> [--name <name>] [--icon <icon>]",
     "category move <id> (--before <id> | --after <id> | --first | --last)",
     "category delete <id>",
-    "list add <category> <name> [--notes]",
-    "list edit <id> [--name <name>] [--kind tasks|notes] [--sort manual|name|reminder]",
+    "list add <category> <name>",
+    "list edit <id> [--name <name>] [--sort manual|name|reminder]",
     "list move <id> [--category <id>] [--before <id> | --after <id> | --first | --last]",
     "list delete <id>",
     "list clear-completed <id>",
@@ -41,10 +41,12 @@ pub const USAGES: &[&str] = &[
     "task remind <id> (<YYYY-MM-DD> [<HH:MM>] [--every <n>] [--unit day|week|month|year] [--weekdays mon,wed] [--until <date>] [--count <n>] | --clear)",
     "task move <id> [--list <id> | --subtask-of <task>] [--before <id> | --after <id> | --first | --last]",
     "task delete <id>",
-    "note add (<list> | --subtask-of <task>) [<title>] [--details <text>] [--date <YYYY-MM-DD> [--time <HH:MM>] [--every <n>] [--unit day|week|month|year] [--weekdays mon,wed] [--until <date>] [--count <n>]] [--before <id> | --after <id> | --first | --last]",
+    "task to-note <id>",
+    "note add <list> [<title>] [--details <text>] [--before <id> | --after <id> | --first | --last]",
     "note edit <id> [--title <title>] [--details <text>]",
-    "note move <id> [--list <id> | --subtask-of <task>] [--before <id> | --after <id> | --first | --last]",
+    "note move <id> [--list <id>] [--before <id> | --after <id> | --first | --last]",
     "note delete <id>",
+    "note to-task <id>",
 ];
 
 pub fn help_text() -> String {
@@ -298,8 +300,12 @@ pub fn describe_shared_list(list: &List, about: &FormatAbout) -> Option<Value> {
 }
 
 fn describe_task(task: &Item, ids: &HashMap<String, String>, brief: bool) -> Map<String, Value> {
+    if is_note(task) {
+        return describe_note(task, ids, brief);
+    }
     let mut obj = Map::new();
     obj.insert("id".to_string(), Value::String(short_of(ids, &task.id)));
+    obj.insert("kind".to_string(), Value::String("task".to_string()));
     obj.insert("title".to_string(), Value::String(task.title.clone()));
     if !brief && !task.details.is_empty() {
         obj.insert("details".to_string(), Value::String(task.details.clone()));
@@ -324,6 +330,7 @@ fn describe_task(task: &Item, ids: &HashMap<String, String>, brief: bool) -> Map
 fn describe_note(note: &Item, ids: &HashMap<String, String>, brief: bool) -> Map<String, Value> {
     let mut obj = Map::new();
     obj.insert("id".to_string(), Value::String(short_of(ids, &note.id)));
+    obj.insert("kind".to_string(), Value::String("note".to_string()));
     if !note.title.is_empty() {
         obj.insert("title".to_string(), Value::String(note.title.clone()));
     }
@@ -404,8 +411,7 @@ pub fn describe_single_item(
     if is_shared_list(list) {
         obj.insert("note".to_string(), Value::String(SHARED_NOTE.to_string()));
     }
-    let notes = is_notes_list(list);
-    if notes {
+    if is_note(item) {
         for (k, v) in describe_note(item, ids, false) {
             obj.insert(k, v);
         }
@@ -473,11 +479,6 @@ pub fn describe_list(
     let mut obj = Map::new();
     obj.insert("id".to_string(), Value::String(short_of(ids, &list.id)));
     obj.insert("name".to_string(), Value::String(list.name.clone()));
-    let notes = is_notes_list(list);
-    obj.insert(
-        "kind".to_string(),
-        Value::String(if notes { "notes" } else { "tasks" }.to_string()),
-    );
     let sort = sort_order_of(list);
     if sort != "manual" {
         obj.insert("sort".to_string(), Value::String(sort.to_string()));
@@ -493,31 +494,19 @@ pub fn describe_list(
         return Value::Object(obj);
     }
 
-    if notes {
-        let ordered: Vec<&Item> = if sort == "name" {
-            sorted_task_groups(&list.tasks, "name").active
+    // A list's open tasks and its notes, in the order the list shows them, each marked with its kind.
+    let groups = sorted_task_groups(&list.tasks, sort);
+    let active_out = nest_tasks(&groups.active, &groups.parents, ids, brief);
+    obj.insert("tasks".to_string(), Value::Array(active_out));
+    if !groups.completed.is_empty() {
+        if completed {
+            let comp_out = nest_tasks(&groups.completed, &groups.parents, ids, brief);
+            obj.insert("completed".to_string(), Value::Array(comp_out));
         } else {
-            list.tasks.iter().collect()
-        };
-        let items: Vec<Value> = ordered
-            .into_iter()
-            .map(|t| Value::Object(describe_note(t, ids, brief)))
-            .collect();
-        obj.insert("notes".to_string(), Value::Array(items));
-    } else {
-        let groups = sorted_task_groups(&list.tasks, sort);
-        let active_out = nest_tasks(&groups.active, &groups.parents, ids, brief);
-        obj.insert("tasks".to_string(), Value::Array(active_out));
-        if !groups.completed.is_empty() {
-            if completed {
-                let comp_out = nest_tasks(&groups.completed, &groups.parents, ids, brief);
-                obj.insert("completed".to_string(), Value::Array(comp_out));
-            } else {
-                obj.insert(
-                    "completedCount".to_string(),
-                    Value::from(groups.completed.len()),
-                );
-            }
+            obj.insert(
+                "completedCount".to_string(),
+                Value::from(groups.completed.len()),
+            );
         }
     }
     Value::Object(obj)

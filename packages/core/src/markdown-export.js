@@ -1,10 +1,11 @@
 // An export other apps can open: a .zip of Markdown files, made for Obsidian, Notion, Bear, Logseq and any app or
-// editor that reads Markdown. Each category is a folder. A tasks list is one file, its tasks a checklist with their
-// subtasks beneath them; a notes list is a folder with one file for each note, the way notes apps keep them.
+// editor that reads Markdown. Each category is a folder. A list's tasks are one file, a checklist with their
+// subtasks beneath them; its notes are a folder of the same name with one file for each note, the way notes apps
+// keep them.
 // Pictures are JPEGs in `images/`, shown where they belong. Shared lists come along as the board shows them, except
 // one that hasn't loaded, which would be empty. Recently deleted is left out, and the export can't be restored: a
 // backup is for that. This module knows nothing about the DOM or about where the pictures come from.
-import { groupTasks, isNotesList } from './model.js';
+import { groupTasks, isNote } from './model.js';
 import { zipFiles } from './backup-archive.js';
 
 const encoder = new TextEncoder();
@@ -25,11 +26,15 @@ export function fileName(name, fallback) {
 // Hands out names that differ from each other once case is ignored, as they must on Windows and macOS.
 function namer() {
   const used = new Set();
+  // Given several extensions, the name is free with each of them.
+  /** @param {string} name @param {string | string[]} [extension] */
   return (name, extension = '') => {
+    const extensions = Array.isArray(extension) ? extension : [extension];
     for (let n = 1; ; n++) {
       const candidate = n === 1 ? name : `${name} ${n}`;
-      if (!used.has(`${candidate}${extension}`.toLowerCase())) {
-        used.add(`${candidate}${extension}`.toLowerCase());
+      const taken = extensions.map(each => `${candidate}${each}`.toLowerCase());
+      if (taken.every(each => !used.has(each))) {
+        for (const each of taken) used.add(each);
         return candidate;
       }
     }
@@ -124,15 +129,15 @@ export function markdownFiles({ categories }, { describeReminder = plainReminder
     const listName = namer();
     for (const list of category.lists) {
       if (list.unavailable) continue;
-      if (!isNotesList(list)) {
-        files.push({ name: `${folder}/${listName(fileName(list.name, 'List'), '.md')}.md`, text: tasksFile(list, describeReminder) });
-        continue;
-      }
-      // A notes list is a folder, so its name may not be taken by a list's file, nor the other way round.
-      const notesFolder = listName(fileName(list.name, 'Notes'));
-      listName(notesFolder, '.md');
+      const notes = list.tasks.filter(isNote);
+      const tasks = list.tasks.filter(item => !isNote(item));
+      // The file and the folder of one list share its name, which no other list's file or folder may take.
+      const base = listName(fileName(list.name, 'List'), ['.md', '']);
+      if (tasks.length || !notes.length) files.push({ name: `${folder}/${base}.md`, text: tasksFile({ ...list, tasks }, describeReminder) });
+      if (!notes.length) continue;
+      const notesFolder = base;
       const name = namer();
-      for (const note of list.tasks) files.push({ name: `${folder}/${notesFolder}/${name(fileName(noteName(note), 'Note'), '.md')}.md`, text: noteFile(note) });
+      for (const note of notes) files.push({ name: `${folder}/${notesFolder}/${name(fileName(noteName(note), 'Note'), '.md')}.md`, text: noteFile(note) });
     }
   }
   return files;

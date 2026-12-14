@@ -2,7 +2,7 @@ import { escapeHTML as e } from './text.js';
 import { button, workspaceLimitHTML } from './view.js';
 
 // The one list picker. A new task's or note's sheet, a saved task's page and a note's page all open it to choose a
-// list in any category, of either kind: an item becomes a note in a notes list and a task in a task list.
+// list in any category. An item keeps its kind wherever it goes, since any list holds tasks and notes.
 export function listPickerHTML(id, title) {
   return `<dialog id="${id}" class="list-picker" aria-labelledby="${id}-title">
       <h2 id="${id}-title">${e(title)}</h2>

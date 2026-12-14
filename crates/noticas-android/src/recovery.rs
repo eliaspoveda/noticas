@@ -36,10 +36,20 @@ fn path(dir: &Path, account: &str) -> PathBuf {
 }
 
 pub fn read(dir: &Path, account: &str) -> Vec<RecoveryCopy> {
-    fs::read_to_string(path(dir, account))
+    let mut copies: Vec<RecoveryCopy> = fs::read_to_string(path(dir, account))
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    // TEMPORARY: copies kept when lists were for tasks or for notes (convert_workspace_notes_lists).
+    for copy in &mut copies {
+        if let Some(list) = copy.list.as_mut() {
+            noticas_core::model::convert_notes_list(list);
+        }
+        if let Some(ws) = copy.workspace.as_mut() {
+            noticas_core::model::convert_workspace_notes_lists(ws);
+        }
+    }
+    copies
 }
 
 fn write(dir: &Path, account: &str, copies: &[RecoveryCopy]) -> bool {
@@ -148,6 +158,27 @@ mod tests {
         assert!(own.tasks.iter().all(|t| list.tasks.iter().all(|o| o.id != t.id)));
         assert!(remove(&dir, "me", &id));
         assert!(summaries(&dir, "me").is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_copy_kept_from_a_notes_list_comes_back_as_notes() {
+        let dir = std::env::temp_dir().join(format!("noticas-recovery-{}", random_uuid()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut list = initial_state(Some("me")).categories[0].lists[0].clone();
+        assert!(!list.tasks.is_empty());
+        list.extra.insert("kind".into(), json!("notes"));
+        let ws = initial_state(Some("me"));
+        let mut ws_value = serde_json::to_value(&ws).unwrap();
+        ws_value["categories"][0]["lists"][0]["kind"] = json!("notes");
+        let old_ws: Workspace = serde_json::from_value(ws_value).unwrap();
+        assert!(keep(&dir, "me", &list, 5));
+        assert!(keep_workspace(&dir, "me", "device", "r1", &old_ws, 6));
+        for copy in read(&dir, "me") {
+            let l = copy.list.as_ref().unwrap_or_else(|| &copy.workspace.as_ref().unwrap().categories[0].lists[0]);
+            assert!(!l.extra.contains_key("kind"));
+            assert!(l.tasks.iter().all(noticas_core::model::is_note));
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 }

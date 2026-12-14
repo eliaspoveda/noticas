@@ -896,7 +896,6 @@ fn wave4_recovery_add_excludes_shared_categories_and_resolves_conflict_with_fres
     let kept_list = List {
         id: "rec-list-1".into(),
         name: "Recovered".into(),
-        kind: None,
         sort_order: None,
         tasks: vec![],
         shared_id: None,

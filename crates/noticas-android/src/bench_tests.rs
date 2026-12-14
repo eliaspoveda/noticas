@@ -64,6 +64,7 @@ pub(crate) fn build_large_fixture_workspace() -> (Workspace, Vec<String>, String
                     let broad = if global_item % 4 == 0 { " roadmap" } else { "" };
                     tasks.push(Item {
                         id: nid,
+                        kind: Some("note".to_string()),
                         title: format!("Note {ci}-{ni}: Architecture summary{selective}"),
                         details: format!(
                             "Detailed project notes for {cat_name} item {ni}.{broad} Includes UTF-16 check 🚀 and café notes.\n- Review metrics\n- Verify sync compatibility"
@@ -178,7 +179,6 @@ pub(crate) fn build_large_fixture_workspace() -> (Workspace, Vec<String>, String
             lists.push(List {
                 id: lid,
                 name: list_name,
-                kind: if is_notes { Some("notes".to_string()) } else { None },
                 sort_order: None,
                 tasks,
                 shared_id: None,

@@ -422,37 +422,41 @@ test('keeps task deleted from a list moved out of a concurrently deleted categor
   }
 });
 
-test('fits tasks to list kind when Notes<->Tasks conversion merges with concurrent items', () => {
-  const base = act(exampleWorkspace(), 'list.kind', { listId: 'today', kind: 'notes' });
-  const convertedToTasks = act(base, 'list.kind', { listId: 'today', kind: 'tasks' });
-  const addedUntitledNote = act(base, 'task.add', {
-    listId: 'today', id: 'note-1', title: '', details: 'First line becomes title\nRest of note',
-  });
-
-  const merged = mergeWorkspace(base, convertedToTasks, addedUntitledNote);
+test('each item takes the form of its own kind when turning it into a note or a task merges with concurrent edits', () => {
+  // One device turns a task into a note while the other gives it a reminder and a subtask.
+  const base = exampleWorkspace();
+  const turnedIntoNote = act(base, 'task.kind', { listId: 'today', taskId: 'draft', kind: 'note', now: 1_800_000_000_000 });
+  const remindedAndNested = act(
+    act(base, 'task.reminder', { listId: 'today', taskId: 'draft', reminder: { date: '2026-12-20' } }),
+    'task.subtask.add', { listId: 'today', taskId: 'draft', id: 'outline', title: 'Outline' },
+  );
+  const merged = mergeWorkspace(base, turnedIntoNote, remindedAndNested);
   assert.equal(merged.issues, undefined);
   assert.ok(merged.workspace, 'merge must succeed instead of failing validateState');
-  const todayList = merged.workspace.categories[0].lists.find(l => l.id === 'today');
-  assert.equal(todayList.kind, undefined);
-  const task = todayList.tasks.find(t => t.id === 'note-1');
+  const today = merged.workspace.categories[0].lists.find(l => l.id === 'today');
+  const note = today.tasks.find(t => t.id === 'draft');
+  assert.equal(note.kind, 'note');
+  assert.equal(note.reminder, undefined);
+  assert.equal(note.done, false);
+  // The subtask added under it stands on its own as a task.
+  const outline = today.tasks.find(t => t.id === 'outline');
+  assert.equal(outline.kind, undefined);
+  assert.equal(outline.parentId, undefined);
+  assert.equal(merged.workspace.version, 8);
+
+  // A note turned into a task on one device while the other empties its title: the task takes its first line.
+  const notesBase = act(exampleWorkspace(), 'task.add', {
+    listId: 'today', id: 'note-1', kind: 'note', title: 'Named', details: 'First line becomes title\nRest of note', now: 1_800_000_000_000,
+  });
+  const turnedIntoTask = act(notesBase, 'task.kind', { listId: 'today', taskId: 'note-1', kind: 'task' });
+  const untitled = act(notesBase, 'task.edit', { listId: 'today', taskId: 'note-1', title: '', details: 'First line becomes title\nRest of note' });
+  const mergedTask = mergeWorkspace(notesBase, turnedIntoTask, untitled);
+  assert.equal(mergedTask.issues, undefined);
+  assert.ok(mergedTask.workspace);
+  const task = mergedTask.workspace.categories[0].lists.find(l => l.id === 'today').tasks.find(t => t.id === 'note-1');
+  assert.equal(task.kind, undefined);
   assert.equal(task.title, 'First line becomes title');
   assert.equal(task.details, 'Rest of note');
   assert.equal(task.created, undefined);
   assert.equal(task.edited, undefined);
-
-  // Tasks -> Notes conversion concurrent with adding a task with reminder & reminder sort order.
-  const tasksBase = exampleWorkspace();
-  const convertedToNotes = act(tasksBase, 'list.kind', { listId: 'today', kind: 'notes' });
-  const addedTaskWithReminder = act(
-    act(tasksBase, 'list.sort', { listId: 'today', sortOrder: 'reminder' }),
-    'task.add', { listId: 'today', id: 'rem-task', title: 'Remind me', reminder: { date: '2026-12-20' } },
-  );
-  const mergedNotes = mergeWorkspace(tasksBase, convertedToNotes, addedTaskWithReminder);
-  assert.equal(mergedNotes.issues, undefined);
-  assert.ok(mergedNotes.workspace);
-  const notesList = mergedNotes.workspace.categories[0].lists.find(l => l.id === 'today');
-  assert.equal(notesList.kind, 'notes');
-  assert.equal(notesList.sortOrder, undefined);
-  const convertedNote = notesList.tasks.find(t => t.id === 'rem-task');
-  assert.equal(convertedNote.reminder, undefined);
 });

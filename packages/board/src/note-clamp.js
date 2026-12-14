@@ -1,8 +1,8 @@
-// Dynamic line clamping for notes lists: when a list has room, notes show more lines (or all of their text)
+// Dynamic line clamping for the notes in a list: when a list has room, notes show more lines (or all of their text)
 // instead of staying clamped at the default limit and leaving empty space below them.
 
 /**
- * Distributes the vertical space available in a notes list across its note cards' text blocks.
+ * Distributes the vertical space available in a list with notes across its note cards' text blocks.
  * Short notes stay unclamped (`null`); taller notes share the remaining budget equally down to `minLines`.
  * If everything fits unclamped, every note gets `null`.
  * @param {{
@@ -82,7 +82,7 @@ function applyNoteLines(elements, allocations) {
 }
 
 /**
- * Measures all eligible notes lists in one batched pass, then applies per-note line clamps so
+ * Measures all eligible lists with notes in one batched pass, then applies per-note line clamps so
  * lists use available vertical room without forcing scroll. Returns the set of `.list-content`
  * elements whose clamp styles actually changed.
  * @param {HTMLElement[]} bodies
@@ -97,7 +97,8 @@ export function updateNoteClamps(bodies) {
   const targets = [];
   for (const body of bodies) {
     const list = body.parentElement;
-    if (!list || list.dataset.kind !== 'notes') continue;
+    // Only a list holding notes has notes to clamp.
+    if (!list?.querySelector('.task-list > .note')) continue;
     if (list.querySelector('.note-editing, .task-draft')) continue;
     const content = /** @type {HTMLElement | null} */ (body.querySelector('.list-content'));
     if (!content) continue;

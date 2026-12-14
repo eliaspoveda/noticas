@@ -76,8 +76,15 @@ pub fn open_workspace(folder: &Path, config: &ServerConfig) -> Result<OpenWorksp
     let reachable = unlocked.reachable;
 
     let kv_key = sync_kv_key(&account.id);
-    let local_rec: Option<SyncRecord> =
+    let mut local_rec: Option<SyncRecord> =
         read_workspace_kv(folder, &kv_key).and_then(|s| serde_json::from_str(&s).ok());
+    // TEMPORARY: lists once were for tasks or for notes (convert_workspace_notes_lists).
+    if let Some(rec) = local_rec.as_mut() {
+        noticas_core::model::convert_workspace_notes_lists(&mut rec.workspace);
+        if let Some(base) = rec.base.as_mut() {
+            noticas_core::model::convert_workspace_notes_lists(&mut base.workspace);
+        }
+    }
     let mut notices = Vec::new();
     let mut synced = false;
 

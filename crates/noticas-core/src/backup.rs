@@ -1,7 +1,7 @@
 use crate::crypto::{is_uuid_lower, MAX_WORKSPACE_BYTES};
 use crate::error::{CoreError, CoreResult, WorkspaceLimitDetail};
 use crate::model::{
-    group_tasks, is_notes_list, is_shared_category, is_shared_list, normalize_workspace,
+    group_tasks, is_note, is_shared_category, is_shared_list, normalize_workspace,
     stamp_version, workspace_images, Category, List, TrashEntry, Workspace, WORKSPACE_VERSION,
 };
 use crate::reminders::epoch_ms_to_ymd_hm;
@@ -965,45 +965,15 @@ where
             if list.unavailable.is_some() {
                 continue;
             }
+            // A list's tasks are one file and its notes a folder of the same name, which no other list's file or
+            // folder may take (markdown-export.js).
             let base_list = sanitize_md_filename(&list.name, "List");
-            if is_notes_list(list) {
-                let notes_dir = unique_name(&mut used_lists, &base_list);
-                used_lists.insert(format!("{}.md", notes_dir.to_lowercase()));
-                let mut used_notes: HashSet<String> = HashSet::new();
-                for note in &list.tasks {
-                    let base_note = sanitize_md_filename(&crate::model::item_name(note), "Note");
-                    let note_name = unique_name(&mut used_notes, &base_note);
-                    let mut md = String::new();
-                    if !note.title.is_empty() {
-                        md.push_str(&format!("# {}\n\n", md_inline(&note.title)));
-                    }
-                    if !note.details.is_empty() {
-                        md.push_str(&note.details);
-                        md.push('\n');
-                    }
-                    if let Some(ref imgs) = note.images {
-                        for img in imgs {
-                            if !used_images.contains_key(&img.id) {
-                                let data = if is_starter_image(img) {
-                                    Some(STARTER_IMAGE_BYTES.to_vec())
-                                } else {
-                                    load_image(&img.id)
-                                };
-                                if let Some(b) = data {
-                                    used_images.insert(img.id.clone(), b);
-                                }
-                            }
-                            if used_images.contains_key(&img.id) {
-                                md.push_str(&format!("\n![](../../images/{}.jpg)\n", img.id));
-                            }
-                        }
-                    }
-                    files.push((format!("{cat_dir}/{notes_dir}/{note_name}.md"), md.into_bytes()));
-                }
-            } else {
-                let list_file = unique_name(&mut used_lists, &base_list);
+            let notes: Vec<&crate::model::Item> = list.tasks.iter().filter(|t| is_note(t)).collect();
+            let tasks: Vec<crate::model::Item> = list.tasks.iter().filter(|t| !is_note(t)).cloned().collect();
+            let base = unique_name_with(&mut used_lists, &base_list, &[".md", ""]);
+            if !tasks.is_empty() || notes.is_empty() {
                 let mut md = format!("# {}\n\n", md_inline(&list.name));
-                let grouped = group_tasks(&list.tasks);
+                let grouped = group_tasks(&tasks);
                 for item in grouped.active.into_iter().chain(grouped.completed.into_iter()) {
                     let indent = if grouped.parents.contains_key(&item.id) {
                         "  "
@@ -1047,7 +1017,40 @@ where
                         }
                     }
                 }
-                files.push((format!("{cat_dir}/{list_file}.md"), md.into_bytes()));
+                files.push((format!("{cat_dir}/{base}.md"), md.into_bytes()));
+            }
+            if !notes.is_empty() {
+                let mut used_notes: HashSet<String> = HashSet::new();
+                for note in &notes {
+                    let base_note = sanitize_md_filename(&crate::model::item_name(note), "Note");
+                    let note_name = unique_name(&mut used_notes, &base_note);
+                    let mut md = String::new();
+                    if !note.title.is_empty() {
+                        md.push_str(&format!("# {}\n\n", md_inline(&note.title)));
+                    }
+                    if !note.details.is_empty() {
+                        md.push_str(&note.details);
+                        md.push('\n');
+                    }
+                    if let Some(ref imgs) = note.images {
+                        for img in imgs {
+                            if !used_images.contains_key(&img.id) {
+                                let data = if is_starter_image(img) {
+                                    Some(STARTER_IMAGE_BYTES.to_vec())
+                                } else {
+                                    load_image(&img.id)
+                                };
+                                if let Some(b) = data {
+                                    used_images.insert(img.id.clone(), b);
+                                }
+                            }
+                            if used_images.contains_key(&img.id) {
+                                md.push_str(&format!("\n![](../../images/{}.jpg)\n", img.id));
+                            }
+                        }
+                    }
+                    files.push((format!("{cat_dir}/{base}/{note_name}.md"), md.into_bytes()));
+                }
             }
         }
     }
@@ -1061,6 +1064,20 @@ where
     }
     let slices: Vec<(&str, &[u8])> = files.iter().map(|(k, v)| (k.as_str(), v.as_slice())).collect();
     zip_files(&slices, now_ms)
+}
+
+/// A name free with each of `extensions`, taking it with all of them (markdown-export.js namer).
+fn unique_name_with(used: &mut HashSet<String>, base: &str, extensions: &[&str]) -> String {
+    let mut n = 1usize;
+    loop {
+        let candidate = if n == 1 { base.to_string() } else { format!("{base} {n}") };
+        let taken: Vec<String> = extensions.iter().map(|e| format!("{candidate}{e}").to_lowercase()).collect();
+        if taken.iter().all(|t| !used.contains(t)) {
+            used.extend(taken);
+            return candidate;
+        }
+        n += 1;
+    }
 }
 
 fn unique_name(used: &mut HashSet<String>, base: &str) -> String {
@@ -1132,9 +1149,6 @@ pub fn shared_lists_for_backup(board: &Workspace) -> Vec<Value> {
             let mut entry = Map::new();
             entry.insert("sharedId".to_string(), Value::String(list.shared_id.clone().unwrap_or_default()));
             entry.insert("name".to_string(), Value::String(list.name.clone()));
-            if is_notes_list(list) {
-                entry.insert("kind".to_string(), Value::String("notes".to_string()));
-            }
             entry.insert("category".to_string(), Value::String(cat.name.clone()));
             entry.insert("tasks".to_string(), serde_json::to_value(without_stamps(&list.tasks)).unwrap_or(Value::Array(Vec::new())));
             out.push(Value::Object(entry));
@@ -1152,15 +1166,19 @@ pub fn read_shared_backup_lists(value: Option<&Value>) -> Vec<Value> {
     for entry in arr.iter().take(MAX_SHARED_IN_BACKUP) {
         let Some(obj) = entry.as_object() else { continue };
         let Some(name) = obj.get("name").and_then(|v| v.as_str()) else { continue };
-        let Some(tasks) = obj.get("tasks").and_then(|v| serde_json::from_value::<Vec<crate::model::Item>>(v.clone()).ok()) else {
+        let Some(mut tasks) = obj.get("tasks").and_then(|v| serde_json::from_value::<Vec<crate::model::Item>>(v.clone()).ok()) else {
             continue;
         };
-        let notes = obj.get("kind").and_then(|v| v.as_str()) == Some("notes");
+        // TEMPORARY: a backup made when lists were for tasks or for notes (convert_workspace_notes_lists).
+        if obj.get("kind").and_then(|v| v.as_str()) == Some("notes") {
+            for item in &mut tasks {
+                crate::model::mark_note(item);
+            }
+        }
         let name = if name.trim().is_empty() { "List" } else { name };
         let list = List {
             id: crate::seeded::random_uuid(),
             name: crate::model::truncate_utf16(name, crate::model::LIST_NAME_LIMIT),
-            kind: notes.then(|| "notes".to_string()),
             sort_order: None,
             tasks: without_stamps(&tasks),
             shared_id: None,
@@ -1178,9 +1196,6 @@ pub fn read_shared_backup_lists(value: Option<&Value>) -> Vec<Value> {
             clean.insert("sharedId".to_string(), Value::String(sid.to_string()));
         }
         clean.insert("name".to_string(), Value::String(name.to_string()));
-        if notes {
-            clean.insert("kind".to_string(), Value::String("notes".to_string()));
-        }
         clean.insert(
             "category".to_string(),
             Value::String(obj.get("category").and_then(|v| v.as_str()).unwrap_or("").to_string()),
@@ -1234,7 +1249,6 @@ fn own_copy(entry: &Value) -> Option<List> {
     Some(List {
         id: crate::seeded::random_uuid(),
         name: from_backup_name(entry.get("name")?.as_str()?),
-        kind: (entry.get("kind").and_then(|v| v.as_str()) == Some("notes")).then(|| "notes".to_string()),
         sort_order: None,
         tasks,
         shared_id: None,

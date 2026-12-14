@@ -41,20 +41,22 @@ import java.util.function.Consumer;
  * (Tablet Mode) matching `packages/board/src/view.js` & `styles.css`:
  * - Each list page owns its own SwipeRefreshLayout + vertical RecyclerView (SingleListAdapter) with DiffUtil
  *   and vertical ItemTouchHelper drag-to-reorder.
- * - Tasks share one contiguous sharp 0dp `--surface` card; Completed tasks sit in a separate sharp `--surface`
- *   card below with a rotating triangle chevron and no text strikethrough.
- * - Notes render as individual sharp 0dp `--surface` cards separated by 8dp `--paper` gaps.
+ * - A list's open items show in its order: consecutive tasks share one contiguous sharp 0dp `--surface` card, and
+ *   every note is a sharp 0dp `--surface` card of its own, so a note always has an 8dp `--paper` gap after it.
+ * - Completed tasks sit in a separate sharp `--surface` card at the bottom with a rotating triangle chevron and no
+ *   text strikethrough.
  */
 final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
     interface Listener {
-        void onListMenu(View anchor, String listId, String listName, boolean isNotes, boolean isShared);
+        void onListMenu(View anchor, String listId, String listName, boolean isShared);
         void onListShare(String listId);
         /** The list named in place: name is null when cancelled, or the new name (maybe unchanged). */
         void onRenameFinished(String listId, String name);
-        void onQuickAdd(String listId, boolean isNotes);
+        /** The list's Add task (note false) or Add note (note true). */
+        void onQuickAdd(String listId, boolean note);
         /** A box was ticked or unticked; its motion has started, and the last subtask ticks `lastTickMs` from now. */
         void onToggleTask(String taskId, boolean completing, long lastTickMs);
-        void onOpenItem(String listId, String taskId, boolean isNotes);
+        void onOpenItem(String listId, String taskId, boolean note);
         /** The reminder chip on a task opens the reminder picker (reminderChipHTML's task.reminder). */
         void onReminderChip(String taskId);
         /** An image on a card opens the viewer at that image. */
@@ -338,7 +340,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         JSONObject list = lists.get(position);
         String listId = list.optString("id");
         String listName = list.optString("name", "List");
-        boolean isNotes = "notes".equals(list.optString("kind"));
         boolean isShared = !list.optString("sharedId").isEmpty();
 
         ViewGroup.LayoutParams lp = h.page.getLayoutParams();
@@ -359,7 +360,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
         if (tabletMode) {
             h.tabletHead.setVisibility(View.VISIBLE);
-            bindTabletHeader(ctx, h.tabletHead, listId, listName, isNotes, isShared);
+            bindTabletHeader(ctx, h.tabletHead, listId, listName, isShared);
             h.rv.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 24));
         } else if (listId.equals(renamingListId)) {
             h.tabletHead.setVisibility(View.VISIBLE);
@@ -370,8 +371,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         } else {
             h.tabletHead.setVisibility(View.GONE);
             if (h.tabletHead.getChildCount() > 0) h.tabletHead.removeAllViews();
-            // 16dp top padding below list-tabs hairline, 12dp board gutter, 96dp bottom clearance above FAB
-            h.rv.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 96));
+            // 16dp top padding below list-tabs hairline, 12dp board gutter, 168dp bottom clearance above the two
+            // stacked add buttons
+            h.rv.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 168));
         }
 
         if (h.boundListId != null && !h.boundListId.equals(listId) && pagesByList.get(h.boundListId) == h.listAdapter) {
@@ -522,7 +524,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
     }
 
     private void bindTabletHeader(
-            Context ctx, LinearLayout head, String listId, String listName, boolean isNotes, boolean isShared) {
+            Context ctx, LinearLayout head, String listId, String listName, boolean isShared) {
         head.removeAllViews();
         LinearLayout titleRow = new LinearLayout(ctx);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -551,37 +553,52 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         menu.setContentDescription("List options");
         menu.setOnClickListener(v -> {
             if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            listener.onListMenu(v, listId, listName, isNotes, isShared);
+            listener.onListMenu(v, listId, listName, isShared);
         });
         titleRow.addView(menu, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
         head.addView(titleRow);
 
-        // Tablet Add task / Add note button (.list-add-row, sharp 44dp --surface card)
+        // Tablet Add task and Add note buttons (.list-add-row, sharp 44dp --surface cards side by side, 8dp apart)
         LinearLayout addRow = new LinearLayout(ctx);
         addRow.setOrientation(LinearLayout.HORIZONTAL);
-        addRow.setGravity(Gravity.CENTER_VERTICAL);
-        addRow.setBackgroundColor(palette.surface);
-        addRow.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 12), 0);
-        addRow.setMinimumHeight(UiStyle.dp(ctx, 44));
-        addRow.setOnClickListener(v -> {
-            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            listener.onQuickAdd(listId, isNotes);
-        });
-
-        NoticasIcons.IconView plus = new NoticasIcons.IconView(ctx, "plus", 18f, palette.quietIcon);
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
-        ilp.rightMargin = UiStyle.dp(ctx, 12);
-        addRow.addView(plus, ilp);
-
-        TextView addLabel = new TextView(ctx);
-        addLabel.setText(isNotes ? "Add note" : "Add task");
-        addLabel.setTypeface(fonts.regular);
-        addLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        addLabel.setTextColor(palette.quietIcon);
-        addRow.addView(addLabel);
+        addRow.addView(addButton(ctx, listId, "plus", "Task", false),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        nlp.leftMargin = UiStyle.dp(ctx, 8);
+        addRow.addView(addButton(ctx, listId, "plus", "Note", true), nlp);
 
         head.addView(addRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 44)));
+    }
+
+    private LinearLayout addButton(Context ctx, String listId, String icon, String label, boolean note) {
+        LinearLayout button = new LinearLayout(ctx);
+        button.setOrientation(LinearLayout.HORIZONTAL);
+        button.setGravity(Gravity.CENTER_VERTICAL);
+        button.setBackgroundColor(palette.surface);
+        button.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 12), 0);
+        button.setMinimumHeight(UiStyle.dp(ctx, 44));
+        // The label is the kind alone, beside a plus; screen readers hear what it does.
+        button.setContentDescription(note ? "Add note" : "Add task");
+        button.setOnClickListener(v -> {
+            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            listener.onQuickAdd(listId, note);
+        });
+
+        NoticasIcons.IconView plus = new NoticasIcons.IconView(ctx, icon, 18f, palette.quietIcon);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
+        ilp.rightMargin = UiStyle.dp(ctx, 12);
+        button.addView(plus, ilp);
+
+        TextView addLabel = new TextView(ctx);
+        addLabel.setText(label);
+        addLabel.setTypeface(fonts.regular);
+        addLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        addLabel.setTextColor(palette.quietIcon);
+        addLabel.setSingleLine(true);
+        addLabel.setEllipsize(TextUtils.TruncateAt.END);
+        button.addView(addLabel);
+        return button;
     }
 
     static final class PageHolder extends RecyclerView.ViewHolder {
@@ -829,23 +846,32 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             else recycler.scrollToPosition(pos);
         }
 
-        // .list-cleared .cleared-card: a band of accent light sweeps across the open tasks' card (480ms from 34ms),
-        // then the card glows at its edge and surface (700ms from 244ms, peaking at 12%).
+        // .list-cleared .cleared-card: a band of accent light sweeps across the open tasks' cards (480ms from 34ms),
+        // then each card glows at its edge and surface (700ms from 244ms, peaking at 12%). Notes between the cards
+        // are left as they are.
         void celebrate() {
             if (recycler == null || !recycler.isAttachedToWindow()) return;
+            List<android.graphics.Rect> cards = new ArrayList<>();
             android.graphics.Rect card = null;
             for (Row r : rows) {
                 if (r.type == ITEM_COMPLETED_HEADER) break;
+                if (r.type != ITEM_TASK || r.firstInGroup) {
+                    if (card != null) cards.add(card);
+                    card = null;
+                }
                 if (r.type != ITEM_TASK) continue;
                 View v = rowViews.get(r.taskId);
                 if (v == null || !v.isAttachedToWindow()) continue;
-                android.graphics.Rect b = new android.graphics.Rect(0, 0, v.getWidth(), v.getHeight());
+                // From the card's face down, past the gap above a card that opens after a note (as fillCard).
+                View face = v instanceof ViewGroup && ((ViewGroup) v).getChildCount() > 0 ? ((ViewGroup) v).getChildAt(0) : v;
+                int faceTop = face == v ? 0 : Math.max(0, Math.min(face.getTop(), v.getHeight()));
+                android.graphics.Rect b = new android.graphics.Rect(0, faceTop, v.getWidth(), v.getHeight());
                 recycler.offsetDescendantRectToMyCoords(v, b);
                 if (card == null) card = b;
                 else card.union(b);
             }
-            if (card == null) return;
-            final android.graphics.Rect area = card;
+            if (card != null) cards.add(card);
+            if (cards.isEmpty()) return;
             float density = recycler.getResources().getDisplayMetrics().density;
             int accent = palette.accent;
             final float[] now = {0f};
@@ -854,6 +880,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 final android.view.animation.PathInterpolator inOut = new android.view.animation.PathInterpolator(.42f, 0f, .58f, 1f);
                 final android.view.animation.PathInterpolator out = new android.view.animation.PathInterpolator(0f, 0f, .58f, 1f);
                 @Override public void draw(@NonNull android.graphics.Canvas c) {
+                    for (android.graphics.Rect area : cards) drawCard(c, area);
+                }
+                private void drawCard(android.graphics.Canvas c, android.graphics.Rect area) {
                     float t = now[0];
                     c.save();
                     c.clipRect(area);
@@ -1005,7 +1034,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 String listId = currentList.optString("id");
                 String listName = currentList.optString("name", "List");
                 String listSharedId = currentList.optString("sharedId", "");
-                boolean isNotes = "notes".equals(currentList.optString("kind"));
                 JSONObject sh = currentList.optJSONObject("shared");
                 boolean isViewer = sh != null && sh.optBoolean("viewer", false);
                 String unavailable = currentList.optString("unavailable", "");
@@ -1018,31 +1046,34 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     next.add(new Row(ITEM_EMPTY, "unav:" + listId, listId, listSharedId, isViewer,
                             true, true, false, "", msg, "", false, false, "", false, false, null, 0, false));
                 } else {
-                    // In the list's own order (TaskOrder mirrors the web's sortedTaskGroups and notesInOrder).
-                    TaskOrder.Groups groups = isNotes ? null : TaskOrder.sortedTaskGroups(currentList);
-                    List<JSONObject> open = isNotes ? TaskOrder.notesInOrder(currentList) : groups.active;
-                    List<JSONObject> completed = isNotes ? new ArrayList<>() : groups.completed;
-                    java.util.Map<String, String> parents = isNotes ? new java.util.HashMap<>() : groups.parents;
+                    // In the list's own order (TaskOrder mirrors the web's sortedTaskGroups).
+                    TaskOrder.Groups groups = TaskOrder.sortedTaskGroups(currentList);
+                    List<JSONObject> open = groups.active;
+                    List<JSONObject> completed = groups.completed;
+                    java.util.Map<String, String> parents = groups.parents;
 
                     if (open.isEmpty() && completed.isEmpty()) {
                         String emptyMsg;
-                        if (isNotes) emptyMsg = "No notes in “" + listName + "” yet.";
-                        else if (!workspaceHasAnyTasks) emptyMsg = "Nothing here yet. Add a task to get started.";
-                        else emptyMsg = "No tasks in “" + listName + "” yet.";
+                        if (!workspaceHasAnyTasks) emptyMsg = "Nothing here yet. Add a task to get started.";
+                        else emptyMsg = "No tasks or notes in “" + listName + "” yet.";
                         next.add(new Row(ITEM_EMPTY, "empty:" + listId, listId, listSharedId, isViewer,
                                 true, true, false, "", emptyMsg, "", false, false, "", false, false, null, 0, false));
-                    } else if (isNotes) {
-                        for (int i = 0; i < open.size(); i++) {
-                            JSONObject n = open.get(i);
-                            next.add(new Row(ITEM_NOTE, "note:" + n.optString("id"), listId, listSharedId, isViewer,
-                                    true, true, i > 0, n.optString("id"),
-                                    n.optString("title", ""), n.optString("details", ""),
-                                    false, false, "", false, false, n.optJSONArray("images"), 0, false));
-                        }
                     } else {
+                        // Consecutive tasks share one card; every note is a card of its own. So a note always has a
+                        // gap before and after it, and a task opens a card only after a note (or at the top).
                         for (int i = 0; i < open.size(); i++) {
+                            JSONObject item = open.get(i);
+                            boolean afterNote = i > 0 && TaskOrder.isNote(open.get(i - 1));
+                            if (TaskOrder.isNote(item)) {
+                                next.add(new Row(ITEM_NOTE, "note:" + item.optString("id"), listId, listSharedId, isViewer,
+                                        true, true, i > 0, item.optString("id"),
+                                        item.optString("title", ""), item.optString("details", ""),
+                                        false, false, "", false, false, item.optJSONArray("images"), 0, false));
+                                continue;
+                            }
+                            boolean beforeNote = i + 1 < open.size() && TaskOrder.isNote(open.get(i + 1));
                             next.add(buildTaskRow(listId, listSharedId, isViewer,
-                                    i == 0, i == open.size() - 1, false, open.get(i), nowMs, parents));
+                                    i == 0 || afterNote, i == open.size() - 1 || beforeNote, afterNote, item, nowMs, parents));
                         }
                         if (!completed.isEmpty()) {
                             boolean expanded = expandedCompleted.contains(listId);
@@ -1182,14 +1213,18 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             return k >= 0 ? open.get(k).taskId : null;
         }
 
-        // note-clamp.js: a notes list shares its height among its notes' text. Notes that fit show whole; when they
-        // don't all fit, the taller ones share what's left equally, never below 6 lines. -1 means unclamped.
+        // note-clamp.js: a list shares its height among its notes' text, after what its other rows take. Notes that
+        // fit show whole; when they don't all fit, the taller ones share what's left equally, never below 6 lines.
+        // -1 means unclamped.
         private java.util.Map<String, Integer> noteLines = new java.util.HashMap<>();
         private boolean watchingSize;
 
         private void updateNoteClamps() {
             RecyclerView rv = recycler;
-            if (rv == null || currentList == null || !"notes".equals(currentList.optString("kind"))) return;
+            if (rv == null || currentList == null) return;
+            boolean anyNote = false;
+            for (Row row : rows) if (row.type == ITEM_NOTE) { anyNote = true; break; }
+            if (!anyNote) return;
             if (!watchingSize) {
                 watchingSize = true;
                 rv.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -1212,8 +1247,15 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             List<String> ids = new ArrayList<>();
             List<Integer> textHeights = new ArrayList<>();
             int total = 0, totalText = 0;
-            for (Row row : rows) {
-                if (row.type != ITEM_NOTE) continue;
+            RecyclerView.LayoutManager lm = rv.getLayoutManager();
+            for (int pos = 0; pos < rows.size(); pos++) {
+                Row row = rows.get(pos);
+                if (row.type != ITEM_NOTE) {
+                    // Tasks and the Completed header keep their height: as drawn, or a row's least before then.
+                    View v = lm != null ? lm.findViewByPosition(pos) : null;
+                    total += v != null && v.getHeight() > 0 ? v.getHeight() : UiStyle.dp(ctx, 48);
+                    continue;
+                }
                 int card = UiStyle.dp(ctx, 32) + (row.topGap ? UiStyle.dp(ctx, 8) : 0);
                 if (!row.title.isEmpty()) card += layoutHeight(Links.linkify(ctx, row.title, titlePaint.getTextSize(), 0), titlePaint, w, UiStyle.dp(ctx, 3));
                 if (row.images != null && row.images.length() > 0) card += UiStyle.dp(ctx, 128);
@@ -1432,7 +1474,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
             if (row.type == ITEM_SLOT) {
                 View slot = new View(ctx);
-                slot.setBackgroundColor(palette.surface);
+                // A gap, the page showing through, as where a task dragged within its list will land.
+                slot.setBackgroundColor(palette.background);
                 h.root.addView(slot, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                         Math.max(UiStyle.dp(ctx, 48), row.completedCount)));
             } else if (row.type == ITEM_EMPTY) {
@@ -1611,8 +1654,11 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 UiStyle.noteCard(v, row.taskId);
                 listener.onOpenItem(row.listId, row.taskId, false);
             });
-            root.addView(slice, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            // A task card that opens after a note sits 8dp below it, as notes sit apart.
+            if (row.topGap) lp.topMargin = UiStyle.dp(ctx, 8);
+            root.addView(slice, lp);
         }
 
         private void bindNoteCard(Context ctx, LinearLayout root, Row row) {
@@ -1693,7 +1739,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             hdr.addView(chevron, clp);
 
             TextView label = new TextView(ctx);
-            label.setText("Completed (" + row.completedCount + ")");
+            label.setText("Completed tasks (" + row.completedCount + ")");
             label.setTypeface(fonts.regular);
             label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             label.setTextColor(palette.quietIcon);
@@ -1814,7 +1860,18 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             if (pos < 0 || pos >= rows.size()) return false;
             Row r = rows.get(pos);
             return (r.type == ITEM_TASK || r.type == ITEM_NOTE) && (!r.done || r.type == ITEM_TASK) && !r.isViewer
-                    && !doneWithSubtasks(pos);
+                    && !doneWithSubtasks(pos) && !sortsItem(r);
+        }
+
+        // Whether the list keeps a row from being put in place by hand (app.js sortsItem): a sorted list does, except
+        // that one sorted by reminder keeps its notes in their own order, after its tasks.
+        private boolean sortsItem(Row r) {
+            String order = TaskOrder.sortOrderOf(currentList);
+            return !"manual".equals(order) && !(r.type == ITEM_NOTE && "reminder".equals(order));
+        }
+
+        private boolean sortedByReminder() {
+            return "reminder".equals(TaskOrder.sortOrderOf(currentList));
         }
 
         // A completed parent stays in Completed with its subtasks; reopening it alone would split them.
@@ -1922,7 +1979,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     int pos = vh.getAdapterPosition();
                     if (pos < 0 || pos >= rows.size()) return 0;
                     Row r = rows.get(pos);
-                    if ((r.type != ITEM_TASK && r.type != ITEM_NOTE) || r.isViewer) return 0;
+                    if ((r.type != ITEM_TASK && r.type != ITEM_NOTE) || r.isViewer || sortsItem(r)) return 0;
                     if (r.done && (r.type != ITEM_TASK || doneWithSubtasks(pos))) return 0;
                     // A completed task can be dragged out of Completed to reopen it.
                     int sideways = r.type == ITEM_TASK && !r.done ? ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT : 0;
@@ -2012,6 +2069,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         applyShape(v);
                         if (f < 1f) rv.postInvalidateOnAnimation();
                         fillCard(c, rv);
+                        drawSlot(c, vh.itemView);
                         super.onChildDraw(c, rv, vh, landFromX + (landGoalX - landFromX) * e, dY, actionState, isActive);
                         return;
                     }
@@ -2038,15 +2096,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                             if (hapticsEnabled) rv.performHapticFeedback(UiStyle.haptic("slot"));
                         }
                     }
-                    // .task-drop-placeholder: the slot it will land in stays in the card's surface, only emptied.
-                    View item = vh.itemView;
-                    View face = item instanceof ViewGroup && ((ViewGroup) item).getChildCount() > 0
-                            ? ((ViewGroup) item).getChildAt(0) : item;
+                    // .task-drop-placeholder: the slot it will land in is a gap in its card, the page showing through
+                    // as it does between cards.
                     fillCard(c, rv);
-                    slotPaint.setColor(palette.surface);
-                    float fl = face == item ? item.getLeft() : item.getLeft() + face.getLeft();
-                    float ft = face == item ? item.getTop() : item.getTop() + face.getTop();
-                    c.drawRect(fl, ft, fl + face.getWidth(), ft + face.getHeight(), slotPaint);
+                    drawSlot(c, vh.itemView);
                     // The card stays under the finger, sideways too, and keeps the shape it was picked up with until
                     // it lands; the arrow in the slot shows where it will nest.
                     super.onChildDraw(c, rv, vh, dX, dY, actionState, isActive);
@@ -2169,26 +2222,53 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
                 // The rows making way slide apart for a moment; the card's surface stays under them, so the page
                 // never shows through between them, as on the web, where the rows move inside the card.
+                // Each card of tasks is filled on its own: the gaps around the notes between them stay the page's.
+                // The slot under the lifted row, over its card's face, until the row has landed in it.
+                private void drawSlot(Canvas c, View item) {
+                    if (dragRow == null || dragRow.type != ITEM_TASK) return;
+                    View face = item instanceof ViewGroup && ((ViewGroup) item).getChildCount() > 0
+                            ? ((ViewGroup) item).getChildAt(0) : item;
+                    slotPaint.setColor(palette.background);
+                    float fl = face == item ? item.getLeft() : item.getLeft() + face.getLeft();
+                    float ft = face == item ? item.getTop() : item.getTop() + face.getTop();
+                    c.drawRect(fl, ft, fl + face.getWidth(), ft + face.getHeight(), slotPaint);
+                }
+
                 private void fillCard(Canvas c, RecyclerView rv) {
                     if (dragRow == null || dragRow.type != ITEM_TASK) return;
-                    float top = Float.MAX_VALUE, bottom = -Float.MAX_VALUE, left = 0, right = 0;
+                    java.util.TreeMap<Integer, View> shown = new java.util.TreeMap<>();
                     for (int k = 0; k < rv.getChildCount(); k++) {
                         View child = rv.getChildAt(k);
                         int pos = rv.getChildAdapterPosition(child);
-                        if (pos < 0 || pos >= rows.size()) continue;
+                        if (pos >= 0 && pos < rows.size()) shown.put(pos, child);
+                    }
+                    float top = Float.MAX_VALUE, bottom = -Float.MAX_VALUE, left = 0, right = 0;
+                    int last = -2;
+                    slotPaint.setColor(palette.surface);
+                    for (java.util.Map.Entry<Integer, View> e : shown.entrySet()) {
+                        int pos = e.getKey();
+                        View child = e.getValue();
                         Row r = rows.get(pos);
-                        if (r.type != ITEM_TASK || r.done != dragRow.done || !r.listId.equals(dragRow.listId)) continue;
+                        boolean inCard = r.type == ITEM_TASK && r.done == dragRow.done && r.listId.equals(dragRow.listId);
+                        // A card ends at a row that isn't one of its tasks, or where a task opens a card after a note.
+                        if (!inCard || pos != last + 1 || (r.topGap && r != dragRow)) {
+                            if (top < bottom && right > left) c.drawRect(left, top, right, bottom, slotPaint);
+                            top = Float.MAX_VALUE;
+                            bottom = -Float.MAX_VALUE;
+                        }
+                        last = inCard ? pos : -2;
+                        if (!inCard) continue;
                         View face = child instanceof ViewGroup && ((ViewGroup) child).getChildCount() > 0
                                 ? ((ViewGroup) child).getChildAt(0) : child;
                         float ty = child == draggedView ? 0f : child.getTranslationY();
-                        top = Math.min(top, Math.min(child.getTop(), child.getTop() + ty));
+                        // From the card's face down, past the gap above a card that opens after a note.
+                        int faceTop = child.getTop() + (face == child ? 0 : face.getTop());
+                        top = Math.min(top, Math.min(faceTop, faceTop + ty));
                         bottom = Math.max(bottom, Math.max(child.getBottom(), child.getBottom() + ty));
                         left = child.getLeft() + (face == child ? 0 : face.getLeft());
                         right = left + face.getWidth();
                     }
-                    if (top >= bottom || right <= left) return;
-                    slotPaint.setColor(palette.surface);
-                    c.drawRect(left, top, right, bottom, slotPaint);
+                    if (top < bottom && right > left) c.drawRect(left, top, right, bottom, slotPaint);
                 }
 
                 @Override
@@ -2235,6 +2315,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                             && Math.abs(to - from) == 1;
                     boolean amongDone = target.done && target.type == ITEM_TASK && dragRow != null && dragRow.done;
                     if (!crossing && !amongDone && ((target.type != ITEM_TASK && target.type != ITEM_NOTE) || target.done)) return false;
+                    // Sorted by reminder, the notes keep their own order after the tasks: a note moves among notes.
+                    if (sortedByReminder() && dragRow != null && dragRow.type == ITEM_NOTE && target.type != ITEM_NOTE) return false;
                     if (dragFrom == -1) dragFrom = from;
                     dragTo = to;
                     if (hapticsEnabled) rv.performHapticFeedback(UiStyle.haptic(crossing ? "step" : "slot"));
@@ -2302,7 +2384,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         }
                         if (!stillDone && dragFrom != -1 && dragTo != -1 && dragFrom != dragTo) {
                             String parent = computeTarget(at, rv.getContext());
-                            Row prev = isOpenTask(at - 1) ? rows.get(at - 1) : null;
+                            // Let go below a note, it reopens after that note.
+                            Row prev = isOpenTask(at - 1) || (at > 0 && rows.get(at - 1).type == ITEM_NOTE)
+                                    ? rows.get(at - 1) : null;
                             if (hapticsEnabled) vh.itemView.performHapticFeedback(UiStyle.haptic("confirm"));
                             listener.onReopenByDrag(moved.taskId, moved.listId, prev != null ? prev.taskId : null,
                                     parent != null ? parent : "");
@@ -2323,9 +2407,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         return;
                     }
                     String parent = computeTarget(at, rv.getContext());
-                    // A parent moves as a group: dropped between another parent and its subtasks, it goes past them.
+                    // A parent moves as a group: dropped between another parent and its subtasks, it goes past them. So
+                    // does a note, which never comes between a task and its subtasks.
                     int anchor = at - 1;
-                    if (!carried.isEmpty() && isOpenTask(at + 1) && rows.get(at + 1).isSubtask) {
+                    if ((!carried.isEmpty() || moved.type == ITEM_NOTE) && isOpenTask(at + 1) && rows.get(at + 1).isSubtask) {
                         boolean down = dragFrom != -1 && at > dragFrom;
                         if (down) {
                             anchor = at + 1;
@@ -2374,6 +2459,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         if (hapticsEnabled) vh.itemView.performHapticFeedback(HapticFeedbackConstants.GESTURE_END);
                         String parentArg = moved.type == ITEM_TASK ? (parent != null ? parent : "") : null;
                         Row prev = anchor >= 0 && anchor < rows.size() ? rows.get(anchor) : null;
+                        // Sorted by reminder, the tasks shown above the notes needn't be before them in the list's
+                        // own order: the first note goes first, and the others after the note above them.
+                        if (moved.type == ITEM_NOTE && sortedByReminder() && prev != null && prev.type != ITEM_NOTE) prev = null;
                         if (prev != null && prev != moved && (prev.type == ITEM_TASK || prev.type == ITEM_NOTE) && !prev.done) {
                             listener.onReorderTask(moved.taskId, moved.listId, prev.taskId, false, parentArg);
                         } else {

@@ -121,7 +121,7 @@ export const landingDemoHTML = () => `<div class="landing-demo">
 </div>`;
 
 let lastId = 0;
-// A task with subtasks is followed by its open ones. A notes list keeps its notes and has no tasks.
+// A task with subtasks is followed by its open ones. A list with `notes` holds only notes.
 const sampleBoard = () => t.landingDemo.categories.map(({ lists }) => lists.map(({ name, tasks = [], notes, done = 0 }) => ({
   name, done, notes, tasks: tasks.flatMap(item => {
     if (typeof item === 'string') return [{ id: ++lastId, title: item }];

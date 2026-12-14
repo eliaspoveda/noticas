@@ -143,10 +143,11 @@ test('what only the apps do with a shared list is refused, and nothing changes',
   assert.deepEqual(theirs.titles('Groceries'), ['milk', 'eggs']);
   assert.equal(theirs.list('Groceries').sharedId, list.id);
 
-  assert.equal((await cli.run('list', 'edit', groceries.id, '--name', 'Food', '--kind', 'notes')).code, 0);
+  assert.equal((await cli.run('list', 'edit', groceries.id, '--name', 'Food')).code, 0);
+  assert.equal((await cli.run('task', 'to-note', groceries.tasks[0].id)).code, 0);
   await theirs.round();
   assert.ok(theirs.list('Food'));
-  assert.equal(theirs.list('Food').kind, 'notes');
+  assert.equal(theirs.list('Food').tasks.find(item => item.title === groceries.tasks[0].title).kind, 'note');
 });
 
 test('someone who can only view a shared list is refused when changing its items, and keeps their own reminders', async t => {
@@ -158,6 +159,7 @@ test('someone who can only view a shared list is refused when changing its items
   for (const argv of [
     ['task', 'add', groceries.id, 'Butter'], ['task', 'done', groceries.tasks[0].id], ['task', 'delete', groceries.tasks[0].id],
     ['task', 'edit', groceries.tasks[0].id, '--title', 'Oat milk'], ['list', 'edit', groceries.id, '--name', 'Food'],
+    ['task', 'to-note', groceries.tasks[0].id], ['note', 'to-task', groceries.tasks[0].id],
   ]) {
     const result = await cli.run(...argv);
     assert.equal(result.code, 1, argv.join(' '));
@@ -623,7 +625,7 @@ test('shared-list conflict retries check empty array response, preserve pending 
 
     const shownAfterHydrate = (await cli.run('show')).json;
     const allPersonal = lists(shownAfterHydrate).filter(l => !l.shared);
-    assert.ok(allPersonal.some(l => (l.tasks || l.notes || []).some(x => x.title === 'Overflow Hydrate')), 'overflow task from hydrate rescued to personal list');
+    assert.ok(allPersonal.some(l => l.tasks.some(x => x.title === 'Overflow Hydrate')), 'overflow task from hydrate rescued to personal list');
   }
 });
 

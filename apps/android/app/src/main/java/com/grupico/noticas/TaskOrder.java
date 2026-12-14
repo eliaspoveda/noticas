@@ -13,7 +13,7 @@ import java.util.Map;
 
 /**
  * The order a list shows its items in, as the web board draws it (packages/core/src/model.js groupTasks,
- * sortedTaskGroups, sortOrderOf; packages/board/src/view.js notesInOrder).
+ * sortedTaskGroups, sortOrderOf). A list holds tasks and notes in one order; an item marked `kind: "note"` is a note.
  */
 final class TaskOrder {
     private TaskOrder() {}
@@ -25,24 +25,37 @@ final class TaskOrder {
         final Map<String, String> parents = new HashMap<>();
     }
 
-    /** manual, name or reminder; a notes list has no reminders, so by reminder is its own order there. */
+    /** core model isNote: a note is marked `kind: "note"`; an item with no kind is a task. */
+    static boolean isNote(JSONObject item) {
+        return item != null && "note".equals(item.optString("kind"));
+    }
+
+    /** manual, name or reminder. */
     static String sortOrderOf(JSONObject list) {
         String order = list != null ? list.optString("sortOrder", "") : "";
-        boolean notes = list != null && "notes".equals(list.optString("kind"));
-        if ("name".equals(order) || ("reminder".equals(order) && !notes)) return order;
+        if ("name".equals(order) || "reminder".equals(order)) return order;
         return "manual";
     }
 
-    static List<JSONObject> notesInOrder(JSONObject list) {
-        List<JSONObject> notes = items(list);
-        if ("name".equals(list.optString("sortOrder"))) notes.sort(BY_NAME);
-        return notes;
+    /** The tasks and the notes a list holds, added to counts {tasks, notes} (core model itemCounts). */
+    static void addItemCounts(JSONObject list, int[] counts) {
+        for (JSONObject t : items(list)) counts[isNote(t) ? 1 : 0]++;
     }
 
+    /** "N tasks and M notes" when both are there, else only the one that is (text.js itemCount). */
+    static String countWords(int tasks, int notes) {
+        String t = tasks + " " + (tasks == 1 ? "task" : "tasks");
+        String n = notes + " " + (notes == 1 ? "note" : "notes");
+        if (tasks > 0 && notes > 0) return t + " and " + n;
+        return notes > 0 ? n : t;
+    }
+
+    // Sorted, a list shows its tasks first and its notes after them: by name both are sorted; by reminder notes
+    // have none to sort by and keep their own order. Notes are never done, so they are all among the open items.
     static Groups sortedTaskGroups(JSONObject list) {
         Groups g = new Groups();
         for (JSONObject t : items(list)) {
-            if (t.optBoolean("done")) g.completed.add(t);
+            if (t.optBoolean("done") && !isNote(t)) g.completed.add(t);
             else g.active.add(t);
         }
         // Completed: most recently completed first (completedTasks). List.sort is stable, as Array.sort is.
@@ -52,9 +65,14 @@ final class TaskOrder {
         String order = sortOrderOf(list);
         if ("manual".equals(order)) return g;
         Comparator<JSONObject> compare = "name".equals(order) ? BY_NAME : BY_REMINDER;
-        List<JSONObject> active = sortBlocks(g.active, g.parents, compare);
+        List<JSONObject> tasks = new ArrayList<>();
+        List<JSONObject> notes = new ArrayList<>();
+        for (JSONObject t : g.active) (isNote(t) ? notes : tasks).add(t);
+        List<JSONObject> active = sortBlocks(tasks, g.parents, compare);
+        if ("name".equals(order)) notes.sort(BY_NAME);
         g.active.clear();
         g.active.addAll(active);
+        g.active.addAll(notes);
         if ("name".equals(order)) {
             List<JSONObject> completed = sortBlocks(g.completed, g.parents, compare);
             g.completed.clear();
@@ -78,7 +96,8 @@ final class TaskOrder {
         for (JSONObject t : group) {
             String parentId = t.optString("parentId", "");
             if (root != null && !parentId.isEmpty() && parentId.equals(root)) parents.put(t.optString("id"), root);
-            else root = t.optString("id");
+            // A note has no subtasks, so a task after it stands on its own.
+            else root = isNote(t) ? null : t.optString("id");
         }
     }
 

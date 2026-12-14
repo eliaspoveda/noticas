@@ -103,7 +103,6 @@ pub(super) enum SharedSaveOutcome {
 fn backup_list_as_not_uploaded(
     folder: &Path,
     name: &str,
-    kind: Option<&str>,
     mut items: Vec<Item>,
     now: i64,
 ) -> String {
@@ -121,8 +120,8 @@ fn backup_list_as_not_uploaded(
     } else {
         name.chars().take(40).collect()
     };
-    let ws = Workspace {
-        version: noticas_core::model::WORKSPACE_VERSION,
+    let mut ws = Workspace {
+        version: 1,
         selected_id: None,
         haptics: false,
         categories: vec![Category {
@@ -135,7 +134,6 @@ fn backup_list_as_not_uploaded(
             lists: vec![List {
                 id: random_uuid(),
                 name: list_name,
-                kind: kind.map(str::to_string),
                 sort_order: None,
                 tasks: items,
                 shared_id: None,
@@ -150,6 +148,7 @@ fn backup_list_as_not_uploaded(
         trash: Vec::new(),
         ..Default::default()
     };
+    noticas_core::model::stamp_version(&mut ws);
     let raw = serialize_backup(&ws).unwrap_or_default();
     save_rolling_backup(folder, Some("not-uploaded"), &raw, now)
         .map(|p| p.to_string_lossy().into_owned())
@@ -166,16 +165,18 @@ fn backup_shared_value_as_not_uploaded(
         .get("name")
         .and_then(|v| v.as_str())
         .unwrap_or(fallback_name);
-    let kind = content
-        .get("kind")
-        .and_then(|v| v.as_str())
-        .filter(|k| *k == "notes");
-    let tasks: Vec<Item> = content
+    let mut tasks: Vec<Item> = content
         .get("tasks")
         .cloned()
         .and_then(|v| serde_json::from_value(v).ok())
         .unwrap_or_default();
-    backup_list_as_not_uploaded(folder, name, kind, tasks, now)
+    // TEMPORARY: contents saved when a list was for tasks or for notes (convert_workspace_notes_lists).
+    if content.get("kind").and_then(|v| v.as_str()) == Some("notes") {
+        for item in &mut tasks {
+            noticas_core::model::mark_note(item);
+        }
+    }
+    backup_list_as_not_uploaded(folder, name, tasks, now)
 }
 
 pub(super) fn rescue_shared_overflow(
@@ -204,13 +205,6 @@ pub(super) fn rescue_shared_overflow(
             break;
         }
     }
-    let kind = rescue
-        .cloud_content
-        .get("kind")
-        .and_then(|v| v.as_str())
-        .filter(|k| *k == "notes")
-        .map(str::to_string);
-    let is_notes = kind.as_deref() == Some("notes");
     for item in &mut clean_items {
         item.at = None;
         if let Some(ref pid) = item.parent_id {
@@ -218,7 +212,7 @@ pub(super) fn rescue_shared_overflow(
                 item.parent_id = None;
             }
         }
-        if !is_notes && item.reminder.is_none() {
+        if !noticas_core::model::is_note(item) && item.reminder.is_none() {
             if let Some(ref rems) = ptr_reminders {
                 if let Some(rval) = rems.get(&item.id) {
                     if let Ok(r) = serde_json::from_value(rval.clone()) {
@@ -228,7 +222,7 @@ pub(super) fn rescue_shared_overflow(
             }
         }
     }
-    noticas_core::model::fit_to_list(is_notes, &mut clean_items, rescue.now);
+    noticas_core::model::fit_items(&mut clean_items, rescue.now);
     let list_name = ptr_name
         .filter(|n| !n.trim().is_empty())
         .or_else(|| {
@@ -244,7 +238,6 @@ pub(super) fn rescue_shared_overflow(
     let beside = List {
         id: random_uuid(),
         name: list_name.clone(),
-        kind: kind.clone(),
         sort_order: None,
         tasks: clean_items.clone(),
         shared_id: None,
@@ -263,6 +256,10 @@ pub(super) fn rescue_shared_overflow(
             {
                 if let Some(ref rems) = ptr_reminders {
                     for t in &mut cloud_tasks {
+                        // A note has no reminder (model.js fillSharedList).
+                        if noticas_core::model::is_note(t) {
+                            continue;
+                        }
                         if let Some(rval) = rems.get(&t.id) {
                             if let Ok(r) = serde_json::from_value(rval.clone()) {
                                 t.reminder = Some(r);
@@ -315,7 +312,6 @@ pub(super) fn rescue_shared_overflow(
         let path = backup_list_as_not_uploaded(
             folder,
             &list_name,
-            kind.as_deref(),
             clean_items,
             rescue.now,
         );
@@ -704,7 +700,6 @@ fn reconcile_shared_category_lists(
         let list_ptr = existing.remove(lid).unwrap_or_else(|| List {
             id: random_uuid(),
             name: "Shared list".to_string(),
-            kind: None,
             sort_order: None,
             tasks: Vec::new(),
             shared_id: Some(lid.to_string()),
@@ -862,7 +857,13 @@ fn load_cached_shared_list(
     // What this computer kept of a shared list is used only when it reads as a shared list. The folder may hold
     // records another Noticas wrote, as the Node command line did, whose `pending` is a revision and not content:
     // sent as content, it once replaced every list of a shared category with `null`.
-    let readable = |value: Option<&Value>| value.filter(|v| read_shared_list(v, now).is_ok()).cloned();
+    // TEMPORARY: what was kept when a list was for tasks or for notes is converted (convert_shared_list_content).
+    let readable = |value: Option<&Value>| {
+        value.filter(|v| read_shared_list(v, now).is_ok()).cloned().map(|mut v| {
+            noticas_core::shared_list::convert_shared_list_content(&mut v);
+            v
+        })
+    };
     let record = store.get(sid).map(|e| e.record);
     let content = readable(record.as_ref().and_then(|r| r.get("content")));
     let mut role = record
@@ -1370,14 +1371,16 @@ fn apply_hydrated_content_to_list(
     if let Some(name) = content.get("name").and_then(|v| v.as_str()) {
         list.name = name.to_string();
     }
-    list.kind = content
-        .get("kind")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string());
+    // TEMPORARY, with convert_workspace_notes_lists: a pointer saved before lists held both kept the list's kind.
+    list.extra.remove("kind");
     if let Some(tasks_val) = content.get("tasks") {
         if let Ok(mut tasks) = serde_json::from_value::<Vec<Item>>(tasks_val.clone()) {
             if let Some(ref rems) = list.reminders {
                 for task in &mut tasks {
+                    // A note has no reminder (model.js fillSharedList).
+                    if noticas_core::model::is_note(task) {
+                        continue;
+                    }
                     if let Some(rval) = rems.get(&task.id) {
                         if let Ok(r) = serde_json::from_value(rval.clone()) {
                             task.reminder = Some(r);
@@ -1512,7 +1515,7 @@ pub(super) fn hydrate_shared_state(
     hydrate_shared_lists(&env, &shared_refs, &mut state);
     out.cat_list_keys = cat_meta.list_keys;
 
-    // 3. Populate hydrated list tasks/name/kind and surface shared-list deleted items into board trash
+    // 3. Populate hydrated list tasks and name and surface shared-list deleted items into board trash
     apply_hydrated_shared_lists_to_workspace(workspace, &out.contents, &stuck_sids);
 
     out

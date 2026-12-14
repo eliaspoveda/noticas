@@ -33,7 +33,6 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -51,7 +50,7 @@ import java.util.regex.Pattern;
 /**
  * Full 1:1 Noticas task & note entry/editing screens matching `packages/board/src/task-screen.js`,
  * `note-screen.js`, and `image-views.js`:
- * - `.task-sheet`: keyboard-riding bottom sheet for new tasks & new notes (live switches kind with destination list).
+ * - `.task-sheet`: keyboard-riding bottom sheet for a new task or a new note, in any list.
  * - `#task-screen.task-sheet-full`: full-screen auto-saving task editor with inline subtasks, links, images, reminder.
  * - `#note-screen`: full-screen reading/editing note screen with 120dp image gallery above title and auto-save/auto-delete.
  * - `dialog.image-viewer`: 97% black full-screen image viewer with counter, prev/next, and remove.
@@ -73,6 +72,11 @@ final class TaskAndNoteScreens {
         void loadImageAsync(String listSharedId, JSONObject imageRef, Consumer<byte[]> onLoaded);
         void pickImagesForEditor(boolean takePhoto, int maxCount, Consumer<List<ImageShrinker.Shrunk>> onPicked);
         void openTaskById(String taskId);
+        /**
+         * Turns a task into a note ("note") or a note into a task ("task"), asking first when a task would lose a
+         * reminder or subtasks. {@code onConfirmed} runs just before the change, and the item opens again after it.
+         */
+        default void turnItemInto(String taskId, String kind, Runnable onConfirmed) {}
         /** Keeps an edited picture on this device as a new image and hands back its reference, or null if it couldn't. */
         void storeEditedImage(Bitmap edited, Consumer<JSONObject> onStored);
         default void registerOpenDialog(Dialog dialog, Runnable flushBeforeClose) {}
@@ -90,8 +94,8 @@ final class TaskAndNoteScreens {
     // 1. NEW TASK / NEW NOTE BOTTOM SHEET (`.task-sheet`, Section 2.1)
     // =========================================================================
     static void showNewItemSheet(
-            Context ctx, String initialCategoryName, JSONObject initialList, Host host) {
-        showNewItemSheet(ctx, initialCategoryName, initialList, host, null, null, null);
+            Context ctx, String initialCategoryName, JSONObject initialList, boolean note, Host host) {
+        showNewItemSheet(ctx, initialCategoryName, initialList, note, host, null, null, null);
     }
 
     /**
@@ -99,7 +103,7 @@ final class TaskAndNoteScreens {
      * {@code onClosed} gets the list the item was saved to, or null when it was discarded.
      */
     static void showNewItemSheet(
-            Context ctx, String initialCategoryName, JSONObject initialList, Host host,
+            Context ctx, String initialCategoryName, JSONObject initialList, boolean note, Host host,
             SharedTask.Prefill prefill, List<ImageShrinker.Shrunk> prefillImages,
             java.util.function.Consumer<String> onClosed) {
         if (initialList == null) {
@@ -111,7 +115,8 @@ final class TaskAndNoteScreens {
 
         final String[] destCatName = {initialCategoryName != null ? initialCategoryName : "Category"};
         final JSONObject[] destList = {initialList};
-        final boolean[] noteDraft = {"notes".equals(initialList.optString("kind"))};
+        // A list holds tasks and notes alike: the draft stays what it was opened as, whichever list it goes to.
+        final boolean[] noteDraft = {note};
         final JSONObject[] draftReminder = {null};
         final List<ImageShrinker.Shrunk> stagedImages = new ArrayList<>();
         final List<EditText> subtaskInputs = new ArrayList<>();
@@ -533,7 +538,6 @@ final class TaskAndNoteScreens {
                 (catName, pickedList) -> {
                     destCatName[0] = catName;
                     destList[0] = pickedList;
-                    noteDraft[0] = "notes".equals(pickedList.optString("kind"));
                     syncMode.run();
                 }));
 
@@ -580,6 +584,7 @@ final class TaskAndNoteScreens {
                         .put("listId", listId)
                         .put("title", t)
                         .put("details", d);
+                if (noteDraft[0]) addAct.put("kind", "note");
                 if (!noteDraft[0] && draftReminder[0] != null) {
                     addAct.put("reminder", draftReminder[0]);
                 }
@@ -1311,12 +1316,6 @@ final class TaskAndNoteScreens {
                                     .put("listId", targetId)
                                     .put("first", true));
                         } catch (JSONException ignored) {}
-                        if ("notes".equals(pickedList.optString("kind"))) {
-                            deletedOrClosed[0] = true;
-                            dialog.dismiss();
-                            Toast.makeText(ctx, "Moved to “" + pickedList.optString("name") + "” as a note.", Toast.LENGTH_SHORT).show();
-                            return;
-                        }
                         curCatName[0] = catName;
                         curList[0] = pickedList;
                         placeText.setText(formatPlaceSpan(catName, pickedList.optString("name", "List"), p, fonts, false));
@@ -1341,7 +1340,15 @@ final class TaskAndNoteScreens {
                             }
                         }))));
 
-        menuBtn.setOnClickListener(v -> PopoverMenus.showSingleDeleteMenu(v, "Delete task", p, fonts, () -> {
+        menuBtn.setOnClickListener(v -> PopoverMenus.showItemMenu(v, false, p, fonts, () -> {
+            // The task closes as it turns, and opens again as a note.
+            flushEdits.run();
+            host.turnItemInto(taskId, "note", () -> {
+                autoSaveHandler.removeCallbacksAndMessages(null);
+                deletedOrClosed[0] = true;
+                dialog.dismiss();
+            });
+        }, () -> {
             autoSaveHandler.removeCallbacksAndMessages(null);
             deletedOrClosed[0] = true;
             UiStyle.sinkAway(dialog, dialog::dismiss);
@@ -1605,12 +1612,6 @@ final class TaskAndNoteScreens {
                                     .put("listId", targetId)
                                     .put("first", true));
                         } catch (JSONException ignored) {}
-                        if (!"notes".equals(pickedList.optString("kind"))) {
-                            deletedOrClosed[0] = true;
-                            dialog.dismiss();
-                            Toast.makeText(ctx, "Moved to “" + pickedList.optString("name") + "” as a task.", Toast.LENGTH_SHORT).show();
-                            return;
-                        }
                         curCatName[0] = catName;
                         curList[0] = pickedList;
                         placeText.setText(formatPlaceSpan(catName, pickedList.optString("name", "List"), p, fonts, true));
@@ -1635,7 +1636,19 @@ final class TaskAndNoteScreens {
                             }
                         }))));
 
-        menuBtn.setOnClickListener(v -> PopoverMenus.showSingleDeleteMenu(v, "Delete note", p, fonts, () -> {
+        menuBtn.setOnClickListener(v -> PopoverMenus.showItemMenu(v, true, p, fonts, () -> {
+            // The note closes as it turns, and opens again as a task. One left empty is simply deleted.
+            flushOrDelete.run();
+            if (deletedOrClosed[0]) {
+                dialog.dismiss();
+                return;
+            }
+            host.turnItemInto(noteId, "task", () -> {
+                autoSaveHandler.removeCallbacksAndMessages(null);
+                deletedOrClosed[0] = true;
+                dialog.dismiss();
+            });
+        }, () -> {
             autoSaveHandler.removeCallbacksAndMessages(null);
             deletedOrClosed[0] = true;
             UiStyle.sinkAway(dialog, dialog::dismiss);

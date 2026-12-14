@@ -37,7 +37,7 @@ test('signing in downloads the workspace, and a change reaches another device', 
   await second.login();
   const shown = (await second.run(['show', list])).json;
   const [added] = withoutLessons(shown.tasks);
-  assert.deepEqual(withoutLessons(shown.tasks), [{ id: added.id, title: 'Buy milk', details: 'Two litres' }]);
+  assert.deepEqual(withoutLessons(shown.tasks), [{ id: added.id, kind: 'task', title: 'Buy milk', details: 'Two litres' }]);
   assert.equal((await second.run(['status'])).json.sync, 'In sync');
   assert.equal(statSync(join(first.folder, 'secrets.json')).mode & 0o077, 0);
 });
@@ -291,6 +291,8 @@ test('an AI app is offered the tools and can read and change the workspace throu
   assert.equal(hello.result.serverInfo.name, 'noticas');
   assert.deepEqual(listed.result.tools.map(tool => tool.name), ['show', 'search', 'trash', 'change']);
   assert.match(listed.result.tools[3].description, /task move <id>/);
+  assert.match(listed.result.tools[3].description, /note add <list>/);
+  assert.match(listed.result.tools[3].description, /note to-task <id>/);
   const list = told(shown).categories[0].lists[1].id;
 
   const [changed, found, failed, after] = await mcp(computer, [
@@ -302,6 +304,7 @@ test('an AI app is offered the tools and can read and change the workspace throu
   assert.equal(changed.result.isError, false);
   assert.equal(told(changed).results.length, 2);
   assert.deepEqual(told(found).map(match => match.title), ['Child']);
+  assert.equal(told(found)[0].kind, 'task');
   assert.equal(failed.result.isError, true);
   assert.match(failed.result.content[0].text, /Command 2 .*Nothing was changed/);
   assert.deepEqual(taskTitles(told(after)), ['Parent']);
@@ -591,7 +594,7 @@ test('write_private_bytes supports bare relative filenames and status/sync/scope
   await second.login();
   const shown = (await first.run(['show'])).json;
   const list = shown.categories[0].lists[1].id;
-  const imgTask = (await first.run(['show', shown.categories[0].lists[2].id])).json.notes[1].id;
+  const imgTask = (await first.run(['show', shown.categories[0].lists[2].id])).json.tasks[1].id;
   const kvPath = join(first.folder, 'workspace', `noticas.account.${cloud.user.id}.sync.v1`);
   const rawKey = new Uint8Array(Buffer.from(JSON.parse(readFileSync(join(first.folder, 'secrets.json'), 'utf8'))['workspace-key'], 'base64url'));
   const cryptoKey = await crypto.subtle.importKey('raw', rawKey, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);

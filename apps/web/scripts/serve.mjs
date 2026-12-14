@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { readRelease, withApk } from './apk.mjs';
-import { resolve, extname, join, sep, basename } from 'node:path';
+import { resolve, extname, join, sep } from 'node:path';
 import { boardSource, contentSecurityPolicy, coreSource, favicon, readBoardIndex, reviewPages } from '../../../packages/board/assets.mjs';
 import { authConfig, authenticatedIndex, authLibraries } from '../../../packages/board/auth-assets.mjs';
 const hosted = process.argv.includes('--hosted');
@@ -23,9 +23,11 @@ if (!preview) {
 }
 // Core modules win over board files of the same name, as in copyBoard. Looked up per request so new files work without a restart.
 async function sourceFile(relative) {
-  if (preview || !relative.startsWith('src' + sep) || relative.split(sep).length !== 2) return undefined;
+  // Core modules may sit one folder down, as shared-lists/ does.
+  const parts = relative.split(sep);
+  if (preview || parts[0] !== 'src' || parts.length < 2 || parts.length > 3) return undefined;
   for (const source of [coreSource, boardSource]) {
-    const candidate = join(source, basename(relative));
+    const candidate = join(source, ...parts.slice(1));
     if (await stat(candidate).then(s => s.isFile(), () => false)) return candidate;
   }
   return undefined;
@@ -39,7 +41,7 @@ http.createServer(async (req, res) => {
     if (path === '/download') path = hosted ? '/download.html' : '/index.html';
     const file = resolve(root, `.${path.endsWith('/') ? `${path}index.html` : path}`);
     const relative = file.slice(root.length + 1);
-    const releaseAsset = hosted && /^releases\/[a-f0-9]{24}\/(?:index\.html|favicon\.svg|src\/[\w.-]+)$/.test(relative);
+    const releaseAsset = hosted && /^releases\/[a-f0-9]{24}\/(?:index\.html|favicon\.svg|src\/(?:[\w-]+\/)?[\w.-]+)$/.test(relative);
     if (!file.startsWith(root + sep) || relative.split(sep).some(p => p.startsWith('.')) || (!rootFiles.includes(relative) && !relative.startsWith('src' + sep) && !releaseAsset && !(hosted && /^icons\/[\w-]+\.png$/.test(relative)))) {
       res.writeHead(404); res.end('Not found'); return;
     }

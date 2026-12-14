@@ -211,7 +211,7 @@ export function accountDeleteSharedHTML({ stake, categories = { owned: [], joine
  */
 export function categoryDeleteSharedHTML({ category, entries, picks, heirs, own, failure = null, error = '' }) {
   const fields = sharedListFieldsHTML(entries, { picks, heirs, failure });
-  const intro = `${own.lists ? `<p class="dialog-description">${e(p.categoryDeleteOwnScope(own.lists, own.tasks))}</p>` : ''}
+  const intro = `${own.lists ? `<p class="dialog-description">${e(p.categoryDeleteOwnScope(own.lists, own.items))}</p>` : ''}
     <p class="dialog-description">${t.categoryDeleteSharedIntro}</p>`;
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
     <button type="submit" class="danger-button" id="confirm-delete">${t.categoryDeleteConfirm}</button>`;

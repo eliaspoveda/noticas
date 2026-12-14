@@ -13,7 +13,6 @@ pub struct WorkspaceLimitDetail {
     pub shared: Option<String>,
     pub list_id: Option<String>,
     pub list_name: Option<String>,
-    pub notes: Option<bool>,
     pub shared_list: Option<bool>,
     pub category_name: Option<String>,
 }
@@ -26,7 +25,6 @@ impl WorkspaceLimitDetail {
             shared: None,
             list_id: None,
             list_name: None,
-            notes: None,
             shared_list: None,
             category_name: None,
         }
@@ -39,7 +37,6 @@ impl WorkspaceLimitDetail {
             shared,
             list_id: None,
             list_name: None,
-            notes: None,
             shared_list: None,
             category_name: None,
         }
@@ -52,7 +49,6 @@ impl WorkspaceLimitDetail {
             shared: None,
             list_id: None,
             list_name: None,
-            notes: None,
             shared_list: None,
             category_name: None,
         }

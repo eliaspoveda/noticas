@@ -88,8 +88,10 @@ function createSectionFixture() {
   };
   const attrs = new Set();
   const list = {
-    dataset: { list: 'l1', kind: 'tasks' },
+    dataset: { list: 'l1' },
     style: styleMap(),
+    // The list holds only tasks: no note card to find.
+    querySelector: () => null,
     hasAttribute: name => attrs.has(name),
     toggleAttribute(name, force) {
       const next = force === undefined ? !attrs.has(name) : Boolean(force);

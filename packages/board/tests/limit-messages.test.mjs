@@ -4,9 +4,9 @@ import { emptyState, transition, WorkspaceLimitError } from '../src/core.js';
 import { limitMessage, partialMoveMessage, trashGaveWay } from '../src/limit-messages.js';
 
 const items = (count, create) => Array.from({ length: count }, (_, i) => create(i));
-const list = (id, count = 0, completed = 0, extra = {}) => ({
-  id, name: id[0].toUpperCase() + id.slice(1), ...extra, tasks: [
-    ...items(count, i => ({ id: `${id}-${i}`, title: `Task ${i}`, details: '', done: false })),
+const list = (id, count = 0, completed = 0, item = {}) => ({
+  id, name: id[0].toUpperCase() + id.slice(1), tasks: [
+    ...items(count, i => ({ id: `${id}-${i}`, title: `Task ${i}`, details: '', done: false, ...item })),
     ...items(completed, i => ({ id: `${id}-done-${i}`, title: `Done ${i}`, details: '', done: true, completedOrder: completed - i })),
   ],
 });
@@ -26,11 +26,11 @@ function refusal(state, action) {
 test('a full list names itself and the item, and says what was not done', () => {
   const state = board(list('full', 500, 3), list('other', 2));
   assert.equal(refusal(state, { type: 'task.add', listId: 'full', title: 'Milk' }),
-    '“Full” has 500 open tasks, the most a list can have, so “Milk” wasn’t added. Complete, move or delete some of its tasks to make room.');
+    '“Full” has 500 open tasks and notes, the most a list can have, so “Milk” wasn’t added. Complete, move or delete some of its tasks or notes to make room.');
   assert.equal(refusal(state, { type: 'task.toggle', listId: 'full', taskId: 'full-done-0' }),
-    '“Full” has 500 open tasks, the most a list can have, so “Done 0” stays completed. Complete, move or delete some of its tasks to make room.');
+    '“Full” has 500 open tasks and notes, the most a list can have, so “Done 0” stays completed. Complete, move or delete some of its tasks or notes to make room.');
   assert.equal(refusal(state, { type: 'task.move', listId: 'other', taskId: 'other-0', toListId: 'full', index: 0 }),
-    '“Full” has 500 open tasks, the most a list can have, so “Task 0” wasn’t moved. Complete, move or delete some of its tasks to make room.');
+    '“Full” has 500 open tasks and notes, the most a list can have, so “Task 0” wasn’t moved. Complete, move or delete some of its tasks or notes to make room.');
 });
 
 test('restoring into a full list says it was not restored', () => {
@@ -40,26 +40,26 @@ test('restoring into a full list says it was not restored', () => {
   // The deleted task came from Spare; fill Spare up to its limit so it can't come back.
   state.categories[0].lists[1].tasks.push(...items(499, i => ({ id: `fill-${i}`, title: 'Fill', details: '', done: false })));
   assert.equal(refusal(state, { type: 'undo', deletedId: 'full-0' }),
-    '“Spare” has 500 open tasks, the most a list can have, so “Task 0” wasn’t restored. Complete, move or delete some of its tasks to make room.');
+    '“Spare” has 500 open tasks and notes, the most a list can have, so “Task 0” wasn’t restored. Complete, move or delete some of its tasks or notes to make room.');
 });
 
 test('notes count toward the total, and the message says so', () => {
-  const state = board(list('a', 500), list('b', 500), list('c', 500), list('notes', 500, 0, { kind: 'notes' }), list('new'));
+  const state = board(list('a', 500), list('b', 500), list('c', 500), list('notes', 500, 0, { kind: 'note' }), list('new'));
   assert.equal(refusal(state, { type: 'task.add', listId: 'new', title: 'One more' }),
     'You have 2,000 open tasks and notes, the most Noticas can hold, so “One more” wasn’t added. Complete or delete some to make room.');
 });
 
-test('a list that would hold too many notes says its completed tasks count', () => {
-  const state = board(list('mixed', 300, 300));
-  assert.equal(refusal(state, { type: 'list.kind', listId: 'mixed', kind: 'notes' }),
-    '“Mixed” has 600 tasks counting completed ones, and a notes list can have up to 500. Delete its completed tasks first.');
+test('a completed task turned into a note in a full list is refused, since a note is always open', () => {
+  const state = board(list('full', 500, 1));
+  assert.equal(refusal(state, { type: 'task.kind', listId: 'full', taskId: 'full-done-0', kind: 'note' }),
+    '“Full” has 500 open tasks and notes, the most a list can have, so “Done 0” wasn’t turned into a note. Complete, move or delete some of its tasks or notes to make room.');
 });
 
 test('a shared list says its completed tasks count', () => {
-  const error = new WorkspaceLimitError('', { code: 'list', listId: 'team', listName: 'Team', notes: false, sharedList: true });
+  const error = new WorkspaceLimitError('', { code: 'list', listId: 'team', listName: 'Team', sharedList: true });
   const state = board({ ...list('team', 100, 400), sharedId: 'shared-team' });
   assert.equal(limitMessage(error, { type: 'task.add', listId: 'team', title: 'Bread' }, state),
-    '“Team” has 500 tasks, completed ones included, the most a shared list can have, so “Bread” wasn’t added. Delete some of its completed tasks to make room.');
+    '“Team” has 500 tasks and notes, completed tasks included, the most a shared list can have, so “Bread” wasn’t added. Delete some of its completed tasks or notes to make room.');
 });
 
 test('the size limit says Noticas is full, without jargon', () => {
@@ -78,9 +78,9 @@ test('an error without a code is said as it is', () => {
 });
 
 test('moving several tasks when only some fit says how many moved', () => {
-  const error = new WorkspaceLimitError('', { code: 'list', listId: 'full', listName: 'Full', notes: false, sharedList: false });
+  const error = new WorkspaceLimitError('', { code: 'list', listId: 'full', listName: 'Full', sharedList: false });
   assert.equal(partialMoveMessage(2, 5, error, 'Full'),
-    '2 of 5 tasks moved to “Full”. “Full” has no room for the rest. Complete, move or delete some of its tasks to make room.');
+    '2 of 5 tasks moved to “Full”. “Full” has no room for the rest. Complete, move or delete some of its tasks or notes to make room.');
 });
 
 test('deletions that gave way are named', () => {

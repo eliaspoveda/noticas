@@ -66,8 +66,8 @@ test('unsent edits are kept when the pointer goes on another of the person’s d
 });
 
 test('a copy of a shared list goes onto the board with IDs of its own, as often as it is added', () => {
-  const content = { kind: 'notes', tasks: [
-    { id: 'a', title: 'Trip', details: '', done: false, created: 1, edited: 1, at: { title: 5 } },
+  const content = { tasks: [
+    { id: 'a', kind: 'note', title: 'Trip', details: '', done: false, created: 1, edited: 1, at: { title: 5 } },
   ] };
   const tasks = { tasks: [
     { id: 'p', title: 'Pack', details: '', done: false },
@@ -81,7 +81,7 @@ test('a copy of a shared list goes onto the board with IDs of its own, as often 
   }
   assert.ok(validateState(board));
   const [notes, first, second] = board.categories[0].lists;
-  assert.deepEqual([notes.name, notes.kind, notes.tasks.map(item => [item.title, item.at])], ['Notes', 'notes', [['Trip', undefined]]]);
+  assert.deepEqual([notes.name, notes.kind, notes.tasks.map(item => [item.title, item.kind, item.at])], ['Notes', undefined, [['Trip', 'note', undefined]]]);
   const [pack, socks, orphan] = first.tasks;
   assert.equal(socks.parentId, pack.id, 'a subtask stays under its task');
   assert.equal(orphan.parentId, undefined, 'a subtask whose task is not in the copy is a task of its own');
@@ -89,6 +89,15 @@ test('a copy of a shared list goes onto the board with IDs of its own, as often 
   assert.equal(new Set(ids).size, ids.length);
   assert.ok(!ids.some(id => ['a', 'p', 'c', 'o'].includes(id)));
   assert.throws(() => listFromCopy('{}'), /backup/);
+  // TEMPORARY, with convertNotesLists: a copy saved when lists were for tasks or for notes has its notes marked.
+  const old = JSON.parse(serializeBackup(listAsWorkspace('Old notes', { tasks: [{ id: 'u', title: '', details: 'Untitled', done: false, kind: 'note' }] })));
+  old.workspace.version = 7;
+  // A backup names lists as columns, as it always has.
+  const [oldList] = old.workspace.categories[0].columns;
+  oldList.kind = 'notes';
+  delete oldList.tasks[0].kind;
+  const fromOld = listFromCopy(JSON.stringify(old));
+  assert.deepEqual([fromOld.kind, fromOld.tasks.map(item => [item.details, item.kind])], [undefined, [['Untitled', 'note']]]);
 });
 
 test('a list this device had nothing to send for goes without a copy or a notice', async t => {

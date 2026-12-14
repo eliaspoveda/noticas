@@ -1,6 +1,6 @@
 import {
-  transition, completedTasks, groupTasks, isSortedList, sortOrderOf, sortedTaskGroups, taskChildren, previewTaskGroupMove, taskCount, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
-  CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, WorkspaceLimitError, hasListTitleText, importGoogleTasks, isNotesList, itemName, listTabLabel,
+  transition, completedTasks, groupTasks, isSortedList, sortOrderOf, sortedTaskGroups, taskChildren, previewTaskGroupMove, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
+  CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, WorkspaceLimitError, hasListTitleText, importGoogleTasks, isNote, itemCounts, itemName, listTabLabel,
   createImageFiles, hasImages, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, MAX_IMAGES_PER_ITEM, workspaceFill, workspaceSpace, WORKSPACE_NEARLY_FULL,
   createSharedLists, deviceKey, isSharedList, isSharedCategory, inSharedCategory, listFromCopy, ownWorkspace, parseBackup, restoredWorkspace, sharedListsForBackup, withBackupSharedLists, isReminderDate, isReminderTime,
 } from './core.js';
@@ -235,7 +235,8 @@ let overlayHistoryTimer;
 const expandedCompleted = new Map();
 const narrow = matchMedia(phoneLayout);
 // Phones add tasks from one floating button for the list on screen instead of each list's header.
-const addTaskSelector = listId => narrow.matches ? '.add-task-fab' : `[data-list="${listId}"] [data-action="task.add"]`;
+const addTaskSelector = (listId, note = false) => narrow.matches ? (note ? '.add-note-fab' : '.add-task-fab:not(.add-note-fab)')
+  : `[data-list="${listId}"] ${note ? '.note-add-button' : '.task-add-button:not(.note-add-button)'}`;
 // Phones also show List options beside the list tabs, for the list on screen, instead of a header row in each list.
 const listMenuSelector = listId => narrow.matches ? '.list-navigation>[data-action="list.menu"]'
   : `[data-list="${listId}"] [data-action="list.menu"]`;
@@ -309,8 +310,10 @@ const managerCloseButton = () => [...categoryManager.querySelectorAll('[data-act
   .find(button => button.checkVisibility());
 const taskScreen = document.querySelector('#task-screen');
 const noteScreen = document.querySelector('#note-screen');
-// The open note editor, if any.
+// The open note editor, if any, the note it shows, and whether it turns into a task once it has closed.
 let activeNote = null;
+let activeNoteId = null;
+let turnNoteAfterClose = false;
 // A drag that turned a task into a note, or a note into a task, waiting for its card to land before the lists
 // are drawn again in their new form.
 let pendingConversion = null;
@@ -1431,17 +1434,16 @@ function placeChildCards(listId, { active, completed, parents }, children, previ
 }
 
 function taskDrop(taskId, listId, toListId, index, done, parentId) {
-  if (current()?.lists.some(list => (list.id === listId || list.id === toListId) && isSortedList(list))) {
-    return null;
-  }
   const lists = current()?.lists ?? [];
   const destination = lists.find(list => list.id === toListId);
   const source = lists.find(list => list.id === listId);
   const task = source?.tasks.find(task => task.id === taskId);
-  if (!destination || !task) return null;
+  if (!destination || !task || sortsItem(source, task) || sortsItem(destination, task)) return null;
   const childIds = new Set(taskChildren(source.tasks, taskId).map(child => child.id));
   const changesStatus = task.done !== done;
-  const destinationGroup = (done ? completedTasks(destination.tasks) : destination.tasks.filter(peer => !peer.done))
+  // The order the list shows: in a list sorted by reminder, its notes come after its tasks.
+  const shown = sortedTaskGroups(destination.tasks, sortOrderOf(destination));
+  const destinationGroup = (done ? completedTasks(destination.tasks) : shown.active)
     .filter(peer => !childIds.has(peer.id));
   if (!changesStatus && (task.parentId ?? null) === parentId && source === destination && destinationGroup.indexOf(task) === index) return null;
 
@@ -1466,8 +1468,13 @@ function previewTaskChildren(taskId, listId, toListId, index, done, children) {
   return true;
 }
 
+// Whether a list keeps an item from being put in place by hand: a sorted list does, except that one sorted by reminder
+// keeps its notes in their own order.
+const sortsItem = (list, item) => isSortedList(list) && !(isNote(item) && sortOrderOf(list) === 'reminder');
+
 function moveTask(taskId, listId, toListId, index, done, parentId, batch = []) {
-  if (current()?.lists.some(list => (list.id === listId || list.id === toListId) && isSortedList(list))) {
+  const moving = [taskId, ...batch].map(id => locateTask(id)?.task).filter(Boolean);
+  if (current()?.lists.some(list => (list.id === listId || list.id === toListId) && moving.some(item => sortsItem(list, item)))) {
     announce('Choose My order to move tasks.');
     pulse('reject');
     return false;
@@ -1475,14 +1482,9 @@ function moveTask(taskId, listId, toListId, index, done, parentId, batch = []) {
   const drop = taskDrop(taskId, listId, toListId, index, done, parentId);
   // Dropping a selected task where it was still gathers the others beside it.
   if (!drop) return batch.length > 0;
-  const { source, destination, task, action, changesStatus, peers, childIds } = drop;
-  const converts = isNotesList(source) !== isNotesList(destination);
-  const batchConverts = batch.length > 0 && (converts || batch.some(id => {
-    const item = locateTask(id);
-    return item && isNotesList(item.list) !== isNotesList(destination);
-  }));
-  const restore = converts ? savedItems(source, task) : null;
-  const primaryOrigin = batchConverts ? { ...taskOrigin(current(), source, task), ...(restore ? { restore } : {}) } : null;
+  const { destination, task, action, changesStatus, peers, childIds } = drop;
+  // A note is never completed and never nested.
+  if (isNote(task) && (done || parentId)) return false;
   const parent = peers.find(peer => peer.id === parentId);
   const message = changesStatus ? (done ? t.taskCompleted : t.taskReopened)
     : parent ? `Child task of ${parent.title}.` : p.taskPosition(destination.name, index, peers.length + 1);
@@ -1490,23 +1492,8 @@ function moveTask(taskId, listId, toListId, index, done, parentId, batch = []) {
     render: false,
     message,
   })) return false;
-  if (batchConverts && pendingTaskBatch?.primaryId === taskId) {
-    pendingTaskBatch.conversion = {
-      destinationName: destination.name, toNotes: isNotesList(destination), moves: [primaryOrigin],
-    };
-    return true;
-  }
-  if (converts) {
-    // The card lands first; then both lists are drawn again and it changes into its new form, with an Undo.
-    const text = isNotesList(destination) ? p.movedAsNote(destination.name) : p.movedAsTask(destination.name);
-    pendingConversion = {
-      taskId, listIds: [...new Set([...pendingConversion?.listIds ?? [], listId, toListId])],
-      banner: { message: text, undoAction: 'note.undo-convert', wrap: true, restore: { categoryId: state.selectedId, listId, ...restore } },
-    };
-    return true;
-  }
-  // Between notes a move only changes the order: notes don't nest.
-  if (isNotesList(destination)) {
+  // A note only changes place: notes don't nest.
+  if (isNote(task)) {
     delete app.querySelector(`[data-task="${CSS.escape(taskId)}"]`)?.dataset.parentTask;
     return true;
   }
@@ -1559,7 +1546,7 @@ function finishConversion() {
 }
 function undoConversion(banner) {
   if (!banner?.restore) return;
-  if (!dispatch({ type: 'task.restore', ...banner.restore }, { dismissBanner: banner, message: 'Moved back.' })) return;
+  if (!dispatch({ type: 'task.restore', ...banner.restore }, { dismissBanner: banner, message: banner.undoMessage ?? 'Moved back.' })) return;
   pulse('confirm');
   playSound('undo');
 }
@@ -1579,14 +1566,15 @@ function dropTaskFromCategory(carried, toListId, index, done, parentId) {
   const target = current();
   const destination = target?.lists.find(list => list.id === toListId);
   if (!task || !destination || source === target) return null;
-  if (isSortedList(destination)) {
+  if (sortsItem(destination, task)) {
     announce('Choose My order to move tasks.');
     pulse('reject');
     return null;
   }
+  if (isNote(task) && (done || parentId)) return null;
   const childIds = new Set(taskChildren(sourceList.tasks, task.id).map(child => child.id));
   // The drag index is relative to the visible group. The saved array interleaves both groups.
-  const peers = done ? completedTasks(destination.tasks) : destination.tasks.filter(peer => !peer.done);
+  const peers = done ? completedTasks(destination.tasks) : sortedTaskGroups(destination.tasks, sortOrderOf(destination)).active;
   const before = peers[index];
   const after = peers[index - 1];
   const savedIndex = before ? destination.tasks.indexOf(before) : after ? destination.tasks.indexOf(after) + 1 : destination.tasks.length;
@@ -1596,7 +1584,6 @@ function dropTaskFromCategory(carried, toListId, index, done, parentId) {
     index: savedIndex, done, parentId, completedIndex: done ? index : undefined, withSubtasks,
   };
   const moves = [taskOrigin(source, sourceList, task)];
-  if (isNotesList(sourceList) !== isNotesList(destination)) moves[0].restore = savedItems(sourceList, task);
   if (!dispatch(action)) return null;
   if (carried.batch?.length) {
     const lists = placeTaskBatch(task.id, moves).filter(id => target.lists.some(list => list.id === id));
@@ -1716,12 +1703,10 @@ function findTaskIn(category, taskId) {
 }
 // Moves a task, with its subtasks, just before or after another task in the open category.
 // Where a task is now, so Undo can put it back exactly: its list, slot, status and parent.
-// The lists something in the given list can be moved to, in the workspace's order. One task or
-// note can go to a list of the other kind too, where it takes that list's form; several tasks at once stay among task
-// lists, as when they're dragged.
-function taskMoveGroups(fromListId, { anyKind = false } = {}) {
+// The lists something in the given list can be moved to, in the workspace's order.
+function taskMoveGroups(fromListId) {
   return state.categories
-    .map(category => ({ category, lists: category.lists.filter(list => list.id !== fromListId && (anyKind || !isNotesList(list))) }))
+    .map(category => ({ category, lists: category.lists.filter(list => list.id !== fromListId) }))
     .filter(group => group.lists.length);
 }
 // Moves a task, with its subtasks, or a note to the top of another list, from its menu, with an Undo.
@@ -1732,12 +1717,8 @@ function moveTaskToList(taskId, toCategoryId, toListId) {
   if (!from || !destination || destination === from.list) return;
   const crossing = target !== from.category;
   const origin = taskOrigin(from.category, from.list, from.task);
-  const note = isNotesList(from.list);
-  // Something that changes form comes back on Undo exactly as it was: a task with its subtasks and reminder, a note
-  // with its times.
-  if (note !== isNotesList(destination)) origin.restore = savedItems(from.list, from.task);
-  const message = origin.restore ? (note ? p.movedAsTask(destination.name) : p.movedAsNote(destination.name))
-    : note ? (crossing ? p.noteMovedToCategory(destination.name, target.name) : p.noteMoved(destination.name))
+  const note = isNote(from.task);
+  const message = note ? (crossing ? p.noteMovedToCategory(destination.name, target.name) : p.noteMoved(destination.name))
     : crossing ? p.taskMovedToCategory(destination.name, target.name) : p.taskMoved(destination.name);
   const banner = { message, undoAction: 'task.undo-move', taskMoves: [origin], wrap: true };
   if (dispatch({
@@ -1762,7 +1743,6 @@ function moveTasksToList(taskIds, toCategoryId, toListId) {
     const from = locateTask(taskId);
     if (!from) continue;
     const origin = taskOrigin(from.category, from.list, from.task);
-    if (isNotesList(from.list) !== isNotesList(destination)) origin.restore = savedItems(from.list, from.task);
     const action = {
       type: 'task.move', categoryId: from.category.id, listId: from.list.id, taskId, toListId, index: 0, withSubtasks: true,
       ...(from.category !== target && { toCategoryId }),
@@ -1803,8 +1783,23 @@ function placeTaskBeside(taskId, anchorId, before, fromCategory = current(), rec
   const childIds = new Set(taskChildren(source.tasks, taskId).map(child => child.id));
   const { parents } = groupTasks(destination.tasks);
   let anchor = to.task;
-  // A task with subtasks can't sit among another task's subtasks, so it goes beside their parent.
-  if (childIds.size && parents.has(anchor.id)) anchor = destination.tasks.find(peer => peer.id === parents.get(anchor.id)) ?? anchor;
+  // A task with subtasks, or a note, can't sit among another task's subtasks, so it goes beside their parent.
+  if ((childIds.size || isNote(task)) && parents.has(anchor.id)) anchor = destination.tasks.find(peer => peer.id === parents.get(anchor.id)) ?? anchor;
+  // A note is never completed: beside a completed task, it goes after the open items instead.
+  if (isNote(task) && anchor.done) {
+    anchor = destination.tasks.filter(peer => !peer.done && peer !== task && !parents.has(peer.id)).at(-1);
+    if (!anchor) {
+      const crossing = fromCategory.id !== target.id;
+      const origin = record && taskOrigin(fromCategory, source, task);
+      if (!dispatch({
+        type: 'task.move', taskId, listId: source.id, toListId: destination.id, index: 0, done: false, parentId: null, withSubtasks: false,
+        ...(crossing && { categoryId: fromCategory.id, toCategoryId: target.id }),
+      }, { render: false })) return null;
+      record?.push(origin);
+      return [source.id, destination.id];
+    }
+    before = false;
+  }
   const done = anchor.done;
   const group = (done ? completedTasks(destination.tasks) : destination.tasks.filter(peer => !peer.done))
     .filter(peer => peer !== task && !childIds.has(peer.id));
@@ -1814,7 +1809,7 @@ function placeTaskBeside(taskId, anchorId, before, fromCategory = current(), rec
     at += 1;
     while (group[at] && parents.get(group[at].id) === anchor.id) at += 1;
   }
-  const parentId = childIds.size ? null : parents.get(anchor.id) ?? null;
+  const parentId = childIds.size || isNote(task) ? null : parents.get(anchor.id) ?? null;
   const rest = destination.tasks.filter(peer => peer !== task && !childIds.has(peer.id));
   const next = group[at];
   const previous = group[at - 1];
@@ -1826,7 +1821,6 @@ function placeTaskBeside(taskId, anchorId, before, fromCategory = current(), rec
     ...(crossing && { categoryId: fromCategory.id, toCategoryId: target.id }),
   };
   const origin = record && taskOrigin(fromCategory, source, task);
-  if (origin && isNotesList(source) !== isNotesList(destination)) origin.restore = savedItems(source, task);
   if (!dispatch(action, { render: false })) return null;
   record?.push(origin);
   return [source.id, destination.id];
@@ -1858,22 +1852,11 @@ function placeTaskBatch(primaryId, record = null) {
   return [...touched];
 }
 function dropTaskBatch(primaryId) {
-  const conversion = pendingTaskBatch?.primaryId === primaryId ? pendingTaskBatch.conversion : null;
-  const lists = placeTaskBatch(primaryId, conversion?.moves ?? null);
+  const lists = placeTaskBatch(primaryId);
   if (!lists.length) return;
   const onBoard = new Set(current()?.lists.map(list => list.id));
   const listIds = lists.filter(id => onBoard.has(id));
   slideTaskRows(listIds, () => renderApp(null, { listIds }));
-  if (conversion) {
-    const count = conversion.moves.length;
-    const message = conversion.toNotes
-      ? `${count} moved to “${conversion.destinationName}” as notes.`
-      : `${count} moved to “${conversion.destinationName}” as tasks.`;
-    const banner = { message, undoAction: 'task.undo-move', taskMoves: conversion.moves, wrap: true };
-    toasts.stage(banner);
-    toasts.reveal(banner);
-    announce(`${message} Undo is available.`);
-  }
 }
 // The selected tasks waited hidden during the drag. When they join the dropped one, they fade in and the rows
 // around them slide over instead of jumping.
@@ -2298,7 +2281,7 @@ function closeMenu(restoreFocus = true, { animate = true } = {}) {
 }
 // Deleting a list's completed tasks is for a tasks list that can be read, and in a shared list only its owner.
 function canDeleteCompleted(list) {
-  return !isNotesList(list) && !list.unavailable && (!isSharedList(list) || list.shared.owner === account.id);
+  return !list.unavailable && (!isSharedList(list) || list.shared.owner === account.id);
 }
 function deleteCompletedButton(list, attrs) {
   return button('list.delete-completed', t.deleteCompleted, null, 'danger-text',
@@ -2355,12 +2338,12 @@ function showMenu(kind, id, trigger, point) {
       markOverdueMenuRows(el);
     }
   } else if (kind === 'task' && batch) {
-    // Only what makes sense for many at once: moving them together, when they're all tasks of their own (a subtask
-    // stays with its parent, and notes don't move from here), and deleting them.
+    // Only what makes sense for many at once: moving them together, when none is a subtask (a subtask stays with its
+    // parent), and deleting them.
     const items = batch.map(locateTask).filter(Boolean);
-    const notes = items.filter(({ list }) => isNotesList(list)).length;
+    const notes = items.filter(({ task }) => isNote(task)).length;
     const sources = new Set(items.map(({ list }) => list.id));
-    const movable = !notes && items.every(({ task }) => !task.parentId)
+    const movable = items.every(({ task }) => !task.parentId)
       && taskMoveGroups(sources.size === 1 ? [...sources][0] : null).length;
     el.setAttribute('aria-label', p.selectedItems(items.length, notes, items.length - notes));
     el.innerHTML = (movable ? button('task.menu-move', p.moveTasksTo(items.length), 'move', '', 'role="menuitem" aria-haspopup="menu"') + divider : '')
@@ -2373,11 +2356,21 @@ function showMenu(kind, id, trigger, point) {
     const addImage = button('task.menu-image', t.addImage, 'image', '', 'role="menuitem"');
     // Opening or editing it is left to a click on the card itself, so the menu holds only what the card can't do.
     // A subtask stays with its parent, and the task and note pages have their own list pickers.
-    const movable = item && !item.parentId && !trigger.closest('dialog') && taskMoveGroups(card.dataset.listId, { anyKind: true }).length;
+    const movable = item && !item.parentId && !trigger.closest('dialog') && taskMoveGroups(card.dataset.listId).length;
     const moveTo = movable ? button('task.menu-move', t.moveTo, 'move', '', 'role="menuitem" aria-haspopup="menu"') : '';
-    const itemActions = !item ? '' : note ? addImage + moveTo
+    // Any task can become a note, and any note a task, where it is. A completed task is reopened as a note.
+    const list = item && current()?.lists.find(each => each.id === card.dataset.listId);
+    const turn = item && list && !list.unavailable && !trigger.closest('dialog') && !(isSharedList(list) && shared?.role(list.sharedId) === 'viewer')
+      ? button('task.menu-kind', note ? t.turnIntoTask : t.turnIntoNote, note ? 'task-check' : 'notes', '', `role="menuitem"${!note && (item.reminder || taskChildren(list.tasks, item.id).length) ? ' aria-haspopup="dialog"' : ''}`) : '';
+    // On a task's or note's own page, the item turns once the page has gone back into its card.
+    const screenId = trigger.closest('#task-screen') ? activeTaskScreen?.taskId : trigger.closest('#note-screen') ? activeNoteId : null;
+    const onScreen = !card && screenId ? locateTask(screenId) : null;
+    const screenTurn = onScreen && onScreen.category.id === state.selectedId && !onScreen.list.unavailable
+      && !(isSharedList(onScreen.list) && shared?.role(onScreen.list.sharedId) === 'viewer')
+      ? button('task.menu-kind', note ? t.turnIntoTask : t.turnIntoNote, note ? 'task-check' : 'notes', '', 'role="menuitem"') : '';
+    const itemActions = !item ? screenTurn : note ? addImage + moveTo + turn
       : button('task.menu-reminder', item.reminder ? t.editReminder : t.addReminder, 'bell', '', 'role="menuitem" aria-haspopup="dialog"')
-        + addImage + moveTo;
+        + addImage + moveTo + turn;
     el.innerHTML = (itemActions ? itemActions + divider : '')
       + button('task.delete', note ? t.deleteNote : t.deleteTask, 'trash', 'danger-text', 'role="menuitem"');
   } else if (kind === 'task-move') {
@@ -2385,7 +2378,7 @@ function showMenu(kind, id, trigger, point) {
     const card = taskMenuCard(trigger);
     const sources = new Set(batch?.map(id => locateTask(id)?.list.id));
     const groups = !card ? [] : batch ? taskMoveGroups(sources.size === 1 ? [...sources][0] : null)
-      : taskMoveGroups(card.dataset.listId, { anyKind: true });
+      : taskMoveGroups(card.dataset.listId);
     const choice = (category, list) => button('task.move-to', list.name, null, '',
       `role="menuitem" data-id="${e(list.id)}" data-category-id="${e(category.id)}"`);
     el.classList.add('task-move-menu');
@@ -2405,7 +2398,7 @@ function showMenu(kind, id, trigger, point) {
     if (list) el.classList.add('list-sort-menu');
     const sortOptions = list ? `<div class="menu-divider" role="separator"></div>
       <div class="menu-section-label" role="presentation">Sort by</div>
-      <div role="group" aria-label="Sort by">${[['manual', 'My order'], ['name', 'By name'], ...isNotesList(list) ? [] : [['reminder', 'By reminder']]].map(([order, label]) => {
+      <div role="group" aria-label="Sort by">${[['manual', 'My order'], ['name', 'By name'], ['reminder', 'By reminder']].map(([order, label]) => {
         const selected = sortOrderOf(list) === order;
         return button('list.set-sort', label, 'check', '',
           `role="menuitemradio" aria-checked="${selected}" data-id="${id}" data-sort-order="${order}"`);
@@ -2428,7 +2421,6 @@ function showMenu(kind, id, trigger, point) {
     // to someone else on it, or for everyone, which the Share page offers too.
     // A list in a shared category is deleted for everyone in it, and is shared with the category, not on its own.
     const sharedList = isSharedList(list) && !inSharedCategory(list);
-    const canChangeKind = list && !list.unavailable && (!isSharedList(list) || shared?.role(list.sharedId) !== 'viewer');
     const deleteCompleted = list && canDeleteCompleted(list) ? deleteCompletedButton(list, attrs) : '';
     const deletes = deleteCompleted + (!sharedList ? button(`${kind}.delete`, `Delete ${kind}`, null, 'danger-text', attrs)
       : shared ? button('list.leave', t.listLeave, null, 'danger-text', `${attrs} aria-haspopup="dialog"`) : '');
@@ -2438,8 +2430,6 @@ function showMenu(kind, id, trigger, point) {
         ? button('list.share', sharedList ? t.sharing : t.shareList, null, '', `${attrs} aria-haspopup="dialog"`) : '')
       + (kind === 'list' && state.categories.length > 1 && compactCategories()
         ? button('list.move-picker', t.moveToCategory, null, '', attrs) : '')
-      + (canChangeKind ? button('list.set-kind', isNotesList(list) ? t.changeToTasks : t.changeToNotes, null, '',
-        `${attrs} data-kind="${isNotesList(list) ? 'tasks' : 'notes'}"`) : '')
       + sortOptions
       + (deletes ? divider + deletes : '');
   }
@@ -3001,14 +2991,6 @@ function newListPage(categoryId, trigger) {
         <input id="new-list-name" type="text" maxlength="${LIST_NAME_LIMIT}" required autofocus
           autocapitalize="sentences" autocomplete="off" enterkeyhint="done" data-1p-ignore data-bwignore="true">
       </div>
-      <fieldset class="list-kind-picker">
-        <legend class="field-label">${t.listKind}</legend>
-        <div class="theme-picker">
-          ${[['tasks', t.listKindTasks], ['notes', t.listKindNotes]].map(([kind, label]) => `<label class="theme-option week-start-option">
-            <input class="sr-only" type="radio" name="kind" value="${kind}"${kind === 'tasks' ? ' checked' : ''}>${label}
-          </label>`).join('')}
-        </div>
-      </fieldset>
       ${workspaceLimitHTML}
     </div>
     <button class="primary-button fullscreen-primary-action" type="submit" disabled>${t.create}</button>
@@ -3032,8 +3014,7 @@ function newListPage(categoryId, trigger) {
       return;
     }
     const listId = uid();
-    const kind = new FormData(form).get('kind');
-    if (!dispatch({ type: 'list.add', categoryId, id: listId, name, kind }, { message: p.created(name) })) return;
+    if (!dispatch({ type: 'list.add', categoryId, id: listId, name }, { message: p.created(name) })) return;
     showList(listId);
     closeDialog(true);
     listTab(listId)?.focus({ preventScroll: true });
@@ -3100,7 +3081,7 @@ function editListTitle(listId, { added = false } = {}) {
     if (added && (!name || ((cancel || escape) && !hasListTitleText(name)))) {
       activeInlineEdit = null;
       events.abort();
-      kindPicker?.remove();
+      setup?.remove();
       dropDraft();
       takeSharedLists();
       renderApp();
@@ -3117,13 +3098,12 @@ function editListTitle(listId, { added = false } = {}) {
         input.focus();
         return false;
       }
-      const kind = !cancel && kindPicker?.querySelector('input:checked')?.value === 'notes' ? 'notes' : 'tasks';
       activeInlineEdit = null;
       events.abort();
       input.replaceWith(title);
-      kindPicker?.remove();
+      setup?.remove();
       dropDraft();
-      if (!dispatch({ type: 'list.add', categoryId, id: listId, name: name || original, kind }, { message: p.created(name || original) })) {
+      if (!dispatch({ type: 'list.add', categoryId, id: listId, name: name || original }, { message: p.created(name || original) })) {
         renderApp();
         return;
       }
@@ -3157,7 +3137,7 @@ function editListTitle(listId, { added = false } = {}) {
     editedNoteField = () => null;
     events.abort();
     input.replaceWith(title);
-    kindPicker?.remove();
+    setup?.remove();
     if (cancel || escape || (submit && compactCategories())) {
       const focus = compactCategories() ? menuButton : title;
       if (escape) focusQuietly(focus);
@@ -3168,9 +3148,8 @@ function editListTitle(listId, { added = false } = {}) {
   activeInlineEdit = finish;
   title.replaceWith(input);
   const events = watchInlineEdit([input], finish);
-  // On a board, Add list makes a task list at once and names it in place, so while a new list is named it also offers
-  // to hold notes instead: phones choose on their New list page.
-  const kindPicker = added && !compactCategories() ? newListKindPicker(list, input, events, finish) : null;
+  // On a board, Add list makes a list at once and names it in place, with a button that finishes naming it.
+  const setup = added && !compactCategories() ? newListSetup(list, input, events, finish) : null;
   showList(listId, { animate: added });
   if (added) {
     if (!narrow.matches) boardNavigation?.reveal(list);
@@ -3180,17 +3159,10 @@ function editListTitle(listId, { added = false } = {}) {
   input.setSelectionRange(input.value.length, input.value.length);
 }
 
-// The choice sits above a full-width Create list button, so it is clear how to finish naming the list without knowing
-// that Enter or clicking away does it. `picker` is that block; leaving it and the name finishes too.
-function newListKindPicker(list, input, events, finish) {
-  list.querySelector('.list-content').insertAdjacentHTML('afterbegin', `<div class="new-list-setup"><fieldset class="list-kind-picker new-list-kind">
-    <legend class="sr-only">${t.listKind}</legend>
-    <div class="theme-picker">
-      ${[['tasks', t.listKindTasks], ['notes', t.listKindNotes]].map(([kind, label]) => `<label class="theme-option week-start-option">
-        <input class="sr-only" type="radio" name="new-list-kind" value="${kind}"${kind === 'tasks' ? ' checked' : ''}>${label}
-      </label>`).join('')}
-    </div>
-  </fieldset><button type="button" class="primary-button new-list-create" disabled>${t.createList}</button></div>`);
+// A full-width Create list button sits under the name, so it is clear how to finish naming the list without knowing
+// that Enter or clicking away does it. `picker` is the block holding it; leaving it and the name finishes too.
+function newListSetup(list, input, events, finish) {
+  list.querySelector('.list-content').insertAdjacentHTML('afterbegin', `<div class="new-list-setup"><button type="button" class="primary-button new-list-create" disabled>${t.createList}</button></div>`);
   const picker = list.querySelector('.new-list-setup');
   const create = picker.querySelector('.new-list-create');
   const syncCreate = () => { create.disabled = !input.value.trim(); };
@@ -3209,19 +3181,7 @@ function newListKindPicker(list, input, events, finish) {
   create.addEventListener('blur', event => {
     if (!picker.contains(event.relatedTarget) && !list.querySelector('.list-title-input')?.contains(event.relatedTarget)) finish();
   }, { signal: events.signal });
-  // Pressing an option or moving focus to it keeps the name being edited.
   events.addControl(picker);
-  for (const radio of picker.querySelectorAll('input')) {
-    events.addControl(radio);
-    radio.addEventListener('keydown', event => {
-      if (event.key !== 'Enter' && event.key !== 'Escape') return;
-      event.preventDefault();
-      finish(event.key === 'Escape' ? { escape: true } : { submit: true });
-    }, { signal: events.signal });
-    radio.addEventListener('blur', event => {
-      if (!picker.contains(event.relatedTarget) && !list.querySelector('.list-title-input')?.contains(event.relatedTarget)) finish();
-    }, { signal: events.signal });
-  }
   return picker;
 }
 
@@ -3664,7 +3624,7 @@ function removeEntity(kind, id, returnTo) {
   // Without them, the model's refusal says why.
   if (kind === 'category' && shared && cat.lists.some(isSharedList)) return confirmDeleteSharedCategory(cat.id, returnTo, doRemove);
   if (kind === 'list' ? list.tasks.length === 0 : cat.lists.length === 0) return doRemove();
-  const description = `<p class="dialog-description">${p.deleteScope(kind, cat.lists.length, kind === 'category' ? taskCount(cat) : list.tasks.length)}</p>`;
+  const description = `<p class="dialog-description">${p.deleteScope(kind, cat.lists.length, itemCounts(kind === 'category' ? cat.lists : [list]))}</p>`;
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
     <button type="button" class="danger-button" id="confirm-delete">${t.delete}</button>`;
   openDialog(compactDialogHTML(p.deleteTitle(kind, entity.name), description, actions), returnTo);
@@ -4462,14 +4422,13 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
   let list = category?.lists.find(list => list.id === requestedListId) ?? (prefill ? category?.lists[0] : undefined);
   // With no list yet, a shared task offers a default one that is only created when the task is saved.
   let pendingList = null;
-  // Add note opens the sheet for a new note, and something shared to a notes list becomes a note in it.
-  const noteDraft = Boolean(addButton || prefill) && isNotesList(list);
-  if (isNotesList(list) && !noteDraft) return false;
+  // Add note opens the sheet for a new note. A saved note opens on its own page instead.
+  const noteDraft = addButton?.dataset.kind === 'note';
+  if (card && isNote(list?.tasks.find(item => item.id === card.dataset.task))) return false;
   if (!list && prefill) list = pendingList = { id: uid(), name: t.defaultList, tasks: [] };
   if (!list) return false;
   const listId = list.id;
-  // The sheet offers every list. A new task picked into a notes list is saved as a note, and a new note picked into a
-  // task list as a task; a saved task moved to a notes list becomes a note, as when it is dragged there.
+  // The sheet offers every list.
   const task = isNew ? { id: uid(), title: prefill?.title ?? '', details: prefill?.details ?? '' }
     : list.tasks.find(item => item.id === card.dataset.task);
   if (!task) return false;
@@ -4479,8 +4438,7 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
   let addedId = null;
   // New tasks saved to a list in another category, which the board behind the sheet doesn't show.
   let addedElsewhere = 0;
-  // The Undo for a task that became a note in another list, shown once its page has closed.
-  let conversion = null;
+  let addedNote = false;
   // On Android a new task's sheet slides up on top of the keyboard instead of the page resizing under it.
   const keyboardRide = android && addButton ? new AbortController() : null;
   if (keyboardRide) android.overlayKeyboard(true);
@@ -4503,8 +4461,9 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
       if (!createPendingList()) return false;
       const id = addedId ? uid() : taskId;
       categoryId = state.categories.find(cat => cat.lists.some(item => item.id === destination.id))?.id ?? categoryId;
-      const asNote = isNotesList(destination);
-      const added = asNote ? { title: fields.title, details: fields.details, images: fields.images } : fields;
+      const asNote = fields.kind === 'note';
+      const added = asNote ? { kind: 'note', title: fields.title, details: fields.details, images: fields.images } : fields;
+      addedNote = asNote;
       if (!dispatch({ type: 'task.add', categoryId, listId: destination.id, id, ...added },
         { render: false, message: asNote ? t.noteAdded : 'Task added.' })) return false;
       // What another app sent into a shared list is now everyone's on it.
@@ -4542,16 +4501,12 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
       const from = state.categories.find(cat => cat.id === categoryId);
       const source = from?.lists.find(item => item.id === activeListId);
       const current = source?.tasks.find(item => item.id === taskId);
-      // Undo puts back the task, its subtasks and its reminder exactly as they were before it became a note.
-      const origin = isNotesList(destination) && current ? { ...taskOrigin(from, source, current), restore: savedItems(source, current) } : null;
-      const message = origin ? p.movedAsNote(destination.name)
-        : elsewhere ? p.taskMovedToCategory(destination.name, target.name) : p.taskMoved(destination.name);
+      if (!current) return false;
+      const message = elsewhere ? p.taskMovedToCategory(destination.name, target.name) : p.taskMoved(destination.name);
       if (!dispatch({
         type: 'task.move', categoryId, listId: activeListId, taskId, toListId: destination.id, index: 0, withSubtasks: true,
         ...(elsewhere ? { toCategoryId: target.id } : {}),
-      // A move that made a note is announced with its Undo, once the page has closed.
-      }, { render: false, message: origin ? '' : message })) return false;
-      if (origin) conversion = { message, undoAction: 'task.undo-move', taskMoves: [origin], wrap: true };
+      }, { render: false, message })) return false;
       if (elsewhere) categoryId = target.id;
       activeListId = destination.id;
       return true;
@@ -4589,11 +4544,8 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
           if (!moved.done) pulse('confirm');
           playSound(moved.done ? 'reopen' : 'complete');
         }
-      } else if (conversion) {
-        toasts.stage(conversion);
-        toasts.reveal(conversion);
-        announce(`${conversion.message} Undo is available.`);
       } else if (action === 'delete') afterCardPage(() => deleteTask(restored));
+      else if (action === 'kind') void cardPageSettled().then(() => turnCardWhenShown(taskId));
       else if (action === 'toggle' && restored) toggleTask(restored, !task.done);
       else if (parentId) { /* The parent opens below. */ }
       else if (isNew) {
@@ -4602,7 +4554,8 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
           revealTask(restored);
           markAddedTasks([addedId], { saved: true });
         }
-        app.querySelector(addTaskSelector(restored?.dataset.listId ?? listId))?.focus({ preventScroll: true });
+        (addButton?.isConnected ? addButton : app.querySelector(addTaskSelector(restored?.dataset.listId ?? listId, noteDraft)))
+          ?.focus({ preventScroll: true });
       } else restored?.querySelector(taskOpenSelector())?.focus({ preventScroll: true });
       if (!android && !historyBackPending) {
         // History may change again while the dialog is animating out.
@@ -4621,10 +4574,10 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
       const addedTo = addedId && state.categories.flatMap(category => category.lists).find(list => list.id === activeListId);
       const addedCategory = addedElsewhere && state.categories.find(cat => cat.id === categoryId);
       if (addedTo && addedCategory && categoryId !== state.selectedId) {
-        const message = (isNotesList(addedTo) ? p.noteAddedToCategory : p.taskAddedToCategory)(addedElsewhere, addedTo.name, addedCategory.name);
+        const message = (addedNote ? p.noteAddedToCategory : p.taskAddedToCategory)(addedElsewhere, addedTo.name, addedCategory.name);
         toasts.show({ message, timed: true, wrap: true });
         announce(message);
-      } else if (moved && action !== 'delete' && !conversion) {
+      } else if (moved && action !== 'delete') {
         // The move itself was announced when it happened.
         toasts.show({ message: p.taskMovedToCategory(movedList.name, state.categories.find(cat => cat.id === categoryId).name), timed: true, wrap: true });
       }
@@ -4690,7 +4643,7 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
   if (!card) {
     const notes = app.querySelector(`[data-list="${CSS.escape(listId)}"] .task-list`);
     if (!notes) return false;
-    notes.insertAdjacentHTML('afterbegin', `<div class="task-draft" inert>${noteHTML({ id, title: '', details: '' }, listId)}</div>`);
+    notes.insertAdjacentHTML('afterbegin', `<div class="task-draft note-draft" inert>${noteHTML({ id, title: '', details: '' }, listId)}</div>`);
     draft = notes.firstElementChild;
     card = draft.firstElementChild;
   }
@@ -4737,7 +4690,7 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
     if (flush && keepingOpen) {
       if (changed && !refused) {
         if (!latest) {
-          if (!dispatch({ type: 'task.add', categoryId, listId, id, title, details }, { render: false, message: t.noteAdded })) refused = true;
+          if (!dispatch({ type: 'task.add', kind: 'note', categoryId, listId, id, title, details }, { render: false, message: t.noteAdded })) refused = true;
         } else if (!dispatch({ type: 'task.edit', categoryId, listId, taskId: id, title, details }, { render: false, message: t.noteSaved })) {
           refused = true;
         }
@@ -4760,7 +4713,7 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
       return false;
     }
     if (changed && !latest) {
-      if (!dispatch({ type: 'task.add', categoryId, listId, id, title, details }, { render: false, message: t.noteAdded })) { refused = true; return false; }
+      if (!dispatch({ type: 'task.add', kind: 'note', categoryId, listId, id, title, details }, { render: false, message: t.noteAdded })) { refused = true; return false; }
     } else if (changed) {
       if (!dispatch({ type: 'task.edit', categoryId, listId, taskId: id, title, details },
         { render: false, message: t.noteSaved })) { refused = true; return false; }
@@ -4779,7 +4732,7 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
     if (draft && empty) {
       card.classList.remove('task-editing');
       collapseInlinePanel(draft, () => draft.remove());
-      if (escape) focusQuietly(app.querySelector(addTaskSelector(listId)));
+      if (escape) focusQuietly(app.querySelector(addTaskSelector(listId, true)));
       return;
     }
     renderApp(null, { listIds: [listId] });
@@ -4792,7 +4745,7 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
       pulse('confirm');
       playSound('add');
     }
-    if (escape) focusQuietly(restored ?? app.querySelector(addTaskSelector(listId)));
+    if (escape) focusQuietly(restored ?? app.querySelector(addTaskSelector(listId, true)));
     sync?.wake();
   }
   activeInlineEdit = finish;
@@ -4867,10 +4820,9 @@ function openNoteScreen({ card, listId: newListId }) {
   if (!list || (card && !existing)) return false;
   const id = existing?.id ?? uid();
   const homeListId = listId;
-  // The Undo for a note that became a task, shown once its page has closed, and the notice for one that went to
-  // another category as a note.
-  let conversion = null;
+  // The notice for a note that went to another category.
   let movedNotice = '';
+  activeNoteId = existing?.id ?? null;
   activeNote = showNoteScreen({
     listId,
     // Every list, in the workspace's order.
@@ -4883,15 +4835,11 @@ function openNoteScreen({ card, listId: newListId }) {
       const target = state.categories.find(cat => cat.lists.some(other => other.id === destination.id));
       if (!item || !target) return false;
       const elsewhere = target.id !== categoryId;
-      // A note that becomes a task comes back on Undo exactly as it was, with its times.
-      const origin = isNotesList(destination) ? null : { ...taskOrigin(from, source, item), restore: savedItems(source, item) };
-      const message = origin ? p.movedAsTask(destination.name)
-        : elsewhere ? p.noteMovedToCategory(destination.name, target.name) : p.noteMoved(destination.name);
+      const message = elsewhere ? p.noteMovedToCategory(destination.name, target.name) : p.noteMoved(destination.name);
       if (!dispatch({
         type: 'task.move', categoryId, listId, taskId: id, toListId: destination.id, index: 0, ...(elsewhere ? { toCategoryId: target.id } : {}),
-      }, { render: false, message: origin ? '' : message })) return false;
-      if (origin) conversion = { message, undoAction: 'task.undo-move', taskMoves: [origin], wrap: true };
-      movedNotice = elsewhere && !origin ? message : '';
+      }, { render: false, message })) return false;
+      movedNotice = elsewhere ? message : '';
       categoryId = target.id;
       listId = destination.id;
       return true;
@@ -4902,7 +4850,7 @@ function openNoteScreen({ card, listId: newListId }) {
     library: images,
     place: () => positionFullScreenDialog(noteScreen),
     card: () => (categoryId === state.selectedId ? app.querySelector(`[data-task="${CSS.escape(id)}"]`) : null),
-    save: (fields, { create }) => dispatch(create ? { type: 'task.add', categoryId, listId, id, ...fields }
+    save: (fields, { create }) => dispatch(create ? { type: 'task.add', kind: 'note', categoryId, listId, id, ...fields }
       : { type: 'task.edit', categoryId, listId, taskId: id, ...fields }, { render: false, message: create ? t.noteAdded : t.noteSaved }),
     saveImages: next => dispatch({ type: 'task.images', categoryId, listId, taskId: id, images: next }, { render: false, message: t.noteSaved }),
     // A new note sounds as its page starts closing, not once the page has gone back into its card.
@@ -4913,22 +4861,21 @@ function openNoteScreen({ card, listId: newListId }) {
     },
     onClose({ saved, edited, remove }) {
       activeNote = null;
+      activeNoteId = null;
+      if (turnNoteAfterClose && !remove) void cardPageSettled().then(() => turnCardWhenShown(id));
+      turnNoteAfterClose = false;
       const moved = listId !== homeListId;
       if (moved) renderApp();
       else if (edited && categoryId === state.selectedId) renderApp(null, { listIds: [listId] });
       const restored = categoryId === state.selectedId ? app.querySelector(`[data-task="${CSS.escape(id)}"]`) : null;
       if (moved && restored) revealTask(restored);
-      if (conversion) {
-        toasts.stage(conversion);
-        toasts.reveal(conversion);
-        announce(`${conversion.message} Undo is available.`);
-      } else if (movedNotice) toasts.show({ message: movedNotice, timed: true, wrap: true });
+      if (movedNotice) toasts.show({ message: movedNotice, timed: true, wrap: true });
       if (remove) afterCardPage(() => deleteTask(restored));
       else if (restored && !existing) {
         revealTask(restored);
         markAddedTasks([id], { saved: true });
       } else if (!saved && !existing) announce(t.noteDiscarded);
-      const focus = remove ? null : restored?.querySelector('[data-action="note.open"]') ?? app.querySelector(addTaskSelector(listId));
+      const focus = remove ? null : restored?.querySelector('[data-action="note.open"]') ?? app.querySelector(addTaskSelector(listId, true));
       focus?.focus({ preventScroll: true });
       releaseOverlayHistory();
       sync?.wake();
@@ -4938,15 +4885,39 @@ function openNoteScreen({ card, listId: newListId }) {
   return true;
 }
 
-function setListKind(listId, kind) {
-  const list = current()?.lists.find(item => item.id === listId);
-  if (!list || isNotesList(list) === (kind === 'notes')) return;
-  // Changing to notes reopens completed tasks and drops reminders, so Undo keeps a copy of the list as it was.
-  const banner = {
-    message: kind === 'notes' ? p.nowNotes(list.name) : p.nowTasks(list.name), undoAction: 'list.undo-kind', wrap: true,
-    listKind: { categoryId: state.selectedId, listId, kind: isNotesList(list) ? 'notes' : 'tasks', tasks: structuredClone(list.tasks) },
-  };
-  dispatch({ type: 'list.kind', listId, kind }, { message: banner.message, banner, focus: '.toast-undo' });
+// Turns a task into a note, or a note into a task, where it is. A task's reminder and subtasks don't stay with a
+// note, so turning one that has either asks first. Undo puts the item, and any subtasks, back as they were.
+function turnItemKind(card, returnTo, confirmed = false) {
+  const listId = card.dataset.listId;
+  const list = current()?.lists.find(each => each.id === listId);
+  const item = list?.tasks.find(each => each.id === card.dataset.task);
+  if (!item) return;
+  const kind = isNote(item) ? 'task' : 'note';
+  const subtasks = kind === 'note' ? taskChildren(list.tasks, item.id).length : 0;
+  if (kind === 'note' && !confirmed && (item.reminder || subtasks)) {
+    const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
+      <button type="button" class="primary-button" id="confirm-turn">${t.turnIntoNote}</button>`;
+    openDialog(compactDialogHTML(`${t.turnIntoNote}?`, `<p class="dialog-description">${e(p.turnIntoNoteBody(Boolean(item.reminder), subtasks))}</p>`, actions), returnTo);
+    dialog.querySelector('[data-action="dialog.close"]').focus();
+    dialog.querySelector('#confirm-turn').onclick = () => {
+      closeDialog(true);
+      turnItemKind(card, returnTo, true);
+    };
+    return;
+  }
+  const name = itemName(item);
+  const message = kind === 'note' ? p.nowNote(name) : p.nowTask(name);
+  const banner = { message, undoAction: 'note.undo-convert', undoMessage: 'Put back.', wrap: true, restore: { categoryId: state.selectedId, listId, ...savedItems(list, item) } };
+  if (!dispatch({ type: 'task.kind', listId, taskId: item.id, kind }, { render: false, message: '' })) return;
+  // The card changes into its new form where it is, with an Undo.
+  pendingConversion = { taskId: item.id, listIds: [listId], banner };
+  finishConversion();
+}
+
+// Turns an item whose page just closed, once its card is back on the board.
+function turnCardWhenShown(taskId) {
+  const card = app.querySelector(`[data-task="${CSS.escape(taskId)}"]`);
+  if (card) turnItemKind(card, card.querySelector(taskOpenSelector()) ?? card);
 }
 
 function restoreTaskScreen() {
@@ -5251,6 +5222,18 @@ function imageDropPlace(event) {
 }
 
 // `moving` is a picture dragged from another card, which moves rather than adds.
+// A picture dropped between cards makes a card like its neighbours: a note under a note, or above one at the top of
+// the list, and otherwise a task. Dropped on a list as a whole, it makes a note only where the list holds only notes.
+function imageDropMakesNote(place) {
+  const container = place.list.querySelector('.task-list');
+  if (!container) return false;
+  const card = element => element?.matches('[data-task]:not([hidden])');
+  if (!place.gap) return !container.querySelector('.task:not(.note)') && Boolean(container.querySelector('.note'));
+  let above = place.before ? place.before.previousElementSibling : container.lastElementChild;
+  while (above && !card(above)) above = above.previousElementSibling;
+  const near = above ?? (card(place.before) ? place.before : null);
+  return Boolean(near?.classList.contains('note'));
+}
 function showImageDropPlace(place, moving = false) {
   if (!place || 'card' in place || !place.gap) clearImageDropGap();
   if (!place) return markImageDrop(null);
@@ -5258,10 +5241,10 @@ function showImageDropPlace(place, moving = false) {
     const note = place.card.classList.contains('note');
     return markImageDrop(place.card, moving ? (note ? t.moveToNote : t.moveToTask) : note ? t.dropOnNote : t.dropOnTask);
   }
-  const notes = place.list.dataset.kind === 'notes';
+  const notes = imageDropMakesNote(place);
   const label = notes ? t.dropNewNote : t.dropNewTask;
   if (!place.gap) {
-    const add = place.list.querySelector('.task-add-button');
+    const add = place.list.querySelector(notes ? '.note-add-button' : '.task-add-button:not(.note-add-button)');
     return markImageDrop(add?.getClientRects().length ? add : place.list, label);
   }
   markImageDrop(null);
@@ -5308,7 +5291,7 @@ document.addEventListener('drop', event => {
     void addImagesTo(state.selectedId, place.card.dataset.listId, place.card.dataset.task, files);
   } else {
     // The gap stays open while the pictures are read, and the new note or task takes its place.
-    void addImageItem(place.list.dataset.list, place.list.dataset.kind === 'notes', files,
+    void addImageItem(place.list.dataset.list, imageDropMakesNote(place), files,
       place.gap ? (place.before ? { before: place.before.dataset.task } : { last: true }) : {}).finally(clearImageDropGap);
   }
 });
@@ -5436,10 +5419,10 @@ function moveCardImage(from, imageId, place) {
     second = { type: 'task.images', categoryId, listId, taskId, images: [...target.images ?? [], image] };
   } else {
     const listId = place.list.dataset.list;
-    const notes = place.list.dataset.kind === 'notes';
+    const notes = imageDropMakesNote(place);
     to = { listId, taskId: uid(), created: true };
     second = {
-      type: 'task.add', categoryId, listId, id: to.taskId, title: notes ? '' : t.imageViewer, details: '', images: [image],
+      type: 'task.add', ...(notes ? { kind: 'note' } : {}), categoryId, listId, id: to.taskId, title: notes ? '' : t.imageViewer, details: '', images: [image],
       ...(place.gap ? (place.before ? { before: place.before.dataset.task } : { last: true }) : {}),
     };
   }
@@ -5533,7 +5516,7 @@ async function addImageItem(listId, notes, files, position = {}) {
   if (result.error) showActionError(result.error);
   if (!result.added) return;
   const title = notes ? '' : files[0].name.replace(/\.[^.]*$/, '').trim().slice(0, TITLE_LIMIT) || t.imageViewer;
-  if (dispatch({ type: 'task.add', categoryId, listId, id: uid(), title, details: '', images: result.images, ...position },
+  if (dispatch({ type: 'task.add', ...(notes ? { kind: 'note' } : {}), categoryId, listId, id: uid(), title, details: '', images: result.images, ...position },
     { message: notes ? t.noteAdded : 'Task added.' })) {
     playSound('image');
     sync?.wake();
@@ -5564,7 +5547,7 @@ async function addImagesToNewNote(card, categoryId, listId, id, files) {
     return;
   }
   const field = name => card.querySelector(`[name="${name}"]`)?.value.trim() ?? '';
-  if (dispatch({ type: 'task.add', categoryId, listId, id, title: field('title'), details: field('details'), images: result.images },
+  if (dispatch({ type: 'task.add', kind: 'note', categoryId, listId, id, title: field('title'), details: field('details'), images: result.images },
     { render: false, message: t.noteAdded })) {
     refreshCardImages(id, findTask(listId, id));
     playSound('image');
@@ -5644,7 +5627,7 @@ function restoreReminder(banner) {
   const restore = banner?.reminderRestore;
   if (!restore) return;
   const found = locateTask(restore.taskId);
-  if (!found || found.task.reminder || isNotesList(found.list)) {
+  if (!found || found.task.reminder || isNote(found.task)) {
     toasts.dismiss(banner);
     return;
   }
@@ -5670,7 +5653,7 @@ function afterCardPage(then) {
 function deleteTasks(taskIds) {
   const items = taskIds.map(locateTask).filter(Boolean);
   if (!items.length) return;
-  const notes = items.filter(({ list }) => isNotesList(list)).length;
+  const notes = items.filter(({ task }) => isNote(task)).length;
   const message = p.itemsDeleted(items.length, notes, items.length - notes);
   const banner = { message, undoAction: 'undo', deletedIds: items.map(({ task }) => task.id) };
   const remove = () => {
@@ -5994,8 +5977,9 @@ document.addEventListener('click', event => {
     case 'task.add': {
       toasts.dismissUndo();
       playSound('addOpen');
+      // Add note and Add task each add their own kind; on a phone the sheet asks, starting from the one pressed.
       if (isAndroid || narrow.matches) openTaskScreen(null, { addButton: target });
-      else if (id && isNotesList(current()?.lists.find(list => list.id === id))) editNoteInline({ listId: id });
+      else if (id && target.dataset.kind === 'note') editNoteInline({ listId: id });
       else if (id) addTask(id);
       break;
     }
@@ -6041,10 +6025,22 @@ document.addEventListener('click', event => {
     // A click on a note's title opens it at the title; from the keyboard, as from its text, it opens at the text.
     case 'note.open': openNote({ card: task, atTitle: event.detail > 0 && Boolean(target.closest('h3')) }); break;
     case 'note.undo-convert': undoConversion(toasts.forTarget(target)); break;
-    case 'list.set-kind': setListKind(id, target.dataset.kind); break;
-    case 'list.undo-kind': {
-      const banner = toasts.forTarget(target);
-      if (banner?.listKind) dispatch({ type: 'list.restore', ...banner.listKind }, { dismissBanner: banner, message: 'List put back.' });
+    case 'task.menu-kind': {
+      const trigger = menu?.trigger;
+      if (trigger?.closest('#task-screen')) {
+        closeMenu(false);
+        activeTaskScreen?.close('kind');
+        break;
+      }
+      if (trigger?.closest('#note-screen')) {
+        closeMenu(false);
+        turnNoteAfterClose = true;
+        if (!activeNote?.close()) turnNoteAfterClose = false;
+        break;
+      }
+      const card = trigger && taskMenuCard(trigger);
+      closeMenu(true);
+      if (card?.isConnected) turnItemKind(card, trigger);
       break;
     }
     case 'task.reminder': openReminderPicker(task, target); break;
@@ -7301,7 +7297,7 @@ function confirmDeleteSharedCategory(categoryId, returnTo, remove) {
     if (!now) return void (here() && closeDialog(true));
     const own = now.lists.filter(list => !isSharedList(list));
     const scroll = here() ? dialog.querySelector('.compact-dialog-body').scrollTop : 0;
-    openDialog(categoryDeleteSharedHTML({ category: now, entries: entries(), picks, heirs, own: { lists: own.length, tasks: taskCount({ ...now, lists: own }) }, failure, error }), returnTo);
+    openDialog(categoryDeleteSharedHTML({ category: now, entries: entries(), picks, heirs, own: { lists: own.length, items: itemCounts(own) }, failure, error }), returnTo);
     dialog.querySelector('.compact-dialog-body').scrollTop = scroll;
     const form = dialog.querySelector('form');
     // What is picked is kept as it changes, so it survives the screen being drawn again.

@@ -946,7 +946,6 @@ pub(super) fn handle_share_category(
         new_list_ptrs.push(List {
             id: l.id.clone(),
             name: l.name.clone(),
-            kind: l.kind.clone(),
             sort_order: l.sort_order.clone(),
             tasks: l.tasks.clone(),
             shared_id: Some(sid),

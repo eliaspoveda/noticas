@@ -132,9 +132,9 @@ async function fixture(initialWorkspace = exampleWorkspace(), options = {}) {
         },
         card(html) {
           const list = this, card = node();
-          if (html.startsWith('<div class="task-draft"') && html.includes('class="note')) {
+          if (html.startsWith('<div class="task-draft note-draft"') && html.includes('class="note')) {
             const noteId = html.match(/data-task="([^"]+)"/)?.[1] ?? '';
-            const innerMarkup = html.replace(/^<div class="task-draft"[^>]*>/, '').replace(/<\/div>$/, '');
+            const innerMarkup = html.replace(/^<div class="task-draft note-draft"[^>]*>/, '').replace(/<\/div>$/, '');
             const inner = list.card(innerMarkup);
             inner.parentElement = card;
             inner.dataset = { task: noteId, listId: id };
@@ -384,8 +384,15 @@ async function fixture(initialWorkspace = exampleWorkspace(), options = {}) {
     const listId = selector.match(/\[data-list="([^"]+)"\]/)?.[1];
     if (listId && selector.endsWith('.task-list')) return listFor(listId);
     if (listId && selector.includes('task.add')) {
-      if (!addButtons.has(listId)) addButtons.set(listId, control('task.add', listId));
-      return addButtons.get(listId);
+      // Every list has an Add task button and an Add note button.
+      const note = selector.includes('[data-kind="note"]');
+      const key = `${listId}${note ? ' note' : ''}`;
+      if (!addButtons.has(key)) {
+        const button = control('task.add', listId);
+        if (note) button.dataset.kind = 'note';
+        addButtons.set(key, button);
+      }
+      return addButtons.get(key);
     }
     return null;
   };
@@ -506,7 +513,7 @@ async function fixture(initialWorkspace = exampleWorkspace(), options = {}) {
       return listFor(listId).firstElementChild.querySelector('[name="title"]');
     },
     addNote(targetListId = 'ideas') {
-      doc.emit('click', { target: doc.querySelector(`[data-list="${targetListId}"] [data-action="task.add"]`) });
+      doc.emit('click', { target: doc.querySelector(`[data-list="${targetListId}"] [data-action="task.add"][data-kind="note"]`) });
       return listFor(targetListId).firstElementChild.firstElementChild;
     },
     blur(input, relatedTarget = null) {
@@ -953,9 +960,9 @@ test('clicking an image while editing a task opens the viewer and keeps the edit
 
 test('clicking an image while editing a note opens the viewer and keeps unsaved text', async () => {
   const [first, second, lone] = [newImage(1200, 800), newImage(900, 900), newImage(800, 600)];
-  let initial = transition(exampleWorkspace(), { type: 'list.kind', listId: 'ideas', kind: 'notes' });
+  let initial = transition(exampleWorkspace(), { type: 'task.kind', listId: 'ideas', taskId: 'sketch', kind: 'note' });
   initial = transition(initial, { type: 'task.images', listId: 'ideas', taskId: 'sketch', images: [first, second] });
-  initial = transition(initial, { type: 'task.add', listId: 'ideas', id: 'photo-only', images: [lone] });
+  initial = transition(initial, { type: 'task.add', listId: 'ideas', id: 'photo-only', kind: 'note', images: [lone] });
   const f = await fixture(initial);
   try {
     const notesList = f.listFor('ideas');
@@ -1018,7 +1025,7 @@ test('edited and draft cards keep pointer events enabled on their images', async
 });
 
 test('pasting a second image sequentially or concurrently into a new inline note never duplicates task.add IDs', async () => {
-  const base = transition(exampleWorkspace(), { type: 'list.kind', listId: 'ideas', kind: 'notes' });
+  const base = exampleWorkspace();
   const initialCount = base.categories[0].lists.find(l => l.id === 'ideas').tasks.length;
   const f = await fixture(base);
   try {
@@ -1059,7 +1066,7 @@ test('pasting a second image sequentially or concurrently into a new inline note
 });
 
 test('signed-in inline note double-paste and dispatch() conflict/rollback preserve valid state', async () => {
-  const base = transition(exampleWorkspace(), { type: 'list.kind', listId: 'ideas', kind: 'notes' });
+  const base = exampleWorkspace();
   const owner = 'rollback-acct';
   const syncKey = `noticas.account.${owner}.sync.v1`;
   const mockClient = {
@@ -1209,8 +1216,8 @@ test('saveOpenEdits flushes inline text on pagehide even while image viewer or r
   // 1. Existing note edited, then image viewer opened, then pagehide fires -> text is saved.
   const img = newImage(120, 90);
   const wsWithNote = transition(
-    transition(exampleWorkspace(), { type: 'list.kind', listId: 'ideas', kind: 'notes' }),
-    { type: 'task.add', listId: 'ideas', id: 'note-1', title: 'Initial', details: 'Old body', images: [img] },
+    exampleWorkspace(),
+    { type: 'task.add', listId: 'ideas', id: 'note-1', kind: 'note', title: 'Initial', details: 'Old body', images: [img] },
   );
   const f1 = await fixture(wsWithNote);
   try {

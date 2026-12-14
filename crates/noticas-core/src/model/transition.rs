@@ -163,14 +163,9 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string())
                 .unwrap_or_else(random_uuid);
-            let list_kind = match action.get("kind").and_then(|v| v.as_str()) {
-                Some("notes") => Some("notes".to_string()),
-                _ => None,
-            };
             cat.lists.push(List {
                 id,
                 name,
-                kind: list_kind,
                 sort_order: None,
                 tasks: Vec::new(),
                 shared_id: None,
@@ -195,25 +190,10 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             let list = find_list_mut(&mut next, id)?;
             list.name = name;
         }
-        "list.kind" => {
-            let id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
-            let notes = action.get("kind").and_then(|v| v.as_str()) == Some("notes");
-            let list = find_list_mut(&mut next, id)?;
-            list.kind = if notes { Some("notes".to_string()) } else { None };
-            if notes && list.sort_order.as_deref() == Some("reminder") {
-                list.sort_order = None;
-            }
-            fit_to_list(notes, &mut list.tasks, now_ms);
-        }
         "list.sort" => {
             let id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
             let sort = action.get("sortOrder").and_then(|v| v.as_str()).unwrap_or("manual");
             let list = find_list_mut(&mut next, id)?;
-            if sort == "reminder" && is_notes_list(list) {
-                return Err(CoreError::InvalidInput(
-                    "Notes have no reminders.".to_string(),
-                ));
-            }
             list.sort_order = match sort {
                 "name" => Some("name".to_string()),
                 "reminder" => Some("reminder".to_string()),
@@ -334,7 +314,8 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
         "task.add" => {
             let list_id = action.get("listId").and_then(|v| v.as_str()).unwrap_or("");
             let list = find_list_mut(&mut next, list_id)?;
-            let notes = is_notes_list(list);
+            // Any list holds tasks and notes: `"kind": "note"` adds a note, anything else a task.
+            let notes = action.get("kind").and_then(|v| v.as_str()) == Some("note");
             let title = js_trim(&one_line(action.get("title").and_then(|v| v.as_str()).unwrap_or(""))).to_string();
             let details = js_trim(action.get("details").and_then(|v| v.as_str()).unwrap_or("")).to_string();
             let images: Option<Vec<ImageRef>> = action
@@ -366,6 +347,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 .unwrap_or_else(random_uuid);
             let item = Item {
                 id,
+                kind: notes.then(|| "note".to_string()),
                 title,
                 details,
                 done: false,
@@ -393,14 +375,14 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             let list_id = action.get("listId").and_then(|v| v.as_str()).unwrap_or("");
             let parent_id = action.get("parentId").and_then(|v| v.as_str()).unwrap_or("");
             let list = find_list_mut(&mut next, list_id)?;
-            if is_notes_list(list) {
-                return Err(CoreError::InvalidInput("Notes have no subtasks.".to_string()));
-            }
             let p_idx = list
                 .tasks
                 .iter()
                 .position(|t| t.id == parent_id)
                 .ok_or_else(|| CoreError::NotFound("Parent task not found.".to_string()))?;
+            if is_note(&list.tasks[p_idx]) {
+                return Err(CoreError::InvalidInput("Notes have no subtasks.".to_string()));
+            }
             if list.tasks[p_idx].parent_id.is_some() {
                 return Err(CoreError::InvalidInput(
                     "A subtask cannot have subtasks of its own.".to_string(),
@@ -444,7 +426,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
         "task.edit" => {
             let task_id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
             let (list, tidx) = find_task_mut(&mut next, task_id)?;
-            let notes = is_notes_list(list);
+            let notes = is_note(&list.tasks[tidx]);
             let mut next_title = list.tasks[tidx].title.clone();
             let mut next_details = list.tasks[tidx].details.clone();
             if let Some(title_raw) = action.get("title").and_then(|v| v.as_str()) {
@@ -504,7 +486,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             } else {
                 given_imgs
             };
-            let notes = is_notes_list(list);
+            let notes = is_note(&list.tasks[tidx]);
             if imgs.is_empty()
                 && notes
                 && js_trim(&list.tasks[tidx].title).is_empty()
@@ -520,7 +502,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
         "task.reminder" => {
             let task_id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
             let (list, tidx) = find_task_mut(&mut next, task_id)?;
-            if is_notes_list(list) {
+            if is_note(&list.tasks[tidx]) {
                 return Err(CoreError::InvalidInput("Notes have no reminders.".to_string()));
             }
             let shared = is_shared_list(list);
@@ -556,7 +538,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 ));
             }
             let (list, tidx) = find_task_mut(&mut next, task_id)?;
-            if is_notes_list(list) {
+            if is_note(&list.tasks[tidx]) {
                 return Err(CoreError::InvalidInput("Notes have no reminders.".to_string()));
             }
             if let Some(ref existing) = list.tasks[tidx].reminder {
@@ -574,7 +556,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
         "task.toggle" => {
             let task_id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
             let (list, tidx) = find_task_mut(&mut next, task_id)?;
-            if is_notes_list(list) {
+            if is_note(&list.tasks[tidx]) {
                 return Err(CoreError::InvalidInput("Notes cannot be completed.".to_string()));
             }
             let completing = !list.tasks[tidx].done;
@@ -673,6 +655,17 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 }
             }
         }
+        // Turns a task into a note or a note into a task, where it is (model.js setItemKind).
+        "task.kind" => {
+            let task_id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let note = match action.get("kind").and_then(|v| v.as_str()) {
+                Some("note") => true,
+                Some("task") => false,
+                _ => return Err(CoreError::InvalidInput("Choose task or note.".to_string())),
+            };
+            let (list, tidx) = find_task_mut(&mut next, task_id)?;
+            set_item_kind(&mut list.tasks, tidx, note, now_ms);
+        }
         "task.delete" => {
             let task_id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
             let mut found = None;
@@ -742,13 +735,15 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 .map(|s| s.to_string())
                 .unwrap_or_else(|| next.categories[ci].lists[li].id.clone());
             let target_list = find_list_mut(&mut next, &target_list_id)?;
-            let target_notes = is_notes_list(target_list);
             let target_shared = is_shared_list(target_list);
-            if let Some(parent_id) = action.get("parentId").and_then(|v| v.as_str()) {
-                if target_notes {
-                    return Err(CoreError::InvalidInput("Notes have no subtasks.".to_string()));
-                }
-                item.parent_id = if parent_id.is_empty() {
+            let note = is_note(&item);
+            if note {
+                // A note has no nesting.
+                item.parent_id = None;
+            } else if let Some(parent_id) = action.get("parentId").and_then(|v| v.as_str()) {
+                // A task goes under a task, never under a note.
+                let under_note = target_list.tasks.iter().any(|t| t.id == parent_id && is_note(t));
+                item.parent_id = if parent_id.is_empty() || under_note {
                     None
                 } else {
                     Some(parent_id.to_string())
@@ -763,7 +758,6 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             }
             let mut moving = vec![item];
             moving.extend(children);
-            fit_to_list(target_notes, &mut moving, now_ms);
 
             let pos = if let Some(to_idx) = action.get("toIndex").and_then(|v| v.as_u64()) {
                 (to_idx as usize).min(target_list.tasks.len())
@@ -783,6 +777,29 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             };
             for (offset, m) in moving.into_iter().enumerate() {
                 target_list.tasks.insert(pos + offset, m);
+            }
+            if note {
+                // A note goes wherever it is put, except between a task and its open subtasks: it goes after them.
+                let tasks = &mut target_list.tasks;
+                let at = pos;
+                let mut after = at;
+                for i in at + 1..tasks.len() {
+                    if tasks[i].done {
+                        continue;
+                    }
+                    let parent_at = tasks[i]
+                        .parent_id
+                        .as_deref()
+                        .and_then(|p| tasks.iter().position(|t| t.id == p));
+                    match parent_at {
+                        Some(p) if p <= at => after = i,
+                        _ => break,
+                    }
+                }
+                if after > at {
+                    let n = tasks.remove(at);
+                    tasks.insert(after, n);
+                }
             }
         }
         "undo" => {
@@ -805,8 +822,8 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 let field = rep.get("field").and_then(|v| v.as_str()).unwrap_or("").to_string();
                 let list_id = entry.list_id.clone().unwrap_or_default();
                 if let Ok(list) = find_list_mut(&mut next, &list_id) {
-                    let notes = is_notes_list(list);
                     if let Some(live) = list.tasks.iter_mut().find(|t| t.id == rid) {
+                        let notes = is_note(live);
                         let mut title = live.title.clone();
                         let mut details = live.details.clone();
                         let given = action.get("values").and_then(|v| v.as_object()).cloned();
@@ -930,12 +947,13 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                         }
                     }
                     let list = &mut next.categories[ci].lists[li];
-                    let notes = is_notes_list(list);
-                    fit_to_list(notes, &mut restored, now_ms);
                     let pos = (index.max(0) as usize).min(list.tasks.len());
                     for (i, r) in restored.into_iter().enumerate() {
                         list.tasks.insert((pos + i).min(list.tasks.len()), r);
                     }
+                    // Each item comes back in the form of its own kind, and a subtask whose parent has become a note
+                    // stands alone.
+                    fit_items(&mut list.tasks, now_ms);
                 }
                 _ => return Err(CoreError::InvalidInput("Unknown trash kind.".to_string())),
             }

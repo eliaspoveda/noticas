@@ -147,33 +147,38 @@ export function observeListPadding(board, { onResize, narrow }) {
   }) : [];
   /** @type {Set<HTMLElement>} */
   const skipNextContentResize = new Set();
-  const noteBodies = contents
+  // A list holds notes when it is drawn with any.
+  /** @param {Element | null | undefined} list */
+  const holdsNotes = list => Boolean(list?.querySelector('.task-list > .note'));
+  // Read each time: a note dragged into a list that had none is drawn there without the board being drawn again.
+  const noteBodies = () => contents
     .map(content => /** @type {HTMLElement} */ (content.parentElement))
-    .filter(body => body.parentElement?.dataset.kind === 'notes');
+    .filter(body => holdsNotes(body.parentElement));
 
   /**
-   * Determines which notes list bodies need their dynamic line clamps recalculated for a resize batch.
+   * Determines which bodies of lists with notes need their dynamic line clamps recalculated for a resize batch.
    * Ignores `.list-content` resizes caused by our own clamp writes so `ResizeObserver` cannot oscillate.
    * @param {ResizeObserverEntry[] | undefined} entries
    */
   function bodiesToClamp(entries) {
-    if (!noteBodies.length) return [];
-    if (!entries) return noteBodies;
+    const withNotes = noteBodies();
+    if (!withNotes.length) return [];
+    if (!entries) return withNotes;
     /** @type {Set<HTMLElement>} */
     const bodies = new Set();
     for (const entry of entries) {
       const target = /** @type {HTMLElement} */ (entry.target);
-      if (target === board || target === floatingNotices) return noteBodies;
+      if (target === board || target === floatingNotices) return withNotes;
       if (target.classList.contains('list-content')) {
         if (skipNextContentResize.delete(target)) continue;
         const body = target.parentElement;
-        if (body?.parentElement?.dataset.kind === 'notes') bodies.add(body);
+        if (body && holdsNotes(body.parentElement)) bodies.add(body);
       } else if (target.classList.contains('list-body')) {
-        if (target.parentElement?.dataset.kind === 'notes') bodies.add(target);
+        if (holdsNotes(target.parentElement)) bodies.add(target);
       } else if (target.classList.contains('list-head')) {
         const list = target.parentElement;
         const body = /** @type {HTMLElement | null} */ (list?.querySelector('.list-body'));
-        if (list?.dataset.kind === 'notes' && body) bodies.add(body);
+        if (holdsNotes(list) && body) bodies.add(body);
       }
     }
     return [...bodies];

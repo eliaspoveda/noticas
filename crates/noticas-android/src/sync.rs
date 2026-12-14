@@ -19,7 +19,7 @@ use noticas_core::crypto::{
     new_recovery_code, normalize_account_email, open_workspace_key, reminder_entry_id,
     seal_reminder, seal_workspace_key, trusted_stamp,
 };
-use noticas_core::model::{initial_state, is_notes_list, split_board, stamp_version, List, Workspace};
+use noticas_core::model::{initial_state, is_note, split_board, stamp_version, List, Workspace};
 use noticas_core::reminders::{now_unix_ms, reminder_moment_ms};
 use noticas_core::seeded::random_uuid;
 use noticas_core::workspace_merge::{merge_workspace, MergeChoice, MergeOutcome};
@@ -954,7 +954,7 @@ pub(crate) fn export_backup_impl(storage_dir: &str, supabase_url: &str, pub_key:
             for list in &cat.lists {
                 md.push_str(&format!("### {}\n\n", list.name));
                 for task in &list.tasks {
-                    if is_notes_list(list) {
+                    if is_note(task) {
                         if !task.title.is_empty() {
                             md.push_str(&format!("#### {}\n\n", task.title));
                         }

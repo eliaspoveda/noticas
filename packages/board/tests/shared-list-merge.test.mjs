@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  InvalidSharedListError, mergeSharedList, NewerWorkspaceError, readSharedList, sharedListFits, stampSharedList, TRASH_LIMIT,
+  InvalidSharedListError, mergeSharedList, NewerWorkspaceError, readSharedList, SHARED_LIST_VERSION, sharedListFits, stampSharedList, TRASH_LIMIT,
 } from '../src/core.js';
 
 const T = 1_800_000_000_000;
@@ -194,21 +194,26 @@ test('a list that would pass its size gives up its oldest deletions first, then 
   assert.deepEqual(result.overflow.map(entry => entry.id), ['one', 'two']);
 });
 
-test('an item that doesn’t fit the list’s kind takes the list’s form', () => {
+test('an item that doesn’t fit its kind takes its kind’s form', () => {
   const base = list([task('milk')]);
-  // A device that was behind adds an untitled note to what is a task list.
+  // A device that was behind adds an untitled item that isn't marked as a note: it becomes a task.
   const device = { ...base, tasks: [...base.tasks, { id: 'note', title: '', details: 'Call the plumber\nabout the tap', done: false, created: T, edited: T, at: { _: T } }] };
   const { content } = merge(base, device, base);
   assert.equal(item(content, 'note').title, 'Call the plumber');
   assert.equal(item(content, 'note').details, 'about the tap');
   assert.equal(item(content, 'note').created, undefined);
-  // And in a notes list a task loses its completion and its parent.
-  const notes = list([{ id: 'n', title: '', details: 'A note', done: false, created: T, edited: T }], { kind: 'notes' });
-  const withTask = { ...notes, tasks: [...notes.tasks, task('t', { done: true, completedOrder: 1, parentId: 'n' })] };
-  const merged = merge(notes, withTask, notes).content;
-  assert.equal(item(merged, 't').done, false);
+  assert.equal(content.version, 1);
+  // A note loses a completion and a parent, and a task under a note stands on its own.
+  const notes = list([{ id: 'n', kind: 'note', title: '', details: 'A note', done: false, created: T, edited: T }], { version: 2 });
+  const withOdd = { ...notes, tasks: [...notes.tasks,
+    { id: 'm', kind: 'note', title: 'Done note', details: '', done: true, completedOrder: 1, parentId: 'n' }, task('t', { parentId: 'n' })] };
+  const merged = merge(notes, withOdd, notes).content;
+  assert.equal(item(merged, 'm').done, false);
+  assert.equal(item(merged, 'm').completedOrder, undefined);
+  assert.equal(item(merged, 'm').parentId, undefined);
+  assert.ok(item(merged, 'm').created > 0);
   assert.equal(item(merged, 't').parentId, undefined);
-  assert.ok(item(merged, 't').created > 0);
+  assert.equal(merged.version, 2);
 });
 
 test('a version that can’t be made into a valid list gives way to the saved one', () => {
@@ -288,26 +293,53 @@ test('a shared list is checked as other people’s input when it arrives', () =>
     { ...good, tasks: Array.from({ length: 60 }, (_, index) => task(`t${index}`, { details: 'x'.repeat(10_000) })) },
   ];
   for (const value of invalid) assert.throws(() => readSharedList(structuredClone(value), T), InvalidSharedListError, JSON.stringify(value)?.slice(0, 80));
-  assert.throws(() => readSharedList({ ...good, version: 2 }, T), NewerWorkspaceError);
-  // An untitled note in a task list is given the list's form, so the list always passes.
+  assert.throws(() => readSharedList({ ...good, version: SHARED_LIST_VERSION + 1 }, T), NewerWorkspaceError);
+  // An item of a kind this Noticas doesn't know is read as a task.
+  assert.equal(readSharedList({ ...good, tasks: [task('a', { kind: 'task' })] }, T).tasks[0].kind, undefined);
+  // An untitled item not marked as a note is given a task's form, so the list always passes.
   const fitted = readSharedList(list([{ id: 'n', title: '', details: 'Buy stamps', done: false }]), T);
   assert.equal(fitted.tasks[0].title, 'Buy stamps');
+  // A list is version 2 while it holds a note, and 1 without.
+  assert.equal(SHARED_LIST_VERSION, 2);
+  assert.equal(readSharedList(structuredClone(good), T + DAY).version, 1);
+  const withNote = readSharedList(list([task('milk'), { id: 'n', kind: 'note', title: '', details: 'Buy stamps', done: false }], { version: 2 }), T);
+  assert.deepEqual([withNote.version, withNote.tasks[1].kind, withNote.tasks[1].title], [2, 'note', '']);
 });
 
-test('changing a shared list’s kind merges with concurrent edits and newer changes win', () => {
+// TEMPORARY, with convertNotesLists: remove once every shared list has been saved as version 2.
+test('a shared list saved when lists were for tasks or for notes has a notes list’s items marked as notes on arrival', () => {
+  const old = list([
+    { id: 'n', title: '', details: 'Gate code 4821', done: false, created: T, edited: T },
+    { id: 'm', title: 'Milk', details: '', done: true, completedOrder: 1 },
+  ], { kind: 'notes', trash: [deletion({ id: 'gone', title: '', details: 'Old note', done: false })] });
+  const read = readSharedList(structuredClone(old), T + DAY);
+  assert.equal(read.kind, undefined);
+  assert.equal(read.version, 2);
+  assert.deepEqual(read.tasks.map(entry => [entry.id, entry.kind, entry.done, entry.completedOrder]), [['n', 'note', false, undefined], ['m', 'note', false, undefined]]);
+  assert.equal(read.trash[0].entity.kind, 'note');
+  // A task list of that time is read as it was.
+  const tasks = list([task('milk')], { trash: [deletion(task('gone'))] });
+  assert.deepEqual(readSharedList(structuredClone(tasks), T + DAY), tasks);
+});
+
+test('turning an item into a note or a task merges with concurrent edits to it', () => {
   const base = list([task('milk'), task('eggs')]);
-  const toNotes = edit(base, next => { next.kind = 'notes'; return next; }, T + 10);
+  const toNote = edit(base, next => { item(next, 'milk').kind = 'note'; return next; }, T + 10);
   const completed = edit(base, next => { Object.assign(item(next, 'milk'), { done: true, completedOrder: 1 }); return next; }, T + 20);
-  // One side changed kind while the other only edited a task: the kind change stands in either direction and items fit it.
-  for (const [device, cloud] of [[toNotes, completed], [completed, toNotes]]) {
+  // One side turned it into a note while the other completed it: it is a note, and open.
+  for (const [device, cloud] of [[toNote, completed], [completed, toNote]]) {
     const { content } = merge(base, device, cloud);
-    assert.equal(content.kind, 'notes');
+    assert.equal(item(content, 'milk').kind, 'note');
     assert.equal(item(content, 'milk').done, false);
+    assert.equal(content.version, 2);
   }
-  // When both changed kind, the later one wins.
-  const backToTasks = edit(toNotes, next => { delete next.kind; return next; }, T + 30);
-  assert.equal(merge(base, backToTasks, toNotes).content.kind, undefined);
-  assert.equal(merge(base, toNotes, backToTasks).content.kind, undefined);
+  // From a note, one side turns it into a task while the other edits its text: a task with the new text.
+  const backToTask = edit(toNote, next => { delete item(next, 'milk').kind; return next; }, T + 30);
+  const described = edit(toNote, next => { item(next, 'milk').details = 'Oat'; return next; }, T + 20);
+  for (const [device, cloud] of [[backToTask, described], [described, backToTask]]) {
+    const { content } = merge(toNote, device, cloud);
+    assert.deepEqual([item(content, 'milk').kind, item(content, 'milk').details, content.version], [undefined, 'Oat', 1]);
+  }
 });
 
 test('mergeSharedList returns content: null on overflow when existing items or list metadata were edited', () => {
@@ -384,4 +416,23 @@ test('mergeSharedList unions concurrent image additions, honors deletions from b
   const capped = merge(emptyBase, devMany, cloudMany);
   assert.equal(item(capped.content, 'milk').images.length, 10);
   assert.ok(readSharedList(structuredClone(capped.content), T + DAY));
+});
+
+// TEMPORARY, with convertNotesLists.
+test('contents saved before lists held both have their items marked as notes, the list kind dropped', async () => {
+  const { convertSharedListContent } = await import('../../core/src/shared-list.js');
+  const content = {
+    version: 1, name: 'Ideas', kind: 'notes',
+    tasks: [{ id: 'a', title: 'Tent', details: '', done: true, reminder: '2030-01-01T09:00' }, { id: 'b', title: '', details: 'Stove', done: false }],
+    trash: [{ kind: 'task', entity: { id: 'c', title: 'Gone', details: '', done: false }, index: 0 }],
+  };
+  convertSharedListContent(content);
+  assert.equal(content.kind, undefined);
+  assert.deepEqual(content.tasks.map(item => [item.kind, item.done, item.reminder]), [['note', false, undefined], ['note', false, undefined]]);
+  assert.equal(content.trash[0].entity.kind, 'note');
+  assert.equal(content.version, SHARED_LIST_VERSION);
+  const plain = { version: 1, name: 'Jobs', tasks: [{ id: 'd', title: 'Call', details: '', done: false }], trash: [] };
+  convertSharedListContent(plain);
+  assert.equal(plain.tasks[0].kind, undefined);
+  assert.equal(plain.version, 1);
 });

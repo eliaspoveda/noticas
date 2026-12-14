@@ -1,4 +1,4 @@
-import { emptyState, fillSharedList, isSharedCategory, isSharedList, stampVersion, uid } from '../model.js';
+import { convertNotesLists, emptyState, fillSharedList, isSharedCategory, isSharedList, stampVersion, uid } from '../model.js';
 import { unsharingIn } from '../shared-categories.js';
 import { parseBackup } from '../storage.js';
 
@@ -91,7 +91,8 @@ export const withoutReminder = ({ reminder, ...item }) => item;
 /** A workspace that holds one list, for a recovery copy of a shared list. */
 export function listAsWorkspace(name, content) {
   const list = { id: uid(), name, tasks: content.tasks.map(({ at, ...item }) => item) };
-  if (content.kind) list.kind = content.kind;
+  // TEMPORARY, with convertNotesLists: contents saved before lists held both still carry the list's kind.
+  if (content.kind === 'notes') convertNotesLists([{ ...list, kind: 'notes' }]);
   return stampVersion({ ...emptyState(), categories: [{ id: uid(), name: 'Shared', lists: [list] }] });
 }
 
@@ -109,7 +110,7 @@ export function listFromCopy(raw) {
     else delete copy.parentId;
     return copy;
   });
-  return { id: uid(), name: source.name, tasks, ...(source.kind ? { kind: source.kind } : {}) };
+  return { id: uid(), name: source.name, tasks };
 }
 
 // A list without a note that it is being shared or that its shared list is still to be deleted.

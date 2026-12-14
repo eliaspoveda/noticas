@@ -3,7 +3,6 @@ import {
   CATEGORY_HOVER_DELAY, categoryTargetAt, copyForStack, createCategoryHover, fadeStack, followStack, landStack, liftStack,
   removeStack, returnStack,
 } from './category-carry.js';
-import { captureConvertingCard, morphConvertedCard } from './conversion-motion.js';
 import { icon } from './icons.js';
 import { phrases as p } from './text.js';
 import { ease, prefersReducedMotion } from './motion.js';
@@ -16,8 +15,11 @@ const OUTDENT_DISTANCE = 20;
 const TASK_LAYOUT_MOTION = { duration: 160, easing: ease };
 const TASK_LANDING_EASING = 'cubic-bezier(.25,0,.3,1)';
 // Kept in step with the rows styles.css gives a highlight reaching their card's top or bottom edge.
-const ROW_REACHES_START = '.list:not([data-kind="notes"]) .task-list>.task:nth-child(1 of :not([hidden]))';
-const ROW_REACHES_END = '.list:not([data-kind="notes"]) :is(.task-list,.completed-task-list)>.task:nth-last-child(1 of :not([hidden]))';
+// The first and last task of each card of tasks (styles.css), whose rows reach across the card's padding.
+const isNoteCard = element => Boolean(element?.classList?.contains('note'));
+const ROW_REACHES_START = '.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*))';
+// As styles.css's reach rules: keep the two in step.
+const ROW_REACHES_END = ':is(.task-list>.task:not(.note):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])))';
 
 function copyTaskCard(element) {
   const card = element.cloneNode(true);
@@ -86,8 +88,11 @@ export function attachTaskDrag({
   const grouped = task => task.children.length > 0 || task.carried?.childCount > 0;
   // A task with subtasks of its own stays at the top level. Over Completed that counts all of them, since there the task
   // would be completed with them.
-  const staysTopLevel = (task, completed) => completed ? grouped(task)
-    : task.carried ? task.carried.liftedChildCount > 0 : liftedChildren(task).length > 0;
+  // A note never nests, and never goes among another task's subtasks.
+  const staysTopLevel = (task, completed) => isNoteCard(task.element) || (completed ? grouped(task)
+    : task.carried ? task.carried.liftedChildCount > 0 : liftedChildren(task).length > 0);
+  // A note is never completed: it can't be dropped into Completed, and it stays below the tasks of a list that
+  // sorts them by reminder.
   // A card dropped on a closed Completed section waits hidden inside it, so it lands on the section's header.
   const closedSectionOf = element => element.closest('.completed-section:not([open])');
   // Phones show one list at a time and snap the board to each (styles.css's --board-snap).
@@ -192,8 +197,11 @@ export function attachTaskDrag({
     });
     for (const { list, height, target, body, bodyHeight, fits } of sizes) {
       if (height === target) continue;
-      // Let the card edge move while the scroller uses the drop slot's final layout.
-      const viewportStyle = { minHeight: `${bodyHeight}px`, ...(fits && { overflow: 'visible' }) };
+      // Let the card edge move while the scroller uses the drop slot's final layout. Without a scrollbar the list
+      // keeps its gutter as padding, so its cards and header don't widen while it resizes.
+      const gutter = body.offsetWidth - body.clientWidth;
+      const paddingInlineEnd = `${parseFloat(getComputedStyle(body).paddingInlineEnd) + gutter}px`;
+      const viewportStyle = { minHeight: `${bodyHeight}px`, ...(fits && { overflow: 'visible', paddingInlineEnd }) };
       const viewport = body.animate([viewportStyle, viewportStyle], TASK_LAYOUT_MOTION);
       const edge = list.animate({ height: [`${height}px`, `${target}px`] }, TASK_LAYOUT_MOTION);
       const resize = { edge, viewport };
@@ -299,9 +307,13 @@ export function attachTaskDrag({
     // A parent moves as a group. Skip slots between another parent and its children.
     const topLevel = staysTopLevel(drag, completed);
     while (topLevel && index > 0 && others[index]?.dataset.parentTask) index += direction;
+    if (isNoteCard(drag.element) && !completed && list.dataset.sortOrder === 'reminder') {
+      index = Math.max(index, others.filter(element => !isNoteCard(element)).length);
+    }
     const above = others[index - 1];
     const below = others[index];
-    const root = above?.dataset.parentTask ?? above?.dataset.task;
+    // Nothing nests under a note.
+    const root = isNoteCard(above) ? null : above?.dataset.parentTask ?? above?.dataset.task;
     const parentId = !topLevel && root && root !== drag.element.dataset.task &&
       (below?.dataset.parentTask === root || indent > 0 || (indent === 0 && drag.parentId === root)) ? root : null;
     drag.targetParentId = parentId;
@@ -374,7 +386,8 @@ export function attachTaskDrag({
     // out from under the pointer and the target would flicker.
     const completedBottom = section.open ? Math.max(box.bottom, summaryBottom + completedGroup.scrollHeight)
       : box.bottom + (drag.closedTarget === section ? drag.closedShift : 0);
-    const hasCompleted = tasks(completedGroup).length > 0 || Boolean(section.dataset.undrawn) || section === drag.completedSource;
+    const hasCompleted = !isNoteCard(drag.element)
+      && (tasks(completedGroup).length > 0 || Boolean(section.dataset.undrawn) || section === drag.completedSource);
     const listTop = target.getBoundingClientRect().top;
     const y = drag.y - listTop;
     // A gap opened from below can push Completed under the pointer. Require a
@@ -866,14 +879,9 @@ export function attachTaskDrag({
     const settle = (landed = false) => {
       if (settlePrevious !== settle) return;
       settlePrevious = null;
-      // Dropped among items of the other kind, the card is already drawn in its new form: it changes into it
-      // from the floating card's shape rather than swapping in one frame.
-      const converted = landed && !intoTab && !reducedMotion() && previous.ghost.classList.contains('note') !== element.classList.contains('note')
-        ? captureConvertingCard(previous.ghost) : null;
       removeDragGhost(previous.ghost);
       removeStack(previous.followers);
       for (const card of cards) card.classList.remove('task-drop-placeholder', 'task-drop-child');
-      morphConvertedCard(element, converted);
       onSettle();
       // Dropping into or out of Completed changes the task's status, so it sounds like checking it off or reopening it.
       const status = destination.completed !== Boolean(previous.carried.completed);

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { splitBoard, validateState, WORKSPACE_VERSION } from '../src/core.js';
 import { sharedListsServer } from './shared-lists-server.mjs';
-import { device, makeSharedList, ok, pin, rotateKey, task } from './shared-lists-devices.mjs';
+import { device, dropNotes, makeSharedList, ok, pin, rotateKey, task } from './shared-lists-devices.mjs';
 
 const personalTasks = workspace => workspace.categories.flatMap(category => category.lists.flatMap(list => list.tasks));
 const pointer = (workspace, sharedId) => workspace.categories.flatMap(category => category.lists).find(list => list.sharedId === sharedId);
@@ -32,8 +32,8 @@ test('a shared list sits on the board among the person’s own lists, and its it
     const { members, ...pinned } = saved.shared;
     assert.deepEqual(pinned, list.pins);
     assert.deepEqual(members?.map(member => member.email), each === hers ? ['sam@example.com'] : undefined);
-    // Version 3 is the one a workspace with a pointer states.
-    assert.equal(each.sync.workspace.version, 3);
+    // The starter workspace's notes make it version 8, past the 3 a pointer needs (see the next test).
+    assert.equal(each.sync.workspace.version, 8);
     assert.ok(validateState(each.sync.workspace));
     assert.ok(validateState(each.board));
   }
@@ -43,13 +43,15 @@ test('a workspace states version 3 only while it holds a pointer', async t => {
   const server = sharedListsServer();
   const pat = await server.account();
   const hers = await device(t, server, pat);
-  // The starter workspace's picture makes it version 2.
-  assert.equal(hers.sync.workspace.version, 2);
+  // The starter workspace's notes make it version 8; without them, and the picture one of them holds, it is version 1.
+  assert.equal(hers.sync.workspace.version, 8);
+  dropNotes(hers);
+  assert.equal(hers.sync.workspace.version, 1);
   // Without shared lists the board is the workspace itself, and is saved as before.
   assert.equal(hers.shared.board(), hers.sync.workspace);
   hers.act({ type: 'task.add', listId: hers.board.categories[0].lists[0].id, categoryId: hers.board.categories[0].id, title: 'Mine' });
   assert.equal(hers.board, hers.sync.workspace);
-  assert.equal(hers.sync.workspace.version, 2);
+  assert.equal(hers.sync.workspace.version, 1);
 
   const list = await makeSharedList(server, pat);
   const listId = pin(hers, list);
@@ -58,7 +60,7 @@ test('a workspace states version 3 only while it holds a pointer', async t => {
   assert.deepEqual(hers.titles('Groceries'), ['milk']);
   // Taking the list off the board leaves no pointer, and the workspace is version 1 again.
   hers.act({ type: 'list.unpin', categoryId: hers.board.categories[0].id, listId });
-  assert.equal(hers.sync.workspace.version, 2);
+  assert.equal(hers.sync.workspace.version, 1);
   assert.equal(hers.list('Groceries'), undefined);
   assert.equal(hers.shared.list(list.id), null);
 });
@@ -193,7 +195,8 @@ test('a list its owner deleted for everyone leaves the other person’s board, a
   await his.round();
   assert.equal(his.list('Groceries'), undefined);
   assert.equal(pointer(his.sync.workspace, list.id), undefined);
-  assert.equal(his.sync.workspace.version, 2);
+  // The starter workspace's notes keep it version 8.
+  assert.equal(his.sync.workspace.version, 8);
   assert.deepEqual(his.notices.map(notice => [notice.kind, notice.name, notice.kept, notice.reason]), [['gone', 'Groceries', false, 'list_deleted']]);
   assert.deepEqual([his.sync.recoveries(), his.shared.recoveries(), await his.store.ids()], [[], [], []]);
   // The workspace without the pointer is all that was left to upload.
@@ -308,7 +311,7 @@ test('a pointer is checked like the rest of the workspace, and a shared list is 
   assert.throws(() => his.act({ type: 'category.delete', categoryId: category }), /shared lists/);
 });
 
-test('an editor can turn a shared list between tasks and notes, clearing reminders and syncing to everyone', async t => {
+test('an editor can turn an item of a shared list into a note, clearing its reminder and syncing to everyone', async t => {
   const server = sharedListsServer();
   const [pat, sam] = await Promise.all([server.account('pat@example.com'), server.account('sam@example.com')]);
   const list = await makeSharedList(server, pat, [sam], { tasks: [task('milk', { done: true, completedOrder: 1 }), task('eggs')] });
@@ -319,25 +322,32 @@ test('an editor can turn a shared list between tasks and notes, clearing reminde
   hers.act({ type: 'task.reminder', categoryId: patCat, listId: patList, taskId: 'eggs', reminder: { date: '2027-05-01' } });
   hers.act({ type: 'list.sort', categoryId: patCat, listId: patList, sortOrder: 'reminder' });
   await hers.round();
+  assert.equal(hers.shared.list(list.id).content.version, 1, 'a shared list without notes stays version 1');
 
-  // Sam (an editor) turns the shared list into a notes list.
+  // Sam (an editor) turns eggs, and the completed milk, into notes.
   const samCat = his.board.categories[0].id, samList = his.list('Groceries').id;
   const saved = structuredClone(his.list('Groceries').tasks);
-  his.act({ type: 'list.kind', categoryId: samCat, listId: samList, kind: 'notes' });
-  assert.equal(his.list('Groceries').kind, 'notes');
+  his.act({ type: 'task.kind', categoryId: samCat, listId: samList, taskId: 'eggs', kind: 'note' });
+  his.act({ type: 'task.kind', categoryId: samCat, listId: samList, taskId: 'milk', kind: 'note' });
+  assert.equal(his.list('Groceries').kind, undefined);
   assert.equal(his.list('Groceries').tasks.find(item => item.id === 'milk').done, false);
   await his.round();
   await hers.round();
-  assert.equal(hers.list('Groceries').kind, 'notes');
-  assert.equal(hers.list('Groceries').sortOrder, undefined, 'reminder sort order is cleared when a list becomes notes');
-  assert.equal(hers.list('Groceries').tasks.find(item => item.id === 'eggs').reminder, undefined, 'personal reminders are cleared too');
+  const eggs = hers.list('Groceries').tasks.find(item => item.id === 'eggs');
+  assert.equal(eggs.kind, 'note');
+  assert.equal(eggs.reminder, undefined, 'a personal reminder doesn’t show on a note');
+  assert.equal(hers.list('Groceries').tasks.find(item => item.id === 'milk').kind, 'note');
+  // Any list can be sorted by reminder, so Pat's choice stays.
+  assert.equal(hers.list('Groceries').sortOrder, 'reminder');
+  // A shared list says it is version 2 while it holds a note.
+  assert.equal(hers.shared.list(list.id).content.version, 2);
 
-  // Undo (list.restore) puts the shared list back as a task list with completed state restored.
-  his.act({ type: 'list.restore', categoryId: samCat, listId: samList, kind: 'tasks', tasks: saved });
+  // Undo (task.restore) puts the items back as tasks, milk completed again.
+  his.act({ type: 'task.restore', categoryId: samCat, listId: samList, index: 0, items: saved });
   await his.round();
   await hers.round();
-  assert.equal(hers.list('Groceries').kind, undefined);
-  assert.equal(hers.list('Groceries').tasks.find(item => item.id === 'milk').done, true);
+  assert.deepEqual(hers.list('Groceries').tasks.map(item => [item.id, item.kind, item.done]), [['milk', undefined, true], ['eggs', undefined, false]]);
+  assert.equal(hers.shared.list(list.id).content.version, 1);
 });
 
 test('text two people changed unseen is kept: the one whose device found it is asked, and the other is told where theirs went', async t => {

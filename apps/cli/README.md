@@ -25,11 +25,14 @@ noticas show                  # every category, list, task and note, with their 
 noticas task add <list> "Call the bank" --date 2027-01-15 --time 09:00
 noticas task move <id> --before <id>
 noticas task done <id>
+noticas note add <list> "Packing ideas" --details "Bring the blue tent"
+noticas task to-note <id>        # and note to-task <id>
 noticas image <id>            # save the pictures of a task or note as files
 noticas help                  # every command
 ```
 
 - Results are JSON. Everything is named by its ID; the first characters are enough.
+- Any list holds both tasks and notes. Turning a task into a note drops its reminder and makes its subtasks tasks of their own.
 - Changes made on another device at the same moment are merged as in the apps. If they can't be, the command changes nothing and says so.
 - `noticas batch` runs several commands as one change.
 - `noticas image <id>` decrypts pictures into a private folder (or `--out`). Pictures are added in the apps.

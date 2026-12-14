@@ -581,7 +581,7 @@ export function createSharedListsInvites(ctx) {
         const { list } = await decryptSharedList(opened.key, { listId: sharedId, revision: row.revision, epoch: row.epoch, ciphertext: row.ciphertext }, grant.epoch);
         const content = readSharedList(list, now());
         const offer = {
-          sharedId, name: content.name, kind: content.kind, count: content.tasks.length, role: grant.role, from: typeof email === 'string' ? email : '',
+          sharedId, name: content.name, count: content.tasks.length, role: grant.role, from: typeof email === 'string' ? email : '',
           fromName: called.get(row.owner_id) ?? '',
           shared: { owner: row.owner_id, signingKey, epoch: grant.epoch, ...(typeof email === 'string' && email ? { email } : {}), ...(grant.role === 'viewer' ? { viewer: true } : {}) },
         };
@@ -655,7 +655,7 @@ export function createSharedListsInvites(ctx) {
       ?? sync.workspace.categories.find(each => each.lists.length < MAX_LISTS_PER_CATEGORY);
     if (!category) return;
     const pointer = {
-      id: uid(), name: content.name, ...(content.kind ? { kind: content.kind } : {}), tasks: [], sharedId,
+      id: uid(), name: content.name, tasks: [], sharedId,
       shared: { owner, signingKey: keys.signingPublicKey, epoch: row.epoch, members },
     };
     if (!ctx.edit(workspace => holderOf(workspace, sharedId) ? workspace
@@ -675,7 +675,7 @@ export function createSharedListsInvites(ctx) {
 
   // Puts a pointer to a list this account was granted on the board. Returns whether it was saved.
   function putOnBoard(offer, categoryId) {
-    const pointer = { id: uid(), name: offer.name, ...(offer.kind ? { kind: offer.kind } : {}), tasks: [], sharedId: offer.sharedId, shared: offer.shared };
+    const pointer = { id: uid(), name: offer.name, tasks: [], sharedId: offer.sharedId, shared: offer.shared };
     if (!ctx.edit(workspace => pointerOf(workspace, offer.sharedId) ? workspace : ({
       ...workspace, categories: workspace.categories.map(each => each.id === categoryId ? { ...each, lists: [...each.lists, pointer] } : each),
     }))) return false;
@@ -708,7 +708,7 @@ export function createSharedListsInvites(ctx) {
     const category = sync.workspace.categories.find(each => each.id === categoryId);
     if (!category) throw new SharedListError('missing');
     if (category.lists.length >= MAX_LISTS_PER_CATEGORY) throw new SharedListError('category-full');
-    const pointer = { id: uid(), name: offer.name, ...(offer.kind ? { kind: offer.kind } : {}), tasks: [], sharedId: offer.sharedId, shared: offer.shared };
+    const pointer = { id: uid(), name: offer.name, tasks: [], sharedId: offer.sharedId, shared: offer.shared };
     // The pointer comes first: an accepted list always has a board to be on.
     if (!ctx.edit(workspace => ({
       ...workspace, categories: workspace.categories.map(each => each.id === categoryId ? { ...each, lists: [...each.lists, pointer] } : each),

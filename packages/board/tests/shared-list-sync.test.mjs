@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createSharedListContainer, encryptSharedList, InvalidSharedListError, ListGrantError, makeListGrant, newListKey,
-  NewerWorkspaceError, stampSharedList, StaleListEpochError,
+  NewerWorkspaceError, SHARED_LIST_VERSION, stampSharedList, StaleListEpochError,
 } from '../src/core.js';
 import { memoryRecordStore } from './memory-record-store.mjs';
 import { sharedListsServer } from './shared-lists-server.mjs';
@@ -212,7 +212,7 @@ test('someone who can only view is refused when saving, and contents that can’
   assert.equal(his.container.status.mode, 'error');
   assert.equal(his.container.status.error.code, '42501');
 
-  for (const [content, kind] of [[{ ...list.content, tasks: 'none' }, InvalidSharedListError], [{ ...list.content, version: 2 }, NewerWorkspaceError]]) {
+  for (const [content, kind] of [[{ ...list.content, tasks: 'none' }, InvalidSharedListError], [{ ...list.content, version: SHARED_LIST_VERSION + 1 }, NewerWorkspaceError]]) {
     const other = await sharedList();
     const revision = crypto.randomUUID();
     Object.assign(other.row(), {

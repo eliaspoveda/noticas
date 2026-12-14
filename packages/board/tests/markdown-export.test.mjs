@@ -39,8 +39,8 @@ test('a task’s title, details and reminder stay on lines of their own', () => 
 
 test('lines that look like Markdown headings, quotes, dividers or checkboxes show as typed', () => {
   const details = '# Not a heading\n#hashtag\n> not a quote\n---\nfoo\n===\n- [ ] not a box\n• [x] nor this\n- a bullet\n* another';
-  let state = transition(exampleWorkspace(), { type: 'list.add', categoryId: 'personal', id: 'journal', name: 'Journal', kind: 'notes' });
-  state = transition(state, { type: 'task.add', categoryId: 'personal', listId: 'journal', id: 'n1', title: 'Raw', details });
+  let state = transition(exampleWorkspace(), { type: 'list.add', categoryId: 'personal', id: 'journal', name: 'Journal' });
+  state = transition(state, { type: 'task.add', categoryId: 'personal', listId: 'journal', id: 'n1', kind: 'note', title: 'Raw', details });
   state = transition(state, { type: 'task.add', categoryId: 'personal', listId: 'home', id: 't1', title: 'Task', details: '> quoted' });
   const files = markdownFiles(state);
   assert.equal(fileText(files, 'Personal/Journal/Raw.md'), [
@@ -50,18 +50,37 @@ test('lines that look like Markdown headings, quotes, dividers or checkboxes sho
   assert.ok(fileText(files, 'Personal/Home.md').includes('- [ ] Task  \n  \\> quoted\n'));
 });
 
-test('a notes list is a folder with a file for each note, its lines and bullets kept', () => {
+test('a list’s notes are a folder with a file for each note, its lines and bullets kept', () => {
   let state = exampleWorkspace();
-  state = transition(state, { type: 'list.add', categoryId: 'personal', id: 'journal', name: 'Journal', kind: 'notes' });
-  state = transition(state, { type: 'task.add', categoryId: 'personal', listId: 'journal', id: 'n1', title: 'Trip', details: 'Pack:\n• socks\n• map\nThen leave\nearly' });
-  state = transition(state, { type: 'task.add', categoryId: 'personal', listId: 'journal', id: 'n2', title: '', details: 'An idea: what/if?\nmore' });
-  state = transition(state, { type: 'task.add', categoryId: 'personal', listId: 'journal', id: 'n3', title: 'trip', details: 'Again' });
+  state = transition(state, { type: 'list.add', categoryId: 'personal', id: 'journal', name: 'Journal' });
+  state = transition(state, { type: 'task.add', categoryId: 'personal', listId: 'journal', id: 'n1', kind: 'note', title: 'Trip', details: 'Pack:\n• socks\n• map\nThen leave\nearly' });
+  state = transition(state, { type: 'task.add', categoryId: 'personal', listId: 'journal', id: 'n2', kind: 'note', title: '', details: 'An idea: what/if?\nmore' });
+  state = transition(state, { type: 'task.add', categoryId: 'personal', listId: 'journal', id: 'n3', kind: 'note', title: 'trip', details: 'Again' });
   const files = markdownFiles(state);
   const notes = files.filter(file => file.name.startsWith('Personal/Journal/')).map(file => file.name);
   // New notes go first, so the later "trip" took the name first.
   assert.deepEqual(notes, ['Personal/Journal/trip.md', 'Personal/Journal/An idea what if.md', 'Personal/Journal/Trip 2.md']);
   assert.equal(fileText(files, 'Personal/Journal/An idea what if.md'), 'An idea: what/if?  \nmore\n');
   assert.equal(fileText(files, 'Personal/Journal/Trip 2.md'), '# Trip\n\nPack:\n- socks\n- map\n\nThen leave  \nearly\n');
+  // A list of notes alone has no file for tasks.
+  assert.equal(fileText(files, 'Personal/Journal.md'), undefined);
+});
+
+test('a list holding tasks and notes is a file for its tasks and a folder of the same name for its notes', () => {
+  let state = exampleWorkspace();
+  state = transition(state, { type: 'task.add', categoryId: 'personal', listId: 'home', id: 't1', title: 'Water the plants' });
+  state = transition(state, { type: 'task.add', categoryId: 'personal', listId: 'home', id: 'n1', kind: 'note', title: 'Door code', details: '1234' });
+  // A list of the same name in the category takes another name for both its file and its folder.
+  state = transition(state, { type: 'list.add', categoryId: 'personal', id: 'home2', name: 'home' });
+  state = transition(state, { type: 'task.add', categoryId: 'personal', listId: 'home2', id: 'n2', kind: 'note', title: 'Wi-Fi', details: 'guest' });
+  const files = markdownFiles(state);
+  const home = fileText(files, 'Personal/Home.md');
+  assert.equal(home, '# Home\n\n- [ ] Water the plants\n');
+  assert.equal(fileText(files, 'Personal/Home/Door code.md'), '# Door code\n\n1234\n');
+  assert.equal(fileText(files, 'Personal/home 2/Wi-Fi.md'), '# Wi-Fi\n\nguest\n');
+  assert.ok(!files.some(file => file.name === 'Personal/home 2.md'));
+  // An empty list is still a file, so it isn't lost.
+  assert.equal(fileText(files, 'Work/Later.md'), '# Later\n');
 });
 
 test('names are made safe for files and kept apart', () => {
@@ -81,8 +100,8 @@ test('names are made safe for files and kept apart', () => {
 test('the .zip holds the files and the pictures they show, and names any it lacks', async () => {
   const [a, b] = [newImage(800, 600), newImage(600, 800)];
   let state = transition(exampleWorkspace(), { type: 'task.images', listId: 'today', taskId: 'draft', images: [a, b] });
-  state = transition(state, { type: 'list.add', categoryId: 'personal', id: 'journal', name: 'Journal', kind: 'notes' });
-  state = transition(state, { type: 'task.add', categoryId: 'personal', listId: 'journal', id: 'n1', title: 'Photo', details: '', images: [a] });
+  state = transition(state, { type: 'list.add', categoryId: 'personal', id: 'journal', name: 'Journal' });
+  state = transition(state, { type: 'task.add', categoryId: 'personal', listId: 'journal', id: 'n1', kind: 'note', title: 'Photo', details: '', images: [a] });
   const out = await createMarkdownExport(state, async image => image.id === a.id ? new Uint8Array([0xff, 0xd8, 1]) : null);
   assert.deepEqual([out.images, out.missing], [1, 1]);
   const zip = readZip(out.bytes);

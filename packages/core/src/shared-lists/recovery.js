@@ -123,14 +123,13 @@ export function createSharedListsRecovery(ctx) {
     if (notes?.overflow?.length) {
       // The list had no room for what this device added: it goes into a personal list next to it.
       const items = notes.overflow.map(({ at, ...item }) => item);
-      const kind = lists.get(sharedId)?.container.content?.kind;
-      const beside = { id: uid(), name: pointer?.name ?? name, ...(kind ? { kind } : {}), tasks: items.map(({ parentId, ...item }) => items.some(other => other.id === parentId) ? { ...item, parentId } : item) };
+      const beside = { id: uid(), name: pointer?.name ?? name, tasks: items.map(({ parentId, ...item }) => items.some(other => other.id === parentId) ? { ...item, parentId } : item) };
       const placed = pointer && ctx.edit(workspace => ({
         ...workspace,
         categories: workspace.categories.map(category => !category.lists.some(list => list.sharedId === sharedId) ? category
           : { ...category, lists: category.lists.flatMap(list => list.sharedId === sharedId ? [list, beside] : [list]) }),
       }));
-      const kept = placed || keepRecovery(name, { tasks: items, kind });
+      const kept = placed || keepRecovery(name, { tasks: items });
       ctx.say({ kind: 'overflow', sharedId, name, placed: Boolean(placed), kept: Boolean(kept), count: items.length });
     }
     if (lost) ctx.say({ kind: 'lost', sharedId, name, kept: keepRecovery(name, lost, sharedId) });

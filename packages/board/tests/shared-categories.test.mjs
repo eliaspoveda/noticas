@@ -5,7 +5,7 @@ import {
   decryptSharedCategory, encryptSharedCategory, exportListKey, markdownFiles, newImage, newListKey, openCategoryGrant, ownWorkspace, restoredWorkspace, SHARED_CATEGORY_MOVE, SHARED_CATEGORY_MOVE_OUT, SharedListError, transition, uid, validateState,
 } from '../src/core.js';
 import { sharedListsServer } from './shared-lists-server.mjs';
-import { device, memoryStorage, task } from './shared-lists-devices.mjs';
+import { device, dropNotes, memoryStorage, task } from './shared-lists-devices.mjs';
 import { accountSharedCategories, accountSharedLists, ownedUnseen } from '../src/category-delete.js';
 import { sharedListsAtStake, startOverWarningHTML } from '../src/self-service-auth.js';
 import { accountDeleteSharedHTML, sharingError } from '../src/sharing.js';
@@ -116,6 +116,9 @@ test('a category is shared with its lists, and the person invited sees it all on
   assert.deepEqual(names(mine), ['Groceries', 'Chores']);
   assert.ok(mine.lists.every(list => list.shared.category === categoryId && list.shared.owner === pat.id));
   assert.deepEqual(hers.titles('Groceries'), ['Milk']);
+  // The starter workspace's notes make it version 8; without them, the shared category makes it version 7.
+  assert.equal(hers.sync.workspace.version, 8);
+  dropNotes(hers);
   assert.equal(hers.sync.workspace.version, 7);
   assert.ok(validateState(hers.sync.workspace));
   // The server holds the category and its two lists, owned by Pat, and none of what they say.
@@ -1482,21 +1485,22 @@ test('a new list that is being named stays out of a shared category, and one lef
   assert.deepEqual(names(sharedCategory(hers)), ['Groceries', 'Chores']);
 });
 
-test('a new list goes into a shared category once it is named, as the kind of list that was chosen while naming it', async t => {
+test('a new list goes into a shared category once it is named, with the note added to it while naming it', async t => {
   const { server, hers, his, categoryId } = await shared(t);
   const before = rowIds(server, categoryId).length;
   hers.shared.holdNewList('l9');
   hers.act({ type: 'list.add', categoryId: 'home', name: 'New list', id: 'l9' });
   for (let turn = 0; turn < 2; turn++) await hers.round();
   hers.act({ type: 'list.rename', categoryId: 'home', listId: 'l9', name: 'Ideas' });
-  hers.act({ type: 'list.kind', categoryId: 'home', listId: 'l9', kind: 'notes' });
+  hers.act({ type: 'task.add', categoryId: 'home', listId: 'l9', id: 'idea', kind: 'note', title: '', details: 'Paint the fence' });
   hers.shared.releaseNewList('l9');
   for (let turn = 0; turn < 4; turn++) await hers.round();
   for (let turn = 0; turn < 3; turn++) await his.round();
   assert.equal(rowIds(server, categoryId).length, before + 1);
   const arrived = sharedCategory(his).lists.find(list => list.name === 'Ideas');
   assert.ok(arrived?.sharedId, 'the others get it under its name, never as New list');
-  assert.equal(arrived.kind, 'notes');
+  assert.equal(arrived.kind, undefined);
+  assert.deepEqual(arrived.tasks.map(item => [item.id, item.kind, item.details]), [['idea', 'note', 'Paint the fence']]);
 });
 
 test('a new list that nobody finished naming goes into the shared category after five minutes', async t => {
@@ -1513,23 +1517,25 @@ test('a new list that nobody finished naming goes into the shared category after
   assert.equal(rowIds(server, categoryId).length, before + 1, 'a hold that is never let go does not keep a list out for good');
 });
 
-test('a notes list added directly to a shared category is sent at once as a notes list on every board', async t => {
+test('a list added directly to a shared category is sent at once, and a note added to it is a note on every board', async t => {
   const { server, hers, his, categoryId } = await shared(t);
   const before = rowIds(server, categoryId).length;
-  hers.act({ type: 'list.add', categoryId: 'home', id: 'l9', name: 'Recipes', kind: 'notes' });
+  hers.act({ type: 'list.add', categoryId: 'home', id: 'l9', name: 'Recipes' });
   // Sent straight from save(), without waiting for another check round.
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(rowIds(server, categoryId).length, before + 1);
   const hersList = sharedCategory(hers).lists.find(list => list.name === 'Recipes');
   assert.ok(hersList?.sharedId);
-  assert.equal(hersList.kind, 'notes');
+  assert.equal(hersList.kind, undefined);
+  hers.act({ type: 'task.add', categoryId: 'home', listId: hersList.id, id: 'soup', kind: 'note', title: 'Soup', details: 'Leeks' });
+  for (let turn = 0; turn < 2; turn++) await hers.round();
   for (let turn = 0; turn < 3; turn++) await his.round();
   const hisList = sharedCategory(his).lists.find(list => list.name === 'Recipes');
   assert.ok(hisList?.sharedId);
-  assert.equal(hisList.kind, 'notes');
+  assert.deepEqual(hisList.tasks.map(item => [item.id, item.kind]), [['soup', 'note']]);
 });
 
-test('a notes list added to an empty shared category is sent as a notes list on every board', async t => {
+test('a list added to an empty shared category is sent at once, and a note added to it is a note on every board', async t => {
   const server = sharedListsServer();
   const [pat, sam] = await Promise.all(['pat@example.com', 'sam@example.com'].map(address => server.account(address)));
   const [hers, his] = await Promise.all([device(t, server, pat), device(t, server, sam)]);
@@ -1542,33 +1548,33 @@ test('a notes list added to an empty shared category is sent as a notes list on 
   await his.round();
   await his.round();
 
-  hers.act({ type: 'list.add', categoryId: 'home', id: 'l1', name: 'Notes', kind: 'notes' });
+  hers.act({ type: 'list.add', categoryId: 'home', id: 'l1', name: 'Notes' });
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(rowIds(server, categoryId).length, 1);
   const hersList = sharedCategory(hers).lists.find(list => list.name === 'Notes');
   assert.ok(hersList?.sharedId);
-  assert.equal(hersList.kind, 'notes');
+  hers.act({ type: 'task.add', categoryId: 'home', listId: hersList.id, id: 'gate', kind: 'note', title: '', details: 'Gate code 4821' });
+  for (let turn = 0; turn < 2; turn++) await hers.round();
   for (let turn = 0; turn < 3; turn++) await his.round();
   const hisList = sharedCategory(his).lists.find(list => list.name === 'Notes');
   assert.ok(hisList?.sharedId);
-  assert.equal(hisList.kind, 'notes');
+  assert.deepEqual(hisList.tasks.map(item => [item.id, item.kind, item.title]), [['gate', 'note', '']]);
 });
 
-test('anyone in a shared category can turn an existing list between tasks and notes', async t => {
+test('anyone in a shared category can turn an item of its lists into a note and back', async t => {
   const { hers, his } = await shared(t);
-  const hisCat = sharedCategory(his);
-  const groceries = hisCat.lists.find(list => list.name === 'Groceries');
-  his.act({ type: 'list.kind', categoryId: hisCat.id, listId: groceries.id, kind: 'notes' });
+  const groceries = who => sharedCategory(who).lists.find(list => list.name === 'Groceries');
+  const milk = who => groceries(who).tasks.find(item => item.title === 'Milk');
+  his.act({ type: 'task.kind', categoryId: sharedCategory(his).id, listId: groceries(his).id, taskId: milk(his).id, kind: 'note' });
   await his.round();
   await hers.round();
-  assert.equal(sharedCategory(hers).lists.find(list => list.name === 'Groceries').kind, 'notes');
+  assert.equal(milk(hers).kind, 'note');
+  assert.equal(groceries(hers).kind, undefined);
 
-  const hersCat = sharedCategory(hers);
-  const hersGroceries = hersCat.lists.find(list => list.name === 'Groceries');
-  hers.act({ type: 'list.kind', categoryId: hersCat.id, listId: hersGroceries.id, kind: 'tasks' });
+  hers.act({ type: 'task.kind', categoryId: sharedCategory(hers).id, listId: groceries(hers).id, taskId: milk(hers).id, kind: 'task' });
   await hers.round();
   await his.round();
-  assert.equal(sharedCategory(his).lists.find(list => list.name === 'Groceries').kind, undefined);
+  assert.equal(milk(his).kind, undefined);
 });
 
 test('moving a list out of a shared category, editing it, and moving it back in within 30 days keeps the list and its edits', async t => {

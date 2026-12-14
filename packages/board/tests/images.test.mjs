@@ -21,14 +21,15 @@ let clock = 0;
 const act = (state, action) => transition(state, { now: T + 1000 * clock++, ...action });
 const list = (state, id) => state.categories.flatMap(category => category.lists).find(item => item.id === id);
 const item = (state, listId, id) => list(state, listId).tasks.find(task => task.id === id);
-const withNotes = () => act(exampleWorkspace(), { type: 'list.kind', listId: 'ideas', kind: 'notes' });
+// Ideas holds a note among its tasks.
+const withNotes = () => act(exampleWorkspace(), { type: 'task.kind', listId: 'ideas', taskId: 'sketch', kind: 'note' });
 const image = () => newImage(1600, 900);
 
 test('a task and a note keep references to their images, and a note can be only an image', () => {
   const [a, b, c] = [image(), image(), image()];
   let state = act(withNotes(), { type: 'task.images', listId: 'today', taskId: 'draft', images: [a, b] });
   assert.deepEqual(item(state, 'today', 'draft').images, [a, b]);
-  state = act(state, { type: 'task.add', listId: 'ideas', id: 'voucher', images: [c] });
+  state = act(state, { type: 'task.add', listId: 'ideas', id: 'voucher', kind: 'note', images: [c] });
   const note = item(state, 'ideas', 'voucher');
   assert.deepEqual(note.images, [c]);
   assert.equal(note.title + note.details, '');
@@ -67,7 +68,7 @@ test('images that are not references, or too many of them, are refused', () => {
 
 test('a workspace is version 2 only while it holds an image, so only then is an older Noticas asked to update', () => {
   const a = image();
-  let state = withNotes();
+  let state = act(exampleWorkspace(), { type: 'list.rename', listId: 'ideas', name: 'Ideas' });
   assert.equal(state.version, 1);
   state = act(state, { type: 'task.images', listId: 'today', taskId: 'draft', images: [a] });
   assert.equal(state.version, 2);
@@ -87,7 +88,7 @@ test('every image the workspace refers to is found, in lists and in deleted task
   const [a, b, c, d] = [image(), image(), image(), image()];
   let state = act(withNotes(), { type: 'task.images', listId: 'today', taskId: 'draft', images: [a] });
   state = act(state, { type: 'task.images', listId: 'today', taskId: 'review', images: [b] });
-  state = act(state, { type: 'task.add', listId: 'ideas', id: 'voucher', images: [c] });
+  state = act(state, { type: 'task.add', listId: 'ideas', id: 'voucher', kind: 'note', images: [c] });
   state = act(state, { type: 'task.add', categoryId: 'personal', listId: 'home', id: 'bill', title: 'Bill', images: [d] });
   const all = [a, b, c, d].map(ref => ref.id).sort();
   assert.deepEqual([...workspaceImages(state).keys()].sort(), all);
@@ -102,7 +103,7 @@ test('every image the workspace refers to is found, in lists and in deleted task
 
 test('images merge like any other field: one device adds an image while the other edits the text', () => {
   const a = image();
-  const base = withNotes();
+  const base = exampleWorkspace();
   const device = act(base, { type: 'task.images', listId: 'today', taskId: 'draft', images: [a] });
   const cloud = act(base, { type: 'task.edit', listId: 'today', taskId: 'draft', title: 'Draft the brief', details: 'Outline first' });
   const { workspace } = mergeWorkspace(base, device, cloud, new Map(), T);
@@ -115,10 +116,13 @@ test('images merge like any other field: one device adds an image while the othe
   assert.deepEqual(issues.map(issue => [issue.field, issue.device, issue.cloud]), [['Images', '1 image', '2 images']]);
 });
 
-test('a note moved to a task list or a repeating task done again keeps its images', () => {
+test('a note moved to another list, turned into a task, or a repeating task done again keeps its images', () => {
   const a = image();
-  let state = act(withNotes(), { type: 'task.add', listId: 'ideas', id: 'voucher', images: [a] });
+  let state = act(withNotes(), { type: 'task.add', listId: 'ideas', id: 'voucher', kind: 'note', images: [a] });
   state = act(state, { type: 'task.move', listId: 'ideas', taskId: 'voucher', toListId: 'today', index: 0 });
+  assert.equal(item(state, 'today', 'voucher').kind, 'note');
+  assert.deepEqual(item(state, 'today', 'voucher').images, [a]);
+  state = act(state, { type: 'task.kind', listId: 'today', taskId: 'voucher', kind: 'task' });
   assert.deepEqual(item(state, 'today', 'voucher'), { id: 'voucher', title: 'Image', details: '', done: false, images: [a] });
   state = act(state, { type: 'task.reminder', listId: 'today', taskId: 'voucher', reminder: { date: '2027-01-15', repeat: { every: 1, unit: 'week' } } });
   state = act(state, { type: 'task.toggle', listId: 'today', taskId: 'voucher', nextId: 'next' });
@@ -128,7 +132,7 @@ test('a note moved to a task list or a repeating task done again keeps its image
 
 test('the command line says how many images an item has in a list, and lists them for an item shown on its own', t => {
   const a = image(), b = image();
-  const state = act(withNotes(), { type: 'task.images', listId: 'today', taskId: 'draft', images: [a, b] });
+  const state = act(exampleWorkspace(), { type: 'task.images', listId: 'today', taskId: 'draft', images: [a, b] });
   const folder = mkdtempSync(join(tmpdir(), 'noticas-img-cli-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   const owner = '223db623-5da8-4fa6-ad77-7e98cbc98e07';
@@ -482,11 +486,11 @@ test('the starter picture is always served from the app’s own copy and never u
   });
   const bundled = new Uint8Array([0xff, 0xd8, 0xff, 7, 8, 9]);
   let reads = 0;
-  const note = (id, images) => ({ id, title: '', details: '', done: false, images });
+  const note = (id, images) => ({ id, kind: 'note', title: '', details: '', done: false, images });
   const board = {
     categories: [{ id: 'c', name: 'Home', lists: [
-      { id: 'notes', name: 'Notes', kind: 'notes', tasks: [note('flowers', [mine]), note('other', [other])] },
-      { id: 'list', name: 'Shared', kind: 'notes', sharedId: 'shared-list', tasks: [note('theirs', [theirs])] },
+      { id: 'notes', name: 'Notes', tasks: [note('flowers', [mine]), note('other', [other])] },
+      { id: 'list', name: 'Shared', sharedId: 'shared-list', tasks: [note('theirs', [theirs])] },
     ] }],
     trash: [],
   };

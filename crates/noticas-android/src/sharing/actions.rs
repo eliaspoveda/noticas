@@ -347,7 +347,6 @@ pub(super) fn handle_unshare_or_delete_list(
     let personal_list = List {
         id: latest_list.id.clone(),
         name: latest_list.name.clone(),
-        kind: latest_list.kind.clone(),
         sort_order: latest_list.sort_order.clone(),
         tasks: personal_tasks,
         shared_id: None,
@@ -538,7 +537,6 @@ pub(super) fn handle_unshare_or_delete_category(
         personal_lists.push(List {
             id: l.id.clone(),
             name: l.name.clone(),
-            kind: l.kind.clone(),
             sort_order: l.sort_order.clone(),
             tasks: ptasks,
             shared_id: None,

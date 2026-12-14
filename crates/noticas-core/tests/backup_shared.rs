@@ -27,7 +27,6 @@ fn board(tasks: Vec<Item>) -> noticas_core::model::Workspace {
         lists: vec![List {
             id: "pointer".into(),
             name: "Baby".into(),
-            kind: None,
             sort_order: None,
             tasks,
             shared_id: Some(SHARED.into()),

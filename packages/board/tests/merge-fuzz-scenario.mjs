@@ -21,7 +21,7 @@ function random(seed) {
   };
 }
 
-// With `notes`, lists also change between tasks and notes, and the times notes keep are counted up from a clock of
+// With `notes`, items also change between tasks and notes, and the times notes keep are counted up from a clock of
 // their own. The histories without it stay exactly as they were, as tests replay some of them by seed.
 function randomAction(workspace, next, side, counter, notes) {
   const pick = items => items[Math.floor(next() * items.length)];
@@ -82,10 +82,15 @@ function randomAction(workspace, next, side, counter, notes) {
     },
     () => workspace.trash.length ? { type: 'undo' } : null,
   ];
-  // Changing a list's kind reopens its tasks and drops their reminders and nesting, or gives untitled notes a title.
+  // Turning a task into a note reopens it and drops its reminder and nesting, freeing its subtasks; turning an untitled
+  // note into a task gives it a title. Notes are added among the tasks, some untitled.
   if (notes) builders.push(() => {
+    const { category, list, task } = pick(allTasks) ?? {};
+    return task && { type: 'task.kind', categoryId: category.id, listId: list.id, taskId: task.id, kind: task.kind === 'note' ? 'task' : 'note' };
+  }, () => {
     const { category, list } = pick(allLists) ?? {};
-    return list && { type: 'list.kind', categoryId: category.id, listId: list.id, kind: list.kind === 'notes' ? 'tasks' : 'notes' };
+    return list && { type: 'task.add', categoryId: category.id, listId: list.id, id: id(), kind: 'note',
+      title: next() < .5 ? '' : `note ${side}`, details: `${pick(words)} from ${side}` };
   });
   for (let attempt = 0; attempt < 10; attempt++) {
     const action = pick(builders)();

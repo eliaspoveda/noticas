@@ -1,6 +1,6 @@
 use crate::error::CoreError;
 use crate::model::{
-    fit_to_list, fit_workspace_limits, stamp_version, trash_expired, validate_state, TrashEntry,
+    fit_items, fit_workspace_limits, stamp_version, trash_expired, validate_state, TrashEntry,
     Workspace, TRASH_LIMIT,
 };
 use crate::reminders::{next_reminder, Reminder};
@@ -110,6 +110,10 @@ fn describe_images(v: Option<&Value>) -> String {
     } else {
         format!("{len} images")
     }
+}
+
+fn describe_kind(v: Option<&Value>) -> String {
+    if v.and_then(|x| x.as_str()) == Some("note") { "Note" } else { "Task" }.to_string()
 }
 
 fn describe_reminder(v: Option<&Value>) -> String {
@@ -1186,11 +1190,15 @@ pub fn merge_workspace(
                     let fname = field_display_name(&field).to_string();
                     let dev_disp = if field == "images" {
                         describe_images(curr)
+                    } else if field == "kind" {
+                        describe_kind(curr)
                     } else {
                         display_val(curr)
                     };
                     let cloud_disp = if field == "images" {
                         describe_images(lat)
+                    } else if field == "kind" {
+                        describe_kind(lat)
                     } else {
                         display_val(lat)
                     };
@@ -1575,26 +1583,8 @@ pub fn merge_workspace(
     };
     for cat in &mut categories {
         for list in &mut cat.lists {
-            let notes = list.kind.as_deref() == Some("notes");
-            if notes {
-                if list.sort_order.as_deref() == Some("reminder") {
-                    list.sort_order = None;
-                }
-                for task in &mut list.tasks {
-                    if task.done
-                        || task.completed_order.is_some()
-                        || task.reminder.is_some()
-                        || task.parent_id.is_some()
-                    {
-                        task.done = false;
-                        task.completed_order = None;
-                        task.reminder = None;
-                        task.parent_id = None;
-                    }
-                }
-            } else {
-                fit_to_list(false, &mut list.tasks, now_ms);
-            }
+            // Each item takes the form of its kind, whichever device turned it into a note or a task.
+            fit_items(&mut list.tasks, now_ms);
         }
     }
     let selected_id = match &device.selected_id {
@@ -1739,16 +1729,18 @@ mod repeat_merge_tests {
         };
         assert!(m2.trash.iter().any(|e| e.entity.get("id").and_then(|v| v.as_str()) == Some(t0.as_str())));
 
-        // Notes -> Tasks concurrent with untitled note
-        let notes_base = transition(&base, &json!({ "type": "list.kind", "id": l0, "kind": "notes" }), now_ms).unwrap();
-        let to_tasks = transition(&notes_base, &json!({ "type": "list.kind", "id": l0, "kind": "tasks" }), now_ms).unwrap();
-        let added_untitled = transition(&notes_base, &json!({
-            "type": "task.add", "listId": l0, "id": "u-note", "title": "", "details": "Untitled line\nMore body"
+        // One device turns a note into a task while the other leaves it untitled: the merged item is a task, titled
+        // by the first line of its text.
+        let note = base.categories[0].lists[2].tasks[0].id.clone();
+        let to_task = transition(&base, &json!({ "type": "task.kind", "id": note, "kind": "task" }), now_ms).unwrap();
+        let untitled = transition(&base, &json!({
+            "type": "task.edit", "id": note, "title": "", "details": "Untitled line\nMore body"
         }), now_ms).unwrap();
-        let MergeOutcome::Merged(m3) = merge_workspace(&notes_base, &to_tasks, &added_untitled, &HashMap::new(), now_ms) else {
-            panic!("expected notes->tasks + untitled note to merge cleanly");
+        let MergeOutcome::Merged(m3) = merge_workspace(&base, &to_task, &untitled, &HashMap::new(), now_ms) else {
+            panic!("expected note->task + untitled note to merge cleanly");
         };
-        let converted = m3.categories[0].lists[0].tasks.iter().find(|t| t.id == "u-note").expect("note converted");
+        let converted = m3.categories[0].lists[2].tasks.iter().find(|t| t.id == note).expect("note converted");
+        assert_eq!(converted.kind, None);
         assert_eq!(converted.title, "Untitled line");
         assert_eq!(converted.details, "More body");
         assert_eq!(converted.created, None);

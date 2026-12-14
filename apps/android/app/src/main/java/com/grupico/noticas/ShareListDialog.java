@@ -197,7 +197,7 @@ final class ShareListDialog {
             addText(shared() && !owner ? (from.isEmpty() ? "Someone" : from) + " shared this category with you. Everyone in it can change its lists."
                     : shared() ? "Everyone here sees every list in this category and can change them."
                     : "Everyone you invite sees every list in this category, and can add, rename, reorder, delete and restore its lists.", 0);
-            if (!shared()) addText("Repeating reminders in it stop repeating, and its lists can no longer change between tasks and notes.", 12);
+            if (!shared()) addText("Repeating reminders in it stop repeating.", 12);
         } else if (shared() && !owner) {
             addText(from.isEmpty() ? "This list was shared with you." : from, 0);
         } else {

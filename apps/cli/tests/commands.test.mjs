@@ -169,18 +169,55 @@ test('completing and reopening a task', async t => {
   assert.equal(task(readState(), 'draft').done, false);
 });
 
-test('notes are added, edited and moved with the same commands', async t => {
-  const { run } = await setupWorkspace(t);
-  const journal = (await run('list', 'add', 'work', 'Journal', '--notes')).json.id;
+test('a list holds tasks and notes, each marked with its kind', async t => {
+  const { run, readState } = await setupWorkspace(t);
+  const journal = (await run('list', 'add', 'work', 'Journal')).json.id;
+  assert.match((await run('list', 'add', 'work', 'Old', '--notes')).err, /--notes/);
   const note = (await run('note', 'add', journal, '--details', 'A quiet morning')).json.id;
+  const errand = (await run('task', 'add', journal, 'Post the letter', '--last')).json.id;
   const shown = (await run('show', journal)).json;
-  assert.equal(shown.kind, 'notes');
-  assert.equal(shown.notes[0].details, 'A quiet morning');
-  assert.equal((await run('show', journal, '--brief')).json.notes[0].name, 'A quiet morning');
+  assert.equal('kind' in shown, false);
+  assert.deepEqual(shown.tasks.map(item => item.kind), ['note', 'task']);
+  assert.equal(shown.tasks[0].details, 'A quiet morning');
+  assert.equal((await run('show', journal, '--brief')).json.tasks[0].name, 'A quiet morning');
   assert.equal((await run('note', 'edit', note, '--title', 'Monday')).code, 0);
   assert.equal((await run('show', note)).json.title, 'Monday');
+  assert.equal((await run('show', note)).json.kind, 'note');
   assert.match((await run('task', 'done', note)).err, /Notes cannot be completed/);
   assert.match((await run('task', 'remind', note, '2027-01-01')).err, /Notes have no reminders/);
+  assert.match((await run('task', 'add', '--subtask-of', note, 'Inside')).err, /Notes have no subtasks/);
+  assert.match((await run('note', 'add', journal, 'Later', '--date', '2027-01-01')).err, /Notes have no reminders/);
+  assert.match((await run('note', 'add', journal, 'Inside', '--subtask-of', errand)).err, /Notes have no subtasks/);
+  assert.match((await run('note', 'add')).err, /noticas note add <list>/);
+  assert.match((await run('note', 'move', note, '--subtask-of', errand)).err, /Notes have no subtasks/);
+  assert.doesNotMatch((await run('note', 'move', note)).err, /--subtask-of/);
+  const finished = (await run('task', 'add', journal, 'Finished', '--last')).json.id;
+  assert.equal((await run('task', 'done', finished)).code, 0);
+  assert.match((await run('note', 'move', note, '--before', finished)).err, /--before takes an open task/);
+  const found = (await run('search', 'quiet')).json;
+  assert.deepEqual(found.map(match => [match.id, match.kind]), [[note, 'note']]);
+  assert.equal((await run('search', 'letter')).json[0].kind, 'task');
+
+  // Turning one into the other, in place.
+  assert.equal((await run('task', 'add', '--subtask-of', errand, 'Buy a stamp')).code, 0);
+  assert.equal((await run('task', 'remind', errand, '2027-01-01')).code, 0);
+  assert.equal((await run('task', 'to-note', errand)).code, 0);
+  const items = readState().categories.flatMap(c => c.lists).find(l => l.name === 'Journal').tasks;
+  const turned = items.find(item => item.title === 'Post the letter');
+  assert.equal(turned.kind, 'note');
+  assert.equal(turned.reminder, undefined);
+  assert.equal(items.find(item => item.title === 'Buy a stamp').parentId, undefined);
+  assert.equal((await run('note', 'edit', note, '--title', '', '--details', 'First line\nSecond line')).code, 0);
+  assert.equal((await run('note', 'to-task', note)).code, 0);
+  const back = (await run('show', note)).json;
+  assert.equal(back.kind, 'task');
+  assert.equal(back.title, 'First line');
+  assert.equal(back.details, 'Second line');
+
+  // Moving into another list keeps an item's kind.
+  const turnedId = (await run('show', journal)).json.tasks.find(item => item.title === 'Post the letter').id;
+  assert.equal((await run('note', 'move', turnedId, '--list', 'today')).code, 0);
+  assert.equal((await run('show', turnedId)).json.kind, 'note');
 });
 
 test('deleting into trash, restoring and trash limit note', async t => {

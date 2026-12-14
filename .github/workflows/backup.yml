@@ -1,0 +1,53 @@
+name: Backup
+
+# Every night the Supabase project (database, cron jobs, pictures) is backed
+# up, encrypted with age, to Cloudflare R2: under daily/, and on the first of
+# the month under monthly/ as well. R2 lifecycle rules delete daily/ after 30
+# days and monthly/ after 365. See "Backups" in the README.
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: backup
+    steps:
+      # Actions are pinned to commits so a moved tag cannot change what runs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: 3.5.0
+      - run: sudo apt-get install -y --no-install-recommends age
+      - id: backup
+        run: echo "file=$(supabase/backup/backup.sh "$RUNNER_TEMP/backup")" >> "$GITHUB_OUTPUT"
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_URL: https://yvvuhiqhqhaafekhdxvv.supabase.co
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
+      - name: Upload to R2
+        run: |
+          name=$(basename "$FILE")
+          aws s3 cp "$FILE" "s3://$R2_BUCKET/daily/$name" --endpoint-url "$R2_ENDPOINT"
+          if [ "$(date -u +%d)" = 01 ]; then
+            aws s3 cp "$FILE" "s3://$R2_BUCKET/monthly/$name" --endpoint-url "$R2_ENDPOINT"
+          fi
+        env:
+          FILE: ${{ steps.backup.outputs.file }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_ENDPOINT: ${{ vars.R2_ENDPOINT }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto

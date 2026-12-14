@@ -152,6 +152,32 @@ The daily `clear-orphan-images` job uses the same Vault entries.
 
 Until then invites still work, without the email.
 
+### Backups
+
+The Free plan has no Supabase backups, so [`backup.yml`](.github/workflows/backup.yml) makes one every night at 02:17 UTC with [`supabase/backup/backup.sh`](supabase/backup/backup.sh). It covers the database (roles, schema, data), the Storage policies and Noticas triggers on `auth` and `storage` tables, the `pg_cron` jobs and every picture. The file is encrypted with [age](https://age-encryption.org) and uploaded to Cloudflare R2: under `daily/`, and on the first of the month under `monthly/` too. Vault entries and edge function secrets are not in it.
+
+One-time setup:
+
+1. `age-keygen -o noticas-backup.key`. Keep this key in your password manager and nowhere near the repository: without it no backup can be read. Use a classic key (`age1…`, not `age1pq…`), which the runner's age can encrypt to.
+2. In Cloudflare, create the R2 bucket `noticas-backups` and add two lifecycle rules: delete objects under `daily/` after 30 days and under `monthly/` after 365. Create an R2 API token with Object Read & Write on that bucket only.
+3. In GitHub, create the environment `backup` with:
+   - secrets `SUPABASE_DB_URL` (Supabase → Connect → Session pooler, with the database password; the direct host is IPv6 only and runners are not), `SUPABASE_SECRET_KEY` (a secret key, `sb_secret_…`), `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`
+   - variables `BACKUP_AGE_RECIPIENT` (the public key from step 1), `R2_BUCKET` (`noticas-backups`) and `R2_ENDPOINT` (`https://<account id>.r2.cloudflarestorage.com`)
+4. `gh workflow run backup.yml`, and check that a file appears under `daily/`.
+
+Before every `db push`, run `gh workflow run backup.yml` and wait for it, so there is a copy from just before the migration.
+
+To restore, create a new Supabase project and, with its session pooler URL and a secret key:
+
+```sh
+SUPABASE_DB_URL=… SUPABASE_URL=https://<new ref>.supabase.co SUPABASE_SECRET_KEY=… \
+  supabase/backup/restore.sh noticas-….tar.gz.age noticas-backup.key
+```
+
+It refuses a project that already has the Noticas tables. Then repeat [Hosted release](#hosted-release) for the new project: functions, secrets, Vault entries, Auth settings, and the URL and publishable key in [`deploy.yml`](.github/workflows/deploy.yml). Passwords and workspace keys come back unchanged, but everyone signs in again. To bring back only some rows (a list emptied by a bug, say), restore into a local stack and copy the rows across by hand. For the local stack, copy `supabase/config.toml` and `supabase/templates/` to `supabase/` in an empty folder, give it another `project_id` and ports, and run `supabase start` there: with no migrations it starts as empty as a new project. It runs at `http://127.0.0.1:<api port>` with the secret key `supabase status` prints.
+
+About every three months, test a restore into a local stack that way and sign in to it. A backup that has never been restored doesn't count.
+
 ## License
 
 Made by Grupico. Open source under the [GNU Affero General Public License v3.0](LICENSE.md). Dependencies keep their own licenses.

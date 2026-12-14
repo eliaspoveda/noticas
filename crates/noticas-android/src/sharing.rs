@@ -4,7 +4,7 @@ use crate::{
 };
 use noticas_core::crypto::{
     is_account_public_key, is_uuid_lower, normalize_account_email, open_account_private_key,
-    open_signing_private_key,
+    open_signing_private_key, trusted_stamp,
 };
 use noticas_core::model::{
     in_shared_category, is_shared_category, is_shared_list, Category, Item, List, TrashEntry,
@@ -881,6 +881,7 @@ mod wave3_tests {
             reminders: None,
             sharing: None,
             unavailable: None,
+            ..Default::default()
         };
         let v1_content = stamp_shared_list(None, &base_list, &[], now);
 
@@ -1092,6 +1093,7 @@ mod wave3_tests {
             reminders: None,
             sharing: None,
             unavailable: None,
+            ..Default::default()
         };
         let v1_content = stamp_shared_list(None, &base_list, &[], now);
         let mut v2_list = base_list.clone();
@@ -1396,6 +1398,7 @@ mod wave3_tests {
                 "members": [{ "id": carol_id, "email": "carol@test.local", "publicKey": carol.keys.public_key }]
             })),
             sharing: None,
+            ..Default::default()
         };
 
         let mut store = LocalStore {
@@ -1470,6 +1473,7 @@ mod wave3_tests {
             reminders: None,
             sharing: None,
             unavailable: None,
+            ..Default::default()
         };
         let cat_v1 = json!({
             "version": SHARED_CATEGORY_VERSION,
@@ -1590,6 +1594,7 @@ mod wave3_tests {
             reminders: None,
             sharing: None,
             unavailable: None,
+            ..Default::default()
         };
         let shared_cat = Category {
             id: "cat-shared".into(),
@@ -1604,6 +1609,7 @@ mod wave3_tests {
                 "members": []
             })),
             sharing: None,
+            ..Default::default()
         };
         ws.categories.push(shared_cat);
 
@@ -1676,6 +1682,7 @@ mod wave3_tests {
             reminders: None,
             sharing: None,
             unavailable: None,
+            ..Default::default()
         };
         ws3.categories.push(Category {
             id: "cat-shared-full".into(),
@@ -1690,6 +1697,7 @@ mod wave3_tests {
                 "members": []
             })),
             sharing: None,
+            ..Default::default()
         });
         let mut store3 = LocalStore {
             workspace: ws3,
@@ -1851,6 +1859,7 @@ fn set_aside_category_lists(store: &mut LocalStore, cat_idx: usize, lists: Vec<L
                 children: None,
                 shared: None,
                 replaced: None,
+                ..Default::default()
             });
             None
         };
@@ -2594,6 +2603,7 @@ pub(crate) fn hydrate_and_sync_shared_with_confirmed(
                                 reminders: None,
                                 sharing: None,
                                 unavailable: None,
+                                ..Default::default()
                             }
                         });
                         cat.lists.push(ptr);
@@ -3033,6 +3043,7 @@ pub(crate) fn hydrate_and_sync_shared_with_confirmed(
                                         reminders: None,
                                         sharing: None,
                                         unavailable: None,
+                                        ..Default::default()
                                     },
                                 ));
                                 push_notice(json!({ "message": format!("“{shown_name}” is full. {} in a list of your own next to it.",
@@ -4245,7 +4256,7 @@ fn sync_and_return_board_from(
     snap: LocalSharedSnapshot,
     extra: &[(&str, Value)],
 ) -> String {
-    let now = now_unix_ms();
+    let now = trusted_stamp(now_unix_ms());
     let _ = sync_workspace_row(acc, ws_key, client, token, store, now);
     let dirty = hydrate_and_sync_shared(dir, acc, ws_key, client, token, store, &snap, now);
     if dirty {
@@ -4282,7 +4293,7 @@ pub fn execute_share_action(
         Ok(k) => k,
         Err(e) => return err_json(&e),
     };
-    let now = now_unix_ms();
+    let now = trusted_stamp(now_unix_ms());
 
     match kind {
         "offers" => handle_offers(dir, acc, ws_key, &keys, client, token, store, now),
@@ -4752,6 +4763,7 @@ pub fn execute_share_action(
                 reminders: None,
                 sharing: None,
                 unavailable: None,
+                ..Default::default()
             };
 
             let before_ws = store.workspace.clone();
@@ -4772,6 +4784,7 @@ pub fn execute_share_action(
                         deleted: Some(now),
                         shared: None,
                         replaced: None,
+                        ..Default::default()
                     });
                 }
             } else {
@@ -5123,6 +5136,7 @@ pub fn execute_share_action(
                     reminders: own_reminders_map(&l.tasks),
                     sharing: None,
                     unavailable: None,
+                    ..Default::default()
                 });
             }
 
@@ -5520,6 +5534,7 @@ pub fn execute_share_action(
                     reminders: None,
                     sharing: None,
                     unavailable: None,
+                    ..Default::default()
                 });
             }
             let personal_cat = Category {
@@ -5530,6 +5545,7 @@ pub fn execute_share_action(
                 shared_category_id: None,
                 shared_category: None,
                 sharing: None,
+                ..Default::default()
             };
 
             if delete_for_everyone {
@@ -5545,6 +5561,7 @@ pub fn execute_share_action(
                         deleted: Some(now),
                         shared: None,
                         replaced: None,
+                        ..Default::default()
                     });
                 }
                 if store.workspace.selected_id.as_deref() == Some(cat.id.as_str()) {
@@ -5742,6 +5759,7 @@ fn handle_offers(
                         reminders: None,
                         sharing: None,
                         unavailable: None,
+                        ..Default::default()
                     });
                     adopted_any = true;
                 }
@@ -6140,6 +6158,7 @@ fn handle_accept_offer(
                     "epoch": epoch,
                 })),
                 sharing: None,
+                ..Default::default()
             });
             store.workspace.selected_id = Some(new_cat_id);
             store.pending = true;
@@ -6307,6 +6326,7 @@ fn handle_accept_offer(
                 reminders: None,
                 sharing: None,
                 unavailable: None,
+                ..Default::default()
             });
             store.pending = true;
             sync_and_return_board(

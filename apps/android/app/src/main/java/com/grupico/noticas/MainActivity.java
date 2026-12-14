@@ -2481,12 +2481,14 @@ public final class MainActivity extends Activity
     public void onOpenImage(String taskId, String listSharedId, JSONArray images, int index) {
         final JSONArray[] cur = {images};
         TaskAndNoteScreens.showImageViewer(this, listSharedId, images, index, this, removed -> {
-            JSONArray next = new JSONArray();
-            for (int i = 0; i < cur[0].length(); i++) if (i != removed) next.put(cur[0].opt(i));
-            cur[0] = next;
+            JSONObject action;
             try {
-                dispatch(new JSONObject().put("type", "task.images").put("id", taskId).put("images", next));
-            } catch (JSONException ignored) {}
+                action = TaskAndNoteScreens.buildImageRemoveAction(taskId, cur[0], removed);
+            } catch (JSONException e) {
+                action = null;
+            }
+            cur[0] = TaskAndNoteScreens.removeAtIndex(cur[0], removed);
+            if (action != null) dispatch(action);
         }, (at, edited) -> {
             JSONArray next = new JSONArray();
             for (int i = 0; i < cur[0].length(); i++) next.put(i == at ? edited : cur[0].opt(i));
@@ -2808,10 +2810,27 @@ public final class MainActivity extends Activity
                     return () -> toasts.showUndo("Reminder removed.", () -> undoWith(restore));
                 }
                 case "task.images": {
+                    if (action.has("add")) return null;
                     JSONObject task = findTaskObj(id, null);
                     JSONArray before = task != null ? task.optJSONArray("images") : null;
+                    if (before == null) return null;
+                    String removeId = action.optString("removeId", "");
+                    if (!removeId.isEmpty()) {
+                        JSONObject removedObj = null;
+                        for (int i = 0; i < before.length(); i++) {
+                            JSONObject img = before.optJSONObject(i);
+                            if (img != null && removeId.equals(img.optString("id", ""))) {
+                                removedObj = img;
+                                break;
+                            }
+                        }
+                        if (removedObj == null) return null;
+                        JSONObject restore = new JSONObject().put("type", "task.images").put("id", id)
+                                .put("add", new JSONObject(removedObj.toString()));
+                        return () -> toasts.showUndo("Image removed.", () -> undoWith(restore));
+                    }
                     JSONArray after = action.optJSONArray("images");
-                    if (before == null || (after != null && after.length() >= before.length())) return null;
+                    if (after != null && after.length() >= before.length()) return null;
                     JSONObject restore = new JSONObject().put("type", "task.images").put("id", id)
                             .put("images", new JSONArray(before.toString()));
                     return () -> toasts.showUndo("Image removed.", () -> undoWith(restore));
@@ -2960,6 +2979,8 @@ public final class MainActivity extends Activity
             case "category.delete": Sounds.play("categoryDelete"); return;
             case "category.move": Sounds.play("listDrop"); return;
             case "task.images": {
+                if (action.has("add")) { Sounds.play("image"); return; }
+                if (action.has("removeId")) { Sounds.play("imageRemove"); return; }
                 JSONObject task = findTaskObj(action.optString("id"), null);
                 JSONArray before = task != null ? task.optJSONArray("images") : null;
                 JSONArray after = action.optJSONArray("images");

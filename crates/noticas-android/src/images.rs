@@ -279,7 +279,10 @@ fn send_one(
                 .ok()
                 .and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
                 .map(|n| n as u64);
-            let full = used.is_some_and(|u| u >= IMAGE_QUOTA_BYTES) || files.is_some_and(|n| n >= MAX_IMAGE_FILES);
+            let full = used.is_some_and(|u| {
+                u >= IMAGE_QUOTA_BYTES
+                    || u.saturating_add(bytes.len() as u64) > IMAGE_QUOTA_BYTES
+            }) || files.is_some_and(|n| n >= MAX_IMAGE_FILES);
             Sent::Refused { full }
         }
     }
@@ -694,5 +697,54 @@ mod tests {
             vec![format!("folder-1/{old_id}")],
             "clock-ahead device must not delete freshly uploaded image"
         );
+    }
+
+    #[test]
+    fn upload_403_marks_full_when_used_plus_file_bytes_exceeds_quota() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let dir = std::env::temp_dir().join(format!("noticas-img-403-{}", noticas_core::seeded::random_uuid()));
+        let id = "11111111-1111-4111-8111-111111111111";
+        let payload = vec![7u8; 64];
+        fs::create_dir_all(dir.join("images")).unwrap();
+        fs::write(dir.join("images").join(format!("{id}.bin")), &payload).unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for _ in 0..3 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first = req.lines().next().unwrap_or("");
+                let (status, body) = if first.contains("/storage/v1/object/noticas-images/") {
+                    ("403 Forbidden", r#"{"message":"new row violates row-level security policy"}"#.to_string())
+                } else if first.contains("/rest/v1/rpc/noticas_image_bytes") {
+                    ("200 OK", format!("{}", IMAGE_QUOTA_BYTES - 10))
+                } else {
+                    ("200 OK", "1".to_string())
+                };
+                let resp = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(resp.as_bytes()).unwrap();
+            }
+        });
+
+        let client = SupabaseClient::new(&format!("http://{addr}"), "anon");
+        let acc = AccountState {
+            id: "acc-1".into(),
+            email: "a@test.local".into(),
+            workspace_key_b64: String::new(),
+            session: json!({}),
+        };
+        let img = ImageRef { id: id.into(), key: "k".into(), width: 1, height: 1 };
+        let folders = BTreeSet::from([String::new()]);
+        let sent = send_one(&dir, &client, "tok", &acc, &img, &folders, "");
+        assert!(matches!(sent, Sent::Refused { full: true }));
+        let _ = fs::remove_dir_all(&dir);
     }
 }

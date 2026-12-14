@@ -1,0 +1,292 @@
+import { uid } from '../model.js';
+import { readSharedCategory, stampSharedCategory } from '../shared-category.js';
+import {
+  decryptSharedCategory, decryptSharedList, encryptSharedCategory, encryptSharedList, importListKey, openCategoryGrant,
+} from '../shared-list-crypto.js';
+import { categoryOf, changePins, codeOf, RECORD, RETRY, same } from './helpers.js';
+
+/**
+ * Storage persistence, server row/grant fetching, commit queue, list-key tracking, and epoch resaving.
+ * @param {any} ctx
+ */
+export function createCategorySync(ctx) {
+  const { env, coordinator, state } = ctx;
+  const { sync, client, owner, store, accountKeys, now } = env;
+  const { edit, tell, listEntry, error: makeError } = coordinator;
+  const { entries, listKeys, texts, committing, resaved } = state;
+
+  const pinsOf = categoryId => categoryOf(sync.workspace, categoryId)?.sharedCategory ?? null;
+
+  const owned = categoryId => {
+    const pin = pinsOf(categoryId);
+    if (!pin || pin.owner !== owner) throw makeError('not-owner');
+    return pin;
+  };
+
+  const keepMembers = (categoryId, change) => edit(workspace => changePins(workspace, categoryId, ({ members = [], ...pins }) => ({ ...pins, members: change(members) })));
+
+  const ask = async request => {
+    let answer;
+    try { answer = await request; } catch (error) { throw makeError('offline', error); }
+    if (answer.error) throw makeError(codeOf(answer.error), answer.error);
+    return answer.data;
+  };
+
+  function entryOf(categoryId) {
+    let entry = entries.get(categoryId);
+    if (!entry) {
+      entry = { content: null, revision: null, generation: 0, epoch: 0, key: null, role: null, rows: null, status: 'loading', kept: new Map(), stamp: null };
+      entries.set(categoryId, entry);
+      // What this device read last time, so the category and its lists show without a connection, and the key
+      // that last opened each of its lists.
+      entry.loaded = store.get(RECORD + categoryId).then(stored => {
+        const saved = stored?.record;
+        entry.stamp = stored?.stamp ?? null;
+        for (const [listId, kept] of Object.entries(saved?.kept ?? {})) if (!entry.kept.has(listId)) entry.kept.set(listId, kept);
+        if (!saved?.content || entry.content) return;
+        entry.content = readSharedCategory(saved.content);
+        entry.rows = new Map(Object.entries(saved.rows ?? {}));
+        entry.role = saved.role ?? null;
+        entry.status = 'stored';
+        tell();
+      }).catch(() => {});
+    }
+    return entry;
+  }
+
+  // Stores what this device holds of a category. A record is written against the stamp it was read with: when
+  // another tab wrote it since, the keys that tab kept are taken in and the record goes over its.
+  function persist(categoryId) {
+    const entry = entries.get(categoryId);
+    if (!entry?.content) return;
+    const record = () => {
+      const held = new Set([...entry.content.lists, ...entry.content.deleted].map(each => each.id));
+      return {
+        content: entry.content, rows: Object.fromEntries(entry.rows ?? []), role: entry.role,
+        kept: Object.fromEntries([...entry.kept].filter(([listId]) => held.has(listId))),
+      };
+    };
+    entry.storing = (entry.storing ?? entry.loaded ?? Promise.resolve()).then(async () => {
+      if (entries.get(categoryId) !== entry) return;
+      let stamp = await store.put(RECORD + categoryId, record(), entry.stamp ?? null);
+      if (stamp === false) {
+        const stored = await store.get(RECORD + categoryId);
+        for (const [listId, kept] of Object.entries(stored?.record?.kept ?? {})) if (!entry.kept.has(listId)) entry.kept.set(listId, kept);
+        stamp = await store.put(RECORD + categoryId, record(), stored?.stamp ?? null);
+      }
+      if (stamp) entry.stamp = stamp;
+    }).catch(() => {});
+  }
+
+  async function fetchRow(categoryId) {
+    const { data, error } = await client.from('noticas_shared_categories')
+      .select('id,owner_id,epoch,revision,generation,ciphertext,rotation_due').eq('id', categoryId).maybeSingle();
+    if (error) throw error;
+    return data;
+  }
+
+  async function fetchRows(categoryId) {
+    const { data, error } = await client.from('noticas_shared_lists').select('id,epoch,revision,deleted_at').eq('category_id', categoryId);
+    if (error) throw error;
+    return new Map((data ?? []).map(row => [row.id, { epoch: row.epoch, revision: row.revision, deleted_at: row.deleted_at ?? null }]));
+  }
+
+  // Opens this account's grant for the category's epoch with the pinned owner. Null when it holds none: it is no
+  // longer in the category.
+  async function openGrant(categoryId, epoch, pin, context) {
+    const { data: grant, error } = await client.from('noticas_category_members')
+      .select('epoch,role,wrapped_key,signature,accepted_at').eq('category_id', categoryId).eq('user_id', owner).maybeSingle();
+    if (error) throw error;
+    if (!grant) return null;
+    const account = await accountKeys(context);
+    const opened = await openCategoryGrant({
+      privateKey: account.privateKey, categoryId, ownerId: pin.owner, ownerSigningKey: pin.signingKey, recipientId: owner,
+      recipientPublicKey: account.publicKey, epoch: grant.epoch, role: grant.role, wrappedKey: grant.wrapped_key, signature: grant.signature,
+      epochFloor: pin.epoch,
+    });
+    if (grant.epoch !== epoch) throw new Error('The category key changed while it was being read.');
+    if (!grant.accepted_at) {
+      const { error: refused } = await client.rpc('noticas_respond_to_category_invite', { p_category_id: categoryId, p_accept: true });
+      if (refused) throw refused;
+    }
+    return opened;
+  }
+
+  // Reads a category's row and takes up what changed. Returns false when the category is gone for this account.
+  async function refresh(categoryId, context, { show = true } = {}) {
+    const entry = entryOf(categoryId);
+    await entry.loaded;
+    const row = await fetchRow(categoryId);
+    if (!row) return false;
+    const pin = pinsOf(categoryId);
+    if (!pin) return true;
+    if (row.owner_id !== pin.owner || row.epoch < pin.epoch) {
+      entry.status = 'unavailable';
+      tell();
+      return true;
+    }
+    if (entry.epoch !== row.epoch || !entry.key) {
+      const opened = await openGrant(categoryId, row.epoch, pin, context);
+      if (!opened) return false;
+      Object.assign(entry, { key: opened.key, role: opened.role, epoch: row.epoch });
+      if (row.epoch > pin.epoch) edit(workspace => changePins(workspace, categoryId, pins => pins.epoch >= row.epoch ? pins : { ...pins, epoch: row.epoch }));
+    }
+    if (entry.revision !== row.revision) {
+      const { content, generation } = await decryptSharedCategory(entry.key,
+        { categoryId, revision: row.revision, epoch: row.epoch, ciphertext: row.ciphertext }, pin.epoch);
+      Object.assign(entry, { content: readSharedCategory(content), revision: row.revision, generation });
+    }
+    entry.rows = await fetchRows(categoryId);
+    entry.due = Boolean(row.rotation_due);
+    entry.status = 'ready';
+    persist(categoryId);
+    if (show) ctx.reconcile(categoryId);
+    return true;
+  }
+
+  /**
+   * Changes a category's content on the server: `change` is given the content as it stands and returns the next,
+   * or the same to change nothing. Tried again over someone else's save.
+   */
+  function commit(categoryId, change, context = { round: {} }) {
+    const work = (committing.get(categoryId) ?? Promise.resolve()).catch(() => {}).then(() => commitNow(categoryId, change, context));
+    committing.set(categoryId, work);
+    void work.finally(() => { if (committing.get(categoryId) === work) committing.delete(categoryId); }).catch(() => {});
+    return work;
+  }
+
+  async function commitNow(categoryId, change, context) {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const entry = entryOf(categoryId);
+      // Read without putting the board back to it: the change the person just made there is on its way.
+      if (!await refresh(categoryId, context, { show: false })) throw makeError('closed');
+      if (!entry.key || !entry.content) throw makeError('offline');
+      const next = change(entry.content);
+      if (!next || same(next, entry.content)) {
+        ctx.reconcile(categoryId);
+        return entry.content;
+      }
+      const stamped = stampSharedCategory(entry.content, next, now());
+      const revision = uid();
+      const generation = entry.generation + 1;
+      const ciphertext = await encryptSharedCategory(entry.key, { categoryId, revision, generation, epoch: entry.epoch }, stamped);
+      const data = await ask(client.rpc('noticas_save_shared_category', {
+        p_id: categoryId, p_expected_revision: entry.revision, p_new_revision: revision, p_epoch: entry.epoch, p_ciphertext: ciphertext,
+      }));
+      if (Array.isArray(data) ? data.length : data) continue;
+      Object.assign(entry, { content: stamped, revision, generation });
+      persist(categoryId);
+      ctx.reconcile(categoryId);
+      return stamped;
+    }
+    throw makeError('failed');
+  }
+
+  // A list still saved under an older epoch of its category is saved again under the current one, by whichever
+  // device gets to it: a list on the board through its container, a deleted one straight to the server. Resolves
+  // with whether a save was sent: a list this device has not read yet is tried again at the next look.
+  async function resave(categoryId, listId) {
+    const entry = entries.get(categoryId);
+    const container = listEntry(listId)?.container;
+    if (container && entry?.rows?.get(listId) && !entry.rows.get(listId).deleted_at) {
+      await container.load();
+      if (!container.known || container.unsent || !container.content) return false;
+      container.save(container.content);
+      return true;
+    }
+    const { data: row, error } = await client.from('noticas_shared_lists').select('revision,epoch,generation,ciphertext').eq('id', listId).maybeSingle();
+    if (error || !row || !entry || row.epoch >= entry.epoch) return false;
+    const oldKey = await listKey(categoryId, listId, row.epoch);
+    const newKey = await listKey(categoryId, listId, entry.epoch);
+    if (!oldKey || !newKey) return false;
+    const { list, generation } = await decryptSharedList(oldKey.key, { listId, revision: row.revision, epoch: row.epoch, ciphertext: row.ciphertext });
+    const revision = uid();
+    const ciphertext = await encryptSharedList(newKey.key, { listId, revision, generation: generation + 1, epoch: entry.epoch }, list);
+    await client.rpc('noticas_save_shared_list', {
+      p_id: listId, p_expected_revision: row.revision, p_new_revision: revision, p_epoch: entry.epoch, p_ciphertext: ciphertext,
+    });
+    return true;
+  }
+
+  // Sends that save, at most once in a while for each list and epoch.
+  function saveAgain(categoryId, listId) {
+    const name = `${listId}:${entries.get(categoryId)?.epoch}`;
+    if (now() - (resaved.get(name) ?? -Infinity) < RETRY) return;
+    resaved.set(name, now());
+    void resave(categoryId, listId).then(sent => { if (!sent) resaved.delete(name); }, () => {});
+  }
+
+  async function imported(listId, epoch, text) {
+    const name = `${listId}:${epoch}:${text}`;
+    if (!listKeys.has(name)) {
+      const key = await importListKey(text);
+      if (key) texts.set(key, text);
+      listKeys.set(name, key);
+    }
+    return listKeys.get(name);
+  }
+
+  /**
+   * Keys are other people's input too: anyone in a category can save its content, and with it another key for a
+   * list. So each device keeps the last key that opened each list, with the epoch and the revision it opened.
+   *
+   * `listKey` is the key for one of a category's lists at an epoch: the one this device kept when it has one for
+   * that epoch, and otherwise the one the content gives. `otherKey` is the content's when the two differ, which the
+   * list's container tries when the first doesn't open the list. `keyOpened` is told which key opened or saved it.
+   */
+  const contentKey = (entry, listId, epoch) => entry?.content && [...entry.content.lists, ...entry.content.deleted].find(each => each.id === listId)?.keys[epoch];
+
+  async function listKey(categoryId, listId, epoch) {
+    const entry = entries.get(categoryId);
+    await entry?.loaded;
+    const kept = entry?.kept.get(listId);
+    const text = kept?.epoch === epoch ? kept.key : contentKey(entry, listId, epoch);
+    const key = text && await imported(listId, epoch, text);
+    return key ? { key, role: entry.role === 'owner' ? 'owner' : 'editor' } : null;
+  }
+
+  async function otherKey(categoryId, listId, epoch) {
+    const entry = entries.get(categoryId);
+    await entry?.loaded;
+    const kept = entry?.kept.get(listId);
+    const text = contentKey(entry, listId, epoch);
+    if (!text || kept?.epoch !== epoch || kept.key === text) return null;
+    const key = await imported(listId, epoch, text);
+    return key ? { key, role: entry.role === 'owner' ? 'owner' : 'editor' } : null;
+  }
+
+  function keyOpened(categoryId, listId, epoch, key, revision) {
+    const entry = entries.get(categoryId);
+    const text = texts.get(key);
+    const kept = entry?.kept.get(listId);
+    if (!entry || !text || (kept?.epoch === epoch && kept.key === text && kept.revision === revision)) return;
+    entry.kept.set(listId, { epoch, key: text, revision });
+    persist(categoryId);
+  }
+
+  // The content as its keys should stand, given the lists' rows and what this device kept: the key this device
+  // opened a list with, as the list stands on the server now, is put back where the content gives another or none;
+  // and a list saved under the category's current epoch keeps only that epoch's key, so nothing made with an
+  // earlier key can be passed off as the list any more.
+  function keysSettled(content, entry) {
+    const settle = each => {
+      const row = entry.rows?.get(each.id);
+      if (!row) return each;
+      let keys = each.keys;
+      const kept = entry.kept.get(each.id);
+      if (kept && kept.epoch === row.epoch && kept.revision === row.revision && keys[kept.epoch] !== kept.key) keys = { ...keys, [kept.epoch]: kept.key };
+      if (row.epoch === entry.epoch && keys[entry.epoch] && Object.keys(keys).some(epoch => Number(epoch) < entry.epoch)) {
+        keys = Object.fromEntries(Object.entries(keys).filter(([epoch]) => Number(epoch) >= entry.epoch));
+      }
+      return keys === each.keys ? each : { ...each, keys };
+    };
+    const lists = content.lists.map(settle), deleted = content.deleted.map(settle);
+    return lists.every((each, index) => each === content.lists[index]) && deleted.every((each, index) => each === content.deleted[index])
+      ? content : { ...content, lists, deleted };
+  }
+
+  return {
+    pinsOf, owned, keepMembers, ask, entryOf, persist, fetchRow, fetchRows, openGrant, refresh, commit,
+    saveAgain, listKey, otherKey, keyOpened, keysSettled,
+  };
+}

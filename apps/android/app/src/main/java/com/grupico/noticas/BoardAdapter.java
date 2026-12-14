@@ -958,8 +958,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     View child = recycler.getChildAt(i);
                     int pos = recycler.getChildAdapterPosition(child);
                     if (pos < 0 || pos >= rows.size() || !rows.get(pos).listId.equals(listId) || !inCompletedSection(pos)) continue;
-                    child.animate().alpha(0f).translationY(-UiStyle.dp(child.getContext(), 8)).setDuration(150)
-                            .setInterpolator(new android.view.animation.PathInterpolator(.42f, 0f, 1f, 1f)).start();
+                    RecyclerView.ViewHolder vh = recycler.getChildViewHolder(child);
+                    if (!(vh instanceof RowHolder)) continue;
+                    startFade((RowHolder) vh, 0f, -UiStyle.dp(child.getContext(), 8), 0, 150,
+                            new android.view.animation.PathInterpolator(.42f, 0f, 1f, 1f));
                 }
             }
             recyclerPost(() -> {
@@ -967,6 +969,28 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 completedShown.remove(listId);
                 rebuild();
             }, 150);
+        }
+
+        // The completed section's fades run on an animator of their own, held by the row, never view.animate():
+        // the list moves its rows with view.animate(), and cancelling that from a bind ended the list's move
+        // mid-layout, so it recycled a row it had only set aside and crashed the app.
+        private void startFade(RowHolder h, float alpha, float translationY, long delay, long duration,
+                               android.view.animation.Interpolator interpolator) {
+            cancelFade(h);
+            android.animation.ObjectAnimator fade = android.animation.ObjectAnimator.ofPropertyValuesHolder(h.root,
+                    android.animation.PropertyValuesHolder.ofFloat(View.ALPHA, alpha),
+                    android.animation.PropertyValuesHolder.ofFloat(View.TRANSLATION_Y, translationY));
+            fade.setStartDelay(delay);
+            fade.setDuration(duration);
+            fade.setInterpolator(interpolator);
+            h.fade = fade;
+            fade.start();
+        }
+
+        private void cancelFade(RowHolder h) {
+            android.animation.Animator fade = h.fade;
+            h.fade = null;
+            if (fade != null) fade.cancel();
         }
 
         private void recyclerPost(Runnable r, long delay) {
@@ -1388,7 +1412,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             Row row = rows.get(position);
             Context ctx = h.root.getContext();
             h.root.removeAllViews();
-            h.root.animate().cancel();
+            cancelFade(h);
             h.root.setTag(null);
             h.root.setAlpha(1f);
             // A row that was held is drawn at rest again, whatever its lift animation had reached.
@@ -1402,8 +1426,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 h.root.setTag(REVEAL_TAG);
                 h.root.setAlpha(0f);
                 h.root.setTranslationY(-UiStyle.dp(ctx, 8));
-                h.root.animate().alpha(1f).translationY(0f).setStartDelay(40).setDuration(260)
-                        .setInterpolator(COMPLETED_OPEN).start();
+                startFade(h, 1f, 0f, 40, 260, COMPLETED_OPEN);
             }
             h.root.setBackgroundColor(palette.background);
 
@@ -2386,6 +2409,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
         final class RowHolder extends RecyclerView.ViewHolder {
             final LinearLayout root;
+            android.animation.Animator fade;
             RowHolder(LinearLayout root) {
                 super(root);
                 this.root = root;

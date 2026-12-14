@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 
 /// The account's image storage (images.js IMAGE_QUOTA_BYTES), the mark past which it is nearly full, and the most
 /// files it may hold.
@@ -27,10 +27,6 @@ const COLLECTED_FILE: &str = "images_collected";
 const COLLECT_EVERY_MS: i64 = 24 * 60 * 60 * 1000;
 const UNREFERENCED_IMAGE_MS: i64 = 24 * 60 * 60 * 1000;
 const WARNED_FILE: &str = "image_nearly_full_warned";
-
-// A full storage is said once until a picture goes up again (reportFull's toldFull / toldSharedFull).
-static TOLD_FULL: AtomicBool = AtomicBool::new(false);
-static TOLD_SHARED_FULL: AtomicBool = AtomicBool::new(false);
 
 /// A picture owed to a folder: `folder` is a shared list's ID, or empty for this account's own folder.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -84,10 +80,8 @@ pub(crate) fn placed(ws: &Workspace) -> HashMap<String, (ImageRef, BTreeSet<Stri
 }
 
 // Edits add to the queue while a sync works through it, so each change to it reads it afresh under this lock.
-static QUEUE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 fn queue_lock() -> std::sync::MutexGuard<'static, ()> {
-    QUEUE_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    crate::runtime::runtime().hold_queue_lock()
 }
 
 pub(crate) fn queue_path(dir: &Path) -> PathBuf {
@@ -132,8 +126,7 @@ pub(crate) fn forget(dir: &Path) {
     let _ = fs::remove_file(queue_path(dir));
     let _ = fs::remove_file(dir.join(WARNED_FILE));
     let _ = fs::remove_file(dir.join(COLLECTED_FILE));
-    TOLD_FULL.store(false, Ordering::Relaxed);
-    TOLD_SHARED_FULL.store(false, Ordering::Relaxed);
+    crate::runtime::runtime().reset_image_full_flags();
 }
 
 fn has_non_starter_images(ws: &Workspace) -> bool {
@@ -332,9 +325,9 @@ pub(crate) fn upload_pending(dir: &Path, acc: &AccountState, client: &SupabaseCl
             Sent::Done => {
                 if owed.folder.is_empty() {
                     sent_own = true;
-                    TOLD_FULL.store(false, Ordering::Relaxed);
+                    crate::runtime::runtime().told_full.store(false, Ordering::Relaxed);
                 } else {
-                    TOLD_SHARED_FULL.store(false, Ordering::Relaxed);
+                    crate::runtime::runtime().told_shared_full.store(false, Ordering::Relaxed);
                 }
             }
             Sent::Lost => {}
@@ -345,7 +338,7 @@ pub(crate) fn upload_pending(dir: &Path, acc: &AccountState, client: &SupabaseCl
             Sent::Refused { full } => {
                 if full {
                     let shared = !owed.folder.is_empty();
-                    let told = if shared { &TOLD_SHARED_FULL } else { &TOLD_FULL };
+                    let told = crate::runtime::runtime().told_full_flag(shared);
                     if !told.swap(true, Ordering::Relaxed) {
                         crate::sharing::push_notice(json!({ "message": if shared {
                             "The image storage of this shared list’s owner is full. New images stay on this device until the owner frees space."

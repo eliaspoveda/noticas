@@ -1,0 +1,1296 @@
+use crate::auth::ensure_valid_token;
+use crate::http::SupabaseClient;
+use crate::runtime::{hold, runtime};
+use crate::sync::resolve_conflict;
+use noticas_core::backup::{
+    backup_images, parse_backup_with_shared, read_backup_file, restored_workspace,
+    with_backup_shared_lists,
+};
+use noticas_core::crypto::{
+    base64url, decrypt_image, encrypt_image, from_base64url, new_workspace_key, trusted_stamp,
+};
+use noticas_core::model::{
+    assert_workspace_limits, initial_state, is_notes_list, is_shared_category, normalize_workspace,
+    search_tasks, split_board, stamp_version, transition, validate_state, List, Workspace,
+};
+use noticas_core::reminders::{date_from_day, day_number, epoch_ms_to_ymd_hm, now_unix_ms};
+use noticas_core::seeded::{is_starter_image, random_uuid, ImageRef, STARTER_IMAGE_BYTES};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use zeroize::Zeroizing;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ThemePrefs {
+    mode: String,
+    light: String,
+    dark: String,
+}
+
+impl Default for ThemePrefs {
+    fn default() -> Self {
+        Self {
+            mode: "auto".to_string(),
+            light: "catppuccin-latte".to_string(),
+            dark: "tokyo-night".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct AccountState {
+    pub(crate) id: String,
+    pub(crate) email: String,
+    pub(crate) workspace_key_b64: String,
+    pub(crate) session: Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct SyncBase {
+    pub(crate) revision: String,
+    pub(crate) workspace: Workspace,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct LocalStore {
+    pub(crate) workspace: Workspace,
+    pub(crate) revision: Option<String>,
+    pub(crate) generation: u64,
+    pub(crate) pending: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) base: Option<SyncBase>,
+    #[serde(default)]
+    pub(crate) shared_lists: HashMap<String, Value>,
+    #[serde(default)]
+    pub(crate) shared_categories: HashMap<String, Value>,
+    /// Which save of this device's copy this is, counted from the app's start: a board from an older one is never
+    /// shown over a newer one.
+    #[serde(skip)]
+    pub(crate) stamp: std::cell::Cell<u64>,
+}
+
+pub(crate) fn dir_path(storage_dir: &str) -> PathBuf {
+    PathBuf::from(storage_dir)
+}
+
+fn hold_account_lock() -> std::sync::MutexGuard<'static, ()> {
+    runtime().hold_account_lock()
+}
+
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+    }
+    let seq = runtime().next_atomic_tmp_seq();
+    let tmp = PathBuf::from(format!("{}.{}.{seq}.tmp", path.display(), std::process::id()));
+    let write_res = (|| -> Result<(), std::io::Error> {
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        Ok(())
+    })();
+    if let Err(e) = write_res {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
+    if let Err(e) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        if let Ok(d) = fs::File::open(parent) {
+            let _ = d.sync_all();
+        }
+    }
+    Ok(())
+}
+
+fn read_theme(dir: &Path) -> ThemePrefs {
+    fs::read_to_string(dir.join("theme.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn write_theme(dir: &Path, theme: &ThemePrefs) -> Result<(), String> {
+    let text = serde_json::to_string(theme).map_err(|e| e.to_string())?;
+    write_atomic(&dir.join("theme.json"), text.as_bytes())
+}
+
+pub(crate) fn read_account(dir: &Path) -> Option<AccountState> {
+    let _guard = hold_account_lock();
+    fs::read_to_string(dir.join("account.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+}
+
+pub(crate) fn write_account(dir: &Path, acc: &AccountState) -> Result<(), String> {
+    let _guard = hold_account_lock();
+    let text = serde_json::to_string(acc).map_err(|e| e.to_string())?;
+    write_atomic(&dir.join("account.json"), text.as_bytes())
+}
+
+pub(crate) fn update_account<F>(dir: &Path, fallback: &mut AccountState, mutate: F) -> Result<(), String>
+where
+    F: FnOnce(&mut AccountState),
+{
+    let _guard = hold_account_lock();
+    let mut latest = fs::read_to_string(dir.join("account.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_else(|| fallback.clone());
+    mutate(&mut latest);
+    *fallback = latest.clone();
+    let text = serde_json::to_string(&latest).map_err(|e| e.to_string())?;
+    write_atomic(&dir.join("account.json"), text.as_bytes())
+}
+
+// Why this device's saved copy can't be opened, while it can't: it is then left as it is (sync.js readOnly), never
+// written over, uploaded or replaced by a fresh workspace.
+pub(crate) const SAVED_UNREADABLE: &str = "Saved data could not be read. Your workspace has been left on this device.";
+pub(crate) const SAVED_BY_NEWER: &str =
+    "This workspace was saved by a newer version of Noticas. Update Noticas on this device to open it. Your workspace has been left on this device.";
+
+pub(crate) fn set_local_unreadable(why: Option<&'static str>) {
+    runtime().set_local_unreadable(why);
+}
+
+pub(crate) fn local_unreadable() -> Option<&'static str> {
+    runtime().local_unreadable()
+}
+
+// What stopped the last sync, shown as a lasting notice until a sync goes through (app.js attentionNotice), in place
+// of the same message as a toast every 20 seconds. `ended` asks the person to sign in again.
+pub(crate) const SYNC_PAUSED: &str =
+    "Sync is paused because another device uses a newer version of Noticas. Update Noticas on this device to resume. Your changes here are kept.";
+pub(crate) const SESSION_ENDED: &str = "This session has ended. Sign in again to use this account. Your changes here are kept.";
+
+pub(crate) fn set_sync_trouble(t: Option<(String, bool)>) {
+    runtime().set_sync_trouble(t);
+}
+
+pub(crate) fn sync_trouble() -> Option<(String, bool)> {
+    runtime().sync_trouble()
+}
+
+// Edits don't wait for a sync (sync.js keeps the device's record apart from the network). A sync, or a sharing
+// action, reads this device's copy, works with the server for as long as it takes, and saves its result; edits
+// made meanwhile are saved at once as usual, and also noted here, to be made again on top of that result when it is
+// saved. STORE_LOCK keeps each read-and-save whole; LONG_GATE lets one such network round run at a time, and holds
+// back what can't be made again on top of it (resolving a conflict, a recovery copy, a backup, signing out).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FileStamp {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+    #[cfg(unix)]
+    dev: u64,
+    #[cfg(unix)]
+    ino: u64,
+    #[cfg(unix)]
+    ctime: i64,
+    #[cfg(unix)]
+    ctime_nsec: i64,
+}
+
+impl FileStamp {
+    fn from_meta(meta: &fs::Metadata) -> Self {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        Self {
+            len: meta.len(),
+            modified: meta.modified().ok(),
+            #[cfg(unix)]
+            dev: meta.dev(),
+            #[cfg(unix)]
+            ino: meta.ino(),
+            #[cfg(unix)]
+            ctime: meta.ctime(),
+            #[cfg(unix)]
+            ctime_nsec: meta.ctime_nsec(),
+        }
+    }
+}
+
+const MAX_CACHED_STORES: usize = 16;
+
+fn canonical_dir(dir: &Path) -> PathBuf {
+    fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf())
+}
+
+fn invalidate_store_cache_key(key: &Path) {
+    if let Some(map) = hold(&runtime().store_cache).as_mut() {
+        map.remove(key);
+    }
+}
+
+pub(crate) fn invalidate_store_cache(dir: &Path) {
+    let key = canonical_dir(dir);
+    if let Some(map) = hold(&runtime().store_cache).as_mut() {
+        map.remove(&key);
+        map.remove(dir);
+    }
+}
+
+fn put_cached_store(key: PathBuf, file_stamp: FileStamp, store: &LocalStore) {
+    let mut guard = hold(&runtime().store_cache);
+    let map = guard.get_or_insert_with(HashMap::new);
+    if !map.contains_key(&key) && map.len() >= MAX_CACHED_STORES {
+        if let Some(evict) = map.keys().next().cloned() {
+            map.remove(&evict);
+        }
+    }
+    map.insert(key, (file_stamp, store.clone()));
+}
+
+#[cfg(test)]
+pub(crate) fn clear_store_cache() {
+    if let Some(map) = hold(&runtime().store_cache).as_mut() {
+        map.clear();
+    }
+}
+
+fn same_except_selected(a: &Workspace, b: &Workspace) -> bool {
+    a.version == b.version
+        && a.haptics == b.haptics
+        && a.categories == b.categories
+        && a.trash == b.trash
+}
+
+/// A network round with this device's copy: while it lasts, edits are noted to be made again on its result.
+pub(crate) struct LongRound {
+    _gate: std::sync::MutexGuard<'static, ()>,
+}
+
+impl Drop for LongRound {
+    fn drop(&mut self) {
+        *hold(&runtime().journal) = None;
+    }
+}
+
+pub(crate) fn begin_long() -> LongRound {
+    LongRound { _gate: hold(&runtime().long_gate) }
+}
+
+/// This device's copy as a network round starts with it: edits from here on are noted.
+pub(crate) fn read_for_long(dir: &Path) -> Option<LocalStore> {
+    let _l = hold(&runtime().store_lock);
+    *hold(&runtime().journal) = Some(Vec::new());
+    read_local_store(dir)
+}
+
+fn note_edit(action: &Value, now: i64) {
+    if let Some(j) = hold(&runtime().journal).as_mut() {
+        j.push((action.clone(), now));
+    }
+}
+
+fn collect_action_ids(action: &Value) -> Vec<&str> {
+    ["listId", "targetListId", "id", "parentId", "targetCategoryId", "categoryId"]
+        .into_iter()
+        .filter_map(|k| action.get(k).and_then(|v| v.as_str()).filter(|s| !s.is_empty()))
+        .collect()
+}
+
+fn affected_lists_for_action<'a>(ws: &'a Workspace, action: &Value) -> Vec<&'a List> {
+    let ids = collect_action_ids(action);
+    if ids.is_empty() {
+        return Vec::new();
+    }
+    let mut lists = Vec::new();
+    for cat in &ws.categories {
+        let cat_hit = ids.iter().any(|id| *id == cat.id);
+        for list in &cat.lists {
+            let list_hit = cat_hit
+                || ids.iter().any(|id| *id == list.id)
+                || list.tasks.iter().any(|t| ids.iter().any(|id| *id == t.id));
+            if list_hit {
+                lists.push(list);
+            }
+        }
+    }
+    lists
+}
+
+fn preserve_failed_replay_edits(dir: &Path, disk_ws: Option<&Workspace>, failed: &[Value]) -> Result<(), String> {
+    let acc = read_account(dir).ok_or_else(|| "Cannot save recovery copy without an active account.".to_string())?;
+    let ws = disk_ws.ok_or_else(|| "Cannot save recovery copy: previous local workspace is missing.".to_string())?;
+    let now = trusted_stamp(now_unix_ms());
+    let mut seen_list_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut kept_any = false;
+    for action in failed {
+        for list in affected_lists_for_action(ws, action) {
+            if seen_list_ids.insert(list.id.clone()) {
+                if !crate::recovery::keep(dir, &acc.id, list, now) {
+                    return Err("Could not save a recovery copy of changes made during sync.".to_string());
+                }
+                kept_any = true;
+            }
+        }
+    }
+    if !kept_any {
+        let rev = random_uuid();
+        if !crate::recovery::keep_workspace(dir, &acc.id, "device", &rev, &split_board(ws).0, now) {
+            return Err("Could not save a recovery copy of changes made during sync.".to_string());
+        }
+    }
+    Ok(())
+}
+
+/// Saves a network round's copy, with the edits made since it read this device's copy made again on top.
+pub(crate) fn commit_store(dir: &Path, store: &mut LocalStore) -> Result<(), String> {
+    let _l = hold(&runtime().store_lock);
+    let edits: Vec<(Value, i64)> = hold(&runtime().journal).as_mut().map(std::mem::take).unwrap_or_default();
+    if !edits.is_empty() {
+        let disk_before = read_local_store(dir);
+        let before = store.workspace.clone();
+        let mut ws = before.clone();
+        let mut failed: Vec<Value> = Vec::new();
+        for (action, now) in &edits {
+            match transition(&ws, action, *now) {
+                Ok(next) => ws = next,
+                Err(_) => {
+                    if action.get("type").and_then(|v| v.as_str()) != Some("category.select") {
+                        failed.push(action.clone());
+                    }
+                }
+            }
+        }
+        if !failed.is_empty() {
+            if let Err(why) = preserve_failed_replay_edits(dir, disk_before.as_ref().map(|s| &s.workspace), &failed) {
+                crate::sharing::push_notice(json!({
+                    "message": "Changes made during sync could not be applied, and a recovery copy could not be saved. Your previous device workspace has been left untouched.",
+                    "copies": false,
+                }));
+                return Err(why);
+            }
+            crate::sharing::push_notice(json!({
+                "message": "Some changes made during sync could not be applied automatically. A copy from your device was saved in Recovery copies.",
+                "copies": true,
+            }));
+        }
+        // Which category is open is saved but sends nothing.
+        if !same_except_selected(&ws, &before) {
+            if store.base.is_none() {
+                if let Some(rev) = &store.revision {
+                    store.base = Some(SyncBase { revision: rev.clone(), workspace: split_board(&before).0 });
+                }
+            }
+            crate::images::note_change(dir, &before, &ws);
+            store.pending = true;
+        }
+        store.workspace = ws;
+    }
+    write_local_store(dir, store)
+}
+
+/// Gives an action that makes new items its IDs up front, so making it again on top of a sync's result gives the
+/// same items the same IDs for any edits that followed.
+fn stamp_replay_ids(ws: &Workspace, action: &mut Value) {
+    let Some(obj) = action.as_object_mut() else { return };
+    let kind = obj.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    match kind {
+        "category.add" | "list.add" | "task.add" | "task.subtask.add" => {
+            let missing = obj.get("id").and_then(|v| v.as_str()).unwrap_or("").is_empty();
+            if missing {
+                obj.insert("id".to_string(), Value::String(random_uuid()));
+            }
+        }
+        "task.toggle" => {
+            let tid = obj.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            if !tid.is_empty() {
+                for cat in &ws.categories {
+                    for list in &cat.lists {
+                        if let Some(t) = list.tasks.iter().find(|t| t.id == tid) {
+                            if !t.done && t.reminder.is_some() {
+                                if obj.get("nextId").and_then(|v| v.as_str()).unwrap_or("").is_empty() {
+                                    obj.insert("nextId".to_string(), Value::String(random_uuid()));
+                                }
+                                if obj.get("nextSubtaskIds").is_none() {
+                                    let n = list.tasks.iter().filter(|c| c.parent_id.as_deref() == Some(tid.as_str())).count();
+                                    if n > 0 {
+                                        let ids: Vec<Value> = (0..n).map(|_| Value::String(random_uuid())).collect();
+                                        obj.insert("nextSubtaskIds".to_string(), Value::Array(ids));
+                                    }
+                                }
+                            }
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+pub(crate) fn read_local_store_locked(dir: &Path) -> Option<LocalStore> {
+    let _l = hold(&runtime().store_lock);
+    read_local_store(dir)
+}
+
+pub(crate) fn read_local_store(dir: &Path) -> Option<LocalStore> {
+    let ws_path = dir.join("workspace.json");
+    let key = canonical_dir(dir);
+    let meta = match fs::metadata(&ws_path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            // No saved copy: a fresh one may be started.
+            invalidate_store_cache_key(&key);
+            set_local_unreadable(None);
+            return None;
+        }
+        Err(_) => {
+            // Permission, I/O, or path error: keep local_unreadable armed so callers never overwrite.
+            invalidate_store_cache_key(&key);
+            set_local_unreadable(Some(SAVED_UNREADABLE));
+            return None;
+        }
+    };
+    let file_stamp = FileStamp::from_meta(&meta);
+    {
+        let guard = hold(&runtime().store_cache);
+        if let Some((cached_stamp, cached_store)) = guard.as_ref().and_then(|m| m.get(&key)) {
+            if *cached_stamp == file_stamp {
+                set_local_unreadable(None);
+                let store = cached_store.clone();
+                store.stamp.set(runtime().store_stamp.load(std::sync::atomic::Ordering::SeqCst));
+                return Some(store);
+            }
+        }
+    }
+
+    let Ok(text) = fs::read_to_string(&ws_path) else {
+        invalidate_store_cache_key(&key);
+        set_local_unreadable(Some(SAVED_UNREADABLE));
+        return None;
+    };
+    match serde_json::from_str::<LocalStore>(&text) {
+        Ok(store) if store.workspace.version > noticas_core::model::WORKSPACE_VERSION => {
+            invalidate_store_cache_key(&key);
+            set_local_unreadable(Some(SAVED_BY_NEWER));
+            None
+        }
+        Ok(store) => {
+            set_local_unreadable(None);
+            store.stamp.set(runtime().store_stamp.load(std::sync::atomic::Ordering::SeqCst));
+            put_cached_store(key, file_stamp, &store);
+            Some(store)
+        }
+        Err(_) => {
+            invalidate_store_cache_key(&key);
+            #[derive(Deserialize)]
+            struct WorkspaceVersionProbe {
+                version: Option<u64>,
+            }
+            #[derive(Deserialize)]
+            struct VersionProbe {
+                workspace: Option<WorkspaceVersionProbe>,
+            }
+            let newer = serde_json::from_str::<VersionProbe>(&text)
+                .ok()
+                .and_then(|p| p.workspace?.version)
+                .is_some_and(|v| v > noticas_core::model::WORKSPACE_VERSION);
+            set_local_unreadable(Some(if newer { SAVED_BY_NEWER } else { SAVED_UNREADABLE }));
+            None
+        }
+    }
+}
+
+pub(crate) fn write_local_store(dir: &Path, store: &LocalStore) -> Result<(), String> {
+    if let Some(why) = local_unreadable() {
+        return Err(why.to_string());
+    }
+    let ws_path = dir.join("workspace.json");
+    let key = canonical_dir(dir);
+    let hint = {
+        let guard = hold(&runtime().store_cache);
+        guard
+            .as_ref()
+            .and_then(|m| m.get(&key))
+            .map(|(st, _)| st.len as usize + 512)
+            .unwrap_or(4096)
+    };
+    let mut buf = Vec::with_capacity(hint);
+    serde_json::to_writer(&mut buf, store).map_err(|e| e.to_string())?;
+    write_atomic(&ws_path, &buf)?;
+    store.stamp.set(runtime().store_stamp.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1);
+    let final_key = canonical_dir(dir);
+    if let Ok(meta) = fs::metadata(&ws_path) {
+        put_cached_store(final_key, FileStamp::from_meta(&meta), store);
+    } else {
+        invalidate_store_cache_key(&final_key);
+    }
+    Ok(())
+}
+
+pub(crate) fn workspace_key_of(acc: &AccountState) -> Result<Zeroizing<[u8; 32]>, String> {
+    let raw = from_base64url(&acc.workspace_key_b64).map_err(|_| "Invalid workspace key.".to_string())?;
+    let arr: [u8; 32] = raw.try_into().map_err(|_| "Invalid workspace key length.".to_string())?;
+    Ok(Zeroizing::new(arr))
+}
+
+#[derive(Serialize)]
+struct PendingReminderItem<'a> {
+    id: &'a str,
+    title: &'a str,
+    details: &'a str,
+    date: &'a str,
+    time: &'a str,
+}
+
+#[derive(Serialize)]
+struct ShareTargetItem<'a> {
+    id: &'a str,
+    label: &'a str,
+    #[serde(rename = "longLabel")]
+    long_label: String,
+}
+
+#[derive(Serialize)]
+struct BoardResponse<'a> {
+    ok: bool,
+    #[serde(rename = "signedIn")]
+    signed_in: bool,
+    email: &'a str,
+    #[serde(rename = "accountName")]
+    account_name: &'a str,
+    #[serde(rename = "accountId")]
+    account_id: &'a str,
+    #[serde(rename = "hasPendingSync")]
+    has_pending_sync: bool,
+    stamp: u64,
+    #[serde(rename = "syncStatus")]
+    sync_status: &'a str,
+    #[serde(rename = "syncError")]
+    sync_error: String,
+    #[serde(rename = "sessionEnded")]
+    session_ended: bool,
+    board: &'a Workspace,
+    theme: ThemePrefs,
+    #[serde(rename = "pendingReminders")]
+    pending_reminders: Vec<PendingReminderItem<'a>>,
+    #[serde(rename = "shareTargets")]
+    share_targets: Vec<ShareTargetItem<'a>>,
+    notices: Vec<Value>,
+    recoveries: Vec<Value>,
+    conflict: Value,
+}
+
+fn pending_reminders_list(ws: &Workspace) -> Vec<PendingReminderItem<'_>> {
+    let mut out = Vec::new();
+    for cat in &ws.categories {
+        for list in &cat.lists {
+            for task in &list.tasks {
+                if task.done {
+                    continue;
+                }
+                let Some(ref rem) = task.reminder else { continue };
+                out.push(PendingReminderItem {
+                    id: &task.id,
+                    title: &task.title,
+                    details: &task.details,
+                    date: &rem.date,
+                    time: rem.time.as_deref().unwrap_or(""),
+                });
+            }
+        }
+    }
+    out
+}
+
+fn share_targets_list(ws: &Workspace) -> Vec<ShareTargetItem<'_>> {
+    let mut out = Vec::new();
+    for cat in &ws.categories {
+        for list in &cat.lists {
+            if list.unavailable.is_some() {
+                continue;
+            }
+            out.push(ShareTargetItem {
+                id: &list.id,
+                label: &list.name,
+                long_label: format!("{} ({})", list.name, cat.name),
+            });
+        }
+    }
+    out
+}
+
+fn ok_board_response_with_theme(
+    dir: &Path,
+    store: &LocalStore,
+    acc: Option<&AccountState>,
+    sync_status: &str,
+    theme: ThemePrefs,
+) -> String {
+    let account_name = acc
+        .and_then(|a| a.session.get("user"))
+        .and_then(|u| u.get("user_metadata"))
+        .and_then(|m| m.get("noticas_name"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim())
+        .unwrap_or("");
+    let unreadable = local_unreadable();
+    let trouble = sync_trouble();
+    let effective_status = if unreadable.is_some() || trouble.is_some() {
+        "error"
+    } else {
+        sync_status
+    };
+    let session_ended = unreadable.is_none() && trouble.as_ref().is_some_and(|t| t.1);
+    let sync_error = unreadable
+        .map(str::to_string)
+        .or_else(|| trouble.map(|t| t.0))
+        .unwrap_or_default();
+    let resp = BoardResponse {
+        ok: true,
+        signed_in: acc.is_some(),
+        email: acc.map(|a| a.email.as_str()).unwrap_or(""),
+        account_name,
+        account_id: acc.map(|a| a.id.as_str()).unwrap_or(""),
+        // Pictures waiting to go up keep the offline notice up, like changes that haven't synced.
+        has_pending_sync: store.pending || crate::images::waiting(dir) > 0,
+        stamp: store.stamp.get(),
+        sync_status: effective_status,
+        sync_error,
+        session_ended,
+        board: &store.workspace,
+        theme,
+        pending_reminders: pending_reminders_list(&store.workspace),
+        share_targets: share_targets_list(&store.workspace),
+        notices: crate::sharing::take_gone_notices(),
+        recoveries: acc.map(|a| crate::recovery::summaries(dir, &a.id)).unwrap_or_default(),
+        conflict: crate::conflict::summary(dir, acc.map(|a| a.id.as_str()), &store.workspace),
+    };
+    serde_json::to_string(&resp).unwrap_or_else(|_| err_json("Failed to serialize board response."))
+}
+
+pub(crate) fn ok_board_response(dir: &Path, store: &LocalStore, acc: Option<&AccountState>, sync_status: &str) -> String {
+    ok_board_response_with_theme(dir, store, acc, sync_status, read_theme(dir))
+}
+
+pub(crate) fn err_json(msg: &str) -> String {
+    json!({ "ok": false, "error": msg }).to_string()
+}
+
+pub(crate) fn open_local_impl(storage_dir: &str, demo_mode: bool) -> String {
+    let dir = dir_path(storage_dir);
+    let _store = hold(&runtime().store_lock);
+    let _ = fs::create_dir_all(&dir);
+    let theme = read_theme(&dir);
+    let acc = read_account(&dir);
+
+    if !demo_mode && acc.is_none() {
+        return json!({
+            "ok": true,
+            "signedIn": false,
+            "theme": theme,
+        })
+        .to_string();
+    }
+
+    let store = match read_local_store(&dir) {
+        Some(s) => s,
+        None => {
+            let ws = initial_state(acc.as_ref().map(|a| a.id.as_str()));
+            let s = LocalStore {
+                workspace: ws,
+                revision: None,
+                generation: 0,
+                pending: acc.is_some() && local_unreadable().is_none(),
+                base: None,
+                shared_lists: HashMap::new(),
+                shared_categories: HashMap::new(),
+                stamp: Default::default(),
+            };
+            let _ = write_local_store(&dir, &s);
+            s
+        }
+    };
+    ok_board_response_with_theme(&dir, &store, acc.as_ref(), if demo_mode { "demo" } else { "local" }, theme)
+}
+
+pub(crate) fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64) -> String {
+    let dir = dir_path(storage_dir);
+    let mut action: Value = match serde_json::from_str(action_json) {
+        Ok(v) => v,
+        Err(e) => return err_json(&format!("Invalid action JSON: {e}")),
+    };
+    let kind_of = action
+        .get("type")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    // What can't be made again on top of a sync's result waits for it.
+    let _gate = matches!(
+        kind_of,
+        "sync.resolve" | "sync.resolveMerge" | "recovery.restore" | "recovery.remove" | "recovery.add"
+    )
+    .then(|| hold(&runtime().long_gate));
+    let _store = hold(&runtime().store_lock);
+    let acc = read_account(&dir);
+    if action.get("type").and_then(|v| v.as_str()) == Some("theme") {
+        let mut theme = read_theme(&dir);
+        if let Some(m) = action.get("mode").and_then(|v| v.as_str()) {
+            theme.mode = m.to_string();
+        }
+        if let Some(l) = action.get("light").and_then(|v| v.as_str()) {
+            theme.light = l.to_string();
+        }
+        if let Some(d) = action.get("dark").and_then(|v| v.as_str()) {
+            theme.dark = d.to_string();
+        }
+        if let Err(e) = write_theme(&dir, &theme) {
+            return err_json(&e);
+        }
+        let store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
+            workspace: initial_state(acc.as_ref().map(|a| a.id.as_str())),
+            revision: None,
+            generation: 0,
+            pending: false,
+            base: None,
+            shared_lists: HashMap::new(),
+            shared_categories: HashMap::new(),
+            stamp: Default::default(),
+        });
+        return ok_board_response_with_theme(&dir, &store, acc.as_ref(), "local", theme);
+    }
+
+    let mut store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
+        workspace: initial_state(acc.as_ref().map(|a| a.id.as_str())),
+        revision: None,
+        generation: 0,
+        pending: false,
+        base: None,
+        shared_lists: HashMap::new(),
+        shared_categories: HashMap::new(),
+        stamp: Default::default(),
+    });
+
+    let now = trusted_stamp(if now_ms > 0 { now_ms } else { now_unix_ms() });
+    let kind = action.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    if kind == "sync.resolve" || kind == "sync.resolveMerge" {
+        return resolve_conflict(&dir, &mut store, acc.as_ref(), &action, now);
+    }
+    if kind == "recovery.restore" {
+        // As restoring a backup: the copy replaces this device's own lists; shared lists stay.
+        let (Some(a), Some(id)) = (acc.as_ref(), action.get("id").and_then(|v| v.as_str())) else {
+            return err_json("This backup couldn’t be read.");
+        };
+        let Some(ws) = crate::recovery::find(&dir, &a.id, id).and_then(|c| c.workspace) else {
+            return err_json("This backup couldn’t be read.");
+        };
+        let restored = match restored_workspace(&ws, &store.workspace) {
+            Ok(w) => w,
+            Err(e) => return err_json(&e.to_string()),
+        };
+        crate::images::note_change(&dir, &store.workspace, &restored);
+        store.workspace = restored;
+        store.pending = true;
+        if let Err(e) = write_local_store(&dir, &store) {
+            return err_json(&e);
+        }
+        return ok_board_response(&dir, &store, acc.as_ref(), "pending");
+    }
+    if kind == "recovery.remove" {
+        let (Some(a), Some(id)) = (acc.as_ref(), action.get("id").and_then(|v| v.as_str())) else {
+            return err_json("Couldn’t remove the recovery copy. Try again.");
+        };
+        if !crate::recovery::remove(&dir, &a.id, id) {
+            return err_json("Couldn’t remove the recovery copy. Try again.");
+        }
+        return ok_board_response(&dir, &store, acc.as_ref(), "local");
+    }
+    if kind == "recovery.add" {
+        // As the web's addRecoveredList: the copy goes into the category that is open as a list of the person's
+        // own, and is let go of once the list is on the board.
+        let (Some(a), Some(id)) = (acc.as_ref(), action.get("id").and_then(|v| v.as_str())) else {
+            return err_json("Couldn’t add this list. Try again.");
+        };
+        let Some(copy) = crate::recovery::find(&dir, &a.id, id) else {
+            return err_json("Couldn’t add this list. Try again.");
+        };
+        let cat_id = action.get("categoryId").and_then(|v| v.as_str()).unwrap_or("");
+        let Some(ci) = store
+            .workspace
+            .categories
+            .iter()
+            .position(|c| c.id == cat_id && !is_shared_category(c))
+            .or_else(|| {
+                store
+                    .workspace
+                    .categories
+                    .iter()
+                    .position(|c| !is_shared_category(c))
+            })
+        else {
+            return err_json("Add a category first, then add this list to it.");
+        };
+        if store.base.is_none() {
+            if let Some(ref rev) = store.revision {
+                store.base = Some(SyncBase { revision: rev.clone(), workspace: split_board(&store.workspace).0 });
+            }
+        }
+        let Some(list) = crate::recovery::as_own_list(&copy) else {
+            return err_json("This copy holds no list.");
+        };
+        let mut next_ws = store.workspace.clone();
+        next_ws.categories[ci].lists.push(list);
+        stamp_version(&mut next_ws);
+        if let Err(e) = assert_workspace_limits(&next_ws) {
+            return err_json(&e.to_string());
+        }
+        if !validate_state(&next_ws) {
+            return err_json("Couldn’t add this list.");
+        }
+        crate::images::note_change(&dir, &store.workspace, &next_ws);
+        store.workspace = next_ws;
+        store.pending = true;
+        if let Err(e) = write_local_store(&dir, &store) {
+            return err_json(&e);
+        }
+        let _ = crate::recovery::remove(&dir, &a.id, id);
+        return ok_board_response(&dir, &store, acc.as_ref(), "pending");
+    }
+    stamp_replay_ids(&store.workspace, &mut action);
+    let next_ws = match transition(&store.workspace, &action, now) {
+        Ok(w) => w,
+        Err(e) => return err_json(&e.to_string()),
+    };
+    // Which category is open is this device's own choice: it is saved here but sends nothing (sync.js
+    // saveWorkspace preferenceOnly), so another device's choice never moves this one.
+    if same_except_selected(&next_ws, &store.workspace) {
+        store.workspace = next_ws;
+        if let Err(e) = write_local_store(&dir, &store) {
+            return err_json(&e);
+        }
+        note_edit(&action, now);
+        return ok_board_response(&dir, &store, acc.as_ref(), "unchanged");
+    }
+
+    if store.base.is_none() {
+        if let Some(ref rev) = store.revision {
+            store.base = Some(SyncBase {
+                revision: rev.clone(),
+                workspace: split_board(&store.workspace).0,
+            });
+        }
+    }
+    crate::images::note_change(&dir, &store.workspace, &next_ws);
+    store.workspace = next_ws;
+    store.pending = true;
+    if let Err(e) = write_local_store(&dir, &store) {
+        return err_json(&e);
+    }
+    note_edit(&action, now);
+    ok_board_response(&dir, &store, acc.as_ref(), "pending")
+}
+
+pub(crate) fn apply_reminder_action_impl(storage_dir: &str, action_type: &str, task_id: &str, now_ms: i64) -> String {
+    let dir = dir_path(storage_dir);
+    let Some(store) = read_local_store_locked(&dir) else {
+        return err_json("No workspace on device.");
+    };
+    let now = if now_ms > 0 { now_ms } else { now_unix_ms() };
+    let act = if action_type == "done" {
+        let already_done = store
+            .workspace
+            .categories
+            .iter()
+            .flat_map(|c| c.lists.iter())
+            .flat_map(|l| l.tasks.iter())
+            .find(|t| t.id == task_id)
+            .is_some_and(|t| t.done);
+        if already_done {
+            return ok_board_response(&dir, &store, read_account(&dir).as_ref(), "local");
+        }
+        json!({ "type": "task.toggle", "id": task_id })
+    } else {
+        // Later today (+3 hours on the hour up to 21:00) else tomorrow at 09:00
+        let (y, m, d, h, _, _) = epoch_ms_to_ymd_hm(now);
+        let today = format!("{y:04}-{m:02}-{d:02}");
+        let later_hour = h + 3;
+        let (next_date, next_time) = if later_hour <= 21 {
+            (today, format!("{later_hour:02}:00"))
+        } else {
+            let tomorrow = day_number(&today)
+                .map(|dn| date_from_day(dn + 1))
+                .unwrap_or(today);
+            (tomorrow, "09:00".to_string())
+        };
+        json!({ "type": "task.later", "id": task_id, "date": next_date, "time": next_time })
+    };
+    transition_impl(storage_dir, &act.to_string(), now)
+}
+
+#[derive(Serialize)]
+struct SearchResultItem<'a> {
+    #[serde(rename = "taskId")]
+    task_id: &'a str,
+    #[serde(rename = "listId")]
+    list_id: &'a str,
+    #[serde(rename = "categoryId")]
+    category_id: &'a str,
+    title: &'a str,
+    details: &'a str,
+    excerpt: String,
+    done: bool,
+    #[serde(rename = "isNote")]
+    is_note: bool,
+    #[serde(rename = "listName")]
+    list_name: &'a str,
+    #[serde(rename = "categoryName")]
+    category_name: &'a str,
+}
+
+#[derive(Serialize)]
+struct SearchResponse<'a> {
+    ok: bool,
+    results: Vec<SearchResultItem<'a>>,
+}
+
+pub(crate) fn search_impl(storage_dir: &str, query: &str) -> String {
+    let dir = dir_path(storage_dir);
+    let Some(store) = read_local_store_locked(&dir) else {
+        return "{\"ok\":true,\"results\":[]}".to_string();
+    };
+    let hits = search_tasks(&store.workspace, query);
+    if hits.is_empty() {
+        return "{\"ok\":true,\"results\":[]}".to_string();
+    }
+    let total_tasks: usize = store
+        .workspace
+        .categories
+        .iter()
+        .flat_map(|c| c.lists.iter())
+        .map(|l| l.tasks.len())
+        .sum();
+    let mut index: HashMap<&str, (&noticas_core::model::Item, &List, &noticas_core::model::Category, bool)> =
+        HashMap::with_capacity(total_tasks);
+    for cat in &store.workspace.categories {
+        for list in &cat.lists {
+            let is_note = is_notes_list(list);
+            for task in &list.tasks {
+                index.entry(task.id.as_str()).or_insert((task, list, cat, is_note));
+            }
+        }
+    }
+    let mut results = Vec::with_capacity(hits.len());
+    for h in hits {
+        if let Some(&(task, list, cat, is_note)) = index.get(h.task_id.as_str()) {
+            results.push(SearchResultItem {
+                task_id: &task.id,
+                list_id: &list.id,
+                category_id: &cat.id,
+                title: &task.title,
+                details: &task.details,
+                excerpt: h.excerpt,
+                done: task.done,
+                is_note,
+                list_name: &list.name,
+                category_name: &cat.name,
+            });
+        }
+    }
+    serde_json::to_string(&SearchResponse { ok: true, results })
+        .unwrap_or_else(|_| "{\"ok\":true,\"results\":[]}".to_string())
+}
+
+pub(crate) fn ingest_share_impl(
+    storage_dir: &str,
+    list_id: &str,
+    subject: &str,
+    text: &str,
+    images_json: &str,
+    now_ms: i64,
+) -> String {
+    let dir = dir_path(storage_dir);
+    let store = match read_local_store_locked(&dir) {
+        Some(s) => s,
+        None => return err_json("No workspace open."),
+    };
+    let target_list_id = if !list_id.is_empty()
+        && store
+            .workspace
+            .categories
+            .iter()
+            .any(|c| c.lists.iter().any(|l| l.id == list_id))
+    {
+        list_id.to_string()
+    } else {
+        let sel = store.workspace.selected_id.as_deref();
+        store
+            .workspace
+            .categories
+            .iter()
+            .find(|c| Some(c.id.as_str()) == sel)
+            .or_else(|| store.workspace.categories.first())
+            .and_then(|c| c.lists.first())
+            .map(|l| l.id.clone())
+            .unwrap_or_default()
+    };
+    if target_list_id.is_empty() {
+        return err_json("No list available to receive shared content.");
+    }
+    let clean_sub = subject.trim();
+    let clean_text = text.trim();
+    let (title, details) = if !clean_sub.is_empty() {
+        (clean_sub.to_string(), clean_text.to_string())
+    } else if let Some((first, rest)) = clean_text.split_once('\n') {
+        (first.trim().to_string(), rest.trim().to_string())
+    } else if !clean_text.is_empty() {
+        (clean_text.to_string(), String::new())
+    } else {
+        ("Shared item".to_string(), String::new())
+    };
+    let images: Value = serde_json::from_str(images_json).unwrap_or(Value::Array(Vec::new()));
+    let act = json!({
+        "type": "task.add",
+        "listId": target_list_id,
+        "title": title,
+        "details": details,
+        "images": images,
+    });
+    transition_impl(storage_dir, &act.to_string(), now_ms)
+}
+
+/// Keeps a picture on this device as a new image, encrypted with a key of its own, and returns its reference. It is
+/// uploaded once the workspace refers to it.
+fn store_image(storage_dir: &str, jpeg_bytes: &[u8], width: i32, height: i32) -> Result<ImageRef, String> {
+    let dir = dir_path(storage_dir);
+    if read_local_store_locked(&dir).is_none() {
+        return Err("No workspace open.".to_string());
+    }
+    let img = ImageRef {
+        id: random_uuid(),
+        key: base64url(&*new_workspace_key()),
+        width: width.max(1) as u32,
+        height: height.max(1) as u32,
+    };
+    let enc = encrypt_image(&img, jpeg_bytes).map_err(|e| e.to_string())?;
+    let img_path = dir.join("images").join(format!("{}.bin", img.id));
+    write_atomic(&img_path, &enc)?;
+    Ok(img)
+}
+
+/// An edited picture, kept as a new image that the app then puts in the old one's place with `task.images`: a
+/// picture never changes once stored.
+pub(crate) fn store_image_impl(storage_dir: &str, jpeg_bytes: &[u8], width: i32, height: i32) -> String {
+    match store_image(storage_dir, jpeg_bytes, width, height) {
+        Ok(img) => json!({ "ok": true, "image": img }).to_string(),
+        Err(e) => err_json(&e),
+    }
+}
+
+pub(crate) fn attach_image_impl(
+    storage_dir: &str,
+    supabase_url: &str,
+    pub_key: &str,
+    task_id: &str,
+    jpeg_bytes: &[u8],
+    width: i32,
+    height: i32,
+    now_ms: i64,
+) -> String {
+    let img = match store_image(storage_dir, jpeg_bytes, width, height) {
+        Ok(img) => img,
+        Err(e) => return err_json(&e),
+    };
+
+    // The picture goes up with the sync that follows, from the queue the change below adds it to, and again at
+    // each sync until the server has it. Using `"add"` appends atomically under STORE_LOCK and on replay.
+    let _ = (supabase_url, pub_key);
+
+    let act = json!({
+        "type": "task.images",
+        "id": task_id,
+        "add": img,
+    });
+    transition_impl(storage_dir, &act.to_string(), now_ms)
+}
+
+pub(crate) fn load_image_impl(
+    storage_dir: &str,
+    supabase_url: &str,
+    pub_key: &str,
+    list_shared_id: &str,
+    image_ref_json: &str,
+) -> Vec<u8> {
+    let img: ImageRef = match serde_json::from_str(image_ref_json) {
+        Ok(i) => i,
+        Err(_) => return Vec::new(),
+    };
+    if is_starter_image(&img) {
+        return STARTER_IMAGE_BYTES.to_vec();
+    }
+    let dir = dir_path(storage_dir);
+    let local_path = dir.join("images").join(format!("{}.bin", img.id));
+    if let Ok(enc) = fs::read(&local_path) {
+        if let Ok(plain) = decrypt_image(&img, &enc) {
+            return plain;
+        }
+    }
+    if !supabase_url.is_empty() {
+        if let Some(mut acc) = read_account(&dir) {
+            let client = SupabaseClient::new(supabase_url, pub_key);
+            if let Ok(token) = ensure_valid_token(&dir, &client, &mut acc) {
+                let folder = if list_shared_id.is_empty() {
+                    acc.id.as_str()
+                } else {
+                    list_shared_id
+                };
+                if let Ok(Some(enc)) = client.download_image(&token, folder, &img.id) {
+                    let _ = write_atomic(&local_path, &enc);
+                    if let Ok(plain) = decrypt_image(&img, &enc) {
+                        return plain;
+                    }
+                }
+            }
+        }
+    }
+    Vec::new()
+}
+
+pub(crate) fn import_backup_impl(storage_dir: &str, bytes: &[u8]) -> String {
+    let dir = dir_path(storage_dir);
+    let _round = begin_long();
+    let _store = hold(&runtime().store_lock);
+    invalidate_store_cache(&dir);
+    let acc = read_account(&dir);
+    let mut store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
+        workspace: initial_state(acc.as_ref().map(|a| a.id.as_str())),
+        revision: None,
+        generation: 0,
+        pending: false,
+        base: None,
+        shared_lists: HashMap::new(),
+        shared_categories: HashMap::new(),
+        stamp: Default::default(),
+    });
+
+    // Try Noticas .zip / .json backup first
+    if let Ok(restored) = read_backup_file(bytes) {
+        let refs = backup_images(&restored.workspace, &restored.shared);
+        for (id, plain) in &restored.pictures {
+            if let Some(img) = refs.get(id) {
+                if !is_starter_image(img) {
+                    if let Ok(enc) = encrypt_image(img, plain) {
+                        let _ = write_atomic(&dir.join("images").join(format!("{id}.bin")), &enc);
+                    }
+                }
+            }
+        }
+        let merged = match restored_workspace(&restored.workspace, &store.workspace) {
+            Ok(w) => w,
+            Err(e) => return err_json(&e.to_string()),
+        };
+        // The shared lists the backup keeps come back as lists of the person's own, never into the shared lists.
+        let (merged, _, _) = with_backup_shared_lists(merged, &restored.shared, &store.workspace);
+        crate::images::note_change(&dir, &store.workspace, &merged);
+        store.workspace = merged;
+        store.pending = true;
+        if let Err(e) = write_local_store(&dir, &store) {
+            return err_json(&e);
+        }
+        return ok_board_response(&dir, &store, acc.as_ref(), "pending");
+    }
+
+    // Fallback: raw JSON backup or Google Tasks export
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        if let Ok((ws, shared)) = parse_backup_with_shared(text) {
+            let merged = match restored_workspace(&ws, &store.workspace) {
+                Ok(w) => w,
+                Err(e) => return err_json(&e.to_string()),
+            };
+            let (merged, _, _) = with_backup_shared_lists(merged, &shared, &store.workspace);
+            crate::images::note_change(&dir, &store.workspace, &merged);
+            store.workspace = merged;
+            store.pending = true;
+            if let Err(e) = write_local_store(&dir, &store) {
+                return err_json(&e);
+            }
+            return ok_board_response(&dir, &store, acc.as_ref(), "pending");
+        }
+        if let Ok(gt) = serde_json::from_str::<Value>(text) {
+            if let Some(items) = gt.get("items").and_then(|v| v.as_array()) {
+                let mut ws = store.workspace.clone();
+                let cat_id = random_uuid();
+                let mut lists = Vec::new();
+                for list_val in items {
+                    let lname = list_val
+                        .get("title")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("Imported")
+                        .to_string();
+                    let mut tasks = Vec::new();
+                    if let Some(tarr) = list_val.get("items").and_then(|v| v.as_array()) {
+                        for tv in tarr {
+                            let title = tv.get("title").and_then(|v| v.as_str()).unwrap_or("").trim();
+                            if title.is_empty() {
+                                continue;
+                            }
+                            let details = tv.get("notes").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                            let done = tv.get("status").and_then(|v| v.as_str()) == Some("completed");
+                            tasks.push(noticas_core::model::Item {
+                                id: random_uuid(),
+                                title: title.to_string(),
+                                details,
+                                done,
+                                created: None,
+                                edited: None,
+                                completed_order: None,
+                                parent_id: None,
+                                reminder: None,
+                                images: None,
+                                at: None,
+                                ..Default::default()
+                            });
+                        }
+                    }
+                    lists.push(List {
+                        id: random_uuid(),
+                        name: lname,
+                        kind: None,
+                        sort_order: None,
+                        tasks,
+                        shared_id: None,
+                        shared: None,
+                        reminders: None,
+                        sharing: None,
+                        unavailable: None,
+                        ..Default::default()
+                    });
+                }
+                if !lists.is_empty() {
+                    ws.categories.push(noticas_core::model::Category {
+                        id: cat_id,
+                        name: "Google Tasks".to_string(),
+                        icon: Some("inbox".to_string()),
+                        lists,
+                        shared_category_id: None,
+                        shared_category: None,
+                        sharing: None,
+                        ..Default::default()
+                    });
+                    if let Ok(norm) = normalize_workspace(ws) {
+                        crate::images::note_change(&dir, &store.workspace, &norm);
+                        store.workspace = norm;
+                        store.pending = true;
+                        if let Err(e) = write_local_store(&dir, &store) {
+                            return err_json(&e);
+                        }
+                        return ok_board_response(&dir, &store, acc.as_ref(), "pending");
+                    }
+                }
+            }
+        }
+    }
+    err_json("Choose a backup exported from Noticas or Google Tasks.")
+}
+

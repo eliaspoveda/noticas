@@ -5,16 +5,21 @@ use crate::files::{
 use crate::format::{short_ids, short_of, FormatAbout, UNAVAILABLE_MSG};
 use crate::secrets::{SecretBackend, SecretStore};
 use crate::supabase::{HttpError, ServerConfig, SupabaseClient};
-use noticas_core::backup::{own_workspace, restored_workspace, serialize_backup, serialize_backup_with_shared, shared_lists_for_backup};
+use noticas_core::backup::{
+    own_workspace, restored_workspace, serialize_backup, serialize_backup_with_shared,
+    shared_lists_for_backup,
+};
 use noticas_core::crypto::{
     base64url, decrypt_image, decrypt_workspace_snapshot, derive_account_keys, encrypt_image,
     encrypt_workspace, from_base64url, is_uuid_lower, normalize_account_email,
     open_account_private_key, open_workspace_key, reminder_entry_id, seal_reminder,
     trust_saved_session,
 };
+use noticas_core::error::CoreError;
 use noticas_core::model::{
-    in_shared_category, is_shared_category, is_shared_list, split_board, stamp_version, List,
-    TrashEntry, Workspace, LISTS_PER_CATEGORY_LIMIT,
+    assert_workspace_limits, in_shared_category, initial_state, is_shared_category,
+    is_shared_list, split_board, stamp_version, validate_state, Category, Item, List, TrashEntry,
+    Workspace, LISTS_PER_CATEGORY_LIMIT,
 };
 use noticas_core::reminders::{now_unix_ms, reminder_moment_ms};
 use noticas_core::seeded::{is_starter_image, random_uuid, ImageRef, STARTER_IMAGE_BYTES};
@@ -28,7 +33,7 @@ use noticas_core::shared_list::{
 use noticas_core::workspace_merge::{merge_workspace, MergeOutcome};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::Path;
 use zeroize::Zeroizing;
@@ -131,8 +136,10 @@ pub fn sign_in(
     let ws_key = open_workspace_key(envelope, &derived.wrapping_key, &ctx)
         .map_err(|_| "The account’s notes could not be unlocked with that password. Sign in to Noticas in the app first.".to_string())?;
 
-    if read_account(folder).is_some() {
-        forget_folder(folder);
+    if let Some(prev) = read_account(folder) {
+        if prev.id != user_id || prev.supabase_url != config.supabase_url {
+            forget_folder(folder);
+        }
     }
     ensure_private_dir(folder)?;
     let store = SecretStore::choose(folder);
@@ -326,16 +333,26 @@ pub fn open_workspace(folder: &Path, config: &ServerConfig) -> Result<OpenWorksp
                         if rec.revision.as_deref() == Some(cloud_rev.as_str()) {
                             rec.generation = rec.generation.max(cloud_gen);
                             if rec.pending.is_some() {
-                                match upload_workspace_change(&client, &access_token, &account.id, &workspace_key, &mut rec) {
-                                    Ok(()) => {
-                                        save_sync_record(folder, &account.id, &rec)?;
-                                    }
-                                    Err(_) => {
-                                        synced = false;
-                                    }
+                                if rec.base.is_none() {
+                                    rec.base = Some(SyncBase {
+                                        revision: cloud_rev,
+                                        workspace: cloud_ws,
+                                    });
+                                }
+                                if !upload_workspace_with_retry(
+                                    folder,
+                                    &client,
+                                    &access_token,
+                                    &account.id,
+                                    &workspace_key,
+                                    &mut rec,
+                                    &mut notices,
+                                )? {
+                                    synced = false;
                                 }
                             } else {
                                 rec.workspace = cloud_ws;
+                                rec.base = None;
                                 save_sync_record(folder, &account.id, &rec)?;
                             }
                             rec
@@ -346,12 +363,25 @@ pub fn open_workspace(folder: &Path, config: &ServerConfig) -> Result<OpenWorksp
                             rec.base = None;
                             save_sync_record(folder, &account.id, &rec)?;
                             rec
+                        } else if rec.revision.is_some() && rec.base.is_none() {
+                            // Never fabricate initial_state when a synced revision already existed without a confirmed base.
+                            let next_rec = adopt_cloud_after_conflict(
+                                folder,
+                                &account.id,
+                                &rec.workspace,
+                                cloud_ws,
+                                cloud_rev,
+                                rec.generation.max(cloud_gen),
+                                &mut notices,
+                            );
+                            save_sync_record(folder, &account.id, &next_rec)?;
+                            next_rec
                         } else {
                             let base_ws = rec
                                 .base
                                 .as_ref()
                                 .map(|b| b.workspace.clone())
-                                .unwrap_or_else(|| noticas_core::model::initial_state(Some(&account.id)));
+                                .unwrap_or_else(|| initial_state(Some(&account.id)));
                             match merge_workspace(&base_ws, &rec.workspace, &cloud_ws, &HashMap::new(), now_unix_ms()) {
                                 MergeOutcome::Merged(merged) => {
                                     rec.workspace = merged;
@@ -361,33 +391,29 @@ pub fn open_workspace(folder: &Path, config: &ServerConfig) -> Result<OpenWorksp
                                         revision: cloud_rev,
                                         workspace: cloud_ws,
                                     });
-                                    let _ = upload_workspace_change(&client, &access_token, &account.id, &workspace_key, &mut rec);
-                                    save_sync_record(folder, &account.id, &rec)?;
+                                    if !upload_workspace_with_retry(
+                                        folder,
+                                        &client,
+                                        &access_token,
+                                        &account.id,
+                                        &workspace_key,
+                                        &mut rec,
+                                        &mut notices,
+                                    )? {
+                                        synced = false;
+                                    }
                                     rec
                                 }
                                 _ => {
-                                    let backup_json = serialize_backup(&own_workspace(&rec.workspace))
-                                        .unwrap_or_default();
-                                    let backup_path = save_rolling_backup(
+                                    let next_rec = adopt_cloud_after_conflict(
                                         folder,
-                                        Some("not-uploaded"),
-                                        &backup_json,
-                                        now_unix_ms(),
-                                    )
-                                    .map(|p| p.to_string_lossy().into_owned())
-                                    .unwrap_or_default();
-                                    notices.push(format!(
-                                        "A change that an earlier command left waiting on this computer could not be combined with changes made on another device since, so it was not kept. Run that command again. This computer’s copy from before is in {backup_path}."
-                                    ));
-                                    remove_workspace_kv_prefix(folder, &format!("{kv_key}.recovery."));
-                                    let next_rec = SyncRecord {
-                                        workspace: cloud_ws,
-                                        revision: Some(cloud_rev),
-                                        generation: cloud_gen,
-                                        pending: None,
-                                        sent: None,
-                                        base: None,
-                                    };
+                                        &account.id,
+                                        &rec.workspace,
+                                        cloud_ws,
+                                        cloud_rev,
+                                        rec.generation.max(cloud_gen),
+                                        &mut notices,
+                                    );
                                     save_sync_record(folder, &account.id, &next_rec)?;
                                     next_rec
                                 }
@@ -407,7 +433,23 @@ pub fn open_workspace(folder: &Path, config: &ServerConfig) -> Result<OpenWorksp
                     base: None,
                 });
                 if rec.revision.is_none() {
-                    let _ = upload_workspace_change(&client, &access_token, &account.id, &workspace_key, &mut rec);
+                    match upload_workspace_change(&client, &access_token, &account.id, &workspace_key, &mut rec) {
+                        Ok(()) => {}
+                        Err(WorkspaceUploadError::Http(HttpError::Status { status: 401 | 403, .. })) => {
+                            return Err("Your sign-in has expired. Run `noticas login` to sign in.".to_string());
+                        }
+                        Err(WorkspaceUploadError::Http(HttpError::Unreachable(_)))
+                        | Err(WorkspaceUploadError::Http(HttpError::Status { status: 500..=599, .. }))
+                        | Err(WorkspaceUploadError::Http(HttpError::Status { status: 409, .. })) => {
+                            synced = false;
+                        }
+                        Err(WorkspaceUploadError::Http(HttpError::Status { status, body })) => {
+                            return Err(format!("Noticas answered {status}: {body}"));
+                        }
+                        Err(WorkspaceUploadError::Limit(msg)) | Err(WorkspaceUploadError::Local(msg)) => {
+                            return Err(msg);
+                        }
+                    }
                 }
                 save_sync_record(folder, &account.id, &rec)?;
                 rec
@@ -434,6 +476,13 @@ pub fn open_workspace(folder: &Path, config: &ServerConfig) -> Result<OpenWorksp
     let mut shared_list_rows = HashMap::new();
     let mut shared_list_contents = HashMap::new();
     let mut shared_list_roles = HashMap::new();
+    let rescue_base = sync_record.base.clone().or_else(|| {
+        sync_record.revision.as_ref().map(|rev| SyncBase {
+            revision: rev.clone(),
+            workspace: sync_record.workspace.clone(),
+        })
+    });
+    let mut rescue_ws_changed = false;
     hydrate_shared_state(
         folder,
         &account,
@@ -448,7 +497,53 @@ pub fn open_workspace(folder: &Path, config: &ServerConfig) -> Result<OpenWorksp
         &mut shared_list_contents,
         &mut shared_list_roles,
         &mut notices,
+        &mut rescue_ws_changed,
     );
+
+    if rescue_ws_changed {
+        let mut save_rec = sync_record.clone();
+        let mut split_ws = split_board(&sync_record.workspace).0;
+        stamp_version(&mut split_ws);
+        if save_rec.base.is_none() {
+            save_rec.base = rescue_base;
+        }
+        if save_rec.pending.is_none() {
+            save_rec.pending = Some(random_uuid());
+        }
+        save_rec.workspace = split_ws;
+        if synced {
+            match upload_workspace_with_retry(
+                folder,
+                &client,
+                &access_token,
+                &account.id,
+                &workspace_key,
+                &mut save_rec,
+                &mut notices,
+            ) {
+                Ok(true) => {
+                    sync_record.revision = save_rec.revision;
+                    sync_record.generation = save_rec.generation;
+                    sync_record.pending = save_rec.pending;
+                    sync_record.sent = save_rec.sent;
+                    sync_record.base = save_rec.base;
+                }
+                Ok(false) => {
+                    sync_record.revision = save_rec.revision;
+                    sync_record.generation = save_rec.generation;
+                    sync_record.pending = save_rec.pending;
+                    sync_record.sent = save_rec.sent;
+                    sync_record.base = save_rec.base;
+                    synced = false;
+                }
+                Err(_) => {
+                    let _ = save_sync_record(folder, &account.id, &save_rec);
+                }
+            }
+        } else {
+            let _ = save_sync_record(folder, &account.id, &save_rec);
+        }
+    }
 
     Ok(OpenWorkspace {
         account,
@@ -470,28 +565,73 @@ fn save_sync_record(folder: &Path, owner: &str, rec: &SyncRecord) -> Result<(), 
     write_workspace_kv(folder, &sync_kv_key(owner), &text)
 }
 
+enum WorkspaceUploadError {
+    Http(HttpError),
+    Limit(String),
+    Local(String),
+}
+
+fn adopt_cloud_after_conflict(
+    folder: &Path,
+    owner: &str,
+    local_ws: &Workspace,
+    cloud_ws: Workspace,
+    cloud_rev: String,
+    generation: u64,
+    notices: &mut Vec<String>,
+) -> SyncRecord {
+    let kv_key = sync_kv_key(owner);
+    let backup_json = serialize_backup(&own_workspace(local_ws)).unwrap_or_default();
+    let backup_path = save_rolling_backup(
+        folder,
+        Some("not-uploaded"),
+        &backup_json,
+        now_unix_ms(),
+    )
+    .map(|p| p.to_string_lossy().into_owned())
+    .unwrap_or_default();
+    notices.push(format!(
+        "A change that an earlier command left waiting on this computer could not be combined with changes made on another device since, so it was not kept. Run that command again. This computer’s copy from before is in {backup_path}."
+    ));
+    remove_workspace_kv_prefix(folder, &format!("{kv_key}.recovery."));
+    SyncRecord {
+        workspace: cloud_ws,
+        revision: Some(cloud_rev),
+        generation,
+        pending: None,
+        sent: None,
+        base: None,
+    }
+}
+
 fn upload_workspace_change(
     client: &SupabaseClient,
     token: &str,
     owner: &str,
     key: &[u8; 32],
     rec: &mut SyncRecord,
-) -> Result<(), HttpError> {
+) -> Result<(), WorkspaceUploadError> {
     let new_rev = random_uuid();
     let next_gen = rec.generation + 1;
-    let ct = encrypt_workspace(key, owner, &new_rev, &rec.workspace, next_gen)
-        .map_err(|e| HttpError::Unreachable(e.to_string()))?;
+    let ct = encrypt_workspace(key, owner, &new_rev, &rec.workspace, next_gen).map_err(|e| match e {
+        CoreError::WorkspaceLimit(_) => WorkspaceUploadError::Limit(e.to_string()),
+        other => WorkspaceUploadError::Local(other.to_string()),
+    })?;
     match rec.revision.as_deref() {
         None => {
-            client.insert_workspace_row(token, owner, &new_rev, &ct)?;
+            client
+                .insert_workspace_row(token, owner, &new_rev, &ct)
+                .map_err(WorkspaceUploadError::Http)?;
         }
         Some(prev_rev) => {
-            let ok = client.update_workspace_row(token, owner, prev_rev, &new_rev, &ct)?;
+            let ok = client
+                .update_workspace_row(token, owner, prev_rev, &new_rev, &ct)
+                .map_err(WorkspaceUploadError::Http)?;
             if !ok {
-                return Err(HttpError::Status {
+                return Err(WorkspaceUploadError::Http(HttpError::Status {
                     status: 409,
                     body: "conflict".to_string(),
-                });
+                }));
             }
         }
     }
@@ -501,6 +641,578 @@ fn upload_workspace_change(
     rec.sent = None;
     rec.base = None;
     Ok(())
+}
+
+fn upload_workspace_with_retry(
+    folder: &Path,
+    client: &SupabaseClient,
+    token: &str,
+    owner: &str,
+    key: &[u8; 32],
+    rec: &mut SyncRecord,
+    notices: &mut Vec<String>,
+) -> Result<bool, String> {
+    match upload_workspace_change(client, token, owner, key, rec) {
+        Ok(()) => {
+            save_sync_record(folder, owner, rec)?;
+            Ok(true)
+        }
+        Err(WorkspaceUploadError::Http(HttpError::Status { status: 409, .. })) => {
+            match client.get_workspace_row(token, owner) {
+                Ok(Some(row)) => {
+                    let crev = row
+                        .get("revision")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let cct = row
+                        .get("ciphertext")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    let (cws, cgen) = decrypt_workspace_snapshot(key, owner, &crev, cct)
+                        .map_err(|e| e.to_string())?;
+                    if rec.revision.is_some() && rec.base.is_none() {
+                        *rec = adopt_cloud_after_conflict(
+                            folder,
+                            owner,
+                            &rec.workspace,
+                            cws,
+                            crev,
+                            rec.generation.max(cgen),
+                            notices,
+                        );
+                        save_sync_record(folder, owner, rec)?;
+                        return Ok(true);
+                    }
+                    let base_ws = rec
+                        .base
+                        .as_ref()
+                        .map(|b| b.workspace.clone())
+                        .unwrap_or_else(|| initial_state(Some(owner)));
+                    match merge_workspace(&base_ws, &rec.workspace, &cws, &HashMap::new(), now_unix_ms()) {
+                        MergeOutcome::Merged(merged) => {
+                            rec.workspace = merged;
+                            rec.revision = Some(crev.clone());
+                            rec.generation = rec.generation.max(cgen);
+                            rec.base = Some(SyncBase {
+                                revision: crev.clone(),
+                                workspace: cws.clone(),
+                            });
+                            match upload_workspace_change(client, token, owner, key, rec) {
+                                Ok(()) => {
+                                    save_sync_record(folder, owner, rec)?;
+                                    Ok(true)
+                                }
+                                Err(WorkspaceUploadError::Http(HttpError::Status {
+                                    status: 401 | 403,
+                                    ..
+                                })) => Err(
+                                    "Your sign-in has expired. Run `noticas login` to sign in."
+                                        .to_string(),
+                                ),
+                                Err(WorkspaceUploadError::Http(HttpError::Status {
+                                    status: 409,
+                                    ..
+                                }))
+                                | Err(WorkspaceUploadError::Http(HttpError::Unreachable(_)))
+                                | Err(WorkspaceUploadError::Http(HttpError::Status {
+                                    status: 500..=599,
+                                    ..
+                                })) => {
+                                    save_sync_record(folder, owner, rec)?;
+                                    Ok(false)
+                                }
+                                Err(WorkspaceUploadError::Http(HttpError::Status {
+                                    status,
+                                    body,
+                                })) => Err(format!("Noticas answered {status}: {body}")),
+                                Err(WorkspaceUploadError::Limit(msg))
+                                | Err(WorkspaceUploadError::Local(msg)) => Err(msg),
+                            }
+                        }
+                        _ => {
+                            *rec = adopt_cloud_after_conflict(
+                                folder,
+                                owner,
+                                &rec.workspace,
+                                cws,
+                                crev,
+                                rec.generation.max(cgen),
+                                notices,
+                            );
+                            save_sync_record(folder, owner, rec)?;
+                            Ok(true)
+                        }
+                    }
+                }
+                Ok(None)
+                | Err(HttpError::Unreachable(_))
+                | Err(HttpError::Status { status: 500..=599, .. }) => {
+                    save_sync_record(folder, owner, rec)?;
+                    Ok(false)
+                }
+                Err(HttpError::Status {
+                    status: 401 | 403,
+                    ..
+                }) => Err("Your sign-in has expired. Run `noticas login` to sign in.".to_string()),
+                Err(HttpError::Status { status, body }) => {
+                    Err(format!("Noticas answered {status}: {body}"))
+                }
+            }
+        }
+        Err(WorkspaceUploadError::Http(HttpError::Status {
+            status: 401 | 403,
+            ..
+        })) => Err("Your sign-in has expired. Run `noticas login` to sign in.".to_string()),
+        Err(WorkspaceUploadError::Http(HttpError::Unreachable(_)))
+        | Err(WorkspaceUploadError::Http(HttpError::Status { status: 500..=599, .. })) => {
+            save_sync_record(folder, owner, rec)?;
+            Ok(false)
+        }
+        Err(WorkspaceUploadError::Http(HttpError::Status { status, body })) => {
+            Err(format!("Noticas answered {status}: {body}"))
+        }
+        Err(WorkspaceUploadError::Limit(msg)) | Err(WorkspaceUploadError::Local(msg)) => Err(msg),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn backup_list_as_not_uploaded(
+    folder: &Path,
+    name: &str,
+    kind: Option<&str>,
+    mut items: Vec<Item>,
+    now: i64,
+) -> String {
+    let ids: HashSet<String> = items.iter().map(|i| i.id.clone()).collect();
+    for item in &mut items {
+        item.at = None;
+        if let Some(ref pid) = item.parent_id {
+            if !ids.contains(pid) {
+                item.parent_id = None;
+            }
+        }
+    }
+    let list_name = if name.trim().is_empty() {
+        "Shared list".to_string()
+    } else {
+        name.chars().take(40).collect()
+    };
+    let ws = Workspace {
+        version: noticas_core::model::WORKSPACE_VERSION,
+        selected_id: None,
+        haptics: false,
+        categories: vec![Category {
+            id: random_uuid(),
+            name: list_name.clone(),
+            icon: None,
+            shared_category_id: None,
+            shared_category: None,
+            sharing: None,
+            lists: vec![List {
+                id: random_uuid(),
+                name: list_name,
+                kind: kind.map(str::to_string),
+                sort_order: None,
+                tasks: items,
+                shared_id: None,
+                shared: None,
+                reminders: None,
+                sharing: None,
+                unavailable: None,
+            }],
+        }],
+        trash: Vec::new(),
+    };
+    let raw = serialize_backup(&ws).unwrap_or_default();
+    save_rolling_backup(folder, Some("not-uploaded"), &raw, now)
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+fn backup_shared_value_as_not_uploaded(
+    folder: &Path,
+    fallback_name: &str,
+    content: &Value,
+    now: i64,
+) -> String {
+    let name = content
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or(fallback_name);
+    let kind = content
+        .get("kind")
+        .and_then(|v| v.as_str())
+        .filter(|k| *k == "notes");
+    let tasks: Vec<Item> = content
+        .get("tasks")
+        .cloned()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default();
+    backup_list_as_not_uploaded(folder, name, kind, tasks, now)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn rescue_shared_overflow(
+    folder: &Path,
+    sid: &str,
+    short_lid: &str,
+    cloud_content: &Value,
+    overflow: &[Item],
+    board: &mut Workspace,
+    now: i64,
+    notices: &mut Vec<String>,
+) -> bool {
+    if overflow.is_empty() {
+        return false;
+    }
+    let mut clean_items: Vec<Item> = overflow.to_vec();
+    let ids: HashSet<String> = clean_items.iter().map(|i| i.id.clone()).collect();
+    let mut ptr_name = None;
+    let mut ptr_reminders = None;
+    let mut ptr_loc = None;
+    for (ci, cat) in board.categories.iter().enumerate() {
+        if let Some(li) = cat.lists.iter().position(|l| l.shared_id.as_deref() == Some(sid)) {
+            ptr_name = Some(cat.lists[li].name.clone());
+            ptr_reminders = cat.lists[li].reminders.clone();
+            ptr_loc = Some((ci, li));
+            break;
+        }
+    }
+    let kind = cloud_content
+        .get("kind")
+        .and_then(|v| v.as_str())
+        .filter(|k| *k == "notes")
+        .map(str::to_string);
+    let is_notes = kind.as_deref() == Some("notes");
+    for item in &mut clean_items {
+        item.at = None;
+        if let Some(ref pid) = item.parent_id {
+            if !ids.contains(pid) {
+                item.parent_id = None;
+            }
+        }
+        if !is_notes && item.reminder.is_none() {
+            if let Some(ref rems) = ptr_reminders {
+                if let Some(rval) = rems.get(&item.id) {
+                    if let Ok(r) = serde_json::from_value(rval.clone()) {
+                        item.reminder = Some(r);
+                    }
+                }
+            }
+        }
+    }
+    noticas_core::model::fit_to_list(is_notes, &mut clean_items, now);
+    let list_name = ptr_name
+        .filter(|n| !n.trim().is_empty())
+        .or_else(|| {
+            cloud_content
+                .get("name")
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+        })
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| "Shared list".to_string());
+    let count = clean_items.len();
+    let beside = List {
+        id: random_uuid(),
+        name: list_name.clone(),
+        kind: kind.clone(),
+        sort_order: None,
+        tasks: clean_items.clone(),
+        shared_id: None,
+        shared: None,
+        reminders: None,
+        sharing: None,
+        unavailable: None,
+    };
+
+    let snapshot = board.clone();
+    if let Some((ci, li)) = ptr_loc {
+        if let Some(cloud_tasks_val) = cloud_content.get("tasks") {
+            if let Ok(mut cloud_tasks) = serde_json::from_value::<Vec<Item>>(cloud_tasks_val.clone())
+            {
+                if let Some(ref rems) = ptr_reminders {
+                    for t in &mut cloud_tasks {
+                        if let Some(rval) = rems.get(&t.id) {
+                            if let Ok(r) = serde_json::from_value(rval.clone()) {
+                                t.reminder = Some(r);
+                            }
+                        }
+                    }
+                }
+                board.categories[ci].lists[li].tasks = cloud_tasks;
+            }
+        }
+    }
+    let clean_snapshot = board.clone();
+    let mut placed = false;
+    if let Some((ci, li)) = ptr_loc {
+        if !is_shared_category(&board.categories[ci])
+            && board.categories[ci].lists.len() < LISTS_PER_CATEGORY_LIMIT
+        {
+            board.categories[ci].lists.insert(li + 1, beside.clone());
+            if assert_workspace_limits(board).is_ok() && validate_state(board) {
+                placed = true;
+            } else {
+                *board = clean_snapshot.clone();
+            }
+        }
+    }
+    if !placed {
+        for ci in 0..board.categories.len() {
+            if !is_shared_category(&board.categories[ci])
+                && board.categories[ci].lists.len() < LISTS_PER_CATEGORY_LIMIT
+            {
+                board.categories[ci].lists.push(beside.clone());
+                if assert_workspace_limits(board).is_ok() && validate_state(board) {
+                    placed = true;
+                    break;
+                }
+                *board = clean_snapshot.clone();
+            }
+        }
+    }
+    if !placed {
+        *board = snapshot;
+    }
+    if placed {
+        notices.push(format!(
+            "The shared list {short_lid} did not have room for {count} added item(s), so they were put in a personal list named “{list_name}” instead."
+        ));
+        true
+    } else {
+        let path = backup_list_as_not_uploaded(
+            folder,
+            &list_name,
+            kind.as_deref(),
+            clean_items,
+            now,
+        );
+        notices.push(format!(
+            "The shared list {short_lid} did not have room for {count} added item(s) and the workspace could not add another list, so they were saved in {path}."
+        ));
+        false
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn put_clean_shared_record(
+    store: &FileRecordStore,
+    sid: &str,
+    content: &Value,
+    revision: &str,
+    generation: u64,
+    epoch: i64,
+    role: &Option<String>,
+    key: &[u8; 32],
+) {
+    let prev_stamp = store.get(sid).map(|e| e.stamp);
+    let _ = store.put(
+        sid,
+        json!({
+            "content": content,
+            "revision": revision,
+            "generation": generation,
+            "epoch": epoch,
+            "role": role,
+            "key": export_list_key(key),
+        }),
+        prev_stamp.as_deref(),
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn put_pending_shared_record(
+    store: &FileRecordStore,
+    sid: &str,
+    prev_content: &Value,
+    pending: &Value,
+    revision: &str,
+    generation: u64,
+    epoch: i64,
+    role: &Option<String>,
+    key: &[u8; 32],
+) {
+    let prev_stamp = store.get(sid).map(|e| e.stamp);
+    let _ = store.put(
+        sid,
+        json!({
+            "content": prev_content,
+            "base": prev_content,
+            "pending": pending,
+            "revision": revision,
+            "generation": generation,
+            "epoch": epoch,
+            "role": role,
+            "key": export_list_key(key),
+        }),
+        prev_stamp.as_deref(),
+    );
+}
+
+enum SharedSaveOutcome {
+    Saved {
+        content: Value,
+        revision: String,
+        generation: u64,
+        overflow: Vec<Item>,
+        clashes: usize,
+        retried: bool,
+    },
+    PendingKept {
+        message: String,
+    },
+    Refused42501,
+    LostAdoptCloud {
+        cloud: Value,
+        revision: String,
+        generation: u64,
+        overflow: Vec<Item>,
+        backup_path: String,
+    },
+}
+
+#[allow(clippy::too_many_arguments)]
+fn save_shared_list_with_retry(
+    client: &SupabaseClient,
+    token: &str,
+    folder: &Path,
+    sid: &str,
+    short_lid: &str,
+    k: &[u8; 32],
+    epoch: i64,
+    floor: i64,
+    expected_rev: &str,
+    expected_gen: u64,
+    base_for_merge: Option<&Value>,
+    to_upload: &Value,
+    orig_pending: &Value,
+    now: i64,
+) -> SharedSaveOutcome {
+    let waiting_note = format!(
+        "The change to the shared list {short_lid} is saved on this computer and uploads with the next command."
+    );
+    let retry_later_note = format!(
+        "The change to the shared list {short_lid} is saved on this computer, but the server did not take it now. It is tried again with the next command."
+    );
+
+    let new_rev = random_uuid();
+    let Ok(pct) = encrypt_shared_list(k, sid, &new_rev, expected_gen + 1, epoch, to_upload) else {
+        return SharedSaveOutcome::PendingKept {
+            message: retry_later_note,
+        };
+    };
+    match client.rpc(
+        token,
+        "noticas_save_shared_list",
+        &json!({
+            "p_id": sid,
+            "p_expected_revision": expected_rev,
+            "p_new_revision": new_rev,
+            "p_epoch": epoch,
+            "p_ciphertext": pct,
+        }),
+    ) {
+        Ok(Value::Array(rows)) if rows.is_empty() => SharedSaveOutcome::Saved {
+            content: to_upload.clone(),
+            revision: new_rev,
+            generation: expected_gen + 1,
+            overflow: Vec::new(),
+            clashes: 0,
+            retried: false,
+        },
+        Ok(Value::Array(conflict_rows)) => {
+            let crow = &conflict_rows[0];
+            let crev = crow.get("revision").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let cct = crow.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
+            let cgen = crow
+                .get("generation")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(expected_gen + 1);
+            let Ok((raw_cloud, _)) = decrypt_shared_list(k, sid, &crev, epoch, cct, floor) else {
+                return SharedSaveOutcome::PendingKept {
+                    message: retry_later_note,
+                };
+            };
+            let Ok(clean_cloud) = read_shared_list(&raw_cloud, now) else {
+                return SharedSaveOutcome::PendingKept {
+                    message: retry_later_note,
+                };
+            };
+            let merged = merge_shared_list(base_for_merge, orig_pending, &clean_cloud, now);
+            let clashes = merged.clashes.len();
+            let Some(mc) = merged.content else {
+                let backup_path =
+                    backup_shared_value_as_not_uploaded(folder, short_lid, orig_pending, now);
+                return SharedSaveOutcome::LostAdoptCloud {
+                    cloud: clean_cloud,
+                    revision: crev,
+                    generation: cgen,
+                    overflow: merged.overflow,
+                    backup_path,
+                };
+            };
+            if mc == clean_cloud {
+                return SharedSaveOutcome::Saved {
+                    content: clean_cloud,
+                    revision: crev,
+                    generation: cgen,
+                    overflow: merged.overflow,
+                    clashes,
+                    retried: true,
+                };
+            }
+            let rrev = random_uuid();
+            let Ok(rct) = encrypt_shared_list(k, sid, &rrev, cgen + 1, epoch, &mc) else {
+                return SharedSaveOutcome::PendingKept {
+                    message: retry_later_note,
+                };
+            };
+            match client.rpc(
+                token,
+                "noticas_save_shared_list",
+                &json!({
+                    "p_id": sid,
+                    "p_expected_revision": crev,
+                    "p_new_revision": rrev,
+                    "p_epoch": epoch,
+                    "p_ciphertext": rct,
+                }),
+            ) {
+                Ok(Value::Array(rrows)) if rrows.is_empty() => SharedSaveOutcome::Saved {
+                    content: mc,
+                    revision: rrev,
+                    generation: cgen + 1,
+                    overflow: merged.overflow,
+                    clashes,
+                    retried: true,
+                },
+                Ok(_) => SharedSaveOutcome::PendingKept {
+                    message: waiting_note,
+                },
+                Err(ref e) if is_not_allowed_error(e) => SharedSaveOutcome::Refused42501,
+                Err(e) => SharedSaveOutcome::PendingKept {
+                    message: if e.is_unreachable() {
+                        waiting_note
+                    } else {
+                        retry_later_note
+                    },
+                },
+            }
+        }
+        Ok(_) => SharedSaveOutcome::PendingKept {
+            message: retry_later_note,
+        },
+        Err(ref e) if is_not_allowed_error(e) => SharedSaveOutcome::Refused42501,
+        Err(e) => SharedSaveOutcome::PendingKept {
+            message: if e.is_unreachable() {
+                waiting_note
+            } else {
+                retry_later_note
+            },
+        },
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -518,6 +1230,7 @@ fn hydrate_shared_state(
     contents_out: &mut HashMap<String, Value>,
     roles_out: &mut HashMap<String, String>,
     notices: &mut Vec<String>,
+    rescue_ws_changed: &mut bool,
 ) {
     let store = FileRecordStore::new(folder);
     let meta = session_user.get("user_metadata").and_then(|v| v.as_object());
@@ -530,6 +1243,7 @@ fn hydrate_shared_state(
 
     // 1. Hydrate shared categories first so we collect list keys from each category's content
     let mut category_list_keys: HashMap<String, HashMap<String, String>> = HashMap::new();
+    let mut aside_lists: Vec<(String, List)> = Vec::new();
     for cat in &mut workspace.categories {
         let (Some(sc_id), Some(pin)) = (cat.shared_category_id.clone(), cat.shared_category.clone()) else {
             continue;
@@ -616,9 +1330,12 @@ fn hydrate_shared_state(
             }
             if let Some(entries) = cc.get("lists").and_then(|v| v.as_array()) {
                 let mut existing: HashMap<String, List> = HashMap::new();
+                let mut personal_unpromoted: Vec<List> = Vec::new();
                 for l in cat.lists.drain(..) {
                     if let Some(ref sid) = l.shared_id {
                         existing.insert(sid.clone(), l);
+                    } else {
+                        personal_unpromoted.push(l);
                     }
                 }
                 for entry in entries {
@@ -653,6 +1370,45 @@ fn hydrate_shared_state(
                     });
                     cat.lists.push(list_ptr);
                 }
+                let room = LISTS_PER_CATEGORY_LIMIT.saturating_sub(cat.lists.len());
+                let mut overflow = if personal_unpromoted.len() > room {
+                    personal_unpromoted.split_off(room)
+                } else {
+                    Vec::new()
+                };
+                cat.lists.extend(personal_unpromoted);
+                for extra in overflow.drain(..) {
+                    aside_lists.push((cat.id.clone(), extra));
+                }
+            }
+        }
+    }
+    if !aside_lists.is_empty() {
+        let now_aside = now_unix_ms();
+        for (src_cat_id, list) in aside_lists {
+            let mut placed = false;
+            for target_cat in &mut workspace.categories {
+                if !is_shared_category(target_cat)
+                    && target_cat.lists.len() < LISTS_PER_CATEGORY_LIMIT
+                {
+                    target_cat.lists.push(list.clone());
+                    placed = true;
+                    break;
+                }
+            }
+            if !placed {
+                let entity = serde_json::to_value(&list).unwrap_or(Value::Null);
+                workspace.trash.push(TrashEntry {
+                    kind: "list".to_string(),
+                    entity,
+                    index: 0,
+                    category_id: Some(src_cat_id),
+                    list_id: None,
+                    children: None,
+                    deleted: Some(now_aside),
+                    shared: None,
+                    replaced: None,
+                });
             }
         }
     }
@@ -757,123 +1513,242 @@ fn hydrate_shared_state(
                         let rev = lrow.get("revision").and_then(|v| v.as_str()).unwrap_or("");
                         let ct = lrow.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
                         let gen = lrow.get("generation").and_then(|v| v.as_u64()).unwrap_or(1);
+                        let short = short_of(&ids_snapshot, board_list_id);
 
                         // First flush any pending local change from an earlier command
                         if let Some(pend) = pending_content.take() {
-                            let new_rev = random_uuid();
-                            if let Ok(pct) = encrypt_shared_list(k, sid, &new_rev, gen + 1, epoch, &pend) {
-                                match client.rpc(
-                                    token,
-                                    "noticas_save_shared_list",
-                                    &json!({
-                                        "p_id": sid,
-                                        "p_expected_revision": rev,
-                                        "p_new_revision": new_rev,
-                                        "p_epoch": epoch,
-                                        "p_ciphertext": pct,
-                                    }),
-                                ) {
-                                    Ok(Value::Array(conflict_rows)) if !conflict_rows.is_empty() => {
-                                        // Merge pending with cloud and retry
-                                        let crow = &conflict_rows[0];
-                                        let crev = crow.get("revision").and_then(|v| v.as_str()).unwrap_or("");
-                                        let cct = crow.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
-                                        let cgen = crow.get("generation").and_then(|v| v.as_u64()).unwrap_or(gen + 1);
-                                        if let Ok((raw_cloud, _)) = decrypt_shared_list(k, sid, crev, epoch, cct, floor) {
-                                            if let Ok(clean_cloud) = read_shared_list(&raw_cloud, now) {
-                                                let base = cached.as_ref().and_then(|r| r.get("base"));
-                                                let merged = merge_shared_list(base, &pend, &clean_cloud, now);
-                                                if let Some(mc) = merged.content {
-                                                    let rrev = random_uuid();
-                                                    if let Ok(rct) = encrypt_shared_list(k, sid, &rrev, cgen + 1, epoch, &mc) {
-                                                        if client.rpc(
-                                                            token,
-                                                            "noticas_save_shared_list",
-                                                            &json!({
-                                                                "p_id": sid,
-                                                                "p_expected_revision": crev,
-                                                                "p_new_revision": rrev,
-                                                                "p_epoch": epoch,
-                                                                "p_ciphertext": rct,
-                                                            }),
-                                                        ).is_ok() {
-                                                            content = Some(mc.clone());
-                                                            let mut updated_row = lrow.clone();
-                                                            if let Some(o) = updated_row.as_object_mut() {
-                                                                o.insert("revision".to_string(), Value::String(rrev.clone()));
-                                                                o.insert("generation".to_string(), Value::from(cgen + 1));
-                                                            }
-                                                            rows_out.insert(sid.clone(), updated_row);
-                                                            let prev_stamp = store.get(sid).map(|e| e.stamp);
-                                                            let _ = store.put(
-                                                                sid,
-                                                                json!({
-                                                                    "content": mc,
-                                                                    "revision": rrev,
-                                                                    "generation": cgen + 1,
-                                                                    "epoch": epoch,
-                                                                    "role": cached_role,
-                                                                    "key": export_list_key(k),
-                                                                }),
-                                                                prev_stamp.as_deref(),
-                                                            );
-                                                            keys_out.insert(sid.clone(), (k.clone(), epoch));
-                                                            if let Some(r) = cached_role.clone() {
-                                                                roles_out.insert(sid.clone(), r);
-                                                            }
-                                                            if let Some(c) = content {
-                                                                contents_out.insert(sid.clone(), c);
-                                                            }
-                                                            continue;
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        stuck_sids.insert(sid.clone());
-                                    }
-                                    Ok(_) => {
-                                        content = Some(pend.clone());
-                                        let mut updated_row = lrow.clone();
-                                        if let Some(o) = updated_row.as_object_mut() {
-                                            o.insert("revision".to_string(), Value::String(new_rev.clone()));
-                                            o.insert("generation".to_string(), Value::from(gen + 1));
-                                        }
-                                        rows_out.insert(sid.clone(), updated_row);
-                                        let prev_stamp = store.get(sid).map(|e| e.stamp);
-                                        let _ = store.put(
+                            let cached_rev = cached
+                                .as_ref()
+                                .and_then(|r| r.get("revision"))
+                                .and_then(|v| v.as_str());
+                            let cached_gen = cached
+                                .as_ref()
+                                .and_then(|r| r.get("generation"))
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0);
+                            let cached_base = cached.as_ref().and_then(|r| r.get("base"));
+
+                            let mut pre_overflow: Vec<Item> = Vec::new();
+                            let mut to_upload = pend.clone();
+                            let mut handled_already = false;
+
+                            if cached_rev != Some(rev) && gen >= cached_gen {
+                                let Ok((raw_cloud, _)) =
+                                    decrypt_shared_list(k, sid, rev, epoch, ct, floor)
+                                else {
+                                    stuck_sids.insert(sid.clone());
+                                    continue;
+                                };
+                                let Ok(clean_cloud) = read_shared_list(&raw_cloud, now) else {
+                                    stuck_sids.insert(sid.clone());
+                                    continue;
+                                };
+                                let pre_merged =
+                                    merge_shared_list(cached_base, &pend, &clean_cloud, now);
+                                if !pre_merged.clashes.is_empty() {
+                                    notices.push(format!(
+                                        "Someone else changed the same item in the shared list {short} while your edit was waiting, so your text was kept in the trash to restore."
+                                    ));
+                                }
+                                match pre_merged.content {
+                                    None => {
+                                        let bpath = backup_shared_value_as_not_uploaded(
+                                            folder, &short, &pend, now,
+                                        );
+                                        notices.push(format!(
+                                            "The waiting change to the shared list {short} could not be combined with changes made since, so it was not kept. This computer’s copy is in {bpath}."
+                                        ));
+                                        if rescue_shared_overflow(
+                                            folder,
                                             sid,
-                                            json!({
-                                                "content": pend,
-                                                "revision": new_rev,
-                                                "generation": gen + 1,
-                                                "epoch": epoch,
-                                                "role": cached_role,
-                                                "key": export_list_key(k),
-                                            }),
-                                            prev_stamp.as_deref(),
+                                            &short,
+                                            &clean_cloud,
+                                            &pre_merged.overflow,
+                                            workspace,
+                                            now,
+                                            notices,
+                                        ) {
+                                            *rescue_ws_changed = true;
+                                        }
+                                        put_clean_shared_record(
+                                            &store,
+                                            sid,
+                                            &clean_cloud,
+                                            rev,
+                                            gen,
+                                            epoch,
+                                            &cached_role,
+                                            k,
                                         );
                                         keys_out.insert(sid.clone(), (k.clone(), epoch));
                                         if let Some(r) = cached_role.clone() {
                                             roles_out.insert(sid.clone(), r);
                                         }
-                                        if let Some(c) = content {
-                                            contents_out.insert(sid.clone(), c);
-                                        }
-                                        continue;
+                                        contents_out.insert(sid.clone(), clean_cloud);
+                                        handled_already = true;
                                     }
-                                    Err(ref e) if is_not_allowed_error(e) => {
-                                        store.remove(sid);
-                                        let short = short_of(&ids_snapshot, board_list_id);
+                                    Some(mc) if mc == clean_cloud => {
+                                        if rescue_shared_overflow(
+                                            folder,
+                                            sid,
+                                            &short,
+                                            &clean_cloud,
+                                            &pre_merged.overflow,
+                                            workspace,
+                                            now,
+                                            notices,
+                                        ) {
+                                            *rescue_ws_changed = true;
+                                        }
+                                        put_clean_shared_record(
+                                            &store,
+                                            sid,
+                                            &clean_cloud,
+                                            rev,
+                                            gen,
+                                            epoch,
+                                            &cached_role,
+                                            k,
+                                        );
+                                        keys_out.insert(sid.clone(), (k.clone(), epoch));
+                                        if let Some(r) = cached_role.clone() {
+                                            roles_out.insert(sid.clone(), r);
+                                        }
+                                        contents_out.insert(sid.clone(), clean_cloud);
+                                        handled_already = true;
+                                    }
+                                    Some(mc) => {
+                                        pre_overflow = pre_merged.overflow;
+                                        to_upload = mc;
+                                    }
+                                }
+                            }
+                            if handled_already {
+                                continue;
+                            }
+
+                            match save_shared_list_with_retry(
+                                client,
+                                token,
+                                folder,
+                                sid,
+                                &short,
+                                k,
+                                epoch,
+                                floor,
+                                rev,
+                                gen,
+                                cached_base,
+                                &to_upload,
+                                &pend,
+                                now,
+                            ) {
+                                SharedSaveOutcome::Saved {
+                                    content: saved_c,
+                                    revision: saved_rev,
+                                    generation: saved_gen,
+                                    overflow,
+                                    clashes,
+                                    retried,
+                                } => {
+                                    let final_overflow =
+                                        if retried { overflow } else { pre_overflow };
+                                    if clashes > 0 {
                                         notices.push(format!(
-                                            "The server refused the changes to the shared list {short} that earlier commands left waiting on this computer, so they are not in the list. The list is read again with the next command."
+                                            "Someone else changed the same item in the shared list {short} while your edit was waiting, so your text was kept in the trash to restore."
                                         ));
                                     }
-                                    Err(_) => {
-                                        // Still stuck (e.g. 429, 401, 22023): keep pending record and mark unavailable
-                                        stuck_sids.insert(sid.clone());
-                                        continue;
+                                    if rescue_shared_overflow(
+                                        folder,
+                                        sid,
+                                        &short,
+                                        &saved_c,
+                                        &final_overflow,
+                                        workspace,
+                                        now,
+                                        notices,
+                                    ) {
+                                        *rescue_ws_changed = true;
                                     }
+                                    let mut updated_row = lrow.clone();
+                                    if let Some(o) = updated_row.as_object_mut() {
+                                        o.insert("revision".to_string(), Value::String(saved_rev.clone()));
+                                        o.insert("generation".to_string(), Value::from(saved_gen));
+                                    }
+                                    rows_out.insert(sid.clone(), updated_row);
+                                    put_clean_shared_record(
+                                        &store,
+                                        sid,
+                                        &saved_c,
+                                        &saved_rev,
+                                        saved_gen,
+                                        epoch,
+                                        &cached_role,
+                                        k,
+                                    );
+                                    keys_out.insert(sid.clone(), (k.clone(), epoch));
+                                    if let Some(r) = cached_role.clone() {
+                                        roles_out.insert(sid.clone(), r);
+                                    }
+                                    contents_out.insert(sid.clone(), saved_c);
+                                    continue;
+                                }
+                                SharedSaveOutcome::LostAdoptCloud {
+                                    cloud,
+                                    revision: saved_rev,
+                                    generation: saved_gen,
+                                    overflow,
+                                    backup_path,
+                                    ..
+                                } => {
+                                    notices.push(format!(
+                                        "The waiting change to the shared list {short} could not be combined with changes made since, so it was not kept. This computer’s copy is in {backup_path}."
+                                    ));
+                                    if rescue_shared_overflow(
+                                        folder,
+                                        sid,
+                                        &short,
+                                        &cloud,
+                                        &overflow,
+                                        workspace,
+                                        now,
+                                        notices,
+                                    ) {
+                                        *rescue_ws_changed = true;
+                                    }
+                                    let mut updated_row = lrow.clone();
+                                    if let Some(o) = updated_row.as_object_mut() {
+                                        o.insert("revision".to_string(), Value::String(saved_rev.clone()));
+                                        o.insert("generation".to_string(), Value::from(saved_gen));
+                                    }
+                                    rows_out.insert(sid.clone(), updated_row);
+                                    put_clean_shared_record(
+                                        &store,
+                                        sid,
+                                        &cloud,
+                                        &saved_rev,
+                                        saved_gen,
+                                        epoch,
+                                        &cached_role,
+                                        k,
+                                    );
+                                    keys_out.insert(sid.clone(), (k.clone(), epoch));
+                                    if let Some(r) = cached_role.clone() {
+                                        roles_out.insert(sid.clone(), r);
+                                    }
+                                    contents_out.insert(sid.clone(), cloud);
+                                    continue;
+                                }
+                                SharedSaveOutcome::PendingKept { .. } => {
+                                    // Preserve existing pending + base record untouched and mark list unavailable
+                                    stuck_sids.insert(sid.clone());
+                                    continue;
+                                }
+                                SharedSaveOutcome::Refused42501 => {
+                                    store.remove(sid);
+                                    notices.push(format!(
+                                        "The server refused the changes to the shared list {short} that earlier commands left waiting on this computer, so they are not in the list. The list is read again with the next command."
+                                    ));
                                 }
                             }
                         }
@@ -885,18 +1760,15 @@ fn hydrate_shared_state(
                             if let Ok(clean) = read_shared_list(&raw_val, now) {
                                 keys_out.insert(sid.clone(), (k.clone(), epoch));
                                 content = Some(clean.clone());
-                                let prev_stamp = store.get(sid).map(|e| e.stamp);
-                                let _ = store.put(
+                                put_clean_shared_record(
+                                    &store,
                                     sid,
-                                    json!({
-                                        "content": clean,
-                                        "revision": rev,
-                                        "generation": dgen,
-                                        "epoch": epoch,
-                                        "role": cached_role,
-                                        "key": export_list_key(k),
-                                    }),
-                                    prev_stamp.as_deref(),
+                                    &clean,
+                                    rev,
+                                    dgen,
+                                    epoch,
+                                    &cached_role,
+                                    k,
                                 );
                             }
                         }
@@ -1040,7 +1912,146 @@ pub fn with_shared_lists(edited: &Workspace, full: &Workspace) -> Result<Workspa
         }
     }
     stamp_version(&mut out);
+    assert_workspace_limits(&out).map_err(|e| e.to_string())?;
+    if !validate_state(&out) {
+        return Err("The workspace is not valid. Nothing was changed.".to_string());
+    }
     Ok(out)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum ContainerTarget {
+    Workspace,
+    Shared(String),
+}
+
+struct PendingSharedSave {
+    sid: String,
+    short_lid: String,
+    lkey: Zeroizing<[u8; 32]>,
+    epoch: i64,
+    floor: i64,
+    prev_content: Value,
+    stamped: Value,
+    expected_rev: String,
+    expected_gen: u64,
+}
+
+enum CommitWsResult {
+    Uploaded,
+    OfflineTransient,
+    OfflineBlocked,
+}
+
+fn collect_task_containers(ws: &Workspace) -> HashMap<String, ContainerTarget> {
+    let mut map = HashMap::new();
+    for cat in &ws.categories {
+        for list in &cat.lists {
+            let target = match list.shared_id {
+                Some(ref sid) => ContainerTarget::Shared(sid.clone()),
+                None => ContainerTarget::Workspace,
+            };
+            for task in &list.tasks {
+                map.insert(task.id.clone(), target.clone());
+            }
+        }
+    }
+    map
+}
+
+fn ordered_upload_targets(
+    prev_board: &Workspace,
+    next_full: &Workspace,
+    to_save: &[PendingSharedSave],
+    ws_changed: bool,
+) -> (
+    Vec<ContainerTarget>,
+    HashMap<ContainerTarget, Vec<ContainerTarget>>,
+) {
+    let mut active: Vec<ContainerTarget> = to_save
+        .iter()
+        .map(|s| ContainerTarget::Shared(s.sid.clone()))
+        .collect();
+    if ws_changed {
+        active.push(ContainerTarget::Workspace);
+    }
+    let active_set: HashSet<ContainerTarget> = active.iter().cloned().collect();
+    let prev_locs = collect_task_containers(prev_board);
+    let next_locs = collect_task_containers(next_full);
+
+    let mut edges: HashMap<ContainerTarget, Vec<ContainerTarget>> = HashMap::new();
+    let mut indegree: HashMap<ContainerTarget, usize> =
+        active.iter().map(|t| (t.clone(), 0)).collect();
+
+    for (tid, dst) in &next_locs {
+        let Some(src) = prev_locs.get(tid) else {
+            continue;
+        };
+        if src == dst || !active_set.contains(dst) || !active_set.contains(src) {
+            continue;
+        }
+        // Upload destination `dst` BEFORE source `src`.
+        let list = edges.entry(dst.clone()).or_default();
+        if !list.contains(src) {
+            list.push(src.clone());
+            *indegree.entry(src.clone()).or_insert(0) += 1;
+        }
+    }
+
+    let mut queue: VecDeque<ContainerTarget> = active
+        .iter()
+        .filter(|t| indegree.get(*t).copied().unwrap_or(0) == 0)
+        .cloned()
+        .collect();
+    let mut ordered = Vec::with_capacity(active.len());
+    let mut visited: HashSet<ContainerTarget> = HashSet::new();
+
+    while let Some(node) = queue.pop_front() {
+        if !visited.insert(node.clone()) {
+            continue;
+        }
+        ordered.push(node.clone());
+        if let Some(children) = edges.get(&node) {
+            for dep in children {
+                if let Some(deg) = indegree.get_mut(dep) {
+                    *deg = deg.saturating_sub(1);
+                    if *deg == 0 {
+                        queue.push_back(dep.clone());
+                    }
+                }
+            }
+        }
+    }
+    for t in active {
+        if visited.insert(t.clone()) {
+            ordered.push(t);
+        }
+    }
+    (ordered, edges)
+}
+
+fn mark_downstream(
+    edges: &HashMap<ContainerTarget, Vec<ContainerTarget>>,
+    start: &ContainerTarget,
+    blocked: &mut HashSet<ContainerTarget>,
+) {
+    let mut q = VecDeque::new();
+    if let Some(children) = edges.get(start) {
+        for c in children {
+            if blocked.insert(c.clone()) {
+                q.push_back(c.clone());
+            }
+        }
+    }
+    while let Some(cur) = q.pop_front() {
+        if let Some(children) = edges.get(&cur) {
+            for c in children {
+                if blocked.insert(c.clone()) {
+                    q.push_back(c.clone());
+                }
+            }
+        }
+    }
 }
 
 fn board_image_folders(ws: &Workspace) -> HashMap<String, Vec<Option<String>>> {
@@ -1180,6 +2191,191 @@ impl OpenWorkspace {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn commit_workspace_target(
+        &mut self,
+        folder: &Path,
+        prev_split: &Workspace,
+        next_full: &Workspace,
+        is_blocked: bool,
+        now: i64,
+        sync_notes: &mut Vec<String>,
+        workspace_offline: &mut bool,
+    ) -> Result<CommitWsResult, String> {
+        let mut next_split = split_board(next_full).0;
+        stamp_version(&mut next_split);
+
+        let saved_rec = self.sync_record.clone();
+        if self.sync_record.pending.is_none() || self.sync_record.base.is_none() {
+            self.sync_record.base = self.sync_record.revision.clone().map(|rev| SyncBase {
+                revision: rev,
+                workspace: prev_split.clone(),
+            });
+        }
+        self.sync_record.workspace = next_split;
+        self.sync_record.pending = Some(random_uuid());
+
+        if is_blocked {
+            save_sync_record(folder, &self.account.id, &self.sync_record)?;
+            *workspace_offline = true;
+            sync_notes.push("Noticas could not be reached. The change is saved on this computer and uploads with the next command.".to_string());
+            return Ok(CommitWsResult::OfflineBlocked);
+        }
+
+        for attempt in 0..2 {
+            match upload_workspace_change(
+                &self.client,
+                &self.access_token,
+                &self.account.id,
+                &self.workspace_key,
+                &mut self.sync_record,
+            ) {
+                Ok(()) => {
+                    save_sync_record(folder, &self.account.id, &self.sync_record)?;
+                    return Ok(CommitWsResult::Uploaded);
+                }
+                Err(WorkspaceUploadError::Http(HttpError::Status { status: 409, .. }))
+                    if attempt == 0 =>
+                {
+                    match self
+                        .client
+                        .get_workspace_row(&self.access_token, &self.account.id)
+                    {
+                        Ok(Some(row)) => {
+                            let crev = row
+                                .get("revision")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string();
+                            let cct = row
+                                .get("ciphertext")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("");
+                            let (cws, cgen) = decrypt_workspace_snapshot(
+                                &self.workspace_key,
+                                &self.account.id,
+                                &crev,
+                                cct,
+                            )
+                            .map_err(|e| {
+                                self.sync_record = saved_rec.clone();
+                                e.to_string()
+                            })?;
+                            if self.sync_record.revision.is_some() && self.sync_record.base.is_none()
+                            {
+                                self.sync_record = SyncRecord {
+                                    workspace: cws,
+                                    revision: Some(crev),
+                                    generation: self.sync_record.generation.max(cgen),
+                                    pending: None,
+                                    sent: None,
+                                    base: None,
+                                };
+                                save_sync_record(folder, &self.account.id, &self.sync_record)?;
+                                return Err("The workspace was changed on another device at the same moment, in a way that could not be combined. Nothing was changed here. Run the command again.".to_string());
+                            }
+                            let base_ws = self
+                                .sync_record
+                                .base
+                                .as_ref()
+                                .map(|b| b.workspace.clone())
+                                .unwrap_or_else(|| initial_state(Some(&self.account.id)));
+                            match merge_workspace(
+                                &base_ws,
+                                &self.sync_record.workspace,
+                                &cws,
+                                &HashMap::new(),
+                                now,
+                            ) {
+                                MergeOutcome::Merged(merged) => {
+                                    self.sync_record.workspace = merged;
+                                    self.sync_record.revision = Some(crev.clone());
+                                    self.sync_record.generation =
+                                        self.sync_record.generation.max(cgen);
+                                    self.sync_record.base = Some(SyncBase {
+                                        revision: crev,
+                                        workspace: cws,
+                                    });
+                                    continue;
+                                }
+                                _ => {
+                                    self.sync_record = SyncRecord {
+                                        workspace: cws,
+                                        revision: Some(crev),
+                                        generation: self.sync_record.generation.max(cgen),
+                                        pending: None,
+                                        sent: None,
+                                        base: None,
+                                    };
+                                    save_sync_record(
+                                        folder,
+                                        &self.account.id,
+                                        &self.sync_record,
+                                    )?;
+                                    return Err("The workspace was changed on another device at the same moment, in a way that could not be combined. Nothing was changed here. Run the command again.".to_string());
+                                }
+                            }
+                        }
+                        Ok(None) => {
+                            self.sync_record = saved_rec;
+                            return Err("The workspace was changed on another device at the same moment, in a way that could not be combined. Nothing was changed here. Run the command again.".to_string());
+                        }
+                        Err(HttpError::Unreachable(_))
+                        | Err(HttpError::Status {
+                            status: 500..=599, ..
+                        }) => {
+                            save_sync_record(folder, &self.account.id, &self.sync_record)?;
+                            *workspace_offline = true;
+                            sync_notes.push("Noticas could not be reached. The change is saved on this computer and uploads with the next command.".to_string());
+                            return Ok(CommitWsResult::OfflineTransient);
+                        }
+                        Err(HttpError::Status {
+                            status: 401 | 403, ..
+                        }) => {
+                            self.sync_record = saved_rec;
+                            return Err("Your sign-in has expired. Run `noticas login` to sign in.".to_string());
+                        }
+                        Err(HttpError::Status { status, body }) => {
+                            self.sync_record = saved_rec;
+                            return Err(format!("Could not save workspace ({status}): {body}"));
+                        }
+                    }
+                }
+                Err(WorkspaceUploadError::Http(HttpError::Status { status: 409, .. })) => {
+                    self.sync_record = saved_rec;
+                    return Err("The workspace was changed on another device at the same moment, in a way that could not be combined. Nothing was changed here. Run the command again.".to_string());
+                }
+                Err(WorkspaceUploadError::Http(HttpError::Unreachable(_)))
+                | Err(WorkspaceUploadError::Http(HttpError::Status {
+                    status: 500..=599, ..
+                })) => {
+                    save_sync_record(folder, &self.account.id, &self.sync_record)?;
+                    *workspace_offline = true;
+                    sync_notes.push("Noticas could not be reached. The change is saved on this computer and uploads with the next command.".to_string());
+                    return Ok(CommitWsResult::OfflineTransient);
+                }
+                Err(WorkspaceUploadError::Limit(msg)) | Err(WorkspaceUploadError::Local(msg)) => {
+                    self.sync_record = saved_rec;
+                    return Err(msg);
+                }
+                Err(WorkspaceUploadError::Http(HttpError::Status {
+                    status: 401 | 403, ..
+                })) => {
+                    self.sync_record = saved_rec;
+                    return Err(
+                        "Your sign-in has expired. Run `noticas login` to sign in.".to_string(),
+                    );
+                }
+                Err(WorkspaceUploadError::Http(HttpError::Status { status, body })) => {
+                    self.sync_record = saved_rec;
+                    return Err(format!("Could not save workspace ({status}): {body}"));
+                }
+            }
+        }
+        self.sync_record = saved_rec;
+        Err("The workspace was changed on another device at the same moment, in a way that could not be combined. Nothing was changed here. Run the command again.".to_string())
+    }
+
     pub fn commit(&mut self, folder: &Path, next_visible: Workspace, restoring: bool) -> Result<Option<String>, String> {
         if !self.synced {
             return Err("Noticas could not be reached. Nothing was changed.".to_string());
@@ -1188,13 +2384,18 @@ impl OpenWorkspace {
         let prev_board = self.sync_record.workspace.clone();
         let prev_rems = pending_reminder_signature(&prev_board);
 
-        let next_full = if restoring {
+        let mut next_full = if restoring {
             restored_workspace(&next_visible, &prev_board).map_err(|e| e.to_string())?
         } else if scope.shared_lists {
             next_visible
         } else {
             with_shared_lists(&next_visible, &prev_board)?
         };
+
+        assert_workspace_limits(&next_full).map_err(|e| e.to_string())?;
+        if !validate_state(&next_full) {
+            return Err("The workspace is not valid. Nothing was changed.".to_string());
+        }
 
         if scope.shared_lists && !restoring {
             self.copy_moved_images(&prev_board, &next_full)?;
@@ -1210,268 +2411,292 @@ impl OpenWorkspace {
         let ids_map = short_ids(&next_full);
         let store = FileRecordStore::new(folder);
         let mut sync_notes: Vec<String> = Vec::new();
-        let mut shared_changed = false;
 
-        // 1. Save any modified shared lists via `noticas_save_shared_list`. Without scope shared on, no command
-        // could see or change them, so nothing of them is sent, whatever the board holds.
-        let shared_categories: &[noticas_core::model::Category] = if scope.shared_lists { &next_full.categories } else { &[] };
-        for cat in shared_categories {
-            for list in &cat.lists {
-                let Some(ref sid) = list.shared_id else {
-                    continue;
-                };
-                if list.unavailable.is_some() {
-                    continue;
+        // Collect modified writable shared lists (never during backup restore or for view-only lists)
+        let mut to_save: Vec<PendingSharedSave> = Vec::new();
+        if scope.shared_lists && !restoring {
+            for cat in &next_full.categories {
+                for list in &cat.lists {
+                    let Some(ref sid) = list.shared_id else {
+                        continue;
+                    };
+                    if list.unavailable.is_some() {
+                        continue;
+                    }
+                    let is_viewer = self
+                        .shared_list_roles
+                        .get(sid)
+                        .map(|r| r == "viewer")
+                        .unwrap_or(false)
+                        || list
+                            .shared
+                            .as_ref()
+                            .and_then(|s| s.get("viewer"))
+                            .and_then(|v| v.as_bool())
+                            == Some(true);
+                    if is_viewer {
+                        continue;
+                    }
+                    let (Some((lkey, epoch)), Some(prev_content)) = (
+                        self.shared_list_keys.get(sid).cloned(),
+                        self.shared_list_contents.get(sid).cloned(),
+                    ) else {
+                        continue;
+                    };
+                    let list_trash: Vec<_> = next_full
+                        .trash
+                        .iter()
+                        .filter(|e| e.shared.as_deref() == Some(sid.as_str()))
+                        .cloned()
+                        .collect();
+                    let stamped = stamp_shared_list(Some(&prev_content), list, &list_trash, now);
+                    if stamped == prev_content {
+                        continue;
+                    }
+                    let row = self.shared_list_rows.get(sid);
+                    let expected_rev = row
+                        .and_then(|r| r.get("revision"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let expected_gen = row
+                        .and_then(|r| r.get("generation"))
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(1);
+                    let floor = list
+                        .shared
+                        .as_ref()
+                        .and_then(|s| s.get("epoch"))
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(epoch);
+                    let short_lid = short_of(&ids_map, &list.id);
+                    to_save.push(PendingSharedSave {
+                        sid: sid.clone(),
+                        short_lid,
+                        lkey,
+                        epoch,
+                        floor,
+                        prev_content,
+                        stamped,
+                        expected_rev,
+                        expected_gen,
+                    });
                 }
-                let (Some((lkey, epoch)), Some(prev_content)) = (
-                    self.shared_list_keys.get(sid).cloned(),
-                    self.shared_list_contents.get(sid).cloned(),
-                ) else {
-                    continue;
-                };
-                let list_trash: Vec<_> = next_full
-                    .trash
-                    .iter()
-                    .filter(|e| e.shared.as_deref() == Some(sid.as_str()))
-                    .cloned()
-                    .collect();
-                let stamped = stamp_shared_list(Some(&prev_content), list, &list_trash, now);
-                if stamped == prev_content {
-                    continue;
-                }
-                shared_changed = true;
-                let short_lid = short_of(&ids_map, &list.id);
-                let row = self.shared_list_rows.get(sid);
-                let expected_rev = row
-                    .and_then(|r| r.get("revision"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
-                let next_gen = row
-                    .and_then(|r| r.get("generation"))
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(1)
-                    + 1;
-                let new_rev = random_uuid();
-                let ct = encrypt_shared_list(&lkey, sid, &new_rev, next_gen, epoch, &stamped)
-                    .map_err(|e| e.to_string())?;
-                match self.client.rpc(
-                    &self.access_token,
-                    "noticas_save_shared_list",
-                    &json!({
-                        "p_id": sid,
-                        "p_expected_revision": expected_rev,
-                        "p_new_revision": new_rev,
-                        "p_epoch": epoch,
-                        "p_ciphertext": ct,
-                    }),
-                ) {
-                    Ok(Value::Array(conflict_rows)) if !conflict_rows.is_empty() => {
-                        let crow = &conflict_rows[0];
-                        let crev = crow.get("revision").and_then(|v| v.as_str()).unwrap_or("");
-                        let cct = crow.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
-                        let cgen = crow.get("generation").and_then(|v| v.as_u64()).unwrap_or(next_gen);
-                        if let Ok((raw_cloud, _)) = decrypt_shared_list(&lkey, sid, crev, epoch, cct, epoch) {
-                            if let Ok(clean_cloud) = read_shared_list(&raw_cloud, now) {
-                                let merged = merge_shared_list(Some(&prev_content), &stamped, &clean_cloud, now);
-                                if let Some(mc) = merged.content {
-                                    let retry_rev = random_uuid();
-                                    let retry_ct = encrypt_shared_list(&lkey, sid, &retry_rev, cgen + 1, epoch, &mc)
-                                        .map_err(|e| e.to_string())?;
-                                    match self.client.rpc(
-                                        &self.access_token,
-                                        "noticas_save_shared_list",
-                                        &json!({
-                                            "p_id": sid,
-                                            "p_expected_revision": crev,
-                                            "p_new_revision": retry_rev,
-                                            "p_epoch": epoch,
-                                            "p_ciphertext": retry_ct,
-                                        }),
-                                    ) {
-                                        Ok(_) => {
-                                            self.shared_list_contents.insert(sid.clone(), mc.clone());
-                                            let prev_stamp = store.get(sid).map(|e| e.stamp);
-                                            let _ = store.put(
-                                                sid,
-                                                json!({
-                                                    "content": mc,
-                                                    "revision": retry_rev,
-                                                    "generation": cgen + 1,
-                                                    "epoch": epoch,
-                                                    "role": self.shared_list_roles.get(sid),
-                                                    "key": export_list_key(&lkey),
-                                                }),
-                                                prev_stamp.as_deref(),
-                                            );
-                                        }
-                                        Err(ref e) if is_not_allowed_error(e) => {
-                                            store.remove(sid);
-                                            return Err(format!(
-                                                "The server refused the change to the shared list {short_lid}, so it was not made. Anything else the command changed was saved."
-                                            ));
-                                        }
-                                        Err(e) => {
-                                            let prev_stamp = store.get(sid).map(|e| e.stamp);
-                                            let _ = store.put(
-                                                sid,
-                                                json!({
-                                                    "content": prev_content,
-                                                    "base": prev_content,
-                                                    "pending": stamped,
-                                                    "revision": expected_rev,
-                                                    "generation": next_gen.saturating_sub(1),
-                                                    "epoch": epoch,
-                                                    "role": self.shared_list_roles.get(sid),
-                                                    "key": export_list_key(&lkey),
-                                                }),
-                                                prev_stamp.as_deref(),
-                                            );
-                                            if e.is_unreachable() {
-                                                sync_notes.push(format!(
-                                                    "The change to the shared list {short_lid} is saved on this computer and uploads with the next command."
-                                                ));
-                                            } else {
-                                                sync_notes.push(format!(
-                                                    "The change to the shared list {short_lid} is saved on this computer, but the server did not take it now. It is tried again with the next command."
-                                                ));
-                                            }
-                                        }
-                                    }
-                                }
+            }
+        }
+
+        let prev_split = split_board(&prev_board).0;
+        let mut initial_next_split = split_board(&next_full).0;
+        stamp_version(&mut initial_next_split);
+        let ws_initially_changed = restoring || prev_split != initial_next_split;
+
+        let (ordered_targets, edges) =
+            ordered_upload_targets(&prev_board, &next_full, &to_save, ws_initially_changed);
+        let mut pending_map: HashMap<String, PendingSharedSave> =
+            to_save.into_iter().map(|s| (s.sid.clone(), s)).collect();
+        let mut blocked_downstream: HashSet<ContainerTarget> = HashSet::new();
+        let mut workspace_offline = false;
+        let mut workspace_dirty_from_overflow = false;
+        let mut ws_uploaded_split: Option<Workspace> = None;
+
+        for target in ordered_targets {
+            match target {
+                ContainerTarget::Shared(sid) => {
+                    let Some(ps) = pending_map.remove(&sid) else {
+                        continue;
+                    };
+                    let role = self.shared_list_roles.get(&sid).cloned();
+                    if blocked_downstream.contains(&ContainerTarget::Shared(sid.clone())) {
+                        put_pending_shared_record(
+                            &store,
+                            &sid,
+                            &ps.prev_content,
+                            &ps.stamped,
+                            &ps.expected_rev,
+                            ps.expected_gen,
+                            ps.epoch,
+                            &role,
+                            &ps.lkey,
+                        );
+                        sync_notes.push(format!(
+                            "The change to the shared list {} is saved on this computer and uploads with the next command.",
+                            ps.short_lid
+                        ));
+                        mark_downstream(&edges, &ContainerTarget::Shared(sid), &mut blocked_downstream);
+                        continue;
+                    }
+                    match save_shared_list_with_retry(
+                        &self.client,
+                        &self.access_token,
+                        folder,
+                        &sid,
+                        &ps.short_lid,
+                        &ps.lkey,
+                        ps.epoch,
+                        ps.floor,
+                        &ps.expected_rev,
+                        ps.expected_gen,
+                        Some(&ps.prev_content),
+                        &ps.stamped,
+                        &ps.stamped,
+                        now,
+                    ) {
+                        SharedSaveOutcome::Saved {
+                            content,
+                            revision,
+                            generation,
+                            overflow,
+                            clashes,
+                            ..
+                        } => {
+                            self.shared_list_contents.insert(sid.clone(), content.clone());
+                            let entry = self
+                                .shared_list_rows
+                                .entry(sid.clone())
+                                .or_insert_with(|| json!({}));
+                            if let Some(o) = entry.as_object_mut() {
+                                o.insert("revision".to_string(), Value::String(revision.clone()));
+                                o.insert("generation".to_string(), Value::from(generation));
+                            }
+                            put_clean_shared_record(
+                                &store,
+                                &sid,
+                                &content,
+                                &revision,
+                                generation,
+                                ps.epoch,
+                                &role,
+                                &ps.lkey,
+                            );
+                            if clashes > 0 {
+                                sync_notes.push(format!(
+                                    "Someone else changed the same item in the shared list {} while your edit was applying, so your text was kept in the trash to restore.",
+                                    ps.short_lid
+                                ));
+                            }
+                            if rescue_shared_overflow(
+                                folder,
+                                &sid,
+                                &ps.short_lid,
+                                &content,
+                                &overflow,
+                                &mut next_full,
+                                now,
+                                &mut sync_notes,
+                            ) {
+                                workspace_dirty_from_overflow = true;
                             }
                         }
-                    }
-                    Ok(_) => {
-                        self.shared_list_contents.insert(sid.clone(), stamped.clone());
-                        let prev_stamp = store.get(sid).map(|e| e.stamp);
-                        let _ = store.put(
-                            sid,
-                            json!({
-                                "content": stamped,
-                                "revision": new_rev,
-                                "generation": next_gen,
-                                "epoch": epoch,
-                                "role": self.shared_list_roles.get(sid),
-                                "key": export_list_key(&lkey),
-                            }),
-                            prev_stamp.as_deref(),
-                        );
-                    }
-                    Err(ref e) if is_not_allowed_error(e) => {
-                        store.remove(sid);
-                        return Err(format!(
-                            "The server refused the change to the shared list {short_lid}, so it was not made. Anything else the command changed was saved."
-                        ));
-                    }
-                    Err(e) => {
-                        let prev_stamp = store.get(sid).map(|e| e.stamp);
-                        let _ = store.put(
-                            sid,
-                            json!({
-                                "content": prev_content,
-                                "base": prev_content,
-                                "pending": stamped,
-                                "revision": expected_rev,
-                                "generation": next_gen.saturating_sub(1),
-                                "epoch": epoch,
-                                "role": self.shared_list_roles.get(sid),
-                                "key": export_list_key(&lkey),
-                            }),
-                            prev_stamp.as_deref(),
-                        );
-                        if e.is_unreachable() {
-                            sync_notes.push(format!(
-                                "The change to the shared list {short_lid} is saved on this computer and uploads with the next command."
+                        SharedSaveOutcome::LostAdoptCloud {
+                            cloud,
+                            revision,
+                            generation,
+                            overflow,
+                            backup_path,
+                            ..
+                        } => {
+                            self.shared_list_contents.insert(sid.clone(), cloud.clone());
+                            put_clean_shared_record(
+                                &store,
+                                &sid,
+                                &cloud,
+                                &revision,
+                                generation,
+                                ps.epoch,
+                                &role,
+                                &ps.lkey,
+                            );
+                            if rescue_shared_overflow(
+                                folder,
+                                &sid,
+                                &ps.short_lid,
+                                &cloud,
+                                &overflow,
+                                &mut next_full,
+                                now,
+                                &mut sync_notes,
+                            ) {
+                                let base_ref = ws_uploaded_split.as_ref().unwrap_or(&prev_split);
+                                let _ = self.commit_workspace_target(
+                                    folder,
+                                    base_ref,
+                                    &next_full,
+                                    false,
+                                    now,
+                                    &mut sync_notes,
+                                    &mut workspace_offline,
+                                );
+                            }
+                            return Err(format!(
+                                "The shared list {} was changed on another device at the same moment, in a way that could not be combined. This computer’s copy is in {backup_path}. Run the command again.",
+                                ps.short_lid
                             ));
-                        } else {
-                            sync_notes.push(format!(
-                                "The change to the shared list {short_lid} is saved on this computer, but the server did not take it now. It is tried again with the next command."
+                        }
+                        SharedSaveOutcome::PendingKept { message } => {
+                            put_pending_shared_record(
+                                &store,
+                                &sid,
+                                &ps.prev_content,
+                                &ps.stamped,
+                                &ps.expected_rev,
+                                ps.expected_gen,
+                                ps.epoch,
+                                &role,
+                                &ps.lkey,
+                            );
+                            sync_notes.push(message);
+                            mark_downstream(
+                                &edges,
+                                &ContainerTarget::Shared(sid),
+                                &mut blocked_downstream,
+                            );
+                        }
+                        SharedSaveOutcome::Refused42501 => {
+                            store.remove(&sid);
+                            return Err(format!(
+                                "The server refused the change to the shared list {}, so it was not made. Anything else the command changed was saved.",
+                                ps.short_lid
                             ));
+                        }
+                    }
+                }
+                ContainerTarget::Workspace => {
+                    let res = self.commit_workspace_target(
+                        folder,
+                        &prev_split,
+                        &next_full,
+                        blocked_downstream.contains(&ContainerTarget::Workspace),
+                        now,
+                        &mut sync_notes,
+                        &mut workspace_offline,
+                    )?;
+                    match res {
+                        CommitWsResult::Uploaded => {
+                            ws_uploaded_split = Some(self.sync_record.workspace.clone());
+                        }
+                        CommitWsResult::OfflineTransient | CommitWsResult::OfflineBlocked => {
+                            mark_downstream(
+                                &edges,
+                                &ContainerTarget::Workspace,
+                                &mut blocked_downstream,
+                            );
                         }
                     }
                 }
             }
         }
 
-        // 2. Split personal workspace pointers from hydrated shared lists
-        let prev_split = split_board(&prev_board).0;
-        let mut next_split = split_board(&next_full).0;
-        stamp_version(&mut next_split);
-
-        // Compare split personal workspaces ignoring cached name/kind on shared list pointers
-        let workspace_changed = restoring || !shared_changed || prev_split != next_split;
-        let mut workspace_offline = false;
-
-        if workspace_changed {
-            self.sync_record.base = self.sync_record.revision.clone().map(|rev| SyncBase {
-                revision: rev,
-                workspace: prev_split,
-            });
-            self.sync_record.workspace = next_split;
-            self.sync_record.pending = Some(random_uuid());
-
-            let mut uploaded = false;
-            for attempt in 0..2 {
-                match upload_workspace_change(
-                    &self.client,
-                    &self.access_token,
-                    &self.account.id,
-                    &self.workspace_key,
-                    &mut self.sync_record,
-                ) {
-                    Ok(()) => {
-                        save_sync_record(folder, &self.account.id, &self.sync_record)?;
-                        uploaded = true;
-                        break;
-                    }
-                    Err(HttpError::Status { status: 409, .. }) if attempt == 0 => {
-                        if let Ok(Some(row)) = self.client.get_workspace_row(&self.access_token, &self.account.id) {
-                            let crev = row.get("revision").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                            let cct = row.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
-                            let (cws, cgen) = decrypt_workspace_snapshot(&self.workspace_key, &self.account.id, &crev, cct)
-                                .map_err(|e| e.to_string())?;
-                            let base_ws = self
-                                .sync_record
-                                .base
-                                .as_ref()
-                                .map(|b| b.workspace.clone())
-                                .unwrap_or_else(|| noticas_core::model::initial_state(Some(&self.account.id)));
-                            match merge_workspace(&base_ws, &self.sync_record.workspace, &cws, &HashMap::new(), now) {
-                                MergeOutcome::Merged(merged) => {
-                                    self.sync_record.workspace = merged;
-                                    self.sync_record.revision = Some(crev);
-                                    self.sync_record.generation = self.sync_record.generation.max(cgen);
-                                    continue;
-                                }
-                                _ => {
-                                    // Drop pending and adopt cloud snapshot so next command works cleanly
-                                    self.sync_record.workspace = cws;
-                                    self.sync_record.revision = Some(crev);
-                                    self.sync_record.generation = self.sync_record.generation.max(cgen);
-                                    self.sync_record.pending = None;
-                                    self.sync_record.sent = None;
-                                    self.sync_record.base = None;
-                                    save_sync_record(folder, &self.account.id, &self.sync_record)?;
-                                    return Err("The workspace was changed on another device at the same moment, in a way that could not be combined. Nothing was changed here. Run the command again.".to_string());
-                                }
-                            }
-                        }
-                    }
-                    Err(HttpError::Unreachable(_)) | Err(HttpError::Status { status: 500..=599, .. }) => {
-                        save_sync_record(folder, &self.account.id, &self.sync_record)?;
-                        workspace_offline = true;
-                        sync_notes.push("Noticas could not be reached. The change is saved on this computer and uploads with the next command.".to_string());
-                        uploaded = true;
-                        break;
-                    }
-                    Err(HttpError::Status { status, body }) => {
-                        return Err(format!("Could not save workspace ({status}): {body}"));
-                    }
-                }
-            }
-            if !uploaded {
-                return Err("The workspace was changed on another device at the same moment, in a way that could not be combined. Nothing was changed here. Run the command again.".to_string());
-            }
+        if workspace_dirty_from_overflow {
+            let base_split = ws_uploaded_split.as_ref().unwrap_or(&prev_split);
+            self.commit_workspace_target(
+                folder,
+                base_split,
+                &next_full,
+                false,
+                now,
+                &mut sync_notes,
+                &mut workspace_offline,
+            )?;
         }
 
         // 3. Publish reminder schedule if reminders changed on the full board (own + shared lists)

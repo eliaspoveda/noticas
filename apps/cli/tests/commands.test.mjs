@@ -202,3 +202,29 @@ test('deleting into trash, restoring and trash limit note', async t => {
   assert.equal((await run('restore')).code, 0);
   assert.equal((await run('show', 'draft')).json.title, 'Draft the brief');
 });
+
+test('oversized titles/details and invalid reminder options return errors instead of truncating or dropping', async t => {
+  const { run, readState } = await setupWorkspace(t);
+  const longTitle = 'a'.repeat(1025);
+  const longDetails = 'b'.repeat(10001);
+
+  for (const argv of [
+    ['task', 'add', 'today', longTitle],
+    ['task', 'add', 'today', 'Valid', '--details', longDetails],
+    ['task', 'add', '--subtask-of', 'draft', longTitle],
+    ['task', 'edit', 'draft', '--title', longTitle],
+    ['task', 'edit', 'draft', '--details', longDetails],
+    ['task', 'add', 'today', 'Bad every', '--date', '2027-01-01', '--every', '1000'],
+    ['task', 'add', 'today', 'Bad count', '--date', '2027-01-01', '--count', '1000'],
+    ['task', 'add', 'today', 'Bad weekdays unit', '--date', '2027-01-01', '--unit', 'day', '--weekdays', 'mon'],
+    ['task', 'add', 'today', 'Dup weekdays', '--date', '2027-01-01', '--weekdays', 'mon,mon'],
+    ['task', 'remind', 'draft', '2027-01-01', '--every', '1000'],
+    ['task', 'remind', 'draft', '2027-01-01', '--unit', 'month', '--weekdays', 'mon'],
+  ]) {
+    const res = await run(...argv);
+    assert.equal(res.code, 1, `expected failure for: ${argv.join(' ')}`);
+  }
+
+  assert.deepEqual(titles(readState(), 'today'), ['Draft the brief', 'Review the brief']);
+  assert.equal(task(readState(), 'draft').reminder, undefined);
+});

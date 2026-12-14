@@ -3,6 +3,7 @@
 // adding, renaming, moving and reordering its lists, stay in the apps.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { decryptWorkspaceSnapshot, validateState } from '../../../packages/core/src/core.js';
 import { sharedListsServer } from '../../../packages/board/tests/shared-lists-server.mjs';
 import { device } from '../../../packages/board/tests/shared-lists-devices.mjs';
 import { attachSharedListsHttp } from './http-supabase-mock.mjs';
@@ -24,7 +25,7 @@ async function sharedHome(t) {
   for (let turn = 0; turn < 2; turn++) await his.round();
   const [her, him] = await Promise.all([http.computer(pat), http.computer(sam)]);
   for (const cli of [her, him]) assert.equal((await cli.answering('yes', 'scope', 'shared', 'on')).code, 0);
-  return { server, pat, sam, hers, his, her, him, categoryId };
+  return { server, http, pat, sam, hers, his, her, him, categoryId };
 }
 const home = shown => shown.categories.find(category => category.shared);
 const names = category => category.lists.map(list => list.name);
@@ -116,4 +117,56 @@ test('a list deleted from a category before it was shared is not restored into i
   assert.match(restored.err, new RegExp(`The shared category ${category.id} is shared with other people, so here only the tasks and notes in its lists can be changed`));
   assert.deepEqual(names(home((await her.run('show')).json)), ['Groceries']);
   assert.equal(held(server, categoryId), before);
+});
+
+test('hydrate_shared_state preserves personal lists inside a shared category across unrelated CLI writes', async t => {
+  const { server, http, pat, hers, his, her } = await sharedHome(t);
+  const homeCat = hers.category('Home');
+  // Simulate an unpromoted personal list waiting inside the shared category (e.g. category update failed while personal workspace saved)
+  hers.act({ type: 'list.add', categoryId: homeCat.id, id: 'draft-own', name: 'Draft Own' });
+  hers.act({ type: 'task.add', categoryId: homeCat.id, listId: 'draft-own', id: 'draft-task', title: 'Draft Task' });
+  server.failure = call => (call.rpc === 'noticas_save_shared_category' || call.rpc === 'noticas_create_category_list')
+    ? { message: 'Failed to fetch' }
+    : undefined;
+  await hers.round();
+
+  // Verify with scope shared on AND scope shared off (an unrelated personal edit must not drop Draft Own!)
+  const shownOn = (await her.run('show')).json;
+  const sharedCatOn = shownOn.categories.find(c => c.shared);
+  assert.ok(sharedCatOn.lists.some(l => l.name === 'Draft Own'), 'personal list in shared category stays visible');
+
+  const offCli = await http.computer(pat);
+  const ownList = (await offCli.run('show')).json.categories.find(c => !c.shared).lists[0];
+  assert.equal((await offCli.run('task', 'add', ownList.id, 'Unrelated own task')).code, 0);
+
+  const row = server.tables.noticas_workspaces.find(r => r.user_id === pat.id);
+  const snap = await decryptWorkspaceSnapshot(pat.workspaceKey, pat.id, row);
+  const cloudCat = snap.workspace.categories.find(c => c.sharedCategoryId);
+  assert.ok(cloudCat.lists.some(l => !l.sharedId && l.name === 'Draft Own'), 'Draft Own must remain in cloud workspace');
+
+  // When Pat's app device syncs with server healthy and finishes promotion, Draft Own and Draft Task reach Sam
+  server.failure = null;
+  await hers.round();
+  await his.round();
+  assert.ok(his.list('Draft Own'), 'personal list inside shared category survived CLI write and promoted');
+  assert.deepEqual(his.titles('Draft Own'), ['Draft Task']);
+});
+
+test('with_shared_lists enforces CATEGORY_LIMIT (25) when shared categories are hidden by scope shared off', async t => {
+  const { server, http, pat, hers } = await sharedHome(t);
+  // hers has 3 starter + 1 shared (Home) = 4 categories; add 21 more personal categories -> 25 total
+  for (let i = 0; i < 21; i++) {
+    hers.act({ type: 'category.add', id: `extra-cat-${i}`, name: `Extra ${i}` });
+  }
+  await hers.round();
+
+  const offCli = await http.computer(pat);
+  const res = await offCli.run('category', 'add', 'Number 26');
+  assert.equal(res.code, 1, 'must reject adding a 26th category when shared category is hidden');
+  assert.match(res.err, /25 categories/);
+
+  const row = server.tables.noticas_workspaces.find(r => r.user_id === pat.id);
+  const snap = await decryptWorkspaceSnapshot(pat.workspaceKey, pat.id, row);
+  assert.equal(snap.workspace.categories.length, 25);
+  assert.ok(validateState(structuredClone(snap.workspace)));
 });

@@ -3,7 +3,7 @@
 // engine, which saves each shared list on its own.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { encryptImage, newImage } from '../../../packages/core/src/core.js';
 import { sharedListsServer } from '../../../packages/board/tests/shared-lists-server.mjs';
@@ -406,4 +406,312 @@ test('a refusal of changes that an earlier command left waiting is said, and the
   assert.equal((await cli.run('task', 'add', groceries.id, 'Jam')).code, 0);
   await theirs.round();
   assert.deepEqual(theirs.titles('Groceries'), ['Jam', 'milk', 'eggs']);
+});
+
+function readListRecord(cli, sid) {
+  return JSON.parse(readFileSync(join(cli.folder, 'lists', `${sid}.json`), 'utf8'));
+}
+
+test('flushing pending shared-list edits merges with concurrent server changes instead of blindly overwriting', async t => {
+  const { server, theirs, cli } = await sharedWithSam(t);
+  await cli.answering('yes', 'scope', 'shared', 'on');
+  const groceries = lists((await cli.run('show')).json).find(each => each.shared);
+
+  failingSaves(server, { message: 'Failed to fetch' });
+  const queued = await cli.run('task', 'add', groceries.id, 'Butter');
+  assert.equal(queued.code, 0, queued.err);
+  server.failure = null;
+
+  // Collaborator advances the shared list while CLI's edit is pending
+  theirs.act({ type: 'task.add', categoryId: theirs.board.categories[0].id, listId: theirs.list('Groceries').id, id: 'cheese', title: 'Cheese' });
+  await theirs.round();
+
+  assert.equal((await cli.run('show')).code, 0);
+  await theirs.round();
+  const titles = theirs.titles('Groceries').slice().sort();
+  assert.deepEqual(titles, ['Butter', 'Cheese', 'eggs', 'milk']);
+});
+
+test('failed conflict retry and encrypt failure during hydrate_shared_state preserve pending edits and base', async t => {
+  const { server, list, theirs, cli } = await sharedWithSam(t);
+  await cli.answering('yes', 'scope', 'shared', 'on');
+  const groceries = lists((await cli.run('show')).json).find(each => each.shared);
+
+  // Leave 'Butter' pending locally at R1
+  failingSaves(server, { message: 'Failed to fetch' });
+  assert.equal((await cli.run('task', 'add', groceries.id, 'Butter')).code, 0);
+  server.failure = null;
+
+  // Pat makes R2 ('Cheese') and R3 ('Yogurt')
+  const patCat = theirs.board.categories[0].id;
+  const patList = theirs.list('Groceries').id;
+  theirs.act({ type: 'task.add', categoryId: patCat, listId: patList, id: 'cheese', title: 'Cheese' });
+  await theirs.round();
+  const rowR2 = { ...server.tables.noticas_shared_lists.find(r => r.id === list.id) };
+
+  theirs.act({ type: 'task.add', categoryId: patCat, listId: patList, id: 'yogurt', title: 'Yogurt' });
+  await theirs.round();
+  const rowR3 = { ...server.tables.noticas_shared_lists.find(r => r.id === list.id) };
+
+  // Rewind server row to R2 for GET, then on 1st RPC swap to R3 (causing CAS conflict) and fail the 2nd RPC (retry) with 500
+  const liveRow = server.tables.noticas_shared_lists.find(r => r.id === list.id);
+  Object.assign(liveRow, rowR2);
+  let rpcCount = 0;
+  server.failure = call => {
+    if (call.rpc !== 'noticas_save_shared_list') return undefined;
+    rpcCount++;
+    if (rpcCount === 1) {
+      Object.assign(liveRow, rowR3);
+      return undefined;
+    }
+    return { status: 500, message: 'Server error' };
+  };
+
+  const duringFail = await cli.run('show');
+  assert.equal(duringFail.code, 0);
+  const keptRec = readListRecord(cli, list.id).record;
+  assert.ok(keptRec.pending, 'pending must be preserved on failed conflict retry');
+  assert.ok(keptRec.base, 'base must be preserved on failed conflict retry');
+
+  // Also check encrypt_shared_list failure (generation at MAX_WORKSPACE_GENERATION) keeps pending & base
+  server.failure = null;
+  const savedGen = liveRow.generation;
+  liveRow.generation = 999_999_999_999_999;
+  await cli.run('show');
+  assert.ok(readListRecord(cli, list.id).record.pending, 'pending must be preserved when encrypt_shared_list fails');
+
+  // Restore server generation and flush cleanly
+  liveRow.generation = savedGen;
+  assert.equal((await cli.run('show')).code, 0);
+  await theirs.round();
+  assert.deepEqual(theirs.titles('Groceries').slice().sort(), ['Butter', 'Cheese', 'Yogurt', 'eggs', 'milk']);
+});
+
+test('shared-list conflict retries check empty array response, preserve pending on corrupt retry row, and rescue overflow', async t => {
+  // 1. Second HTTP 200 CAS conflict in commit() and in hydrate_shared_state(), plus corrupt conflict row
+  {
+    const { server, list, theirs, cli } = await sharedWithSam(t);
+    await cli.answering('yes', 'scope', 'shared', 'on');
+    const groceries = lists((await cli.run('show')).json).find(each => each.shared);
+
+    const patCat = theirs.board.categories[0].id;
+    const patList = theirs.list('Groceries').id;
+    const liveRow = server.tables.noticas_shared_lists.find(r => r.id === list.id);
+    const rowR1 = { ...liveRow };
+
+    theirs.act({ type: 'task.add', categoryId: patCat, listId: patList, id: 'honey', title: 'Honey' });
+    await theirs.round();
+    const rowR2 = { ...liveRow };
+
+    theirs.act({ type: 'task.add', categoryId: patCat, listId: patList, id: 'tea', title: 'Tea' });
+    await theirs.round();
+    const rowR3 = { ...liveRow };
+
+    // Rewind to R1; during commit's 1st RPC advance to R2, and during commit's retry RPC advance to R3 (second HTTP 200 CAS conflict!)
+    Object.assign(liveRow, rowR1);
+    let rpcCount = 0;
+    server.failure = call => {
+      if (call.rpc !== 'noticas_save_shared_list') return undefined;
+      rpcCount++;
+      if (rpcCount === 1) Object.assign(liveRow, rowR2);
+      else if (rpcCount === 2) Object.assign(liveRow, rowR3);
+      return undefined;
+    };
+
+    const addJam = await cli.run('task', 'add', groceries.id, 'Jam');
+    assert.equal(addJam.code, 0, addJam.err);
+    assert.match(addJam.json.sync || '', /saved on this computer/);
+    assert.ok(readListRecord(cli, list.id).record.pending, 'second HTTP 200 conflict must keep pending');
+
+    // Now test second HTTP 200 conflict during hydrate_shared_state flush too
+    theirs.act({ type: 'task.add', categoryId: patCat, listId: patList, id: 'cocoa', title: 'Cocoa' });
+    await theirs.round();
+    const rowR4 = { ...liveRow };
+    theirs.act({ type: 'task.add', categoryId: patCat, listId: patList, id: 'nutmeg', title: 'Nutmeg' });
+    await theirs.round();
+    const rowR5 = { ...liveRow };
+    Object.assign(liveRow, rowR3);
+    let flushCount = 0;
+    server.failure = call => {
+      if (call.rpc !== 'noticas_save_shared_list') return undefined;
+      flushCount++;
+      if (flushCount === 1) Object.assign(liveRow, rowR4);
+      else if (flushCount === 2) Object.assign(liveRow, rowR5);
+      return undefined;
+    };
+    await cli.run('show');
+    assert.ok(readListRecord(cli, list.id).record.pending, 'second HTTP 200 conflict in hydrate_shared_state must keep pending');
+    server.failure = null;
+    assert.equal((await cli.run('show')).code, 0);
+    await theirs.round();
+    assert.deepEqual(theirs.titles('Groceries').slice().sort(), ['Cocoa', 'Honey', 'Jam', 'Nutmeg', 'Tea', 'eggs', 'milk']);
+
+    // Corrupt conflict row returned on commit() must preserve pending rather than silently dropping the edit
+    const savedValid = { ...liveRow };
+    let corruptOnce = false;
+    server.failure = call => {
+      if (call.rpc !== 'noticas_save_shared_list' || corruptOnce) return undefined;
+      corruptOnce = true;
+      liveRow.revision = '00000000-0000-4000-8000-000000000bad';
+      liveRow.ciphertext = 'v2.1.bad.bad';
+      return undefined;
+    };
+    const addFlour = await cli.run('task', 'add', groceries.id, 'Flour');
+    assert.equal(addFlour.code, 0, addFlour.err);
+    assert.ok(readListRecord(cli, list.id).record.pending, 'corrupt conflict row must keep pending');
+    Object.assign(liveRow, savedValid);
+    server.failure = null;
+    assert.equal((await cli.run('show')).code, 0);
+    await theirs.round();
+    assert.ok(theirs.titles('Groceries').includes('Flour'));
+  }
+
+  // 2. merged.overflow in commit() and in hydrate_shared_state() rescues added tasks into a personal list
+  {
+    const initial499 = Array.from({ length: 499 }, (_, i) => task(`item-${i}`));
+    const { server, list, app, theirs, cli } = await sharedWithSam(t, { tasks: initial499 });
+    await cli.answering('yes', 'scope', 'shared', 'on');
+    const groceries = lists((await cli.run('show')).json).find(each => each.shared);
+
+    const patCat = theirs.board.categories[0].id;
+    const patList = theirs.list('Groceries').id;
+    const liveRow = server.tables.noticas_shared_lists.find(r => r.id === list.id);
+    const row499 = { ...liveRow };
+
+    // Pat adds item #500
+    theirs.act({ type: 'task.add', categoryId: patCat, listId: patList, id: 'item-500', title: 'Item 500' });
+    await theirs.round();
+    const row500 = { ...liveRow };
+
+    // Rewind to 499 for open_workspace, then swap to 500 on commit's save RPC
+    Object.assign(liveRow, row499);
+    let injected = false;
+    server.failure = call => {
+      if (call.rpc === 'noticas_save_shared_list' && !injected) {
+        injected = true;
+        Object.assign(liveRow, row500);
+      }
+      return undefined;
+    };
+    const overflowRes = await cli.run('task', 'add', groceries.id, 'Overflow Commit');
+    assert.equal(overflowRes.code, 0, overflowRes.err);
+    server.failure = null;
+
+    const shownAfterCommit = (await cli.run('show')).json;
+    const ownOverflow = lists(shownAfterCommit).filter(l => !l.shared && l.name === 'Groceries');
+    assert.ok(ownOverflow.some(l => l.tasks.some(x => x.title === 'Overflow Commit')), 'overflow task from commit rescued to personal list');
+    await app.round();
+    assert.ok(app.board.categories.flatMap(c => c.lists).some(l => !l.sharedId && l.tasks.some(x => x.title === 'Overflow Commit')));
+
+    // Also test overflow during hydrate_shared_state flush of offline pending edit
+    Object.assign(liveRow, row499);
+    assert.equal((await cli.run('show')).code, 0);
+    failingSaves(server, { message: 'Failed to fetch' });
+    assert.equal((await cli.run('task', 'add', groceries.id, 'Overflow Hydrate')).code, 0);
+    server.failure = null;
+    Object.assign(liveRow, row500);
+
+    const shownAfterHydrate = (await cli.run('show')).json;
+    const allPersonal = lists(shownAfterHydrate).filter(l => !l.shared);
+    assert.ok(allPersonal.some(l => (l.tasks || l.notes || []).some(x => x.title === 'Overflow Hydrate')), 'overflow task from hydrate rescued to personal list');
+  }
+});
+
+test('cross-container task move uploads destination before source so partial failure never deletes moved items', async t => {
+  // 1. Shared -> Personal where workspace PATCH fails
+  {
+    const { server, theirs, cli } = await sharedWithSam(t);
+    await cli.answering('yes', 'scope', 'shared', 'on');
+    const shown = (await cli.run('show')).json;
+    const own = lists(shown).find(each => !each.shared);
+    const groceries = lists(shown).find(each => each.shared);
+    const milk = groceries.tasks.find(x => x.title === 'milk');
+
+    server.failure = call => call.table === 'noticas_workspaces' && call.kind === 'update'
+      ? { code: '42501', message: 'Workspace update refused' }
+      : undefined;
+    const moved = await cli.run('task', 'move', milk.id, '--list', own.id);
+    assert.equal(moved.code, 1);
+    server.failure = null;
+
+    await theirs.round();
+    assert.deepEqual(theirs.titles('Groceries'), ['milk', 'eggs'], 'milk must remain in shared list after workspace failure');
+    const cliGroceries = lists((await cli.run('show')).json).find(each => each.shared);
+    assert.ok(cliGroceries.tasks.some(x => x.title === 'milk'));
+  }
+
+  // 2. Shared A -> Shared B where Shared B fails with 42501
+  {
+    const server = sharedListsServer();
+    const http = await attachSharedListsHttp(t, server);
+    const [pat, sam] = await Promise.all([server.account('pat@example.com'), server.account('sam@example.com')]);
+    const listA = await makeSharedList(server, pat, [sam], { name: 'ListA', tasks: [task('alpha')] });
+    const listB = await makeSharedList(server, pat, [sam], { name: 'ListB', tasks: [task('beta')] });
+    const app = await device(t, server, sam);
+    pin(app, listA);
+    pin(app, listB);
+    await app.round();
+    const theirs = await device(t, server, pat);
+    pin(theirs, listA);
+    pin(theirs, listB);
+    await theirs.round();
+
+    const cli = await http.computer(sam);
+    await cli.answering('yes', 'scope', 'shared', 'on');
+    const shown = (await cli.run('show')).json;
+    const cliA = lists(shown).find(l => l.name === 'ListA');
+    const cliB = lists(shown).find(l => l.name === 'ListB');
+
+    server.failure = call => call.rpc === 'noticas_save_shared_list' && call.args.p_id === listB.id
+      ? { code: '42501', message: 'Not allowed' }
+      : undefined;
+    const moved = await cli.run('task', 'move', cliA.tasks[0].id, '--list', cliB.id);
+    assert.equal(moved.code, 1);
+    server.failure = null;
+
+    await theirs.round();
+    assert.deepEqual(theirs.titles('ListA'), ['alpha'], 'alpha must remain in ListA when destination ListB fails');
+  }
+});
+
+test('viewer reminder, unrelated personal edits, and backup restore do not upload shared lists that hold trash', async t => {
+  // 1. Viewer on a shared list with trash can set personal reminders without 42501
+  {
+    const { server, list, theirs, cli } = await sharedWithSam(t, { role: 'viewer' });
+    const patCat = theirs.board.categories[0].id;
+    const patList = theirs.list('Groceries').id;
+    theirs.act({ type: 'task.add', categoryId: patCat, listId: patList, id: 'old-item', title: 'Old item' });
+    theirs.act({ type: 'task.delete', categoryId: patCat, listId: patList, taskId: 'old-item' });
+    await theirs.round();
+
+    await cli.answering('yes', 'scope', 'shared', 'on');
+    const groceries = lists((await cli.run('show')).json).find(each => each.shared);
+    const savesBefore = listSaves(server, list.id);
+    const rem = await cli.run('task', 'remind', groceries.tasks[0].id, '2031-05-06');
+    assert.equal(rem.code, 0, rem.err);
+    assert.equal(listSaves(server, list.id), savesBefore);
+  }
+
+  // 2. Editor on a shared list with trash does not upload shared list on personal task add or backup restore
+  {
+    const { server, list, theirs, cli } = await sharedWithSam(t, { role: 'editor' });
+    const patCat = theirs.board.categories[0].id;
+    const patList = theirs.list('Groceries').id;
+    theirs.act({ type: 'task.add', categoryId: patCat, listId: patList, id: 'old-item', title: 'Old item' });
+    theirs.act({ type: 'task.delete', categoryId: patCat, listId: patList, taskId: 'old-item' });
+    await theirs.round();
+
+    await cli.answering('yes', 'scope', 'shared', 'on');
+    const own = lists((await cli.run('show')).json).find(each => !each.shared);
+    const savesBefore = listSaves(server, list.id);
+
+    assert.equal((await cli.run('task', 'add', own.id, 'Personal task')).code, 0);
+    assert.equal(listSaves(server, list.id), savesBefore, 'unrelated personal edit must not upload shared list');
+
+    const backupFile = join(cli.folder, 'bkp.zip');
+    assert.equal((await cli.run('backup', backupFile)).code, 0);
+    assert.ok(existsSync(backupFile));
+    assert.equal((await cli.run('backup', 'restore', backupFile)).code, 0);
+    assert.equal(listSaves(server, list.id), savesBefore, 'backup restore must not upload shared list');
+  }
 });

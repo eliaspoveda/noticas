@@ -1,12 +1,18 @@
 pub mod client;
 pub mod helpers;
+pub mod sync;
 pub mod wire;
 
 pub use client::{HttpError, SupabaseClient, DEFAULT_PUBLISHABLE_KEY, DEFAULT_SUPABASE_URL};
 pub use helpers::{
     check_cas_rpc, format_share_http_error, is_category_limit_error, is_not_allowed_error,
-    is_retryable_rotation_error, open_account_key_bundle_from_session, open_member_category_grant,
+    is_retryable_rotation_error, open_account_key_bundle_from_session,
+    open_category_grant_from_row, open_list_grant_from_row, open_member_category_grant,
     open_member_list_grant, timestamp_ms, AccountKeyBundle,
+};
+pub use sync::{
+    cas_save_shared_category, cas_save_shared_list, decrypt_and_read_category_row,
+    decrypt_and_read_list_row, DecryptedRow, MAX_CAS_RETRIES,
 };
 pub use wire::{
     CasSaveResult, CategoryMemberRow, HandedOverPin, ListMemberRow, ShareAction,
@@ -287,5 +293,289 @@ mod tests {
             let parsed: ShareAction = serde_json::from_value(input).unwrap();
             assert_eq!(parsed, expected);
         }
+    }
+
+    #[test]
+    fn open_list_grant_from_row_handles_normal_and_handed_over_pins() {
+        use noticas_core::crypto::{
+            new_account_key_pair, new_signing_key_pair, new_workspace_key,
+            open_account_private_key, open_signing_private_key,
+        };
+        use noticas_core::shared_crypto::{make_list_grant, new_list_key, GrantKind, GrantSubject};
+
+        let owner_ws = new_workspace_key();
+        let owner_sign_pair = new_signing_key_pair(&owner_ws).unwrap();
+        let owner_sign_sk = open_signing_private_key(
+            &owner_ws,
+            &owner_sign_pair.public_key,
+            &owner_sign_pair.private_key,
+        )
+        .unwrap();
+
+        let prev_ws = new_workspace_key();
+        let prev_sign_pair = new_signing_key_pair(&prev_ws).unwrap();
+        let prev_sign_sk = open_signing_private_key(
+            &prev_ws,
+            &prev_sign_pair.public_key,
+            &prev_sign_pair.private_key,
+        )
+        .unwrap();
+
+        let member_ws = new_workspace_key();
+        let member_acc_pair = new_account_key_pair(&member_ws).unwrap();
+        let member_sk = open_account_private_key(
+            &member_ws,
+            &member_acc_pair.public_key,
+            &member_acc_pair.private_key,
+        )
+        .unwrap();
+
+        let list_id = "11111111-1111-4111-8111-111111111111";
+        let owner_id = "22222222-2222-4222-8222-222222222222";
+        let prev_owner_id = "33333333-3333-4333-8333-333333333333";
+        let member_id = "44444444-4444-4444-8444-444444444444";
+
+        let (lkey, _) = new_list_key(2).unwrap();
+
+        // Normal pin (epoch 2 signed by current owner)
+        let normal_subj = GrantSubject {
+            list_id,
+            epoch: 2,
+            owner_id,
+            recipient_id: member_id,
+            recipient_public_key: &member_acc_pair.public_key,
+            role: "editor",
+            kind: GrantKind::List,
+        };
+        let grant = make_list_grant(&lkey, &owner_sign_sk, &normal_subj).unwrap();
+        let mrow = json!({
+            "epoch": 2,
+            "role": "editor",
+            "wrapped_key": grant.wrapped_key,
+            "signature": grant.signature,
+        });
+        let pin = json!({
+            "owner": owner_id,
+            "signingKey": owner_sign_pair.public_key,
+            "epoch": 2,
+        });
+
+        let (opened_key, opened_epoch, opened_role) = open_list_grant_from_row(
+            &member_sk,
+            member_id,
+            &member_acc_pair.public_key,
+            list_id,
+            &pin,
+            1,
+            &mrow,
+        )
+        .expect("normal list grant should open");
+        assert_eq!(*opened_key, *lkey);
+        assert_eq!(opened_epoch, 2);
+        assert_eq!(opened_role, "editor");
+
+        // Floor higher than grant epoch must fail
+        let high_floor_pin = json!({
+            "owner": owner_id,
+            "signingKey": owner_sign_pair.public_key,
+            "epoch": 3,
+        });
+        assert!(open_list_grant_from_row(
+            &member_sk,
+            member_id,
+            &member_acc_pair.public_key,
+            list_id,
+            &high_floor_pin,
+            1,
+            &mrow,
+        )
+        .is_none());
+
+        // Handed-over pin: epoch 2 signed by previous owner
+        let handed_subj = GrantSubject {
+            list_id,
+            epoch: 2,
+            owner_id: prev_owner_id,
+            recipient_id: member_id,
+            recipient_public_key: &member_acc_pair.public_key,
+            role: "viewer",
+            kind: GrantKind::List,
+        };
+        let handed_grant = make_list_grant(&lkey, &prev_sign_sk, &handed_subj).unwrap();
+        let handed_mrow = json!({
+            "epoch": 2,
+            "role": "viewer",
+            "wrapped_key": handed_grant.wrapped_key,
+            "signature": handed_grant.signature,
+        });
+        let handed_pin = json!({
+            "owner": owner_id,
+            "signingKey": owner_sign_pair.public_key,
+            "epoch": 2,
+            "handedOver": {
+                "owner": prev_owner_id,
+                "signingKey": prev_sign_pair.public_key,
+                "epoch": 2,
+            }
+        });
+        let (h_key, h_ep, h_role) = open_list_grant_from_row(
+            &member_sk,
+            member_id,
+            &member_acc_pair.public_key,
+            list_id,
+            &handed_pin,
+            1,
+            &handed_mrow,
+        )
+        .expect("handed-over list grant should open");
+        assert_eq!(*h_key, *lkey);
+        assert_eq!(h_ep, 2);
+        assert_eq!(h_role, "viewer");
+    }
+
+    #[test]
+    fn open_category_grant_from_row_verifies_and_respects_floor() {
+        use noticas_core::crypto::{
+            new_account_key_pair, new_signing_key_pair, new_workspace_key,
+            open_account_private_key, open_signing_private_key,
+        };
+        use noticas_core::shared_crypto::{make_list_grant, new_list_key, GrantKind, GrantSubject};
+
+        let owner_ws = new_workspace_key();
+        let owner_sign_pair = new_signing_key_pair(&owner_ws).unwrap();
+        let owner_sign_sk = open_signing_private_key(
+            &owner_ws,
+            &owner_sign_pair.public_key,
+            &owner_sign_pair.private_key,
+        )
+        .unwrap();
+
+        let member_ws = new_workspace_key();
+        let member_acc_pair = new_account_key_pair(&member_ws).unwrap();
+        let member_sk = open_account_private_key(
+            &member_ws,
+            &member_acc_pair.public_key,
+            &member_acc_pair.private_key,
+        )
+        .unwrap();
+
+        let cat_id = "55555555-5555-4555-8555-555555555555";
+        let owner_id = "66666666-6666-4666-8666-666666666666";
+        let member_id = "77777777-7777-4777-8777-777777777777";
+        let (ckey, _) = new_list_key(3).unwrap();
+
+        let subj = GrantSubject {
+            list_id: cat_id,
+            epoch: 3,
+            owner_id,
+            recipient_id: member_id,
+            recipient_public_key: &member_acc_pair.public_key,
+            role: "editor",
+            kind: GrantKind::Category,
+        };
+        let grant = make_list_grant(&ckey, &owner_sign_sk, &subj).unwrap();
+        let mrow = json!({
+            "role": "editor",
+            "wrapped_key": grant.wrapped_key,
+            "signature": grant.signature,
+        });
+
+        // Uses fallback_epoch when mrow omits epoch
+        let (opened_key, opened_epoch, opened_role) = open_category_grant_from_row(
+            &member_sk,
+            member_id,
+            &member_acc_pair.public_key,
+            cat_id,
+            owner_id,
+            &owner_sign_pair.public_key,
+            2,
+            3,
+            &mrow,
+        )
+        .expect("category grant should open");
+        assert_eq!(*opened_key, *ckey);
+        assert_eq!(opened_epoch, 3);
+        assert_eq!(opened_role, "editor");
+
+        // Floor > grant epoch must reject
+        assert!(open_category_grant_from_row(
+            &member_sk,
+            member_id,
+            &member_acc_pair.public_key,
+            cat_id,
+            owner_id,
+            &owner_sign_pair.public_key,
+            4,
+            3,
+            &mrow,
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn decrypt_and_read_list_row_round_trips_and_rejects_bad_inputs() {
+        use noticas_core::shared_crypto::{encrypt_shared_list, new_list_key};
+
+        let list_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+        let rev = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+        let (key, _) = new_list_key(2).unwrap();
+        let (wrong_key, _) = new_list_key(2).unwrap();
+        let now_ms = 1_700_000_000_000i64;
+        let payload = json!({
+            "version": 1,
+            "name": "Groceries",
+            "tasks": [],
+            "trash": [],
+        });
+        let ct = encrypt_shared_list(&key, list_id, rev, 4, 2, &payload).unwrap();
+        let row = json!({
+            "revision": rev,
+            "epoch": 2,
+            "generation": 6,
+            "ciphertext": ct,
+        });
+
+        let dec = decrypt_and_read_list_row(&key, list_id, &row, 1, 2, now_ms)
+            .expect("list row should decrypt and read");
+        assert_eq!(dec.revision, rev);
+        assert_eq!(dec.epoch, 2);
+        assert_eq!(dec.generation, 6); // max(row_gen=6, dec_gen=4)
+        assert_eq!(dec.content.get("name").and_then(|v| v.as_str()), Some("Groceries"));
+
+        // Wrong key or higher floor returns None
+        assert!(decrypt_and_read_list_row(&wrong_key, list_id, &row, 1, 2, now_ms).is_none());
+        assert!(decrypt_and_read_list_row(&key, list_id, &row, 1, 3, now_ms).is_none());
+    }
+
+    #[test]
+    fn decrypt_and_read_category_row_round_trips_and_rejects_bad_inputs() {
+        use noticas_core::shared_crypto::{encrypt_shared_category, new_list_key};
+
+        let cat_id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+        let rev = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+        let (key, _) = new_list_key(2).unwrap();
+        let (wrong_key, _) = new_list_key(2).unwrap();
+        let payload = json!({
+            "version": 1,
+            "name": "Shared Work",
+            "lists": [],
+        });
+        let ct = encrypt_shared_category(&key, cat_id, rev, 5, 2, &payload).unwrap();
+        let row = json!({
+            "revision": rev,
+            "epoch": 2,
+            "ciphertext": ct,
+        });
+
+        let dec = decrypt_and_read_category_row(&key, cat_id, &row, 1, 2)
+            .expect("category row should decrypt and read");
+        assert_eq!(dec.revision, rev);
+        assert_eq!(dec.epoch, 2);
+        assert_eq!(dec.generation, 5); // falls back to dec_gen when row lacks generation
+        assert_eq!(dec.content.get("name").and_then(|v| v.as_str()), Some("Shared Work"));
+
+        // Wrong key or higher floor returns None
+        assert!(decrypt_and_read_category_row(&wrong_key, cat_id, &row, 1, 2).is_none());
+        assert!(decrypt_and_read_category_row(&key, cat_id, &row, 1, 3).is_none());
     }
 }

@@ -16,6 +16,7 @@ use noticas_core::shared_crypto::{
     GrantSubject,
 };
 use noticas_core::shared_list::{read_shared_category, read_shared_list};
+use noticas_remote::{decrypt_and_read_category_row, decrypt_and_read_list_row};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::path::Path;
@@ -111,14 +112,11 @@ pub(super) fn handle_offers(
             else {
                 continue;
             };
-            let rev = lrow.get("revision").and_then(|v| v.as_str()).unwrap_or("");
-            let ct = lrow.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
-            let Ok((raw, _)) = decrypt_shared_list(&lkey, sid, rev, r_epoch, ct, g_epoch) else {
+            let Some(dec) = decrypt_and_read_list_row(&lkey, sid, lrow, r_epoch, g_epoch, now)
+            else {
                 continue;
             };
-            let Ok(content) = read_shared_list(&raw, now) else {
-                continue;
-            };
+            let content = dec.content;
             let from_email = client
                 .rpc(token, "noticas_list_owner_email", &json!({ "p_list_id": sid }))
                 .ok()
@@ -347,14 +345,11 @@ pub(super) fn handle_offers(
             else {
                 continue;
             };
-            let rev = crow.get("revision").and_then(|v| v.as_str()).unwrap_or("");
-            let ct = crow.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
-            let Ok((raw, _)) = decrypt_shared_category(&ckey, cid, rev, r_epoch, ct, g_epoch) else {
+            let Some(dec) = decrypt_and_read_category_row(&ckey, cid, crow, r_epoch, g_epoch)
+            else {
                 continue;
             };
-            let Ok(clean) = read_shared_category(&raw) else {
-                continue;
-            };
+            let clean = dec.content;
             let from = client
                 .rpc(
                     token,

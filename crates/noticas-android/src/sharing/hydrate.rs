@@ -12,14 +12,17 @@ use crate::{AccountState, LocalStore};
 use noticas_core::model::{in_shared_category, is_shared_category, Item, List, TrashEntry};
 use noticas_core::seeded::random_uuid;
 use noticas_core::shared_crypto::{
-    category_list_id, decrypt_shared_category, decrypt_shared_list, encrypt_shared_category,
-    encrypt_shared_list, export_list_key, import_list_key, new_list_key, open_list_grant,
-    GrantKind, GrantSubject,
+    category_list_id, decrypt_shared_list, encrypt_shared_list, export_list_key, import_list_key,
+    new_list_key,
 };
 use noticas_core::shared_list::{
-    merge_shared_list, read_shared_category, read_shared_list, shared_list_fits, stamp_shared_list,
+    merge_shared_list, read_shared_list, shared_list_fits, stamp_shared_list,
 };
-use noticas_remote::{check_cas_rpc, is_category_limit_error, CasSaveResult};
+use noticas_remote::{
+    cas_save_shared_category, cas_save_shared_list, decrypt_and_read_category_row,
+    decrypt_and_read_list_row, is_category_limit_error, open_category_grant_from_row,
+    CasSaveResult,
+};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -427,23 +430,17 @@ fn hydrate_single_shared_category(
         }
     }
     let skey = pin.get("signingKey").and_then(|v| v.as_str()).unwrap_or("");
-    let role = mrow.get("role").and_then(|v| v.as_str()).unwrap_or("editor");
-    let wk = mrow
-        .get("wrapped_key")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
-    let sig = mrow.get("signature").and_then(|v| v.as_str()).unwrap_or("");
-    let subj = GrantSubject {
-        list_id: sc_id,
-        epoch: mrow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(epoch),
-        owner_id: owner,
-        recipient_id: &acc.id,
-        recipient_public_key: &keys.public_key,
-        role,
-        kind: GrantKind::Category,
-    };
-    let Ok((mut ckey, _, _)) = open_list_grant(&keys.private_key, skey, wk, sig, floor, &subj)
-    else {
+    let Some((mut ckey, _, _)) = open_category_grant_from_row(
+        &keys.private_key,
+        &acc.id,
+        &keys.public_key,
+        sc_id,
+        owner,
+        skey,
+        floor,
+        epoch,
+        mrow,
+    ) else {
         return;
     };
     if epoch > floor {
@@ -458,20 +455,12 @@ fn hydrate_single_shared_category(
         floor = epoch;
     }
     state.cat_epochs.insert(sc_id.to_string(), epoch);
-    let mut rev = crow
-        .get("revision")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-    let mut gen = crow.get("generation").and_then(|v| v.as_u64()).unwrap_or(1);
-    let ct = crow.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
-    let Ok((raw, dec_gen)) = decrypt_shared_category(&ckey, sc_id, &rev, epoch, ct, floor) else {
+    let Some(dec_cat) = decrypt_and_read_category_row(&ckey, sc_id, crow, epoch, floor) else {
         return;
     };
-    gen = gen.max(dec_gen);
-    let Ok(mut clean) = read_shared_category(&raw) else {
-        return;
-    };
+    let mut rev = dec_cat.revision;
+    let mut gen = dec_cat.generation.max(1);
+    let mut clean = dec_cat.content;
 
     // Fetch all list rows for this category (live and soft-deleted) before promoting local lists so a
     // soft-deleted row from the past 30 days is never collided with.
@@ -685,21 +674,13 @@ fn sync_and_promote_category_edits(
         had_cat_edits = true;
         let nrev = random_uuid();
         let ngen = *gen + 1;
-        let Ok(nct) = encrypt_shared_category(ckey, sc_id, &nrev, ngen, *epoch, &trial) else {
+        let Ok(cas_res) = cas_save_shared_category(
+            client, token, sc_id, rev, &nrev, *epoch, ngen, ckey, &trial,
+        ) else {
             cat_save_failed = true;
             break;
         };
-        match check_cas_rpc(client.rpc(
-            token,
-            "noticas_save_shared_category",
-            &json!({
-                "p_id": sc_id,
-                "p_expected_revision": *rev,
-                "p_new_revision": nrev,
-                "p_epoch": *epoch,
-                "p_ciphertext": nct,
-            }),
-        )) {
+        match cas_res {
             Ok(CasSaveResult::Saved) => {
                 *clean = trial;
                 *rev = nrev;
@@ -713,19 +694,6 @@ fn sync_and_promote_category_edits(
                     break;
                 }
                 let new_ep = saved.get("epoch").and_then(|v| v.as_i64()).unwrap_or(*epoch);
-                let new_rev = saved
-                    .get("revision")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                let new_gen = saved
-                    .get("generation")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(*gen);
-                let new_ct = saved
-                    .get("ciphertext")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
                 if new_ep > *epoch {
                     let Some((nk, _)) = open_category_grant_for_acc(
                         acc, keys, client, token, sc_id, owner, skey, *floor, new_ep,
@@ -746,19 +714,15 @@ fn sync_and_promote_category_edits(
                         state.workspace_dirty = true;
                     }
                 }
-                let Ok((sraw, sdec_gen)) =
-                    decrypt_shared_category(ckey, sc_id, &new_rev, *epoch, new_ct, *floor)
+                let Some(dec) =
+                    decrypt_and_read_category_row(ckey, sc_id, &saved, *epoch, *floor)
                 else {
                     cat_save_failed = true;
                     break;
                 };
-                let Ok(sclean) = read_shared_category(&sraw) else {
-                    cat_save_failed = true;
-                    break;
-                };
-                *clean = sclean;
-                *rev = new_rev;
-                *gen = new_gen.max(sdec_gen);
+                *clean = dec.content;
+                *rev = dec.revision;
+                *gen = (*gen).max(dec.generation);
                 if let Some(rows_now) = fetch_category_rows(client, token, sc_id) {
                     *cat_rows = rows_now;
                 }
@@ -1476,21 +1440,21 @@ fn merge_and_save_shared_list(
         {
             let nrev = random_uuid();
             let ngen = *cur_gen + 1;
-            let Ok(nct) = encrypt_shared_list(save_key, sid, &nrev, ngen, *save_epoch, mc) else {
+            let Ok(cas_res) = cas_save_shared_list(
+                client,
+                token,
+                sid,
+                rev,
+                &nrev,
+                *save_epoch,
+                ngen,
+                save_key,
+                mc,
+            ) else {
                 save_succeeded = false;
                 break;
             };
-            match check_cas_rpc(client.rpc(
-                token,
-                "noticas_save_shared_list",
-                &json!({
-                    "p_id": sid,
-                    "p_expected_revision": *rev,
-                    "p_new_revision": nrev,
-                    "p_epoch": *save_epoch,
-                    "p_ciphertext": nct,
-                }),
-            )) {
+            match cas_res {
                 Ok(CasSaveResult::Saved) => {
                     *clean = mc.clone();
                     *synced_rev = nrev;
@@ -1507,19 +1471,6 @@ fn merge_and_save_shared_list(
                         .get("epoch")
                         .and_then(|v| v.as_i64())
                         .unwrap_or(*row_epoch);
-                    let new_rev = saved
-                        .get("revision")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                        .to_string();
-                    let new_gen = saved
-                        .get("generation")
-                        .and_then(|v| v.as_u64())
-                        .unwrap_or(*cur_gen);
-                    let new_ct = saved
-                        .get("ciphertext")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("");
                     let dk = if in_cat {
                         cat_list_keys
                             .get(sid)
@@ -1550,20 +1501,16 @@ fn merge_and_save_shared_list(
                         save_succeeded = false;
                         break;
                     };
-                    let Ok((sraw, sdec_gen)) =
-                        decrypt_shared_list(&dk, sid, &new_rev, new_ep, new_ct, *floor)
+                    let Some(dec) =
+                        decrypt_and_read_list_row(&dk, sid, &saved, *row_epoch, *floor, now)
                     else {
                         save_succeeded = false;
                         break;
                     };
-                    let Ok(sclean) = read_shared_list(&sraw, now) else {
-                        save_succeeded = false;
-                        break;
-                    };
-                    *rev = new_rev;
-                    *row_epoch = new_ep;
-                    *cur_gen = new_gen.max(sdec_gen);
-                    *clean = sclean;
+                    *rev = dec.revision;
+                    *row_epoch = dec.epoch;
+                    *cur_gen = (*cur_gen).max(dec.generation);
+                    *clean = dec.content;
                     *synced_rev = rev.clone();
                     if *row_epoch > *save_epoch {
                         *save_epoch = *row_epoch;

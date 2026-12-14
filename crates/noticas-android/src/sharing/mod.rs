@@ -43,7 +43,7 @@ use serde_json::json;
 
 pub(super) const MAX_LISTS_PER_CATEGORY: usize = 30;
 pub(super) const MAX_CATEGORIES: usize = 25;
-pub(super) const MAX_CAS_RETRIES: usize = 5;
+pub(super) use noticas_remote::MAX_CAS_RETRIES;
 // How long a change of key that didn't go through waits before a sync tries it again (shared-lists.js ROTATE_AGAIN).
 pub(super) const ROTATE_AGAIN_MS: i64 = 10_000;
 

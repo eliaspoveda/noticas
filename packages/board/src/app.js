@@ -704,15 +704,25 @@ function undoStillApplies(entry) {
   if (entry.completedRestore) return state.categories.some(cat => cat.lists.some(list => list.id === entry.completedRestore.listId));
   return false;
 }
+// The page the board would be drawn as for a workspace, with everything else as it is now.
+function boardMarkup(workspace) {
+  const cat = workspace.categories.find(category => category.id === workspace.selectedId);
+  return workspaceHTML(workspace, cat, expandedCompleted, loadingStatus());
+}
 function applyWorkspace(workspace) {
   const previous = state;
-  const layout = !showingLoading && app.querySelector('#board') ? captureSyncLayout(app) : null;
+  const onBoard = !showingLoading && Boolean(app.querySelector('#board'));
+  // A change that comes back as it is already drawn, as a move in a shared list does once it is saved, leaves the
+  // board alone: drawing it again lays out every list afresh, and the text of notes in lists the change never
+  // touched could shift.
+  const redraw = !onBoard || !previous?.categories.length || boardMarkup(previous) !== boardMarkup(workspace);
+  const layout = onBoard && redraw ? captureSyncLayout(app) : null;
   state = workspace;
   // Undo stays offered for anything deleted here that the synced lists still keep in the trash, and for a move whose
   // items or list are still there to move back, as after closing a task's page, which syncs at once. A timed
   // confirmation stays for its few seconds too.
   toasts.clear(undoStillApplies, { keepTimed: true });
-  renderApp();
+  if (redraw) renderApp();
   updateReminderAlerts(state);
   updateShareTargets(state);
   void images?.upload();

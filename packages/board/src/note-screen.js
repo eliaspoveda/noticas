@@ -72,8 +72,11 @@ export function showNoteScreen({
   const imageField = attachImageField({
     field: /** @type {HTMLElement} */ (dialog.querySelector('.note-screen-surface')), scope: dialog, library, images: note.images ?? [], signal,
     change(images) {
-      if (!stored) return createNote(fields(), images);
-      if (!images.length && !stored.title && !stored.details) return removeLastImage();
+      const next = fields();
+      if (!stored) return createNote(next, images);
+      if (!images.length && !next.title && !next.details) return removeLastImage();
+      // Keep newly typed words on the note before dropping its last image so it is never treated as empty.
+      if (!images.length && !flush()) return false;
       if (!saveImages(images)) return false;
       edited = true;
       return true;

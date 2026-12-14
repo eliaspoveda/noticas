@@ -930,3 +930,30 @@ test('a tab takes up another tab’s save and keeps working from it', () => {
     second.stop();
   }
 });
+
+test('save() validates workspace state before persisting and refuses invalid states without overwriting storage', () => {
+  const storage = memory();
+  const initial = blankStarter();
+  const seeded = save(storage, initial, null);
+  assert.equal(seeded.ok, true);
+
+  // Corrupt workspace with duplicate task IDs fails validateState and must not overwrite storage.
+  const corrupt = structuredClone(initial);
+  const tasks = corrupt.categories[0].lists[0].tasks;
+  tasks.push({ id: 'dup', title: 'One', details: '', done: false });
+  tasks.push({ id: 'dup', title: 'Two', details: '', done: false });
+  assert.equal(validateState(corrupt), false);
+
+  const rejected = save(storage, corrupt, seeded.raw);
+  assert.equal(rejected.ok, false);
+  assert.equal(storage.getItem(STORAGE_KEY), seeded.raw);
+
+  // Sync record payloads containing an invalid workspace are also rejected without overwriting storage.
+  const syncKey = 'noticas.account.owner.sync.v1';
+  const syncInitial = { workspace: initial, revision: null, generation: 0, pending: null, sent: null };
+  const syncSeeded = save(storage, syncInitial, null, syncKey);
+  assert.equal(syncSeeded.ok, true);
+  const syncRejected = save(storage, { ...syncInitial, workspace: corrupt }, syncSeeded.raw, syncKey);
+  assert.equal(syncRejected.ok, false);
+  assert.equal(storage.getItem(syncKey), syncSeeded.raw);
+});

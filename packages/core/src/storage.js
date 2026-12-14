@@ -88,9 +88,12 @@ export function load(storage, key = STORAGE_KEY) {
   }
 }
 
-/** @returns {{ ok: true, raw: string } | { ok: false, error: string, readOnly?: boolean }} */
+/** @returns {{ ok: true, raw: string } | { ok: false, error: string, readOnly?: boolean, invalid?: boolean }} */
 export function save(storage, state, expectedRaw, key = STORAGE_KEY) {
   try {
+    const workspace = state && typeof state === 'object' && Object.hasOwn(state, 'workspace') && !Object.hasOwn(state, 'categories')
+      ? state.workspace : state;
+    if (!validateState(workspace)) return { ok: false, error: 'The workspace data is invalid.', invalid: true };
     const raw = JSON.stringify(state);
     // A write from another tab may arrive before its storage event is delivered.
     if (storage.getItem(key) !== expectedRaw) return { ok: false, error: STORAGE_CONFLICT, readOnly: true };

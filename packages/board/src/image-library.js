@@ -254,16 +254,26 @@ export function createImageLibrary({
     try {
       do {
         again = false;
+        const current = workspace();
         const referenced = onBoard();
+        const unavailableFolders = new Set(
+          current.categories.flatMap(category => category.lists).filter(list => list.sharedId && list.unavailable).map(list => list.sharedId),
+        );
         const due = (await store.list()).filter(entry => entry.pending && referenced.has(entry.id) && !isStarterImage(referenced.get(entry.id).image));
-        // A copy is only owed while the board still has the image in that folder.
-        const copies = readCopies().filter(copy => {
+        // A copy is only owed while the board still has the image in that folder, unless that shared list is still loading.
+        const allCopies = readCopies();
+        const readyCopies = [];
+        const deferredCopies = [];
+        for (const copy of allCopies) {
           const known = referenced.get(copy.id);
-          return known && !isStarterImage(known.image) && known.folders.includes(copy.folder);
-        });
-        setWaiting(due.length + copies.length);
+          if (known && !isStarterImage(known.image) && known.folders.includes(copy.folder)) readyCopies.push(copy);
+          else if (unavailableFolders.has(copy.folder)) deferredCopies.push(copy);
+        }
+        const keptCopies = [...readyCopies, ...deferredCopies];
+        setWaiting(due.length + keptCopies.length);
         // Offline, the pictures wait, and are counted so the app can say so.
-        if (!online()) { writeCopies(copies); break; }
+        if (!online()) { writeCopies(keptCopies); break; }
+        if (keptCopies.length !== allCopies.length) writeCopies(keptCopies);
         for (const entry of due) {
           const known = referenced.get(entry.id);
           const kept = await store.get(entry.id);
@@ -281,7 +291,7 @@ export function createImageLibrary({
           setWaiting(waiting - 1);
           if (known.folders.includes('')) toldFull = false;
         }
-        for (const copy of copies) {
+        for (const copy of readyCopies) {
           const known = referenced.get(copy.id);
           try {
             // A picture nobody holds any more can't be copied, and is not waited for.

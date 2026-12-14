@@ -21,7 +21,40 @@ use noticas_remote::ShareAction;
 use serde_json::{json, Value};
 use std::path::Path;
 
-fn parse_share_action(action: &Value, kind: &str) -> Option<ShareAction> {
+fn is_known_share_action_type(kind: &str) -> bool {
+    matches!(
+        kind,
+        "offers"
+            | "share_list"
+            | "invite_list"
+            | "list_members"
+            | "remove_list_member"
+            | "leave_list"
+            | "unshare_list"
+            | "delete_shared_list"
+            | "request_handover"
+            | "withdraw_handover"
+            | "accept_offer"
+            | "decline_offer"
+            | "share_category"
+            | "invite_category"
+            | "category_members"
+            | "remove_category_member"
+            | "leave_category"
+            | "unshare_category"
+            | "delete_shared_category"
+            | "delete_category_list"
+    )
+}
+
+fn parse_share_action(action: &Value) -> Result<ShareAction, String> {
+    if !action.is_object() {
+        return Err("Invalid sharing action: expected JSON object.".to_string());
+    }
+    let kind = action.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    if !is_known_share_action_type(kind) {
+        return Err(format!("Unknown sharing action: {kind}"));
+    }
     let mut cleaned = action.clone();
     if let Some(obj) = cleaned.as_object_mut() {
         obj.retain(|_, v| !v.is_null());
@@ -33,12 +66,25 @@ fn parse_share_action(action: &Value, kind: &str) -> Option<ShareAction> {
                 | "leave_category"
                 | "unshare_category"
                 | "delete_shared_category"
-        ) && obj.contains_key("sharedCategoryId")
-        {
-            obj.remove("categoryId");
+        ) {
+            match obj.get("sharedCategoryId") {
+                Some(Value::String(s)) if !s.is_empty() => {
+                    obj.remove("categoryId");
+                }
+                Some(Value::String(_)) => {
+                    if obj.contains_key("categoryId") {
+                        obj.remove("sharedCategoryId");
+                    }
+                }
+                Some(_) => {
+                    obj.remove("categoryId");
+                }
+                None => {}
+            }
         }
     }
-    serde_json::from_value(cleaned).ok()
+    serde_json::from_value::<ShareAction>(cleaned)
+        .map_err(|e| format!("Invalid sharing action '{kind}': {e}"))
 }
 
 pub fn execute_share_action(
@@ -50,15 +96,15 @@ pub fn execute_share_action(
     store: &mut LocalStore,
     action: &Value,
 ) -> String {
-    let kind = action.get("type").and_then(|v| v.as_str()).unwrap_or("");
     let keys = match open_account_key_bundle(acc, ws_key) {
         Ok(k) => k,
         Err(e) => return err_json(&e),
     };
     let now = trusted_stamp(now_unix_ms());
 
-    let Some(parsed) = parse_share_action(action, kind) else {
-        return err_json(&format!("Unknown sharing action: {kind}"));
+    let parsed = match parse_share_action(action) {
+        Ok(p) => p,
+        Err(msg) => return err_json(&msg),
     };
 
     match parsed {
@@ -291,7 +337,7 @@ fn handle_leave_list(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn handle_unshare_or_delete_list(
+pub(super) fn handle_unshare_or_delete_list(
     dir: &Path,
     acc: &AccountState,
     ws_key: &[u8; 32],
@@ -504,7 +550,7 @@ fn handle_leave_category(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn handle_unshare_or_delete_category(
+pub(super) fn handle_unshare_or_delete_category(
     dir: &Path,
     acc: &AccountState,
     ws_key: &[u8; 32],
@@ -694,4 +740,135 @@ fn handle_delete_category_list(
     store.shared_lists.remove(sid);
     store.pending = true;
     sync_and_return_board(dir, acc, ws_key, client, token, store, &[])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_share_action_strips_nulls_and_applies_defaults() {
+        let parsed = parse_share_action(&json!({
+            "type": "accept_offer",
+            "offerKind": null,
+            "sharedId": "sid-1",
+            "categoryId": null,
+            "sharedCategoryId": null,
+            "unnamed": null
+        }))
+        .expect("should parse with nulls stripped");
+        assert_eq!(
+            parsed,
+            ShareAction::AcceptOffer {
+                offer_kind: "list".to_string(),
+                shared_id: "sid-1".to_string(),
+                category_id: String::new(),
+                shared_category_id: String::new(),
+                unnamed: false,
+            }
+        );
+
+        let parsed_share = parse_share_action(&json!({
+            "type": "share_list",
+            "listId": "l-1",
+            "email": "a@example.com",
+            "role": null
+        }))
+        .expect("should default role to editor");
+        assert_eq!(
+            parsed_share,
+            ShareAction::ShareList {
+                list_id: "l-1".to_string(),
+                email: "a@example.com".to_string(),
+                role: "editor".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn parse_share_action_falls_back_to_category_id_when_shared_category_id_is_empty() {
+        let parsed = parse_share_action(&json!({
+            "type": "unshare_category",
+            "sharedCategoryId": "",
+            "categoryId": "cat-1"
+        }))
+        .expect("should fall back to categoryId");
+        assert_eq!(
+            parsed,
+            ShareAction::UnshareCategory {
+                shared_category_id: "cat-1".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn parse_share_action_prefers_non_empty_shared_category_id_over_category_id() {
+        let parsed = parse_share_action(&json!({
+            "type": "invite_category",
+            "sharedCategoryId": "sc-1",
+            "categoryId": "cat-1",
+            "email": "user@example.com"
+        }))
+        .expect("should prefer sharedCategoryId");
+        assert_eq!(
+            parsed,
+            ShareAction::InviteCategory {
+                shared_category_id: "sc-1".to_string(),
+                email: "user@example.com".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn parse_share_action_rejects_unknown_type() {
+        let err = parse_share_action(&json!({ "type": "nonexistent_action" }))
+            .expect_err("unknown action should fail");
+        assert_eq!(err, "Unknown sharing action: nonexistent_action");
+    }
+
+    #[test]
+    fn parse_share_action_reports_invalid_field_types_for_known_actions() {
+        let err_unnamed = parse_share_action(&json!({
+            "type": "accept_offer",
+            "sharedId": "s-1",
+            "unnamed": "yes"
+        }))
+        .expect_err("non-bool unnamed should fail");
+        assert!(
+            err_unnamed.starts_with("Invalid sharing action 'accept_offer':"),
+            "unexpected error: {err_unnamed}"
+        );
+
+        let err_shared_id = parse_share_action(&json!({
+            "type": "leave_list",
+            "sharedId": 123
+        }))
+        .expect_err("non-string sharedId should fail");
+        assert!(
+            err_shared_id.starts_with("Invalid sharing action 'leave_list':"),
+            "unexpected error: {err_shared_id}"
+        );
+
+        let err_cat_id = parse_share_action(&json!({
+            "type": "unshare_category",
+            "sharedCategoryId": 42,
+            "categoryId": "cat-1"
+        }))
+        .expect_err("non-string sharedCategoryId should fail");
+        assert!(
+            err_cat_id.starts_with("Invalid sharing action 'unshare_category':"),
+            "unexpected error: {err_cat_id}"
+        );
+        assert!(
+            !err_cat_id.contains("duplicate field"),
+            "should report malformed type, not duplicate field: {err_cat_id}"
+        );
+
+        let err_non_obj = parse_share_action(&json!(["not", "an", "object"]))
+            .expect_err("non-object should fail");
+        assert_eq!(
+            err_non_obj,
+            "Invalid sharing action: expected JSON object."
+        );
+    }
 }

@@ -1,0 +1,109 @@
+package com.grupico.noticas;
+
+import org.junit.Test;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static com.grupico.noticas.TaskAndNoteScreens.ImageRemoveAction;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+/**
+ * Unit tests for Wave 3 editor state & lifecycle safety helpers (#5 Android, #23).
+ */
+public final class TaskAndNoteScreensTest {
+
+    @Test
+    public void bug5_removingLastImageOnImageOnlyNoteWithLiveTextFlushesInsteadOfDeleting() {
+        // Image-only note opened (savedTitle="", savedDetails=""), user types live caption, then removes last image.
+        ImageRemoveAction actWithTitle = TaskAndNoteScreens.decideNoteAfterImageRemoval(
+                0, "Live title typed before save", "", "", "");
+        assertEquals(ImageRemoveAction.FLUSH_TEXT_THEN_UPDATE_IMAGES, actWithTitle);
+
+        ImageRemoveAction actWithDetails = TaskAndNoteScreens.decideNoteAfterImageRemoval(
+                0, "", "Live details only", "", "");
+        assertEquals(ImageRemoveAction.FLUSH_TEXT_THEN_UPDATE_IMAGES, actWithDetails);
+
+        // Truly empty (no remaining images, no saved or live text) -> delete note.
+        ImageRemoveAction actEmpty = TaskAndNoteScreens.decideNoteAfterImageRemoval(
+                0, "   ", "\n  ", "", "");
+        assertEquals(ImageRemoveAction.DELETE_NOTE, actEmpty);
+
+        // User cleared previously saved text and removed last image -> live text is empty -> delete note.
+        ImageRemoveAction actClearedAll = TaskAndNoteScreens.decideNoteAfterImageRemoval(
+                0, "", "", "Previous title", "");
+        assertEquals(ImageRemoveAction.DELETE_NOTE, actClearedAll);
+
+        // Removing one image when another remains and text is unchanged -> update images only.
+        ImageRemoveAction actUnchangedWithImage = TaskAndNoteScreens.decideNoteAfterImageRemoval(
+                1, "Saved title", "Saved body", "Saved title", "Saved body");
+        assertEquals(ImageRemoveAction.UPDATE_IMAGES_ONLY, actUnchangedWithImage);
+    }
+
+    @Test
+    public void bug23_subtaskEditTrackerUpdatesBaselineAcrossConsecutiveCommitsAndRejectsBlank() {
+        TaskAndNoteScreens.SubtaskEditTracker tracker = new TaskAndNoteScreens.SubtaskEditTracker("Initial");
+        assertEquals("Initial", tracker.savedTitle());
+        assertNull(tracker.tryCommitNonEmpty("  Initial  "));
+
+        assertEquals("Renamed once", tracker.tryCommitNonEmpty("  Renamed once "));
+        assertEquals("Renamed once", tracker.savedTitle());
+
+        // Blank edit must return null and leave savedTitle at the latest committed title, not "Initial".
+        assertNull(tracker.tryCommitNonEmpty("   "));
+        assertEquals("Renamed once", tracker.savedTitle());
+
+        assertEquals("Renamed twice", tracker.tryCommitNonEmpty("Renamed twice"));
+        assertEquals("Renamed twice", tracker.savedTitle());
+    }
+
+    @Test
+    public void bug23_taskAndNoteAutoSaveGuardsPreventDestructiveEmptyWrites() {
+        assertEquals("Keep saved title", TaskAndNoteScreens.flushTaskEditTitle("   ", "Keep saved title"));
+        assertEquals("New title", TaskAndNoteScreens.flushTaskEditTitle(" New title ", "Keep saved title"));
+
+        assertFalse(TaskAndNoteScreens.shouldAutoSaveNote("   ", " \n "));
+        assertTrue(TaskAndNoteScreens.shouldAutoSaveNote("Draft title", ""));
+        assertTrue(TaskAndNoteScreens.shouldAutoSaveNote("", "Draft body"));
+        assertTrue(TaskAndNoteScreens.EDIT_AUTOSAVE_DEBOUNCE_MS > 0);
+    }
+
+    @Test
+    public void bug23_drainAndShutdownWaitsForQueuedIoWorkInsteadOfInterruptingMidWrite() throws Exception {
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        AtomicInteger completed = new AtomicInteger(0);
+        for (int i = 0; i < 3; i++) {
+            pool.execute(() -> {
+                try {
+                    Thread.sleep(25);
+                    completed.incrementAndGet();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+        }
+        boolean drained = MainActivity.drainAndShutdown(pool, 1500L);
+        assertTrue(drained);
+        assertTrue(pool.isTerminated());
+        assertEquals(3, completed.get());
+    }
+
+    @Test
+    public void bug23_manifestHandlesUiModeAndKeyboardWithoutRecreatingActivity() throws Exception {
+        Path manifest = Paths.get("src/main/AndroidManifest.xml");
+        if (!Files.exists(manifest)) {
+            manifest = Paths.get("apps/android/app/src/main/AndroidManifest.xml");
+        }
+        String xml = new String(Files.readAllBytes(manifest), StandardCharsets.UTF_8);
+        assertTrue("Manifest should include uiMode in configChanges", xml.contains("uiMode"));
+        assertTrue("Manifest should include keyboard in configChanges", xml.contains("keyboard|"));
+    }
+}

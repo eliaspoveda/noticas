@@ -116,14 +116,33 @@ export function parseGoogleTasks(json) {
     const ids = new Set(items.map(task => task.id).filter(Boolean));
     const isChild = task => Boolean(task.parent) && task.parent !== task.id && ids.has(task.parent);
     const children = new Map();
-    for (const task of items.filter(isChild)) children.set(task.parent, [...children.get(task.parent) ?? [], task]);
-    const groups = items.filter(task => !isChild(task)).sort(byPosition).flatMap(root => {
+    for (const task of items) {
+      if (!isChild(task)) continue;
+      children.set(task.parent, [...children.get(task.parent) ?? [], task]);
+    }
+    const visited = new Set();
+    const flattenDescendants = (parentTask, groupParentId) => {
+      if (!parentTask.id) return [];
+      const result = [];
+      for (const child of (children.get(parentTask.id) ?? []).sort(byPosition)) {
+        if (child.id && visited.has(child.id)) continue;
+        if (child.id) visited.add(child.id);
+        const converted = convert(child, uid(), groupParentId);
+        if (converted) result.push(converted);
+        result.push(...flattenDescendants(child, groupParentId));
+      }
+      return result;
+    };
+    const buildGroups = task => {
+      if (task.id && visited.has(task.id)) return [];
+      if (task.id) visited.add(task.id);
       const id = uid();
-      const parent = convert(root, id);
-      if (!parent) return [];
-      const subtasks = (children.get(root.id) ?? []).sort(byPosition).map(task => convert(task, uid(), id)).filter(Boolean);
-      return [[parent, ...subtasks]];
-    });
+      const parent = convert(task, id);
+      if (parent) return [[parent, ...flattenDescendants(task, id)]];
+      if (!task.id) return [];
+      return (children.get(task.id) ?? []).sort(byPosition).flatMap(buildGroups);
+    };
+    const groups = items.filter(task => !isChild(task)).sort(byPosition).flatMap(buildGroups);
     const rawName = clean(source.title).replace(/\s+/g, ' ');
     const baseName = hasListTitleText(rawName) ? rawName : rawName ? `${rawName} Untitled list` : 'Untitled list';
     return { name: shorten(baseName, LIST_NAME_LIMIT), groups };

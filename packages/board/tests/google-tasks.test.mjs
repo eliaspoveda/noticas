@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
 import { exampleWorkspace } from './fixtures.mjs';
 import {
-  GoogleTasksFileError, WorkspaceLimitError, completedTasks, groupTasks, importGoogleTasks, initialState, parseGoogleTasks,
+  emptyState, GoogleTasksFileError, WorkspaceLimitError, completedTasks, groupTasks, importGoogleTasks, initialState, parseGoogleTasks,
   readGoogleTasksFile, validateState,
 } from '../src/core.js';
 
@@ -150,4 +150,43 @@ test('The Takeout .zip is read directly, compressed or not, and Tasks.json works
     assert.equal(await readGoogleTasksFile(file), json);
   }
   await assert.rejects(readGoogleTasksFile(zipOf('Takeout/Mail/All.mbox', 'x')), /no Google Tasks/);
+});
+
+test('parseGoogleTasks preserves subtasks of untitled parents and flattens depth >= 2 subtasks', () => {
+  const payload = JSON.stringify({
+    items: [
+      {
+        title: 'Work',
+        items: [
+          // Untitled parent (no title/notes/links) with a child and grandchild
+          { id: 'empty-root', title: '   ', position: '0000' },
+          { id: 'rescued', title: 'Rescued child', parent: 'empty-root', position: '0001' },
+          { id: 'rescued-grand', title: 'Rescued grandchild', parent: 'rescued', position: '0002' },
+          // Normal root -> child -> grandchild -> great-grandchild
+          { id: 'top', title: 'Top task', position: '0010' },
+          { id: 'sub', title: 'Subtask', parent: 'top', position: '0001' },
+          { id: 'grand', title: 'Grandchild', parent: 'sub', position: '0002' },
+          { id: 'great', title: 'Great-grandchild', parent: 'grand', position: '0003' },
+          // Untitled mid-level child whose own child must stay under the group root
+          { id: 'empty-sub', title: '', parent: 'top', position: '0004' },
+          { id: 'under-empty-sub', title: 'Under empty sub', parent: 'empty-sub', position: '0001' },
+        ],
+      },
+    ],
+  });
+  const result = importGoogleTasks(emptyState(), parseGoogleTasks(payload));
+  const imported = result.categories[0].lists[0].tasks;
+  assert.deepEqual(
+    imported.map(task => [task.title, task.parentId ?? null]),
+    [
+      ['Rescued child', null],
+      ['Rescued grandchild', imported[0].id],
+      ['Top task', null],
+      ['Subtask', imported[2].id],
+      ['Grandchild', imported[2].id],
+      ['Great-grandchild', imported[2].id],
+      ['Under empty sub', imported[2].id],
+    ],
+  );
+  assert.equal(validateState(result.workspace), true);
 });

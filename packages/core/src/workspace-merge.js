@@ -1,5 +1,6 @@
-import { fitWorkspaceLimits, itemName, stampVersion, TRASH_LIMIT, trashExpired, validateState } from './model.js';
+import { fitToList, fitWorkspaceLimits, itemName, stampVersion, TRASH_LIMIT, trashExpired, validateState } from './model.js';
 import { nextReminder } from './reminders.js';
+import { trustedStamp } from './trusted-time.js';
 import { WorkspaceLimitError } from './workspace-backup.js';
 
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -251,7 +252,7 @@ function nestedSummary(entry) {
   return null;
 }
 
-export function mergeWorkspace(base, device, cloud, choices = new Map(), now = Date.now()) {
+export function mergeWorkspace(base, device, cloud, choices = new Map(), now = trustedStamp(Date.now())) {
   const indexes = [base, device, cloud].map(indexWorkspace);
   const [original, local, remote] = indexes;
   const ids = [...new Set([...original.records.keys(), ...local.records.keys(), ...remote.records.keys()])];
@@ -316,10 +317,11 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = D
         const stillInside = inside(surviving, affected, id);
         if (!stillInside && !inside(original, affected, id)) continue;
         if (deleted.records.has(affected) && (source === surviving || !stillInside)) continue;
-        const moved = !stillInside && surviving.records.get(affected);
-        if (source === deleted && moved) {
-          // A separate deletion still needs its own review. A move out survives a container deletion.
-          if (!deletedTrash.has(affected)) movedOut.set(affected, moved);
+        if (source === deleted && !stillInside) {
+          // A separate deletion still needs its own review. A move out—or a deletion from
+          // something that moved out—survives a container deletion.
+          const moved = surviving.records.get(affected);
+          if (moved && !deletedTrash.has(affected)) movedOut.set(affected, moved);
           continue;
         }
       }
@@ -471,7 +473,22 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = D
       const { fields, kind } = records.get(id);
       const item = { id, ...fields };
       if (kind === 'category') item.lists = children(id);
-      if (kind === 'list') item.tasks = children(id);
+      if (kind === 'list') {
+        item.tasks = children(id);
+        if (item.kind === 'notes') {
+          if (item.sortOrder === 'reminder') delete item.sortOrder;
+          for (const task of item.tasks) {
+            if (task.done || task.completedOrder !== undefined || task.reminder !== undefined || task.parentId !== undefined) {
+              task.done = false;
+              delete task.completedOrder;
+              delete task.reminder;
+              delete task.parentId;
+            }
+          }
+        } else {
+          fitToList(item, item.tasks, now);
+        }
+      }
       return item;
     });
   }
@@ -490,10 +507,12 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = D
       : value(`trash:${id}`, title, 'Undo history', previous, current, latest,
         item => item ? [`Keep deleted ${item.kind} in undo history`, item.entity.details ?? name(item.entity), nestedSummary(item)]
           .filter(line => line !== null).join('\n') : 'Remove from undo history');
-    if (entry) trash.set(id, entry);
+    if (entry) trash.set(id, pruneRestoredChildren(entry, records));
   }
   // One side can delete a task and then its list, while the other deletes the list with the task
   // still in it. Keep the task once, inside the deleted list, so undoing the list restores it.
+  // Prune live (moved-out) descendants before deduplicating nested IDs so tasks deleted from a
+  // list that moved out survive in standalone undo history.
   keepNestedOnce(trash, original);
   for (const id of new Set([...trash.values()].flatMap(nestedIds))) trash.delete(id);
   const trashOrders = trashMaps.map(map => [...map.keys()].filter(id => trash.has(id)));
@@ -506,7 +525,7 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = D
   if (issues.length) return { issues };
 
   const undoEntries = trashOrder.slice(-TRASH_LIMIT).map(id => {
-    const entry = pruneRestoredChildren(trash.get(id), records);
+    const entry = trash.get(id);
     if (entry.kind !== 'task') return entry;
     const categoryId = records.get(entry.listId)?.parent ?? trash.get(entry.listId)?.categoryId;
     return categoryId ? { ...entry, categoryId } : entry;

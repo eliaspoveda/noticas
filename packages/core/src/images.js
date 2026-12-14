@@ -180,7 +180,8 @@ export function createImageFiles({ client, owner, folder = owner }) {
         /** @type {number | null} */
         let used = null;
         try { used = await usage(); } catch { /* Report the refusal as it came. */ }
-        if (used !== null && used >= IMAGE_QUOTA_BYTES) throw new ImageQuotaError();
+        const size = file?.byteLength ?? file?.size ?? 0;
+        if (used !== null && (used >= IMAGE_QUOTA_BYTES || used + size > IMAGE_QUOTA_BYTES)) throw new ImageQuotaError();
         if (used !== null && await fileCount().catch(() => 0) >= MAX_IMAGE_FILES) throw new ImageQuotaError();
       }
       throw error;

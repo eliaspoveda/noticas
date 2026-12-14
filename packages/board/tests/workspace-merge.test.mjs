@@ -395,3 +395,64 @@ test('merging a repeating task completed on both devices preserves copies with a
   const laterTasks = m5.workspace.categories[0].lists.find(l => l.id === 'later').tasks;
   assert.ok(laterTasks.some(t => t.id === 'next-laptop'), 'cloud copy moved to another list must survive');
 });
+
+test('keeps task deleted from a list moved out of a concurrently deleted category in undo history', () => {
+  const base = exampleWorkspace();
+  const movedAndDeleted = act(
+    act(base, 'list.move', { listId: 'today', toCategoryId: 'personal', index: 0 }),
+    'task.delete', { categoryId: 'personal', listId: 'today', taskId: 'draft' },
+  );
+  const deletedCategory = act(base, 'category.delete', { categoryId: 'work' });
+
+  for (const [device, cloud, choice] of [
+    [movedAndDeleted, deletedCategory, 'cloud'],
+    [deletedCategory, movedAndDeleted, 'device'],
+  ]) {
+    const merged = mergeWorkspace(base, device, cloud, new Map([['delete:work', choice]]));
+    assert.equal(merged.issues, undefined);
+    const entry = merged.workspace.trash.find(t => t.entity.id === 'draft');
+    assert.ok(entry, `deleted task from moved-out list must remain in standalone trash (${choice})`);
+    assert.equal(entry.categoryId, 'personal');
+    assert.equal(entry.listId, 'today');
+
+    const afterCategoryUndo = act(merged.workspace, 'undo');
+    const restored = act(afterCategoryUndo, 'undo');
+    const today = restored.categories.find(c => c.id === 'personal').lists.find(l => l.id === 'today');
+    assert.ok(today.tasks.some(t => t.id === 'draft'), `undo must restore deleted task into moved-out list (${choice})`);
+  }
+});
+
+test('fits tasks to list kind when Notes<->Tasks conversion merges with concurrent items', () => {
+  const base = act(exampleWorkspace(), 'list.kind', { listId: 'today', kind: 'notes' });
+  const convertedToTasks = act(base, 'list.kind', { listId: 'today', kind: 'tasks' });
+  const addedUntitledNote = act(base, 'task.add', {
+    listId: 'today', id: 'note-1', title: '', details: 'First line becomes title\nRest of note',
+  });
+
+  const merged = mergeWorkspace(base, convertedToTasks, addedUntitledNote);
+  assert.equal(merged.issues, undefined);
+  assert.ok(merged.workspace, 'merge must succeed instead of failing validateState');
+  const todayList = merged.workspace.categories[0].lists.find(l => l.id === 'today');
+  assert.equal(todayList.kind, undefined);
+  const task = todayList.tasks.find(t => t.id === 'note-1');
+  assert.equal(task.title, 'First line becomes title');
+  assert.equal(task.details, 'Rest of note');
+  assert.equal(task.created, undefined);
+  assert.equal(task.edited, undefined);
+
+  // Tasks -> Notes conversion concurrent with adding a task with reminder & reminder sort order.
+  const tasksBase = exampleWorkspace();
+  const convertedToNotes = act(tasksBase, 'list.kind', { listId: 'today', kind: 'notes' });
+  const addedTaskWithReminder = act(
+    act(tasksBase, 'list.sort', { listId: 'today', sortOrder: 'reminder' }),
+    'task.add', { listId: 'today', id: 'rem-task', title: 'Remind me', reminder: { date: '2026-12-20' } },
+  );
+  const mergedNotes = mergeWorkspace(tasksBase, convertedToNotes, addedTaskWithReminder);
+  assert.equal(mergedNotes.issues, undefined);
+  assert.ok(mergedNotes.workspace);
+  const notesList = mergedNotes.workspace.categories[0].lists.find(l => l.id === 'today');
+  assert.equal(notesList.kind, 'notes');
+  assert.equal(notesList.sortOrder, undefined);
+  const convertedNote = notesList.tasks.find(t => t.id === 'rem-task');
+  assert.equal(convertedNote.reminder, undefined);
+});

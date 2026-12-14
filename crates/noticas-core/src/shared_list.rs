@@ -2,7 +2,8 @@ use crate::crypto::is_uuid_lower;
 use crate::error::{CoreError, CoreResult};
 use crate::model::{
     fit_to_list, is_valid_icon, trash_expired, truncate_utf16, utf16_len, validate_state, Category,
-    Item, List, TrashEntry, Workspace, LIST_ITEM_LIMIT, LIST_NAME_LIMIT, TRASH_LIMIT,
+    Item, List, TrashEntry, Workspace, LIST_ITEM_LIMIT, LIST_NAME_LIMIT, MAX_IMAGES_PER_ITEM,
+    TRASH_LIMIT,
 };
 use crate::shared_crypto::MAX_SHARED_LIST_BYTES;
 use crate::unicode_tables::js_trim;
@@ -51,6 +52,53 @@ pub fn json_newer(mine: Option<&Value>, mine_at: i64, theirs: Option<&Value>, th
     let m_str = serde_json::to_string(mine.unwrap_or(&Value::Null)).unwrap_or_default();
     let t_str = serde_json::to_string(theirs.unwrap_or(&Value::Null)).unwrap_or_default();
     cmp_utf16(&m_str, &t_str) == Ordering::Greater
+}
+
+fn merge_images_values(
+    before: Option<&Value>,
+    mine: Option<&Value>,
+    theirs: Option<&Value>,
+    mine_at: i64,
+    theirs_at: i64,
+) -> Option<Value> {
+    let as_list = |v: Option<&Value>| -> Vec<Value> {
+        v.and_then(|x| x.as_array()).cloned().unwrap_or_default()
+    };
+    let id_of = |img: &Value| -> Option<String> {
+        img.get("id").and_then(|x| x.as_str()).map(|s| s.to_string())
+    };
+    let b_list = as_list(before);
+    let m_list = as_list(mine);
+    let t_list = as_list(theirs);
+    let before_ids: HashSet<String> = b_list.iter().filter_map(id_of).collect();
+    let mine_ids: HashSet<String> = m_list.iter().filter_map(id_of).collect();
+    let theirs_ids: HashSet<String> = t_list.iter().filter_map(id_of).collect();
+    let ordered: Vec<Value> = if json_newer(mine, mine_at, theirs, theirs_at) {
+        m_list.into_iter().chain(t_list).collect()
+    } else {
+        t_list.into_iter().chain(m_list).collect()
+    };
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut out: Vec<Value> = Vec::new();
+    for img in ordered {
+        let Some(iid) = id_of(&img) else {
+            continue;
+        };
+        let keep = !before_ids.contains(&iid)
+            || (mine_ids.contains(&iid) && theirs_ids.contains(&iid));
+        if !keep || !seen.insert(iid) {
+            continue;
+        }
+        out.push(img);
+        if out.len() >= MAX_IMAGES_PER_ITEM {
+            break;
+        }
+    }
+    if out.is_empty() {
+        None
+    } else {
+        Some(Value::Array(out))
+    }
 }
 
 fn time_of_field(item: &Item, field: &str) -> i64 {
@@ -555,6 +603,22 @@ pub fn merge_shared_list(
                     let mv = m_fields.get(&field);
                     let tv = t_fields.get(&field);
                     let bv = b_fields.as_ref().and_then(|bm| bm.get(&field));
+                    if field == "images"
+                        && mv != tv
+                        && !(b_fields.is_some() && mv == bv)
+                        && !(b_fields.is_some() && tv == bv)
+                    {
+                        let mat = time_of_field(m, &field);
+                        let tat = time_of_field(t, &field);
+                        if let Some(merged_imgs) = merge_images_values(bv, mv, tv, mat, tat) {
+                            out_fields.insert(field.clone(), merged_imgs);
+                        }
+                        let time = mat.max(tat);
+                        if time != born.unwrap_or(0) {
+                            out_at.insert(field.clone(), Value::from(time));
+                        }
+                        continue;
+                    }
                     let mut from_mine = false;
                     if mv != tv && !(b_fields.is_some() && mv == bv) {
                         if b_fields.is_some() && tv == bv {
@@ -1120,5 +1184,94 @@ mod overflow_tests {
         }];
         let stamped_same = stamp_shared_list(Some(&prev), &board_list, &clean_board_trash, now + 10);
         assert_eq!(stamped_same, prev);
+    }
+
+    #[test]
+    fn merge_shared_list_unions_concurrent_images() {
+        let now = 1_800_000_000_000i64;
+        let img = |id: &str| {
+            json!({
+                "id": id,
+                "key": "k".repeat(43),
+                "width": 100,
+                "height": 100
+            })
+        };
+        let i0 = img("00000000-0000-4000-8000-000000000000");
+        let i1 = img("00000000-0000-4000-8000-000000000001");
+        let i2 = img("00000000-0000-4000-8000-000000000002");
+
+        let base = json!({
+            "version": 1,
+            "name": "Groceries",
+            "tasks": [{ "id": "milk", "title": "milk", "details": "", "done": false, "images": [i0], "at": { "_": now } }],
+            "trash": []
+        });
+        let device_add = json!({
+            "version": 1,
+            "name": "Groceries",
+            "tasks": [{ "id": "milk", "title": "milk", "details": "", "done": false, "images": [i0, i1], "at": { "_": now, "images": now + 10 } }],
+            "trash": []
+        });
+        let cloud_add = json!({
+            "version": 1,
+            "name": "Groceries",
+            "tasks": [{ "id": "milk", "title": "milk", "details": "", "done": false, "images": [i0, i2], "at": { "_": now, "images": now + 20 } }],
+            "trash": []
+        });
+        let m1 = merge_shared_list(Some(&base), &device_add, &cloud_add, now + 30);
+        let m2 = merge_shared_list(Some(&base), &cloud_add, &device_add, now + 30);
+        let imgs1: Vec<String> = m1.content.as_ref().unwrap()["tasks"][0]["images"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x["id"].as_str().unwrap().to_string())
+            .collect();
+        let imgs2: Vec<String> = m2.content.as_ref().unwrap()["tasks"][0]["images"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x["id"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(imgs1, vec![
+            "00000000-0000-4000-8000-000000000000",
+            "00000000-0000-4000-8000-000000000002",
+            "00000000-0000-4000-8000-000000000001",
+        ]);
+        assert_eq!(imgs1, imgs2);
+
+        // One deletes base photo while the other adds a new photo
+        let device_del = json!({
+            "version": 1,
+            "name": "Groceries",
+            "tasks": [{ "id": "milk", "title": "milk", "details": "", "done": false, "at": { "_": now, "images": now + 10 } }],
+            "trash": []
+        });
+        let m3 = merge_shared_list(Some(&base), &device_del, &cloud_add, now + 30);
+        let imgs3 = m3.content.as_ref().unwrap()["tasks"][0]["images"].as_array().unwrap();
+        assert_eq!(imgs3.len(), 1);
+        assert_eq!(imgs3[0]["id"], "00000000-0000-4000-8000-000000000002");
+
+        // Cap at MAX_IMAGES_PER_ITEM
+        let empty_base = json!({
+            "version": 1, "name": "Groceries",
+            "tasks": [{ "id": "milk", "title": "milk", "details": "", "done": false, "at": { "_": now } }],
+            "trash": []
+        });
+        let make_imgs = |prefix: u8| -> Vec<Value> {
+            (0..6).map(|n| img(&format!("{prefix}0000000-0000-4000-8000-00000000000{n}"))).collect()
+        };
+        let dev_many = json!({
+            "version": 1, "name": "Groceries",
+            "tasks": [{ "id": "milk", "title": "milk", "details": "", "done": false, "images": make_imgs(1), "at": { "_": now, "images": now + 10 } }],
+            "trash": []
+        });
+        let cloud_many = json!({
+            "version": 1, "name": "Groceries",
+            "tasks": [{ "id": "milk", "title": "milk", "details": "", "done": false, "images": make_imgs(2), "at": { "_": now, "images": now + 20 } }],
+            "trash": []
+        });
+        let capped = merge_shared_list(Some(&empty_base), &dev_many, &cloud_many, now + 30);
+        assert_eq!(capped.content.as_ref().unwrap()["tasks"][0]["images"].as_array().unwrap().len(), MAX_IMAGES_PER_ITEM);
     }
 }

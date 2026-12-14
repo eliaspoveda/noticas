@@ -1693,6 +1693,12 @@ export function createSharedCategories(env) {
   function madeOwn(workspace, categoryId, { contents, deleted, live = null }, at, { trashed = false, keep = /** @type {Set<string> | null} */ (null) } = {}) {
     const category = categoryOf(workspace, categoryId);
     const entities = new Map();
+    const listContents = [];
+    const categorySharedIds = new Set([
+      ...category.lists.filter(isSharedList).map(list => list.sharedId),
+      ...(live ?? []),
+      ...deleted.map(each => each.id),
+    ]);
     // One list at a time, so each sees the IDs the ones before it took.
     let next = workspace;
     const pin = category.sharedCategory;
@@ -1701,8 +1707,12 @@ export function createSharedCategories(env) {
       if (!isSharedList(pointer)) continue;
       seen.add(pointer.sharedId);
       const content = contents.get(pointer.sharedId);
-      const own = content && (!keep || keep.has(pointer.sharedId)) ? env.listOfOwn(next, pointer, content).list : null;
-      if (own) entities.set(pointer.sharedId, own);
+      const converted = content && (!keep || keep.has(pointer.sharedId)) ? env.listOfOwn(next, pointer, content) : null;
+      const own = converted?.list ?? null;
+      if (converted) {
+        entities.set(pointer.sharedId, converted.list);
+        listContents.push({ list: converted.list, content, renamed: converted.renamed });
+      }
       next = changeCategory(next, categoryId, each => ({ ...each, lists: each.lists.flatMap(list => list !== pointer ? [list] : own ? [own] : []) }));
     }
     for (const sharedId of live ?? []) {
@@ -1710,8 +1720,9 @@ export function createSharedCategories(env) {
       const content = contents.get(sharedId);
       if (!content || (keep && !keep.has(sharedId))) continue;
       const pointer = { id: uid(), name: content.name, tasks: [], sharedId, shared: { owner: pin.owner, signingKey: pin.signingKey, epoch: 1, category: categoryId } };
-      const own = env.listOfOwn(next, pointer, content).list;
+      const { list: own, renamed } = env.listOfOwn(next, pointer, content);
       entities.set(sharedId, own);
+      listContents.push({ list: own, content, renamed });
       next = changeCategory(next, categoryId, each => ({ ...each, lists: [...each.lists, own] }));
     }
     const { sharedCategoryId: _, sharedCategory: _pin, ...rest } = categoryOf(next, categoryId);
@@ -1728,11 +1739,49 @@ export function createSharedCategories(env) {
     for (const each of deleted) {
       if (keep && !keep.has(each.id)) continue;
       const pointer = { id: uid(), name: each.content.name, tasks: [], sharedId: each.id, shared: { owner: pin.owner, signingKey: pin.signingKey, epoch: 1, category: categoryId } };
-      const { list } = env.listOfOwn(next, pointer, each.content);
+      const { list, renamed } = env.listOfOwn(next, pointer, each.content);
       entities.set(each.id, list);
+      listContents.push({ list, content: each.content, renamed });
       // The trash is kept oldest first, and gives way from that end.
       const later = next.trash.findIndex(other => (other.deleted ?? 0) > each.deleted);
       next = { ...next, trash: next.trash.toSpliced(later < 0 ? next.trash.length : later, 0, { kind: 'list', entity: list, index: own.lists.length, categoryId: category.id, deleted: each.deleted }) };
+    }
+    const cleanTrash = next.trash.filter(entry => !categorySharedIds.has(entry.shared));
+    const takenIds = new Set();
+    for (const cat of next.categories) {
+      takenIds.add(cat.id);
+      for (const l of cat.lists) {
+        takenIds.add(l.id);
+        for (const item of l.tasks) takenIds.add(item.id);
+      }
+    }
+    for (const entry of cleanTrash) {
+      for (const each of entry.kind === 'category' ? [entry.entity, ...(entry.entity.lists ?? [])] : [entry.entity]) {
+        takenIds.add(each.id);
+        for (const item of each.tasks ?? []) takenIds.add(item.id);
+      }
+      for (const child of entry.children ?? []) takenIds.add(child.id);
+    }
+    const ownItem = ({ at: _at, ...item }) => item;
+    const carriedTrash = [];
+    for (const { list, content, renamed } of listContents) {
+      if (renamed || !content.trash?.length) continue;
+      for (const { replaced, ...entry } of content.trash) {
+        const items = [entry.entity, ...(entry.children ?? [])];
+        if (replaced || entry.deleted === undefined || items.some(item => takenIds.has(item.id))) continue;
+        for (const item of items) takenIds.add(item.id);
+        carriedTrash.push({
+          ...entry,
+          entity: ownItem(entry.entity),
+          ...(entry.children ? { children: entry.children.map(ownItem) } : {}),
+          categoryId: category.id,
+          listId: list.id,
+        });
+      }
+    }
+    if (carriedTrash.length || cleanTrash.length !== next.trash.length) {
+      const trash = [...cleanTrash, ...carriedTrash].sort((a, b) => (a.deleted ?? 0) - (b.deleted ?? 0));
+      next = { ...next, trash };
     }
     return { workspace: next, entities };
   }
@@ -1875,9 +1924,10 @@ export function createSharedCategories(env) {
       if (!told(first)) throw env.error('will-lose', { kept: first.kept, lost: first.lost });
       if (images?.take) {
         const keeps = new Set(first.kept.map(list => list.id));
+        const listItems = content => [...content.tasks, ...(content.trash ?? []).flatMap(entry => [entry.entity, ...(entry.children ?? [])])];
         try {
-          for (const [sharedId, content] of gathered.contents) if (keeps.has(sharedId)) await images.take(content.tasks, sharedId);
-          for (const each of gathered.deleted) if (keeps.has(each.id)) await images.take(each.content.tasks, each.id);
+          for (const [sharedId, content] of gathered.contents) if (keeps.has(sharedId)) await images.take(listItems(content), sharedId);
+          for (const each of gathered.deleted) if (keeps.has(each.id)) await images.take(listItems(each.content), each.id);
         } catch (error) { throw error instanceof Error && 'code' in error ? error : env.error('offline', error); }
       }
       // The workspace may have changed while the pictures were copied.
@@ -1955,9 +2005,10 @@ export function createSharedCategories(env) {
       if (!fit.workspace) return noRoom(roomFor(fit.error, first.workspace));
       // Every picture goes into the owner's own folder before the lists' folders go.
       if (images?.take) {
+        const listItems = content => [...content.tasks, ...(content.trash ?? []).flatMap(entry => [entry.entity, ...(entry.children ?? [])])];
         try {
-          for (const [sharedId, content] of gathered.contents) await images.take(content.tasks, sharedId, { all: true });
-          for (const each of gathered.deleted) await images.take(each.content.tasks, each.id, { all: true });
+          for (const [sharedId, content] of gathered.contents) await images.take(listItems(content), sharedId, { all: true });
+          for (const each of gathered.deleted) await images.take(listItems(each.content), each.id, { all: true });
         } catch (/** @type {any} */ error) {
           return error?.name === 'ImageQuotaError' ? noRoom({ reason: 'pictures', over: 0 }) : false;
         }

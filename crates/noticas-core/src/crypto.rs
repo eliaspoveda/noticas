@@ -552,9 +552,22 @@ pub fn seal_reminder(
 
 // Trusted time (matching `packages/core/src/trusted-time.js`).
 static LATEST_SERVER_TIME_MS: AtomicI64 = AtomicI64::new(i64::MAX);
+static EARLIEST_SERVER_TIME_MS: AtomicI64 = AtomicI64::new(0);
 
 pub fn reset_trusted_time() {
     LATEST_SERVER_TIME_MS.store(i64::MAX, Ordering::SeqCst);
+    EARLIEST_SERVER_TIME_MS.store(0, Ordering::SeqCst);
+}
+
+fn update_max_atomic(slot: &AtomicI64, val: i64, sentinel: i64) {
+    let mut cur = slot.load(Ordering::SeqCst);
+    loop {
+        let next = if cur == sentinel { val } else { cur.max(val) };
+        match slot.compare_exchange(cur, next, Ordering::SeqCst, Ordering::SeqCst) {
+            Ok(_) => break,
+            Err(actual) => cur = actual,
+        }
+    }
 }
 
 pub fn trust_session_token(jwt: &str) {
@@ -569,23 +582,14 @@ pub fn trust_session_token(jwt: &str) {
     let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
         return;
     };
-    if let Some(exp) = val.get("exp").and_then(|v| v.as_i64()) {
-        if exp > 0 {
-            let ms = exp.saturating_mul(1000);
-            let mut cur = LATEST_SERVER_TIME_MS.load(Ordering::SeqCst);
-            loop {
-                let next = if cur == i64::MAX { ms } else { cur.max(ms) };
-                match LATEST_SERVER_TIME_MS.compare_exchange(
-                    cur,
-                    next,
-                    Ordering::SeqCst,
-                    Ordering::SeqCst,
-                ) {
-                    Ok(_) => break,
-                    Err(actual) => cur = actual,
-                }
-            }
-        }
+    let exp = val.get("exp").and_then(|v| v.as_i64()).filter(|&e| e > 0);
+    if let Some(exp_sec) = exp {
+        update_max_atomic(&LATEST_SERVER_TIME_MS, exp_sec.saturating_mul(1000), i64::MAX);
+    }
+    let iat = val.get("iat").and_then(|v| v.as_i64()).filter(|&i| i > 0);
+    let issued = iat.or_else(|| exp.filter(|&e| e > 3600).map(|e| e - 3600));
+    if let Some(issued_sec) = issued {
+        update_max_atomic(&EARLIEST_SERVER_TIME_MS, issued_sec.saturating_mul(1000), 0);
     }
 }
 
@@ -603,4 +607,32 @@ pub fn trust_saved_session(raw_session_json: Option<&str>) {
 pub fn trusted_time(now_ms: i64) -> i64 {
     let latest = LATEST_SERVER_TIME_MS.load(Ordering::SeqCst);
     now_ms.min(latest)
+}
+
+pub fn trusted_stamp(now_ms: i64) -> i64 {
+    let earliest = EARLIEST_SERVER_TIME_MS.load(Ordering::SeqCst);
+    now_ms.max(earliest)
+}
+
+#[cfg(test)]
+mod trusted_time_tests {
+    use super::*;
+
+    #[test]
+    fn trusted_stamp_guards_against_backward_clock_skew() {
+        reset_trusted_time();
+        let issued_sec = 1_800_000_000i64;
+        let payload = base64url(
+            serde_json::json!({ "sub": "u", "iat": issued_sec, "exp": issued_sec + 3600 })
+                .to_string()
+                .as_bytes(),
+        );
+        trust_session_token(&format!("a.{payload}.c"));
+        let skew_behind = (issued_sec - 40 * 86_400) * 1000;
+        assert_eq!(trusted_time(skew_behind), skew_behind);
+        assert_eq!(trusted_stamp(skew_behind), issued_sec * 1000);
+        let normal = (issued_sec + 1000) * 1000;
+        assert_eq!(trusted_stamp(normal), normal);
+        reset_trusted_time();
+    }
 }

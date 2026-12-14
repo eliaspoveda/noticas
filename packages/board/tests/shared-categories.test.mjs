@@ -14,11 +14,14 @@ const rejectsWith = (promise, code) => assert.rejects(promise, error => error in
 const names = category => category.lists.map(list => list.name);
 
 // Pat, with a category of her own holding two lists, and Sam. `extra` are more accounts, and `now` is Pat's clock.
-async function people(t, { extra = [], now = Date.now } = {}) {
+async function people(t, { extra = [], now = Date.now, images } = {}) {
   const server = sharedListsServer();
   const accounts = await Promise.all(['pat@example.com', 'sam@example.com', ...extra].map(address => server.account(address)));
   const [pat, sam] = accounts;
-  const [hers, his] = await Promise.all([device(t, server, pat, { now }), device(t, server, sam)]);
+  const [hers, his] = await Promise.all([
+    device(t, server, pat, { now, ...(images ? { images: images() } : {}) }),
+    device(t, server, sam),
+  ]);
   hers.act({ type: 'category.add', name: 'Home', id: 'home' });
   hers.act({ type: 'list.add', categoryId: 'home', name: 'Groceries', id: 'groceries' });
   hers.act({ type: 'task.add', categoryId: 'home', listId: 'groceries', id: 'milk', title: 'Milk' });
@@ -1883,4 +1886,48 @@ test('noticas_create_category_list bounds initial generation and delete/restore 
     assert.equal(error?.code, '22023', `generation ${generation} must be rejected`);
     assert.equal(server.tables.noticas_shared_lists.some(entry => entry.id === badId), false);
   }
+});
+
+test('takeBack and deleteForEveryone preserve per-list content.trash and copy images from trashed items', async t => {
+  const { newImage } = await import('../src/core.js');
+  const trashedImg = newImage(120, 90);
+  const takenItems = [];
+  const makeImages = () => ({
+    copy: async () => {},
+    take: async (items, sharedId) => { takenItems.push({ sharedId, ids: items.flatMap(i => (i.images ?? []).map(img => img.id)) }); },
+    empty: async () => {},
+    ready: () => true,
+  });
+
+  // 1. takeBack (last other member leaves -> owner takes category back)
+  const setup1 = await shared(t, { images: makeImages });
+  const g1 = setup1.hers.category('Home').lists.find(l => l.name === 'Groceries');
+  setup1.hers.act({ type: 'task.add', categoryId: 'home', listId: g1.id, id: 'trashed-with-pic', title: 'Trash me', images: [trashedImg] });
+  await setup1.hers.round();
+  setup1.hers.act({ type: 'task.delete', categoryId: 'home', listId: g1.id, taskId: 'trashed-with-pic' });
+  await setup1.hers.round();
+
+  await setup1.his.shared.leaveCategory(setup1.categoryId);
+  for (let i = 0; i < 4; i++) await setup1.hers.round();
+  assert.ok(setup1.hers.sync.workspace.trash.some(e => e.entity.id === 'trashed-with-pic'), 'per-list trash preserved on takeBack');
+  assert.ok(takenItems.some(op => op.sharedId === g1.sharedId && op.ids.includes(trashedImg.id)), 'takeBack copies trashed task images');
+  setup1.hers.act({ type: 'undo', deletedId: 'trashed-with-pic' });
+  assert.ok(setup1.hers.titles('Groceries').includes('Trash me'), 'undo restores task carried from content.trash');
+
+  // 2. deleteForEveryone
+  takenItems.length = 0;
+  const setup2 = await shared(t, { images: makeImages });
+  const g2 = setup2.hers.category('Home').lists.find(l => l.name === 'Groceries');
+  const pic2 = newImage(100, 100);
+  setup2.hers.act({ type: 'task.add', categoryId: 'home', listId: g2.id, id: 'del-pic', title: 'Deleted photo task', images: [pic2] });
+  await setup2.hers.round();
+  setup2.hers.act({ type: 'task.delete', categoryId: 'home', listId: g2.id, taskId: 'del-pic' });
+  await setup2.hers.round();
+
+  await setup2.hers.shared.deleteCategoryForEveryone(setup2.categoryId);
+  assert.ok(takenItems.some(op => op.sharedId === g2.sharedId && op.ids.includes(pic2.id)), 'deleteForEveryone copies trashed task images');
+  assert.ok(setup2.hers.sync.workspace.trash.some(e => e.entity.id === 'del-pic'), 'per-list trash preserved on deleteForEveryone');
+  setup2.hers.act({ type: 'undo', deletedId: 'home' });
+  setup2.hers.act({ type: 'undo', deletedId: 'del-pic' });
+  assert.ok(setup2.hers.titles('Groceries').includes('Deleted photo task'));
 });

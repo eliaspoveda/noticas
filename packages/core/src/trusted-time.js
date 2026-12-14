@@ -7,17 +7,24 @@
 // away from the server counts up to its last token's end and no further until it is back: its trash keeps things
 // longer, never shorter. A device with no token, as one used without an account, has only its own clock.
 let latest = Infinity;
+let earliest = 0;
 
 /** `now`, or the latest time the server has vouched for when the device's clock is past it. */
 export const trustedTime = now => Math.min(now, latest);
 
-/** Learns from a sign-in token how late it can be. Anything that is not a token with an end is ignored. */
+/** `now`, raised to at least the earliest server-vouched issue time so a clock behind does not pre-expire new deletions. */
+export const trustedStamp = now => Math.max(now, earliest);
+
+/** Learns from a sign-in token how late and how early it can be. Anything that is not a valid token is ignored. */
 export function trustSessionToken(token) {
   try {
     const payload = String(token).split('.')[1].replaceAll('-', '+').replaceAll('_', '/');
-    const { exp } = JSON.parse(atob(payload));
-    if (!Number.isSafeInteger(exp) || exp <= 0) return;
-    latest = latest === Infinity ? exp * 1000 : Math.max(latest, exp * 1000);
+    const { exp, iat } = JSON.parse(atob(payload));
+    if (Number.isSafeInteger(exp) && exp > 0) {
+      latest = latest === Infinity ? exp * 1000 : Math.max(latest, exp * 1000);
+    }
+    const issued = Number.isSafeInteger(iat) && iat > 0 ? iat : Number.isSafeInteger(exp) && exp > 3600 ? exp - 3600 : 0;
+    if (issued > 0) earliest = Math.max(earliest, issued * 1000);
   } catch { /* Not a token. */ }
 }
 
@@ -33,4 +40,7 @@ export function followSessionTime(client) {
 }
 
 /** Forgets what was learned. For tests. */
-export function forgetSessionTime() { latest = Infinity; }
+export function forgetSessionTime() {
+  latest = Infinity;
+  earliest = 0;
+}

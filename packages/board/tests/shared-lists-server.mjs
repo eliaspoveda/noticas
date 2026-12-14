@@ -612,7 +612,10 @@ export function sharedListsServer({ now = Date.now } = {}) {
         throw refusal('23505', 'Shared list already exists');
       }
       if (p_epoch !== saved.epoch) throw refusal('22023', 'Wrong category key epoch');
-      if (idTaken(p_list_id) || folderHasFiles(p_list_id) || !generationOf(p_ciphertext)) throw refusal('22023', 'Invalid shared list');
+      const generation = generationOf(p_ciphertext);
+      if (idTaken(p_list_id) || folderHasFiles(p_list_id) || !generation || generation > server.limits.generationStep) {
+        throw refusal('22023', 'Invalid shared list');
+      }
       if (categoryLists(p_category_id, false).length >= server.limits.categoryLists) throw refusal('NL007', 'Category is full');
       tables.noticas_shared_lists.push({
         id: p_list_id, owner_id: saved.owner_id, epoch: p_epoch, revision: p_revision, generation: generationOf(p_ciphertext),

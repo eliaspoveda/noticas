@@ -1852,3 +1852,35 @@ test('beforeMerge carry opens category lists with category key and queues image 
   await pat1.round(4);
   assert.deepEqual(pat1.titles('Groceries').sort(), ['Oatmeal', 'Organic Milk']);
 });
+
+test('noticas_create_category_list bounds initial generation and delete/restore lock category before editor check', async t => {
+  const folder = new URL('../../../supabase/migrations/', import.meta.url);
+  const files = (await readdir(folder)).filter(name => name.endsWith('.sql')).sort();
+  const sql = (await Promise.all(files.map(name => readFile(new URL(name, folder), 'utf8')))).join('\n');
+  const body = name => {
+    const start = Math.max(sql.lastIndexOf(`create function public.${name}(`), sql.lastIndexOf(`create or replace function public.${name}(`));
+    assert.ok(start >= 0, name);
+    return sql.slice(start, sql.indexOf('end $$;', start));
+  };
+  const createSql = body('noticas_create_category_list');
+  assert.match(createSql, /public\.noticas_max_list_generation_step\(\)/);
+  for (const name of ['noticas_delete_category_list', 'noticas_restore_category_list']) {
+    const text = body(name);
+    const lock = text.search(/from public\.noticas_shared_categories c where c\.id = \w+ for update/);
+    const editor = text.search(/public\.noticas_is_category_editor\(/);
+    assert.ok(lock >= 0 && editor >= 0, `${name} locks category and checks editor`);
+    assert.ok(lock < editor, `${name} locks category before checking editor`);
+  }
+
+  const { server, sam, categoryId } = await shared(t);
+  const row = server.tables.noticas_shared_categories.find(entry => entry.id === categoryId);
+  for (const generation of [server.limits.generationStep + 1, 999999999999999]) {
+    const badId = crypto.randomUUID();
+    const { error } = await sam.client.rpc('noticas_create_category_list', {
+      p_category_id: categoryId, p_list_id: badId, p_revision: crypto.randomUUID(),
+      p_epoch: row.epoch, p_ciphertext: `v2.${generation}.AAAAAAAAAAAAAAAA.AAAA`,
+    });
+    assert.equal(error?.code, '22023', `generation ${generation} must be rejected`);
+    assert.equal(server.tables.noticas_shared_lists.some(entry => entry.id === badId), false);
+  }
+});

@@ -257,12 +257,11 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeAttachI
     height: JInt,
     now_ms: JLong,
 ) -> JString {
+    let _ = (supabase_url, pub_key);
     let dir = read_jstring(env, storage_dir);
-    let url = read_jstring(env, supabase_url);
-    let pk = read_jstring(env, pub_key);
     let tid = read_jstring(env, task_id);
     let bytes = read_jbytes(env, jpeg_bytes);
-    make_jstring(env, &attach_image_impl(&dir, &url, &pk, &tid, &bytes, width, height, now_ms))
+    make_jstring(env, &attach_image_impl(&dir, &tid, &bytes, width, height, now_ms))
 }
 
 #[no_mangle]

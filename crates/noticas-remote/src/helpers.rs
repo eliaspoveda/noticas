@@ -171,23 +171,41 @@ pub fn format_share_http_error(err: &HttpError) -> String {
     "Sharing action failed. Please try again.".to_string()
 }
 
-#[allow(clippy::too_many_arguments)]
+pub struct MemberIdentity<'a> {
+    pub user_id: &'a str,
+    pub public_key: &'a str,
+    pub private_key: &'a SecretKey,
+}
+
+pub struct ListGrantOpen<'a> {
+    pub list_id: &'a str,
+    pub pin: &'a Value,
+    pub fallback_epoch: i64,
+}
+
+pub struct CategoryGrantOpen<'a> {
+    pub category_id: &'a str,
+    pub owner_id: &'a str,
+    pub signing_key: &'a str,
+    pub floor: i64,
+    pub fallback_epoch: i64,
+}
+
 pub fn open_list_grant_from_row(
-    private_key: &SecretKey,
-    user_id: &str,
-    public_key: &str,
-    list_id: &str,
-    pin: &Value,
-    fallback_epoch: i64,
+    member: &MemberIdentity<'_>,
+    grant: &ListGrantOpen<'_>,
     mrow: &Value,
 ) -> Option<(Zeroizing<[u8; 32]>, i64, String)> {
-    let g_epoch = mrow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(fallback_epoch);
+    let g_epoch = mrow
+        .get("epoch")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(grant.fallback_epoch);
     let role = mrow.get("role").and_then(|v| v.as_str()).unwrap_or("editor");
     let wk = mrow.get("wrapped_key").and_then(|v| v.as_str()).unwrap_or("");
     let sig = mrow.get("signature").and_then(|v| v.as_str()).unwrap_or("");
-    let floor = pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
+    let floor = grant.pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
 
-    let handed = pin.get("handedOver");
+    let handed = grant.pin.get("handedOver");
     let (signer_owner, signer_key) = if handed
         .and_then(|h| h.get("epoch"))
         .and_then(|v| v.as_i64())
@@ -205,51 +223,51 @@ pub fn open_list_grant_from_row(
         )
     } else {
         (
-            pin.get("owner").and_then(|v| v.as_str()).unwrap_or(""),
-            pin.get("signingKey").and_then(|v| v.as_str()).unwrap_or(""),
+            grant.pin.get("owner").and_then(|v| v.as_str()).unwrap_or(""),
+            grant
+                .pin
+                .get("signingKey")
+                .and_then(|v| v.as_str())
+                .unwrap_or(""),
         )
     };
 
     let subj = GrantSubject {
-        list_id,
+        list_id: grant.list_id,
         epoch: g_epoch,
         owner_id: signer_owner,
-        recipient_id: user_id,
-        recipient_public_key: public_key,
+        recipient_id: member.user_id,
+        recipient_public_key: member.public_key,
         role,
         kind: GrantKind::List,
     };
-    open_list_grant(private_key, signer_key, wk, sig, floor, &subj).ok()
+    open_list_grant(member.private_key, signer_key, wk, sig, floor, &subj).ok()
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn open_category_grant_from_row(
-    private_key: &SecretKey,
-    user_id: &str,
-    public_key: &str,
-    category_id: &str,
-    owner_id: &str,
-    signing_key: &str,
-    floor: i64,
-    fallback_epoch: i64,
+    member: &MemberIdentity<'_>,
+    grant: &CategoryGrantOpen<'_>,
     mrow: &Value,
 ) -> Option<(Zeroizing<[u8; 32]>, i64, String)> {
-    let g_epoch = mrow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(fallback_epoch);
+    let g_epoch = mrow
+        .get("epoch")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(grant.fallback_epoch);
     let role = mrow.get("role").and_then(|v| v.as_str()).unwrap_or("editor");
     let wk = mrow.get("wrapped_key").and_then(|v| v.as_str()).unwrap_or("");
     let sig = mrow.get("signature").and_then(|v| v.as_str()).unwrap_or("");
     open_list_grant(
-        private_key,
-        signing_key,
+        member.private_key,
+        grant.signing_key,
         wk,
         sig,
-        floor,
+        grant.floor,
         &GrantSubject {
-            list_id: category_id,
+            list_id: grant.category_id,
             epoch: g_epoch,
-            owner_id,
-            recipient_id: user_id,
-            recipient_public_key: public_key,
+            owner_id: grant.owner_id,
+            recipient_id: member.user_id,
+            recipient_public_key: member.public_key,
             role,
             kind: GrantKind::Category,
         },
@@ -257,74 +275,53 @@ pub fn open_category_grant_from_row(
     .ok()
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn open_member_list_grant(
     client: &SupabaseClient,
     token: &str,
-    user_id: &str,
-    public_key: &str,
-    private_key: &SecretKey,
-    list_id: &str,
-    pin: &Value,
-    fallback_epoch: i64,
+    member: &MemberIdentity<'_>,
+    grant: &ListGrantOpen<'_>,
     auto_accept: bool,
 ) -> Option<(Zeroizing<[u8; 32]>, i64, String)> {
     let grant_q = format!(
-        "/rest/v1/noticas_list_members?list_id=eq.{list_id}&user_id=eq.{user_id}&select=list_id,user_id,epoch,role,wrapped_key,signature,accepted_at"
+        "/rest/v1/noticas_list_members?list_id=eq.{}&user_id=eq.{}&select=list_id,user_id,epoch,role,wrapped_key,signature,accepted_at",
+        grant.list_id, member.user_id
     );
     let Value::Array(grows) = client.rest_get(token, &grant_q).ok()? else {
         return None;
     };
     let grow = grows.first()?;
-    let opened =
-        open_list_grant_from_row(private_key, user_id, public_key, list_id, pin, fallback_epoch, grow)?;
+    let opened = open_list_grant_from_row(member, grant, grow)?;
     if auto_accept && grow.get("accepted_at").is_none_or(|v| v.is_null()) {
         let _ = client.rpc(
             token,
             "noticas_respond_to_invite",
-            &json!({ "p_list_id": list_id, "p_accept": true }),
+            &json!({ "p_list_id": grant.list_id, "p_accept": true }),
         );
     }
     Some(opened)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn open_member_category_grant(
     client: &SupabaseClient,
     token: &str,
-    user_id: &str,
-    public_key: &str,
-    private_key: &SecretKey,
-    category_id: &str,
-    owner_id: &str,
-    signing_key: &str,
-    floor: i64,
-    fallback_epoch: i64,
+    member: &MemberIdentity<'_>,
+    grant: &CategoryGrantOpen<'_>,
     auto_accept: bool,
 ) -> Option<(Zeroizing<[u8; 32]>, i64, String)> {
     let mrow_q = format!(
-        "/rest/v1/noticas_category_members?category_id=eq.{category_id}&user_id=eq.{user_id}&select=category_id,user_id,epoch,role,wrapped_key,signature,accepted_at"
+        "/rest/v1/noticas_category_members?category_id=eq.{}&user_id=eq.{}&select=category_id,user_id,epoch,role,wrapped_key,signature,accepted_at",
+        grant.category_id, member.user_id
     );
     let Value::Array(mrows) = client.rest_get(token, &mrow_q).ok()? else {
         return None;
     };
     let mrow = mrows.first()?;
-    let opened = open_category_grant_from_row(
-        private_key,
-        user_id,
-        public_key,
-        category_id,
-        owner_id,
-        signing_key,
-        floor,
-        fallback_epoch,
-        mrow,
-    )?;
+    let opened = open_category_grant_from_row(member, grant, mrow)?;
     if auto_accept && mrow.get("accepted_at").is_none_or(|v| v.is_null()) {
         let _ = client.rpc(
             token,
             "noticas_respond_to_category_invite",
-            &json!({ "p_category_id": category_id, "p_accept": true }),
+            &json!({ "p_category_id": grant.category_id, "p_accept": true }),
         );
     }
     Some(opened)

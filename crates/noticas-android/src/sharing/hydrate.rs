@@ -5,7 +5,8 @@ use super::rotation::{
 use super::{
     copy_task_images, find_cat_by_shared_id, gone_message, open_account_key_bundle,
     open_category_grant_for_acc, open_my_list_grant, own_reminders_map, push_notice,
-    AccountKeyBundle, LocalSharedSnapshot, MAX_CAS_RETRIES, MAX_LISTS_PER_CATEGORY,
+    LocalCategorySnapshot, LocalSharedSnapshot, RemoteCtx, ShareCtx, ShareSession, MAX_CAS_RETRIES,
+    MAX_LISTS_PER_CATEGORY,
 };
 use crate::http::SupabaseClient;
 use crate::{AccountState, LocalStore};
@@ -21,12 +22,13 @@ use noticas_core::shared_list::{
 use noticas_remote::{
     cas_save_shared_category, cas_save_shared_list, decrypt_and_read_category_row,
     decrypt_and_read_list_row, is_category_limit_error, open_category_grant_from_row,
-    CasSaveResult,
+    CasSaveParams, CasSaveResult, CategoryGrantOpen,
 };
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
 use zeroize::Zeroizing;
+
+type PromotedCategoryList = (String, String, Value, Zeroizing<[u8; 32]>, List);
 
 fn fetch_category_rows(
     client: &SupabaseClient,
@@ -273,54 +275,42 @@ fn show_shared_content(list: &mut List, content: &Value) {
     list.unavailable = None;
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn hydrate_and_sync_shared(
-    dir: &Path,
-    acc: &AccountState,
-    ws_key: &[u8; 32],
-    client: &SupabaseClient,
-    token: &str,
+    session: &ShareSession<'_>,
     store: &mut LocalStore,
     snapshot: &LocalSharedSnapshot,
     now: i64,
 ) -> bool {
-    hydrate_and_sync_shared_with_confirmed(dir, acc, ws_key, client, token, store, snapshot, now).0
+    hydrate_and_sync_shared_with_confirmed(session, store, snapshot, now).0
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn hydrate_and_sync_shared_with_confirmed(
-    dir: &Path,
-    acc: &AccountState,
-    ws_key: &[u8; 32],
-    client: &SupabaseClient,
-    token: &str,
+    session: &ShareSession<'_>,
     store: &mut LocalStore,
     snapshot: &LocalSharedSnapshot,
     now: i64,
 ) -> (bool, HashSet<String>) {
-    let Ok(keys) = open_account_key_bundle(acc, ws_key) else {
+    let Ok(keys) = open_account_key_bundle(session.acc, session.ws_key) else {
         return (false, HashSet::new());
+    };
+    let ctx = ShareCtx {
+        dir: session.dir,
+        acc: session.acc,
+        ws_key: session.ws_key,
+        keys: &keys,
+        client: session.client,
+        token: session.token,
+        now,
     };
 
     // Pass 1: Hydrate and propagate edits for shared categories
-    let cat_state = hydrate_shared_categories(dir, acc, &keys, client, token, store, snapshot, now);
+    let cat_state = hydrate_shared_categories(&ctx, store, snapshot);
 
     // Pass 2: Fetch list directory & hydrate/3-way-merge all shared lists
-    let list_state = hydrate_shared_lists(
-        dir,
-        acc,
-        &keys,
-        client,
-        token,
-        store,
-        snapshot,
-        &cat_state.cat_list_keys,
-        &cat_state.cat_epochs,
-        now,
-    );
+    let list_state = hydrate_shared_lists(&ctx, store, snapshot, &cat_state);
 
     // Pass 3: Reconcile trash, overflow/beside lists, gone lists/categories, and key rotations
-    reconcile_hydration_outcomes(acc, &keys, client, token, store, cat_state, list_state, now)
+    reconcile_hydration_outcomes(&ctx.remote(), store, cat_state, list_state)
 }
 
 struct CategoryHydrationState {
@@ -331,16 +321,28 @@ struct CategoryHydrationState {
     workspace_dirty: bool,
 }
 
-#[allow(clippy::too_many_arguments)]
+struct CategoryMeta<'a> {
+    cat_idx: usize,
+    sc_id: &'a str,
+    owner: &'a str,
+    skey: &'a str,
+}
+
+struct CategoryRowState {
+    cat_rows_ok: bool,
+    cat_rows: HashMap<String, bool>,
+    ckey: Zeroizing<[u8; 32]>,
+    epoch: i64,
+    floor: i64,
+    rev: String,
+    gen: u64,
+    clean: Value,
+}
+
 fn hydrate_shared_categories(
-    dir: &Path,
-    acc: &AccountState,
-    keys: &AccountKeyBundle,
-    client: &SupabaseClient,
-    token: &str,
+    ctx: &ShareCtx<'_>,
     store: &mut LocalStore,
     snapshot: &LocalSharedSnapshot,
-    now: i64,
 ) -> CategoryHydrationState {
     let mut state = CategoryHydrationState {
         cat_list_keys: HashMap::new(),
@@ -357,35 +359,22 @@ fn hydrate_shared_categories(
         .collect();
 
     for sc_id in sc_ids {
-        hydrate_single_shared_category(
-            dir,
-            acc,
-            keys,
-            client,
-            token,
-            store,
-            snapshot,
-            &sc_id,
-            now,
-            &mut state,
-        );
+        hydrate_single_shared_category(ctx, store, snapshot, &sc_id, &mut state);
     }
     state
 }
 
-#[allow(clippy::too_many_arguments)]
 fn hydrate_single_shared_category(
-    dir: &Path,
-    acc: &AccountState,
-    keys: &AccountKeyBundle,
-    client: &SupabaseClient,
-    token: &str,
+    ctx: &ShareCtx<'_>,
     store: &mut LocalStore,
     snapshot: &LocalSharedSnapshot,
     sc_id: &str,
-    now: i64,
     state: &mut CategoryHydrationState,
 ) {
+    let acc = ctx.acc;
+    let client = ctx.client;
+    let token = ctx.token;
+    let now = ctx.now;
     let Some(cat_idx) = store
         .workspace
         .categories
@@ -416,7 +405,7 @@ fn hydrate_single_shared_category(
         return;
     };
 
-    let mut epoch = crow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
+    let epoch = crow.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
     let mut floor = pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
     let owner = pin.get("owner").and_then(|v| v.as_str()).unwrap_or("");
     // Someone went from a category of this account's (the server marks it), or the record says someone is to
@@ -430,15 +419,15 @@ fn hydrate_single_shared_category(
         }
     }
     let skey = pin.get("signingKey").and_then(|v| v.as_str()).unwrap_or("");
-    let Some((mut ckey, _, _)) = open_category_grant_from_row(
-        &keys.private_key,
-        &acc.id,
-        &keys.public_key,
-        sc_id,
-        owner,
-        skey,
-        floor,
-        epoch,
+    let Some((ckey, _, _)) = open_category_grant_from_row(
+        &ctx.member_identity(),
+        &CategoryGrantOpen {
+            category_id: sc_id,
+            owner_id: owner,
+            signing_key: skey,
+            floor,
+            fallback_epoch: epoch,
+        },
         mrow,
     ) else {
         return;
@@ -458,68 +447,43 @@ fn hydrate_single_shared_category(
     let Some(dec_cat) = decrypt_and_read_category_row(&ckey, sc_id, crow, epoch, floor) else {
         return;
     };
-    let mut rev = dec_cat.revision;
-    let mut gen = dec_cat.generation.max(1);
-    let mut clean = dec_cat.content;
 
     // Fetch all list rows for this category (live and soft-deleted) before promoting local lists so a
     // soft-deleted row from the past 30 days is never collided with.
-    let (mut cat_rows, cat_rows_ok) = match fetch_category_rows(client, token, sc_id) {
+    let (cat_rows, cat_rows_ok) = match fetch_category_rows(client, token, sc_id) {
         Some(m) => (m, true),
         None => (HashMap::new(), false),
     };
 
-    let mut had_cat_edits = false;
-    let mut cat_save_failed = false;
-    let mut nl007_orig_ids: HashSet<String> = HashSet::new();
-
-    // Propagate local shared-category rename/icon/order or newly added lists
-    if let Some((loc_name, loc_icon, _loc_order, new_own_lists)) = snapshot.categories.get(sc_id) {
-        let cat_edit_res = sync_and_promote_category_edits(
-            dir,
-            acc,
-            keys,
-            client,
-            token,
-            store,
-            cat_idx,
-            sc_id,
-            owner,
-            skey,
-            loc_name,
-            loc_icon.as_deref(),
-            new_own_lists,
-            cat_rows_ok,
-            &mut cat_rows,
-            &mut ckey,
-            &mut epoch,
-            &mut floor,
-            &mut rev,
-            &mut gen,
-            &mut clean,
-            now,
-            state,
-        );
-        had_cat_edits = cat_edit_res.had_cat_edits;
-        cat_save_failed = cat_edit_res.cat_save_failed;
-        nl007_orig_ids = cat_edit_res.nl007_orig_ids;
-    }
-
-    reconcile_category_pointers(
-        store,
+    let meta = CategoryMeta {
         cat_idx,
         sc_id,
         owner,
         skey,
-        &clean,
-        &cat_rows,
-        had_cat_edits,
-        cat_save_failed,
-        &nl007_orig_ids,
-        now,
-        state,
-    );
-    let _ = (rev, gen);
+    };
+    let mut row = CategoryRowState {
+        cat_rows_ok,
+        cat_rows,
+        ckey,
+        epoch,
+        floor,
+        rev: dec_cat.revision,
+        gen: dec_cat.generation.max(1),
+        clean: dec_cat.content,
+    };
+
+    // Propagate local shared-category rename/icon/order or newly added lists
+    let edit_res = if let Some(local) = snapshot.categories.get(sc_id) {
+        sync_and_promote_category_edits(ctx, store, &meta, local, &mut row, state)
+    } else {
+        CategoryEditResult {
+            had_cat_edits: false,
+            cat_save_failed: false,
+            nl007_orig_ids: HashSet::new(),
+        }
+    };
+
+    reconcile_category_pointers(store, &meta, &row, &edit_res, now, state);
 }
 
 struct CategoryEditResult {
@@ -528,32 +492,34 @@ struct CategoryEditResult {
     nl007_orig_ids: HashSet<String>,
 }
 
-#[allow(clippy::too_many_arguments)]
 fn sync_and_promote_category_edits(
-    dir: &Path,
-    acc: &AccountState,
-    keys: &AccountKeyBundle,
-    client: &SupabaseClient,
-    token: &str,
+    ctx: &ShareCtx<'_>,
     store: &mut LocalStore,
-    cat_idx: usize,
-    sc_id: &str,
-    owner: &str,
-    skey: &str,
-    loc_name: &str,
-    loc_icon: Option<&str>,
-    new_own_lists: &[List],
-    cat_rows_ok: bool,
-    cat_rows: &mut HashMap<String, bool>,
-    ckey: &mut Zeroizing<[u8; 32]>,
-    epoch: &mut i64,
-    floor: &mut i64,
-    rev: &mut String,
-    gen: &mut u64,
-    clean: &mut Value,
-    now: i64,
+    meta: &CategoryMeta<'_>,
+    local: &LocalCategorySnapshot,
+    row: &mut CategoryRowState,
     state: &mut CategoryHydrationState,
 ) -> CategoryEditResult {
+    let dir = ctx.dir;
+    let acc = ctx.acc;
+    let client = ctx.client;
+    let token = ctx.token;
+    let now = ctx.now;
+    let cat_idx = meta.cat_idx;
+    let sc_id = meta.sc_id;
+    let owner = meta.owner;
+    let skey = meta.skey;
+    let (loc_name, loc_icon, _loc_order, new_own_lists) = local;
+    let loc_name = loc_name.as_str();
+    let loc_icon = loc_icon.as_deref();
+    let cat_rows_ok = row.cat_rows_ok;
+    let cat_rows = &mut row.cat_rows;
+    let ckey = &mut row.ckey;
+    let epoch = &mut row.epoch;
+    let floor = &mut row.floor;
+    let rev = &mut row.rev;
+    let gen = &mut row.gen;
+    let clean = &mut row.clean;
     let prev_cached = store.shared_categories.get(sc_id).cloned();
     let prev_name = prev_cached
         .as_ref()
@@ -563,7 +529,7 @@ fn sync_and_promote_category_edits(
         .as_ref()
         .and_then(|v| v.get("icon"))
         .and_then(|v| v.as_str());
-    let mut final_promoted: Vec<(String, String, Value, Zeroizing<[u8; 32]>, List)> = Vec::new();
+    let mut final_promoted: Vec<PromotedCategoryList> = Vec::new();
     let mut had_cat_edits = false;
     let mut cat_save_failed = false;
     let mut nl007_orig_ids: HashSet<String> = HashSet::new();
@@ -596,8 +562,7 @@ fn sync_and_promote_category_edits(
         }
 
         // Promote newly added personal lists or retry already-recorded entries missing server list rows.
-        let mut promoted_lists: Vec<(String, String, Value, Zeroizing<[u8; 32]>, List)> =
-            Vec::new();
+        let mut promoted_lists: Vec<PromotedCategoryList> = Vec::new();
         if cat_rows_ok {
             for own_list in new_own_lists {
                 let Some(sid) =
@@ -675,7 +640,17 @@ fn sync_and_promote_category_edits(
         let nrev = random_uuid();
         let ngen = *gen + 1;
         let Ok(cas_res) = cas_save_shared_category(
-            client, token, sc_id, rev, &nrev, *epoch, ngen, ckey, &trial,
+            client,
+            token,
+            &CasSaveParams {
+                id: sc_id,
+                expected_revision: rev,
+                new_revision: &nrev,
+                save_epoch: *epoch,
+                next_generation: ngen,
+                save_key: ckey,
+                content: &trial,
+            },
         ) else {
             cat_save_failed = true;
             break;
@@ -696,7 +671,14 @@ fn sync_and_promote_category_edits(
                 let new_ep = saved.get("epoch").and_then(|v| v.as_i64()).unwrap_or(*epoch);
                 if new_ep > *epoch {
                     let Some((nk, _)) = open_category_grant_for_acc(
-                        acc, keys, client, token, sc_id, owner, skey, *floor, new_ep,
+                        &ctx.remote(),
+                        &CategoryGrantOpen {
+                            category_id: sc_id,
+                            owner_id: owner,
+                            signing_key: skey,
+                            floor: *floor,
+                            fallback_epoch: new_ep,
+                        },
                     ) else {
                         cat_save_failed = true;
                         break;
@@ -793,24 +775,27 @@ fn sync_and_promote_category_edits(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn reconcile_category_pointers(
     store: &mut LocalStore,
-    cat_idx: usize,
-    sc_id: &str,
-    owner: &str,
-    skey: &str,
-    clean: &Value,
-    cat_rows: &HashMap<String, bool>,
-    had_cat_edits: bool,
-    cat_save_failed: bool,
-    nl007_orig_ids: &HashSet<String>,
+    meta: &CategoryMeta<'_>,
+    row: &CategoryRowState,
+    edit_res: &CategoryEditResult,
     now: i64,
     state: &mut CategoryHydrationState,
 ) {
+    let cat_idx = meta.cat_idx;
+    let sc_id = meta.sc_id;
+    let owner = meta.owner;
+    let skey = meta.skey;
+    let clean = &row.clean;
+    let cat_rows = &row.cat_rows;
+    let had_cat_edits = edit_res.had_cat_edits;
+    let cat_save_failed = edit_res.cat_save_failed;
+    let nl007_orig_ids = &edit_res.nl007_orig_ids;
     let live_cat_rows: HashSet<String> = cat_rows
         .iter()
-        .filter_map(|(id, is_deleted)| (!*is_deleted).then(|| id.clone()))
+        .filter(|&(_, is_deleted)| !*is_deleted)
+        .map(|(id, _)| id.clone())
         .collect();
 
     if !cat_save_failed || !had_cat_edits {
@@ -904,18 +889,51 @@ struct ListHydrationState {
     workspace_dirty: bool,
 }
 
-#[allow(clippy::too_many_arguments)]
+struct ListHydrationEnv<'a> {
+    snapshot: &'a LocalSharedSnapshot,
+    cat_list_keys: &'a HashMap<String, HashMap<String, String>>,
+    cat_epochs: &'a HashMap<String, i64>,
+    heads: &'a Option<HashMap<String, Value>>,
+}
+
+struct ListMergeInput<'a> {
+    cat_list_keys: &'a HashMap<String, HashMap<String, String>>,
+    in_cat: bool,
+    sid: &'a str,
+    k: &'a Zeroizing<[u8; 32]>,
+    prev: &'a Value,
+    local_list: &'a List,
+    local_trash: &'a [TrashEntry],
+    shown_name: &'a str,
+}
+
+struct ListMergeCursor {
+    pin: Value,
+    floor: i64,
+    row_epoch: i64,
+    rev: String,
+    synced_rev: String,
+    cur_gen: u64,
+    save_epoch: i64,
+    save_key: Zeroizing<[u8; 32]>,
+    clean: Value,
+    clash_entries: HashSet<String>,
+}
+
+struct PostMergeNoticeCtx<'a> {
+    snapshot: &'a LocalSharedSnapshot,
+    sid: &'a str,
+    prev_copy: &'a Option<Value>,
+    prev_tasks: &'a [String],
+    clash_entries: &'a HashSet<String>,
+    shown_name: &'a str,
+}
+
 fn hydrate_shared_lists(
-    dir: &Path,
-    acc: &AccountState,
-    keys: &AccountKeyBundle,
-    client: &SupabaseClient,
-    token: &str,
+    ctx: &ShareCtx<'_>,
     store: &mut LocalStore,
     snapshot: &LocalSharedSnapshot,
-    cat_list_keys: &HashMap<String, HashMap<String, String>>,
-    cat_epochs: &HashMap<String, i64>,
-    now: i64,
+    cat_state: &CategoryHydrationState,
 ) -> ListHydrationState {
     let mut state = ListHydrationState {
         needs_rotation_after_handover: Vec::new(),
@@ -930,8 +948,8 @@ fn hydrate_shared_lists(
     // One look at every shared list this account can open: its owner, key epoch, revision and whether its key is
     // due for a change, without contents (shared-lists.js fetchHeads). A list's contents are read only when its
     // revision or epoch moved, or this device has changes to send. Unanswered, each list is read on its own.
-    let heads: Option<HashMap<String, Value>> = match client.rest_get(
-        token,
+    let heads: Option<HashMap<String, Value>> = match ctx.client.rest_get(
+        ctx.token,
         "/rest/v1/noticas_shared_lists?select=id,owner_id,epoch,revision,rotation_due",
     ) {
         Ok(Value::Array(rows)) => Some(
@@ -942,48 +960,38 @@ fn hydrate_shared_lists(
         _ => None,
     };
 
+    let env = ListHydrationEnv {
+        snapshot,
+        cat_list_keys: &cat_state.cat_list_keys,
+        cat_epochs: &cat_state.cat_epochs,
+        heads: &heads,
+    };
     for cat in &mut store.workspace.categories {
         let cat_id = cat.id.clone();
         for list in &mut cat.lists {
-            hydrate_single_shared_list(
-                dir,
-                acc,
-                keys,
-                client,
-                token,
-                &mut store.shared_lists,
-                snapshot,
-                cat_list_keys,
-                cat_epochs,
-                &heads,
-                &cat_id,
-                list,
-                now,
-                &mut state,
-            );
+            hydrate_single_shared_list(ctx, &mut store.shared_lists, &env, &cat_id, list, &mut state);
         }
     }
 
     state
 }
 
-#[allow(clippy::too_many_arguments)]
 fn hydrate_single_shared_list(
-    dir: &Path,
-    acc: &AccountState,
-    keys: &AccountKeyBundle,
-    client: &SupabaseClient,
-    token: &str,
+    ctx: &ShareCtx<'_>,
     shared_lists: &mut HashMap<String, Value>,
-    snapshot: &LocalSharedSnapshot,
-    cat_list_keys: &HashMap<String, HashMap<String, String>>,
-    cat_epochs: &HashMap<String, i64>,
-    heads: &Option<HashMap<String, Value>>,
+    env: &ListHydrationEnv<'_>,
     cat_id: &str,
     list: &mut List,
-    now: i64,
     state: &mut ListHydrationState,
 ) {
+    let acc = ctx.acc;
+    let client = ctx.client;
+    let token = ctx.token;
+    let now = ctx.now;
+    let snapshot = env.snapshot;
+    let cat_list_keys = env.cat_list_keys;
+    let cat_epochs = env.cat_epochs;
+    let heads = env.heads;
     let (Some(sid), Some(mut pin)) = (list.shared_id.clone(), list.shared.clone()) else {
         return;
     };
@@ -998,19 +1006,7 @@ fn hydrate_single_shared_list(
         },
     };
     let Some(lrow) = lrows.first() else {
-        handle_gone_shared_list(
-            dir,
-            acc,
-            client,
-            token,
-            shared_lists,
-            snapshot,
-            list,
-            &sid,
-            &pin,
-            now,
-            state,
-        );
+        handle_gone_shared_list(ctx, shared_lists, snapshot, list, &sid, &pin, state);
         return;
     };
 
@@ -1032,19 +1028,7 @@ fn hydrate_single_shared_list(
         }
     }
 
-    if !in_cat
-        && !apply_list_handover(
-            acc,
-            client,
-            token,
-            &sid,
-            row_owner,
-            epoch,
-            &mut pin,
-            list,
-            state,
-        )
-    {
+    if !in_cat && !apply_list_handover(ctx, &sid, row_owner, epoch, &mut pin, list, state) {
         return;
     }
 
@@ -1106,9 +1090,7 @@ fn hydrate_single_shared_list(
                 lkey = import_list_key(ks);
             }
         }
-    } else if let Some((k, g_epoch, role)) =
-        open_my_list_grant(acc, keys, client, token, &sid, &pin, epoch)
-    {
+    } else if let Some((k, g_epoch, role)) = open_my_list_grant(&ctx.remote(), &sid, &pin, epoch) {
         lkey = Some(k);
         my_role = role.clone();
         if g_epoch > floor {
@@ -1138,28 +1120,27 @@ fn hydrate_single_shared_list(
         return;
     };
 
-    let mut rev = lrow
+    let rev = lrow
         .get("revision")
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
     let ct = lrow.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
     let gen = lrow.get("generation").and_then(|v| v.as_u64()).unwrap_or(1);
-    let mut floor = floor;
-    let mut row_epoch = epoch;
+    let row_epoch = epoch;
     let Ok((raw, dec_gen)) = decrypt_shared_list(&k, &sid, &rev, row_epoch, ct, floor) else {
         list.unavailable = Some("decrypt".to_string());
         return;
     };
-    let mut cur_gen = gen.max(dec_gen);
-    let Ok(mut clean) = read_shared_list(&raw, now) else {
+    let cur_gen = gen.max(dec_gen);
+    let Ok(clean) = read_shared_list(&raw, now) else {
         list.unavailable = Some("invalid".to_string());
         return;
     };
-    let mut synced_rev = rev.clone();
+    let synced_rev = rev.clone();
 
     // Determine save key/epoch (if list is in a shared category at a higher epoch, save under category epoch)
-    let (mut save_epoch, mut save_key) = if in_cat {
+    let (save_epoch, save_key) = if in_cat {
         let sc_id = pin.get("category").and_then(|v| v.as_str()).unwrap_or("");
         let target_ep = cat_epochs.get(sc_id).copied().unwrap_or(row_epoch);
         if target_ep > row_epoch {
@@ -1194,40 +1175,34 @@ fn hydrate_single_shared_list(
         .unwrap_or_default();
     let prev_copy: Option<Value> = prev_content.cloned();
     let shown_name = list.name.clone();
-    let mut clash_entries: HashSet<String> = HashSet::new();
     let can_write = my_role != "viewer";
+    let mut cursor = ListMergeCursor {
+        pin,
+        floor,
+        row_epoch,
+        rev,
+        synced_rev,
+        cur_gen,
+        save_epoch,
+        save_key,
+        clean,
+        clash_entries: HashSet::new(),
+    };
 
     if can_write {
         if let (Some(prev), Some((local_list, local_trash))) = (prev_content, snapshot.lists.get(&sid))
         {
-            let ok = merge_and_save_shared_list(
-                dir,
-                acc,
-                keys,
-                client,
-                token,
+            let input = ListMergeInput {
                 cat_list_keys,
                 in_cat,
-                &sid,
-                &k,
+                sid: &sid,
+                k: &k,
                 prev,
                 local_list,
                 local_trash,
-                &shown_name,
-                &mut pin,
-                list,
-                &mut floor,
-                &mut row_epoch,
-                &mut rev,
-                &mut synced_rev,
-                &mut cur_gen,
-                &mut save_epoch,
-                &mut save_key,
-                &mut clean,
-                &mut clash_entries,
-                now,
-                state,
-            );
+                shown_name: &shown_name,
+            };
+            let ok = merge_and_save_shared_list(ctx, &input, list, &mut cursor, state);
             if !ok {
                 // Leave store.shared_lists and list.tasks untouched so local edits retry cleanly next sync.
                 return;
@@ -1236,50 +1211,50 @@ fn hydrate_single_shared_list(
     }
 
     emit_post_merge_notices(
-        dir,
-        acc,
-        snapshot,
-        &sid,
-        &prev_copy,
-        &prev_tasks,
-        &clash_entries,
-        &shown_name,
+        ctx,
+        &PostMergeNoticeCtx {
+            snapshot,
+            sid: &sid,
+            prev_copy: &prev_copy,
+            prev_tasks: &prev_tasks,
+            clash_entries: &cursor.clash_entries,
+            shown_name: &shown_name,
+        },
         list,
-        &clean,
-        now,
+        &cursor.clean,
     );
 
     state
         .shown_trash
-        .push((sid.clone(), shared_trash_entries(&clean, cat_id, &list.id, &sid)));
+        .push((sid.clone(), shared_trash_entries(&cursor.clean, cat_id, &list.id, &sid)));
     // A list saved here under a newer epoch than the server's head is read again next time.
     shared_lists.insert(
         sid.clone(),
         json!({
-            "content": clean,
-            "key": export_list_key(&save_key),
-            "epoch": save_epoch,
-            "revision": if save_epoch == row_epoch { synced_rev } else { String::new() },
+            "content": cursor.clean,
+            "key": export_list_key(&cursor.save_key),
+            "epoch": cursor.save_epoch,
+            "revision": if cursor.save_epoch == cursor.row_epoch { cursor.synced_rev } else { String::new() },
         }),
     );
-    show_shared_content(list, &clean);
+    show_shared_content(list, &cursor.clean);
     state.confirmed_lists.insert(sid);
 }
 
-#[allow(clippy::too_many_arguments)]
 fn handle_gone_shared_list(
-    dir: &Path,
-    acc: &AccountState,
-    client: &SupabaseClient,
-    token: &str,
+    ctx: &ShareCtx<'_>,
     shared_lists: &HashMap<String, Value>,
     snapshot: &LocalSharedSnapshot,
     list: &mut List,
     sid: &str,
     pin: &Value,
-    now: i64,
     state: &mut ListHydrationState,
 ) {
+    let dir = ctx.dir;
+    let acc = ctx.acc;
+    let client = ctx.client;
+    let token = ctx.token;
+    let now = ctx.now;
     if in_shared_category(list) {
         list.unavailable = Some("gone".to_string());
         return;
@@ -1344,11 +1319,8 @@ fn handle_gone_shared_list(
     state.gone_lists.push(list.id.clone());
 }
 
-#[allow(clippy::too_many_arguments)]
 fn apply_list_handover(
-    acc: &AccountState,
-    client: &SupabaseClient,
-    token: &str,
+    ctx: &ShareCtx<'_>,
     sid: &str,
     row_owner: &str,
     epoch: i64,
@@ -1356,6 +1328,9 @@ fn apply_list_handover(
     list: &mut List,
     state: &mut ListHydrationState,
 ) -> bool {
+    let acc = ctx.acc;
+    let client = ctx.client;
+    let token = ctx.token;
     let pinned_owner = pin.get("owner").and_then(|v| v.as_str()).unwrap_or("");
     if row_owner.is_empty() || row_owner == pinned_owner {
         return true;
@@ -1395,35 +1370,36 @@ fn apply_list_handover(
     true
 }
 
-#[allow(clippy::too_many_arguments)]
 fn merge_and_save_shared_list(
-    dir: &Path,
-    acc: &AccountState,
-    keys: &AccountKeyBundle,
-    client: &SupabaseClient,
-    token: &str,
-    cat_list_keys: &HashMap<String, HashMap<String, String>>,
-    in_cat: bool,
-    sid: &str,
-    k: &Zeroizing<[u8; 32]>,
-    prev: &Value,
-    local_list: &List,
-    local_trash: &[TrashEntry],
-    shown_name: &str,
-    pin: &mut Value,
+    ctx: &ShareCtx<'_>,
+    input: &ListMergeInput<'_>,
     list: &mut List,
-    floor: &mut i64,
-    row_epoch: &mut i64,
-    rev: &mut String,
-    synced_rev: &mut String,
-    cur_gen: &mut u64,
-    save_epoch: &mut i64,
-    save_key: &mut Zeroizing<[u8; 32]>,
-    clean: &mut Value,
-    clash_entries: &mut HashSet<String>,
-    now: i64,
+    cur: &mut ListMergeCursor,
     state: &mut ListHydrationState,
 ) -> bool {
+    let dir = ctx.dir;
+    let acc = ctx.acc;
+    let client = ctx.client;
+    let token = ctx.token;
+    let now = ctx.now;
+    let cat_list_keys = input.cat_list_keys;
+    let in_cat = input.in_cat;
+    let sid = input.sid;
+    let k = input.k;
+    let prev = input.prev;
+    let local_list = input.local_list;
+    let local_trash = input.local_trash;
+    let shown_name = input.shown_name;
+    let pin = &mut cur.pin;
+    let floor = &mut cur.floor;
+    let row_epoch = &mut cur.row_epoch;
+    let rev = &mut cur.rev;
+    let synced_rev = &mut cur.synced_rev;
+    let cur_gen = &mut cur.cur_gen;
+    let save_epoch = &mut cur.save_epoch;
+    let save_key = &mut cur.save_key;
+    let clean = &mut cur.clean;
+    let clash_entries = &mut cur.clash_entries;
     let stamped = stamp_shared_list(Some(prev), local_list, local_trash, now);
     if stamped == *prev && *save_epoch <= *row_epoch {
         return true;
@@ -1443,13 +1419,15 @@ fn merge_and_save_shared_list(
             let Ok(cas_res) = cas_save_shared_list(
                 client,
                 token,
-                sid,
-                rev,
-                &nrev,
-                *save_epoch,
-                ngen,
-                save_key,
-                mc,
+                &CasSaveParams {
+                    id: sid,
+                    expected_revision: rev,
+                    new_revision: &nrev,
+                    save_epoch: *save_epoch,
+                    next_generation: ngen,
+                    save_key,
+                    content: mc,
+                },
             ) else {
                 save_succeeded = false;
                 break;
@@ -1483,8 +1461,7 @@ fn merge_and_save_shared_list(
                     } else if new_ep == *row_epoch {
                         Some(k.clone())
                     } else {
-                        open_my_list_grant(acc, keys, client, token, sid, pin, new_ep).map(
-                            |(dk, g_ep, _)| {
+                        open_my_list_grant(&ctx.remote(), sid, pin, new_ep).map(|(dk, g_ep, _)| {
                                 if g_ep > *floor {
                                     *floor = g_ep;
                                     if let Some(obj) = pin.as_object_mut() {
@@ -1596,20 +1573,21 @@ fn merge_and_save_shared_list(
     true
 }
 
-#[allow(clippy::too_many_arguments)]
 fn emit_post_merge_notices(
-    dir: &Path,
-    acc: &AccountState,
-    snapshot: &LocalSharedSnapshot,
-    sid: &str,
-    prev_copy: &Option<Value>,
-    prev_tasks: &[String],
-    clash_entries: &HashSet<String>,
-    shown_name: &str,
+    ctx: &ShareCtx<'_>,
+    info: &PostMergeNoticeCtx<'_>,
     list: &List,
     clean: &Value,
-    now: i64,
 ) {
+    let dir = ctx.dir;
+    let acc = ctx.acc;
+    let now = ctx.now;
+    let snapshot = info.snapshot;
+    let sid = info.sid;
+    let prev_copy = info.prev_copy;
+    let prev_tasks = info.prev_tasks;
+    let clash_entries = info.clash_entries;
+    let shown_name = info.shown_name;
     // Text of this device's that a newer edit made elsewhere replaced: it waits in Recently deleted, and the
     // person is told (shared-lists.js ownReplaced). A clash this device found itself has been said already.
     if let (Some(prev), Some((local, _))) = (prev_copy, snapshot.lists.get(sid)) {
@@ -1689,17 +1667,15 @@ fn emit_post_merge_notices(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn reconcile_hydration_outcomes(
-    acc: &AccountState,
-    keys: &AccountKeyBundle,
-    client: &SupabaseClient,
-    token: &str,
+    ctx: &RemoteCtx<'_>,
     store: &mut LocalStore,
     cat_state: CategoryHydrationState,
     mut list_state: ListHydrationState,
-    now: i64,
 ) -> (bool, HashSet<String>) {
+    let acc = ctx.acc;
+    let client = ctx.client;
+    let token = ctx.token;
     let mut workspace_dirty = cat_state.workspace_dirty || list_state.workspace_dirty;
 
     if !list_state.shown_trash.is_empty() {
@@ -1760,13 +1736,13 @@ fn reconcile_hydration_outcomes(
     }
 
     for sid in list_state.needs_rotation_after_handover {
-        if rotate_shared_list_key(acc, keys, client, token, store, &sid, &[], now).is_ok() {
+        if rotate_shared_list_key(ctx, store, &sid, &[]).is_ok() {
             workspace_dirty = true;
             list_state.confirmed_lists.remove(&sid);
         }
     }
     for (sid, removed) in list_state.list_rotations {
-        if rotate_shared_list_key(acc, keys, client, token, store, &sid, &removed, now).is_ok() {
+        if rotate_shared_list_key(ctx, store, &sid, &removed).is_ok() {
             workspace_dirty = true;
             list_state.confirmed_lists.remove(&sid);
         }
@@ -1775,9 +1751,7 @@ fn reconcile_hydration_outcomes(
         workspace_dirty |= category_lost(client, token, store, acc, &sc_id);
     }
     for (sc_id, removed) in cat_state.category_rotations {
-        if rotate_shared_category_key(acc, keys, client, token, store, &sc_id, &removed, now)
-            .is_ok()
-        {
+        if rotate_shared_category_key(ctx, store, &sc_id, &removed).is_ok() {
             workspace_dirty = true;
             if let Some(cat) = find_cat_by_shared_id(&store.workspace, &sc_id) {
                 for l in &cat.lists {

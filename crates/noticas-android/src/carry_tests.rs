@@ -172,8 +172,6 @@ fn attaching_a_picture_during_a_sync_keeps_upload_queued_and_preserves_cloud_pic
     // Attach a local picture while the sync is in flight.
     let attach_resp: Value = serde_json::from_str(&attach_image_impl(
         dir.to_str().unwrap(),
-        "",
-        "",
         &task_id,
         &[1, 2, 3, 4],
         64,

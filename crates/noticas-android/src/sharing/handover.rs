@@ -2,14 +2,13 @@ use super::hydrate::hydrate_and_sync_shared;
 use super::rotation::rotate_shared_list_key;
 use super::{
     capture_local_shared_snapshot, find_list_by_shared_id, format_share_http_error,
-    open_my_list_grant, AccountKeyBundle,
+    open_my_list_grant, ShareCtx,
 };
 use crate::http::SupabaseClient;
-use crate::{err_json, AccountState, LocalStore};
+use crate::{err_json, LocalStore};
 use noticas_core::crypto::is_account_public_key;
 use noticas_core::shared_crypto::{make_list_handover, open_list_handover, HandoverMember};
 use serde_json::{json, Value};
-use std::path::Path;
 
 pub(super) fn follow_handovers(
     client: &SupabaseClient,
@@ -76,19 +75,16 @@ pub(super) fn follow_handovers(
     Some((Value::Object(new_pin), members))
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn handle_request_handover(
-    dir: &Path,
-    acc: &AccountState,
-    ws_key: &[u8; 32],
-    keys: &AccountKeyBundle,
-    client: &SupabaseClient,
-    token: &str,
+    ctx: &ShareCtx<'_>,
     store: &mut LocalStore,
     sid: &str,
     to_uid: &str,
-    now: i64,
 ) -> String {
+    let acc = ctx.acc;
+    let keys = ctx.keys;
+    let client = ctx.client;
+    let token = ctx.token;
     let Some(list) = find_list_by_shared_id(&store.workspace, sid).cloned() else {
         return err_json("Shared list not found.");
     };
@@ -100,14 +96,14 @@ pub(super) fn handle_request_handover(
     }
     // Flush edits & rotate if just taken over
     let snap = capture_local_shared_snapshot(&store.workspace);
-    let _ = hydrate_and_sync_shared(dir, acc, ws_key, client, token, store, &snap, now);
+    let _ = hydrate_and_sync_shared(&ctx.session(), store, &snap, ctx.now);
     if pin
         .get("handedOver")
         .and_then(|h| h.get("epoch"))
         .and_then(|v| v.as_i64())
         .is_some_and(|he| pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1) <= he)
     {
-        if let Err(e) = rotate_shared_list_key(acc, keys, client, token, store, sid, &[], now) {
+        if let Err(e) = rotate_shared_list_key(&ctx.remote(), store, sid, &[]) {
             return err_json(&e);
         }
     }
@@ -135,11 +131,10 @@ pub(super) fn handle_request_handover(
         .and_then(|l| l.shared.clone())
         .unwrap_or(pin);
     let cur_epoch = cur_pin.get("epoch").and_then(|v| v.as_i64()).unwrap_or(1);
-    let (_, g_epoch, _) =
-        match open_my_list_grant(acc, keys, client, token, sid, &cur_pin, cur_epoch) {
-            Some(v) => v,
-            None => return err_json("Could not verify owner grant."),
-        };
+    let (_, g_epoch, _) = match open_my_list_grant(&ctx.remote(), sid, &cur_pin, cur_epoch) {
+        Some(v) => v,
+        None => return err_json("Could not verify owner grant."),
+    };
     let members: Vec<HandoverMember> = cur_pin
         .get("members")
         .and_then(|v| v.as_array())

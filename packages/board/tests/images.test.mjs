@@ -574,3 +574,92 @@ test('images.take persists uncached shared images into IndexedDB as pending when
     /IndexedDB full/,
   );
 });
+
+test('upload preserves pending copies for unavailable shared lists until they load', async () => {
+  const { createImageLibrary } = await import('../src/image-library.js');
+  const pic = newImage(800, 600);
+  const plain = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 5, 6, 7, 8]);
+  const encrypted = await encryptImage(pic, plain);
+
+  const storageData = new Map();
+  const copiesKey = 'noticas.account.owner-1.image-copies';
+  storageData.set(copiesKey, JSON.stringify([{ id: pic.id, folder: 'shared-1', from: '' }]));
+  const storage = /** @type {any} */ ({
+    getItem: key => storageData.get(key) ?? null,
+    setItem: (key, val) => { storageData.set(key, val); },
+    removeItem: key => { storageData.delete(key); },
+  });
+  const store = /** @type {any} */ ({
+    get: async () => undefined,
+    put: async () => {},
+    setPending: async () => {},
+    list: async () => [],
+    remove: async () => {},
+  });
+
+  const ownUploads = [];
+  const sharedUploads = [];
+  const own = /** @type {any} */ ({
+    download: async id => id === pic.id ? encrypted : null,
+    upload: async id => { ownUploads.push(id); },
+    list: async () => [],
+    remove: async () => {},
+  });
+  const sharedFolder = /** @type {any} */ ({
+    download: async () => null,
+    upload: async id => { sharedUploads.push(id); },
+    list: async () => [],
+    remove: async () => {},
+  });
+
+  // At startup offline, shared list container is still loading (`unavailable: 'loading'`, empty tasks).
+  let isOnline = false;
+  let currentWorkspace = {
+    categories: [{
+      id: 'cat-1',
+      name: 'Home',
+      lists: [
+        { id: 'list-1', name: 'Shared', sharedId: 'shared-1', unavailable: 'loading', tasks: [] },
+      ],
+    }],
+    trash: [],
+  };
+  const library = createImageLibrary({
+    owner: 'owner-1',
+    files: own,
+    listFiles: () => sharedFolder,
+    workspace: () => currentWorkspace,
+    online: () => isOnline,
+    storage,
+    store,
+  });
+
+  // Offline upload check during loading must NOT prune the copy entry or crash.
+  await library.upload();
+  assert.ok(storageData.has(copiesKey), 'offline upload must preserve copies for unavailable shared lists');
+  assert.equal(library.waiting(), 1);
+  assert.equal(library.ready('shared-1'), false);
+
+  // Even when online while still loading, the copy must stay queued.
+  isOnline = true;
+  await library.upload();
+  assert.ok(storageData.has(copiesKey), 'online upload while list still loading must preserve copies');
+  assert.equal(sharedUploads.length, 0);
+
+  // Once the shared list finishes loading with the carried/moved item, upload executes the copy.
+  currentWorkspace = {
+    categories: [{
+      id: 'cat-1',
+      name: 'Home',
+      lists: [
+        { id: 'list-1', name: 'Shared', sharedId: 'shared-1', tasks: [{ id: 't1', title: 'Item', details: '', done: false, images: [pic] }] },
+      ],
+    }],
+    trash: [],
+  };
+  await library.upload();
+  assert.deepEqual(sharedUploads, [pic.id]);
+  assert.equal(storageData.has(copiesKey), false);
+  assert.equal(library.waiting(), 0);
+  assert.equal(library.ready('shared-1'), true);
+});

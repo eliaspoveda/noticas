@@ -167,6 +167,7 @@ export function watchUntitledDraftUnload(scope, title, hasContent, signal) {
     else window.removeEventListener('beforeunload', confirmUnload);
   }
   scope.addEventListener('input', update, { signal });
+  scope.addEventListener('change', update, { signal });
   update();
   return update;
 }

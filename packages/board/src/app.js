@@ -394,6 +394,7 @@ function writeWorkspace(workspace, preferenceOnly) {
     return { ok, readOnly: sync.readOnly, error: sync.error };
   }
   const result = save(storage, workspace, loaded.raw);
+  if (result.invalid) throw new Error(result.error);
   if (result.ok) loaded.raw = result.raw;
   loaded.readOnly = Boolean(result.readOnly);
   return result;
@@ -514,33 +515,40 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
   let crossing = '';
   const report = { trashDropped: [] };
   const previousState = state;
+  let rollback = previousState;
   try {
-    const previous = state;
     state = transition(state, action, report);
     // A list shared with this person to view only is not theirs to change: the server would refuse it. Their
     // own reminders on its tasks are no change to the list.
-    const locked = shared && previous !== state ? shared.viewOnly(state) : null;
+    const locked = shared && rollback !== state ? shared.viewOnly(state) : null;
     if (locked) {
-      state = previous;
+      state = rollback;
       showActionError(p.sharedViewOnly(locked.name));
       return false;
     }
     persist(action.type === 'category.select');
-    if (shared && previous !== state && previous.categories.some(category => category.lists.some(isSharedList))) {
-      // An item that moved between the person's own lists and a shared one takes its pictures along.
-      images.moved(previous, state);
-      crossing = sharedMoveNotice(previous, state, action);
-    }
     // Another tab can save between its storage event and this one.
     if (behindOtherTab() && takeOtherTabWorkspace()) {
       caughtUp = true;
+      rollback = state;
       state = transition(state, action, report);
       persist(action.type === 'category.select');
     }
-    if (behindOtherTab()) { state = previous; return false; }
+    if (behindOtherTab()) {
+      state = rollback;
+      if (caughtUp) { boardBehind = true; scheduleCatchUp(); }
+      return false;
+    }
+    if (shared && rollback !== state && rollback.categories.some(category => category.lists.some(isSharedList))) {
+      // An item that moved between the person's own lists and a shared one takes its pictures along.
+      images.moved(rollback, state);
+      crossing = sharedMoveNotice(rollback, state, action);
+    }
   }
   catch (error) {
-    if (refused) refused(error, previousState);
+    state = rollback;
+    if (caughtUp) { boardBehind = true; scheduleCatchUp(); }
+    if (refused) refused(error, rollback);
     else if (error instanceof WorkspaceLimitError) showLimitError(error, action);
     else showActionError(error.message);
     return false;
@@ -697,6 +705,7 @@ function applyWorkspace(workspace) {
   renderApp();
   updateReminderAlerts(state);
   updateShareTargets(state);
+  void images?.upload();
   showSyncChanges(previous, layout);
 }
 // Another device's changes appear where they happened instead of the board redrawing at once.
@@ -3361,12 +3370,14 @@ function addTask(listId, { after = '' } = {}) {
     input.addEventListener('input', () => resizeTaskInput(input), { signal: events.signal });
   }
   const readSubtasks = watchSubtaskInputs(subtaskGroup, events);
+  let updateUnloadGuard = null;
   reminderButton.addEventListener('click', () => {
     showReminderPicker({
       trigger: reminderButton, title: titleInput.value.trim() || t.newTask, reminder, hint: reminderHint(),
       save(next) {
         reminder = next;
         renderReminderButton(reminderButton, reminder, reminderClear);
+        updateUnloadGuard?.();
         reminderSaved(reminder);
         return true;
       },
@@ -3375,6 +3386,7 @@ function addTask(listId, { after = '' } = {}) {
   reminderClear.addEventListener('click', () => {
     reminder = null;
     renderReminderButton(reminderButton, reminder, reminderClear);
+    updateUnloadGuard?.();
     reminderButton.focus({ preventScroll: true });
   }, { signal: events.signal });
   for (const control of [reminderButton, reminderClear]) {
@@ -3393,6 +3405,7 @@ function addTask(listId, { after = '' } = {}) {
   function renderPictures(list = pictures, waiting = 0) {
     imageStrip.innerHTML = imagesHTML(list, waiting, true);
     imageButton.hidden = list.length + waiting >= MAX_IMAGES_PER_ITEM;
+    updateUnloadGuard?.();
   }
   async function addPictures(files) {
     if (!files.length) return;
@@ -3474,7 +3487,7 @@ function addTask(listId, { after = '' } = {}) {
   imageButton.addEventListener('blur', () => setTimeout(() => {
     if (!pickingImages && !imageViewerOpen() && !draft.contains(document.activeElement)) finish();
   }, 0), { signal: events.signal });
-  watchUntitledDraftUnload(draft, titleInput,
+  updateUnloadGuard = watchUntitledDraftUnload(draft, titleInput,
     () => detailsInput.value.trim() || readSubtasks().length || reminder || pictures.length, events.signal);
   // Measure the collapsed layout before starting the first transition.
   if (!reduce.matches) draft.getBoundingClientRect();
@@ -4702,10 +4715,7 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
     const files = await pickImages();
     pickingImages = false;
     if (activeInlineEdit !== finish) return;
-    if (files.length) {
-      if (findList()?.tasks.some(item => item.id === id)) await addImagesTo(categoryId, listId, id, files);
-      else await addImagesToNewNote(card, files);
-    }
+    if (files.length) await addImagesToNoteDraft(card, files);
     if (activeInlineEdit !== finish) return;
     showImageButton();
     focused.focus({ preventScroll: true });
@@ -4948,8 +4958,32 @@ function restoreCardImage(banner) {
   sync?.wake();
 }
 
-async function addImagesTo(categoryId, listId, taskId, files) {
-  if (!files.length) return;
+const itemImageQueues = new Map();
+function queueItemImages(listId, taskId, run) {
+  const key = `${listId}\0${taskId}`;
+  const previous = itemImageQueues.get(key) ?? Promise.resolve();
+  const next = previous.catch(() => {}).then(run);
+  const queued = next.finally(() => {
+    if (itemImageQueues.get(key) === queued) itemImageQueues.delete(key);
+  });
+  itemImageQueues.set(key, queued);
+  return queued;
+}
+
+function addImagesTo(categoryId, listId, taskId, files) {
+  if (!files.length) return Promise.resolve();
+  return queueItemImages(listId, taskId, () => appendImagesTo(categoryId, listId, taskId, files));
+}
+
+function saveAddedTaskImages(categoryId, listId, taskId, item, result) {
+  const next = [...item.images ?? [], ...result.images.slice(-result.added)].slice(0, MAX_IMAGES_PER_ITEM);
+  if (!dispatch({ type: 'task.images', categoryId, listId, taskId, images: next }, { render: false, message: p.imagesAdded(result.added) })) return;
+  refreshCardImages(taskId, findTask(listId, taskId));
+  playSound('image');
+  sync?.wake();
+}
+
+async function appendImagesTo(categoryId, listId, taskId, files) {
   const locate = () => state.categories.find(cat => cat.id === categoryId)?.lists.find(list => list.id === listId)?.tasks.find(item => item.id === taskId);
   const before = locate()?.images ?? [];
   refreshCardImages(taskId, locate(), imagesToPrepare(files, before));
@@ -4958,14 +4992,7 @@ async function addImagesTo(categoryId, listId, taskId, files) {
   // The note or task may have changed while the pictures were being shrunk.
   const item = locate();
   refreshCardImages(taskId, item);
-  if (item && result.added) {
-    const next = [...item.images ?? [], ...result.images.slice(-result.added)].slice(0, MAX_IMAGES_PER_ITEM);
-    if (dispatch({ type: 'task.images', categoryId, listId, taskId, images: next }, { render: false, message: p.imagesAdded(result.added) })) {
-      refreshCardImages(taskId, locate());
-      playSound('image');
-      sync?.wake();
-    }
-  }
+  if (item && result.added) saveAddedTaskImages(categoryId, listId, taskId, item, result);
   if (result.error) showActionError(result.error);
 }
 
@@ -5034,7 +5061,7 @@ document.addEventListener('paste', event => {
     taskDraftImages?.(files);
     return;
   }
-  if (draft) void addImagesToNewNote(card, files);
+  if (draft) void addImagesToNoteDraft(card, files);
   else void addImagesTo(state.selectedId, card.dataset.listId, card.dataset.task, files);
 });
 
@@ -5364,14 +5391,29 @@ async function addImageItem(listId, notes, files, position = {}) {
   }
 }
 
-async function addImagesToNewNote(card, files) {
-  const categoryId = state.selectedId;
+function addImagesToNoteDraft(card, files) {
   const { listId, task: id } = card.dataset;
+  return queueItemImages(listId, id, async () => {
+    const categoryId = state.categories.find(cat => cat.lists.some(list => list.id === listId))?.id ?? state.selectedId;
+    if (findTask(listId, id)) {
+      await appendImagesTo(categoryId, listId, id, files);
+      return;
+    }
+    await addImagesToNewNote(card, categoryId, listId, id, files);
+  });
+}
+
+async function addImagesToNewNote(card, categoryId, listId, id, files) {
   refreshCardImages(id, null, imagesToPrepare(files));
   const result = await addImageFiles(images, files, [], (list, waiting) => refreshCardImages(id, { images: list }, waiting));
-  refreshCardImages(id, findTask(listId, id));
+  const latest = findTask(listId, id);
+  refreshCardImages(id, latest);
   if (result.error) showActionError(result.error);
   if (!result.added || !card.isConnected || !activeInlineEdit) return;
+  if (latest) {
+    saveAddedTaskImages(categoryId, listId, id, latest, result);
+    return;
+  }
   const field = name => card.querySelector(`[name="${name}"]`)?.value.trim() ?? '';
   if (dispatch({ type: 'task.add', categoryId, listId, id, title: field('title'), details: field('details'), images: result.images },
     { render: false, message: t.noteAdded })) {

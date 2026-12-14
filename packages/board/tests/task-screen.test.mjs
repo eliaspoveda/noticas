@@ -1,0 +1,510 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
+import { exampleWorkspace } from './fixtures.mjs';
+
+const VOID_TAGS = new Set(['INPUT', 'IMG', 'BR', 'HR', 'PATH', 'CIRCLE', 'RECT', 'LINE', 'POLYLINE', 'POLYGON', 'META', 'LINK']);
+
+function parseAttributes(raw) {
+  const attrs = new Map();
+  for (const match of raw.matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) {
+    const name = match[1].toLowerCase();
+    const val = match[2] ?? match[3] ?? match[4] ?? '';
+    attrs.set(name, val);
+  }
+  return attrs;
+}
+
+function createDomDouble() {
+  const globals = [
+    'document', 'window', 'matchMedia', 'CSS', 'HTMLTextAreaElement', 'HTMLInputElement',
+    'Element', 'ResizeObserver', 'getComputedStyle', 'requestAnimationFrame', 'createImageBitmap', 'innerWidth', 'innerHeight',
+  ];
+  const previous = Object.fromEntries(globals.map(k => [k, globalThis[k]]));
+
+  function splitSelectorList(selector) {
+    const parts = [];
+    let depth = 0, quote = '', start = 0;
+    for (let i = 0; i < selector.length; i++) {
+      const ch = selector[i];
+      if (quote) { if (ch === quote) quote = ''; continue; }
+      if (ch === '"' || ch === "'") quote = ch;
+      else if (ch === '(' || ch === '[') depth++;
+      else if (ch === ')' || ch === ']') depth--;
+      else if (ch === ',' && depth === 0) { parts.push(selector.slice(start, i).trim()); start = i + 1; }
+    }
+    parts.push(selector.slice(start).trim());
+    return parts.filter(Boolean);
+  }
+
+  function matchSimple(el, sel) {
+    if (!el || !el.tagName) return false;
+    let rest = sel.trim();
+    if (!rest) return false;
+    const pseudoNot = rest.match(/:not\(([^)]+)\)/);
+    if (pseudoNot) {
+      const inner = pseudoNot[1].replace(/\s*\*$/, '').trim();
+      if (inner) {
+        for (let cur = el; cur; cur = cur.parentElement) if (matchSimple(cur, inner)) return false;
+      }
+      rest = rest.replace(pseudoNot[0], '');
+    }
+    if (rest.startsWith(':scope')) rest = rest.slice(6);
+    const tagMatch = rest.match(/^([a-zA-Z0-9_-]+)/);
+    if (tagMatch) {
+      if (el.tagName !== tagMatch[1].toUpperCase()) return false;
+      rest = rest.slice(tagMatch[0].length);
+    }
+    for (const m of rest.matchAll(/\[([^=\]]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]/g)) {
+      const attr = m[1].toLowerCase();
+      const expected = m[2] ?? m[3] ?? m[4];
+      const actual = el.getAttribute(attr);
+      if (actual === null) return false;
+      if (expected !== undefined && actual !== expected) return false;
+    }
+    rest = rest.replace(/\[[^\]]*\]/g, '');
+    for (const m of rest.matchAll(/#([a-zA-Z0-9_-]+)/g)) {
+      if (el.id !== m[1]) return false;
+    }
+    for (const m of rest.matchAll(/\.([a-zA-Z0-9_-]+)/g)) {
+      if (!el.classList.contains(m[1])) return false;
+    }
+    return true;
+  }
+
+  function matchComplex(el, selector) {
+    for (const branch of splitSelectorList(selector)) {
+      const tokens = branch.replace(/\s*>\s*/g, ' > ').trim().split(/\s+/);
+      let idx = tokens.length - 1;
+      let cur = el;
+      let ok = matchSimple(cur, tokens[idx]);
+      idx--;
+      while (ok && idx >= 0) {
+        if (tokens[idx] === '>') {
+          idx--;
+          cur = cur?.parentElement;
+          ok = Boolean(cur && matchSimple(cur, tokens[idx]));
+        } else {
+          cur = cur?.parentElement;
+          while (cur && !matchSimple(cur, tokens[idx])) cur = cur.parentElement;
+          ok = Boolean(cur);
+        }
+        idx--;
+      }
+      if (ok) return true;
+    }
+    return false;
+  }
+
+  class MockElement {
+    constructor(tag = 'DIV') {
+      this.tagName = tag.toUpperCase();
+      this.handlers = new Map();
+      this.attributes = new Map();
+      this.children = [];
+      this.style = {
+        props: new Map(),
+        getPropertyValue: k => this.style.props.get(k) ?? '',
+        setProperty: (k, v) => this.style.props.set(k, String(v)),
+        removeProperty: k => this.style.props.delete(k),
+      };
+      this.parentElement = null;
+      this.open = false;
+      this.inert = false;
+      this.disabled = false;
+      this.scrollTop = 0;
+      this.scrollHeight = 24;
+      this.offsetWidth = 200;
+      this.offsetHeight = 150;
+      this.tabIndex = 0;
+      this._textContent = '';
+      this.dataset = new Proxy({}, {
+        get: (_, key) => this.attributes.get(`data-${String(key).replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)}`),
+        set: (_, key, val) => { this.setAttribute(`data-${String(key).replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)}`, String(val)); return true; },
+        deleteProperty: (_, key) => { this.removeAttribute(`data-${String(key).replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)}`); return true; },
+      });
+      this.classList = {
+        add: (...names) => {
+          const set = new Set((this.getAttribute('class') || '').split(/\s+/).filter(Boolean));
+          for (const n of names) set.add(n);
+          this.setAttribute('class', [...set].join(' '));
+        },
+        remove: (...names) => {
+          const set = new Set((this.getAttribute('class') || '').split(/\s+/).filter(Boolean));
+          for (const n of names) set.delete(n);
+          if (set.size) this.setAttribute('class', [...set].join(' ')); else this.removeAttribute('class');
+        },
+        toggle: (name, force) => {
+          const has = this.classList.contains(name);
+          const on = force === undefined ? !has : Boolean(force);
+          if (on) this.classList.add(name); else this.classList.remove(name);
+          return on;
+        },
+        contains: name => (this.getAttribute('class') || '').split(/\s+/).includes(name),
+      };
+    }
+    get id() { return this.getAttribute('id') ?? ''; }
+    set id(v) { this.setAttribute('id', v); }
+    get className() { return this.getAttribute('class') ?? ''; }
+    set className(v) { this.setAttribute('class', String(v)); }
+    get hidden() { return this.attributes.has('hidden'); }
+    set hidden(v) { if (v) this.attributes.set('hidden', ''); else this.attributes.delete('hidden'); }
+    get isConnected() {
+      for (let cur = this; cur; cur = cur.parentElement) if (cur === doc.body || cur === doc.documentElement) return true;
+      return false;
+    }
+    get previousElementSibling() {
+      const sibs = this.parentElement?.children;
+      if (!sibs) return null;
+      const i = sibs.indexOf(this);
+      return i > 0 ? sibs[i - 1] : null;
+    }
+    get nextElementSibling() {
+      const sibs = this.parentElement?.children;
+      if (!sibs) return null;
+      const i = sibs.indexOf(this);
+      return i >= 0 && i + 1 < sibs.length ? sibs[i + 1] : null;
+    }
+    get childElementCount() { return this.children.length; }
+    get lastElementChild() { return this.children.at(-1) ?? null; }
+    get textContent() {
+      return this._textContent || this.children.map(c => c.textContent).join('');
+    }
+    set textContent(v) {
+      this._textContent = String(v);
+      this.children = [];
+    }
+    set innerHTML(markup) {
+      this.children = [];
+      this._textContent = '';
+      const stack = [this];
+      const tokenRe = /<\/([a-zA-Z0-9_-]+)>|<([a-zA-Z0-9_-]+)([^>]*)>|([^<]+)/g;
+      for (const m of String(markup).matchAll(tokenRe)) {
+        if (m[1]) {
+          if (stack.length > 1) stack.pop();
+        } else if (m[2]) {
+          const tag = m[2].toUpperCase();
+          const rawAttrs = m[3] || '';
+          const selfClose = rawAttrs.endsWith('/') || VOID_TAGS.has(tag);
+          const child = createEl(tag);
+          for (const [k, v] of parseAttributes(rawAttrs.replace(/\/$/, ''))) child.setAttribute(k, v);
+          stack.at(-1).append(child);
+          if (!selfClose) stack.push(child);
+        } else if (m[4]) {
+          stack.at(-1)._textContent += m[4];
+        }
+      }
+    }
+    get innerHTML() { return ''; }
+    getAttribute(k) { return this.attributes.get(k.toLowerCase()) ?? null; }
+    setAttribute(k, v) { this.attributes.set(k.toLowerCase(), String(v)); }
+    removeAttribute(k) { this.attributes.delete(k.toLowerCase()); }
+    toggleAttribute(k, force) {
+      const on = force === undefined ? !this.attributes.has(k.toLowerCase()) : Boolean(force);
+      if (on) this.setAttribute(k, ''); else this.removeAttribute(k);
+    }
+    append(...items) {
+      for (const item of items) {
+        if (item && typeof item === 'object') {
+          item.remove?.();
+          item.parentElement = this;
+          this.children.push(item);
+        }
+      }
+    }
+    replaceChildren(...items) {
+      for (const c of this.children) c.parentElement = null;
+      this.children = [];
+      this.append(...items);
+    }
+    remove() {
+      const sibs = this.parentElement?.children;
+      if (!sibs) return;
+      const i = sibs.indexOf(this);
+      if (i >= 0) sibs.splice(i, 1);
+      this.parentElement = null;
+    }
+    contains(other) {
+      for (let cur = other; cur; cur = cur.parentElement) if (cur === this) return true;
+      return false;
+    }
+    matches(sel) { return matchComplex(this, sel); }
+    closest(sel) {
+      for (let cur = this; cur; cur = cur.parentElement) if (cur.matches(sel)) return cur;
+      return null;
+    }
+    *#walk() {
+      for (const c of this.children) {
+        yield c;
+        yield* c.#walk();
+      }
+    }
+    querySelector(sel) {
+      for (const c of this.#walk()) if (c.matches(sel)) return c;
+      return null;
+    }
+    querySelectorAll(sel) {
+      const out = [];
+      for (const c of this.#walk()) if (c.matches(sel)) out.push(c);
+      return out;
+    }
+    addEventListener(type, fn, options) {
+      const signal = typeof options === 'object' ? options?.signal : undefined;
+      if (signal?.aborted) return;
+      if (!this.handlers.has(type)) this.handlers.set(type, []);
+      if (!this.handlers.get(type).includes(fn)) this.handlers.get(type).push(fn);
+      signal?.addEventListener?.('abort', () => this.removeEventListener(type, fn), { once: true });
+    }
+    removeEventListener(type, fn) {
+      const list = this.handlers.get(type);
+      if (!list) return;
+      const i = list.indexOf(fn);
+      if (i >= 0) list.splice(i, 1);
+    }
+    dispatchEvent(event) {
+      if (!event.target) event.target = this;
+      for (const fn of [...(this.handlers.get(event.type) ?? [])]) fn(event);
+      return !event.defaultPrevented;
+    }
+    emit(type, extra = {}) {
+      let stopped = false;
+      const event = {
+        type,
+        target: this,
+        defaultPrevented: false,
+        returnValue: true,
+        preventDefault() { this.defaultPrevented = true; },
+        stopPropagation() { stopped = true; },
+        ...extra,
+      };
+      for (let cur = this; cur && !stopped; cur = cur.parentElement) {
+        for (const fn of [...(cur.handlers.get(type) ?? [])]) fn(event);
+      }
+      return event;
+    }
+    getBoundingClientRect() { return { left: 0, top: 0, right: 300, bottom: 300, width: 300, height: 300 }; }
+    getAnimations() { return []; }
+    animate() { return { finished: Promise.resolve(), cancel() {} }; }
+    focus() { doc.activeElement = this; }
+    blur() { if (doc.activeElement === this) doc.activeElement = doc.body; }
+    setSelectionRange() {}
+    showModal() { this.open = true; }
+    close() { this.open = false; }
+  }
+
+  class MockTextArea extends MockElement {
+    constructor() { super('TEXTAREA'); this.value = ''; this.enterKeyHint = ''; this.required = false; }
+  }
+  class MockInput extends MockElement {
+    constructor() { super('INPUT'); this.value = ''; this.checked = false; this.type = 'text'; }
+  }
+  class MockCanvas extends MockElement {
+    constructor() { super('CANVAS'); this.width = 0; this.height = 0; }
+    getContext() { return { drawImage() {} }; }
+    toBlob(cb) { cb(new Blob(['img'], { type: 'image/webp' })); }
+  }
+  function createEl(tag) {
+    const t = tag.toUpperCase();
+    if (t === 'TEXTAREA') return new MockTextArea();
+    if (t === 'INPUT') return new MockInput();
+    if (t === 'CANVAS') return new MockCanvas();
+    return new MockElement(t);
+  }
+
+  const doc = Object.assign(new MockElement('DOCUMENT'), {
+    documentElement: new MockElement('HTML'),
+    body: new MockElement('BODY'),
+    createElement: tag => createEl(tag),
+  });
+  doc.activeElement = doc.body;
+  const win = new MockElement('WINDOW');
+
+  Object.assign(globalThis, {
+    document: doc,
+    window: win,
+    innerWidth: 1024,
+    innerHeight: 768,
+    matchMedia: query => ({ matches: query.includes('prefers-reduced-motion') }),
+    CSS: { escape: v => String(v), supports: () => true },
+    HTMLTextAreaElement: MockTextArea,
+    HTMLInputElement: MockInput,
+    Element: MockElement,
+    ResizeObserver: class { observe() {} disconnect() {} },
+    getComputedStyle: () => ({ paddingBottom: '0px', wordBreak: 'normal', fontFamily: 'sans-serif', fontSize: '14px', lineHeight: '20px' }),
+    requestAnimationFrame: fn => { fn(); return 1; },
+    createImageBitmap: async () => ({ width: 200, height: 100, close() {} }),
+  });
+
+  const dialog = createEl('DIALOG');
+  doc.body.append(dialog);
+
+  return {
+    doc, win, dialog,
+    cleanup() {
+      for (const k of globals) {
+        if (previous[k] === undefined) delete globalThis[k];
+        else globalThis[k] = previous[k];
+      }
+    },
+  };
+}
+
+function beforeUnloadEvent() {
+  return {
+    type: 'beforeunload',
+    defaultPrevented: false,
+    returnValue: false,
+    preventDefault() { this.defaultPrevented = true; },
+  };
+}
+
+test('titled draft auto-saves on save() without duplicating task on subsequent save or close', async () => {
+  const dom = createDomDouble();
+  try {
+    const { showTaskScreen } = await import('../src/task-screen.js');
+    const ws = exampleWorkspace();
+    const list = ws.categories[0].lists[0];
+    const created = [];
+    const updated = [];
+    let closedWith = null;
+
+    const screen = showTaskScreen({
+      dialog: /** @type {any} */ (dom.dialog),
+      list,
+      task: { id: 'draft-1', title: '', details: '', done: false },
+      lists: [list],
+      create(dest, fields) {
+        created.push({ destId: dest.id, fields });
+        return true;
+      },
+      update(action) {
+        updated.push(action);
+        return true;
+      },
+      move: () => true,
+      restoreBoard: () => null,
+      onClose: res => { closedWith = res; },
+      dismissOnBackdrop: () => {},
+      library: { url: async () => null },
+    });
+
+    const title = dom.dialog.querySelector('[name="title"]');
+    const details = dom.dialog.querySelector('[name="details"]');
+    title.value = 'Buy milk';
+    details.value = '2% organic';
+    title.emit('input');
+
+    assert.equal(screen.save(), true);
+    assert.equal(created.length, 1, 'titled draft must be created once on background save()');
+    assert.equal(created[0].fields.title, 'Buy milk');
+    assert.equal(created[0].fields.details, '2% organic');
+
+    // User returns to the still-open sheet, edits details, and hits Save (or leaves again).
+    details.value = 'Whole milk';
+    assert.equal(screen.close('save'), true);
+    assert.equal(created.length, 1, 'must not call create() a second time after auto-save');
+    assert.deepEqual(updated, [{ type: 'task.edit', taskId: 'draft-1', title: 'Buy milk', details: 'Whole milk' }]);
+    assert.equal(closedWith?.action, 'save');
+  } finally {
+    dom.cleanup();
+  }
+});
+
+test('untitled draft keeps beforeunload active for details, subtasks, images, and reminders', async () => {
+  const dom = createDomDouble();
+  try {
+    const { showTaskScreen } = await import('../src/task-screen.js');
+    const ws = exampleWorkspace();
+    const list = ws.categories[0].lists[0];
+    let imgCounter = 0;
+
+    const screen = showTaskScreen({
+      dialog: /** @type {any} */ (dom.dialog),
+      list,
+      task: { id: 'draft-2', title: '', details: '', done: false },
+      lists: [list],
+      create: () => true,
+      update: () => true,
+      move: () => true,
+      restoreBoard: () => null,
+      onClose: () => {},
+      dismissOnBackdrop: () => {},
+      library: {
+        async add() {
+          imgCounter++;
+          return { id: `img-${imgCounter}`, width: 200, height: 100 };
+        },
+        url: async () => null,
+      },
+    });
+
+    const isUnloadGuarded = () => {
+      const ev = beforeUnloadEvent();
+      dom.win.dispatchEvent(ev);
+      return ev.defaultPrevented;
+    };
+
+    // 1. Empty draft should not warn on unload.
+    assert.equal(isUnloadGuarded(), false);
+
+    // 2. Untitled draft with details should warn.
+    const title = dom.dialog.querySelector('[name="title"]');
+    const details = dom.dialog.querySelector('[name="details"]');
+    details.value = 'Check passport expiry';
+    details.emit('input');
+    assert.equal(isUnloadGuarded(), true);
+    details.value = '';
+    details.emit('input');
+    assert.equal(isUnloadGuarded(), false);
+
+    // 3. Untitled draft with subtask text should warn.
+    const subtaskField = dom.dialog.querySelector('.task-screen-subtasks textarea');
+    subtaskField.value = 'Subtask A';
+    subtaskField.emit('input');
+    assert.equal(isUnloadGuarded(), true);
+    subtaskField.value = '';
+    subtaskField.emit('input');
+    assert.equal(isUnloadGuarded(), false);
+
+    // 4. Untitled draft with a reminder should warn.
+    const reminderBtn = dom.dialog.querySelector('.task-screen-reminder-button');
+    reminderBtn.emit('click');
+    const picker = dom.doc.body.querySelector('.reminder-picker');
+    assert.ok(picker);
+    picker.querySelector('[data-reminder="done"]').emit('click');
+    assert.equal(isUnloadGuarded(), true, 'beforeunload must be active when an untitled draft has a reminder');
+
+    // Removing the reminder clears the warning.
+    dom.dialog.querySelector('[data-action="task.remove-reminder"]').emit('click');
+    assert.equal(isUnloadGuarded(), false);
+
+    // 5. Untitled draft with an added image should warn.
+    const addBtn = dom.dialog.querySelector('.task-screen-panel .image-field-add');
+    const origCreate = dom.doc.createElement.bind(dom.doc);
+    let pickedInput = null;
+    dom.doc.createElement = tag => {
+      const el = origCreate(tag);
+      if (tag.toLowerCase() === 'input') {
+        pickedInput = el;
+        el.click = () => {
+          el.files = [new File([new Uint8Array([1, 2, 3])], 'snap.png', { type: 'image/png' })];
+          el.emit('change');
+        };
+      }
+      return el;
+    };
+    addBtn.emit('click');
+    assert.ok(pickedInput);
+    await delay(20);
+    assert.equal(isUnloadGuarded(), true, 'beforeunload must be active when an untitled draft has an image');
+
+    // Adding a title turns off the untitled-draft unload guard, since save() can now commit it.
+    title.value = 'Labeled photo';
+    title.emit('input');
+    assert.equal(isUnloadGuarded(), false);
+
+    screen.close('discard');
+  } finally {
+    dom.cleanup();
+  }
+});

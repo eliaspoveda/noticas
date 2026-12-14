@@ -145,6 +145,9 @@ export function showTaskScreen({
   title.value = task.title;
   details.value = task.details;
   let saved = { title: task.title, details: task.details };
+  let draftSaved = false;
+  const persistedSubtasks = new Set();
+  const persisted = () => !isDraft || draftSaved;
   let edited = false;
   let restoreSubtaskFocus = false;
   let closing = false;
@@ -165,8 +168,11 @@ export function showTaskScreen({
   const imageField = attachImageField({
     field: dialog.querySelector('.image-field'), addButton: dialog.querySelector('.task-screen-panel .image-field-add'), scope: dialog, library, images: isDraft ? [] : task.images ?? [], signal,
     change(images) {
-      if (isDraft) {
-        queueMicrotask(updateSaveButton);
+      if (!persisted()) {
+        queueMicrotask(() => {
+          updateSaveButton();
+          updateUnloadGuard?.();
+        });
         return true;
       }
       return apply({ type: 'task.images', taskId: task.id, images }, images.length > imageField.images().length ? t.imageAdded
@@ -176,9 +182,9 @@ export function showTaskScreen({
   // Pictures shared to Noticas start a new task or note holding them.
   if (isDraft && addImages.length) void imageField.add(addImages);
 
-  const updateUnloadGuard = isDraft ? watchUntitledDraftUnload(dialog, title, () => !closing && (
+  const updateUnloadGuard = isDraft ? watchUntitledDraftUnload(dialog, title, () => !closing && !draftSaved && (
     details.value.trim() || draft.value.trim() || [...subtasks.querySelectorAll('textarea')].some(field => field.value.trim())
-    || imageField.images().length
+    || reminder || imageField.images().length
   ), signal) : null;
 
   function apply(action, message) {
@@ -193,7 +199,7 @@ export function showTaskScreen({
     if (!apply({ type: 'task.edit', taskId: task.id, ...next })) return false;
     saved = next;
     dialog.setAttribute('aria-label', next.title);
-    completion.setAttribute('aria-label', taskToggleLabel({ ...task, title: next.title }));
+    completion?.setAttribute('aria-label', taskToggleLabel({ ...task, title: next.title }));
     return true;
   }
 
@@ -210,10 +216,11 @@ export function showTaskScreen({
   }
 
   function setReminder(next) {
-    if (!isDraft && !apply({ type: 'task.reminder', taskId: task.id, reminder: next }, next ? 'Reminder set.' : 'Reminder removed.')) return false;
+    if (persisted() && !apply({ type: 'task.reminder', taskId: task.id, reminder: next }, next ? 'Reminder set.' : 'Reminder removed.')) return false;
     reminder = next;
     renderReminder();
     onReminderSet?.(next);
+    updateUnloadGuard?.();
     return true;
   }
 
@@ -285,9 +292,16 @@ export function showTaskScreen({
     const saved = { ...subtask };
     if (isDraft) draftSubtasks.push(saved);
     const commitTitle = () => {
-      const title = field.value.trim() || (isDraft ? '' : saved.title);
+      const already = persistedSubtasks.has(saved.id);
+      const title = field.value.trim() || (!isDraft || already ? saved.title : '');
       if (title !== saved.title) {
-        if (!isDraft && !apply({ type: 'task.edit', taskId: saved.id, title, details: saved.details })) return false;
+        if (persisted()) {
+          const action = already
+            ? { type: 'task.edit', taskId: saved.id, title, details: saved.details }
+            : { type: 'task.subtask.add', taskId: subtaskParentId, id: saved.id, title, details: saved.details, done: false };
+          if (!apply(action, already ? undefined : t.subtaskAdded)) return false;
+          persistedSubtasks.add(saved.id);
+        }
         saved.title = title;
         check?.setAttribute('aria-label', taskToggleLabel(saved));
       }
@@ -361,11 +375,11 @@ export function showTaskScreen({
     canStart: () => reorderable && !closing,
     onDrop(id) {
       const row = subtasks.querySelector(`[data-subtask-row="${CSS.escape(id)}"]`);
-      if (isDraft) {
+      if (!persisted()) {
         // A new task's subtasks are saved with it, in the order shown.
         const order = [...subtasks.children].map(item => item.dataset.taskId);
         draftSubtasks.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
-      } else if (reorderSubtask(id, row?.nextElementSibling?.dataset.subtaskRow ?? null)) edited = true;
+      } else if (persistedSubtasks.has(id) && reorderSubtask(id, row?.nextElementSibling?.dataset.subtaskRow ?? null)) edited = true;
     },
   });
   signal.addEventListener('abort', () => subtaskDrag.cancel(), { once: true });
@@ -401,7 +415,10 @@ export function showTaskScreen({
     const title = draft.value.trim();
     if (title) {
       const subtask = { id: uid(), title, details: '', done: false };
-      if (!isDraft && !apply({ type: 'task.subtask.add', taskId: subtaskParentId, ...subtask }, t.subtaskAdded)) return false;
+      if (persisted()) {
+        if (!apply({ type: 'task.subtask.add', taskId: subtaskParentId, ...subtask }, t.subtaskAdded)) return false;
+        persistedSubtasks.add(subtask.id);
+      }
       addSubtaskRow(subtask);
     }
     if (keepOpen && title) {
@@ -438,17 +455,29 @@ export function showTaskScreen({
     titleError.textContent = '';
   }
 
+  function saveDraft() {
+    if (!canSave()) return true;
+    const fields = draftFields();
+    if (!create(list, fields)) return false;
+    draftSaved = true;
+    saved = { title: fields.title, details: fields.details };
+    for (const sub of fields.subtasks) persistedSubtasks.add(sub.id);
+    edited = true;
+    updateUnloadGuard?.();
+    return true;
+  }
+
   function close(action, { fromHistory = false } = {}) {
     if (closing) return true;
     closeReminderPicker();
-    if (isDraft) {
+    if (picker.open && fromHistory) {
+      picker.close();
+      return false;
+    }
+    if (isDraft && !draftSaved) {
       if (action === 'save' && !canSave()) {
         if (noteDraft) details.focus({ preventScroll: true });
         else showTitleError();
-        return false;
-      }
-      if (picker.open && fromHistory) {
-        picker.close();
         return false;
       }
       if (action !== 'discard') {
@@ -462,6 +491,10 @@ export function showTaskScreen({
           return false;
         }
       }
+    } else if (isDraft && action === 'save' && !canSave()) {
+      if (noteDraft) details.focus({ preventScroll: true });
+      else showTitleError();
+      return false;
     } else if (!commit()) return false;
     closing = true;
     updateUnloadGuard?.();
@@ -617,13 +650,18 @@ export function showTaskScreen({
     groups: () => groups ?? [{ id: '', name: '', lists: choosable }],
     currentId: () => list.id,
     choose(destination) {
-      if (!isDraft) {
+      if (persisted()) {
         if (!commit() || !move(destination)) return false;
         // There it is a note, which this page can't show, so the page goes back into the note's row.
         if (isNotesList(destination)) {
           edited = true;
           close('note');
           return true;
+        }
+        if (isDraft && noteDraft) {
+          noteDraft = false;
+          showKind();
+          updateSaveButton();
         }
         if (subtaskParentId !== task.id) {
           // The moved task is now a root, so its former siblings stay in the original list.
@@ -671,7 +709,7 @@ export function showTaskScreen({
     edited = true;
     renderReminder();
   };
-  return { back, close, isDraft, save: () => isDraft || commit(), showReminder };
+  return { back, close, isDraft, save: () => (isDraft && !draftSaved ? saveDraft() : commit()), showReminder };
 }
 
 // Where the line holding a text field's caret ends on screen, measured with a copy of the field's text up to the caret,

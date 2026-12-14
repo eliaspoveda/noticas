@@ -3,33 +3,50 @@ import assert from 'node:assert/strict';
 import { exampleWorkspace } from './fixtures.mjs';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { STORAGE_KEY, newImage, transition } from '../src/core.js';
+import { STORAGE_KEY, newImage, transition, validateState } from '../src/core.js';
+import { account } from '../src/account.js';
 import { noteHTML, taskHTML } from '../src/view.js';
 
 // Exercise the real app's event handlers with a small DOM contract double.
 // This checks persistence and focus behavior independently of browser layout.
 let fixtureId = 0;
-async function fixture(initialWorkspace = exampleWorkspace()) {
-  const globals = ['document', 'window', 'matchMedia', 'requestAnimationFrame', 'CSS', 'setTimeout'];
+async function fixture(initialWorkspace = exampleWorkspace(), options = {}) {
+  const globals = [
+    'document', 'window', 'matchMedia', 'requestAnimationFrame', 'CSS', 'setTimeout',
+    'setInterval', 'clearInterval', 'Element', 'HTMLInputElement', 'HTMLTextAreaElement',
+    'createImageBitmap', 'indexedDB', 'IDBKeyRange', 'BroadcastChannel',
+  ];
   const previous = Object.fromEntries(globals.map(key => [key, globalThis[key]]));
   const timers = new Set();
+  const intervals = new Set();
   const realSetTimeout = globalThis.setTimeout;
-  const eventTarget = () => ({
+  const realSetInterval = globalThis.setInterval;
+  const realClearInterval = globalThis.clearInterval;
+  class MockElement {}
+  class MockInput extends MockElement {}
+  class MockTextArea extends MockElement {}
+  const eventTarget = () => Object.setPrototypeOf({
     handlers: new Map(),
     addEventListener(type, handler) {
       if (!this.handlers.has(type)) this.handlers.set(type, []);
       this.handlers.get(type).push(handler);
     },
-    removeEventListener() {},
-    emit(type, extra = {}) {
-      const event = { preventDefault() {}, stopPropagation() {}, ...extra };
-      for (const handler of this.handlers.get(type) || []) handler(event);
+    removeEventListener(type, handler) {
+      const list = this.handlers.get(type);
+      if (!list) return;
+      const i = list.indexOf(handler);
+      if (i >= 0) list.splice(i, 1);
     },
-  });
+    emit(type, extra = {}) {
+      const event = { type, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {}, ...extra };
+      for (const handler of [...(this.handlers.get(type) || [])]) handler(event);
+      return event;
+    },
+  }, MockElement.prototype);
   const node = () => {
     const classes = new Set();
-    return {
-      ...eventTarget(), dataset: {}, style: {}, attributes: new Map(), children: [],
+    return Object.assign(eventTarget(), {
+      dataset: {}, style: {}, attributes: new Map(), children: [],
       classList: {
         add(...names) { for (const name of names) classes.add(name); },
         remove(...names) { for (const name of names) classes.delete(name); },
@@ -63,7 +80,7 @@ async function fixture(initialWorkspace = exampleWorkspace()) {
         }
         return false;
       },
-      closest() { return null; },
+      closest(selector) { return this.parentElement?.closest?.(selector) ?? null; },
       matches() { return false; },
       getAnimations() { return []; },
       insertBefore(child) {
@@ -85,9 +102,9 @@ async function fixture(initialWorkspace = exampleWorkspace()) {
         if (at >= 0) this.parentElement.children.splice(at, 1);
       },
       setSelectionRange() {}, scrollIntoView() {},
-    };
+    });
   };
-  const doc = { ...eventTarget(), body: node(), documentElement: node() };
+  const doc = Object.assign(eventTarget(), { body: node(), documentElement: node() });
   doc.activeElement = doc.body;
   const lists = new Map(), addButtons = new Map();
   function control(action, id) {
@@ -98,7 +115,7 @@ async function fixture(initialWorkspace = exampleWorkspace()) {
   }
   function listFor(id) {
     if (!lists.has(id)) {
-      lists.set(id, {
+      lists.set(id, Object.setPrototypeOf({
         ...eventTarget(),
         cards: [],
         get firstElementChild() { return this.cards[0]; },
@@ -115,11 +132,36 @@ async function fixture(initialWorkspace = exampleWorkspace()) {
         },
         card(html) {
           const list = this, card = node();
+          if (html.startsWith('<div class="task-draft"') && html.includes('class="note')) {
+            const noteId = html.match(/data-task="([^"]+)"/)?.[1] ?? '';
+            const innerMarkup = html.replace(/^<div class="task-draft"[^>]*>/, '').replace(/<\/div>$/, '');
+            const inner = list.card(innerMarkup);
+            inner.parentElement = card;
+            inner.dataset = { task: noteId, listId: id };
+            Object.defineProperty(inner, 'isConnected', { configurable: true, get: () => list.cards.includes(card) });
+            inner.closest = selector => {
+              if (selector === '.task-draft') return card;
+              if (selector.includes('[data-task]') || selector.includes('.task-draft')) return inner;
+              return null;
+            };
+            Object.defineProperty(inner, 'outerHTML', { configurable: true, set(markup) {
+              card.dataset.task = markup.match(/data-task="([^"]+)"/)?.[1] ?? '';
+              inner.dataset.task = card.dataset.task;
+              inner.html = markup;
+            } });
+            card.firstElementChild = inner;
+            card.matches = selector => selector === '.task-draft[inert]' && Boolean(card.inert);
+            card.closest = selector => selector === '.task-draft' ? card : selector?.includes('.list-body') ? card : null;
+            card.remove = () => { list.cards.splice(list.cards.indexOf(card), 1); };
+            card.querySelector = selector => inner.querySelector(selector);
+            return card;
+          }
           card.firstElementChild = node();
           card.dataset = { listId: id };
+          Object.defineProperty(card, 'isConnected', { configurable: true, get: () => list.cards.includes(card) });
           // Every card here is a draft, and a collapsing one is inert.
           card.matches = selector => selector === '.task-draft[inert]' && Boolean(card.inert);
-          card.closest = () => null;
+          card.closest = selector => selector === '.task-draft' ? card : (selector?.includes('[data-task]') || selector?.includes('.task-draft')) ? card : null;
             const taskText = Object.assign(node(), { parentElement: card });
             card.taskText = taskText;
             const fields = Object.fromEntries(['title', 'details'].map(field => {
@@ -181,7 +223,7 @@ async function fixture(initialWorkspace = exampleWorkspace()) {
           card.taskText.querySelectorAll = selector => selector.startsWith('.task-image') ? card.images : [];
           card.taskText.insertAdjacentHTML = (_position, markup) => syncImages(markup);
           syncImages(html);
-          Object.defineProperty(card, 'outerHTML', { set(markup) {
+          Object.defineProperty(card, 'outerHTML', { configurable: true, set(markup) {
             if (Object.values(inputs).includes(doc.activeElement)) doc.activeElement = doc.body;
             card.dataset.task = markup.match(/data-task="([^"]+)"/)[1];
             card.html = markup;
@@ -258,7 +300,7 @@ async function fixture(initialWorkspace = exampleWorkspace()) {
           card.remove = () => { list.cards.splice(list.cards.indexOf(card), 1); };
           return card;
         },
-      });
+      }, MockElement.prototype));
     }
     return lists.get(id);
   }
@@ -269,16 +311,24 @@ async function fixture(initialWorkspace = exampleWorkspace()) {
     const taskId = selector.match(/\[data-task="([^"]+)"\]/)?.[1];
     if (taskId) {
       for (const list of lists.values()) {
-        const found = list.cards.find(card => card.dataset.task === taskId);
+        const found = list.cards.find(card => card.dataset.task === taskId)
+          ?? list.cards.map(card => card.firstElementChild).find(inner => inner?.dataset?.task === taskId);
         if (found) return selector.endsWith(`[data-task="${taskId}"]`) ? found : found.querySelector(selector);
       }
     }
     return doc.querySelector(selector);
   };
   const fixed = new Map([['#app', app], ['#board', board], ['.category-tabs', tabs], ['#editor', dialog],
-    ...['toast', 'category-manager', 'task-screen', 'note-screen', 'task-search-screen', 'inline-edit-help', 'task-move-help', 'list-move-help', 'announcer'].map(id => [`#${id}`, node()])]);
+    ...['toast', 'category-manager', 'task-screen', 'note-screen', 'task-search-screen', 'inline-edit-help', 'task-move-help', 'list-move-help', 'announcer', 'sync-announcer'].map(id => [`#${id}`, node()])]);
   doc.createElement = tag => {
     const element = Object.assign(node(), { tagName: String(tag).toUpperCase() });
+    if (element.tagName === 'CANVAS') {
+      element.width = 0;
+      element.height = 0;
+      element.getContext = () => ({ fillRect() {}, drawImage() {} });
+      element.toBlob = cb => cb(new Blob(['img'], { type: 'image/webp' }));
+      return element;
+    }
     if (element.tagName === 'DIALOG') {
       const controls = new Map();
       const makeControl = viewer => {
@@ -334,23 +384,107 @@ async function fixture(initialWorkspace = exampleWorkspace()) {
     }
     return null;
   };
-  const data = new Map([[STORAGE_KEY, JSON.stringify(initialWorkspace)]]); let writes = 0;
-  const storage = { getItem: key => data.get(key) ?? null, setItem(key, value) { data.set(key, value); writes++; } };
-  const win = { ...eventTarget(), localStorage: storage };
+  const data = new Map(options.storageEntries ?? [[STORAGE_KEY, JSON.stringify(initialWorkspace)]]);
+  if (options.syncKey) {
+    data.set(options.syncKey, JSON.stringify({ workspace: initialWorkspace, revision: null, generation: 0, pending: null, sent: null }));
+  }
+  let writes = 0;
+  const storage = {
+    getItem: key => { options.onGet?.(key, data); return data.get(key) ?? null; },
+    setItem(key, value) { data.set(key, value); writes++; },
+    removeItem(key) { data.delete(key); },
+  };
+  const win = Object.assign(eventTarget(), {
+    localStorage: storage,
+    dispatchEvent(event) {
+      if (!event.target) event.target = win;
+      for (const handler of [...(win.handlers.get(event.type) || [])]) handler(event);
+      return !event.defaultPrevented;
+    },
+  });
+  const idbStores = new Map();
+  const idbMock = {
+    open(dbName = 'default') {
+      if (!idbStores.has(dbName)) idbStores.set(dbName, new Map());
+      const records = idbStores.get(dbName);
+      const openReq = { result: null, onupgradeneeded: null, onsuccess: null, onerror: null, onblocked: null };
+      queueMicrotask(() => {
+        const storeObj = {
+          get(key) {
+            const req = { result: undefined, onsuccess: null };
+            queueMicrotask(() => { req.result = records.get(key); req.onsuccess?.(); });
+            return req;
+          },
+          getAllKeys() {
+            const req = { result: [], onsuccess: null };
+            queueMicrotask(() => { req.result = [...records.keys()]; req.onsuccess?.(); });
+            return req;
+          },
+          put(val, key) { records.set(key, val); },
+          delete(key) { records.delete(key); },
+          openCursor() {
+            const req = { result: null, onsuccess: null };
+            const keys = [...records.keys()];
+            let idx = 0;
+            const next = () => {
+              if (idx >= keys.length) { req.result = null; req.onsuccess?.(); return; }
+              const key = keys[idx++];
+              req.result = { key, value: records.get(key), continue() { queueMicrotask(next); } };
+              req.onsuccess?.();
+            };
+            queueMicrotask(next);
+            return req;
+          },
+        };
+        openReq.result = {
+          createObjectStore() {},
+          close() {},
+          transaction() {
+            const tx = { objectStore: () => storeObj, onabort: null, oncomplete: null };
+            queueMicrotask(() => tx.oncomplete?.());
+            return tx;
+          },
+        };
+        openReq.onsuccess?.();
+      });
+      return openReq;
+    },
+  };
+  const savedKey = options.syncKey ?? STORAGE_KEY;
+  options.setupAccount?.(account);
   Object.assign(globalThis, {
     document: doc, window: win, matchMedia: query => ({ matches: query.includes('prefers-reduced-motion') }), requestAnimationFrame: () => 0,
     MutationObserver: class { observe() {} disconnect() {} },
+    Element: MockElement,
+    HTMLInputElement: MockInput,
+    HTMLTextAreaElement: MockTextArea,
+    createImageBitmap: async () => ({ width: 200, height: 100, close() {} }),
+    indexedDB: idbMock,
+    IDBKeyRange: { bound: (a, b) => ({ a, b }) },
+    BroadcastChannel: class { addEventListener() {} removeEventListener() {} postMessage() {} close() {} },
     CSS: { escape: value => String(value), supports: () => false },
     setTimeout(fn, ms, ...args) {
       const id = realSetTimeout(() => { timers.delete(id); fn(...args); }, ms);
       timers.add(id);
       return id;
     },
+    setInterval(fn, ms, ...args) {
+      const id = realSetInterval(fn, ms, ...args);
+      intervals.add(id);
+      return id;
+    },
+    clearInterval(id) {
+      intervals.delete(id);
+      realClearInterval(id);
+    },
   });
   const appUrl = new URL('../src/app.js', import.meta.url);
   const source = (await readFile(appUrl, 'utf8')).replace(/from '(\.\/[^']+)'/g, (_, path) => `from '${new URL(path, appUrl).href}'`);
   await import(`data:text/javascript;base64,${Buffer.from(`${source}\n// fixture ${++fixtureId}`).toString('base64')}`);
-  const saved = () => JSON.parse(data.get(STORAGE_KEY));
+  const saved = () => {
+    const parsed = JSON.parse(data.get(savedKey));
+    return options.syncKey ? parsed.workspace : parsed;
+  };
   const original = saved(), initialWrites = writes;
   const listId = original.categories[0].lists[0].id;
   return {
@@ -365,6 +499,10 @@ async function fixture(initialWorkspace = exampleWorkspace()) {
     add() {
       doc.emit('click', { target: doc.querySelector(`[data-list="${listId}"] [data-action="task.add"]`) });
       return listFor(listId).firstElementChild.querySelector('[name="title"]');
+    },
+    addNote(targetListId = 'ideas') {
+      doc.emit('click', { target: doc.querySelector(`[data-list="${targetListId}"] [data-action="task.add"]`) });
+      return listFor(targetListId).firstElementChild.firstElementChild;
     },
     blur(input, relatedTarget = null) {
       doc.activeElement = relatedTarget || doc.body;
@@ -390,8 +528,15 @@ async function fixture(initialWorkspace = exampleWorkspace()) {
     },
     editTitle(card) { doc.emit('click', { target: card.fields.title.trigger }); return card.fields.title.container.input; },
     cleanup() {
+      account.closeWorkspace?.();
       for (const id of timers) clearTimeout(id);
       timers.clear();
+      for (const id of intervals) realClearInterval(id);
+      intervals.clear();
+      Object.assign(account, {
+        id: null, email: '', name: '', initial: '', client: null, verifySession: null,
+        prepareToLeave: null, closeWorkspace: null, beforeSignOut: null,
+      });
       for (const key of globals) { if (previous[key] === undefined) delete globalThis[key]; else globalThis[key] = previous[key]; }
     },
   };
@@ -865,4 +1010,160 @@ test('edited and draft cards keep pointer events enabled on their images', async
   const css = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
   assert.doesNotMatch(css, /\.task-editing\s+\.task-images[^{]*\{[^}]*pointer-events\s*:\s*none/);
   assert.doesNotMatch(css, /\.task-draft\s+\.task-images[^{]*\{[^}]*pointer-events\s*:\s*none/);
+});
+
+test('pasting a second image sequentially or concurrently into a new inline note never duplicates task.add IDs', async () => {
+  const base = transition(exampleWorkspace(), { type: 'list.kind', listId: 'ideas', kind: 'notes' });
+  const initialCount = base.categories[0].lists.find(l => l.id === 'ideas').tasks.length;
+  const f = await fixture(base);
+  try {
+    const file = name => new File([new Uint8Array([1, 2, 3])], name, { type: 'image/png' });
+
+    // Sequential paste: first paste creates the note, second paste appends to the same note via task.images.
+    const card1 = f.addNote('ideas');
+    const title1 = card1.querySelector('[name="title"]');
+    f.doc.emit('paste', { target: title1, clipboardData: { files: [file('one.png')], items: [] } });
+    await delay(25);
+    f.doc.emit('paste', { target: title1, clipboardData: { files: [file('two.png')], items: [] } });
+    await delay(25);
+
+    const ws1 = f.saved();
+    assert.equal(validateState(ws1), true, 'sequential paste must keep valid workspace without duplicate IDs');
+    const tasks1 = ws1.categories[0].lists.find(l => l.id === 'ideas').tasks;
+    assert.equal(tasks1.length, initialCount + 1);
+    assert.equal(tasks1[0].images?.length, 2);
+
+    // Finish first note draft before opening a second one for concurrent paste.
+    title1.value = 'Sequential';
+    f.key(title1, 'Escape');
+
+    const card2 = f.addNote('ideas');
+    const title2 = card2.querySelector('[name="title"]');
+    f.doc.emit('paste', { target: title2, clipboardData: { files: [file('three.png')], items: [] } });
+    f.doc.emit('paste', { target: title2, clipboardData: { files: [file('four.png')], items: [] } });
+    await delay(40);
+
+    const ws2 = f.saved();
+    assert.equal(validateState(ws2), true, 'concurrent paste must serialize and keep valid workspace');
+    const tasks2 = ws2.categories[0].lists.find(l => l.id === 'ideas').tasks;
+    assert.equal(tasks2.length, initialCount + 2);
+    assert.equal(tasks2[0].images?.length, 2);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('signed-in inline note double-paste and dispatch() conflict/rollback preserve valid state', async () => {
+  const base = transition(exampleWorkspace(), { type: 'list.kind', listId: 'ideas', kind: 'notes' });
+  const owner = 'rollback-acct';
+  const syncKey = `noticas.account.${owner}.sync.v1`;
+  const mockClient = {
+    auth: { getSession: async () => ({ data: { session: null } }), getUser: async () => ({ data: { user: null } }) },
+    from: () => {
+      const q = {
+        select: () => q, eq: () => q, is: () => q, in: () => q, or: () => q, order: () => q, limit: () => q,
+        maybeSingle: async () => ({ data: null, error: null }),
+        then: resolve => Promise.resolve({ data: [], error: null }).then(resolve),
+      };
+      return q;
+    },
+  };
+  const f = await fixture(base, {
+    syncKey,
+    setupAccount(acct) {
+      acct.id = owner;
+      acct.email = 'u@example.com';
+      acct.client = mockClient;
+    },
+  });
+  try {
+    const file = name => new File([new Uint8Array([1, 2, 3])], name, { type: 'image/png' });
+    const card = f.addNote('ideas');
+    const title = card.querySelector('[name="title"]');
+    f.doc.emit('paste', { target: title, clipboardData: { files: [file('p1.png')], items: [] } });
+    await delay(25);
+    f.doc.emit('paste', { target: title, clipboardData: { files: [file('p2.png')], items: [] } });
+    await delay(25);
+    title.value = 'Recovered note';
+    f.key(title, 'Escape');
+
+    // Subsequent valid task save in another list must succeed (state was not left corrupted by failed persist).
+    const taskTitle = f.add();
+    taskTitle.value = 'After paste recovery';
+    f.key(taskTitle, 'Enter');
+
+    const saved = f.saved();
+    assert.equal(validateState(saved), true);
+    assert.equal(saved.categories[0].lists[0].tasks.some(t => t.title === 'After paste recovery'), true);
+    assert.equal(saved.categories[0].lists.find(l => l.id === 'ideas').tasks[0].images?.length, 2);
+    await delay(30);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('dispatch() rolls back and updates rollback target when behindOtherTab() catch-up retry fails', async () => {
+  // Tab 1 starts with 499 tasks in "today" (one below MAX_TASKS_PER_LIST = 500).
+  let ws = exampleWorkspace();
+  const todayCount = ws.categories[0].lists[0].tasks.length;
+  for (let i = todayCount; i < 499; i++) {
+    ws = transition(ws, { type: 'task.add', listId: 'today', id: `pad-${i}`, title: `T${i}` });
+  }
+  const tab2State = transition(ws, { type: 'task.add', listId: 'today', id: 'tab2-500', title: 'From Tab 2 (500th)' });
+  let injected = false;
+  let sawWrite = false;
+  const f = await fixture(ws, {
+    onGet(key, data) {
+      // Trigger Tab 2 saving the 500th task right when Tab 1's save() checks localStorage during persist().
+      if (key === STORAGE_KEY && sawWrite && !injected) {
+        injected = true;
+        data.set(STORAGE_KEY, JSON.stringify(tab2State));
+      }
+    },
+  });
+  try {
+    const title = f.add();
+    title.value = 'From Tab 1 (501st)';
+    sawWrite = true;
+    f.blur(title);
+
+    // Tab 1's 501st task must be refused cleanly while keeping Tab 2's 500th task via catch-up.
+    assert.equal(injected, true);
+    // Cancel the refused draft and add a task in "shopping" (which still has room).
+    f.key(title, 'Escape');
+    if (f.list.draft) f.key(title, 'Escape');
+    const laterAdd = f.doc.querySelector('[data-list="later"] [data-action="task.add"]');
+    f.doc.emit('click', { target: laterAdd });
+    const laterInput = f.listFor('later').firstElementChild.querySelector('[name="title"]');
+    laterInput.value = 'Bought milk';
+    f.key(laterInput, 'Enter');
+
+    const saved = f.saved();
+    assert.equal(saved.categories[0].lists[0].tasks.some(t => t.id === 'tab2-500'), true);
+    assert.equal(saved.categories[0].lists[2].tasks.some(t => t.title === 'Bought milk'), true);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('inline untitled task draft keeps beforeunload active when an image is pasted', async () => {
+  const f = await fixture();
+  try {
+    const title = f.add();
+    const isGuarded = () => {
+      const ev = { type: 'beforeunload', defaultPrevented: false, returnValue: false, preventDefault() { this.defaultPrevented = true; } };
+      f.win.dispatchEvent(ev);
+      return ev.defaultPrevented;
+    };
+    assert.equal(isGuarded(), false);
+
+    f.doc.emit('paste', {
+      target: title,
+      clipboardData: { files: [new File([new Uint8Array([1, 2, 3])], 'clip.png', { type: 'image/png' })], items: [] },
+    });
+    await delay(25);
+    assert.equal(isGuarded(), true, 'beforeunload must be active after pasting an image into an untitled inline draft');
+  } finally {
+    f.cleanup();
+  }
 });

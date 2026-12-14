@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { bearerToken, corsHeaders, sameSecret } from '../_shared/http.ts';
 import { importVapidKeys } from './web-push.ts';
 import { sendDueReminders } from './send.ts';
 
@@ -14,19 +15,7 @@ const vapid = publicKey
   : Promise.reject(new Error('Web push is not configured.'));
 vapid.catch(() => {});
 
-const headers = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, OPTIONS',
-  'Access-Control-Allow-Headers': 'authorization, apikey, x-client-info, content-type',
-  'Cache-Control': 'no-store',
-};
-
-async function sameSecret(given: string) {
-  if (!cronSecret || !given) return false;
-  const digest = async (value: string) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)));
-  const [a, b] = await Promise.all([digest(given), digest(cronSecret)]);
-  return a.every((byte, i) => byte === b[i]);
-}
+const headers = corsHeaders('GET, OPTIONS');
 
 const store = {
   async claim(limit: number) {
@@ -56,8 +45,8 @@ Deno.serve(async request => {
     return Response.json({ publicKey: configured ? publicKey : null }, { headers });
   }
   if (request.method !== 'POST') return Response.json({ error: 'Method not allowed' }, { status: 405, headers });
-  const token = /^Bearer (\S+)$/i.exec(request.headers.get('Authorization') ?? '')?.[1] ?? '';
-  if (!await sameSecret(token)) return Response.json({ error: 'Not allowed' }, { status: 401, headers });
+  const token = bearerToken(request);
+  if (!await sameSecret(token, cronSecret)) return Response.json({ error: 'Not allowed' }, { status: 401, headers });
   try {
     const result = await sendDueReminders(store, await vapid);
     if (result.reminders || result.late) console.log('Reminders sent', result);

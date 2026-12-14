@@ -6,7 +6,8 @@ import { beingShared, categoryListId, categoryOf, changeCategory, codeOf, MAX_LI
 
 /**
  * Operations on lists inside a shared category: adding, naming hold, moving out, deleting, restoring, purging, listing deleted.
- * @param {any} ctx
+ * @param {import('./state.js').SharedCategoriesContext} ctx
+ * @returns {import('./state.js').SharedCategoryListsMethods}
  */
 export function createCategoryLists(ctx) {
   const { env, coordinator, state } = ctx;
@@ -14,7 +15,7 @@ export function createCategoryLists(ctx) {
   const { edit, tell, say, listEntry, openList, carry, contentOf, ownReminders, listOfOwn, error: makeError } = coordinator;
   const { entries, busy, adding, naming, arriving } = state;
 
-  const beingNamed = listId => naming.has(listId) && now() - naming.get(listId) < NAMING;
+  const beingNamed = listId => naming.has(listId) && now() - (naming.get(listId) ?? 0) < NAMING;
 
   /** A new list is being named: it stays out of a shared category until `nameList` says it has its name. */
   function holdList(listId) {
@@ -179,6 +180,10 @@ export function createCategoryLists(ctx) {
    * becomes their own list there, and it is deleted in the shared category, where the others find it among the
    * deleted lists. `categoryId` is the shared category's ID, `toCategoryId` the workspace ID of the destination, and
    * `index` where it goes there, at the end when left out.
+   * @param {string} categoryId
+   * @param {string} sharedId
+   * @param {string} toCategoryId
+   * @param {number} [index]
    */
   async function moveOut(categoryId, sharedId, toCategoryId, index = undefined) {
     const category = categoryOf(sync.workspace, categoryId);

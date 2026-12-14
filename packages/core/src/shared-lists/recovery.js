@@ -5,7 +5,8 @@ import { changeList, COPY, holderOf, listAsWorkspace, pointerOf, SETTLE_WAIT } f
 
 /**
  * Gone-list handling, recovery copy creation & storage, sweep, merge settlement notices, and gone notices.
- * @param {any} ctx
+ * @param {import('./state.js').SharedListsContext} ctx
+ * @returns {import('./state.js').SharedListsRecoveryMethods}
  */
 export function createSharedListsRecovery(ctx) {
   const { config, state } = ctx;

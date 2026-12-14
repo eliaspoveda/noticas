@@ -5,7 +5,8 @@ import { categoryOf, changeCategory, codeOf, fitted, RECORD, roomFor, withoutUns
 
 /**
  * Leaving a shared category, deleting for everyone, taking back, and server cleanup of unshared categories.
- * @param {any} ctx
+ * @param {import('./state.js').SharedCategoriesContext} ctx
+ * @returns {import('./state.js').SharedCategoryTeardownMethods}
  */
 export function createCategoryTeardown(ctx) {
   const { env, coordinator, state } = ctx;
@@ -298,6 +299,8 @@ export function createCategoryTeardown(ctx) {
    * person has to have been told. `losing` names the lists they were told about (see `deletePlan`); when another
    * list would go, nothing is deleted and the error 'will-lose' carries the plan as it stands in `cause`.
    * Resolves with the workspace category's ID.
+   * @param {string} categoryId
+   * @param {{ losing?: any[] }} [options]
    */
   async function deleteForEveryone(categoryId, { losing = [] } = {}) {
     ctx.owned(categoryId);

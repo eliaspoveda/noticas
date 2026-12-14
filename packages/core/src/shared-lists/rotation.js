@@ -7,7 +7,8 @@ import {
 
 /**
  * Epoch key rotation and owner grant-record reconciliation/upkeep for shared lists.
- * @param {any} ctx
+ * @param {import('./state.js').SharedListsContext} ctx
+ * @returns {import('./state.js').SharedListsRotationMethods}
  */
 export function createSharedListsRotation(ctx) {
   const { config, state } = ctx;

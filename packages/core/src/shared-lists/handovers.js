@@ -5,7 +5,8 @@ import { changeList, ms, pinnedOf, pointerOf, RENEW_AGAIN, SharedListError, shar
 
 /**
  * Handover following, repinning, takeover requests, renewals, accepting/declining/withdrawing handovers.
- * @param {any} ctx
+ * @param {import('./state.js').SharedListsContext} ctx
+ * @returns {import('./state.js').SharedListsHandoverMethods}
  */
 export function createSharedListsHandovers(ctx) {
   const { config, state } = ctx;
@@ -94,12 +95,14 @@ export function createSharedListsHandovers(ctx) {
   }
 
   function requests(round = {}) {
-    if (!requestRounds.has(round)) {
-      requestRounds.set(round, ctx.ask(client.from('noticas_list_handover_requests')
+    let pending = requestRounds.get(round);
+    if (!pending) {
+      pending = ctx.ask(client.from('noticas_list_handover_requests')
         .select('list_id,from_owner,to_user,epoch,payload,signature,expires_at,accepted_at,declined_at'))
-        .then(rows => new Map((rows ?? []).map(row => [row.list_id, row]))));
+        .then(rows => new Map((rows ?? []).map(row => [row.list_id, row])));
+      requestRounds.set(round, pending);
     }
-    return requestRounds.get(round);
+    return pending;
   }
 
   /**

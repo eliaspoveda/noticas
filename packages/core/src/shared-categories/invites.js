@@ -12,7 +12,8 @@ import {
 
 /**
  * Sharing a category, resuming/undoing interrupted shares, inviting/removing members, and incoming category offers.
- * @param {any} ctx
+ * @param {import('./state.js').SharedCategoriesContext} ctx
+ * @returns {import('./state.js').SharedCategoryInvitesMethods}
  */
 export function createCategoryInvites(ctx) {
   const { env, coordinator, state } = ctx;

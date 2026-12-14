@@ -7,7 +7,8 @@ import { categoryOf, changePins, codeOf, RECORD, RETRY, same } from './helpers.j
 
 /**
  * Storage persistence, server row/grant fetching, commit queue, list-key tracking, and epoch resaving.
- * @param {any} ctx
+ * @param {import('./state.js').SharedCategoriesContext} ctx
+ * @returns {import('./state.js').SharedCategorySyncMethods}
  */
 export function createCategorySync(ctx) {
   const { env, coordinator, state } = ctx;

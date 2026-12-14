@@ -9,7 +9,8 @@ import {
 
 /**
  * Board reconciliation, stray cleanup, check rounds, pointer rebuilding, and board save/send hooks.
- * @param {any} ctx
+ * @param {import('./state.js').SharedCategoriesContext} ctx
+ * @returns {import('./state.js').SharedCategoryReconcileMethods}
  */
 export function createCategoryReconcile(ctx) {
   const { env, coordinator, state } = ctx;
@@ -150,7 +151,7 @@ export function createCategoryReconcile(ctx) {
     for (const id of unmatched) {
       const name = `${categoryId}:${id}`;
       if (!stray.has(name)) stray.set(name, now());
-      else if (now() - stray.get(name) >= STRAY_AFTER) due.push(id);
+      else if (now() - (stray.get(name) ?? 0) >= STRAY_AFTER) due.push(id);
     }
     const gone = due.filter(id => named.has(id));
     if (gone.length) {

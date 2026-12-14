@@ -48,8 +48,7 @@ export function createSharedLists({
 }) {
   const config = { sync, client, owner, store, accountKeys, now, online, changed, notice, images, leaves, finishesSharing, rotates };
   const state = createSharedListsState();
-  /** @type {any} */
-  const ctx = { config, state };
+  const ctx = /** @type {import('./shared-lists/state.js').SharedListsContext} */ (/** @type {unknown} */ ({ config, state }));
 
   Object.assign(ctx, createSharedListsProjection(ctx));
   Object.assign(ctx, createSharedListsRecovery(ctx));

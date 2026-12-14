@@ -5,7 +5,8 @@ import { changePins } from './helpers.js';
 
 /**
  * Epoch key rotation and owner grant-record reconciliation for shared categories.
- * @param {any} ctx
+ * @param {import('./state.js').SharedCategoriesContext} ctx
+ * @returns {import('./state.js').SharedCategoryRotationMethods}
  */
 export function createCategoryRotation(ctx) {
   const { env, coordinator, state } = ctx;

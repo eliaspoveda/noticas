@@ -29,22 +29,12 @@ import { createCategoryTeardown } from './shared-categories/teardown.js';
 export { isCategoryRecord, unsharingIn, sharedCategoriesOnce };
 
 /**
- * @param {{
- *   sync: any, client: any, owner: string, store: any, accountKeys: (context?: any) => Promise<any>, now: () => number, online?: () => boolean, leaves?: boolean,
- *   images: any, rotates: boolean, finishes: boolean,
- *   coordinator?: import('./shared-categories/coordinator.js').SharedListsCoordinator,
- *   edit?: (change: (workspace: any) => any) => boolean, tell?: () => void, say?: (message: any) => void,
- *   listEntry?: (sharedId: string) => any, openList?: (sharedId: string, categoryId?: string | null) => any,
- *   carry?: (sharedId: string, started: any[], items: any[]) => void, contentOf?: (list: any) => any,
- *   ownReminders?: (tasks: any[]) => Record<string, any>, error?: (code: string, cause?: any) => Error,
- *   listOfOwn?: (workspace: any, pointer: any, content: any) => { list: any, renamed: boolean },
- * }} env
+ * @param {import('./shared-categories/state.js').SharedCategoriesEnv} env
  */
 export function createSharedCategories(env) {
   const coordinator = resolveCoordinator(env);
   const state = createSharedCategoriesState();
-  /** @type {any} */
-  const ctx = { env, coordinator, state };
+  const ctx = /** @type {import('./shared-categories/state.js').SharedCategoriesContext} */ (/** @type {unknown} */ ({ env, coordinator, state }));
 
   Object.assign(ctx, createCategorySync(ctx));
   Object.assign(ctx, createCategoryRotation(ctx));

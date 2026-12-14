@@ -5,6 +5,7 @@ use crate::files::{
 use crate::format::{short_ids, short_of, FormatAbout, UNAVAILABLE_MSG};
 use crate::secrets::{SecretBackend, SecretStore};
 use crate::supabase::{HttpError, ServerConfig, SupabaseClient};
+use noticas_remote::is_not_allowed_error;
 use noticas_core::backup::{
     own_workspace, restored_workspace, serialize_backup, serialize_backup_with_shared,
     shared_lists_for_backup,
@@ -95,7 +96,7 @@ pub fn sign_in(
         return Err("Enter the email and password of your Noticas account.".to_string());
     }
     let derived = derive_account_keys(&address, password);
-    let client = SupabaseClient::new(config);
+    let client = config.client();
     let session = match client.sign_in_with_password(&address, &derived.credential) {
         Ok(s) => s,
         Err(e) => {
@@ -176,7 +177,7 @@ pub fn sign_out(folder: &Path, config: &ServerConfig) -> bool {
     if let Ok(Some(sess_raw)) = store.get("session") {
         if let Ok(sess) = serde_json::from_str::<Value>(&sess_raw) {
             if let Some(tok) = sess.get("access_token").and_then(|v| v.as_str()) {
-                let client = SupabaseClient::new(config);
+                let client = config.client();
                 let _ = client.sign_out(tok);
             }
         }
@@ -203,15 +204,6 @@ pub struct OpenWorkspace {
 
 fn sync_kv_key(owner: &str) -> String {
     format!("noticas.account.{owner}.sync.v1")
-}
-
-fn is_not_allowed_error(err: &HttpError) -> bool {
-    if let Some(j) = err.json_body() {
-        if j.get("code").and_then(|v| v.as_str()) == Some("42501") {
-            return true;
-        }
-    }
-    false
 }
 
 fn pending_reminder_signature(ws: &Workspace) -> Vec<(String, String, String, String, String)> {
@@ -270,7 +262,7 @@ pub fn open_workspace(folder: &Path, config: &ServerConfig) -> Result<OpenWorksp
         return Err("Your sign-in has expired. Run `noticas login` to sign in.".to_string());
     }
 
-    let client = SupabaseClient::new(config);
+    let client = config.client();
     let now_sec = now_unix_ms() / 1000;
     let exp_sec = session
         .get("expires_at")

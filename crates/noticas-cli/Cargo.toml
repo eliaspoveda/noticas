@@ -12,9 +12,7 @@ path = "src/main.rs"
 base64 = "0.22"
 libc = "0.2"
 noticas-core = { path = "../noticas-core" }
-oxitls-rustcrypto-provider = "0.3"
-rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
+noticas-remote = { path = "../noticas-remote" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
-ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip", "json"] }
 zeroize = "1"

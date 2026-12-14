@@ -12,7 +12,8 @@ import {
 /**
  * Sharing a list, resuming interrupted shares, inviting by email/account, listing/removing members,
  * leaving/unsharing/taking back/deleting for everyone, and incoming invites/pointer rebuild.
- * @param {any} ctx
+ * @param {import('./state.js').SharedListsContext} ctx
+ * @returns {import('./state.js').SharedListsInviteMethods}
  */
 export function createSharedListsInvites(ctx) {
   const { config, state } = ctx;

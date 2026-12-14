@@ -13,7 +13,8 @@ import {
 /**
  * Board projection (`board`, `peek`, `save`), container lifecycle (`open`, `close`, `track`),
  * ID separation, move coordination, text tracking, and workspace merge hooks.
- * @param {any} ctx
+ * @param {import('./state.js').SharedListsContext} ctx
+ * @returns {import('./state.js').SharedListsProjectionMethods}
  */
 export function createSharedListsProjection(ctx) {
   const { config, state } = ctx;

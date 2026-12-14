@@ -1,5 +1,13 @@
 /**
- * Explicit mutable state for a `createSharedLists` instance.
+ * Explicit mutable state and context types for a `createSharedLists` instance.
+ *
+ * @typedef {{
+ *   sync: any, client: any, owner: string, store: import('../record-store.js').RecordStore,
+ *   accountKeys: (context?: any) => Promise<{ publicKey: string, privateKey: CryptoKey, signingPublicKey: string, signingKey: CryptoKey }>,
+ *   now: () => number, online?: () => boolean, changed: () => void, notice: (notice: Record<string, any>) => void,
+ *   images: { copy: (items: any[], sharedId: string) => Promise<void>, queue?: (items: any[], sharedId: string, from?: string) => void, empty: (sharedId: string) => Promise<void>, ready?: (sharedId: string) => boolean, take?: (items: any[], sharedId: string, options?: { all?: boolean }) => Promise<void> } | null,
+ *   leaves: boolean, finishesSharing: boolean, rotates: boolean,
+ * }} SharedListsConfig
  *
  * @typedef {object} SharedListsState
  * @property {Map<string, { container: any, shown: any, opened: number, reason: string | null, own: boolean, kept?: boolean, tried?: number, told?: boolean, due?: boolean, rotated?: number, settling?: boolean, settled?: boolean, asked?: number, epoch?: number, recorded?: number, listId?: string, foundGone?: number }>} lists
@@ -37,6 +45,94 @@
  * @property {any} lastBoard
  * @property {boolean} telling
  * @property {boolean} stopped
+ *
+ * @typedef {{
+ *   tell: () => void,
+ *   say: (message: Record<string, any>) => void,
+ *   pins: (sharedId: string) => { owner: string, signingKey: string, epoch: number, handedOver?: any } | null,
+ *   takingOver: (sharedId: string) => boolean,
+ *   edit: (change: (workspace: any) => any) => boolean,
+ *   raiseFloor: (sharedId: string, epoch: number) => void,
+ *   noteRole: (sharedId: string, role: string | null) => void,
+ *   fetchHeads: () => Promise<{ at: number, rows: Map<string, any> }>,
+ *   heads: (context: any, entry: any, sharedId: string) => Promise<Map<string, any>>,
+ *   open: (sharedId: string, fallbackCategoryId?: string | null) => any,
+ *   close: (sharedId: string, forget?: boolean) => void,
+ *   track: (workspace: any) => void,
+ *   canUploadWorkspace: () => boolean,
+ *   readMoves: () => any[],
+ *   forgetMoves: (keys: string[]) => void,
+ *   unavailable: (entry: any) => string | null,
+ *   board: (workspace?: any) => any,
+ *   peek: (workspace?: any) => any,
+ *   roleOf: (sharedId: string) => string | null,
+ *   viewOnly: (next: any) => boolean,
+ *   save: (next: any, preferenceOnly?: boolean) => boolean,
+ *   carry: (sharedId: string, started: any[], items: any[], list?: { name?: string, kind?: string, categoryId?: string | null }) => void,
+ *   beforeMerge: (base: any, device: any, cloud: any) => any,
+ *   contentOf: (list: any) => any,
+ * }} SharedListsProjectionMethods
+ *
+ * @typedef {{
+ *   drop: (sharedId: string, entry: any) => Promise<void>,
+ *   forgetCopies: (sharedId: string) => void,
+ *   sweep: () => Promise<void>,
+ *   keepRecovery: (name: string, content: any, sharedId?: string) => boolean,
+ *   removeCopy: (id: string) => Promise<void>,
+ *   keepCopy: (name: string, content: any) => Promise<boolean>,
+ *   settle: (sharedId: string, change: { notes?: any, lost?: any }) => void,
+ *   gone: (sharedId: string) => Promise<void>,
+ * }} SharedListsRecoveryMethods
+ *
+ * @typedef {{
+ *   repin: (sharedId: string, pin: any, members: any[]) => void,
+ *   savePin: (sharedId: string) => void,
+ *   heirs: (sharedId: string) => Promise<{ id: string, email: string, name: string, signingKey: string }[]>,
+ *   heir: (sharedId: string) => Promise<{ id: string, email: string, name: string, signingKey: string } | null>,
+ *   requests: (round?: object) => Promise<Map<string, any>>,
+ *   handoverRequest: (sharedId: string) => Promise<any>,
+ *   ownedLists: () => Promise<string[]>,
+ *   withdrawHandover: (sharedId: string) => Promise<void>,
+ *   askToTakeOver: (sharedId: string, heirId: string) => Promise<any>,
+ *   checkRequest: (sharedId: string, row: any) => Promise<any>,
+ *   sayYes: (sharedId: string, row: any) => Promise<boolean>,
+ *   considerHandover: (sharedId: string, round: object) => void,
+ * }} SharedListsHandoverMethods
+ *
+ * @typedef {{
+ *   owned: (sharedId: string) => any,
+ *   ask: (request: PromiseLike<any>) => Promise<any>,
+ *   share: (listId: string, invitee?: { email: string, role?: string }) => Promise<string>,
+ *   finishSharing: (listId: string, invitee?: { email: string, role?: string }) => Promise<string | null>,
+ *   invite: (sharedId: string, email: string, role?: string, before?: () => Promise<void>) => Promise<'pending' | 'already' | undefined>,
+ *   notify: (sharedId: string, noticeKind: string, userId?: string) => void,
+ *   considerInvites: (sharedId: string) => void,
+ *   people: (sharedId: string) => Promise<any[]>,
+ *   names: (sharedId: string) => Promise<Map<string, string>>,
+ *   alone: (sharedId: string) => boolean,
+ *   takeBack: (sharedId: string) => Promise<boolean>,
+ *   remove: (sharedId: string, memberId: string) => Promise<boolean>,
+ *   leave: (sharedId: string, options?: { dropUnsent?: boolean }) => Promise<void>,
+ *   invites: (categoryId: string, chosenFor?: (sharedId: string) => string | undefined) => Promise<any[]>,
+ *   accept: (offer: any, categoryId: string) => Promise<string>,
+ *   decline: (offer: any) => Promise<void>,
+ *   finishDeleting: (sharedId: string) => Promise<boolean>,
+ *   deleteForEveryone: (sharedId: string) => Promise<boolean>,
+ * }} SharedListsInviteMethods
+ *
+ * @typedef {{
+ *   provenPeople: (sharedId: string, epoch: number, known?: Set<string>) => Promise<{ id: string, email: string, role: string, publicKey: string }[]>,
+ *   completeRecord: (sharedId: string) => Promise<boolean>,
+ *   considerRecord: (sharedId: string) => void,
+ *   rotate: (sharedId: string) => Promise<boolean>,
+ *   considerRotation: (sharedId: string) => void,
+ * }} SharedListsRotationMethods
+ *
+ * @typedef {{
+ *   config: SharedListsConfig,
+ *   state: SharedListsState,
+ *   categories: ReturnType<typeof import('../shared-categories.js').createSharedCategories>,
+ * } & SharedListsProjectionMethods & SharedListsRecoveryMethods & SharedListsHandoverMethods & SharedListsInviteMethods & SharedListsRotationMethods} SharedListsContext
  */
 
 /** @returns {SharedListsState} */

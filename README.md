@@ -113,7 +113,7 @@ Production is the `noticas` Cloudflare Worker and Supabase project `yvvuhiqhqhaa
 
 Pushes to `main` that touch `apps/web/`, `packages/` or `VERSION` are deployed by the [Deploy workflow](.github/workflows/deploy.yml). Run it from the Actions tab to redeploy; roll back from the Worker's Deployments tab. It uses the GitHub `production` environment: secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, variable `SUPABASE_PUBLISHABLE_KEY`.
 
-Database and edge functions are deployed by hand from the repository root. Review the dry run first, and deploy a function together with any migration it depends on:
+Database and edge functions are deployed by hand from the repository root. Before a `db push`, run `gh workflow run backup.yml` and wait for it to succeed (`gh run watch`), so there is a [backup](#backups) from just before the migration. Review the dry run first, and deploy a function together with any migration it depends on:
 
 ```sh
 apps/web/node_modules/.bin/supabase db push --remote=yvvuhiqhqhaafekhdxvv --dry-run

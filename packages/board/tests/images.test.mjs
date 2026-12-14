@@ -663,3 +663,24 @@ test('upload preserves pending copies for unavailable shared lists until they lo
   assert.equal(library.waiting(), 0);
   assert.equal(library.ready('shared-1'), true);
 });
+
+test('upload classifies a 403 as ImageQuotaError when used + file.byteLength exceeds IMAGE_QUOTA_BYTES', async () => {
+  const { IMAGE_QUOTA_BYTES, ImageQuotaError } = await import('../src/core.js');
+  const nearLimitUsed = IMAGE_QUOTA_BYTES - 500_000;
+  const fileSize = 800_000;
+  const fakeClient = {
+    storage: {
+      from: () => ({
+        upload: async () => ({ error: { statusCode: 403, message: 'new row violates row-level security policy' } }),
+      }),
+    },
+    rpc: async name => name === 'noticas_image_bytes' ? { data: nearLimitUsed, error: null }
+      : name === 'noticas_image_files' ? { data: 10, error: null }
+      : { data: null, error: null },
+  };
+  const files = createImageFiles({ client: fakeClient, owner: '11111111-1111-4111-8111-111111111111' });
+  await assert.rejects(
+    files.upload(crypto.randomUUID(), new Uint8Array(fileSize)),
+    error => error instanceof ImageQuotaError && !error.shared,
+  );
+});

@@ -6,7 +6,7 @@
 //
 // They sit under the backup's `shared` key, which an older Noticas ignores, so its restores go on working.
 import {
-  assertWorkspaceLimits, CATEGORY_NAME_LIMIT, isNotesList, isSharedCategory, isSharedList, LIST_NAME_LIMIT, uid, validateList, validateState,
+  assertWorkspaceLimits, CATEGORY_NAME_LIMIT, isNotesList, isSharedCategory, isSharedList, LIST_NAME_LIMIT, stampVersion, uid, validateList, validateState,
 } from './model.js';
 
 export const FROM_BACKUP = ' (from backup)';
@@ -112,5 +112,5 @@ export function withBackupSharedLists(workspace, shared, board) {
       skipped += 1;
     }
   }
-  return { workspace: next, added, skipped };
+  return { workspace: stampVersion({ ...next }), added, skipped };
 }

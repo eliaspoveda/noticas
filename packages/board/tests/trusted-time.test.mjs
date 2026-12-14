@@ -4,7 +4,7 @@ import { exampleWorkspace } from './fixtures.mjs';
 import { transition } from '../../core/src/model.js';
 import { mergeWorkspace } from '../../core/src/workspace-merge.js';
 import { readSharedList } from '../../core/src/shared-list.js';
-import { followSessionTime, forgetSessionTime, trustedTime, trustSavedSession, trustSessionToken } from '../../core/src/trusted-time.js';
+import { followSessionTime, forgetSessionTime, trustedStamp, trustedTime, trustSavedSession, trustSessionToken } from '../../core/src/trusted-time.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.UTC(2026, 11, 7, 12);
@@ -76,4 +76,24 @@ test('the time is learned from a saved session and from each session the client 
   // A client without sign-in events, as the tests' servers are, is left alone.
   followSessionTime({});
   followSessionTime(null);
+});
+
+test('a device whose clock is behind by >= 30 days stamps new deletions at server time so sync does not expire them', () => {
+  trustSessionToken(token(NOW));
+  assert.equal(trustedStamp(NOW - 35 * DAY), NOW);
+  assert.equal(trustedTime(NOW - 35 * DAY), NOW - 35 * DAY);
+
+  const realDateNow = Date.now;
+  Date.now = () => NOW - 35 * DAY;
+  try {
+    const afterDelete = act(exampleWorkspace(), 'task.delete', { listId: 'today', taskId: 'draft' });
+    assert.equal(afterDelete.trash.length, 1);
+    assert.ok(afterDelete.trash[0].deleted >= NOW, 'new trash deletion uses server floor');
+    // When synced on a device with the real clock at NOW + 1 hour, the deletion is NOT expired.
+    Date.now = () => NOW + 3600 * 1000;
+    const synced = act(afterDelete, 'task.add', { listId: 'today', id: 'fresh', title: 'Fresh' });
+    assert.deepEqual(synced.trash.map(entry => entry.entity.id), ['draft']);
+  } finally {
+    Date.now = realDateNow;
+  }
 });

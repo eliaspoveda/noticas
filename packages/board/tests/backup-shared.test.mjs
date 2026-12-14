@@ -127,3 +127,53 @@ test('a backup larger than 4 MiB with many shared lists exports and restores sym
   const oversizedRaw = JSON.stringify({ ...JSON.parse(serializeBackup(own)), shared: hugeShared });
   assert.throws(() => parseBackupWithShared(oversizedRaw), WorkspaceLimitError);
 });
+
+test('withBackupSharedLists stamps workspace version and restoredWorkspace preserves pre-sharing backup categories', () => {
+  // 1. Version stamping when shared backup list introduces images (v1 -> >=2).
+  const img = { id: '44444444-4444-4444-8444-444444444444', key: 'k'.repeat(43), width: 10, height: 10 };
+  const base = { ...initialState(OWNER), version: 1 };
+  const withImg = withBackupSharedLists(base, [{
+    name: 'Photos', category: 'Family', tasks: [item('p1', { images: [img] })],
+  }], base);
+  assert.equal(withImg.added, 1);
+  assert.ok(withImg.workspace.version >= 2, `expected stamped version >= 2, got ${withImg.workspace.version}`);
+  assert.ok(validateState(withImg.workspace));
+
+  // 2. Backup made before 'family' was shared has same category ID 'family', same list ID 'pointer',
+  //    extra personal list 'extra', and trash pointing to 'family'/'pointer'.
+  const preShareBackup = {
+    ...initialState(OWNER),
+    selectedId: 'family',
+    categories: [{
+      id: 'family',
+      name: 'Family',
+      lists: [
+        { id: 'pointer', name: 'Baby', tasks: [item('pre-a')] },
+        { id: 'extra', name: 'Extra Personal', tasks: [item('extra-1')] },
+      ],
+    }],
+    trash: [{
+      kind: 'task',
+      entity: item('deleted-before-share'),
+      index: 0,
+      categoryId: 'family',
+      listId: 'pointer',
+      deleted: 1_800_000_000_000,
+    }],
+  };
+  const current = board();
+  const merged = restoredWorkspace(preShareBackup, current);
+  assert.ok(validateState(merged));
+  const sharedCat = merged.categories.find(c => c.sharedCategoryId === CATEGORY);
+  assert.ok(sharedCat, 'live shared category must remain');
+  assert.equal(sharedCat.id, 'family');
+  const backupFamily = merged.categories.find(c => c.name === 'Family' && !c.sharedCategoryId);
+  assert.ok(backupFamily, 'pre-sharing backup category must NOT be dropped');
+  assert.notEqual(backupFamily.id, 'family');
+  assert.ok(backupFamily.lists.some(l => l.name === 'Baby' && l.id !== 'pointer'));
+  assert.ok(backupFamily.lists.some(l => l.id === 'extra' && l.tasks[0].id === 'extra-1'));
+  const trashEntry = merged.trash.find(e => e.entity.id === 'deleted-before-share');
+  assert.ok(trashEntry, 'trash entry from pre-sharing category survives with remapped IDs');
+  assert.equal(trashEntry.categoryId, backupFamily.id);
+  assert.equal(trashEntry.listId, backupFamily.lists.find(l => l.name === 'Baby').id);
+});

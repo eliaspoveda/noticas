@@ -148,3 +148,51 @@ fn a_backup_larger_than_4_mib_with_shared_lists_exports_and_restores_symmetrical
         Err(CoreError::WorkspaceLimit(_))
     ));
 }
+
+#[test]
+fn with_backup_shared_lists_stamps_version_and_restored_workspace_keeps_pre_sharing_categories() {
+    let mut base = noticas_core::model::initial_state(Some(OWNER));
+    base.version = 1;
+    let img = json!({ "id": "44444444-4444-4444-8444-444444444444", "key": "k".repeat(43), "width": 10, "height": 10 });
+    let (with_img, added, _) = with_backup_shared_lists(
+        base,
+        &[json!({ "name": "Photos", "category": "Family", "tasks": [{ "id": "p1", "title": "p1", "details": "", "done": false, "images": [img] }] })],
+        &board(Vec::new()),
+    );
+    assert_eq!(added, 1);
+    assert!(with_img.version >= 2);
+    assert!(validate_state(&with_img));
+
+    let pre_share: noticas_core::model::Workspace = serde_json::from_value(json!({
+        "version": 1,
+        "selectedId": "family",
+        "haptics": true,
+        "categories": [{
+            "id": "family",
+            "name": "Family",
+            "lists": [
+                { "id": "pointer", "name": "Baby", "tasks": [{ "id": "pre-a", "title": "pre-a", "details": "", "done": false }] },
+                { "id": "extra", "name": "Extra Personal", "tasks": [{ "id": "extra-1", "title": "extra-1", "details": "", "done": false }] }
+            ]
+        }],
+        "trash": [{
+            "kind": "task",
+            "entity": { "id": "deleted-before-share", "title": "gone", "details": "", "done": false },
+            "index": 0,
+            "categoryId": "family",
+            "listId": "pointer",
+            "deleted": 1_800_000_000_000i64
+        }]
+    })).unwrap();
+    let merged = restored_workspace(&pre_share, &board(Vec::new())).unwrap();
+    assert!(validate_state(&merged));
+    assert!(merged.categories.iter().any(|c| c.shared_category_id.as_deref() == Some(CATEGORY) && c.id == "family"));
+    let backup_cat = merged.categories.iter().find(|c| c.name == "Family" && c.shared_category_id.is_none()).expect("pre-sharing category kept");
+    assert_ne!(backup_cat.id, "family");
+    assert!(backup_cat.lists.iter().any(|l| l.id == "extra"));
+    let baby_id = &backup_cat.lists.iter().find(|l| l.name == "Baby").unwrap().id;
+    assert_ne!(baby_id, "pointer");
+    let entry = merged.trash.iter().find(|e| e.entity.get("id").and_then(|v| v.as_str()) == Some("deleted-before-share")).unwrap();
+    assert_eq!(entry.category_id.as_deref(), Some(backup_cat.id.as_str()));
+    assert_eq!(entry.list_id.as_deref(), Some(baby_id.as_str()));
+}

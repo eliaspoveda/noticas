@@ -344,3 +344,44 @@ test('mergeSharedList returns content: null on overflow when existing items or l
   }, T + 6);
   assert.deepEqual(merge(crowded, renamedAndAdded, cloudOne), { content: null });
 });
+
+test('mergeSharedList unions concurrent image additions, honors deletions from base, and caps at MAX_IMAGES_PER_ITEM', () => {
+  const img = id => ({ id, key: 'k'.repeat(43), width: 100, height: 100 });
+  const i0 = img('00000000-0000-4000-8000-000000000000');
+  const i1 = img('00000000-0000-4000-8000-000000000001');
+  const i2 = img('00000000-0000-4000-8000-000000000002');
+  const base = list([task('milk', { images: [i0] })]);
+
+  // 1. Both collaborators concurrently add different photos -> both kept cleanly in deterministic order.
+  const deviceAdd = edit(base, next => { item(next, 'milk').images = [i0, i1]; return next; }, T + 10);
+  const cloudAdd = edit(base, next => { item(next, 'milk').images = [i0, i2]; return next; }, T + 20);
+  const m1 = merge(base, deviceAdd, cloudAdd);
+  const m2 = merge(base, cloudAdd, deviceAdd);
+  assert.deepEqual(item(m1.content, 'milk').images.map(x => x.id), [i0.id, i2.id, i1.id]);
+  assert.deepEqual(item(m2.content, 'milk').images, item(m1.content, 'milk').images);
+  assert.equal(m1.clashes, undefined);
+  assert.deepEqual(m1.content.trash, []);
+
+  // 2. One side deletes a base image while the other adds a new image -> deletion honored and addition kept.
+  const removedBase = edit(base, next => { delete item(next, 'milk').images; return next; }, T + 10);
+  const m3 = merge(base, removedBase, cloudAdd);
+  const m4 = merge(base, cloudAdd, removedBase);
+  assert.deepEqual(item(m3.content, 'milk').images.map(x => x.id), [i2.id]);
+  assert.deepEqual(item(m4.content, 'milk').images, item(m3.content, 'milk').images);
+
+  // 3. Disjoint deletions of all base images leave `images` omitted (never []).
+  const twoBase = list([task('milk', { images: [i0, i1] })]);
+  const del0 = edit(twoBase, next => { item(next, 'milk').images = [i1]; return next; }, T + 10);
+  const del1 = edit(twoBase, next => { item(next, 'milk').images = [i0]; return next; }, T + 20);
+  assert.equal(item(merge(twoBase, del0, del1).content, 'milk').images, undefined);
+
+  // 4. Union exceeding 10 images caps at MAX_IMAGES_PER_ITEM without failing list validation.
+  const emptyBase = list([task('milk')]);
+  const imgsA = Array.from({ length: 6 }, (_, n) => img(`10000000-0000-4000-8000-${String(n).padStart(12, '0')}`));
+  const imgsB = Array.from({ length: 6 }, (_, n) => img(`20000000-0000-4000-8000-${String(n).padStart(12, '0')}`));
+  const devMany = edit(emptyBase, next => { item(next, 'milk').images = imgsA; return next; }, T + 10);
+  const cloudMany = edit(emptyBase, next => { item(next, 'milk').images = imgsB; return next; }, T + 20);
+  const capped = merge(emptyBase, devMany, cloudMany);
+  assert.equal(item(capped.content, 'milk').images.length, 10);
+  assert.ok(readSharedList(structuredClone(capped.content), T + DAY));
+});

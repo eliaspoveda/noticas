@@ -6,7 +6,7 @@ import { seededUuid, seededWords } from './seeded.js';
 import { starterImage } from './starter-image.js';
 import { MAX_LIST_EPOCH, MAX_SHARED_LIST_BYTES, SHARED_LIST_SIZE_ERROR } from './shared-list-crypto.js';
 import { isAccountPublicKey } from './workspace-crypto.js';
-import { trustedTime } from './trusted-time.js';
+import { trustedStamp, trustedTime } from './trusted-time.js';
 
 export const uid = () => crypto.randomUUID();
 export const taskCount = category => category.lists.reduce((n, list) => n + list.tasks.length, 0);
@@ -848,7 +848,7 @@ export function transition(current, action, report) {
   const list = category?.lists.find(c => c.id === action.listId);
   const item = list?.tasks.find(t => t.id === action.taskId);
   // When the action happens, for the times a note keeps. Tests pass their own.
-  const now = Number.isSafeInteger(action.now) ? action.now : Date.now();
+  const now = Number.isSafeInteger(action.now) ? action.now : trustedStamp(Date.now());
 
   function remove(kind, items, entity, parent = {}) {
     const index = items.indexOf(entity);

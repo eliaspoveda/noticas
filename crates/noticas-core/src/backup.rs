@@ -2,7 +2,7 @@ use crate::crypto::{is_uuid_lower, MAX_WORKSPACE_BYTES};
 use crate::error::{CoreError, CoreResult, WorkspaceLimitDetail};
 use crate::model::{
     group_tasks, is_notes_list, is_shared_category, is_shared_list, normalize_workspace,
-    stamp_version, workspace_images, Category, List, Workspace, WORKSPACE_VERSION,
+    stamp_version, workspace_images, Category, List, TrashEntry, Workspace, WORKSPACE_VERSION,
 };
 use crate::reminders::epoch_ms_to_ymd_hm;
 use crate::seeded::{is_starter_image, STARTER_IMAGE_BYTES};
@@ -255,7 +255,31 @@ pub fn own_workspace(workspace: &Workspace) -> Workspace {
             list.sharing = None;
         }
     }
+    let without_list_note = |val: &mut Value| {
+        if let Some(obj) = val.as_object_mut() {
+            if obj.get("sharedId").is_none() {
+                obj.remove("sharing");
+            }
+        }
+    };
     out.trash.retain(|e| e.shared.is_none());
+    for entry in &mut out.trash {
+        match entry.kind.as_str() {
+            "list" => without_list_note(&mut entry.entity),
+            "category" => {
+                if let Some(obj) = entry.entity.as_object_mut() {
+                    obj.remove("sharing");
+                    if let Some(lists) = obj.get_mut("lists").and_then(|v| v.as_array_mut()) {
+                        lists.retain(|l| l.get("sharedId").and_then(|v| v.as_str()).is_none());
+                        for l in lists.iter_mut() {
+                            without_list_note(l);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
     if !out
         .selected_id
         .as_deref()
@@ -267,63 +291,284 @@ pub fn own_workspace(workspace: &Workspace) -> Workspace {
     out
 }
 
-/// Merges a restored personal backup with live shared categories/lists from `current`.
-pub fn restored_workspace(backup: &Workspace, current: &Workspace) -> CoreResult<Workspace> {
-    let mut out = own_workspace(backup);
-    let mut used_ids: HashSet<String> = HashSet::new();
-    for cat in &out.categories {
-        used_ids.insert(cat.id.clone());
-        for l in &cat.lists {
-            used_ids.insert(l.id.clone());
+fn category_is_unsharing(cat: &Category) -> bool {
+    !is_shared_category(cat)
+        && cat.sharing.as_ref().is_some_and(|s| {
+            s.get("hold").and_then(|v| v.as_bool()) == Some(true)
+                && s.get("id").and_then(|v| v.as_str()).is_some()
+        })
+}
+
+fn list_val_holds_note(val: &Value) -> bool {
+    val.get("sharing").is_some_and(|s| !s.is_null())
+        && val.get("sharedId").and_then(|v| v.as_str()).is_none()
+}
+
+fn entry_holds_note(entry: &TrashEntry) -> bool {
+    match entry.kind.as_str() {
+        "list" => list_val_holds_note(&entry.entity),
+        "category" => {
+            entry.entity.get("sharing").is_some_and(|s| !s.is_null())
+                || entry
+                    .entity
+                    .get("lists")
+                    .and_then(|v| v.as_array())
+                    .is_some_and(|ls| ls.iter().any(list_val_holds_note))
         }
+        _ => false,
     }
-    // Preserve shared categories from current
-    for cat in &current.categories {
-        if is_shared_category(cat) {
-            out.categories.push(cat.clone());
-        } else {
-            let shared_lists: Vec<List> = cat
-                .lists
-                .iter()
-                .filter(|l| is_shared_list(l))
-                .cloned()
-                .collect();
-            if !shared_lists.is_empty() {
-                let target_idx = out
-                    .categories
-                    .iter()
-                    .position(|c| c.id == cat.id)
-                    .or_else(|| if out.categories.is_empty() { None } else { Some(0) });
-                if let Some(tidx) = target_idx {
-                    let tc = &mut out.categories[tidx];
-                    if tc.lists.len() + shared_lists.len() > crate::model::LISTS_PER_CATEGORY_LIMIT {
-                        return Err(CoreError::InvalidInput(
-                            "This backup can’t be restored beside the lists you share with other people: a category would hold more than 30 lists. Nothing was changed."
-                                .to_string(),
-                        ));
-                    }
-                    tc.lists.extend(shared_lists);
-                } else {
-                    out.categories.push(Category {
-                        id: cat.id.clone(),
-                        name: cat.name.clone(),
-                        icon: cat.icon.clone(),
-                        lists: shared_lists,
-                        shared_category_id: None,
-                        shared_category: None,
-                        sharing: None,
-                    });
-                }
+}
+
+fn ids_of_list(list: &List) -> Vec<String> {
+    let mut out = Vec::with_capacity(1 + list.tasks.len());
+    out.push(list.id.clone());
+    out.extend(list.tasks.iter().map(|t| t.id.clone()));
+    out
+}
+
+fn ids_of_list_val(val: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(id) = val.get("id").and_then(|v| v.as_str()) {
+        out.push(id.to_string());
+    }
+    if let Some(tasks) = val.get("tasks").and_then(|v| v.as_array()) {
+        for t in tasks {
+            if let Some(id) = t.get("id").and_then(|v| v.as_str()) {
+                out.push(id.to_string());
             }
         }
     }
-    for entry in &current.trash {
-        if entry.shared.is_some() {
-            out.trash.push(entry.clone());
+    out
+}
+
+fn ids_of_entry(entry: &TrashEntry) -> Vec<String> {
+    match entry.kind.as_str() {
+        "category" => {
+            let mut out = Vec::new();
+            if let Some(id) = entry.entity.get("id").and_then(|v| v.as_str()) {
+                out.push(id.to_string());
+            }
+            if let Some(lists) = entry.entity.get("lists").and_then(|v| v.as_array()) {
+                for l in lists {
+                    out.extend(ids_of_list_val(l));
+                }
+            }
+            out
+        }
+        "list" => ids_of_list_val(&entry.entity),
+        _ => {
+            let mut out = Vec::new();
+            if let Some(id) = entry.entity.get("id").and_then(|v| v.as_str()) {
+                out.push(id.to_string());
+            }
+            if let Some(ch) = &entry.children {
+                for c in ch {
+                    out.push(c.id.clone());
+                }
+            }
+            out
         }
     }
-    stamp_version(&mut out);
-    normalize_workspace(out)
+}
+
+/// Merges a restored personal backup with live shared categories/lists from `current`.
+pub fn restored_workspace(backup: &Workspace, current: &Workspace) -> CoreResult<Workspace> {
+    let mut restored = own_workspace(backup);
+    let whole = |cat: &Category| is_shared_category(cat) || category_is_unsharing(cat);
+
+    let shared_categories: Vec<(usize, Category)> = current
+        .categories
+        .iter()
+        .enumerate()
+        .filter(|(_, cat)| whole(cat))
+        .map(|(idx, cat)| (idx, cat.clone()))
+        .collect();
+
+    let mut staying: Vec<(Category, Vec<(usize, List)>)> = Vec::new();
+    for cat in &current.categories {
+        if whole(cat) {
+            continue;
+        }
+        let lists: Vec<(usize, List)> = cat
+            .lists
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| is_shared_list(l) || l.sharing.is_some())
+            .map(|(idx, l)| (idx, l.clone()))
+            .collect();
+        if !lists.is_empty() {
+            staying.push((cat.clone(), lists));
+        }
+    }
+
+    let kept: Vec<TrashEntry> = current
+        .trash
+        .iter()
+        .filter(|e| e.shared.is_some() || entry_holds_note(e))
+        .cloned()
+        .collect();
+
+    if staying.is_empty() && kept.is_empty() && shared_categories.is_empty() {
+        return normalize_workspace(restored);
+    }
+
+    let mut taken: HashSet<String> = HashSet::new();
+    for (_, cat) in &shared_categories {
+        taken.insert(cat.id.clone());
+        for l in &cat.lists {
+            if is_shared_list(l) {
+                taken.insert(l.id.clone());
+            } else {
+                taken.extend(ids_of_list(l));
+            }
+        }
+    }
+    for (_, lists) in &staying {
+        for (_, l) in lists {
+            if is_shared_list(l) {
+                taken.insert(l.id.clone());
+            } else {
+                taken.extend(ids_of_list(l));
+            }
+        }
+    }
+    for entry in &kept {
+        if entry.shared.is_none() {
+            taken.extend(ids_of_entry(entry));
+        }
+    }
+
+    let mut moved_cats: HashMap<String, String> = HashMap::new();
+    let mut moved_lists: HashMap<String, String> = HashMap::new();
+    let fresh_list = |list: List, moved_lists: &mut HashMap<String, String>| -> List {
+        if !ids_of_list(&list).iter().any(|id| taken.contains(id)) {
+            return list;
+        }
+        let new_list_id = crate::seeded::random_uuid();
+        moved_lists.insert(list.id.clone(), new_list_id.clone());
+        let task_ids: HashMap<String, String> = list
+            .tasks
+            .iter()
+            .map(|item| (item.id.clone(), crate::seeded::random_uuid()))
+            .collect();
+        let tasks = list
+            .tasks
+            .into_iter()
+            .map(|mut item| {
+                if let Some(new_id) = task_ids.get(&item.id) {
+                    item.id = new_id.clone();
+                }
+                if let Some(ref pid) = item.parent_id {
+                    if let Some(new_pid) = task_ids.get(pid) {
+                        item.parent_id = Some(new_pid.clone());
+                    }
+                }
+                if let Some(ref mut rem) = item.reminder {
+                    if let Some(ref next_id) = rem.next {
+                        if let Some(new_next) = task_ids.get(next_id) {
+                            rem.next = Some(new_next.clone());
+                        }
+                    }
+                }
+                item
+            })
+            .collect();
+        List {
+            id: new_list_id,
+            tasks,
+            ..list
+        }
+    };
+
+    let mut categories: Vec<Category> = restored
+        .categories
+        .into_iter()
+        .map(|mut cat| {
+            cat.lists = cat
+                .lists
+                .into_iter()
+                .map(|l| fresh_list(l, &mut moved_lists))
+                .collect();
+            if taken.contains(&cat.id) {
+                let new_cat_id = crate::seeded::random_uuid();
+                moved_cats.insert(cat.id.clone(), new_cat_id.clone());
+                cat.id = new_cat_id;
+            }
+            cat
+        })
+        .collect();
+
+    if categories.is_empty() && !staying.is_empty() {
+        categories.push(Category {
+            id: staying[0].0.id.clone(),
+            name: staying[0].0.name.clone(),
+            icon: None,
+            lists: Vec::new(),
+            shared_category_id: None,
+            shared_category: None,
+            sharing: None,
+        });
+    }
+
+    for (stay_cat, lists) in staying {
+        let tidx = categories
+            .iter()
+            .position(|c| c.id == stay_cat.id)
+            .unwrap_or(0);
+        let tc = &mut categories[tidx];
+        if tc.lists.len() + lists.len() > crate::model::LISTS_PER_CATEGORY_LIMIT {
+            return Err(CoreError::InvalidInput(
+                "This backup can’t be restored beside the lists you share with other people: a category would hold more than 30 lists. Nothing was changed."
+                    .to_string(),
+            ));
+        }
+        for (idx, list) in lists {
+            let pos = idx.min(tc.lists.len());
+            tc.lists.insert(pos, list);
+        }
+    }
+
+    for (idx, cat) in shared_categories {
+        let pos = idx.min(categories.len());
+        categories.insert(pos, cat);
+    }
+
+    let mut trash: Vec<TrashEntry> = restored
+        .trash
+        .into_iter()
+        .filter(|entry| !ids_of_entry(entry).iter().any(|id| taken.contains(id)))
+        .map(|mut entry| {
+            if entry.kind == "task" {
+                if let Some(ref lid) = entry.list_id {
+                    if let Some(new_lid) = moved_lists.get(lid) {
+                        entry.list_id = Some(new_lid.clone());
+                    }
+                }
+            }
+            if entry.kind == "task" || entry.kind == "list" {
+                if let Some(ref cid) = entry.category_id {
+                    if let Some(new_cid) = moved_cats.get(cid) {
+                        entry.category_id = Some(new_cid.clone());
+                    }
+                }
+            }
+            entry
+        })
+        .collect();
+    trash.extend(kept);
+    trash.sort_by_key(|e| e.deleted.unwrap_or(0));
+
+    let selected_id = restored
+        .selected_id
+        .and_then(|sid| moved_cats.get(&sid).cloned().or(Some(sid)))
+        .filter(|sid| categories.iter().any(|c| &c.id == sid))
+        .or_else(|| categories.first().map(|c| c.id.clone()));
+
+    restored.categories = categories;
+    restored.trash = trash;
+    restored.selected_id = selected_id;
+    stamp_version(&mut restored);
+    normalize_workspace(restored)
 }
 
 pub fn is_zip(bytes: &[u8]) -> bool {
@@ -1059,5 +1304,6 @@ pub fn with_backup_shared_lists(workspace: Workspace, shared: &[Value], board: &
             None => skipped += 1,
         }
     }
+    stamp_version(&mut next);
     (next, added, skipped)
 }

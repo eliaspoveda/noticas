@@ -1,6 +1,6 @@
 use crate::error::CoreError;
 use crate::model::{
-    fit_workspace_limits, stamp_version, trash_expired, validate_state, TrashEntry,
+    fit_to_list, fit_workspace_limits, stamp_version, trash_expired, validate_state, TrashEntry,
     Workspace, TRASH_LIMIT,
 };
 use crate::reminders::{next_reminder, Reminder};
@@ -880,8 +880,8 @@ pub fn merge_workspace(
                         if !deleted_trash.contains_key(affected) {
                             moved_out.insert(affected.clone(), moved.clone());
                         }
-                        continue;
                     }
+                    continue;
                 }
             }
             if let Some(&prev) = overrides.get(affected) {
@@ -1456,7 +1456,7 @@ pub fn merge_workspace(
         };
         if let Some(e) = entry {
             trash_keys_order.push(id.clone());
-            trash_map.insert(id.clone(), e);
+            trash_map.insert(id.clone(), prune_restored_children(&e, &records));
         }
     }
 
@@ -1554,7 +1554,7 @@ pub fn merge_workspace(
     let undo_entries: Vec<TrashEntry> = trash_order[start_idx..]
         .iter()
         .map(|id| {
-            let mut entry = prune_restored_children(&trash_map[id], &records);
+            let mut entry = trash_map[id].clone();
             if entry.kind == "task" {
                 if let Some(ref lid) = entry.list_id {
                     let cat_id = records
@@ -1570,9 +1570,33 @@ pub fn merge_workspace(
         })
         .collect();
 
-    let Ok(categories) = serde_json::from_value::<Vec<crate::model::Category>>(Value::Array(categories_val)) else {
+    let Ok(mut categories) = serde_json::from_value::<Vec<crate::model::Category>>(Value::Array(categories_val)) else {
         return MergeOutcome::Unmergeable;
     };
+    for cat in &mut categories {
+        for list in &mut cat.lists {
+            let notes = list.kind.as_deref() == Some("notes");
+            if notes {
+                if list.sort_order.as_deref() == Some("reminder") {
+                    list.sort_order = None;
+                }
+                for task in &mut list.tasks {
+                    if task.done
+                        || task.completed_order.is_some()
+                        || task.reminder.is_some()
+                        || task.parent_id.is_some()
+                    {
+                        task.done = false;
+                        task.completed_order = None;
+                        task.reminder = None;
+                        task.parent_id = None;
+                    }
+                }
+            } else {
+                fit_to_list(false, &mut list.tasks, now_ms);
+            }
+        }
+    }
     let selected_id = match &device.selected_id {
         Some(sid) if records.contains_key(sid) => Some(sid.clone()),
         _ => categories.first().map(|c| c.id.clone()),
@@ -1664,5 +1688,54 @@ mod repeat_merge_tests {
         let moved = transition(&laptop, &json!({ "type": "task.move", "id": "next-laptop", "listId": list1, "index": 0 }), now_ms).unwrap();
         let MergeOutcome::Merged(m4) = merge_workspace(&base, &phone, &moved, &HashMap::new(), now_ms) else { panic!("expected merge") };
         assert!(m4.categories[0].lists[1].tasks.iter().any(|t| t.id == "next-laptop"));
+    }
+
+    #[test]
+    fn merge_workspace_preserves_deleted_task_from_moved_out_list_and_fits_notes_conversion() {
+        let now_ms = crate::reminders::ymd_hm_to_epoch_ms(2026, 12, 6, 10, 0);
+        let base = initial_state(None);
+        let c0 = base.categories[0].id.clone();
+        let c1 = base.categories[1].id.clone();
+        let l0 = base.categories[0].lists[0].id.clone();
+        let t0 = base.categories[0].lists[0].tasks[0].id.clone();
+
+        let moved = transition(&base, &json!({ "type": "list.move", "id": l0, "categoryId": c1, "index": 0 }), now_ms).unwrap();
+        let moved_and_deleted = transition(&moved, &json!({ "type": "task.delete", "id": t0 }), now_ms).unwrap();
+        let deleted_cat = transition(&base, &json!({ "type": "category.delete", "id": c0 }), now_ms).unwrap();
+
+        let mut choices = HashMap::new();
+        choices.insert(format!("delete:{c0}"), MergeChoice::Cloud);
+        let MergeOutcome::Merged(m1) = merge_workspace(&base, &moved_and_deleted, &deleted_cat, &choices, now_ms) else {
+            panic!("expected merged workspace when cloud deletes category and device moves+deletes");
+        };
+        let entry = m1.trash.iter().find(|e| e.entity.get("id").and_then(|v| v.as_str()) == Some(t0.as_str())).expect("task in standalone trash");
+        assert_eq!(entry.category_id.as_deref(), Some(c1.as_str()));
+        assert_eq!(entry.list_id.as_deref(), Some(l0.as_str()));
+        let after_cat_undo = transition(&m1, &json!({ "type": "undo" }), now_ms).unwrap();
+        let undone = transition(&after_cat_undo, &json!({ "type": "undo" }), now_ms).unwrap();
+        let moved_list = undone.categories.iter().find(|c| c.id == c1).unwrap().lists.iter().find(|l| l.id == l0).unwrap();
+        assert!(moved_list.tasks.iter().any(|t| t.id == t0));
+
+        // Reverse sides
+        let mut choices_rev = HashMap::new();
+        choices_rev.insert(format!("delete:{c0}"), MergeChoice::Device);
+        let MergeOutcome::Merged(m2) = merge_workspace(&base, &deleted_cat, &moved_and_deleted, &choices_rev, now_ms) else {
+            panic!("expected merged workspace when device deletes category and cloud moves+deletes");
+        };
+        assert!(m2.trash.iter().any(|e| e.entity.get("id").and_then(|v| v.as_str()) == Some(t0.as_str())));
+
+        // Notes -> Tasks concurrent with untitled note
+        let notes_base = transition(&base, &json!({ "type": "list.kind", "id": l0, "kind": "notes" }), now_ms).unwrap();
+        let to_tasks = transition(&notes_base, &json!({ "type": "list.kind", "id": l0, "kind": "tasks" }), now_ms).unwrap();
+        let added_untitled = transition(&notes_base, &json!({
+            "type": "task.add", "listId": l0, "id": "u-note", "title": "", "details": "Untitled line\nMore body"
+        }), now_ms).unwrap();
+        let MergeOutcome::Merged(m3) = merge_workspace(&notes_base, &to_tasks, &added_untitled, &HashMap::new(), now_ms) else {
+            panic!("expected notes->tasks + untitled note to merge cleanly");
+        };
+        let converted = m3.categories[0].lists[0].tasks.iter().find(|t| t.id == "u-note").expect("note converted");
+        assert_eq!(converted.title, "Untitled line");
+        assert_eq!(converted.details, "More body");
+        assert_eq!(converted.created, None);
     }
 }

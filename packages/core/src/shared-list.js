@@ -24,8 +24,10 @@
 // - the merged list would pass a limit: the oldest deletions give way first, and if that isn't enough the saved
 //   list stays as it is and what this device added is handed back (`overflow`);
 // - anything else that can't be combined: the saved list wins (`content` is null).
+import { MAX_IMAGES_PER_ITEM } from './images.js';
 import { fitToList, LIST_NAME_LIMIT, SHARED_LIST_VERSION, TRASH_LIMIT, trashExpired, validateList } from './model.js';
 import { InvalidSharedListError, MAX_SHARED_LIST_BYTES } from './shared-list-crypto.js';
+import { trustedStamp } from './trusted-time.js';
 import { isNewerVersion, NewerWorkspaceError } from './workspace-backup.js';
 import { placeMissing } from './workspace-merge.js';
 
@@ -81,7 +83,7 @@ function readReplaced(value, now) {
  * the list's form, times from a clock that runs ahead are capped, and the trash is trimmed as it trims itself.
  * Throws InvalidSharedListError for contents that are not a list, and NewerWorkspaceError for a later format.
  */
-export function readSharedList(value, now = Date.now()) {
+export function readSharedList(value, now = trustedStamp(Date.now())) {
   if (!isObject(value)) throw new InvalidSharedListError();
   if (isNewerVersion(value.version, SHARED_LIST_VERSION)) throw new NewerWorkspaceError();
   if (value.version !== SHARED_LIST_VERSION || typeof value.name !== 'string' || !value.name.trim() || value.name.length > LIST_NAME_LIMIT
@@ -120,7 +122,7 @@ export function readSharedList(value, now = Date.now()) {
  * time never goes back: an edit made on a clock that runs behind still counts as later than the one it replaced.
  * Fields of the contents this Noticas doesn't know are carried over from `previous`.
  */
-export function stampSharedList(previous, next, now = Date.now()) {
+export function stampSharedList(previous, next, now = trustedStamp(Date.now())) {
   const before = new Map((previous?.tasks ?? []).map(item => [item.id, item]));
   const tasks = next.tasks.map(({ at: _, ...item }) => {
     const old = before.get(item.id);
@@ -143,6 +145,27 @@ export function stampSharedList(previous, next, now = Date.now()) {
 const newer = (mine, theirs, mineAt, theirsAt) => mineAt > theirsAt
   || (mineAt === theirsAt && JSON.stringify(mine ?? null) > JSON.stringify(theirs ?? null));
 
+function mergeImages(before, mine, theirs, mineAt, theirsAt) {
+  const beforeList = Array.isArray(before) ? before : [];
+  const mineList = Array.isArray(mine) ? mine : [];
+  const theirsList = Array.isArray(theirs) ? theirs : [];
+  const beforeIds = new Set(beforeList.map(img => img?.id).filter(Boolean));
+  const mineIds = new Set(mineList.map(img => img?.id).filter(Boolean));
+  const theirsIds = new Set(theirsList.map(img => img?.id).filter(Boolean));
+  const keep = id => !beforeIds.has(id) || (mineIds.has(id) && theirsIds.has(id));
+  const ordered = newer(mine, theirs, mineAt, theirsAt) ? [...mineList, ...theirsList] : [...theirsList, ...mineList];
+  const seen = new Set();
+  const out = [];
+  for (const img of ordered) {
+    const id = img?.id;
+    if (!id || !keep(id) || seen.has(id)) continue;
+    seen.add(id);
+    out.push(img);
+    if (out.length >= MAX_IMAGES_PER_ITEM) break;
+  }
+  return out.length ? out : undefined;
+}
+
 /**
  * Combines this device's version of a shared list with the one saved in the cloud, given the saved version both
  * started from (null when it is not known). Nobody is asked: see the rules at the top of this file.
@@ -150,7 +173,7 @@ const newer = (mine, theirs, mineAt, theirsAt) => mineAt > theirsAt
  * `clashes` lists the text both sides changed without having seen the other's: which side's is in the list now,
  * both texts, and the ID of the trash entry that keeps the one that lost, so the person can be asked to choose.
  */
-export function mergeSharedList(base, device, cloud, now = Date.now()) {
+export function mergeSharedList(base, device, cloud, now = trustedStamp(Date.now())) {
   const live = content => new Map((content?.tasks ?? []).map(item => [item.id, item]));
   const [original, local, remote] = [base, device, cloud].map(live);
   const clashes = [];
@@ -161,6 +184,18 @@ export function mergeSharedList(base, device, cloud, now = Date.now()) {
     const at = born === undefined ? {} : { _: born };
     for (const field of new Set([...fieldsOf(theirs), ...fieldsOf(mine)])) {
       let from = theirs;
+      if (field === 'images' && !same(mine[field], theirs[field]) && !(before && same(mine[field], before[field]))) {
+        if (before && same(theirs[field], before[field])) from = mine;
+        else {
+          const mineAt = timeOf(mine, 'images');
+          const theirsAt = timeOf(theirs, 'images');
+          const mergedImages = mergeImages(before?.images, mine.images, theirs.images, mineAt, theirsAt);
+          if (mergedImages !== undefined) item.images = mergedImages;
+          const time = Math.max(mineAt, theirsAt);
+          if (time !== (born ?? 0)) at.images = time;
+          continue;
+        }
+      }
       if (!same(mine[field], theirs[field]) && !(before && same(mine[field], before[field]))) {
         if (before && same(theirs[field], before[field])) from = mine;
         else {

@@ -18,6 +18,7 @@ import {
 } from './shared-list-crypto.js';
 import { createSharedListContainer } from './shared-list-sync.js';
 import { accountName, isAccountPublicKey } from './workspace-crypto.js';
+import { trustedStamp } from './trusted-time.js';
 import { serializeBackup } from './workspace-backup.js';
 import { parseBackup } from './storage.js';
 
@@ -172,9 +173,16 @@ export function restoredWorkspace(backup, current) {
     .filter(({ lists }) => lists.length);
   const kept = current.trash.filter(entry => entry.shared || holdsNote(entry));
   if (!staying.length && !kept.length && !sharedCategories.length) return restored;
-  const taken = new Set([...staying.flatMap(({ lists }) => lists.flatMap(({ list }) => isSharedList(list) ? [list.id] : idsOfList(list))),
-    ...kept.filter(entry => !entry.shared).flatMap(idsOfEntry)]);
-  // A list of the backup's that shares an ID with one that stays gets new ones, and so do the deletions from it.
+  const taken = new Set([
+    ...sharedCategories.flatMap(({ category }) => [
+      category.id,
+      ...category.lists.flatMap(list => isSharedList(list) ? [list.id] : idsOfList(list)),
+    ]),
+    ...staying.flatMap(({ lists }) => lists.flatMap(({ list }) => isSharedList(list) ? [list.id] : idsOfList(list))),
+    ...kept.filter(entry => !entry.shared).flatMap(idsOfEntry),
+  ]);
+  // A category or list of the backup's that shares an ID with one that stays gets new ones, and so do its deletions.
+  const movedCategories = new Map();
   const moved = new Map();
   const fresh = list => {
     if (!idsOfList(list).some(id => taken.has(id))) return list;
@@ -189,23 +197,34 @@ export function restoredWorkspace(backup, current) {
       }),
     };
   };
-  const categories = restored.categories.map(category => ({ ...category, lists: category.lists.map(fresh) }));
+  const freshCategory = category => {
+    const lists = category.lists.map(fresh);
+    if (!taken.has(category.id)) return { ...category, lists };
+    const id = uid();
+    movedCategories.set(category.id, id);
+    return { ...category, id, lists };
+  };
+  const categories = restored.categories.map(freshCategory);
   if (!categories.length && staying.length) categories.push({ id: staying[0]?.category.id ?? uid(), name: staying[0]?.category.name ?? 'Lists', lists: [] });
   for (const { category, lists } of staying) {
     const into = categories.find(each => each.id === category.id) ?? categories[0];
     for (const { list, index } of lists) into.lists.splice(Math.min(index, into.lists.length), 0, list);
   }
   for (const { category, index } of sharedCategories) {
-    const at = categories.findIndex(each => each.id === category.id);
-    if (at >= 0) categories.splice(at, 1);
     categories.splice(Math.min(index, categories.length), 0, category);
   }
   const trash = [...restored.trash.filter(entry => !idsOfEntry(entry).some(id => taken.has(id)))
-    .map(entry => entry.kind === 'task' && moved.has(entry.listId) ? { ...entry, listId: moved.get(entry.listId) } : entry), ...kept]
+    .map(entry => {
+      const listId = entry.kind === 'task' && moved.has(entry.listId) ? moved.get(entry.listId) : entry.listId;
+      const categoryId = (entry.kind === 'task' || entry.kind === 'list') && movedCategories.has(entry.categoryId)
+        ? movedCategories.get(entry.categoryId) : entry.categoryId;
+      return listId !== entry.listId || categoryId !== entry.categoryId ? { ...entry, listId, categoryId } : entry;
+    }), ...kept]
     .map((entry, order) => ({ entry, order }))
     .sort((a, b) => (a.entry.deleted ?? 0) - (b.entry.deleted ?? 0) || a.order - b.order)
     .map(({ entry }) => entry);
-  return stampVersion({ ...restored, categories, trash });
+  const selectedId = movedCategories.get(restored.selectedId) ?? restored.selectedId;
+  return stampVersion({ ...restored, categories, selectedId, trash });
 }
 
 // Every ID a workspace uses, in its categories and in its trash, apart from a shared list's pointer and deletions.
@@ -489,7 +508,7 @@ function mergeTrash(groups) {
  * devices: the command line, which holds no pictures to put into the list's folder, leaves that to the apps too.
  */
 export function createSharedLists({
-  sync, client, owner, store, accountKeys, now = Date.now, online, changed = () => {}, notice = () => {}, images = null, leaves = true,
+  sync, client, owner, store, accountKeys, now = () => trustedStamp(Date.now()), online, changed = () => {}, notice = () => {}, images = null, leaves = true,
   finishesSharing = true, rotates = true,
 }) {
   /**

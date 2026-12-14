@@ -1833,20 +1833,21 @@ body.category-manager-open #desktop-category-manage,
 /* A row sliding down can overlap the drop slot and take its hover during landing. */
 .task.task-drop-placeholder { z-index:1; outline:none; box-shadow:none }
 .task-drop-placeholder>* { visibility:hidden }
-/* The slot a task will land in is a gap in its card, the page showing through as it does between cards, and so is
-   the slot of each subtask carried with it. At the top or foot of its card the gap takes in the card's padding too. */
-.list :is(.task-list,.completed-task-list)>.task.task-drop-placeholder:not(.note) {
+/* The slot a task will land in shows the card it will be part of. Where no other task shares that card, it is the
+   page instead, a gap where the card will be (.task-drop-alone, marked by task-drag.js), the slots of the subtasks
+   carried with it included, and it takes in the card's padding and a subtask's indent too. */
+.list :is(.task-list,.completed-task-list)>.task.task-drop-placeholder.task-drop-alone:not(.note) {
   --slot-above:0 0 transparent; --slot-below:0 0 transparent; --slot-indent:0 0 transparent; --slot-indent-below:0 0 transparent;
   background:var(--paper); box-shadow:var(--slot-above),var(--slot-below),var(--slot-indent),var(--slot-indent-below)
 }
 /* A subtask's slot also takes in the indent beside it. */
-.list :is(.task-list,.completed-task-list)>.task.task-drop-placeholder[data-parent-task] { --slot-indent:calc(-1 * var(--task-indent)) 0 var(--paper) }
-.list .task-list>.task.task-drop-placeholder:not(.note):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*)),
-.list .completed-task-list>.task.task-drop-placeholder:nth-child(1 of :not([hidden])) { --slot-above:0 calc(-1 * var(--space-2)) var(--paper) }
-.list .task-list>.task.task-drop-placeholder:not(.note):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden]))),
-.list .completed-task-list>.task.task-drop-placeholder:nth-last-child(1 of :not([hidden])) { --slot-below:0 var(--space-2) var(--paper) }
-.list .task-list>.task.task-drop-placeholder[data-parent-task]:not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden]))),
-.list .completed-task-list>.task.task-drop-placeholder[data-parent-task]:nth-last-child(1 of :not([hidden])) {
+.list :is(.task-list,.completed-task-list)>.task.task-drop-placeholder.task-drop-alone[data-parent-task] { --slot-indent:calc(-1 * var(--task-indent)) 0 var(--paper) }
+.list .task-list>.task.task-drop-placeholder.task-drop-alone:not(.note):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*)),
+.list .completed-task-list>.task.task-drop-placeholder.task-drop-alone:nth-child(1 of :not([hidden])) { --slot-above:0 calc(-1 * var(--space-2)) var(--paper) }
+.list .task-list>.task.task-drop-placeholder.task-drop-alone:not(.note):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden]))),
+.list .completed-task-list>.task.task-drop-placeholder.task-drop-alone:nth-last-child(1 of :not([hidden])) { --slot-below:0 var(--space-2) var(--paper) }
+.list .task-list>.task.task-drop-placeholder.task-drop-alone[data-parent-task]:not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden]))),
+.list .completed-task-list>.task.task-drop-placeholder.task-drop-alone[data-parent-task]:nth-last-child(1 of :not([hidden])) {
   --slot-indent-below:calc(-1 * var(--task-indent)) var(--space-2) var(--paper)
 }
 .task.task-drag-ghost {

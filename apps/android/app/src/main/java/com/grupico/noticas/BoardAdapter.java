@@ -1474,8 +1474,11 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
             if (row.type == ITEM_SLOT) {
                 View slot = new View(ctx);
-                // A gap, the page showing through, as where a task dragged within its list will land.
-                slot.setBackgroundColor(palette.background);
+                // As where a task dragged within its list will land: the card of the tasks beside it, or the page, a
+                // gap where the card will be, when there are none.
+                boolean beside = (position > 0 && rows.get(position - 1).type == ITEM_TASK && !rows.get(position - 1).done)
+                        || (position + 1 < rows.size() && rows.get(position + 1).type == ITEM_TASK && !rows.get(position + 1).done);
+                slot.setBackgroundColor(beside ? palette.surface : palette.background);
                 h.root.addView(slot, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                         Math.max(UiStyle.dp(ctx, 48), row.completedCount)));
             } else if (row.type == ITEM_EMPTY) {
@@ -2096,8 +2099,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                             if (hapticsEnabled) rv.performHapticFeedback(UiStyle.haptic("slot"));
                         }
                     }
-                    // .task-drop-placeholder: the slot it will land in is a gap in its card, the page showing through
-                    // as it does between cards.
+                    // .task-drop-placeholder: the slot it will land in shows the card it will be part of, or, where no
+                    // other task shares that card, the page, a gap where the card will be (.task-drop-alone).
                     fillCard(c, rv);
                     drawSlot(c, vh.itemView);
                     // The card stays under the finger, sideways too, and keeps the shape it was picked up with until
@@ -2223,15 +2226,26 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 // The rows making way slide apart for a moment; the card's surface stays under them, so the page
                 // never shows through between them, as on the web, where the rows move inside the card.
                 // Each card of tasks is filled on its own: the gaps around the notes between them stay the page's.
-                // The slot under the lifted row, over its card's face, until the row has landed in it.
+                // The slot under the lifted row, until the row has landed in it: the page over its face when no other
+                // task shares its card, and otherwise the card fillCard has drawn.
                 private void drawSlot(Canvas c, View item) {
                     if (dragRow == null || dragRow.type != ITEM_TASK) return;
+                    RecyclerView rv = item.getParent() instanceof RecyclerView ? (RecyclerView) item.getParent() : null;
+                    int at = rv != null ? rv.getChildAdapterPosition(item) : RecyclerView.NO_POSITION;
+                    if (at == RecyclerView.NO_POSITION || sharesCard(at - 1) || sharesCard(at + 1)) return;
                     View face = item instanceof ViewGroup && ((ViewGroup) item).getChildCount() > 0
                             ? ((ViewGroup) item).getChildAt(0) : item;
                     slotPaint.setColor(palette.background);
                     float fl = face == item ? item.getLeft() : item.getLeft() + face.getLeft();
                     float ft = face == item ? item.getTop() : item.getTop() + face.getTop();
                     c.drawRect(fl, ft, fl + face.getWidth(), ft + face.getHeight(), slotPaint);
+                }
+
+                // Whether the row at `at` is a task on the slot's card: open or completed alike, in the same list.
+                private boolean sharesCard(int at) {
+                    if (at < 0 || at >= rows.size()) return false;
+                    Row r = rows.get(at);
+                    return r != dragRow && r.type == ITEM_TASK && r.done == dragRow.done && r.listId.equals(dragRow.listId);
                 }
 
                 private void fillCard(Canvas c, RecyclerView rv) {

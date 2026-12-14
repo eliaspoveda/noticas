@@ -84,10 +84,20 @@ final class MockSupabaseServer implements AutoCloseable {
     final Map<String, JSONObject> handoverRequests = new HashMap<>();
     final List<JSONObject> listHandovers = new ArrayList<>();
 
+    @FunctionalInterface
+    interface Hook {
+        boolean handle(
+                Exchange ex, Account actor, String method, String path, Map<String, String> q, String bodyStr)
+                throws Exception;
+    }
+
     final Map<String, JSONObject> sharedCategories = new HashMap<>();
     final List<JSONObject> categoryMembers = new ArrayList<>();
     final List<JSONObject> categoryInvites = new ArrayList<>();
     final Map<String, byte[]> storage = new HashMap<>();
+    final Map<String, String> storageCreatedAt = new HashMap<>();
+    final List<String> storageDeletes = new ArrayList<>();
+    final List<Hook> hooks = new ArrayList<>();
 
     MockSupabaseServer() throws IOException {
         server = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
@@ -247,6 +257,12 @@ final class MockSupabaseServer implements AutoCloseable {
                 return;
             }
 
+            for (Hook hook : new ArrayList<>(hooks)) {
+                if (hook.handle(ex, actor, method, path, query, bodyStr)) {
+                    return;
+                }
+            }
+
             if ("PUT".equals(method) && "/auth/v1/user".equals(path)) {
                 JSONObject req = bodyStr.isEmpty() ? new JSONObject() : new JSONObject(bodyStr);
                 JSONObject data = req.optJSONObject("data");
@@ -264,6 +280,14 @@ final class MockSupabaseServer implements AutoCloseable {
                 return;
             }
 
+            if ("POST".equals(method) && "/functions/v1/delete-account".equals(path)) {
+                accountsByEmail.remove(actor.email);
+                accountsByToken.remove(actor.token);
+                accountsById.remove(actor.id);
+                workspaces.remove(actor.id);
+                sendJson(ex, 200, new JSONObject().put("deleted", true).toString());
+                return;
+            }
             if (path.startsWith("/functions/v1/")) {
                 sendJson(ex, 200, new JSONObject().put("sent", true).toString());
                 return;
@@ -276,7 +300,9 @@ final class MockSupabaseServer implements AutoCloseable {
                 JSONArray arr = new JSONArray();
                 for (String key : storage.keySet()) {
                     if (key.startsWith(prefix + "/")) {
-                        arr.put(new JSONObject().put("name", key.substring(prefix.length() + 1)));
+                        arr.put(new JSONObject()
+                                .put("name", key.substring(prefix.length() + 1))
+                                .put("created_at", storageCreatedAt.getOrDefault(key, "2020-01-01T00:00:00Z")));
                     }
                 }
                 sendJson(ex, 200, arr.toString());
@@ -286,7 +312,12 @@ final class MockSupabaseServer implements AutoCloseable {
                 JSONObject req = new JSONObject(bodyStr);
                 JSONArray prefixes = req.optJSONArray("prefixes");
                 if (prefixes != null) {
-                    for (int i = 0; i < prefixes.length(); i++) storage.remove(prefixes.getString(i));
+                    for (int i = 0; i < prefixes.length(); i++) {
+                        String pfx = prefixes.getString(i);
+                        storage.remove(pfx);
+                        storageCreatedAt.remove(pfx);
+                        storageDeletes.add(pfx);
+                    }
                 }
                 sendJson(ex, 200, "[]");
                 return;
@@ -295,6 +326,7 @@ final class MockSupabaseServer implements AutoCloseable {
                 String key = path.substring("/storage/v1/object/noticas-images/".length());
                 if ("POST".equals(method)) {
                     storage.put(key, rawBody);
+                    storageCreatedAt.putIfAbsent(key, Instant.now().toString());
                     sendJson(ex, 200, new JSONObject().put("Key", key).toString());
                     return;
                 }
@@ -821,6 +853,16 @@ final class MockSupabaseServer implements AutoCloseable {
                             .toString());
                     return;
                 }
+                long activeInCat = sharedLists.values().stream()
+                        .filter(r -> cid.equals(r.optString("category_id")) && r.isNull("deleted_at"))
+                        .count();
+                if (activeInCat >= 30) {
+                    sendJson(ex, 400, new JSONObject()
+                            .put("code", "NL007")
+                            .put("message", "Shared category holds at most 30 lists")
+                            .toString());
+                    return;
+                }
                 JSONObject catRow = sharedCategories.get(cid);
                 sharedLists.put(lid, new JSONObject()
                         .put("id", lid)
@@ -1002,7 +1044,7 @@ final class MockSupabaseServer implements AutoCloseable {
         return m;
     }
 
-    private static void sendJson(Exchange ex, int status, String json) throws IOException {
+    static void sendJson(Exchange ex, int status, String json) throws IOException {
         byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
         ex.writeResponse(status, "application/json", bytes);
     }

@@ -9,7 +9,7 @@ Use [Noticas on the web](https://noticas.org) or install the Android APK (Androi
 - [`apps/web/`](apps/web/): web build, local server and service worker.
 - [`apps/android/`](apps/android/): native Android app (Java Views and Rust JNI core).
 - [`apps/cli/`](apps/cli/): packaging and integration tests for the standalone `noticas` command and MCP server.
-- [`crates/`](crates/): shared Rust core (`noticas-core`), standalone CLI and MCP server (`noticas-cli`), and Android JNI bridge (`noticas-android`).
+- [`crates/`](crates/): shared Rust core (`noticas-core`), its Supabase client and shared-list sync (`noticas-remote`), standalone CLI and MCP server (`noticas-cli`), and Android JNI bridge (`noticas-android`).
 - [`packages/board/`](packages/board/): shared web UI and its tests.
 - [`packages/core/`](packages/core/): JS workspace model, storage, backups, encryption and sync.
 - [`supabase/`](supabase/): config, migrations, email templates and edge functions.

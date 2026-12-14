@@ -17,6 +17,20 @@ const TASK_LANDING_EASING = 'cubic-bezier(.25,0,.3,1)';
 // Kept in step with the rows styles.css gives a highlight reaching their card's top or bottom edge.
 // The first and last task of each card of tasks (styles.css), whose rows reach across the card's padding.
 const isNoteCard = element => Boolean(element?.classList?.contains('note'));
+// A slot that no other task shares a card with shows the page, as the gap where a card will be; one beside other tasks
+// shows their card. `group` is the slot and the slots of the subtasks carried with it.
+function markLoneSlot(element, group) {
+  const skip = new Set(group);
+  const sharesCard = step => {
+    for (let next = element[step]; next; next = next[step]) {
+      if (next.hidden || skip.has(next)) continue;
+      return Boolean(next.matches?.('.task:not(.note),.task-draft:not(.note-draft)'));
+    }
+    return false;
+  };
+  const alone = !sharesCard('previousElementSibling') && !sharesCard('nextElementSibling');
+  for (const slot of group) slot?.classList?.toggle('task-drop-alone', alone);
+}
 const ROW_REACHES_START = '.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*))';
 // As styles.css's reach rules: keep the two in step.
 const ROW_REACHES_END = ':is(.task-list>.task:not(.note):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])))';
@@ -347,6 +361,7 @@ export function attachTaskDrag({
       restoreChildPreviews();
     }
     if (completed || previous.completed || drag.children.length) updateCompletedCounts();
+    markLoneSlot(drag.element, [drag.element, ...drag.children.map(child => child.preview)]);
     if (heights) resizeLists(heights);
     sizeGhostToHighlight(drag);
     if (before) flip(before, drag.element);
@@ -576,6 +591,7 @@ export function attachTaskDrag({
     drag.element.insertAdjacentHTML('beforeend', icon('subtask'));
     drag.arrow = drag.element.lastElementChild;
     drag.arrow.classList.add('task-drop-nesting-arrow');
+    markLoneSlot(drag.element, [drag.element, ...drag.children.map(child => child.preview)]);
     document.body.classList.add('is-dragging');
     board.classList.add('drag-active');
     onListPreview(drag.listId, 0);
@@ -668,9 +684,9 @@ export function attachTaskDrag({
       showClosedTarget(previous, null);
       removeDragGhost(previous.ghost);
       removeStack(previous.followers);
-      previous.element.classList.remove('task-drop-placeholder');
+      previous.element.classList.remove('task-drop-placeholder', 'task-drop-alone');
       for (const { ghost } of childLandings) removeDragGhost(ghost);
-      for (const { element } of previous.children) element.classList.remove('task-drop-placeholder', 'task-drop-child');
+      for (const { element } of previous.children) element.classList.remove('task-drop-placeholder', 'task-drop-child', 'task-drop-alone');
       if (placed && previous.batch.length) {
         // The app draws the lists again with the travelling tasks in place, so pick up the new cards. They
         // stay hidden until then, so they appear where they land rather than first back where they were.
@@ -759,7 +775,7 @@ export function attachTaskDrag({
   }
   // Put the board back as it was before the drag, without landing the floating card.
   function restoreOrigin(previous) {
-    previous.element.classList.remove('task-drop-placeholder');
+    previous.element.classList.remove('task-drop-placeholder', 'task-drop-alone');
     previous.arrow.remove();
     if (previous.carried) {
       previous.element.remove();
@@ -870,6 +886,7 @@ export function attachTaskDrag({
     const cards = [element, ...children];
     for (const card of cards) card.classList.add('task-drop-placeholder');
     for (const card of children) card.classList.add('task-drop-child');
+    markLoneSlot(element, cards);
     const rect = sizeGhostToHighlight({ element, highlight: element.querySelector('.task-highlight'), children,
       ghost: previous.ghost });
     // The new board drew its tabs again, so find the one the task was released on by its list.
@@ -881,7 +898,7 @@ export function attachTaskDrag({
       settlePrevious = null;
       removeDragGhost(previous.ghost);
       removeStack(previous.followers);
-      for (const card of cards) card.classList.remove('task-drop-placeholder', 'task-drop-child');
+      for (const card of cards) card.classList.remove('task-drop-placeholder', 'task-drop-child', 'task-drop-alone');
       onSettle();
       // Dropping into or out of Completed changes the task's status, so it sounds like checking it off or reopening it.
       const status = destination.completed !== Boolean(previous.carried.completed);

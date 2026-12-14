@@ -3202,12 +3202,19 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeImportB
     make_jstring(env, &import_backup_impl(&dir, &bytes))
 }
 
+// Serialize tests that inspect process-global state (JOURNAL/LONG_GATE/GONE_NOTICES/LAST_ROTATION)
+// under cargo's parallel test runner.
+#[cfg(test)]
+pub(crate) static TEST_SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+pub(crate) fn hold_test_serial() -> std::sync::MutexGuard<'static, ()> {
+    hold(&TEST_SERIAL)
+}
+
 #[cfg(test)]
 mod carry_tests {
     use super::*;
-
-    // Serialize tests that inspect process-global JOURNAL/LONG_GATE under cargo's parallel test runner.
-    static TEST_SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
     fn an_edit_made_during_a_sync_is_made_again_on_its_result() {

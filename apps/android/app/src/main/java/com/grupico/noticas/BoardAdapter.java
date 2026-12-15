@@ -371,9 +371,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         } else {
             h.tabletHead.setVisibility(View.GONE);
             if (h.tabletHead.getChildCount() > 0) h.tabletHead.removeAllViews();
-            // 16dp top padding below list-tabs hairline, 12dp board gutter, 168dp bottom clearance above the two
-            // stacked add buttons
-            h.rv.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 168));
+            // 16dp top padding below list-tabs hairline, 12dp board gutter, 156dp bottom clearance above the two
+            // stacked add buttons (24dp + 48dp + 12dp + 48dp, then 24dp)
+            h.rv.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 156));
         }
 
         if (h.boundListId != null && !h.boundListId.equals(listId) && pagesByList.get(h.boundListId) == h.listAdapter) {
@@ -2330,9 +2330,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     int to = dst.getAdapterPosition();
                     if (from < 0 || to < 0 || from >= rows.size() || to >= rows.size()) return false;
                     Row target = rows.get(to);
-                    // A task can cross its list's Completed header, to be completed where it is let go.
-                    boolean crossing = target.type == ITEM_COMPLETED_HEADER && dragRow != null && dragRow.type == ITEM_TASK
-                            && Math.abs(to - from) == 1;
+                    // A task can cross its list's Completed header, to be completed where it is let go, but only
+                    // while the section is open: a collapsed one takes no drops, as its tasks are out of sight.
+                    boolean crossing = target.type == ITEM_COMPLETED_HEADER && target.completedExpanded
+                            && dragRow != null && dragRow.type == ITEM_TASK && Math.abs(to - from) == 1;
                     boolean amongDone = target.done && target.type == ITEM_TASK && dragRow != null && dragRow.done;
                     if (!crossing && !amongDone && ((target.type != ITEM_TASK && target.type != ITEM_NOTE) || target.done)) return false;
                     // Sorted by reminder, the notes keep their own order after the tasks: a note moves among notes.

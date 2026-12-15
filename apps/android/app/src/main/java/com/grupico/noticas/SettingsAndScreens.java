@@ -371,6 +371,9 @@ final class SettingsAndScreens {
             case "data":
                 view = buildDataPage(ctx, host, container, stack, dlg);
                 break;
+            case "data.storage":
+                view = buildStoragePage(ctx, host, container, stack, dlg);
+                break;
             case "data.recovery":
                 view = buildRecoveryCopiesPage(ctx, host, container, stack, dlg);
                 break;
@@ -503,12 +506,23 @@ final class SettingsAndScreens {
     // screens, the press highlight reaching the panel's edges.
     private static LinearLayout settingsRow(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String label, View value,
                                             boolean chevron, Runnable onClick) {
+        return settingsRow(ctx, p, fonts, null, label, value, chevron, onClick);
+    }
+
+    // The same row led by an icon (.settings-icon-row): 18px in --muted, 12px before the label.
+    private static LinearLayout settingsRow(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String icon, String label,
+                                            View value, boolean chevron, Runnable onClick) {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(UiStyle.dp(ctx, 56));
         row.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 12));
         row.setBackground(pressedBackground(p));
+        if (icon != null) {
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 18), UiStyle.dp(ctx, 18));
+            ilp.rightMargin = UiStyle.dp(ctx, 12);
+            row.addView(new NoticasIcons.IconView(ctx, icon, 18f, p.muted), ilp);
+        }
         TextView tv = new TextView(ctx);
         tv.setText(label);
         tv.setTypeface(fonts.regular);
@@ -1662,14 +1676,15 @@ final class SettingsAndScreens {
         v.setBackground(UiStyle.sharpBox(selected ? p.accentTintStrong : 0, selected ? p.accent : p.line, UiStyle.dp(ctx, 1)));
     }
 
-    // A section heading on a settings page (.settings-page h3): 12px, weight 700, --subtle.
+    // A section's title on a settings page (.settings-page h3 on touch screens): 17px, weight 700, the page's text
+    // colour, so it reads as heading the rows under it.
     private static TextView pageHeading(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String text) {
         TextView tv = new TextView(ctx);
         tv.setText(text);
         tv.setTypeface(fonts.bold);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tv.setTextColor(p.subtle);
-        tv.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 4));
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        tv.setTextColor(p.foreground);
+        tv.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 6));
         return tv;
     }
 
@@ -1773,15 +1788,15 @@ final class SettingsAndScreens {
         h.setOrientation(LinearLayout.HORIZONTAL);
         h.setGravity(Gravity.CENTER_VERTICAL);
         h.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 10));
-        NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, icon, 14f, p.subtle);
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 14));
-        ilp.rightMargin = UiStyle.dp(ctx, 6);
+        NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, icon, 16f, p.foreground);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16));
+        ilp.rightMargin = UiStyle.dp(ctx, 8);
         h.addView(ic, ilp);
         TextView tv = new TextView(ctx);
         tv.setText(text);
         tv.setTypeface(fonts.bold);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tv.setTextColor(p.subtle);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        tv.setTextColor(p.foreground);
         h.addView(tv);
         return h;
     }
@@ -2347,7 +2362,7 @@ final class SettingsAndScreens {
         return images != null && images.length() > 0 ? "Image" : "";
     }
 
-    // ---- Data & Backups Sub-Page (Export, Restore, Google Tasks, 3-Segment Storage Meter) ----
+    // ---- Data & backups (settings.js backupsHTML): Backup, Other apps, then a Storage row that opens Storage ----
 
     private static View buildDataPage(
             Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
@@ -2357,64 +2372,36 @@ final class SettingsAndScreens {
                 () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
 
         ScrollView scroll = new ScrollView(ctx);
-        LinearLayout body = new LinearLayout(ctx);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 32));
+        LinearLayout body = settingsBody(ctx);
         scroll.addView(body);
 
-        // .backups-export: what a backup is, Export backup beside Export as Markdown, the last export, the hint.
-        LinearLayout export = new LinearLayout(ctx);
-        export.setOrientation(LinearLayout.VERTICAL);
-        export.setPadding(UiStyle.dp(ctx, 20), 0, UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 12));
-        export.addView(dataText(ctx, p, fonts,
-                "A backup is a file with all your categories, lists and tasks, and their images. Keep one somewhere safe, or use it to move your lists to another device.",
-                13, 0));
-        LinearLayout actions = new LinearLayout(ctx);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        Button exportBtn = new Button(ctx);
-        exportBtn.setText("Export backup");
-        UiStyle.stylePrimaryButton(exportBtn, ctx, p, fonts);
-        exportBtn.setOnClickListener(v -> {
-            dlg.dismiss();
-            host.requestExportBackup("backup");
-        });
-        actions.addView(exportBtn);
-        Button mdBtn = new Button(ctx);
-        mdBtn.setText("Export as Markdown");
-        UiStyle.styleSecondaryButton(mdBtn, ctx, p, fonts);
-        mdBtn.setTextColor(p.foreground);
-        mdBtn.setOnClickListener(v -> {
-            dlg.dismiss();
-            host.requestExportBackup("markdown");
-        });
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        mlp.leftMargin = UiStyle.dp(ctx, 8);
-        actions.addView(mdBtn, mlp);
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        alp.topMargin = UiStyle.dp(ctx, 12);
-        export.addView(actions, alp);
+        // Backup: export one (its value says when this device last did), restore one, and recovery copies.
+        body.addView(pageHeading(ctx, p, fonts, "Backup"));
         long lastExport = host.lastExportMillis();
-        export.addView(dataText(ctx, p, fonts, lastExport > 0
-                ? "Last export from this device: " + exportedWhen(lastExport)
-                : "No export from this device yet", 12, 12));
-        export.addView(dataText(ctx, p, fonts,
-                "For Obsidian, Notion, Bear and other apps. Noticas can’t restore from it.", 12, 12));
-        body.addView(export);
-
-        body.addView(insetLine(ctx, p));
-        // Settings rows bleed into the page's 20dp sides, so they sit in a padded column.
-        LinearLayout navs = new LinearLayout(ctx);
-        navs.setOrientation(LinearLayout.VERTICAL);
-        navs.setPadding(UiStyle.dp(ctx, 20), 0, UiStyle.dp(ctx, 20), 0);
-        body.addView(navs);
+        body.addView(settingsRow(ctx, p, fonts, "download", "Export backup",
+                settingsValue(ctx, p, fonts, lastExport > 0 ? "Last: " + exportedWhen(lastExport) : "Not yet"), false, () -> {
+                    dlg.dismiss();
+                    host.requestExportBackup("backup");
+                }));
         // The file is chosen first, and what it holds is shown in the question before it replaces anything.
-        navs.addView(settingsRow(ctx, p, fonts, "Restore from backup", null, true, () -> {
+        body.addView(settingsRow(ctx, p, fonts, "upload", "Restore from backup", null, true, () -> {
             dlg.dismiss();
             host.requestImportBackup();
         }));
-        navs.addView(settingsRow(ctx, p, fonts, "Import from Google Tasks", null, true, () ->
+        // Recovery copies shows only while this device has some (settings.js hasRecoveryCopies).
+        if (host.recoveryCopies().length() > 0) {
+            body.addView(settingsRow(ctx, p, fonts, "clock", "Recovery copies", null, true,
+                    () -> pushPage(ctx, host, container, stack, dlg, "data.recovery")));
+        }
+
+        // Other apps: Markdown out, Google Tasks in.
+        settingsBreak(ctx, p, body);
+        body.addView(pageHeading(ctx, p, fonts, "Other apps"));
+        body.addView(settingsRow(ctx, p, fonts, "download", "Export as Markdown", null, false, () -> {
+            dlg.dismiss();
+            host.requestExportBackup("markdown");
+        }));
+        body.addView(settingsRow(ctx, p, fonts, "upload", "Import from Google Tasks", null, true, () ->
                 UiStyle.showConfirmDialog(ctx, p, fonts,
                         "Import from Google Tasks",
                         "Choose the Tasks.json file from a Google Takeout export. Its lists are added beside yours.",
@@ -2422,25 +2409,51 @@ final class SettingsAndScreens {
                             dlg.dismiss();
                             host.requestImportGoogleTasks();
                         })));
-        // Recovery copies shows only while this device has some (settings.js hasRecoveryCopies).
-        if (host.recoveryCopies().length() > 0) {
-            navs.addView(settingsRow(ctx, p, fonts, "Recovery copies", null, true,
-                    () -> pushPage(ctx, host, container, stack, dlg, "data.recovery")));
-        }
-        body.addView(insetLine(ctx, p));
+        body.addView(dataText(ctx, p, fonts,
+                "Markdown is for Obsidian, Notion, Bear and other apps. Noticas can’t restore from it.", 12, 6));
+
+        // Storage: how full the fuller of the workspace and image storage is (settings.js storageSummary).
+        settingsBreak(ctx, p, body);
+        double workspaceShare = measureBoardStorage(host.currentBoard()).total / (double) (1024 * 1024);
+        boolean imagesOnAccount = BuildConfig.AUTHENTICATED && host.isSignedIn();
+        TextView share = settingsValue(ctx, p, fonts, "");
+        java.util.function.LongConsumer showShare = usedBytes -> {
+            double images = imagesOnAccount && usedBytes >= 0 ? usedBytes / (double) IMAGE_QUOTA_BYTES : 0;
+            share.setText(spaceUsage(Math.max(workspaceShare, images)));
+            share.setTextColor(workspaceShare >= 0.9 || images >= 0.9 ? p.danger : p.muted);
+        };
+        showShare.accept(imagesOnAccount ? host.lastImageUsage() : -1);
+        if (imagesOnAccount) host.refreshImageUsage(usedBytes -> {
+            if (share.isAttachedToWindow()) showShare.accept(usedBytes);
+        });
+        body.addView(settingsRow(ctx, p, fonts, "Storage", share, true,
+                () -> pushPage(ctx, host, container, stack, dlg, "data.storage")));
+
+        shell.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        return shell;
+    }
+
+    // ---- Storage (settings.js storagePageHTML): what takes the space, and the deletions that free it ----
+
+    private static View buildStoragePage(
+            Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
+        ThemePalette p = host.palette();
+        UiStyle.Fonts fonts = host.fonts();
+        LinearLayout shell = buildSettingsPageShell(ctx, host, "Storage", true,
+                () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
+
+        ScrollView scroll = new ScrollView(ctx);
+        LinearLayout body = new LinearLayout(ctx);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 32));
+        scroll.addView(body);
 
         // .storage-section: how much of the 1 MB workspace each part takes, as a bar and a row for each part.
         StorageBreakdown sb = measureBoardStorage(host.currentBoard());
         final int budgetBytes = 1024 * 1024;
         LinearLayout storage = new LinearLayout(ctx);
         storage.setOrientation(LinearLayout.VERTICAL);
-        storage.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 20), 0);
-        TextView h3 = new TextView(ctx);
-        h3.setText("Storage");
-        h3.setTypeface(fonts.semiBold);
-        h3.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        h3.setTextColor(p.muted);
-        storage.addView(h3);
+        storage.setPadding(UiStyle.dp(ctx, 20), 0, UiStyle.dp(ctx, 20), 0);
         LinearLayout used = new LinearLayout(ctx);
         used.setOrientation(LinearLayout.HORIZONTAL);
         used.setGravity(Gravity.CENTER_VERTICAL);

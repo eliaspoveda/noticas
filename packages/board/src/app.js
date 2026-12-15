@@ -59,7 +59,7 @@ import { accountNameFieldHTML, showAccountName, showChangeEmail, showChangePassw
 import { shareListId, sharedTask } from './shared-task.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid, phoneLayout } from './platform.js';
-import { accountMenuHTML, backupsHTML, dateTimeHTML, imageUsageText, positionAccountPanel, settingsHTML, storageSummary, sidebarOf, appearanceHTML, attachThemePicker, attachWeekStartPicker, attachTimeFormatPicker, attachListWidthPicker, updateSettingsTheme } from './settings.js';
+import { accountMenuHTML, backupsHTML, storagePageHTML, dateTimeHTML, imageUsageText, positionAccountPanel, settingsHTML, storageSummary, sidebarOf, appearanceHTML, attachThemePicker, attachWeekStartPicker, attachTimeFormatPicker, attachListWidthPicker, updateSettingsTheme } from './settings.js';
 import { aboutHTML, aboutWhatsNewHTML } from './about.js';
 import { trashEntryDetails, trashHTML } from './trash.js';
 import { attachBullets, showBullets } from './bullets.js';
@@ -3942,6 +3942,12 @@ function showImageUsage() {
       summary.textContent = nearlyFull ? p.spaceUsage(share) : '';
       summary.toggleAttribute('data-nearly-full', nearlyFull);
     }
+    const share = dialog.querySelector('.storage-share');
+    if (share?.isConnected) {
+      const { share: fill, nearlyFull } = storageSummary(workspaceFill(state), used);
+      share.textContent = p.spaceUsage(fill);
+      share.toggleAttribute('data-nearly-full', nearlyFull);
+    }
     const row = dialog.querySelector('.image-usage');
     const value = row?.isConnected && row.querySelector('.settings-value');
     if (!value) return;
@@ -3969,14 +3975,18 @@ const backupsPageHTML = () => backupsHTML({
   lastExport: backups.lastExport(),
   space: workspaceSpace(state),
   imageUsage: images.synced ? images.lastUsage() : undefined,
+});
+const storagePage = () => storagePageHTML({
+  space: workspaceSpace(state),
+  imageUsage: images.synced ? images.lastUsage() : undefined,
   completed: ownCompletedCount(),
   purgeable: purgeableTrash().length,
 });
-// Redraws Data & backups in place after Storage deletes something, and says what went.
+// Redraws Storage in place after it deletes something, and says what went.
 function redrawStorage(page, message) {
   const next = document.createElement('div');
-  next.innerHTML = backupsPageHTML();
-  page.replaceWith(next.querySelector('.backups-page'));
+  next.innerHTML = storagePage();
+  page.replaceWith(next.querySelector('.storage-page'));
   if (images.synced) showImageUsage();
   dialog.querySelector('#dialog-title').focus({ preventScroll: true });
   announce(message);
@@ -4012,7 +4022,7 @@ function confirmDeleteAllCompleted() {
 }
 // Deletes them and redraws Storage in place. Their images, if any, are cleared from the server at the next sync.
 function deleteAllCompleted(count) {
-  const page = dialog.querySelector('.backups-page');
+  const page = dialog.querySelector('.storage-page');
   if (!page || !dispatch({ type: 'workspace.delete-completed' })) return;
   images.collectSoon();
   pulse('confirm');
@@ -4042,6 +4052,11 @@ function showBackups(returnAction) {
   dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings('settings.backups');
   if (images.synced) showImageUsage();
   focusSettingsRow(returnAction);
+}
+function showStorage() {
+  openBackupsPanel('backup.storage', storagePage());
+  if (images.synced) showImageUsage();
+  focusSettingsRow();
 }
 function showAbout(returnAction) {
   openSettingsSurface(aboutHTML({ headerBack: true }), returnAction ? 'back' : 'forward');
@@ -4115,7 +4130,7 @@ function confirmPurge(id) {
 // Deletes for good and redraws Recently deleted, or Storage, in place. Images nothing refers to any more are cleared
 // from the server at the next sync instead of the daily check, so their space comes back soon.
 function purgeFromTrash(id, name, withImages) {
-  const storage = id === undefined && dialog.querySelector('.backups-page');
+  const storage = id === undefined && dialog.querySelector('.storage-page');
   const page = dialog.querySelector('.trash-page');
   if (!page && !storage) return;
   const index = id === undefined ? 0 : [...page.querySelectorAll('[data-trash-entry]')].findIndex(row => row.dataset.trashEntry === id);
@@ -6295,6 +6310,7 @@ document.addEventListener('click', event => {
     case 'storage.deleteCompleted': confirmDeleteAllCompleted(); break;
     case 'storage.emptyTrash': confirmPurge(); break;
     case 'settings.backups': showBackups(); break;
+    case 'backup.storage': showStorage(); break;
     case 'settings.trash': showTrash(); break;
     case 'settings.dateTime': showDateTime(); break;
     case 'trash.restore': restoreFromTrash(id); break;

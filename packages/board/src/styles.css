@@ -1721,8 +1721,7 @@ body.category-manager-open #desktop-category-manage,
   :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle,.list-reorder-row):hover,
 :where(.mouse-hover) .task:not([data-parent-task],.task-drop-placeholder,.task-completing):hover
   ~.task[data-parent-task]:not(.task:not([data-parent-task]):hover~.task:not([data-parent-task])~*),
-.task:is(.task-editing,.task-menu-open,.task-delete-held),
-.completed-drop-target>.completed-toggle {
+.task:is(.task-editing,.task-menu-open,.task-delete-held) {
   --hover-highlight-opacity:1
 }
 /* Rows passing under a still pointer while a list scrolls, or while its tasks settle after a deletion, don't light up;
@@ -1770,12 +1769,11 @@ body.category-manager-open #desktop-category-manage,
   color:var(--quiet-icon); font-size:var(--text-md); cursor:pointer;
   transition:color var(--duration-fast)
 }
-/* As quiet as List options and Add task so the open tasks lead the list; the card keeps its colour, and pointing at,
-   focusing or holding a dragged task over the heading lights its triangle and label. */
+/* As quiet as List options and Add task so the open tasks lead the list; the card keeps its colour, and pointing at
+   or focusing the heading lights its triangle and label. */
 :where(.mouse-hover) .completed-toggle:hover { color:var(--task-ink) }
 :where(.mouse-hover :is(.scrolling,.layout-settling)) .completed-toggle:hover { color:var(--quiet-icon) }
-:where(:root:not(.pointer-focus)) .completed-toggle:focus-visible,
-.completed-drop-target>.completed-toggle { color:var(--task-ink) }
+:where(:root:not(.pointer-focus)) .completed-toggle:focus-visible { color:var(--task-ink) }
 .completed-toggle:focus-visible { outline-offset:-2px }
 .completed-toggle::-webkit-details-marker { display:none }
 .completed-toggle::before {
@@ -3588,10 +3586,11 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 .list-navigation>[data-action="list.menu"] { display:none }
 @media (width <= 720px), ((pointer:coarse) and (height <= 540px)) {
   body {
-    --fab-height:var(--control-lg);
+    --fab-height:var(--control-md);
     /* Both buttons and the gap between them. */
     --fabs-height:calc(2 * var(--fab-height) + var(--space-3));
-    --fab-bottom:calc(16px + max(var(--category-bar-space),var(--safe-area-bottom)));
+    /* As far above the category bar as from the right edge. */
+    --fab-bottom:calc(24px + max(var(--category-bar-space),var(--safe-area-bottom)));
     /* Measured from the bottom of the board, which ends at the category bar. */
     --fab-clearance:calc(var(--fab-bottom) - var(--category-bar-space) + var(--fabs-height) + var(--space-3))
   }
@@ -3612,7 +3611,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   }
   .add-task-fab {
     position:relative; display:flex; align-items:center; justify-content:center; gap:var(--space-2);
-    height:var(--fab-height); padding:0 var(--space-4) 0 var(--space-3);
+    height:var(--fab-height); padding:0 var(--space-3-5) 0 var(--space-2-5);
     border:0; border-radius:0; background:var(--primary-fill); color:var(--primary-ink);
     font:inherit; font-size:var(--text-lg); white-space:nowrap;
     transition:opacity var(--duration-fast) var(--ease), translate var(--duration-fast) var(--ease)
@@ -3622,7 +3621,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .add-task-fab::before { content:""; position:absolute; inset:calc(-1 * var(--space-1-5)) -12px }
   .add-note-fab::before { inset-block-start:-12px }
   .add-task-fab:not(.add-note-fab)::before { inset-block-end:-12px }
-  .add-task-fab svg { width:18px; height:18px; stroke-width:2.2 }
+  .add-task-fab svg { width:16px; height:16px; stroke-width:2.2 }
   .add-task-fab:focus-visible { outline:var(--focus-ring); outline-offset:3px }
   .add-task-fab:active { background:var(--primary-fill-pressed) }
   /* + Note is the second choice: the theme's selection colour with an edge, under the solid + Task. */
@@ -4642,13 +4641,32 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 }
 .image-viewer-count { flex:1; text-align:center; font-size:var(--text-md) }
 .image-viewer .icon-button { flex:none; width:var(--control-lg); height:var(--control-lg); color:#fff }
-.image-viewer .icon-button:disabled { opacity:.35 }
-.image-viewer [data-viewer="remove"] { margin-inline-start:auto }
+.mouse-hover .image-viewer .icon-button:hover:where(:enabled) { color:#fff; background:rgb(255 255 255 / 12%) }
+.image-viewer :is(.icon-button,.image-viewer-action):disabled { opacity:.35 }
+/* Edit and Remove are named as well as drawn, on a light fill, so they stand out against the dark around the picture. */
+.image-viewer-action {
+  display:inline-flex; flex:none; align-items:center; gap:var(--space-2); height:var(--control-lg);
+  padding:0 var(--space-4) 0 var(--space-3); border:0; border-radius:0; background:rgb(255 255 255 / 16%); color:#fff;
+  font:inherit; font-size:var(--text-lg); white-space:nowrap; cursor:pointer
+}
+.image-viewer-action svg { width:18px; height:18px }
+.mouse-hover .image-viewer-action:hover:enabled { background:rgb(255 255 255 / 26%) }
+.image-viewer-action:active:enabled { background:rgb(255 255 255 / 32%) }
+.image-viewer-action:focus-visible { outline:2px solid #fff; outline-offset:2px }
+.image-viewer [data-viewer="edit"]+[data-viewer="remove"] { margin-inline-start:var(--space-1) }
 .image-viewer-stage {
   position:relative; display:flex; flex:1; align-items:center; justify-content:center; gap:var(--space-2); min-height:0;
-  padding:0 var(--space-2) calc(var(--space-4) + env(safe-area-inset-bottom)); cursor:zoom-out
+  padding:0 var(--space-2) calc(var(--space-4) + env(safe-area-inset-bottom)); cursor:zoom-out;
+  overflow:hidden; touch-action:none
 }
-.image-viewer-stage>img { flex:0 1 auto; min-width:0; max-width:100%; max-height:100%; object-fit:contain; cursor:default; background:#fff }
+/* Previous and Next stay above a zoomed picture. */
+.image-viewer-stage>.icon-button { position:relative; z-index:1 }
+.image-viewer-stage>img {
+  flex:0 1 auto; min-width:0; max-width:100%; max-height:100%; object-fit:contain; cursor:zoom-in; background:#fff;
+  transform-origin:center; user-select:none
+}
+.image-viewer.is-zoomed .image-viewer-stage>img { cursor:grab }
+.image-viewer.is-zoomed .image-viewer-stage>img:active { cursor:grabbing }
 .image-viewer-stage>img[hidden] { display:none }
 .image-viewer-status { flex:0 1 32ch; margin:0; text-align:center; color:#fff; font-size:var(--text-lg) }
 .image-viewer-status:empty { display:none }

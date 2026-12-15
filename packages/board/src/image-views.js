@@ -13,6 +13,12 @@ import { editImage } from './image-editor.js';
 const CARD_IMAGES = 3;
 // How long a removed picture can be brought back from the Undo left in its place: as long as an undo toast stays.
 const UNDO_REMOVE_MS = 6000;
+// The viewer zooms a picture up to five times its fitted size; a double tap or click goes to this zoom, or back.
+const MAX_ZOOM = 5;
+const TAP_ZOOM = 2.5;
+// Two taps this close in time and place make a double tap; a press that moves further than this pans instead.
+const DOUBLE_TAP_MS = 300;
+const TAP_SLOP = 10;
 
 /**
  * The strip of images on a card, cropped to the card's height for images; a click opens the whole image. `waiting`
@@ -335,8 +341,8 @@ export function showImageViewer({ library, images, index = 0, remove = null, rep
     <header>
       <button type="button" class="icon-button" data-viewer="close" aria-label="${t.close}">${icon('close')}</button>
       <span class="image-viewer-count" aria-live="polite"></span>
-      ${replace ? `<button type="button" class="icon-button" data-viewer="edit" aria-label="${t.editImage}" data-tooltip="${t.editImage}">${icon('edit')}</button>` : ''}
-      ${remove ? `<button type="button" class="icon-button" data-viewer="remove" aria-label="${t.removeImage}" data-tooltip="${t.removeImage}">${icon('trash')}</button>` : ''}
+      ${replace ? `<button type="button" class="image-viewer-action" data-viewer="edit" aria-label="${t.editImage}">${icon('edit')}<span>${t.imageEditShort}</span></button>` : ''}
+      ${remove ? `<button type="button" class="image-viewer-action" data-viewer="remove" aria-label="${t.removeImage}">${icon('trash')}<span>${t.imageRemoveShort}</span></button>` : ''}
     </header>
     <div class="image-viewer-stage">
       <button type="button" class="icon-button" data-viewer="previous" aria-label="${t.previousImage}">${icon('chevron-left')}</button>
@@ -350,7 +356,60 @@ export function showImageViewer({ library, images, index = 0, remove = null, rep
   const previous = /** @type {HTMLButtonElement} */ (dialog.querySelector('[data-viewer="previous"]'));
   const next = /** @type {HTMLButtonElement} */ (dialog.querySelector('[data-viewer="next"]'));
   const editButton = /** @type {HTMLButtonElement | null} */ (dialog.querySelector('[data-viewer="edit"]'));
+  const stage = /** @type {HTMLElement} */ (img.parentElement);
   let editing = false;
+
+  // Zoom: pinch, the wheel, a double tap or click, or + and -. A zoomed picture is dragged around, never past its
+  // edges. `panX` and `panY` move it from where it sits fitted; it scales about its own centre.
+  let zoom = 1, panX = 0, panY = 0;
+  /** @type {Map<number, { x: number, y: number }>} */
+  const pointers = new Map();
+  /** @type {{ distance: number, zoom: number, x: number, y: number } | { x: number, y: number, panX: number, panY: number } | null} */
+  let gesture = null;
+  /** @type {{ time: number, x: number, y: number } | null} */
+  let lastTap = null;
+  let dragged = false;
+  let pressedImage = false;
+  const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+  function applyZoom(animate = false) {
+    zoom = clamp(zoom, 1, MAX_ZOOM);
+    const maxX = Math.max(0, (img.offsetWidth * zoom - stage.clientWidth) / 2);
+    const maxY = Math.max(0, (img.offsetHeight * zoom - stage.clientHeight) / 2);
+    panX = zoom === 1 ? 0 : clamp(panX, -maxX, maxX);
+    panY = zoom === 1 ? 0 : clamp(panY, -maxY, maxY);
+    img.style.transition = animate && !prefersReducedMotion() ? `transform 200ms ${ease}` : '';
+    img.style.transform = zoom === 1 ? '' : `translate(${panX}px, ${panY}px) scale(${zoom})`;
+    dialog.classList.toggle('is-zoomed', zoom > 1);
+  }
+  // Zooms to `next`, keeping the point of the picture at (x, y) on the screen where it is.
+  function zoomAt(next, x, y, animate = false) {
+    const box = img.getBoundingClientRect();
+    const centreX = box.left + box.width / 2 - panX;
+    const centreY = box.top + box.height / 2 - panY;
+    const target = clamp(next, 1, MAX_ZOOM);
+    panX = x - centreX - (x - centreX - panX) / zoom * target;
+    panY = y - centreY - (y - centreY - panY) / zoom * target;
+    zoom = target;
+    applyZoom(animate);
+  }
+  function zoomAtCentre(next) {
+    const box = stage.getBoundingClientRect();
+    zoomAt(next, box.left + box.width / 2, box.top + box.height / 2, true);
+  }
+  function resetZoom() {
+    zoom = 1;
+    pointers.clear();
+    gesture = null;
+    lastTap = null;
+    applyZoom();
+  }
+  function startGesture() {
+    const [first, second] = [...pointers.values()];
+    if (second) gesture = { distance: Math.hypot(second.x - first.x, second.y - first.y) || 1, zoom,
+      x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 };
+    else if (first && zoom > 1) gesture = { x: first.x, y: first.y, panX, panY };
+    else gesture = null;
+  }
 
   function show(position) {
     index = Math.max(0, Math.min(images.length - 1, position));
@@ -361,6 +420,7 @@ export function showImageViewer({ library, images, index = 0, remove = null, rep
     next.disabled = index === images.length - 1;
     img.removeAttribute('src');
     img.hidden = true;
+    resetZoom();
     if (editButton) editButton.disabled = true;
     status.textContent = t.imageLoading;
     void library.url(image).then(url => {
@@ -408,7 +468,71 @@ export function showImageViewer({ library, images, index = 0, remove = null, rep
     }
   }
 
+  stage.addEventListener('pointerdown', event => {
+    if (!pointers.size) dragged = false;
+    if (img.hidden || /** @type {HTMLElement} */ (event.target).closest('[data-viewer]')) return;
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.size === 1) pressedImage = event.target === img;
+    startGesture();
+  });
+  stage.addEventListener('pointermove', event => {
+    const pointer = pointers.get(event.pointerId);
+    if (!pointer || !gesture) return;
+    pointer.x = event.clientX;
+    pointer.y = event.clientY;
+    // Held only once it moves the picture: a captured press would end its click on the stage, beside the picture.
+    const hold = () => { for (const id of pointers.keys()) stage.setPointerCapture?.(id); };
+    if ('distance' in gesture) {
+      const [first, second] = [...pointers.values()];
+      const x = (first.x + second.x) / 2, y = (first.y + second.y) / 2;
+      // The picture follows the fingers' midpoint as it scales about it.
+      panX += x - gesture.x;
+      panY += y - gesture.y;
+      gesture.x = x;
+      gesture.y = y;
+      zoomAt(gesture.zoom * Math.hypot(second.x - first.x, second.y - first.y) / gesture.distance, x, y);
+      if (!dragged) hold();
+      dragged = true;
+    } else {
+      const dx = pointer.x - gesture.x, dy = pointer.y - gesture.y;
+      if (!dragged && Math.hypot(dx, dy) < TAP_SLOP) return;
+      if (!dragged) hold();
+      dragged = true;
+      panX = gesture.panX + dx;
+      panY = gesture.panY + dy;
+      applyZoom();
+    }
+  });
+  const pointerEnd = event => {
+    if (!pointers.delete(event.pointerId)) return;
+    if (event.type === 'pointerup' && !pointers.size && !dragged && pressedImage) {
+      // A double tap zooms in at the point tapped, or back out to the whole picture.
+      const now = event.timeStamp;
+      if (lastTap && now - lastTap.time < DOUBLE_TAP_MS
+        && Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) < TAP_SLOP * 3) {
+        lastTap = null;
+        if (zoom > 1) {
+          zoom = 1;
+          applyZoom(true);
+        } else zoomAt(TAP_ZOOM, event.clientX, event.clientY, true);
+      } else lastTap = { time: now, x: event.clientX, y: event.clientY };
+    }
+    startGesture();
+  };
+  stage.addEventListener('pointerup', pointerEnd);
+  stage.addEventListener('pointercancel', pointerEnd);
+  stage.addEventListener('wheel', event => {
+    if (img.hidden) return;
+    event.preventDefault();
+    zoomAt(zoom * Math.exp(-event.deltaY * (event.deltaMode === 1 ? 0.05 : 0.002)), event.clientX, event.clientY);
+  }, { passive: false });
+
   dialog.addEventListener('click', event => {
+    // A press that moved the picture isn't a click beside it.
+    if (dragged) {
+      dragged = false;
+      return;
+    }
     const control = /** @type {HTMLElement} */ (event.target).closest('[data-viewer]');
     // A click beside the image closes the viewer, as the dimmed page around a dialog does.
     if (!control) {
@@ -429,6 +553,10 @@ export function showImageViewer({ library, images, index = 0, remove = null, rep
   dialog.addEventListener('keydown', event => {
     if (event.key === 'ArrowLeft') show(index - 1);
     else if (event.key === 'ArrowRight') show(index + 1);
+    else if (img.hidden) return;
+    else if (event.key === '+' || event.key === '=') zoomAtCentre(zoom * 1.5);
+    else if (event.key === '-') zoomAtCentre(zoom / 1.5);
+    else if (event.key === '0') zoomAtCentre(1);
   });
   dialog.addEventListener('cancel', event => {
     event.preventDefault();

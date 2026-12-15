@@ -107,8 +107,6 @@ export function attachTaskDrag({
     : task.carried ? task.carried.liftedChildCount > 0 : liftedChildren(task).length > 0);
   // A note is never completed: it can't be dropped into Completed, and it stays below the tasks of a list that
   // sorts them by reminder.
-  // A card dropped on a closed Completed section waits hidden inside it, so it lands on the section's header.
-  const closedSectionOf = element => element.closest('.completed-section:not([open])');
   // Phones show one list at a time and snap the board to each (styles.css's --board-snap).
   const pagedBoard = () => String(getComputedStyle(board).getPropertyValue?.('--board-snap') ?? '').trim().startsWith('x');
   const visibleList = () => {
@@ -231,12 +229,6 @@ export function attachTaskDrag({
   }
   function ghostRect(task) {
     const { element, highlight } = task;
-    const closed = closedSectionOf(element);
-    if (closed) {
-      const { left, width } = cardBounds(listFor(element));
-      const { top, height } = closed.querySelector('summary').getBoundingClientRect();
-      return { left, width, top, height, gutterStart: 0, gutterEnd: 0, closed: true };
-    }
     const isGroup = grouped(task);
     const rect = highlight.getBoundingClientRect();
     const { left, right, width } = cardBounds(listFor(element));
@@ -255,8 +247,6 @@ export function attachTaskDrag({
   }
   function sizeGhostToHighlight(task, rect = ghostRect(task)) {
     const { element, ghost } = task;
-    // Over a closed section the card keeps its own size; the section's header lights up instead.
-    if (rect.closed) return rect;
     ghost.style.width = `${rect.width}px`;
     ghost.style.setProperty('--task-drag-gutter-start', `${rect.gutterStart}px`);
     ghost.style.setProperty('--task-drag-gutter-end', `${rect.gutterEnd}px`);
@@ -269,8 +259,7 @@ export function attachTaskDrag({
   }
   // A row first or last in its card has a highlight that reaches the card's edge, so the landing card grows the same
   // reach on its way down instead of the row showing it all at once.
-  function reachLikeRow(ghost, element, rect) {
-    if (rect.closed) return;
+  function reachLikeRow(ghost, element) {
     if (element.matches?.(ROW_REACHES_START)) ghost.classList.add('task-drag-reach-start');
     if (element.matches?.(ROW_REACHES_END)) ghost.classList.add('task-drag-reach-end');
   }
@@ -281,17 +270,6 @@ export function attachTaskDrag({
       else delete preview.dataset.parentTask;
       anchor.parentElement.insertBefore(preview, anchor);
     }
-  }
-  function showClosedTarget(task, section) {
-    if ((task.closedTarget ?? null) === section) return;
-    task.closedTarget?.classList.remove('completed-drop-target');
-    task.closedTarget = section;
-    section?.classList.add('completed-drop-target');
-  }
-  // The card shrinks into the header it lands on, as it goes into the closed section.
-  function fadeIntoHeader(ghost) {
-    if (reducedMotion()) return;
-    ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease-in', fill: 'forwards' });
   }
   function showTargetList(drag, list) {
     if (drag.targetList === list) return;
@@ -339,22 +317,15 @@ export function attachTaskDrag({
     const before = reducedMotion() ? null : positions(previous.list, list, drag.list);
     const heights = before && previous.taskGroup !== taskGroup &&
       (drag.children.length ? listHeights(previous.list, list, drag.list) : listHeights(previous.list, list));
-    const closedTop = previous.taskGroup !== taskGroup && completed && !taskGroup.parentElement.open
-      ? taskGroup.parentElement.getBoundingClientRect().top : null;
     if (previous.taskGroup !== taskGroup) {
       if (drag.revealed) drag.revealed.open = false;
       const section = taskGroup.parentElement;
-      // Only a keyboard move opens a closed Completed section, so the focused card stays in view.
-      // A pointer drop leaves it closed: its header lights up and the card goes in at the top.
-      drag.revealed = completed && !section.open && drag.keyboard ? section : null;
+      // A keyboard move of a completed task to the next list opens that list's closed Completed section, so the
+      // focused card stays in view. A pointer can't drop into a closed section (see preview()).
+      drag.revealed = completed && !section.open ? section : null;
       if (drag.revealed) drag.revealed.open = true;
-      showClosedTarget(drag, completed && !section.open ? section : null);
     }
     taskGroup.insertBefore(drag.element, others[index] ?? null);
-    // The card leaving the open tasks above lifts the closed header; preview() keeps that gap in its drop area.
-    if (closedTop !== null && drag.closedTarget) {
-      drag.closedShift = Math.max(0, closedTop - drag.closedTarget.getBoundingClientRect().top);
-    }
     if (drag.children.length && !previewChildren(drag.element.dataset.task, drag.listId, list.dataset.list,
       index, completed, drag.childPreviews)) {
       drag.source.insertBefore(drag.element, drag.next);
@@ -386,7 +357,6 @@ export function attachTaskDrag({
     drag.valid = Boolean(target);
     if (!target) {
       showTargetList(drag, null);
-      showClosedTarget(drag, null);
       drag.belowCompleted = null;
       drag.arrow.classList.remove('is-visible');
       return;
@@ -396,12 +366,11 @@ export function attachTaskDrag({
     const box = section.getBoundingClientRect();
     const summary = section.querySelector('summary');
     const summaryBottom = box.top + summary.offsetHeight;
-    // Keep the drop area stable while the newly opened section expands.
-    // A closed section holding the card also keeps the gap the card left above it, or the header would slide
-    // out from under the pointer and the target would flicker.
-    const completedBottom = section.open ? Math.max(box.bottom, summaryBottom + completedGroup.scrollHeight)
-      : box.bottom + (drag.closedTarget === section ? drag.closedShift : 0);
-    const hasCompleted = !isNoteCard(drag.element)
+    // Keep the drop area stable while the section's rows make room.
+    const completedBottom = Math.max(box.bottom, summaryBottom + completedGroup.scrollHeight);
+    // A closed Completed section takes no drops: a task held over it stays among the open tasks, so it can't be
+    // completed by a drop onto a section whose tasks are out of sight.
+    const hasCompleted = !isNoteCard(drag.element) && section.open
       && (tasks(completedGroup).length > 0 || Boolean(section.dataset.undrawn) || section === drag.completedSource);
     const listTop = target.getBoundingClientRect().top;
     const y = drag.y - listTop;
@@ -413,8 +382,7 @@ export function attachTaskDrag({
     const taskGroup = taskGroupFor(target, completed);
     if (hasCompleted && completedBottom > box.top && drag.y >= completedBottom && drag.element.parentElement !== taskGroup) drag.belowCompleted = { list: target, y };
     const others = peers(taskGroup);
-    // A card going into a closed section goes in at the top, wherever over it the pointer is.
-    const onSummary = completed && (drag.y < summaryBottom || !section.open);
+    const onSummary = completed && drag.y < summaryBottom;
     const next = onSummary ? 0
       : others.findIndex(element => drag.y < layoutTop(element) + element.offsetHeight / 2);
     const dx = drag.x - drag.startX;
@@ -650,7 +618,6 @@ export function attachTaskDrag({
       else delete previous.element.dataset.parentTask;
       previous.source.insertBefore(previous.element, previous.next);
       if (previous.revealed) previous.revealed.open = false;
-      showClosedTarget(previous, null);
       if (cancelled) announce('Task move cancelled. Position unchanged.');
     }
     const parentId = previous.element.dataset.parentTask;
@@ -671,7 +638,7 @@ export function attachTaskDrag({
     const intoTab = placed && !reducedMotion() && droppedOnTab && offBoard(previous.element) ? droppedOnTab : null;
     const childLandings = reducedMotion() || intoTab ? [] : separateChildLandings(previous);
     const rect = sizeGhostToHighlight(previous);
-    if (!intoTab) reachLikeRow(previous.ghost, previous.element, rect);
+    if (!intoTab) reachLikeRow(previous.ghost, previous.element);
     if (ghostShape && (previous.element.dataset.parentTask ?? null) !== previous.parentId) {
       const destinationStyle = getComputedStyle(previous.ghost);
       const destinationShape = Object.fromEntries(Object.keys(ghostShape).map(property => [property, destinationStyle[property]]));
@@ -681,7 +648,6 @@ export function attachTaskDrag({
       if (settlePrevious !== settle) return;
       settlePrevious = null;
       showTargetList(previous, null);
-      showClosedTarget(previous, null);
       removeDragGhost(previous.ghost);
       removeStack(previous.followers);
       previous.element.classList.remove('task-drop-placeholder', 'task-drop-alone');
@@ -733,7 +699,6 @@ export function attachTaskDrag({
     if (placed) landStack(previous.followers, rect, reducedMotion);
     if (intoTab) flyIntoTab(previous.ghost, intoTab, finishLanding);
     else settleDragGhost(previous.ghost, rect, reducedMotion, finishLanding, TASK_LANDING_EASING);
-    if (rect.closed && !intoTab) fadeIntoHeader(previous.ghost);
   }
   function offBoard(element) {
     const rect = element.getBoundingClientRect();
@@ -792,7 +757,6 @@ export function attachTaskDrag({
       showBatch(previous);
     }
     if (previous.revealed) previous.revealed.open = false;
-    showClosedTarget(previous, null);
     showTargetList(previous, null);
     updateCompletedCounts();
   }
@@ -892,7 +856,7 @@ export function attachTaskDrag({
     // The new board drew its tabs again, so find the one the task was released on by its list.
     const tab = droppedOnTab && [...document.querySelectorAll('.list-tab')].find(peer => peer.dataset.id === droppedOnTab.dataset.id);
     const intoTab = !reducedMotion() && tab && offBoard(element) ? tab : null;
-    if (!intoTab) reachLikeRow(previous.ghost, element, rect);
+    if (!intoTab) reachLikeRow(previous.ghost, element);
     const settle = (landed = false) => {
       if (settlePrevious !== settle) return;
       settlePrevious = null;
@@ -909,7 +873,6 @@ export function attachTaskDrag({
     landStack(previous.followers, rect, reducedMotion);
     if (intoTab) flyIntoTab(previous.ghost, intoTab, () => settle(true));
     else settleDragGhost(previous.ghost, rect, reducedMotion, () => settle(true), TASK_LANDING_EASING);
-    if (rect.closed && !intoTab) fadeIntoHeader(previous.ghost);
   }
   function playStatusFeedback(cards, completed) {
     const className = completed ? 'task-completing' : 'task-reopening';

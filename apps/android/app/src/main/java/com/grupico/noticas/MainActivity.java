@@ -67,7 +67,7 @@ import java.util.function.Consumer;
  * Native Android Activity for Noticas — zero WebView, zero Chromium runtime overhead.
  * Faithfully matches Noticas's Omarchy phone & tablet UX (`packages/board/`):
  * - Phone mode: active category heading top-left, Search/Settings icons top-right, horizontal list tab bar
- *   with live sliding 3dp accent indicator, horizontal swipe paging between lists, sharp 56x56dp '+' FAB,
+ *   with live sliding 3dp accent indicator, horizontal swipe paging between lists, sharp 48dp '+' FABs,
  *   and thumb-friendly bottom category icon bar (hidden when there is only 1 category).
  * - Tablet mode: solid 68dp topbar with horizontal category icon+name tabs, list tab bar, and side-by-side
  *   316dp list columns.
@@ -139,7 +139,10 @@ public final class MainActivity extends Activity
     private NoticasIcons.IconView noteFabIcon;
     private TextView fabLabel;
     private TextView noteFabLabel;
-    private static final int ADD_FAB_WIDTH = 112;
+    private static final int ADD_FAB_WIDTH = 100;
+    private static final int ADD_FAB_HEIGHT = 48;
+    /** Between + Note and + Task. */
+    private static final int ADD_FAB_GAP = 12;
     private CategoryBarView categoryBar;
 
     private BoardAdapter boardAdapter;
@@ -903,7 +906,7 @@ public final class MainActivity extends Activity
         boardOverlay.setClipChildren(false);
         listTabBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> placeInviteBanner());
 
-        // Two sharp 56dp floating buttons, + Task at the bottom and + Note above it, one width (.add-fabs): 0dp corners,
+        // Two sharp 48dp floating buttons, + Task at the bottom and + Note above it, one width (.add-fabs): 0dp corners,
         // 0 elevation, for the list on screen.
         fabView = buildAddFab(false);
         noteFabView = buildAddFab(true);
@@ -923,15 +926,15 @@ public final class MainActivity extends Activity
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER);
-        NoticasIcons.IconView plus = new NoticasIcons.IconView(this, "plus", 22f, palette.primaryInk);
+        NoticasIcons.IconView plus = new NoticasIcons.IconView(this, "plus", 20f, palette.primaryInk);
         plus.setBaseStrokeWidth(2.2f);
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(this, 22), UiStyle.dp(this, 22));
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(this, 20), UiStyle.dp(this, 20));
         ilp.rightMargin = UiStyle.dp(this, 8);
         row.addView(plus, ilp);
         TextView label = new TextView(this);
         label.setText(note ? "Note" : "Task");
         label.setTypeface(fonts.regular);
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         label.setTextColor(palette.primaryInk);
         label.setSingleLine(true);
         row.addView(label);
@@ -946,7 +949,7 @@ public final class MainActivity extends Activity
             if (activeList != null) onQuickAdd(activeList.optString("id"), note);
         });
         boardOverlay.addView(fab, new FrameLayout.LayoutParams(
-                UiStyle.dp(this, ADD_FAB_WIDTH), UiStyle.dp(this, 56), Gravity.BOTTOM | Gravity.END));
+                UiStyle.dp(this, ADD_FAB_WIDTH), UiStyle.dp(this, ADD_FAB_HEIGHT), Gravity.BOTTOM | Gravity.END));
         return fab;
     }
 
@@ -1069,7 +1072,7 @@ public final class MainActivity extends Activity
         // Update notice banner (sound question, pending sharing offers or offline status)
         refreshNotices();
 
-        // Update sharp 56x56dp FAB (phone mode with >= 1 list)
+        // Update the sharp 48dp FAB (phone mode with >= 1 list)
         fabView.setBackground(UiStyle.pressedFill(palette.primaryFill, palette.foreground));
         fabIcon.setTint(palette.primaryInk);
         fabLabel.setTextColor(palette.primaryInk);
@@ -1490,18 +1493,19 @@ public final class MainActivity extends Activity
         int baseBottom = catVisible ? (UiStyle.dp(this, 56) + insetBottom) : 0;
 
         FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) fabView.getLayoutParams();
+        // As far above the category bar as from the right edge.
         flp.rightMargin = UiStyle.dp(this, 24);
-        flp.bottomMargin = baseBottom + UiStyle.dp(this, 16);
+        flp.bottomMargin = baseBottom + UiStyle.dp(this, 24);
         fabView.setLayoutParams(flp);
         if (noteFabView != null) {
             FrameLayout.LayoutParams nlp = (FrameLayout.LayoutParams) noteFabView.getLayoutParams();
             nlp.rightMargin = flp.rightMargin;
-            nlp.bottomMargin = flp.bottomMargin + UiStyle.dp(this, 56 + 16);
+            nlp.bottomMargin = flp.bottomMargin + UiStyle.dp(this, ADD_FAB_HEIGHT + ADD_FAB_GAP);
             noteFabView.setLayoutParams(nlp);
         }
 
         boolean fabVisible = fabView.getVisibility() == View.VISIBLE;
-        int fabTop = fabVisible ? (flp.bottomMargin + UiStyle.dp(this, 56 + 16 + 56) + UiStyle.dp(this, 12))
+        int fabTop = fabVisible ? (flp.bottomMargin + UiStyle.dp(this, 2 * ADD_FAB_HEIGHT + ADD_FAB_GAP) + UiStyle.dp(this, 12))
                 : (baseBottom + UiStyle.dp(this, catVisible ? 16 : 24));
 
         boolean bannerVisible = noticeBanner.getVisibility() == View.VISIBLE;

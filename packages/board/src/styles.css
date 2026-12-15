@@ -1198,6 +1198,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   visibility:hidden; font-weight:700; pointer-events:none; user-select:none
 }
 .category-picker { display:none; flex:1; min-width:0 }
+/* A shared category's people button before the title, on phones only (below). */
+.category-share-button { display:none }
 .category-picker-control {
   display:inline-flex; align-items:center; gap:var(--space-1); min-width:0; max-width:100%; min-height:var(--control-lg);
   padding:0; font-size:var(--text-md); font-weight:600; white-space:nowrap
@@ -3664,6 +3666,12 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     clip:auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
     color:var(--ink); font-size:var(--text-xl); font-weight:700; line-height:44px
   }
+  /* A shared category's people icon starts where the name otherwise would, and the name follows close after it. */
+  .category-navigation>.category-share-button:not([hidden]) {
+    display:inline-flex; flex:none; width:36px; min-width:36px; height:44px; margin-inline-start:var(--space-0-5); color:var(--quiet-icon)
+  }
+  .category-share-button svg { width:18px; height:18px }
+  .category-share-button:not([hidden])+.category-heading { margin-inline-start:calc(-1 * var(--space-2)); padding-inline-start:var(--space-2) }
   .category-bar {
     --category-bar-slot:56px;
     position:relative; isolation:isolate; display:flex; flex:none; align-items:stretch;

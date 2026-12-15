@@ -4782,8 +4782,7 @@ body.picture-dragging, body.picture-dragging * { cursor:grabbing !important }
 .category-archived-row svg { width:18px; height:18px }
 .mouse-hover .category-archived-row:hover,.category-archived-row:active { --hover-highlight-opacity:1; color:var(--ink) }
 .archived-categories { margin-top:var(--space-4); padding-top:var(--space-3); border-top:1px solid var(--line) }
-.archived-categories-title { margin:0; font-size:var(--text-md); font-weight:600; outline:none }
-.archived-categories>.dialog-description { margin:var(--space-1) 0 var(--space-2) }
+.archived-categories-title { margin:0 0 var(--space-2); font-size:var(--text-md); font-weight:600; outline:none }
 .archived-category-rows { margin:0; padding:0; list-style:none }
 .archived-category-rows li {
   display:flex; align-items:center; gap:var(--space-2); min-height:52px; padding:var(--space-1-5) 0; border-top:1px solid var(--line)

@@ -19,7 +19,6 @@ export const copy = {
   categories: 'Categories', resizeSidebar: 'Sidebar width', moveToCategory: 'Move to category',
   manageCategories: 'Manage categories', categoryOptions: 'Category options', categoryIcon: 'Icon',
   archiveCategory: 'Archive category', unarchive: 'Unarchive', archivedCategories: 'Archived',
-  archivedCountsNote: 'Archived categories still count toward the 25 Noticas can hold.',
   categoryArchivedBanner: 'Archived. Reminders here won’t go off until you unarchive it.',
   categoryIcons: {
     home: 'Home', briefcase: 'Briefcase', cart: 'Shopping cart', book: 'Book', idea: 'Light bulb', star: 'Star',

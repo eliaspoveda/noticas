@@ -71,9 +71,10 @@ function categoryNavigationHTML(state, cat, loading = false) {
         ${categoryIconHTML(category)}<span class="category-name" data-label="${label}">${label}</span>${archived ? `<span class="sr-only">, ${t.searchArchived}</span>` : ''}
       </span></button>`;
   }).join('');
-  // A quiet row just above Settings opens the archived categories, when there are any.
-  const archivedRow = archivedCategories(state).length ? `<button type="button" id="desktop-category-archived" class="category-archived-row" data-action="category.archived"
-      aria-haspopup="dialog" data-tooltip="${t.archivedCategoriesTitle}">${icon('archive')}<span>${t.archivedCategories}</span></button>` : '';
+  // A row just above Settings opens the archived categories, when there are any. It is as quiet as New category, and
+  // shows its name the same way.
+  const archivedRow = archivedCategories(state).length ? `<button type="button" id="desktop-category-archived" class="category-add-row category-archived-row" data-action="category.archived"
+      aria-label="${t.archivedCategoriesTitle}" aria-haspopup="dialog"><span class="category-tab-content">${icon('archive')}<span class="category-name" aria-hidden="true">${t.archivedCategories}</span></span></button>` : '';
   const dialogAttrs = 'aria-haspopup="dialog" aria-controls="editor"';
   const pickerAttrs = 'class="category-picker-control" data-action="category.picker" aria-haspopup="menu" aria-expanded="false"';
   // On phones a shared category says so with the people icon before its name, which opens who it is shared with. It
@@ -449,8 +450,7 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
           ${iconButton('recoveryReminder.dismiss', t.dismissRecoveryReminder, 'close', 'aria-describedby="recovery-reminder-text"')}
         </div>
         <div id="sound-prompt" class="banner banner-question banner-wide" role="note" hidden>
-          ${icon('sound')}
-          <span id="sound-prompt-text"><strong>${t.soundPromptTitle}</strong> ${t.soundPrompt} <span class="banner-line">${t.soundPromptLater}</span></span>
+          <span id="sound-prompt-text"><strong>${icon('sound')}${t.soundPromptTitle}</strong> ${t.soundPrompt} <span class="banner-line">${t.soundPromptLater}</span></span>
           ${button('soundPrompt.on', t.soundPromptOn, null, 'banner-action', 'aria-describedby="sound-prompt-text"')}
           ${button('soundPrompt.off', t.soundPromptOff, null, 'banner-action', 'aria-describedby="sound-prompt-text"')}
         </div>
@@ -465,7 +465,7 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
           ${iconButton('notificationPrompt.dismiss', t.dismissNotificationPrompt, 'close', 'aria-describedby="notification-prompt-text"')}
         </div>
         ${isArchivedCategory(cat) && !loading ? `<div id="archived-banner" class="banner banner-question" role="note">
-          ${icon('archive')}<span id="archived-banner-text"><strong>${t.categoryArchivedTitle}</strong> ${t.categoryArchivedBanner}</span>
+          <span id="archived-banner-text"><strong>${icon('archive')}${t.categoryArchivedTitle}</strong> ${t.categoryArchivedBanner}</span>
           ${button('category.unarchive', t.unarchive, null, 'banner-action', `data-id="${cat.id}" aria-describedby="archived-banner-text"`)}
         </div>` : ''}
       </div>

@@ -158,8 +158,26 @@ export function selectColorTheme(mode, theme, origin, onSave) {
   select(mode, theme, origin, onSave);
 }
 
+// While a view transition runs, the browser sends every click to the root, whatever is under it, so a theme picked
+// while another is still revealing would be lost. Such a click ends the reveal, which leaves the new colours on screen,
+// and goes on to what is under it, as the next pick or any other control.
+function passClickThroughReveal(event) {
+  const transition = reveal;
+  if (!transition || event.target !== document.documentElement) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const { clientX: x, clientY: y } = event;
+  const forward = () => {
+    const target = document.elementFromPoint(x, y);
+    if (target && target !== document.documentElement) /** @type {HTMLElement} */ (target).click();
+  };
+  transition.skipTransition();
+  void transition.finished.then(forward, forward);
+}
+
 export function initializeTheme() {
   system = matchMedia('(prefers-color-scheme: dark)');
+  document.addEventListener('click', passClickThroughReveal, true);
   try { storage = window.localStorage; } catch { /* The theme can still change for this session. */ }
   restoreAppearance();
   system.addEventListener('change', () => {

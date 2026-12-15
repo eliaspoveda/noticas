@@ -30,12 +30,6 @@ export async function assemble(output) {
   await cp(binary, destBin);
   await chmod(destBin, 0o755);
 
-  // Keep apps/cli/bin/noticas synchronized for direct local invocation.
-  const localBin = join(root, 'apps/cli', entry);
-  await mkdir(dirname(localBin), { recursive: true });
-  await cp(binary, localBin);
-  await chmod(localBin, 0o755);
-
   const cli = JSON.parse(await readFile(join(root, 'apps/cli/package.json'), 'utf8'));
   const version = (await readFile(join(root, 'VERSION'), 'utf8')).trim();
   await writeFile(join(output, 'package.json'), `${JSON.stringify({

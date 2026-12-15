@@ -90,7 +90,7 @@ The Play bundle of the same version uses the same `versionCode`.
 
 ## Command line
 
-`noticas` reads and changes a workspace from a terminal, as one more encrypted device. It compiles to a standalone native binary with no Node.js runtime dependency. Build it from the repository root with `cargo build --release -p noticas-cli` (or `--target x86_64-unknown-linux-musl` for a static Linux binary) and place `target/release/noticas` on your `PATH`.
+`noticas` reads and changes a workspace from a terminal, as one more encrypted device. It compiles to a standalone native binary with no Node.js runtime dependency. Install it from the repository root with `npm run install:cli`, which puts it in `~/.cargo/bin` (or build a static Linux binary with `cargo build --release -p noticas-cli --target x86_64-unknown-linux-musl`). In a clone you work in, run `npm run setup` once: it also turns on the git hooks in `.githooks`, which reinstall the CLI in the background whenever a commit or pull on `main` changes Rust code, so the installed CLI and the MCP connector never fall behind the workspace format.
 
 ```sh
 noticas login

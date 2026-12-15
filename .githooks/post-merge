@@ -1,0 +1,3 @@
+#!/bin/sh
+# Keeps the installed `noticas` CLI (and so the MCP connector) in step with main, after a pull or merge.
+exec "$(git rev-parse --show-toplevel)/apps/cli/scripts/install-cli.sh" ORIG_HEAD HEAD

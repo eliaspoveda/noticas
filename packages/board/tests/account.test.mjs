@@ -195,7 +195,7 @@ test('the board opens Settings with the gear button called Settings, while the u
 });
 
 test('Settings groups preferences and data cleanly while keeping Manage categories', async () => {
-  const { settingsHTML, dateTimeHTML, appearanceHTML, backupsHTML } = await import('../src/settings.js');
+  const { settingsHTML, dateTimeHTML, appearanceHTML, backupsHTML, storagePageHTML } = await import('../src/settings.js');
   const { workspaceSpace } = await import('../src/core.js');
   const settings = settingsHTML({ haptics: false, trashCount: 2, spaceUsed: 0.1 });
   assert.match(settings, /data-action="settings\.appearance"/);
@@ -221,18 +221,28 @@ test('Settings groups preferences and data cleanly while keeping Manage categori
   const appearance = appearanceHTML();
   assert.match(appearance, /id="list-width-picker"/);
 
-  const data = backupsHTML({
-    hasRecoveryCopies: false,
-    lastExport: 'No export from this browser yet',
-    space: workspaceSpace(exampleWorkspace()),
-    completed: 1,
-    purgeable: 2,
-  });
+  const space = workspaceSpace(exampleWorkspace());
+  const data = backupsHTML({ hasRecoveryCopies: false, lastExport: 'Not yet', space });
   assert.match(data, /Data &amp; backups/);
-  assert.match(data, /data-action="backup\.export"/);
-  assert.match(data, /data-action="backup\.markdown"/);
-  assert.match(data, /data-action="backup\.restore"/);
-  assert.match(data, /data-action="backup\.googleTasks"/);
-  assert.match(data, /data-action="storage\.deleteCompleted"/);
-  assert.match(data, /data-action="storage\.emptyTrash"/);
+  // Backups, then files for other apps, then Storage, each a group of rows.
+  const order = ['backup.export', 'backup.restore', 'backup.markdown', 'backup.googleTasks', 'backup.storage']
+    .map(action => data.indexOf(`data-action="${action}"`));
+  assert.ok(order.every(at => at >= 0), 'every row is on the page');
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  assert.match(data, /<h3>Backup<\/h3>/);
+  assert.match(data, /<h3>Other apps<\/h3>/);
+  assert.match(data, /id="backup-last-export" class="settings-value">Not yet</);
+  assert.doesNotMatch(data, /data-action="backup\.recovery"/);
+  assert.match(backupsHTML({ hasRecoveryCopies: true, lastExport: '', space }), /data-action="backup\.recovery"/);
+  // The breakdown and its deletions are on Storage's own page, not here.
+  assert.doesNotMatch(data, /storage-meter|storage\.deleteCompleted|storage\.emptyTrash/);
+  assert.match(data, /class="settings-value storage-share">[^<]+%</);
+  assert.match(backupsHTML({ hasRecoveryCopies: false, lastExport: '', space: { ...space, used: 0.9 } }),
+    /class="settings-value storage-share" data-nearly-full>90%</);
+
+  const storage = storagePageHTML({ space, completed: 1, purgeable: 2 });
+  assert.match(storage, /class="storage-meter"/);
+  assert.match(storage, /data-action="storage\.deleteCompleted"/);
+  assert.match(storage, /data-action="storage\.emptyTrash"/);
+  assert.doesNotMatch(storagePageHTML({ space }), /storage-actions/);
 });

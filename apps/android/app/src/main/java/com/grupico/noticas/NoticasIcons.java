@@ -113,6 +113,7 @@ public final class NoticasIcons {
         add("sound", ShapeSpec.p("M4 9h4l5-4v14l-5-4H4z"), ShapeSpec.p("M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"));
         add("sound-off", ShapeSpec.p("M4 9h4l5-4v14l-5-4H4z"), ShapeSpec.p("m16.5 9.5 5 5m0-5-5 5"));
         add("download", ShapeSpec.p("M12 4v11m-5-5 5 5 5-5M5 20h14"));
+        add("upload", ShapeSpec.p("M12 15V4M7 9l5-5 5 5M5 20h14"));
 
         // Category icons (clock, sun and moon are registered above). People is drawn for the shared mark only: it is no
         // longer a category icon.

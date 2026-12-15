@@ -1093,7 +1093,9 @@ public final class MainActivity extends Activity
 
     private void buildTopBar(boolean tabletMode, JSONArray cats, String activeCatId, String activeCatName) {
         StringBuilder sig = new StringBuilder();
-        sig.append(tabletMode).append('|').append(palette.id).append('|').append(activeCatId).append('|').append(activeCatName);
+        boolean sharedCat = currentCategory != null && !currentCategory.optString("sharedCategoryId").isEmpty();
+        sig.append(tabletMode).append('|').append(palette.id).append('|').append(activeCatId).append('|').append(activeCatName)
+                .append('|').append(sharedCat);
         if (tabletMode && cats != null) {
             for (int i = 0; i < cats.length(); i++) {
                 JSONObject c = cats.optJSONObject(i);
@@ -1177,6 +1179,22 @@ public final class MainActivity extends Activity
             topBar.setMinimumHeight(UiStyle.dp(this, 52));
             topBar.setPadding(UiStyle.dp(this, 12), UiStyle.dp(this, 2), UiStyle.dp(this, 8), 0);
 
+            // A shared category says so with the people icon just before its name, which opens who it is shared with.
+            // The icon's left edge sits where the name starts otherwise, and the name moves along after it.
+            if (sharedCat) {
+                JSONObject sharedCategory = currentCategory;
+                NoticasIcons.IconView people = new NoticasIcons.IconView(this, "people", 18f, palette.muted);
+                people.setContentDescription("Shared category");
+                people.setBackground(UiStyle.pressedSquare(palette));
+                people.setOnClickListener(v -> {
+                    if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    openCategorySharing(sharedCategory);
+                });
+                LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(UiStyle.dp(this, 32), UiStyle.dp(this, 44));
+                plp.leftMargin = UiStyle.dp(this, 5);
+                topBar.addView(people, plp);
+            }
+
             TextView heading = new TextView(this);
             heading.setText(activeCatName);
             heading.setTypeface(fonts.bold);
@@ -1185,7 +1203,7 @@ public final class MainActivity extends Activity
             heading.setSingleLine(true);
             heading.setEllipsize(TextUtils.TruncateAt.END);
             heading.setGravity(Gravity.CENTER_VERTICAL);
-            heading.setPadding(UiStyle.dp(this, 12), 0, UiStyle.dp(this, 8), 0);
+            heading.setPadding(UiStyle.dp(this, sharedCat ? 2 : 12), 0, UiStyle.dp(this, 8), 0);
             heading.setOnLongClickListener(v -> {
                 if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
                 onManageCategories();

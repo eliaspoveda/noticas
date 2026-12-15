@@ -516,7 +516,7 @@ export function searchResultsHTML(results) {
     <button type="button" class="search-result" data-action="search.open" data-id="${task.id}" data-category-id="${category.id}">
       <span class="search-result-title">${task.title ? searchHighlightHTML(task.title.normalize(), titleMatches) : e(itemName(task))}</span>
       ${excerpt ? `<span class="search-result-excerpt">${searchHighlightHTML(excerpt, excerptMatches)}</span>` : ''}
-      <span class="search-result-meta">${e(category.name)} <span aria-hidden="true">›</span> ${e(list.name)}${task.done ? ` · ${t.searchCompleted}` : ''}${isArchivedCategory(category) ? ` · ${t.searchArchived}` : ''}</span>
+      <span class="search-result-meta">${isArchivedCategory(category) ? `<span class="search-result-archived" title="${e(t.searchArchived)}">${icon('archive')}<span class="sr-only">${e(t.searchArchived)}</span></span>` : ''}${e(category.name)} <span aria-hidden="true">›</span> ${e(list.name)}${task.done ? ` · ${t.searchCompleted}` : ''}</span>
     </button>
   </li>`).join('');
 }

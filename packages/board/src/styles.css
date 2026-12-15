@@ -1112,6 +1112,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-result-title { font-weight:600; line-height:1.4 }
 .search-result-meta,.search-result-excerpt { color:var(--muted); font-size:var(--text-sm); line-height:1.4 }
 .search-result-meta { font-size:var(--text-xs) }
+/* A result from an archived category is marked by the archive icon before its category. */
+.search-result-archived>svg { width:14px; height:14px; margin-inline-end:4px; vertical-align:-3px }
 .search-result-excerpt { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
 .search-result mark {
   color:var(--search-match-ink); background:var(--search-match-fill); border-radius:0

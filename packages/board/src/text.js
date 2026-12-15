@@ -486,7 +486,7 @@ export const copy = {
   discardRefusedBody: 'It couldn’t be saved, so discarding it loses what you typed.',
   discardTaskTitle: 'Discard current task?', discardNoteTitle: 'Discard current note?', discardTaskBody: 'Are you sure that you want to discard the current draft?', discardTask: 'Discard',
   addImage: 'Add image', takePhoto: 'Take photo', chooseImages: 'Choose images', removeImage: 'Remove image', imageRemoveShort: 'Remove', imageEditShort: 'Edit', imageRemoved: 'Image removed.', undoRemoveImage: 'Undo remove image', imageRestored: 'Image restored.', imageAdded: 'Image added.', imageViewer: 'Image',
-  editImage: 'Edit image', imageEdited: 'Image saved.', imageEditor: 'Edit image', rotateImage: 'Rotate left', cropImage: 'Crop', drawOnImage: 'Draw',
+  editImage: 'Edit image', imageEdited: 'Image saved.', imageEditor: 'Edit image', rotateImage: 'Rotate left', cropImage: 'Crop', applyCrop: 'Apply crop', drawOnImage: 'Draw',
   undoImageEdit: 'Undo', saveImage: 'Save', penColor: 'Pen colour', imageSaving: 'Saving…',
   penRed: 'Red', penYellow: 'Yellow', penGreen: 'Green', penBlue: 'Blue', penBlack: 'Black', penWhite: 'White',
   dropNewTask: 'New task', dropNewNote: 'New note', dropOnTask: 'Add to this task', dropOnNote: 'Add to this note',

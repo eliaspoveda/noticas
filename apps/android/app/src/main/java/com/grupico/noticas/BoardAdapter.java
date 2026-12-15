@@ -1769,7 +1769,23 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         }
 
         private View buildImageStrip(Context ctx, String taskId, String listSharedId, JSONArray images, int heightDp, float alpha) {
-            LinearLayout strip = new LinearLayout(ctx);
+            int total = images.length();
+            // One image keeps its own shape until it would be taller than the crop. It is measured at that height
+            // from the start, so the row doesn't settle a frame after it scrolls into view.
+            JSONObject only = total == 1 ? images.optJSONObject(0) : null;
+            double iw = only != null ? only.optDouble("width", 0) : 0, ih = only != null ? only.optDouble("height", 0) : 0;
+            int max = UiStyle.dp(ctx, heightDp);
+            LinearLayout strip = new LinearLayout(ctx) {
+                @Override
+                protected void onMeasure(int widthSpec, int heightSpec) {
+                    int w = MeasureSpec.getSize(widthSpec);
+                    if (iw > 0 && ih > 0 && w > 0) {
+                        int h = (int) Math.min(max, Math.round(w * ih / iw));
+                        heightSpec = MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY);
+                    }
+                    super.onMeasure(widthSpec, heightSpec);
+                }
+            };
             strip.setOrientation(LinearLayout.HORIZONTAL);
             strip.setAlpha(alpha);
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
@@ -1777,7 +1793,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             slp.topMargin = UiStyle.dp(ctx, 6);
             strip.setLayoutParams(slp);
 
-            int total = images.length();
             int shown = Math.min(total, 3);
             int gap = UiStyle.dp(ctx, 4);
 
@@ -1826,22 +1841,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
                 if (i > 0) tlp.leftMargin = gap;
                 strip.addView(tile, tlp);
-            }
-            // One image keeps its own shape until it would be taller than the crop.
-            JSONObject only = total == 1 ? images.optJSONObject(0) : null;
-            double iw = only != null ? only.optDouble("width", 0) : 0, ih = only != null ? only.optDouble("height", 0) : 0;
-            if (iw > 0 && ih > 0) {
-                int max = UiStyle.dp(ctx, heightDp);
-                strip.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-                    int w = r - l;
-                    if (w <= 0) return;
-                    int h = (int) Math.min(max, Math.round(w * ih / iw));
-                    ViewGroup.LayoutParams lp = v.getLayoutParams();
-                    if (lp.height != h) {
-                        lp.height = h;
-                        v.post(() -> v.setLayoutParams(lp));
-                    }
-                });
             }
             return strip;
         }

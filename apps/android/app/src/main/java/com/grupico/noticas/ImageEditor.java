@@ -106,9 +106,24 @@ final class ImageEditor {
         LinearLayout colors = new LinearLayout(ctx);
         colors.setOrientation(LinearLayout.HORIZONTAL);
         colors.setGravity(Gravity.CENTER_VERTICAL);
+        // The pen's colours and, while cropping, in their place, a button that cuts the picture and goes back to drawing.
+        FrameLayout toolOptions = new FrameLayout(ctx);
+        toolOptions.addView(colors, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 44), Gravity.CENTER));
+        TextView applyCrop = new TextView(ctx);
+        applyCrop.setText("Apply crop");
+        applyCrop.setTypeface(fonts.semiBold);
+        applyCrop.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        applyCrop.setTextColor(0xFF000000);
+        applyCrop.setGravity(Gravity.CENTER);
+        applyCrop.setPadding(UiStyle.dp(ctx, 16), 0, UiStyle.dp(ctx, 16), 0);
+        GradientDrawable applyBg = new GradientDrawable();
+        applyBg.setColor(0xFFFFFFFF);
+        applyBg.setCornerRadius(UiStyle.dp(ctx, 4));
+        applyCrop.setBackground(applyBg);
+        toolOptions.addView(applyCrop, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 40), Gravity.CENTER));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 44));
         clp.leftMargin = UiStyle.dp(ctx, 12);
-        footer.addView(colors, clp);
+        footer.addView(toolOptions, clp);
         View[] swatches = new View[PEN_COLORS.length];
         Runnable showColors = () -> {
             for (int i = 0; i < swatches.length; i++) {
@@ -150,12 +165,16 @@ final class ImageEditor {
             draw.setBackground(editor.cropping ? null : pressed(ctx));
             // Kept in its place while cropping, so the tools don't move under the finger.
             colors.setVisibility(editor.cropping ? View.INVISIBLE : View.VISIBLE);
+            applyCrop.setVisibility(editor.cropping ? View.VISIBLE : View.GONE);
+            applyCrop.setEnabled(editor.isCropped());
+            applyCrop.setAlpha(editor.isCropped() ? 1f : 0.4f);
         };
         editor.onChange = refresh;
         undo.setOnClickListener(v -> editor.undo());
         rotate.setOnClickListener(v -> editor.rotateLeft());
         crop.setOnClickListener(v -> editor.setCropping(true));
         draw.setOnClickListener(v -> editor.setCropping(false));
+        applyCrop.setOnClickListener(v -> editor.setCropping(false));
         save.setOnClickListener(v -> {
             editor.applyCrop();
             if (!editor.canUndo()) {
@@ -220,7 +239,7 @@ final class ImageEditor {
 
         boolean changed() { return canUndo() || isCropped(); }
 
-        private boolean isCropped() {
+        boolean isCropped() {
             return crop.left > 0.001f || crop.top > 0.001f || crop.right < 0.999f || crop.bottom < 0.999f;
         }
 

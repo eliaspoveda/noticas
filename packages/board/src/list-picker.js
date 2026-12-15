@@ -35,6 +35,8 @@ export function attachListPicker({ picker, trigger, groups, currentId, choose, d
     choices.innerHTML = listChoicesHTML(groups(), currentId());
     trigger.setAttribute('aria-expanded', 'true');
     picker.showModal();
+    // The order stays as it is; the current list starts in the middle of the picker where the list allows.
+    choices.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'center' });
   }, { signal });
   picker.addEventListener('close', () => trigger.setAttribute('aria-expanded', 'false'), { signal });
   dismissOnBackdrop(picker, () => picker.close(), () => true);

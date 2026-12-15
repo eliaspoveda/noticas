@@ -3026,12 +3026,61 @@ final class SettingsAndScreens {
     // 2. MANAGE CATEGORIES (in Settings + standalone slide-up) & 50-ICON EDITOR
     // =========================================================================
 
-    static void showCategoryManagerSlideUp(Context ctx, Host host) {
-        showCategoryManagerSlideUp(ctx, host, false);
+    /**
+     * The archived categories on a screen of their own, reached from the bar's More menu and from Manage categories
+     * (the web's archived view of the category manager). Opening one closes this screen and `closeParent`'s.
+     */
+    static void showArchivedCategories(Context ctx, Host host, Runnable closeParent) {
+        ThemePalette p = host.palette();
+        UiStyle.Fonts fonts = host.fonts();
+        Dialog dlg = UiStyle.createFullScreenDialog(ctx, p.background, WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        LinearLayout shell = buildSettingsPageShell(ctx, host, "Archived categories", true, dlg::dismiss, dlg::dismiss);
+        ScrollView scroll = new ScrollView(ctx);
+        LinearLayout body = new LinearLayout(ctx);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(UiStyle.dp(ctx, 20), 0, UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
+        scroll.addView(body);
+        Runnable close = () -> {
+            dlg.dismiss();
+            if (closeParent != null) closeParent.run();
+        };
+        Runnable render = () -> {
+            body.removeAllViews();
+            JSONArray cats = host.currentBoard() != null ? host.currentBoard().optJSONArray("categories") : null;
+            boolean first = true;
+            for (int i = 0; cats != null && i < cats.length(); i++) {
+                JSONObject c = cats.optJSONObject(i);
+                if (!ArchivedCategories.isArchived(c)) continue;
+                LinearLayout row = new LinearLayout(ctx);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setMinimumHeight(UiStyle.dp(ctx, 52));
+                row.setPadding(0, UiStyle.dp(ctx, 6), 0, UiStyle.dp(ctx, 6));
+                bindArchivedRow(ctx, host, row, c, first, close, () -> {});
+                body.addView(row);
+                first = false;
+            }
+            if (first) {
+                TextView none = new TextView(ctx);
+                none.setText("No archived categories.");
+                none.setTypeface(fonts.regular);
+                none.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                none.setTextColor(p.muted);
+                none.setPadding(0, UiStyle.dp(ctx, 8), 0, 0);
+                body.addView(none);
+            }
+        };
+        render.run();
+        // Unarchiving or deleting one redraws the screen once the core has answered.
+        Runnable onBoard = render;
+        host.watchBoard(onBoard);
+        shell.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        dlg.setContentView(shell);
+        dlg.setOnDismissListener(d -> host.unwatchBoard(onBoard));
+        UiStyle.show(dlg);
     }
 
-    /** With `archived`, it opens at the archived categories, as the bar's More menu and the web's Archived row do. */
-    static void showCategoryManagerSlideUp(Context ctx, Host host, boolean archived) {
+    static void showCategoryManagerSlideUp(Context ctx, Host host) {
         ThemePalette p = host.palette();
         final Runnable[] slideDown = new Runnable[1];
         Dialog dlg = UiStyle.createFullScreenDialog(ctx, p.background, WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -3041,11 +3090,9 @@ final class SettingsAndScreens {
         final Runnable[] render = new Runnable[1];
         // It redraws once the core has answered a change, not on a guess at how long that takes.
         final boolean[] awaiting = {false};
-        final boolean[] atArchived = {archived};
         render[0] = () -> {
             bodyHost.removeAllViews();
-            bodyHost.addView(buildCategoryManagerBody(ctx, host, dlg::dismiss, () -> awaiting[0] = true, atArchived[0]));
-            atArchived[0] = false;
+            bodyHost.addView(buildCategoryManagerBody(ctx, host, dlg::dismiss, () -> awaiting[0] = true));
         };
         render[0].run();
         Runnable onBoard = () -> {
@@ -3108,7 +3155,7 @@ final class SettingsAndScreens {
         LinearLayout shell = buildSettingsPageShell(ctx, host, "Manage categories", true,
                 () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
         shell.addView(buildCategoryManagerBody(ctx, host, dlg::dismiss,
-                () -> afterBoardChange(host, () -> renderSettingsTop(ctx, host, container, stack, dlg, 0)), false),
+                () -> afterBoardChange(host, () -> renderSettingsTop(ctx, host, container, stack, dlg, 0))),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         return shell;
     }
@@ -3195,12 +3242,12 @@ final class SettingsAndScreens {
         row.addView(del, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
     }
 
-    // The rows of Manage categories: the categories in use, which reorder, then, when there are any, a heading and
-    // the archived ones, which open, unarchive or delete (app.js renderCategoryManager).
-    private static final int ROW_CATEGORY = 0, ROW_ARCHIVED_HEADING = 1, ROW_ARCHIVED = 2;
+    // The rows of Manage categories: the categories in use, which reorder, then, when there are any archived ones, a
+    // row that leads to them (app.js renderCategoryManager).
+    private static final int ROW_CATEGORY = 0, ROW_ARCHIVED_LINK = 1;
 
     private static View buildCategoryManagerBody(
-            Context ctx, Host host, Runnable closeParent, Runnable refreshSelf, boolean atArchived) {
+            Context ctx, Host host, Runnable closeParent, Runnable refreshSelf) {
         ThemePalette p = host.palette();
         UiStyle.Fonts fonts = host.fonts();
 
@@ -3226,32 +3273,42 @@ final class SettingsAndScreens {
         RecyclerView.Adapter<RecyclerView.ViewHolder> adapter = new RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             @Override
             public int getItemViewType(int position) {
-                if (position < items.size()) return ROW_CATEGORY;
-                return position == items.size() ? ROW_ARCHIVED_HEADING : ROW_ARCHIVED;
+                return position < items.size() ? ROW_CATEGORY : ROW_ARCHIVED_LINK;
             }
 
             @NonNull
             @Override
             public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-                if (viewType == ROW_ARCHIVED_HEADING) {
-                    // .archived-categories: a line above, then the heading.
-                    LinearLayout head = new LinearLayout(ctx);
-                    head.setOrientation(LinearLayout.VERTICAL);
-                    head.setPadding(0, UiStyle.dp(ctx, 20), 0, UiStyle.dp(ctx, 4));
+                if (viewType == ROW_ARCHIVED_LINK) {
+                    // .archived-categories-link: a quiet row under a line, leading to the archived categories.
+                    LinearLayout link = new LinearLayout(ctx);
+                    link.setOrientation(LinearLayout.HORIZONTAL);
+                    link.setGravity(Gravity.CENTER_VERTICAL);
+                    link.setMinimumHeight(UiStyle.dp(ctx, 52));
+                    link.setPadding(UiStyle.dp(ctx, 4), 0, UiStyle.dp(ctx, 4), 0);
                     android.graphics.drawable.LayerDrawable bg = new android.graphics.drawable.LayerDrawable(
-                            new android.graphics.drawable.Drawable[]{new ColorDrawable(p.background), new ColorDrawable(p.line)});
+                            new android.graphics.drawable.Drawable[]{pressedBackground(p), new ColorDrawable(p.line)});
                     bg.setLayerGravity(1, Gravity.TOP);
                     bg.setLayerHeight(1, UiStyle.dp(ctx, 1));
-                    head.setBackground(bg);
-                    TextView title = new TextView(ctx);
-                    title.setText("Archived");
-                    title.setTypeface(fonts.semiBold);
-                    title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-                    title.setTextColor(p.foreground);
-                    head.addView(title);
-                    head.setLayoutParams(new RecyclerView.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                    return new RecyclerView.ViewHolder(head) {};
+                    link.setBackground(bg);
+                    NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, "archive", 18f, p.muted);
+                    LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
+                    ilp.rightMargin = UiStyle.dp(ctx, 10);
+                    link.addView(ic, ilp);
+                    TextView label = new TextView(ctx);
+                    label.setText("Archived categories");
+                    label.setTypeface(fonts.regular);
+                    label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+                    label.setTextColor(p.muted);
+                    link.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    link.addView(new NoticasIcons.IconView(ctx, "chevron-right", 18f, p.muted),
+                            new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20)));
+                    link.setOnClickListener(v -> showArchivedCategories(ctx, host, closeParent));
+                    RecyclerView.LayoutParams llp = new RecyclerView.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    llp.topMargin = UiStyle.dp(ctx, 12);
+                    link.setLayoutParams(llp);
+                    return new RecyclerView.ViewHolder(link) {};
                 }
                 // .managed-categories li: 52px min, 6px padding, 8px gaps, a 1px --line above all but the first.
                 LinearLayout row = new LinearLayout(ctx);
@@ -3266,13 +3323,7 @@ final class SettingsAndScreens {
 
             @Override
             public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
-                int type = getItemViewType(position);
-                if (type == ROW_ARCHIVED_HEADING) return;
-                if (type == ROW_ARCHIVED) {
-                    bindArchivedRow(ctx, host, (LinearLayout) holder.itemView, archived.get(position - items.size() - 1),
-                            position == items.size() + 1, closeParent, refreshSelf);
-                    return;
-                }
+                if (getItemViewType(position) == ROW_ARCHIVED_LINK) return;
                 JSONObject cat = items.get(position);
                 LinearLayout row = (LinearLayout) holder.itemView;
                 row.removeAllViews();
@@ -3370,10 +3421,9 @@ final class SettingsAndScreens {
             }
 
             @Override
-            public int getItemCount() { return items.size() + (archived.isEmpty() ? 0 : 1 + archived.size()); }
+            public int getItemCount() { return items.size() + (archived.isEmpty() ? 0 : 1); }
         };
         rv.setAdapter(adapter);
-        if (atArchived && !archived.isEmpty()) rv.post(() -> rv.scrollToPosition(adapter.getItemCount() - 1));
 
         ItemTouchHelper ith = new ItemTouchHelper(new ItemTouchHelper.SimpleCallback(
                 ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0) {

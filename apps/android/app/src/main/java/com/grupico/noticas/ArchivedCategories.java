@@ -74,8 +74,4 @@ final class ArchivedCategories {
                 : (reminders == 1 ? "1 reminder" : reminders + " reminders") + " won’t go off while it’s archived. ";
         return "“" + name + "” archived. " + paused + "Find it in Manage categories.";
     }
-
-    static String countLabel(int n) {
-        return "Archived (" + n + ")";
-    }
 }

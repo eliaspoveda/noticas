@@ -408,7 +408,7 @@ final class PopoverMenus {
         footer.setPadding(0, 0, 0, UiStyle.dp(ctx, 8));
         // Archived categories are a tap away from the bar's More menu, as from the web's sidebar.
         if (archivedCount > 0) {
-            footer.addView(menuRow(ctx, p, fonts, "archive", 17f, ArchivedCategories.countLabel(archivedCount),
+            footer.addView(menuRow(ctx, p, fonts, "archive", 17f, "Archived",
                     p.foreground, true, false, false, v -> {
                         if (holder[0] != null) holder[0].dismiss();
                         onArchived.run();

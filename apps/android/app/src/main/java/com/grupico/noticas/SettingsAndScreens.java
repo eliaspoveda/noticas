@@ -3364,13 +3364,11 @@ final class SettingsAndScreens {
         root.addView(title);
 
         final int bodyMax = UiStyle.dp(ctx, 390);
-        // The body never pushes the actions under the keyboard: bodyCap is lowered to what fits above it (below).
-        final int[] bodyCap = {bodyMax};
         ScrollView bodyScroll = new ScrollView(ctx) {
             @Override
             protected void onMeasure(int widthSpec, int heightSpec) {
                 int avail = MeasureSpec.getSize(heightSpec);
-                int cap = MeasureSpec.getMode(heightSpec) == MeasureSpec.UNSPECIFIED ? bodyCap[0] : Math.min(bodyCap[0], avail);
+                int cap = MeasureSpec.getMode(heightSpec) == MeasureSpec.UNSPECIFIED ? bodyMax : Math.min(bodyMax, avail);
                 super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST));
             }
         };
@@ -3458,7 +3456,8 @@ final class SettingsAndScreens {
             }
         });
 
-        root.addView(bodyScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // The body alone gives way when the room is short, so the heading and the actions always show in full.
+        root.addView(bodyScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         root.addView(UiStyle.lineView(ctx, p.selection), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 1)));
 
         LinearLayout actions = new LinearLayout(ctx);
@@ -3518,37 +3517,31 @@ final class SettingsAndScreens {
             return true;
         });
 
-        d.setContentView(root);
+        // The window fills the screen and the box sits at its top, within the room the status bar and the keyboard
+        // leave (applied as padding below), so Cancel and Create stay in view whatever the keyboard's height.
+        FrameLayout frame = new FrameLayout(ctx);
+        root.setClickable(true);
+        frame.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
+        final int edgeGap = UiStyle.dp(ctx, 13);
+        frame.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                    | android.view.WindowInsets.Type.displayCutout());
+            android.graphics.Insets ime = insets.getInsets(android.view.WindowInsets.Type.ime());
+            v.setPadding(0, bars.top + edgeGap, 0, Math.max(bars.bottom, ime.bottom) + edgeGap);
+            return android.view.WindowInsets.CONSUMED;
+        });
+        d.setContentView(frame);
         d.setCanceledOnTouchOutside(false);
         Window w = d.getWindow();
         if (w != null) {
             // It sits near the top so the keyboard never covers it (--category-dialog-top).
-            w.setLayout(dialogW, ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.setLayout(dialogW, ViewGroup.LayoutParams.MATCH_PARENT);
             w.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-            WindowManager.LayoutParams wlp = w.getAttributes();
-            wlp.y = UiStyle.dp(ctx, 13);
-            w.setAttributes(wlp);
+            w.setDecorFitsSystemWindows(false);
             w.setBackgroundDrawable(new ColorDrawable(0x00000000));
             w.setDimAmount(0.45f);
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
                     | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-            // With the keyboard up, the icons scroll in what is left between the name and the actions, so Cancel and
-            // Create stay in view a gap above the keyboard, as the web's dialog does.
-            final View decor = w.getDecorView();
-            final android.graphics.Rect visible = new android.graphics.Rect();
-            final int[] onScreen = new int[2];
-            final int keyboardGap = UiStyle.dp(ctx, 13);
-            final int minBody = UiStyle.dp(ctx, 120);
-            decor.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
-                if (!root.isLaidOut()) return;
-                decor.getWindowVisibleDisplayFrame(visible);
-                root.getLocationOnScreen(onScreen);
-                int room = visible.bottom - keyboardGap - onScreen[1] - (root.getHeight() - bodyScroll.getHeight());
-                int cap = Math.max(minBody, Math.min(bodyMax, room));
-                if (cap == bodyCap[0]) return;
-                bodyCap[0] = cap;
-                bodyScroll.requestLayout();
-            });
         }
         // Cancel, Back or a tap outside closes it, asking first when a new category's name was typed.
         final boolean[] confirming = {false};
@@ -3568,6 +3561,8 @@ final class SettingsAndScreens {
             return true;
         });
         cancel.setOnClickListener(v -> tryClose.run());
+        // The window is the screen's height: a tap in it but off the box is a tap outside.
+        frame.setOnClickListener(v -> tryClose.run());
         if (w != null) {
             w.getDecorView().setOnTouchListener((v, ev) -> {
                 if (ev.getAction() == android.view.MotionEvent.ACTION_OUTSIDE

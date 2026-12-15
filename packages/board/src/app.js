@@ -3698,7 +3698,8 @@ function removeEntity(kind, id, returnTo) {
   // A shared list can't go to the trash with its category: what happens to each is asked first.
   // Without them, the model's refusal says why.
   if (kind === 'category' && shared && cat.lists.some(isSharedList)) return confirmDeleteSharedCategory(cat.id, returnTo, doRemove);
-  if (kind === 'list' ? list.tasks.length === 0 : cat.lists.length === 0) return doRemove();
+  // An empty list goes at once, with Undo; a category always asks, even with no lists, as it is bigger to lose.
+  if (kind === 'list' && list.tasks.length === 0) return doRemove();
   const description = `<p class="dialog-description">${p.deleteScope(kind, cat.lists.length, itemCounts(kind === 'category' ? cat.lists : [list]))}</p>`;
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
     <button type="button" class="danger-button" id="confirm-delete">${t.delete}</button>`;

@@ -3215,12 +3215,13 @@ final class SettingsAndScreens {
                     };
                     JSONArray ls = cat.optJSONArray("lists");
                     int lists = ls != null ? ls.length() : 0;
-                    if (lists == 0) { remove.run(); return; }
+                    // A category always asks, even with no lists, as the web app does.
                     int[] items = new int[2];
                     for (int k = 0; k < lists; k++) TaskOrder.addItemCounts(ls.optJSONObject(k), items);
                     UiStyle.showConfirmDialog(ctx, p, fonts,
                             "Delete category “" + cat.optString("name") + "”?",
-                            "This will remove the category, its " + lists + (lists == 1 ? " list" : " lists") + ", and "
+                            lists == 0 ? "This will remove the category. You can undo this deletion."
+                                    : "This will remove the category, its " + lists + (lists == 1 ? " list" : " lists") + ", and "
                                     + TaskOrder.countWords(items[0], items[1]) + ". You can undo this deletion.",
                             "Cancel", "Delete", true, remove);
                 });

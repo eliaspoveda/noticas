@@ -296,18 +296,35 @@ test('the original Completed section stays available while its last task is drag
   } finally { f.cleanup(); }
 });
 
-test('a closed Completed section counts the tasks it has not drawn, and a dropped task goes in at their top', () => {
+test('an open Completed section counts the tasks it has not drawn, and a task dropped on its header goes in at their top', () => {
+  const f = fixture();
+  try {
+    const [, list] = f.board.lists;
+    list.section.dataset.undrawn = '7';
+    list.section.open = true;
+    f.pointer('a1');
+    f.doc.emit('pointermove', { pointerId: 1, clientX: 360, clientY: list.section.getBoundingClientRect().top + 20 });
+    assert.deepEqual(list.completed.children, [f.elements.get('a1')]);
+    assert.equal(list.section.querySelector('.completed-label').textContent, 'Completed tasks (8)');
+    f.doc.emit('pointerup', { pointerId: 1, clientX: 360, clientY: list.section.getBoundingClientRect().top + 20 });
+    assert.deepEqual(f.commits, [['a1', 'a', 'b', 0, true, null]]);
+  } finally { f.cleanup(); }
+});
+
+test('a task held over a closed Completed section stays open, and is not completed when dropped there', () => {
   const f = fixture();
   try {
     const [, list] = f.board.lists;
     list.section.dataset.undrawn = '7';
     f.pointer('a1');
-    f.doc.emit('pointermove', { pointerId: 1, clientX: 360, clientY: list.section.getBoundingClientRect().top + 20 });
-    assert.deepEqual(list.completed.children, [f.elements.get('a1')]);
-    assert.equal(list.section.querySelector('.completed-label').textContent, 'Completed tasks (8)');
+    const y = list.section.getBoundingClientRect().top + 20;
+    f.doc.emit('pointermove', { pointerId: 1, clientX: 360, clientY: y });
+    assert.deepEqual(list.completed.children, []);
+    assert.equal(f.elements.get('a1').parentElement, list.active);
     assert.equal(list.section.open, false);
-    f.doc.emit('pointerup', { pointerId: 1, clientX: 360, clientY: list.section.getBoundingClientRect().top + 20 });
-    assert.deepEqual(f.commits, [['a1', 'a', 'b', 0, true, null]]);
+    f.doc.emit('pointerup', { pointerId: 1, clientX: 360, clientY: y });
+    assert.equal(f.commits.length, 1);
+    assert.equal(f.commits[0][4], false);
   } finally { f.cleanup(); }
 });
 
@@ -347,16 +364,14 @@ test('the task-sized gap follows the exact slot across status groups', () => {
     const after = element => element.getBoundingClientRect().top + 65;
     const completedOrder = () => destination.completed.children.map(element => element.dataset.task);
 
-    // A pointer over a closed Completed section leaves it closed: its header lights up and the card goes in at the top.
+    // A pointer over a closed Completed section leaves it closed and the card out of it.
     f.pointer('a1');
     move(360, 185);
     assert.equal(destination.section.open, false);
-    assert.equal(destination.section.classList.contains('completed-drop-target'), true);
-    assert.deepEqual(completedOrder(), ['a1', 'b1', 'a3']);
+    assert.deepEqual(completedOrder(), ['b1', 'a3']);
     assert.equal(gap.classList.contains('task-drop-placeholder'), true);
     f.key('Escape');
     assert.equal(destination.section.open, false);
-    assert.equal(destination.section.classList.contains('completed-drop-target'), false);
     assert.deepEqual(completedOrder(), ['b1', 'a3']);
     assert.deepEqual(f.order()[0], ['a1', 'a2']);
     assert.equal(f.commits.length, 0);

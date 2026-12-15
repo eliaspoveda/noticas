@@ -1721,8 +1721,7 @@ body.category-manager-open #desktop-category-manage,
   :is(.task:not(.task-drop-placeholder,.task-completing),.completed-toggle,.list-reorder-row):hover,
 :where(.mouse-hover) .task:not([data-parent-task],.task-drop-placeholder,.task-completing):hover
   ~.task[data-parent-task]:not(.task:not([data-parent-task]):hover~.task:not([data-parent-task])~*),
-.task:is(.task-editing,.task-menu-open,.task-delete-held),
-.completed-drop-target>.completed-toggle {
+.task:is(.task-editing,.task-menu-open,.task-delete-held) {
   --hover-highlight-opacity:1
 }
 /* Rows passing under a still pointer while a list scrolls, or while its tasks settle after a deletion, don't light up;
@@ -1770,12 +1769,11 @@ body.category-manager-open #desktop-category-manage,
   color:var(--quiet-icon); font-size:var(--text-md); cursor:pointer;
   transition:color var(--duration-fast)
 }
-/* As quiet as List options and Add task so the open tasks lead the list; the card keeps its colour, and pointing at,
-   focusing or holding a dragged task over the heading lights its triangle and label. */
+/* As quiet as List options and Add task so the open tasks lead the list; the card keeps its colour, and pointing at
+   or focusing the heading lights its triangle and label. */
 :where(.mouse-hover) .completed-toggle:hover { color:var(--task-ink) }
 :where(.mouse-hover :is(.scrolling,.layout-settling)) .completed-toggle:hover { color:var(--quiet-icon) }
-:where(:root:not(.pointer-focus)) .completed-toggle:focus-visible,
-.completed-drop-target>.completed-toggle { color:var(--task-ink) }
+:where(:root:not(.pointer-focus)) .completed-toggle:focus-visible { color:var(--task-ink) }
 .completed-toggle:focus-visible { outline-offset:-2px }
 .completed-toggle::-webkit-details-marker { display:none }
 .completed-toggle::before {

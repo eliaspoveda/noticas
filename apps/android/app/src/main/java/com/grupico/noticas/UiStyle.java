@@ -72,14 +72,14 @@ final class UiStyle {
     /**
      * Text as the WebView drew it: glyph advances unrounded (JetBrains Mono's 0.6em), so lines hold what the old app's
      * did and wrap in the same places. Android otherwise rounds each advance to a whole pixel, 23px for 23.4px at 13px
-     * on a 3x screen, and fits about one more character in every 50. Applied to each text view of a window as it is
-     * laid out.
+     * on a 3x screen, and fits about one more character in every 50. Applied before a frame is drawn (cancelling the
+     * draw if any view still needed it so it re-measures first), and eagerly when list rows are bound.
      */
     static final int EXACT_TEXT = Paint.LINEAR_TEXT_FLAG | Paint.SUBPIXEL_TEXT_FLAG;
 
     static void exactText(View root) {
         applyExactText(root);
-        root.getViewTreeObserver().addOnGlobalLayoutListener(() -> applyExactText(root));
+        root.getViewTreeObserver().addOnPreDrawListener(() -> !applyExactText(root));
     }
 
     static void exactPaint(Paint paint) {
@@ -87,22 +87,30 @@ final class UiStyle {
         paint.setFlags(paint.getFlags() | EXACT_TEXT);
     }
 
-    private static void applyExactText(View v) {
+    static boolean applyExactText(View v) {
         if (v instanceof android.widget.TextView) {
             android.widget.TextView t = (android.widget.TextView) v;
             int flags = t.getPaintFlags();
             if ((flags & EXACT_TEXT) != EXACT_TEXT) {
                 t.getPaint().setHinting(Paint.HINTING_OFF);
                 t.setPaintFlags(flags | EXACT_TEXT);
+                return true;
             }
+            return false;
         } else if (v instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) v;
-            for (int i = 0, n = g.getChildCount(); i < n; i++) applyExactText(g.getChildAt(i));
+            boolean changed = false;
+            for (int i = 0, n = g.getChildCount(); i < n; i++) {
+                if (applyExactText(g.getChildAt(i))) changed = true;
+            }
+            return changed;
         }
+        return false;
     }
 
     /** CSS line boxes: every line, the first and last too, takes the line height in dp, its text in the middle. */
     static void cssLines(android.widget.TextView t, float lineHeightDp) {
+        applyExactText(t);
         float px = lineHeightDp * t.getResources().getDisplayMetrics().density;
         t.setIncludeFontPadding(false);
         Paint.FontMetrics fm = t.getPaint().getFontMetrics();

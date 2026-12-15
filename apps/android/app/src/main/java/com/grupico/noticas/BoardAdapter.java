@@ -361,11 +361,13 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         if (tabletMode) {
             h.tabletHead.setVisibility(View.VISIBLE);
             bindTabletHeader(ctx, h.tabletHead, listId, listName, isShared);
+            UiStyle.applyExactText(h.tabletHead);
             h.rv.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 24));
         } else if (listId.equals(renamingListId)) {
             h.tabletHead.setVisibility(View.VISIBLE);
             if (!inPlacePayload || renameField == null || !renameField.isAttachedToWindow()) {
                 bindRenameHead(ctx, h.tabletHead, listName);
+                UiStyle.applyExactText(h.tabletHead);
             }
             h.rv.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 96));
         } else {
@@ -1243,9 +1245,11 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             if (w <= 0 || budget <= 0) return;
             float density = ctx.getResources().getDisplayMetrics().scaledDensity;
             android.text.TextPaint titlePaint = new android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            UiStyle.exactPaint(titlePaint);
             titlePaint.setTypeface(fonts.semiBold);
             titlePaint.setTextSize(15 * density);
             android.text.TextPaint bodyPaint = new android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            UiStyle.exactPaint(bodyPaint);
             bodyPaint.setTypeface(fonts.regular);
             bodyPaint.setTextSize(13 * density);
             float lineHeight = bodyPaint.getFontSpacing() + UiStyle.dp(ctx, 2);
@@ -1521,6 +1525,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             } else {
                 bindTaskRow(ctx, h.root, row);
             }
+            UiStyle.applyExactText(h.root);
         }
 
         private void bindTaskRow(Context ctx, LinearLayout root, Row row) {
@@ -1575,6 +1580,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     : (row.images != null && row.images.length() > 0 ? "" : row.details);
             if (!primary.isEmpty()) {
                 TextView title = new TextView(ctx);
+                UiStyle.applyExactText(title);
                 title.setTypeface(fonts.regular);
                 title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
                 title.setText(Links.linkify(ctx, primary, title.getTextSize(), palette.foreground));

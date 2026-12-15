@@ -2401,13 +2401,13 @@ function showMenu(kind, id, trigger, point) {
     // Any task can become a note, and any note a task, where it is. A completed task is reopened as a note.
     const list = item && current()?.lists.find(each => each.id === card.dataset.listId);
     const turn = item && list && !list.unavailable && !trigger.closest('dialog') && !(isSharedList(list) && shared?.role(list.sharedId) === 'viewer')
-      ? button('task.menu-kind', note ? t.turnIntoTask : t.turnIntoNote, note ? 'task-check' : 'notes', '', `role="menuitem"${!note && (item.reminder || taskChildren(list.tasks, item.id).length) ? ' aria-haspopup="dialog"' : ''}`) : '';
+      ? button('task.menu-kind', note ? t.turnIntoTask : t.turnIntoNote, note ? 'checkbox' : 'notes', '', `role="menuitem"${!note && (item.reminder || taskChildren(list.tasks, item.id).length) ? ' aria-haspopup="dialog"' : ''}`) : '';
     // On a task's or note's own page, the item turns once the page has gone back into its card.
     const screenId = trigger.closest('#task-screen') ? activeTaskScreen?.taskId : trigger.closest('#note-screen') ? activeNoteId : null;
     const onScreen = !card && screenId ? locateTask(screenId) : null;
     const screenTurn = onScreen && onScreen.category.id === state.selectedId && !onScreen.list.unavailable
       && !(isSharedList(onScreen.list) && shared?.role(onScreen.list.sharedId) === 'viewer')
-      ? button('task.menu-kind', note ? t.turnIntoTask : t.turnIntoNote, note ? 'task-check' : 'notes', '', 'role="menuitem"') : '';
+      ? button('task.menu-kind', note ? t.turnIntoTask : t.turnIntoNote, note ? 'checkbox' : 'notes', '', 'role="menuitem"') : '';
     const itemActions = !item ? screenTurn : note ? addImage + moveTo + turn
       : button('task.menu-reminder', item.reminder ? t.editReminder : t.addReminder, 'bell', '', 'role="menuitem" aria-haspopup="dialog"')
         + addImage + moveTo + turn;

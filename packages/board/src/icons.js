@@ -40,6 +40,8 @@ const paths = {
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3.6-3.6a4 4 0 0 0-5.7-5.7l-1.4 1.4M14 10a4 4 0 0 0-5.7 0l-3.6 3.6a4 4 0 0 0 5.7 5.7l1.4-1.4"/>',
   check,
   'task-check': check,
+  // An open task's box, for turning a note into a task.
+  checkbox: '<rect x="5" y="5" width="14" height="14"/>',
   // Category icons, offered in the order of CATEGORY_ICONS in category-icons.js.
   home: '<path d="M3.5 11 12 4l8.5 7M6 9v11h12V9"/><path d="M10 20v-6h4v6"/>',
   briefcase: '<path d="M3.5 7.5h17v12h-17zM9 7.5v-3h6v3M3.5 12.5h17"/>',

@@ -34,7 +34,7 @@ export function imagesHTML(images, waiting = 0, removable = false) {
   const tile = (image, index) => `<button type="button"
     class="task-image" data-action="image.open" data-image-id="${e(image.id)}" aria-haspopup="dialog"
     aria-label="${e(p.openImage(index + 1, list.length))}" style="--image-ratio:${Number(image.width)}/${Number(image.height)}"><img
-    data-image="${e(image.id)}" alt="" draggable="false">${more && index === shown.length - 1
+    data-image="${e(image.id)}" alt="" draggable="false" loading="lazy" decoding="async">${more && index === shown.length - 1
     ? `<span class="task-image-more" aria-hidden="true">+${more}</span>` : ''}</button>`;
   return `<div class="task-images" data-count="${shown.length + placeholders}"${waiting ? ` aria-busy="true"` : ''}>${shown.map((image, index) => removable
     ? `<span class="task-image-frame">${tile(image, index)}<button type="button" class="task-image-remove"
@@ -53,41 +53,64 @@ export function imagesToPrepare(files, current = []) {
  * @param {ReturnType<typeof import('./image-library.js').createImageLibrary>} library
  */
 export function showImages(library, root = document.body) {
+  /** @param {HTMLImageElement} img */
+  function loadImage(img) {
+    if (img.src || 'loading' in img.dataset) return;
+    const id = img.dataset.image;
+    const holder = img.parentElement;
+    const shown = library.shown(id);
+    if (shown) {
+      img.src = shown;
+      holder?.classList.remove('is-missing');
+      return;
+    }
+    const image = library.find(id);
+    if (!image) {
+      holder?.classList.add('is-missing');
+      return;
+    }
+    img.dataset.loading = '';
+    void library.url(image).then(url => {
+      delete img.dataset.loading;
+      holder?.classList.toggle('is-missing', !url);
+      if (!url) return;
+      // A picture arriving for the first time fades in over its placeholder, once it has been decoded, instead of
+      // popping in; one already shown in this session is drawn at once, as the board redraws often.
+      img.dataset.arriving = '';
+      const arrived = () => {
+        if (!('arriving' in img.dataset)) return;
+        delete img.dataset.arriving;
+        // Cleared once the fade ends, so a copy of the card, as a drag carries, shows the picture at once.
+        img.addEventListener('animationend', () => { delete img.dataset.arrived; }, { once: true });
+        img.dataset.arrived = '';
+      };
+      img.addEventListener('load', arrived, { once: true });
+      img.addEventListener('error', arrived, { once: true });
+      img.src = url;
+    });
+  }
+  const observer = typeof IntersectionObserver === 'function'
+    ? new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const img = /** @type {HTMLImageElement} */ (entry.target);
+        observer?.unobserve(img);
+        loadImage(img);
+      }
+    }, { rootMargin: '300px' })
+    : null;
   function fill() {
     scheduled = false;
     for (const img of /** @type {NodeListOf<HTMLImageElement>} */ (root.querySelectorAll('img[data-image]:not([src]):not([data-loading])'))) {
       const id = img.dataset.image;
-      const holder = img.parentElement;
       const shown = library.shown(id);
       if (shown) {
         img.src = shown;
-        holder?.classList.remove('is-missing');
+        img.parentElement?.classList.remove('is-missing');
         continue;
       }
-      const image = library.find(id);
-      if (!image) {
-        holder?.classList.add('is-missing');
-        continue;
-      }
-      img.dataset.loading = '';
-      void library.url(image).then(url => {
-        delete img.dataset.loading;
-        holder?.classList.toggle('is-missing', !url);
-        if (!url) return;
-        // A picture arriving for the first time fades in over its placeholder, once it has been decoded, instead of
-        // popping in; one already shown in this session is drawn at once, as the board redraws often.
-        img.dataset.arriving = '';
-        const arrived = () => {
-          if (!('arriving' in img.dataset)) return;
-          delete img.dataset.arriving;
-          // Cleared once the fade ends, so a copy of the card, as a drag carries, shows the picture at once.
-          img.addEventListener('animationend', () => { delete img.dataset.arrived; }, { once: true });
-          img.dataset.arrived = '';
-        };
-        img.addEventListener('load', arrived, { once: true });
-        img.addEventListener('error', arrived, { once: true });
-        img.src = url;
-      });
+      if (observer) observer.observe(img);
+      else loadImage(img);
     }
   }
   let scheduled = false;
@@ -346,7 +369,7 @@ export function showImageViewer({ library, images, index = 0, remove = null, rep
     </header>
     <div class="image-viewer-stage">
       <button type="button" class="icon-button" data-viewer="previous" aria-label="${t.previousImage}">${icon('chevron-left')}</button>
-      <img alt="" draggable="false">
+      <img alt="" draggable="false" decoding="async">
       <p class="image-viewer-status" role="status"></p>
       <button type="button" class="icon-button" data-viewer="next" aria-label="${t.nextImage}">${icon('chevron-right')}</button>
     </div>`;
@@ -617,7 +640,7 @@ export function attachImageField({ field, scope, addButton: given = null, librar
       position++;
       return `<div class="image-tile-frame"><button type="button" class="image-tile"
       data-image-id="${e(image.id)}" aria-haspopup="dialog" aria-label="${e(p.openImage(position, total))}"><img
-      data-image="${e(image.id)}" alt="" draggable="false"></button><button type="button" class="image-tile-remove"
+      data-image="${e(image.id)}" alt="" draggable="false" loading="lazy" decoding="async"></button><button type="button" class="image-tile-remove"
       data-remove-image="${e(image.id)}" aria-label="${e(p.removeImage(position, total))}">${icon('close')}</button></div>`;
     });
     tiles.innerHTML = shown.join('') + '<span class="image-tile is-preparing" aria-hidden="true"></span>'.repeat(waiting);

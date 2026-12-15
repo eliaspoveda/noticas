@@ -182,10 +182,11 @@ function positionUndoEntries(entries, orders, original, deviceTrash, cloudTrash)
     const parent = entry.kind === 'task' ? entry.listId : entry.kind === 'list' ? entry.categoryId : null;
     if (editedParents.get(parent) !== 3) return entry;
     const current = orders.get(parent);
+    const currentSet = new Set(current);
     const previous = original.orders.get(parent);
     const position = previous.indexOf(entry.entity.id);
-    const next = position === -1 ? undefined : previous.slice(position + 1).find(id => current.includes(id));
-    const before = position === -1 ? undefined : previous.slice(0, position).findLast(id => current.includes(id));
+    const next = position === -1 ? undefined : previous.slice(position + 1).find(id => currentSet.has(id));
+    const before = position === -1 ? undefined : previous.slice(0, position).findLast(id => currentSet.has(id));
     const index = next !== undefined ? current.indexOf(next) : before !== undefined ? current.indexOf(before) + 1 : entry.index;
     current.splice(index, 0, entry.entity.id);
     return { ...entry, index };

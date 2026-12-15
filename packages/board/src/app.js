@@ -444,8 +444,8 @@ function deleteCompletedOffer(action) {
 // below, as image storage does.
 const nearlyFullKey = `noticas.account.${account.id || 'local'}.nearly-full`;
 let nearlyFullWarned = false;
-function warnNearlyFull() {
-  const share = workspaceFill(state);
+function warnNearlyFull(fill) {
+  const share = fill ?? workspaceFill(state);
   const below = share < WORKSPACE_NEARLY_FULL;
   try { nearlyFullWarned = storage.getItem(nearlyFullKey) === '1'; } catch { /* This tab remembers it, then. */ }
   if (below === !nearlyFullWarned) return;
@@ -588,7 +588,7 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
     toasts.show({ message: crossing, wrap: true, timed: true, inCategoryManager: categoryManager.open });
     announce(crossing);
   }
-  if (!gaveWay.older && !gaveWay.deleted && !['category.select', 'haptics'].includes(action.type)) warnNearlyFull();
+  if (!gaveWay.older && !gaveWay.deleted && !['category.select', 'haptics'].includes(action.type)) warnNearlyFull(report.workspaceFill);
   if (gaveWay.older) {
     toasts.show({ message: gaveWay.older, wrap: true, timed: true, inCategoryManager: categoryManager.open, host: topDialog() });
     announce(gaveWay.older);

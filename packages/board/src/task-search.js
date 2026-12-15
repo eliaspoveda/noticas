@@ -27,6 +27,8 @@ export function createTaskSearch({
   // While the search fades out, the function that finishes closing it.
   /** @type {(() => void) | null} */
   let finishSearchClose = null;
+  let lastQuery = '';
+  let lastMatched = false;
   const active = () => /** @type {HTMLFormElement | null} */ (document.querySelector('#task-search:not([inert])'));
   /** @param {ParentNode} root @param {string} selector */
   const find = (root, selector) => /** @type {HTMLElement} */ (root.querySelector(selector));
@@ -69,6 +71,8 @@ export function createTaskSearch({
     results.innerHTML = showHistory ? recentSearchesHTML(recentSearches) : searchResultsHTML(matches);
     results.hidden = !showHistory && !matches.length;
     results.scrollTop = 0;
+    lastQuery = query;
+    lastMatched = matches.length > 0;
     return matches.length ? query : '';
   }
   /** @param {HTMLButtonElement} target */
@@ -144,8 +148,9 @@ export function createTaskSearch({
     const surface = searchScreen.open ? searchScreen : form;
     const animateClose = animate && !reduce.matches;
     if (animateClose) surface.classList.add('search-closing');
-    const query = inputOf(form).value;
-    if (searchTasks(state(), query).length) rememberSearch(normalizeSearchQuery(query));
+    const query = normalizeSearchQuery(inputOf(form).value);
+    const hadMatches = query ? (query === lastQuery ? lastMatched : searchTasks(state(), query).length > 0) : false;
+    if (hadMatches) rememberSearch(query);
     if (searchScreen.open && form.contains(document.activeElement)) /** @type {HTMLElement} */ (document.activeElement).blur();
     form.inert = true;
     const finish = () => {

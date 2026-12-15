@@ -186,10 +186,11 @@ export function observeListPadding(board, { onResize, narrow }) {
 
   /** @param {ResizeObserverEntry[]} [entries] */
   function updatePadding(entries) {
+    // Phase 1 (Reads): measure notices, board, and clearance heights before any style writes to avoid forced layouts.
     const warningBounds = floatingNotices.getBoundingClientRect();
     const mobile = narrow.matches;
     const floatingWarning = warningBounds.height > 0;
-    document.body.style.setProperty('--notice-height', `${floatingWarning ? warningBounds.height : 0}px`);
+    const nextNoticeHeight = `${floatingWarning ? warningBounds.height : 0}px`;
     const clearAt = floatingWarning ? warningBounds.top - 8 : Infinity;
     const boardBottom = board.getBoundingClientRect().bottom - parseFloat(getComputedStyle(board).paddingBottom);
     const extra = Math.max(0, Math.ceil(boardBottom - clearAt));
@@ -199,6 +200,10 @@ export function observeListPadding(board, { onResize, narrow }) {
         ? `${extra}px` : '';
       return { body, clearance };
     });
+    // Phase 1 (Writes): only update CSS custom properties when values actually changed.
+    if (document.body.style.getPropertyValue('--notice-height') !== nextNoticeHeight) {
+      document.body.style.setProperty('--notice-height', nextNoticeHeight);
+    }
     for (const { body, clearance } of clearances) {
       if (body.style.getPropertyValue('--list-bottom-clearance') !== clearance) {
         body.style.setProperty('--list-bottom-clearance', clearance);
@@ -208,54 +213,56 @@ export function observeListPadding(board, { onResize, narrow }) {
     if (clampTargets.length) {
       for (const content of updateNoteClamps(clampTargets)) skipNextContentResize.add(content);
     }
+    // Phase 2 (Reads): measure overflow, menu gutter, and scrollbar geometry in one batched read pass.
+    const scrollbarByBody = hasListScrollbar ? new Map(scrollbars.map(entry => [entry.body, entry.control])) : null;
     const listMeasurements = contents.map(content => {
       const body = /** @type {HTMLElement} */ (content.parentElement);
-      const style = mobile && !hasListScrollbar && getComputedStyle(body);
+      const control = scrollbarByBody?.get(body) ?? null;
+      const needsStyle = Boolean(control || (mobile && !hasListScrollbar));
+      const style = needsStyle ? getComputedStyle(body) : null;
+      const contentHeight = needsStyle ? content.offsetHeight : 0;
+      const clientHeight = needsStyle ? body.clientHeight : 0;
+      const scrollHeight = style ? Math.round(contentHeight + parseFloat(style.paddingBottom)) : 0;
+      const endGap = style ? (parseFloat(style.getPropertyValue('--list-end-gap')) || 0) : 0;
+      const limit = scrollHeight - clientHeight;
       // Measure the content in layout so a sliding task doesn't trigger extra bottom space.
-      const overflowing = style && Math.round(content.offsetHeight + parseFloat(style.paddingBottom)) - body.clientHeight
-        > (parseFloat(style.getPropertyValue('--list-end-gap')) || 0);
+      const overflowing = Boolean(mobile && needsStyle && limit > endGap);
+      const scrollTop = (control || overflowing) ? body.scrollTop : 0;
       const menuGutter = `${body.offsetWidth - content.offsetWidth}px`;
-      return { body, overflowing, menuGutter };
+      return { body, control, clientHeight, scrollTop, contentHeight, scrollHeight, limit, overflowing, menuGutter };
     });
-    for (const { body, overflowing, menuGutter } of listMeasurements) {
+    // Phase 2 (Writes): apply overflow flags, menu gutters, custom scrollbar geometry, and remaining scroll together.
+    for (const { body, control, clientHeight, scrollTop, contentHeight, scrollHeight, limit, overflowing, menuGutter } of listMeasurements) {
       const list = /** @type {HTMLElement} */ (body.parentElement);
-      if (!hasListScrollbar) list.toggleAttribute('data-overflowing', Boolean(overflowing));
+      list.toggleAttribute('data-overflowing', overflowing);
       // On the list, so its header ends where its cards do, beside the scrollbar's gutter.
       if (list.style.getPropertyValue('--list-menu-gutter') !== menuGutter) {
         list.style.setProperty('--list-menu-gutter', menuGutter);
       }
-    }
-    const scrollbarMeasurements = scrollbars.map(({ body, content, control }) => {
-      const { clientHeight, scrollTop } = body;
-      const contentHeight = content.offsetHeight;
-      const style = getComputedStyle(body);
-      const scrollHeight = Math.round(contentHeight + parseFloat(style.paddingBottom));
-      const endGap = parseFloat(style.getPropertyValue('--list-end-gap')) || 0;
-      return { body, control, clientHeight, scrollTop, contentHeight, scrollHeight, endGap };
-    });
-    for (const { body, control, clientHeight, scrollTop, contentHeight, scrollHeight, endGap } of scrollbarMeasurements) {
-      const limit = scrollHeight - clientHeight;
-      body.parentElement.toggleAttribute('data-overflowing', mobile && limit > endGap);
-      control.hidden = !clientHeight || limit <= 0;
-      if (control.hidden) {
-        collapsedThumbHeights.delete(control);
-        continue;
+      if (control) {
+        control.hidden = !clientHeight || limit <= 0;
+        if (control.hidden) {
+          collapsedThumbHeights.delete(control);
+        } else {
+          control.max = String(limit);
+          control.value = String(Math.round(scrollTop));
+          // Keep the scrollbar inside the content's scrollable extent: it ends where the last card does once the list is
+          // scrolled to its end, not in the space below it.
+          const trackHeight = Math.min(clientHeight - (scrollHeight - contentHeight), contentHeight);
+          const thumbHeight = `${trackHeight * clientHeight / scrollHeight}px`;
+          control.style.setProperty('--list-scrollbar-height', `${trackHeight}px`);
+          if (body.classList.contains('completed-collapsing') && control.style.getPropertyValue('--list-thumb-height')) {
+            collapsedThumbHeights.set(control, thumbHeight);
+          } else {
+            collapsedThumbHeights.delete(control);
+            control.style.setProperty('--list-thumb-height', thumbHeight);
+          }
+        }
       }
-      control.max = limit;
-      control.value = Math.round(scrollTop);
-      // Keep the scrollbar inside the content's scrollable extent: it ends where the last card does once the list is
-      // scrolled to its end, not in the space below it.
-      const trackHeight = Math.min(clientHeight - (scrollHeight - contentHeight), contentHeight);
-      const thumbHeight = `${trackHeight * clientHeight / scrollHeight}px`;
-      control.style.setProperty('--list-scrollbar-height', `${trackHeight}px`);
-      if (body.classList.contains('completed-collapsing') && control.style.getPropertyValue('--list-thumb-height')) {
-        collapsedThumbHeights.set(control, thumbHeight);
-      } else {
-        collapsedThumbHeights.delete(control);
-        control.style.setProperty('--list-thumb-height', thumbHeight);
+      if (overflowing) {
+        list.style.setProperty('--list-scroll-remaining', `${Math.max(0, limit - scrollTop)}px`);
       }
     }
-    updateListScrolls(listMeasurements.map(({ body }) => body).filter(body => body.parentElement?.hasAttribute('data-overflowing')));
     onResize?.();
   }
   const observer = new ResizeObserver(updatePadding);

@@ -36,7 +36,7 @@ export function authenticatedIndex(html, supabaseUrl) {
   return html
     .replace("connect-src 'self';", `connect-src 'self' ${supabaseUrl};`)
     .replace('<script type="module" src="./src/startup.js"></script>',
-      '<script defer src="./src/supabase.js"></script>\n  <script type="module" src="./src/startup.js" data-authenticated></script>');
+      '<script type="module" src="./src/startup.js" data-authenticated></script>');
 }
 
 export function authConfig({ supabaseUrl, publishableKey }) {

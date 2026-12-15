@@ -154,9 +154,9 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     return false;
   }
 
-  function commit(next) {
-    if (!current()) return false;
-    const result = save(storage, next, raw, storageKey);
+  function commit(next, options) {
+    if (stopped || readOnly) return false;
+    const result = save(storage, next, raw, storageKey, options);
     if (!result.ok) {
       error = result.error;
       readOnly = result.readOnly || false;
@@ -201,7 +201,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
       ? { revision: record.revision, workspace: record.workspace } : record.base;
     const next = { ...record, workspace, pending, base };
     if (record.revision !== null || !record.startedBlank) delete next.startedBlank;
-    if (!commit(next)) return false;
+    if (!commit(next, { validated: true })) return false;
     if (!preferenceOnly) {
       if (conflict && !reviewCloud(conflict.workspace, conflict.revision, conflict.generation)) return true;
       conflict = null;
@@ -506,7 +506,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
       const generation = Math.max(record.generation, conflict.generation);
       const next = { ...record, revision, generation, sent: null, pending: crypto.randomUUID(), base: { revision, workspace } };
       delete next.startedBlank;
-      if (!commit(next)) return false;
+      if (!commit(next, { validated: true })) return false;
       setStatus(unavailable, 'waiting');
     }
     conflict = null;

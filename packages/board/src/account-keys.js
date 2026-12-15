@@ -1,7 +1,7 @@
 import {
   accountName, deriveAccountKeys, importRecoveryCode, isAccountPublicKey, newAccountKeyPair, newSigningKeyPair, newWorkspaceKey,
   normalizeAccountEmail, openAccountPrivateKey, openSigningPrivateKey, openWorkspaceKey, sealWorkspaceKey, trustedDeviceKey,
-} from './core.js';
+} from './auth-core.js';
 
 const passwordEnvelopeField = 'noticas_password_key';
 // The address the password envelope and sign-in credential were derived from. It differs from the

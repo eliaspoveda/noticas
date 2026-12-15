@@ -53,7 +53,9 @@ final class Sounds {
     private static final class Voice {
         final float[] samples;
         int position;
-        Voice(float[] samples) { this.samples = samples; }
+        // Where the sound ends: its last sample, or sooner once it is stopped.
+        int end;
+        Voice(float[] samples) { this.samples = samples; this.end = samples.length; }
     }
 
     static void init(Context context) {
@@ -71,19 +73,40 @@ final class Sounds {
     static void play(String name, int delayMs) { play(name, delayMs, null); }
 
     static void play(String name, int delayMs, String detail) {
-        if (!enabled) return;
+        playStoppable(name, delayMs, detail);
+    }
+
+    /**
+     * Plays the named sound as play does, and returns what stops it: it fades out over 80ms (as stopping one does in
+     * sounds.js), or never starts if it hasn't yet.
+     */
+    static Runnable playStoppable(String name, int delayMs, String detail) {
+        if (!enabled) return () -> {};
         try {
             Synth synth = new Synth(delayMs / 1000f);
-            if (!render(synth, name, detail)) return;
+            if (!render(synth, name, detail)) return () -> {};
             float[] samples = synth.finish(VOLUME * currentLevel());
+            Voice voice = new Voice(samples);
             synchronized (lock) {
-                voices.add(new Voice(samples));
+                voices.add(voice);
                 lastSoundAt = SystemClock.uptimeMillis();
                 ensureMixer();
                 lock.notifyAll();
             }
+            return () -> stop(voice);
         } catch (RuntimeException ignored) {
             // Sound is never required for an interaction.
+            return () -> {};
+        }
+    }
+
+    private static void stop(Voice voice) {
+        synchronized (lock) {
+            int from = voice.position;
+            int end = Math.min(voice.end, from + RATE * 80 / 1000);
+            float tau = RATE * 0.015f;
+            for (int i = from; i < end; i++) voice.samples[i] *= (float) Math.exp(-(i - from) / tau);
+            voice.end = end;
         }
     }
 
@@ -188,10 +211,10 @@ final class Sounds {
                     java.util.Arrays.fill(buffer, 0f);
                     for (int v = voices.size() - 1; v >= 0; v--) {
                         Voice voice = voices.get(v);
-                        int n = Math.min(CHUNK, voice.samples.length - voice.position);
+                        int n = Math.max(0, Math.min(CHUNK, voice.end - voice.position));
                         for (int i = 0; i < n; i++) buffer[i] += voice.samples[voice.position + i];
                         voice.position += n;
-                        if (voice.position >= voice.samples.length) voices.remove(v);
+                        if (voice.position >= voice.end) voices.remove(v);
                     }
                     if (!voices.isEmpty()) lastSoundAt = SystemClock.uptimeMillis();
                 }

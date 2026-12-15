@@ -1811,6 +1811,10 @@ final class SettingsAndScreens {
     // A new theme is revealed by a square growing from the option picked over 1200ms on --ease-move, with a brush of air
     // that rises into a lighter theme and falls into a darker one (select in theme.js). A choice that doesn't change the
     // colours on screen only moves the selection.
+    // The reveal running, which a new pick takes over from, and what stops its sound.
+    private static android.animation.ValueAnimator runningReveal;
+    private static Runnable stopRevealSound = () -> {};
+
     private static void revealTheme(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg,
                                     View origin, Runnable apply) {
         ThemePalette before = host.palette();
@@ -1824,6 +1828,15 @@ final class SettingsAndScreens {
             } catch (RuntimeException | OutOfMemoryError e) {
                 shot = null;
             }
+        }
+        // A pick while a reveal runs starts from the screen as it was then, part revealed (the picture just taken holds
+        // the running reveal), so the earlier reveal and its sound end here rather than drawing over the new one.
+        stopRevealSound.run();
+        stopRevealSound = () -> {};
+        if (runningReveal != null) {
+            android.animation.ValueAnimator running = runningReveal;
+            runningReveal = null;
+            running.end();
         }
         int[] at = new int[2];
         origin.getLocationInWindow(at);
@@ -1843,7 +1856,7 @@ final class SettingsAndScreens {
             return;
         }
         double lb = luminanceOf(before.background), la = luminanceOf(after.background);
-        Sounds.play("themeReveal", 0, Math.abs(la - lb) < 0.05 ? "level" : la > lb ? "lighter" : "darker");
+        stopRevealSound = Sounds.playStoppable("themeReveal", 0, Math.abs(la - lb) < 0.05 ? "level" : la > lb ? "lighter" : "darker");
         final android.graphics.Bitmap old = shot;
         float radius = Math.max(Math.max(cx, decor.getWidth() - cx), Math.max(cy, decor.getHeight() - cy));
         View overlay = new View(ctx) {
@@ -1871,10 +1884,15 @@ final class SettingsAndScreens {
         anim.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(android.animation.Animator animation) {
+                if (runningReveal == anim) {
+                    runningReveal = null;
+                    stopRevealSound = () -> {};
+                }
                 ((ViewGroup) decor).removeView(overlay);
                 old.recycle();
             }
         });
+        runningReveal = anim;
         anim.start();
     }
 

@@ -961,6 +961,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         }
 
         private boolean freshRebuild;
+        // The theme the rows on screen were drawn with.
+        private ThemePalette drawnPalette;
 
         private boolean inCompletedSection(int position) {
             for (int i = position - 1; i >= 0; i--) {
@@ -1103,7 +1105,11 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             }
 
             applyCarry(next);
-            if (freshRebuild) {
+            // Rows are coloured when they are bound, so after a theme change every row is bound again, not only
+            // those whose content changed: unchanged rows would keep the colours of an earlier theme.
+            boolean themeChanged = drawnPalette != palette;
+            drawnPalette = palette;
+            if (freshRebuild || themeChanged) {
                 rows.clear();
                 rows.addAll(next);
                 notifyDataSetChanged();

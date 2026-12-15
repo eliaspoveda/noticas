@@ -2928,11 +2928,13 @@ function categoryNameDialog(id = null, returnTo) {
         button.hidden = false;
         animateArrival(button, { delay: 120, inert: true });
         playSound('categoryAdd', 120);
+        pulseNewCategory(state.selectedId, 120);
       });
     } else if (!entity) {
       animateCategoryArrival(state.selectedId);
       playSound('categoryAdd');
     }
+    if (!entity) settleCategoryAddButtons();
     closeDialog(true);
     if (categoryManager.open) renderCategoryManager(id, entity ? 'category.rename' : undefined);
     // A new category's tab arrives highlighted as the open one, so it takes focus without the keyboard ring.
@@ -3012,11 +3014,43 @@ function animateArrival(element, { delay = 0, inert = false, from = { transform:
   const enable = () => { element.inert = false; };
   if (inert) arrival.finished.then(enable, enable);
 }
-// The new category's tab grows in as its empty board slides in from the side.
+// The new category's empty board slides in from the side, while its entry, in the sidebar or the phone's category bar,
+// is there at once as the open one and pulses to say it was made.
 function animateCategoryArrival(id) {
-  const tab = document.getElementById(`category-tab-${id}`);
-  if (tab?.checkVisibility()) animateArrival(tab, { from: { scale: '.9' } });
+  pulseNewCategory(id);
   animateArrival(app.querySelector('#board'), { from: { translate: '14px 0' } });
+}
+// The entry's highlight glows toward the accent and settles to the open category's colour, and its icon swells once
+// (styles.css, .category-added). A redraw that replaces the entry simply ends the pulse. Made in Manage categories,
+// which covers the sidebar or the phone's bar, the category pulses once the manager has closed.
+let pendingCategoryPulse = null;
+function pulseNewCategory(id, delay = 0) {
+  // The manager steps aside while the category's dialog is open beside the sidebar, and comes back when it closes.
+  if (categoryManager.open || (dialog.open && categoryManager.contains(dialogReturn))) {
+    pendingCategoryPulse = id;
+    return;
+  }
+  const entry = categoryBar?.shown() ? categoryBar.tab(id) : document.getElementById(`category-tab-${id}`);
+  if (!entry?.checkVisibility()) return;
+  const glow = entry.matches('.category-bar-tab') ? entry.closest('.category-bar') : entry;
+  const start = () => {
+    for (const element of [entry, glow]) element.classList.remove('category-added');
+    void entry.offsetWidth;
+    for (const element of [entry, glow]) element.classList.add('category-added');
+    setTimeout(() => { for (const element of [entry, glow]) element.classList.remove('category-added'); }, CATEGORY_ADDED_MS);
+  };
+  if (delay) setTimeout(start, delay);
+  else start();
+}
+const CATEGORY_ADDED_MS = 900;
+// New category is lit while its dialog is open. Once the category is made, the light goes out at once rather than
+// fading, so nothing beside the new entry draws the eye as it pulses.
+function settleCategoryAddButtons() {
+  const buttons = document.querySelectorAll('.category-add-row');
+  for (const button of buttons) button.classList.add('category-add-settling');
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    for (const button of buttons) button.classList.remove('category-add-settling');
+  }));
 }
 
 function newListPage(categoryId, trigger) {
@@ -6336,6 +6370,9 @@ categoryManager.addEventListener('close', () => {
   categoryManagerDrag?.cancel();
   categoryManagerDrag = null;
   if (!dialog.open) (wasSettingsPanel ? settingsTrigger() : categoryPickerTrigger())?.focus({ preventScroll: true });
+  const pulseId = pendingCategoryPulse;
+  pendingCategoryPulse = null;
+  if (pulseId) pulseNewCategory(pulseId);
 });
 for (const surface of [dialog, categoryManager]) surface.addEventListener('close', releaseOverlayHistory);
 function saveOpenEdits({ flush = false } = {}) {

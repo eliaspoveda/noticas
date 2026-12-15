@@ -3234,7 +3234,7 @@ final class SettingsAndScreens {
             @Override
             public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
                 if (viewType == ROW_ARCHIVED_HEADING) {
-                    // .archived-categories: a line above, the heading, and a note that they still count.
+                    // .archived-categories: a line above, then the heading.
                     LinearLayout head = new LinearLayout(ctx);
                     head.setOrientation(LinearLayout.VERTICAL);
                     head.setPadding(0, UiStyle.dp(ctx, 20), 0, UiStyle.dp(ctx, 4));
@@ -3244,20 +3244,11 @@ final class SettingsAndScreens {
                     bg.setLayerHeight(1, UiStyle.dp(ctx, 1));
                     head.setBackground(bg);
                     TextView title = new TextView(ctx);
-                    title.setText(ArchivedCategories.countLabel(archived.size()));
+                    title.setText("Archived");
                     title.setTypeface(fonts.semiBold);
                     title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
                     title.setTextColor(p.foreground);
                     head.addView(title);
-                    TextView note = new TextView(ctx);
-                    note.setText("Archived categories still count toward the 25 Noticas can hold.");
-                    note.setTypeface(fonts.regular);
-                    note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-                    note.setTextColor(p.muted);
-                    LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    nlp.topMargin = UiStyle.dp(ctx, 4);
-                    head.addView(note, nlp);
                     head.setLayoutParams(new RecyclerView.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                     return new RecyclerView.ViewHolder(head) {};

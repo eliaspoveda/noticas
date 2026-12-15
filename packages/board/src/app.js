@@ -2633,8 +2633,7 @@ function renderCategoryManager(focusId, action) {
   content.innerHTML = (rows.length ? `<ol class="managed-categories" role="list">${rows.join('')}</ol>`
     : `<p class="dialog-description">${t.noCategoriesToEdit}</p>`)
     + (archivedRows.length ? `<section class="archived-categories" aria-labelledby="archived-categories-title">
-        <h3 id="archived-categories-title" class="archived-categories-title" tabindex="-1">${e(p.archivedCount(archived.length))}</h3>
-        <p class="dialog-description">${t.archivedCountsNote}</p>
+        <h3 id="archived-categories-title" class="archived-categories-title" tabindex="-1">${t.archivedCategories}</h3>
         <ol class="archived-category-rows" role="list">${archivedRows.join('')}</ol></section>` : '');
   const list = content.querySelector('.managed-categories');
   categoryManagerDrag = list ? attachCategoryDrag({

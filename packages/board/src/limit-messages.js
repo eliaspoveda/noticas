@@ -57,7 +57,10 @@ function subject(error, state) {
       const list = allLists(state).find(each => each.sharedId === error.shared);
       return list ? `${quote(list.name)} is full` : 'This shared list is full';
     }
-    case 'categories': return 'You have the most categories Noticas can hold';
+    case 'categories': {
+      const archived = state.categories.filter(category => Number.isSafeInteger(category.archivedAt)).length;
+      return `You have the most categories Noticas can hold${archived ? `, ${archived} of them archived` : ''}`;
+    }
     case 'lists': return error.categoryName ? `${quote(error.categoryName)} has the most lists a category can have` : 'This category has the most lists it can have';
     default: return '';
   }

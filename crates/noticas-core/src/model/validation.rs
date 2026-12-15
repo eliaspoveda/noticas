@@ -198,6 +198,10 @@ pub fn validate_category(cat: &Category, seen: &mut HashSet<String>) -> bool {
             return false;
         }
     }
+    // A time, as JavaScript keeps it: a whole number of milliseconds no larger than Number.MAX_SAFE_INTEGER.
+    if cat.archived_at.is_some_and(|at| !(1..=9_007_199_254_740_991).contains(&at)) {
+        return false;
+    }
     if cat.lists.len() > LISTS_PER_CATEGORY_LIMIT {
         return false;
     }

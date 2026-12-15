@@ -6,8 +6,10 @@ import { WorkspaceLimitError } from './workspace-backup.js';
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 // A note may have no title; then the first line of its text names it.
 const name = item => item.name ?? itemName(item);
-// The times a note keeps. When both devices changed one, the later time stands and nobody is asked about a clock.
-const stamps = new Set(['created', 'edited']);
+// The times a note keeps, and when a category was archived. When both devices changed one, the later time stands and
+// nobody is asked about a clock: a category one device archived and the other renamed stays archived, with its new
+// name, and one device's unarchiving stands against the other's leaving it be.
+const stamps = new Set(['created', 'edited', 'archivedAt']);
 function mergeStamp(previous, current, latest) {
   if (current === latest || latest === previous) return current;
   if (current === previous) return latest;

@@ -4741,3 +4741,37 @@ body.picture-dragging, body.picture-dragging * { cursor:grabbing !important }
   .share-person-highlight { animation:opened-blink 480ms steps(1,end) forwards }
 }
 .share-delete { margin-inline-end:auto }
+
+/* Archived categories. One shows in the sidebar or the bar only while it is open, at the end, quieter than the rest.
+   Its board carries a strip that says so, with Unarchive, above the lists: a note to read, not one of the floating
+   notices that take turns. The sidebar's Archived row sits under the categories, as quiet as New category, and
+   Manage categories lists them at its foot. */
+.category-tab-archived .category-name,.category-tab-archived .category-icon { opacity:.7 }
+.category-bar-tab-archived .category-icon { opacity:.6 }
+.archived-banner {
+  display:flex; flex:none; align-items:center; gap:var(--space-1) var(--space-3); flex-wrap:wrap;
+  margin-block-end:var(--space-2); padding:var(--space-1) var(--space-1-5) var(--space-1) var(--list-inset, var(--space-3));
+  background:var(--hover); color:var(--muted); font-size:var(--text-sm); line-height:1.4
+}
+.archived-banner>svg { flex:none; inline-size:18px; block-size:18px }
+.archived-banner>span { flex:1 1 16em; padding-block:var(--space-1-5); text-wrap:pretty }
+.archived-banner>.banner-action { color:var(--ink) }
+.category-archived-row {
+  display:flex; flex:none; min-width:var(--control-lg); margin-top:var(--space-1); padding:0 1px; color:var(--subtle);
+  font-size:var(--text-md); font-weight:500; white-space:nowrap; text-align:start; transition:color var(--duration-medium) ease
+}
+.category-archived-row .category-tab-content { flex:1; padding-inline:var(--list-inset) }
+.category-archived-row svg { width:18px; height:18px }
+.mouse-hover .category-archived-row:hover,.category-archived-row:active { --hover-highlight-opacity:1; color:var(--ink) }
+.archived-categories { margin-top:var(--space-4); padding-top:var(--space-3); border-top:1px solid var(--line) }
+.archived-categories-title { margin:0; font-size:var(--text-md); font-weight:600; outline:none }
+.archived-categories>.dialog-description { margin:var(--space-1) 0 var(--space-2) }
+.archived-category-rows { margin:0; padding:0; list-style:none }
+.archived-category-rows li {
+  display:flex; align-items:center; gap:var(--space-2); min-height:52px; padding:var(--space-1-5) 0; border-top:1px solid var(--line)
+}
+.archived-category-rows li:first-child { border-top:0 }
+.archived-category-rows .category-icon { flex:none; color:var(--muted) }
+.archived-category-rows>li>.icon-button,.managed-categories li>[data-action="category.archive"] { flex:none; color:var(--muted) }
+.mouse-hover .archived-category-rows [data-action="category.delete"]:hover,
+.archived-category-rows [data-action="category.delete"]:active { color:var(--danger) }

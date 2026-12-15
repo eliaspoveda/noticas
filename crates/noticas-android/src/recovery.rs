@@ -100,8 +100,22 @@ pub fn keep_workspace(dir: &Path, account: &str, side: &str, revision: &str, ws:
 }
 
 /// What the Recovery copies page lists, newest first.
+/// Parses only metadata fields so full recovery workspaces/lists are not deserialized on every board response.
 pub fn summaries(dir: &Path, account: &str) -> Vec<Value> {
-    let mut copies = read(dir, account);
+    #[derive(Deserialize)]
+    struct SummaryProbe {
+        id: String,
+        #[serde(default = "list_side")]
+        side: String,
+        #[serde(default)]
+        name: String,
+        #[serde(rename = "savedAt")]
+        saved_at: i64,
+    }
+    let Ok(text) = fs::read_to_string(path(dir, account)) else {
+        return Vec::new();
+    };
+    let mut copies: Vec<SummaryProbe> = serde_json::from_str(&text).unwrap_or_default();
     copies.sort_by(|a, b| b.saved_at.cmp(&a.saved_at));
     copies
         .iter()

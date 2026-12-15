@@ -52,22 +52,41 @@ final class Links {
 
     static List<Found> find(CharSequence text) {
         List<Found> out = new ArrayList<>();
-        if (text == null) return out;
+        if (text == null || text.length() == 0) return out;
         Matcher m = PATTERN.matcher(text);
         while (m.find()) {
-            String url = m.group().replaceAll("[.,!?:;]+$", "");
-            // A closing bracket belongs to the address only when the address opened one.
-            while (url.matches(".*[)\\]}]$") && count(url, "[)\\]}]") > count(url, "[(\\[{]")) {
-                url = url.substring(0, url.length() - 1);
+            String raw = m.group();
+            int end = raw.length();
+            while (end > 0) {
+                char c = raw.charAt(end - 1);
+                if (c == '.' || c == ',' || c == '!' || c == '?' || c == ':' || c == ';') {
+                    end--;
+                } else {
+                    break;
+                }
             }
-            if (url.isEmpty()) continue;
+            // A closing bracket belongs to the address only when the address opened one.
+            int openCount = 0;
+            int closeCount = 0;
+            for (int i = 0; i < end; i++) {
+                char c = raw.charAt(i);
+                if (c == '(' || c == '[' || c == '{') openCount++;
+                else if (c == ')' || c == ']' || c == '}') closeCount++;
+            }
+            while (end > 0 && closeCount > openCount) {
+                char c = raw.charAt(end - 1);
+                if (c == ')' || c == ']' || c == '}') {
+                    end--;
+                    closeCount--;
+                } else {
+                    break;
+                }
+            }
+            if (end <= 0) continue;
+            String url = end == raw.length() ? raw : raw.substring(0, end);
             out.add(new Found(m.start(), m.start() + url.length(), url, websiteAddress(url)));
         }
         return out;
-    }
-
-    private static int count(String s, String cls) {
-        return s.length() - s.replaceAll(cls, "").length();
     }
 
     private static Uri websiteAddress(String url) {
@@ -197,34 +216,41 @@ final class Links {
         return spans.length > 0 ? spans[0] : null;
     }
 
-    /** The link icon, drawn as the board's IconView draws it, sized to the text. */
+    /** The link icon, drawn directly via cached SVG Path without instantiating a View. */
     private static final class IconDrawable extends Drawable {
-        private final NoticasIcons.IconView icon;
-        private final int size;
+        private final float textSizePx;
         private final int drop;
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path drawPath = new android.graphics.Path();
+        private final android.graphics.Matrix matrix = new android.graphics.Matrix();
 
         IconDrawable(Context ctx, float textSizePx, int color) {
-            float density = ctx.getResources().getDisplayMetrics().density;
-            size = Math.round(textSizePx);
+            this.textSizePx = textSizePx;
+            int size = Math.round(textSizePx);
             drop = Math.round(textSizePx * .15f);
-            icon = new NoticasIcons.IconView(ctx, "link", textSizePx / density, color);
-            icon.setBaseStrokeWidth(2f);
-            icon.measure(View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY));
-            icon.layout(0, 0, size, size);
+            paint.setStyle(android.graphics.Paint.Style.STROKE);
+            paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            paint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+            paint.setColor(color);
             setBounds(0, 0, size + Math.round(textSizePx * .3f), size);
         }
 
         @Override
         public void draw(Canvas canvas) {
-            int save = canvas.save();
-            canvas.translate(getBounds().left, getBounds().top + drop);
-            icon.draw(canvas);
-            canvas.restoreToCount(save);
+            NoticasIcons.drawIcon(
+                    canvas,
+                    "link",
+                    getBounds().left,
+                    getBounds().top + drop,
+                    textSizePx,
+                    2f,
+                    paint,
+                    drawPath,
+                    matrix);
         }
 
-        @Override public void setAlpha(int alpha) {}
-        @Override public void setColorFilter(ColorFilter cf) {}
+        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
+        @Override public void setColorFilter(ColorFilter cf) { paint.setColorFilter(cf); }
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 }

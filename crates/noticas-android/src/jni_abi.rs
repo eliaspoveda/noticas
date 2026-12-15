@@ -1,7 +1,12 @@
 // Minimal, zero-dependency, non-reflective JNI C-ABI helpers.
 // Uses native UTF-16 (`NewString` / `GetStringChars`) so 4-byte emoji and supplementary Unicode
 // characters round-trip with 100% fidelity (unlike JNI Modified UTF-8).
+use std::cell::RefCell;
 use std::ffi::c_void;
+
+thread_local! {
+    static UTF16_SCRATCH: RefCell<Vec<u16>> = const { RefCell::new(Vec::new()) };
+}
 
 pub type JniEnv = *mut *const *const c_void;
 pub type JClass = *mut c_void;
@@ -48,7 +53,8 @@ pub unsafe fn read_jstring(env: JniEnv, s: JString) -> String {
     out
 }
 
-/// Allocates a Java `String` from a Rust `&str` via UTF-16 (`NewString`).
+/// Allocates a Java `String` from a Rust `&str` via UTF-16 (`NewString`), reusing a thread-local
+/// scratch buffer to avoid repeated heap allocations on large board responses.
 pub unsafe fn make_jstring(env: JniEnv, s: &str) -> JString {
     if env.is_null() {
         return std::ptr::null_mut();
@@ -56,8 +62,21 @@ pub unsafe fn make_jstring(env: JniEnv, s: &str) -> JString {
     let vtable = *env;
     let new_str: extern "system" fn(JniEnv, *const u16, JSize) -> JString =
         std::mem::transmute(*vtable.add(SLOT_NEW_STRING));
-    let units: Vec<u16> = s.encode_utf16().collect();
-    new_str(env, units.as_ptr(), units.len() as JSize)
+    UTF16_SCRATCH.with(|cell| {
+        let mut buf = cell.borrow_mut();
+        buf.clear();
+        if buf.capacity() < s.len() {
+            buf.reserve(s.len());
+        }
+        buf.extend(s.encode_utf16());
+        let out = new_str(env, buf.as_ptr(), buf.len() as JSize);
+        // Shrink if an unusually huge payload inflated the scratch buffer (> 1 MiB).
+        if buf.capacity() > 512 * 1024 {
+            buf.clear();
+            buf.shrink_to(64 * 1024);
+        }
+        out
+    })
 }
 
 /// Reads a Java `byte[]` into a Rust `Vec<u8>`.

@@ -57,6 +57,15 @@ import java.util.regex.Pattern;
  */
 final class TaskAndNoteScreens {
 
+    private static final android.os.Handler imgMainHandler =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+    private static final java.util.concurrent.ExecutorService imgDecodePool =
+            java.util.concurrent.Executors.newFixedThreadPool(2, r -> {
+                Thread t = new Thread(r, "noticas-screen-img");
+                t.setDaemon(true);
+                return t;
+            });
+
     interface Host {
         /** While the new-task sheet is open the keyboard lies over the board instead of resizing it. */
         default void setKeyboardOverlay(boolean on) {}
@@ -448,7 +457,7 @@ final class TaskAndNoteScreens {
                 tile.setBackgroundColor(p.card);
                 ImageView iv = new ImageView(ctx);
                 iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                Bitmap bmp = BitmapFactory.decodeByteArray(sh.jpeg, 0, sh.jpeg.length);
+                Bitmap bmp = ImageShrinker.decodeSampled(sh.jpeg, size);
                 if (bmp != null) iv.setImageBitmap(bmp);
                 tile.addView(iv, new FrameLayout.LayoutParams(size, size));
                 tile.addView(circularRemoveBadge(ctx, () -> {
@@ -1790,12 +1799,17 @@ final class TaskAndNoteScreens {
             if (ref != null) {
                 host.loadImageAsync(listSharedId, ref, bytes -> {
                     if (bytes != null && bytes.length > 0 && ref == curArr[0].optJSONObject(curIdx[0])) {
-                        Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-                        if (bmp != null) {
-                            photo.setImageBitmap(bmp);
-                            shownBitmap[0] = bmp;
-                            editBtn.setAlpha(1f);
-                        }
+                        imgDecodePool.execute(() -> {
+                            Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                            if (bmp == null) return;
+                            imgMainHandler.post(() -> {
+                                if (d.isShowing() && ref == curArr[0].optJSONObject(curIdx[0])) {
+                                    photo.setImageBitmap(bmp);
+                                    shownBitmap[0] = bmp;
+                                    editBtn.setAlpha(1f);
+                                }
+                            });
+                        });
                     }
                 });
             }
@@ -2138,9 +2152,14 @@ final class TaskAndNoteScreens {
 
     private static void populateLinkPills(
             Context ctx, LinearLayout container, ThemePalette p, UiStyle.Fonts fonts, String text) {
-        container.removeAllViews();
         // linkButtonsHTML: each website address in the texts once, by its site and path.
         List<Links.Found> found = Links.distinct(text != null ? text : "");
+        StringBuilder sig = new StringBuilder();
+        for (Links.Found link : found) sig.append(link.href).append('\n');
+        String key = sig.toString();
+        if (key.equals(container.getTag())) return;
+        container.setTag(key);
+        container.removeAllViews();
         if (found.isEmpty()) {
             container.setVisibility(View.GONE);
             return;
@@ -2200,8 +2219,13 @@ final class TaskAndNoteScreens {
             tile.addView(iv, new FrameLayout.LayoutParams(size, size));
             host.loadImageAsync(listSharedId, ref, bytes -> {
                 if (bytes != null && bytes.length > 0) {
-                    Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-                    if (bmp != null) iv.setImageBitmap(bmp);
+                    imgDecodePool.execute(() -> {
+                        Bitmap bmp = ImageShrinker.decodeSampled(bytes, size);
+                        if (bmp == null) return;
+                        imgMainHandler.post(() -> {
+                            if (iv.isAttachedToWindow()) iv.setImageBitmap(bmp);
+                        });
+                    });
                 }
             });
             tile.setOnClickListener(v -> showImageViewer(ctx, listSharedId, images, idx, host, onRemoveAt, onReplaceAt));

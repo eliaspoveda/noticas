@@ -142,6 +142,14 @@ final class TaskCheckboxView extends View {
 
     private static float clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
 
+    private static final float[] COMPLETE_STOPS = {0f, .09f, .34f, .64f, 1f};
+    private static final float[] COMPLETE_SCALE = {1f, .86f, 1.13f, .98f, 1f};
+    private static final float[] COMPLETE_RING = {1f, 1f, .4f, .15f, 0f};
+    private static final float[] UNCOMPLETE_STOPS = {0f, .58f, 1f};
+    private static final float[] UNCOMPLETE_SCALE = {1.04f, .94f, 1f};
+    private static final float[][] SPECKS = {{4.4f, 8.3f, 2f}, {21.5f, 3.3f, 2.4f}, {27.4f, 21f, 1.6f}};
+    private final PathMeasure pathMeasure = new PathMeasure();
+
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
@@ -161,13 +169,12 @@ final class TaskCheckboxView extends View {
             tickProgress = 0f;
         } else if (moving && completing) {
             float f = clamp01(elapsed / 380f);
-            float[] stops = {0f, .09f, .34f, .64f, 1f};
-            scale = track(f, stops, new float[]{1f, .86f, 1.13f, .98f, 1f});
-            ringAlpha = track(f, stops, new float[]{1f, 1f, .4f, .15f, 0f});
+            scale = track(f, COMPLETE_STOPS, COMPLETE_SCALE);
+            ringAlpha = track(f, COMPLETE_STOPS, COMPLETE_RING);
             tickProgress = EASE_OUT.getInterpolation(clamp01((elapsed - RELEASE) / 200f));
         } else if (moving) {
             float f = clamp01(elapsed / 340f);
-            scale = track(f, new float[]{0f, .58f, 1f}, new float[]{1.04f, .94f, 1f});
+            scale = track(f, UNCOMPLETE_STOPS, UNCOMPLETE_SCALE);
             ringAlpha = f < .58f ? f / .58f : 1f;
             tickProgress = 1f - EASE_OUT.getInterpolation(clamp01(elapsed / 200f));
         }
@@ -190,9 +197,9 @@ final class TaskCheckboxView extends View {
             if (tickProgress >= 1f) {
                 canvas.drawPath(checkPath, checkPaint);
             } else {
-                PathMeasure pm = new PathMeasure(checkPath, false);
+                pathMeasure.setPath(checkPath, false);
                 drawnPath.reset();
-                pm.getSegment(0f, pm.getLength() * tickProgress, drawnPath, true);
+                pathMeasure.getSegment(0f, pathMeasure.getLength() * tickProgress, drawnPath, true);
                 canvas.drawPath(drawnPath, checkPaint);
             }
         }
@@ -217,10 +224,9 @@ final class TaskCheckboxView extends View {
                 float a = k < .28f ? .85f * (k / .28f) : .85f * (1f - (k - .28f) / .72f);
                 sparkPaint.setAlpha(Math.round(255 * Math.max(0f, a)));
                 float box = 32f * density;
-                float[][] specks = {{4.4f, 8.3f, 2f}, {21.5f, 3.3f, 2.4f}, {27.4f, 21f, 1.6f}};
                 canvas.save();
                 canvas.scale(ks, ks, cx, cy);
-                for (float[] sp : specks) {
+                for (float[] sp : SPECKS) {
                     float x = cx - box / 2f + sp[0] * density;
                     float y = cy - box / 2f + sp[1] * density;
                     canvas.drawRect(x, y, x + sp[2] * density, y + sp[2] * density, sparkPaint);

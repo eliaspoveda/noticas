@@ -425,6 +425,7 @@ pub(crate) fn sign_out_impl(storage_dir: &str, supabase_url: &str, pub_key: &str
     crate::conflict::clear(&dir, "");
     let _ = fs::remove_file(dir.join("account.json"));
     let _ = fs::remove_file(dir.join("workspace.json"));
+    let _ = fs::remove_file(dir.join("sync_base.json"));
     invalidate_store_cache(&dir);
     let _ = fs::remove_file(dir.join("reminders_published"));
     crate::images::forget(&dir);

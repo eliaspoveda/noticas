@@ -115,7 +115,14 @@ public final class MainActivity extends Activity
     // server runs on netPool, so a slow server never holds up a tick or a picture (the core keeps the two apart).
     private final ExecutorService ioPool = Executors.newSingleThreadExecutor();
     private final ExecutorService netPool = Executors.newSingleThreadExecutor();
+    private final ExecutorService imagePool = Executors.newFixedThreadPool(2, r -> {
+        Thread t = new Thread(r, "noticas-img-io");
+        t.setDaemon(true);
+        return t;
+    });
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private String lastWindowThemeKey;
+    private String lastBoardPaletteId;
     private final Runnable reminderListener = this::drainReminderActions;
     private final Map<String, String> activeListByCategory = new HashMap<>();
     private final LinkedHashMap<Dialog, Runnable> openDialogs = new LinkedHashMap<>();
@@ -336,8 +343,6 @@ public final class MainActivity extends Activity
     protected void onResume() {
         super.onResume();
         inView = true;
-        lastAppliedRemindersJson = null;
-        lastAppliedShareTargetsJson = null;
         drainReminderActions();
         if (toasts != null) toasts.resume();
         if (BuildConfig.AUTHENTICATED && signedIn) {
@@ -351,7 +356,9 @@ public final class MainActivity extends Activity
 
     private final Runnable periodicSync = new Runnable() {
         @Override public void run() {
-            if (BuildConfig.AUTHENTICATED && signedIn && syncInFlightCount == 0 && carry == null) requestSync();
+            if (BuildConfig.AUTHENTICATED && signedIn && !networkLost && syncInFlightCount == 0 && carry == null) {
+                requestSync();
+            }
             mainHandler.postDelayed(this, 20_000L);
         }
     };
@@ -396,11 +403,30 @@ public final class MainActivity extends Activity
         flushPendingEditsNow();
         drainIoPool(1000L);
         // Leaving Noticas sends what was changed here, the category chosen included, before Android may close it.
-        if (BuildConfig.AUTHENTICATED && signedIn && board != null) {
+        if (BuildConfig.AUTHENTICATED && signedIn && board != null && hasPendingSync) {
             mainHandler.removeCallbacks(editSync);
             requestSync();
         }
         super.onStop();
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_MODERATE) {
+            imageBytes.evictAll();
+            if (boardAdapter != null) boardAdapter.clearImageCache();
+        } else if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            imageBytes.trimToSize(imageBytes.maxSize() / 2);
+            if (boardAdapter != null) boardAdapter.clearImageCache();
+        }
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        imageBytes.evictAll();
+        if (boardAdapter != null) boardAdapter.clearImageCache();
     }
 
     // Wakes the audio as a press begins, so the sound for the tap that follows starts on time (primeSounds).
@@ -416,7 +442,6 @@ public final class MainActivity extends Activity
             return true;
         }
         if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
-            Sounds.prime();
             // A press anywhere but the field finishes naming a list in place, keeping the name (watchInlineEdit).
             if (boardAdapter != null && boardAdapter.isRenaming()
                     && !boardAdapter.renameFieldContains(event.getRawX(), event.getRawY())) {
@@ -453,6 +478,7 @@ public final class MainActivity extends Activity
         openDialogs.clear();
         drainAndShutdown(ioPool, 1500L);
         netPool.shutdownNow();
+        imagePool.shutdownNow();
         super.onDestroy();
     }
 
@@ -608,6 +634,7 @@ public final class MainActivity extends Activity
         long stamp = obj.optLong("stamp", -1);
         if (obj.has("board") && stamp >= 0 && stamp < boardStamp) obj.remove("board");
         if (obj.has("board") && stamp >= 0) boardStamp = stamp;
+        else if (stamp >= 0 && stamp > boardStamp) boardStamp = stamp;
         if (obj.has("board")) {
             boardRenderGen++;
             board = obj.optJSONObject("board");
@@ -618,13 +645,27 @@ public final class MainActivity extends Activity
             }
             hapticsEnabled = board == null || board.optBoolean("haptics", true);
             UiStyle.hapticsOn = hapticsEnabled;
+        } else if (board != null) {
+            // Lightweight preference-only response (`category.select`, `theme`, `haptics`).
+            if (obj.has("selectedId") && selectingCategoryId == null) {
+                String sel = obj.optString("selectedId", "");
+                if (!sel.isEmpty()) {
+                    try { board.put("selectedId", sel); } catch (JSONException ignored) {}
+                }
+            }
+            if (obj.has("haptics")) {
+                hapticsEnabled = obj.optBoolean("haptics", true);
+                UiStyle.hapticsOn = hapticsEnabled;
+                try { board.put("haptics", hapticsEnabled); } catch (JSONException ignored) {}
+            }
         }
         JSONArray rems = obj.optJSONArray("pendingReminders");
         if (rems != null) {
             String remsKey = rems.toString();
             if (!remsKey.equals(lastAppliedRemindersJson)) {
                 lastAppliedRemindersJson = remsKey;
-                Reminders.replace(this, rems);
+                final JSONArray remsCopy = rems;
+                ioPool.execute(() -> Reminders.replace(getApplicationContext(), remsCopy));
             }
         }
         syncConflict = obj.optJSONObject("conflict");
@@ -665,6 +706,9 @@ public final class MainActivity extends Activity
     }
 
     private void applyWindowTheme(boolean authScreen) {
+        String key = palette.id + "|" + authScreen + "|" + isTabletMode();
+        if (key.equals(lastWindowThemeKey)) return;
+        lastWindowThemeKey = key;
         Integer overlay = THEME_OVERLAYS.get(palette.id);
         if (overlay != null) {
             getTheme().applyStyle(overlay, true);
@@ -687,6 +731,7 @@ public final class MainActivity extends Activity
     private void renderAuthScreen() {
         boardOverlay = null;
         lastTopBarSignature = null;
+        lastBoardPaletteId = null;
         rootContainer.removeAllViews();
         View authView = AuthViews.build(this, palette, fonts, new AuthViews.Listener() {
             @Override
@@ -959,12 +1004,14 @@ public final class MainActivity extends Activity
         boolean tabletMode = isTabletMode();
         long nowMs = System.currentTimeMillis();
 
-        boardOverlay.setBackgroundColor(palette.background);
-        if (toasts != null) toasts.setTheme(palette, fonts);
-        if (inviteBanner != null) inviteBanner.setTheme(palette, fonts);
-        boardColumn.setBackgroundColor(palette.background);
-        boardRecycler.setBackgroundColor(palette.background);
-        syncBar.setBackgroundColor(palette.accent);
+        boolean paletteChanged = !palette.id.equals(lastBoardPaletteId);
+        if (paletteChanged) {
+            lastBoardPaletteId = palette.id;
+            if (toasts != null) toasts.setTheme(palette, fonts);
+            if (inviteBanner != null) inviteBanner.setTheme(palette, fonts);
+            boardRecycler.setBackgroundColor(palette.background);
+            syncBar.setBackgroundColor(palette.accent);
+        }
 
         // Resolve active category
         JSONArray cats = board != null ? board.optJSONArray("categories") : null;
@@ -991,7 +1038,6 @@ public final class MainActivity extends Activity
 
         // Rebuild top bar for phone vs tablet
         buildTopBar(tabletMode, shownCats, activeCatId, activeCatName);
-        refreshNotices();
 
         // Attach/detach PagerSnapHelper based on phone vs tablet mode
         if (!tabletMode && !snapAttached) {
@@ -1077,22 +1123,24 @@ public final class MainActivity extends Activity
         refreshNotices();
 
         // Update the sharp 48dp FAB (phone mode with >= 1 list)
-        fabView.setBackground(UiStyle.pressedFill(palette.primaryFill, palette.foreground));
-        fabIcon.setTint(palette.primaryInk);
-        fabLabel.setTextColor(palette.primaryInk);
+        if (paletteChanged) {
+            fabView.setBackground(UiStyle.pressedFill(palette.primaryFill, palette.foreground));
+            fabIcon.setTint(palette.primaryInk);
+            fabLabel.setTextColor(palette.primaryInk);
+            // + Note is the second choice: the selection colour with a 1dp edge (.add-note-fab), under the solid + Task.
+            android.graphics.drawable.GradientDrawable noteFill = new android.graphics.drawable.GradientDrawable();
+            noteFill.setColor(palette.selection);
+            noteFill.setStroke(UiStyle.dp(this, 1), palette.fieldLine);
+            android.graphics.drawable.GradientDrawable notePressed = new android.graphics.drawable.GradientDrawable();
+            notePressed.setColor(palette.surface);
+            notePressed.setStroke(UiStyle.dp(this, 1), palette.fieldLine);
+            android.graphics.drawable.StateListDrawable noteStates = new android.graphics.drawable.StateListDrawable();
+            noteStates.addState(new int[]{android.R.attr.state_pressed}, notePressed);
+            noteStates.addState(new int[0], noteFill);
+            noteFabView.setBackground(noteStates);
+            noteFabIcon.setTint(palette.foreground);
+        }
         fabView.setVisibility(!tabletMode && listCount > 0 ? View.VISIBLE : View.GONE);
-        // + Note is the second choice: the selection colour with a 1dp edge (.add-note-fab), under the solid + Task.
-        android.graphics.drawable.GradientDrawable noteFill = new android.graphics.drawable.GradientDrawable();
-        noteFill.setColor(palette.selection);
-        noteFill.setStroke(UiStyle.dp(this, 1), palette.fieldLine);
-        android.graphics.drawable.GradientDrawable notePressed = new android.graphics.drawable.GradientDrawable();
-        notePressed.setColor(palette.surface);
-        notePressed.setStroke(UiStyle.dp(this, 1), palette.fieldLine);
-        android.graphics.drawable.StateListDrawable noteStates = new android.graphics.drawable.StateListDrawable();
-        noteStates.addState(new int[]{android.R.attr.state_pressed}, notePressed);
-        noteStates.addState(new int[0], noteFill);
-        noteFabView.setBackground(noteStates);
-        noteFabIcon.setTint(palette.foreground);
         noteFabLabel.setTextColor(palette.foreground);
         noteFabView.setVisibility(fabView.getVisibility());
 
@@ -3477,7 +3525,8 @@ public final class MainActivity extends Activity
             String remsKey = rems.toString();
             if (!remsKey.equals(lastAppliedRemindersJson)) {
                 lastAppliedRemindersJson = remsKey;
-                Reminders.replace(this, rems);
+                final JSONArray remsCopy = rems;
+                ioPool.execute(() -> Reminders.replace(getApplicationContext(), remsCopy));
             }
         }
         mainHandler.removeCallbacks(showHeldSync);
@@ -3600,6 +3649,7 @@ public final class MainActivity extends Activity
         @Override protected int sizeOf(String key, byte[] value) { return value.length; }
     };
     private final java.util.Map<String, Long> imageFailedAt = new java.util.HashMap<>();
+    private final java.util.Map<String, List<Consumer<byte[]>>> imageInFlight = new java.util.HashMap<>();
 
     @Override
     public void loadImageAsync(String listSharedId, JSONObject imageRef, Consumer<byte[]> onLoaded) {
@@ -3614,10 +3664,22 @@ public final class MainActivity extends Activity
             onLoaded.accept(null);
             return;
         }
-        netPool.execute(() -> {
+        final String flightKey = listSharedId + ":" + id;
+        if (!id.isEmpty()) {
+            List<Consumer<byte[]>> waiters = imageInFlight.get(flightKey);
+            if (waiters != null) {
+                waiters.add(onLoaded);
+                return;
+            }
+            List<Consumer<byte[]>> list = new ArrayList<>(2);
+            list.add(onLoaded);
+            imageInFlight.put(flightKey, list);
+        }
+        final String refJson = imageRef.toString();
+        imagePool.execute(() -> {
             byte[] bytes = NoticasCore.nativeLoadImage(
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY,
-                    listSharedId, imageRef.toString());
+                    listSharedId, refJson);
             mainHandler.post(() -> {
                 if (!id.isEmpty()) {
                     if (bytes != null && bytes.length > 0) {
@@ -3626,8 +3688,13 @@ public final class MainActivity extends Activity
                     } else {
                         imageFailedAt.put(id, System.currentTimeMillis());
                     }
+                    List<Consumer<byte[]>> waiters = imageInFlight.remove(flightKey);
+                    if (waiters != null) {
+                        for (Consumer<byte[]> cb : waiters) cb.accept(bytes);
+                    }
+                } else {
+                    onLoaded.accept(bytes);
                 }
-                onLoaded.accept(bytes);
             });
         });
     }

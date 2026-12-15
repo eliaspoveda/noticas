@@ -4641,13 +4641,32 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 }
 .image-viewer-count { flex:1; text-align:center; font-size:var(--text-md) }
 .image-viewer .icon-button { flex:none; width:var(--control-lg); height:var(--control-lg); color:#fff }
-.image-viewer .icon-button:disabled { opacity:.35 }
-.image-viewer [data-viewer="remove"] { margin-inline-start:auto }
+.mouse-hover .image-viewer .icon-button:hover:where(:enabled) { color:#fff; background:rgb(255 255 255 / 12%) }
+.image-viewer :is(.icon-button,.image-viewer-action):disabled { opacity:.35 }
+/* Edit and Remove are named as well as drawn, on a light fill, so they stand out against the dark around the picture. */
+.image-viewer-action {
+  display:inline-flex; flex:none; align-items:center; gap:var(--space-2); height:var(--control-lg);
+  padding:0 var(--space-4) 0 var(--space-3); border:0; border-radius:0; background:rgb(255 255 255 / 16%); color:#fff;
+  font:inherit; font-size:var(--text-lg); white-space:nowrap; cursor:pointer
+}
+.image-viewer-action svg { width:18px; height:18px }
+.mouse-hover .image-viewer-action:hover:enabled { background:rgb(255 255 255 / 26%) }
+.image-viewer-action:active:enabled { background:rgb(255 255 255 / 32%) }
+.image-viewer-action:focus-visible { outline:2px solid #fff; outline-offset:2px }
+.image-viewer [data-viewer="edit"]+[data-viewer="remove"] { margin-inline-start:var(--space-1) }
 .image-viewer-stage {
   position:relative; display:flex; flex:1; align-items:center; justify-content:center; gap:var(--space-2); min-height:0;
-  padding:0 var(--space-2) calc(var(--space-4) + env(safe-area-inset-bottom)); cursor:zoom-out
+  padding:0 var(--space-2) calc(var(--space-4) + env(safe-area-inset-bottom)); cursor:zoom-out;
+  overflow:hidden; touch-action:none
 }
-.image-viewer-stage>img { flex:0 1 auto; min-width:0; max-width:100%; max-height:100%; object-fit:contain; cursor:default; background:#fff }
+/* Previous and Next stay above a zoomed picture. */
+.image-viewer-stage>.icon-button { position:relative; z-index:1 }
+.image-viewer-stage>img {
+  flex:0 1 auto; min-width:0; max-width:100%; max-height:100%; object-fit:contain; cursor:zoom-in; background:#fff;
+  transform-origin:center; user-select:none
+}
+.image-viewer.is-zoomed .image-viewer-stage>img { cursor:grab }
+.image-viewer.is-zoomed .image-viewer-stage>img:active { cursor:grabbing }
 .image-viewer-stage>img[hidden] { display:none }
 .image-viewer-status { flex:0 1 32ch; margin:0; text-align:center; color:#fff; font-size:var(--text-lg) }
 .image-viewer-status:empty { display:none }

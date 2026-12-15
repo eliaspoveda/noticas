@@ -1733,19 +1733,22 @@ final class TaskAndNoteScreens {
         hdr.addView(counter, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         // Edit opens the picture editor; saved, the edited copy takes the picture's place (image-views.js edit).
-        NoticasIcons.IconView editBtn = new NoticasIcons.IconView(ctx, "edit", 22f, 0xFFFFFFFF);
-        editBtn.setContentDescription("Edit image");
+        // Edit and Remove are named as well as drawn, on a light fill, so they stand out against the dark
+        // (.image-viewer-action).
+        View editBtn = viewerAction(ctx, host.fonts(), "edit", "Edit", "Edit image");
         editBtn.setVisibility(onReplaceAt != null ? View.VISIBLE : View.GONE);
-        hdr.addView(editBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
+        hdr.addView(editBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 44)));
 
-        NoticasIcons.IconView trashBtn = new NoticasIcons.IconView(ctx, "trash", 22f, 0xFFFFFFFF);
-        trashBtn.setContentDescription("Remove image");
-        hdr.addView(trashBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
+        View trashBtn = viewerAction(ctx, host.fonts(), "trash", "Remove", "Remove image");
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 44));
+        tlp.leftMargin = UiStyle.dp(ctx, 4);
+        hdr.addView(trashBtn, tlp);
         root.addView(hdr);
 
         FrameLayout stage = new FrameLayout(ctx);
-        ImageView photo = new ImageView(ctx);
-        photo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        stage.setClipChildren(true);
+        // Pinch or double tap to zoom; a zoomed picture is dragged around.
+        ZoomImageView photo = new ZoomImageView(ctx);
         stage.addView(photo, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -1823,6 +1826,32 @@ final class TaskAndNoteScreens {
         host.registerOpenDialog(d, null);
         d.setOnDismissListener(dlg -> host.unregisterOpenDialog(d));
         UiStyle.show(d);
+    }
+
+    // A header button of the image viewer with its icon and name, white on a 16% white fill (26% while pressed).
+    private static View viewerAction(Context ctx, UiStyle.Fonts fonts, String iconName, String label, String description) {
+        LinearLayout b = new LinearLayout(ctx);
+        b.setOrientation(LinearLayout.HORIZONTAL);
+        b.setGravity(Gravity.CENTER_VERTICAL);
+        b.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 16), 0);
+        b.setBackground(UiStyle.pressedFill(0x29FFFFFF, 0xFFFFFFFF));
+        b.setClickable(true);
+        b.setFocusable(true);
+        b.setContentDescription(description);
+        NoticasIcons.IconView icon = new NoticasIcons.IconView(ctx, iconName, 18f, 0xFFFFFFFF);
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 18), UiStyle.dp(ctx, 18));
+        ilp.rightMargin = UiStyle.dp(ctx, 8);
+        b.addView(icon, ilp);
+        TextView text = new TextView(ctx);
+        text.setText(label);
+        text.setTypeface(fonts.regular);
+        text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        text.setTextColor(0xFFFFFFFF);
+        text.setSingleLine(true);
+        text.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        b.addView(text);
+        return b;
     }
 
     // ---- Shared helpers ----

@@ -14,9 +14,7 @@ export {
 export const STORAGE_KEY = 'still.local.v1';
 export const STORAGE_CONFLICT = 'This tab is out of date. Your workspace changed in another tab. Reload to keep working. Edits made here won’t be saved.';
 
-export function workspaceStorageKey(owner) {
-  return `noticas.account.${owner}.sync.v1`;
-}
+export { workspaceStorageKey } from './auth-core.js';
 
 function normalizeCategory(category) {
   if (category && Object.hasOwn(category, 'columns')) {
@@ -100,11 +98,13 @@ export function load(storage, key = STORAGE_KEY) {
 }
 
 /** @returns {{ ok: true, raw: string } | { ok: false, error: string, readOnly?: boolean, invalid?: boolean }} */
-export function save(storage, state, expectedRaw, key = STORAGE_KEY) {
+export function save(storage, state, expectedRaw, key = STORAGE_KEY, { validated = false } = {}) {
   try {
-    const workspace = state && typeof state === 'object' && Object.hasOwn(state, 'workspace') && !Object.hasOwn(state, 'categories')
-      ? state.workspace : state;
-    if (!validateState(workspace)) return { ok: false, error: 'The workspace data is invalid.', invalid: true };
+    if (!validated) {
+      const workspace = state && typeof state === 'object' && Object.hasOwn(state, 'workspace') && !Object.hasOwn(state, 'categories')
+        ? state.workspace : state;
+      if (!validateState(workspace)) return { ok: false, error: 'The workspace data is invalid.', invalid: true };
+    }
     const raw = JSON.stringify(state);
     // A write from another tab may arrive before its storage event is delivered.
     if (storage.getItem(key) !== expectedRaw) return { ok: false, error: STORAGE_CONFLICT, readOnly: true };

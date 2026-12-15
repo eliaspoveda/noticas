@@ -19,7 +19,7 @@ const deleteErrors = { expired: t.deleteAccountExpired, failed: t.deleteAccountF
 // the account's password, which a password change has to send along as the current one.
 export async function reauthenticate({ createClient, deriveAccountKeys, id, email, password, errors = deleteErrors }) {
   if (!email) return { error: errors.expired };
-  const login = createClient();
+  const login = await createClient();
   try {
     const { credential, wrappingKey } = await deriveAccountKeys(email, password);
     const { data, error } = await login.auth.signInWithPassword({ email, password: credential });

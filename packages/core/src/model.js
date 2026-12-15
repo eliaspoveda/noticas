@@ -1,12 +1,14 @@
 // Pure state transitions. This module knows nothing about the DOM or storage.
 import { encodeWorkspaceData, MAX_WORKSPACE_BYTES, serializeBackup, WorkspaceLimitError } from './workspace-backup.js';
 import { DEFAULT_REMINDER_TIME, isReminder, isReminderDate, isReminderTime, laterReminder, nextReminder, reminderValue, seriesReminder } from './reminders.js';
-import { areImages, hasImages, IMAGE_NAME, imagesValue } from './images.js';
+import { areImages, IMAGE_NAME, imagesValue } from './images.js';
 import { seededUuid, seededWords } from './seeded.js';
 import { starterImage } from './starter-image.js';
 import { MAX_LIST_EPOCH, MAX_SHARED_LIST_BYTES, SHARED_LIST_SIZE_ERROR } from './shared-list-crypto.js';
 import { isAccountPublicKey } from './workspace-crypto.js';
 import { trustedStamp, trustedTime } from './trusted-time.js';
+import { TITLE_LIMIT, oneLine } from './auth-core.js';
+export { TITLE_LIMIT, oneLine };
 
 export const uid = () => crypto.randomUUID();
 export const taskCount = category => category.lists.reduce((n, list) => n + list.tasks.length, 0);
@@ -85,8 +87,23 @@ export function searchTasks({ categories }, query) {
         const details = task.details.normalize();
         const titlePhrase = phrase.exec(title);
         const detailsPhrase = phrase.exec(details);
-        const allInTitle = titlePhrase || words.every(word => title.search(word) >= 0);
-        if (!allInTitle && !detailsPhrase && !words.every(word => title.search(word) >= 0 || details.search(word) >= 0)) continue;
+        let allInTitle = Boolean(titlePhrase);
+        let allMatched = allInTitle || Boolean(detailsPhrase);
+        if (!allInTitle) {
+          allInTitle = true;
+          allMatched = Boolean(detailsPhrase);
+          let allInEither = true;
+          for (const word of words) {
+            if (title.search(word) >= 0) continue;
+            allInTitle = false;
+            if (!allMatched && details.search(word) < 0) {
+              allInEither = false;
+              break;
+            }
+          }
+          if (!allMatched) allMatched = allInEither;
+        }
+        if (!allMatched) continue;
 
         let rank = 5;
         if (titlePhrase?.[0] === title) rank = 0;
@@ -159,13 +176,11 @@ export const sortOrderOf = list => list?.sortOrder === 'name' || list?.sortOrder
 /** Whether a list puts its items in an order of its own, so they aren't moved by hand. */
 export const isSortedList = list => sortOrderOf(list) !== 'manual';
 
-const byName = (a, b) => itemName(a).localeCompare(itemName(b), undefined, { sensitivity: 'base', numeric: true });
+const nameCollator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+const byNameKey = (a, b) => nameCollator.compare(a, b);
 // Tasks with a reminder come first, soonest first; those without keep their own order after them.
 const reminderKey = task => task.reminder ? `${task.reminder.date}T${task.reminder.time ?? DEFAULT_REMINDER_TIME}` : null;
-const byReminder = (a, b) => {
-  const [first, second] = [reminderKey(a), reminderKey(b)];
-  return first === second ? 0 : first === null ? 1 : second === null ? -1 : first < second ? -1 : 1;
-};
+const byReminderKey = (first, second) => (first === second ? 0 : first === null ? 1 : second === null ? -1 : first < second ? -1 : 1);
 
 // Sort each visible group without separating subtasks from their parent. A task is placed by its own name or
 // reminder, and its subtasks are sorted below it. Completed tasks keep the order they were completed in when sorted
@@ -173,8 +188,21 @@ const byReminder = (a, b) => {
 export function sortedTaskGroups(tasks, sortOrder) {
   const groups = groupTasks(tasks);
   if (sortOrder !== 'name' && sortOrder !== 'reminder') return groups;
-  const notes = groups.active.filter(isNote);
-  const compare = sortOrder === 'name' ? byName : byReminder;
+  const keyOf = sortOrder === 'name' ? itemName : reminderKey;
+  const compareKey = sortOrder === 'name' ? byNameKey : byReminderKey;
+  const keys = new Map();
+  const key = task => {
+    let value = keys.get(task);
+    if (value === undefined) {
+      value = keyOf(task);
+      keys.set(task, value);
+    }
+    return value;
+  };
+  const compare = (a, b) => compareKey(key(a), key(b));
+  const notes = [];
+  const openTasks = [];
+  for (const item of groups.active) (isNote(item) ? notes : openTasks).push(item);
   const sort = items => {
     const blocks = [];
     for (const task of items) {
@@ -182,10 +210,20 @@ export function sortedTaskGroups(tasks, sortOrder) {
       else blocks.push([task]);
     }
     blocks.sort((a, b) => compare(a[0], b[0]));
-    return blocks.flatMap(([root, ...children]) => [root, ...children.sort(compare)]);
+    const out = [];
+    for (const block of blocks) {
+      out.push(block[0]);
+      if (block.length > 2) {
+        const children = block.slice(1).sort(compare);
+        for (const child of children) out.push(child);
+      } else if (block.length === 2) {
+        out.push(block[1]);
+      }
+    }
+    return out;
   };
-  const open = sort(groups.active.filter(task => !isNote(task)));
-  const active = [...open, ...(sortOrder === 'name' ? [...notes].sort(byName) : notes)];
+  const open = sort(openTasks);
+  const active = [...open, ...(sortOrder === 'name' ? notes.sort(compare) : notes)];
   return { ...groups, active, completed: sortOrder === 'name' ? sort(groups.completed) : groups.completed };
 }
 
@@ -514,8 +552,6 @@ export function splitBoard(board) {
 
 export const CATEGORY_NAME_LIMIT = 24;
 export const LIST_NAME_LIMIT = 40;
-// As long as Google Tasks allows, so every title moved from there fits whole.
-export const TITLE_LIMIT = 1024;
 const MAX_CATEGORIES = 25;
 const MAX_LISTS_PER_CATEGORY = 30;
 const MAX_TASKS_PER_LIST = 500;
@@ -620,13 +656,14 @@ export function assertWorkspaceLimits(workspace) {
   const problem = workspaceCountProblem(workspace);
   if (problem) throw new WorkspaceLimitError(problem.message, problem);
   const { workspace: personal, lists } = splitBoard(workspace);
-  encodeWorkspaceData(serializeBackup(personal));
+  const bytes = encodeWorkspaceData(serializeBackup(personal)).byteLength;
   for (const [id, content] of lists) {
     const text = JSON.stringify(content);
-    if (text.length > MAX_SHARED_LIST_BYTES || encoder.encode(text).byteLength > MAX_SHARED_LIST_BYTES) {
+    if (text.length > MAX_SHARED_LIST_BYTES || (text.length * 3 > MAX_SHARED_LIST_BYTES && encoder.encode(text).byteLength > MAX_SHARED_LIST_BYTES)) {
       throw new WorkspaceLimitError(SHARED_LIST_SIZE_ERROR, { code: 'shared-size', shared: id });
     }
   }
+  return bytes;
 }
 
 /**
@@ -634,8 +671,9 @@ export function assertWorkspaceLimits(workspace) {
  * TRASH_LIMIT, and as many more as it takes for the workspace to fit its size limit. Then checks the workspace's
  * limits as assertWorkspaceLimits does. Replaces `workspace.trash` when something is dropped. Returns the entries
  * dropped to fit the size, which the person is told about: the others go as the trash says they will.
+ * @param {any} workspace @param {number} [now] @param {{ trashDropped?: any[], workspaceFill?: number }} [report]
  */
-export function fitWorkspaceLimits(workspace, now = Date.now()) {
+export function fitWorkspaceLimits(workspace, now = Date.now(), report = undefined) {
   const forSize = [];
   // The workspace and each shared list keep their own trash, each with its own limits.
   const counts = new Map();
@@ -648,7 +686,11 @@ export function fitWorkspaceLimits(workspace, now = Date.now()) {
   if (kept.length !== workspace.trash.length) workspace.trash = kept;
   for (;;) {
     let shared;
-    try { assertWorkspaceLimits(workspace); return forSize; }
+    try {
+      const bytes = assertWorkspaceLimits(workspace);
+      if (report) report.workspaceFill = bytes / MAX_WORKSPACE_BYTES;
+      return forSize;
+    }
     catch (error) {
       const size = error instanceof WorkspaceLimitError && (error.code === 'size' || error.code === 'shared-size');
       shared = /** @type {any} */ (error).shared;
@@ -705,38 +747,55 @@ export function fitWorkspaceLimits(workspace, now = Date.now()) {
 // one or the other. A version that came before would turn every note in a list of tasks into a task, so a workspace
 // says it is version 8 while it holds a note, in a list or in the trash.
 export const WORKSPACE_VERSION = 9;
-const hasSharedCategory = workspace => workspace.categories.some(isSharedCategory);
-const hasSharedList = workspace => workspace.categories.some(category => category.lists.some(isSharedList));
-function pastOldCounts(workspace) {
-  let total = 0;
+function versionOf(workspace) {
+  let version = 1;
+  let totalTasks = 0;
+  const checkTask = task => {
+    if (version < 8 && isNote(task)) version = 8;
+    else if (version < 6 && task.reminder?.occurrence) version = 6;
+    else if (version < 2 && task.images?.length) version = 2;
+  };
+  const checkList = (list, countTotal) => {
+    if (version < 5 && list.sortOrder === 'reminder') version = 5;
+    if (version < 4 && list.tasks.length > MAX_TASKS_PER_LIST) version = 4;
+    if (countTotal && !isSharedList(list)) {
+      totalTasks += list.tasks.length;
+      if (version < 4 && totalTasks > MAX_TASKS_PER_WORKSPACE) version = 4;
+    } else if (version < 3 && isSharedList(list)) {
+      version = 3;
+    }
+    if (version < 8) {
+      for (const task of list.tasks) {
+        checkTask(task);
+        if (version === 8) break;
+      }
+    }
+  };
   for (const category of workspace.categories) {
-    for (const list of category.lists) {
-      if (list.tasks.length > MAX_TASKS_PER_LIST) return true;
-      if (!isSharedList(list)) total += list.tasks.length;
+    if (isArchivedCategory(category)) return 9;
+    if (version < 7 && isSharedCategory(category)) version = 7;
+    for (const list of category.lists) checkList(list, true);
+  }
+  if (version < 8 && workspace.trash?.length) {
+    for (const entry of workspace.trash) {
+      if (entry.kind === 'task') {
+        checkTask(entry.entity);
+        if (version < 8 && entry.children) {
+          for (const child of entry.children) {
+            checkTask(child);
+            if (version === 8) break;
+          }
+        }
+      } else if (entry.kind === 'list') {
+        checkList(entry.entity, false);
+      } else if (entry.kind === 'category') {
+        for (const list of entry.entity.lists) checkList(list, false);
+      }
+      if (version === 8) break;
     }
   }
-  if (total > MAX_TASKS_PER_WORKSPACE) return true;
-  return (workspace.trash ?? []).some(entry => (entry.kind === 'list' ? [entry.entity] : entry.kind === 'category' ? entry.entity.lists : [])
-    .some(list => list.tasks.length > MAX_TASKS_PER_LIST));
+  return version;
 }
-function sortsByReminder(workspace) {
-  const lists = [...workspace.categories.flatMap(category => category.lists), ...(workspace.trash ?? [])
-    .flatMap(entry => entry.kind === 'list' ? [entry.entity] : entry.kind === 'category' ? entry.entity.lists : [])];
-  return lists.some(list => list.sortOrder === 'reminder');
-}
-function holdsLaterOccurrence(workspace) {
-  const tasks = entity => entity.tasks ?? [];
-  const lists = [...workspace.categories.flatMap(category => category.lists), ...(workspace.trash ?? [])
-    .flatMap(entry => entry.kind === 'list' ? [entry.entity] : entry.kind === 'category' ? entry.entity.lists : [])];
-  const deletedTasks = (workspace.trash ?? []).filter(entry => entry.kind === 'task').flatMap(entry => [entry.entity, ...(entry.children ?? [])]);
-  return [...lists.flatMap(tasks), ...deletedTasks].some(task => task.reminder?.occurrence);
-}
-function holdsNote(workspace) {
-  const lists = [...workspace.categories.flatMap(category => category.lists), ...(workspace.trash ?? [])
-    .flatMap(entry => entry.kind === 'list' ? [entry.entity] : entry.kind === 'category' ? entry.entity.lists : [])];
-  return lists.some(list => list.tasks.some(isNote)) || (workspace.trash ?? []).some(entry => entry.kind === 'task' && isNote(entry.entity));
-}
-const versionOf = workspace => workspace.categories.some(isArchivedCategory) ? 9 : holdsNote(workspace) ? 8 : hasSharedCategory(workspace) ? 7 : holdsLaterOccurrence(workspace) ? 6 : sortsByReminder(workspace) ? 5 : pastOldCounts(workspace) ? 4 : hasSharedList(workspace) ? 3 : hasImages(workspace) ? 2 : 1;
 
 /** Sets the version a workspace needs for what it holds. Everything that changes a workspace ends with this. */
 export function stampVersion(workspace) {
@@ -860,9 +919,6 @@ const listNameValue = value => {
   if (!hasListTitleText(name)) throw new Error('Include at least one character besides emojis.');
   return name;
 };
-// A title is one line: a line break pasted or typed into one becomes a space, as does any older title saved with one
-// the next time it is saved.
-export const oneLine = text => text.replace(/\s*[\r\n]+\s*/g, ' ');
 // A note needs a title, some text or an image.
 const noteValue = ({ title = '', details = '' }, hasImage = false) => {
   title = oneLine(String(title ?? '')).trim();
@@ -929,16 +985,30 @@ export function previewTaskGroupMove(source, destination, action) {
 /**
  * Applies an action to a copy of the state and returns the copy. `report`, when given, gets `trashDropped`: the
  * deletions dropped from the trash, oldest first, so the change would fit the size limit (see fitWorkspaceLimits).
- * @param {any} current @param {any} action @param {{ trashDropped?: any[] }} [report]
+ * @param {any} current @param {any} action @param {{ trashDropped?: any[], workspaceFill?: number }} [report]
  */
 export function transition(current, action, report) {
+  // When the action happens, for the times a note keeps. Tests pass their own.
+  const now = Number.isSafeInteger(action.now) ? action.now : trustedStamp(Date.now());
+  if ((action.type === 'category.select' || action.type === 'haptics')
+    && current.version
+    && current.trash.length <= TRASH_LIMIT
+    && !current.trash.some(entry => trashExpired(entry, now))) {
+    let next;
+    if (action.type === 'category.select') {
+      const category = current.categories.find(c => c.id === (action.categoryId || current.selectedId));
+      next = category ? { ...current, selectedId: category.id } : { ...current };
+    } else {
+      next = { ...current, haptics: Boolean(action.enabled) };
+    }
+    if (report) report.trashDropped = [];
+    return next;
+  }
   const state = structuredClone(current);
   const { categories, trash } = state;
   const category = categories.find(c => c.id === (action.categoryId || state.selectedId));
   const list = category?.lists.find(c => c.id === action.listId);
   const item = list?.tasks.find(t => t.id === action.taskId);
-  // When the action happens, for the times a note keeps. Tests pass their own.
-  const now = Number.isSafeInteger(action.now) ? action.now : trustedStamp(Date.now());
 
   function remove(kind, items, entity, parent = {}) {
     const index = items.indexOf(entity);
@@ -1189,7 +1259,10 @@ export function transition(current, action, report) {
       if (!item) break;
       // A parent takes its child tasks with it. They wait in its undo entry and come back with it.
       const children = taskChildren(list.tasks, item.id);
-      list.tasks = list.tasks.filter(task => !children.includes(task));
+      if (children.length) {
+        const childSet = new Set(children);
+        list.tasks = list.tasks.filter(task => !childSet.has(task));
+      }
       // What is deleted from a shared list goes to that list's own trash.
       remove('task', list.tasks, item, {
         categoryId: category.id, listId: list.id, ...(children.length && { children }), ...(isSharedList(list) && { shared: list.sharedId }),
@@ -1206,10 +1279,13 @@ export function transition(current, action, report) {
         move(list.tasks, item, action.index, destination.tasks);
         const tasks = destination.tasks;
         const at = tasks.indexOf(item);
+        const indexById = new Map();
+        for (let i = 0; i <= at; i++) indexById.set(tasks[i].id, i);
         let after = at;
         for (let i = at + 1; i < tasks.length; i++) {
           if (tasks[i].done) continue;
-          const parentAt = tasks[i].parentId === undefined ? -1 : tasks.findIndex(task => task.id === tasks[i].parentId);
+          const parentId = tasks[i].parentId;
+          const parentAt = parentId === undefined ? -1 : (indexById.get(parentId) ?? -1);
           if (parentAt < 0 || parentAt > at) break;
           after = i;
         }
@@ -1336,7 +1412,7 @@ export function transition(current, action, report) {
       for (const task of peer.tasks) if (task.reminder?.repeat || task.reminder?.next) task.reminder = ownReminder(task.reminder);
     }
   }
-  const dropped = fitWorkspaceLimits(state, now);
+  const dropped = fitWorkspaceLimits(state, now, report);
   if (report) report.trashDropped = dropped;
   return stampVersion(state);
 }

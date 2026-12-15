@@ -3,7 +3,7 @@ import { isAndroid } from './platform.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { androidUpdate } from './android-update.js';
 import { icon } from './icons.js';
-import { button, compactDialogHTML } from './view.js';
+import { button, compactDialogHTML } from './dialog-shell.js';
 import { changes } from './changelog.js';
 import { changesHTML } from './whats-new.js';
 

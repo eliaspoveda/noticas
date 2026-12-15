@@ -1,7 +1,7 @@
 import { copy as t } from './text.js';
 import { colorThemes, currentAppearance, selectColorTheme, selectMode } from './theme.js';
 import { icon } from './icons.js';
-import { compactDialogHTML } from './view.js';
+import { compactDialogHTML } from './dialog-shell.js';
 
 const themeIcons = { auto: 'monitor', light: 'sun', dark: 'moon' };
 

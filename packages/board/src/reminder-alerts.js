@@ -23,9 +23,10 @@ const keyOf = reminder => `${reminder.id}@${reminder.date}T${reminder.time}`;
 function readShown() {
   try { return new Set(JSON.parse(localStorage.getItem(shownKey) || '[]')); } catch { return new Set(); }
 }
-function remember(keys) {
+function remember(keys, existing = readShown()) {
+  if (!keys.length) return;
   try {
-    const shown = [...readShown(), ...keys].slice(-200);
+    const shown = [...existing, ...keys].slice(-200);
     localStorage.setItem(shownKey, JSON.stringify(shown));
   } catch { /* A repeated notification is better than none. */ }
 }
@@ -56,13 +57,17 @@ async function notify(reminder) {
 function check() {
   clearTimeout(timer);
   const now = Date.now();
+  if (!latest.length) {
+    checkedAt = now;
+    return;
+  }
   const due = latest.filter(reminder => reminder.at <= now && reminder.at > checkedAt);
   checkedAt = now;
   if (due.length) {
     onDue();
     const shown = readShown();
     const fresh = due.filter(reminder => !shown.has(keyOf(reminder)));
-    remember(fresh.map(keyOf));
+    remember(fresh.map(keyOf), shown);
     if (globalThis.Notification?.permission === 'granted' && !pushDelivers()) fresh.forEach(notify);
   }
   const next = latest.find(reminder => reminder.at > now);

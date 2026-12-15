@@ -1,6 +1,6 @@
 import { copy as t, escapeHTML as e, phrases } from './text.js';
 import { emailCodeAttributes, fieldProblem, newPasswordFields, passwordMismatch, prepareAccountForm } from './password-field.js';
-import { normalizeAccountEmail, trustedDeviceKey } from './core.js';
+import { normalizeAccountEmail, trustedDeviceKey } from './auth-core.js';
 import {
   changeAccountCredentials, hasPasswordKey, minimumPasswordLength, newAccountCredentials,
   openRecoveryCode,
@@ -103,7 +103,7 @@ async function discardSession(auth) {
 
 export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifiedAccount, openSession }) {
   async function request(action) {
-    const { auth } = createClient();
+    const { auth } = await createClient();
     try { return await action(auth); }
     finally { await auth.dispose(); }
   }
@@ -287,7 +287,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
         return error;
       },
       async action(fields, isCurrent) {
-        const client = createClient();
+        const client = await createClient();
         const { auth } = client;
         let keepSession = false;
         let saved = false;

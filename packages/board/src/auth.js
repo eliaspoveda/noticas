@@ -7,7 +7,7 @@ import { supabaseUrl, publishableKey } from './auth-config.js';
 import {
   accountName, deriveAccountKeys, followSessionTime, normalizeAccountEmail, rememberDeviceKey, removeDeviceKey, trustedDeviceKey,
   trustSavedSession, workspaceStorageKey,
-} from './core.js';
+} from './auth-core.js';
 import {
   accountNameOf, accountNameUpdate, changeAccountCredentials, emailChangeRequest, emailChangeUnfinished, hasPasswordKey, minimumPasswordLength,
   passwordKeyEmail, unlockPasswordKey,
@@ -52,8 +52,30 @@ function rememberName(id, name) {
 const app = document.querySelector('#app');
 const startupScreen = app.querySelector('.startup-screen');
 
-function createClient(id, autoRefreshToken = false) {
-  return window.supabase.createClient(supabaseUrl, publishableKey, {
+// Load @supabase/supabase-js on demand so unauthenticated visitors on the landing and download pages
+// never wait for it before first paint.
+let supabaseReady;
+function loadSupabase() {
+  if (window.supabase) return Promise.resolve(window.supabase);
+  if (!supabaseReady) {
+    const src = new URL('./supabase.js', import.meta.url).href;
+    supabaseReady = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = src;
+      script.onload = () => (window.supabase ? resolve(window.supabase) : reject(new Error('Supabase failed to load.')));
+      script.onerror = () => {
+        supabaseReady = null;
+        reject(new Error('Supabase failed to load.'));
+      };
+      document.head.append(script);
+    });
+  }
+  return supabaseReady;
+}
+
+async function createClient(id, autoRefreshToken = false) {
+  const supabase = await loadSupabase();
+  return supabase.createClient(supabaseUrl, publishableKey, {
     auth: {
       storageKey: id ? sessionKey(id) : `${sessionPrefix}.login.${crypto.randomUUID()}`,
       persistSession: Boolean(id),
@@ -348,7 +370,7 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
     if (!navigator.onLine) return t.changePasswordOffline;
     const email = normalizeAccountEmail(account.email || '');
     if (!email) return passwordErrors.expired;
-    const login = createClient();
+    const login = await createClient();
     try {
       const { error } = await login.auth.resetPasswordForEmail(email);
       if (error) return error.status === 429 ? t.codeRateLimit : passwordErrors.failed;
@@ -479,7 +501,7 @@ async function openConfirmedSession(session, wrappingKey, canContinue) {
   try { await rememberDeviceKey(id, workspaceKey); }
   catch { return { saved: false, error: t.accountKeyStorageFailed }; }
   if (!canContinue()) return { saved: false };
-  const target = createClient(id);
+  const target = await createClient(id);
   let restored;
   try {
     const { data, error } = await target.auth.setSession(session);
@@ -496,13 +518,15 @@ async function openConfirmedSession(session, wrappingKey, canContinue) {
   if (!isAndroid) setAuthView('landing');
   const email = restored.email?.trim() || '';
   const name = accountNameOf(restored);
-  await openWorkspace({ id, email, name, initial: accountInitial(name, email), emailChangeUnfinished: emailChangeUnfinished(restored) }, createClient(id, true));
+  await openWorkspace({ id, email, name, initial: accountInitial(name, email), emailChangeUnfinished: emailChangeUnfinished(restored) }, await createClient(id, true));
   // Focus was in the sign-in form, which the board replaced.
   if (account.id === id) app.querySelector('#main')?.focus({ preventScroll: true });
   return { saved: true };
 }
 
 function bindAuthForm(form, { message, email, notice, resume, showSignIn, showCreate }) {
+  // Warm up the Supabase client while the visitor fills out the form.
+  void loadSupabase().catch(() => {});
   if (email) form.elements.email.value = email;
   if (notice) form.elements.password.setAttribute('aria-describedby', 'signin-notice');
   if (email !== undefined || notice) form.elements[notice ? 'password' : 'email'].focus();
@@ -529,7 +553,7 @@ function bindSignIn(form, { message = '', verifyEmail }) {
     if (submit.disabled) return;
     alert.textContent = fieldProblem(form);
     if (alert.textContent) return;
-    const login = createClient();
+    const login = await createClient();
     const submittedEmail = normalizeAccountEmail(email.value);
     let saved = false;
     const canContinue = () => form.isConnected;
@@ -759,7 +783,7 @@ const selectedId = selectedAccount();
 if (!isAndroid && isDownloadPage()) showDownload({ signedIn: Boolean(selectedId) });
 else if (selectedId) {
   const cached = cachedWorkspaceProfile(selectedId);
-  const client = createClient(selectedId, true);
+  const client = await createClient(selectedId, true);
   if (cached) await openWorkspace(cached, client, { verifyInBackground: true });
   else {
     const { profile, message, verified } = await checkSession(selectedId, client);

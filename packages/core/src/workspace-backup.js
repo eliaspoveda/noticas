@@ -64,6 +64,7 @@ export function serializeBackup(workspace, shared = []) {
     return { ...taskEntry, columnId: listId };
   });
   const raw = JSON.stringify({ format: BACKUP_FORMAT, version: BACKUP_VERSION, workspace: { ...workspace, categories, trash }, ...(shared.length ? { shared } : {}) });
-  if (raw.length > MAX_BACKUP_JSON_BYTES || encoder.encode(raw).byteLength > backupJsonLimit(shared.length)) throw workspaceSizeError();
+  const limit = backupJsonLimit(shared.length);
+  if (raw.length > MAX_BACKUP_JSON_BYTES || (raw.length * 3 > limit && encoder.encode(raw).byteLength > limit)) throw workspaceSizeError();
   return raw;
 }

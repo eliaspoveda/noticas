@@ -9,15 +9,13 @@ import { sidebarWidths } from './sidebar.js';
 import { imageAddHTML, imagesHTML } from './image-views.js';
 import { prefersReducedMotion } from './motion.js';
 import { isAndroid } from './platform.js';
+import { button, compactDialogHTML, iconButton } from './dialog-shell.js';
+export { button, compactDialogHTML, iconButton };
 
 export const categoryIconHTML = category => icon(categoryIcon(category)).replace('<svg ', '<svg class="category-icon" ');
 
 // Shown in empty lists until the workspace has its first task, then never again unless every task is gone.
 export const firstTaskHint = state => state.categories.some(cat => taskCount(cat)) ? '' : t.firstTaskHint;
-
-export function button(action, label, glyph, className = '', attrs = '') {
-  return `<button type="button" data-action="${action}" class="${className}" ${attrs}>${glyph ? icon(glyph) : ''}<span>${e(label)}</span></button>`;
-}
 
 // Where an item is: its category, quieter, then its list. Screen readers hear "Home, This week".
 export const placeHTML = (category, list) => (category
@@ -26,11 +24,6 @@ export const placeHTML = (category, list) => (category
 
 // When sync pauses for a newer Noticas, the Android app links to the newer APK, which the browser downloads.
 const androidDownloadHTML = attrs => `<a class="banner-action" href="" data-android-download ${attrs}><span>${t.androidUpdateDownload}</span></a>`;
-
-export function iconButton(action, label, glyph, attrs = '', tooltip = label) {
-  const tooltipAttr = tooltip ? ` data-tooltip="${e(tooltip)}"` : '';
-  return button(action, label, glyph, 'icon-button', `aria-label="${e(label)}"${tooltipAttr} ${attrs}`);
-}
 
 export function reorderHandleHTML(name, className, helpId, disabled = false) {
   return `<button type="button" class="icon-button ${className}" data-drag aria-label="${e(p.drag(name))}"
@@ -529,18 +522,4 @@ export function recentSearchesHTML(queries) {
       ${iconButton('search.remove-recent', p.removeRecentSearch(query), 'close', attrs, t.removeRecentSearch)}
     </li>`;
   }).join('');
-}
-
-export function compactDialogHTML(title, body, actions, {
-  wide = false, form = false, titleId = 'dialog-title', headerBack = false, headerClose = false, closeAction = 'dialog.close',
-} = {}) {
-  const tag = form ? 'form' : 'div';
-  const heading = `<h2 id="${titleId}" tabindex="-1">${e(title)}</h2>`;
-  const back = headerBack ? iconButton('dialog.back', t.back, 'chevron-left', 'data-dialog-control="back"', null) : '';
-  const close = headerClose ? iconButton(closeAction, t.close, 'close', 'data-dialog-control="close"', null) : '';
-  return `<${tag} class="compact-dialog${wide ? ' compact-dialog-wide' : ''}">
-    ${back || close ? `<div class="compact-dialog-heading">${back}${heading}${close}</div>` : heading}
-    <div class="compact-dialog-body">${body}</div>
-    ${actions ? `<div class="dialog-actions">${actions}</div>` : ''}
-  </${tag}>`;
 }

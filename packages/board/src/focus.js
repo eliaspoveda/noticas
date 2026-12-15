@@ -1,4 +1,4 @@
-import { TITLE_LIMIT, oneLine } from './core.js';
+import { TITLE_LIMIT, oneLine } from './auth-core.js';
 import { setMousePointer } from './mouse-hover.js';
 
 export const keyboardFocus = ':root:not(.pointer-focus) :focus-visible';

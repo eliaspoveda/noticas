@@ -5,19 +5,40 @@
 const DATABASE = 'noticas-records';
 const STORE = 'records';
 
+/** @type {IDBFactory | null} */
+let cachedFactory = null;
+/** @type {IDBDatabase | null} */
+let cachedDb = null;
+
 /** @returns {Promise<any>} */
 function transaction(mode, run) {
+  const runOn = (db, resolve, reject) => {
+    const tx = db.transaction(STORE, mode);
+    const result = run(tx.objectStore(STORE));
+    tx.onabort = () => reject(tx.error);
+    tx.oncomplete = () => resolve(result?.result);
+  };
+  if (cachedDb && cachedFactory === indexedDB) {
+    try {
+      return new Promise((resolve, reject) => runOn(cachedDb, resolve, reject));
+    } catch (error) {
+      if (!(error instanceof Error) || error.name !== 'InvalidStateError') return Promise.reject(error);
+      cachedDb = null;
+    }
+  }
+  const factory = indexedDB;
   return new Promise((resolve, reject) => {
-    const open = indexedDB.open(DATABASE, 1);
+    const open = factory.open(DATABASE, 1);
     open.onupgradeneeded = () => open.result.createObjectStore(STORE);
     open.onerror = () => reject(open.error);
     open.onblocked = () => reject(new Error('Record storage is busy.'));
     open.onsuccess = () => {
       const db = open.result;
-      const tx = db.transaction(STORE, mode);
-      const result = run(tx.objectStore(STORE));
-      tx.onabort = () => { db.close(); reject(tx.error); };
-      tx.oncomplete = () => { db.close(); resolve(result?.result); };
+      cachedFactory = factory;
+      cachedDb = db;
+      db.onversionchange = () => { db.close(); if (cachedDb === db) cachedDb = null; };
+      db.onclose = () => { if (cachedDb === db) cachedDb = null; };
+      runOn(db, resolve, reject);
     };
   });
 }

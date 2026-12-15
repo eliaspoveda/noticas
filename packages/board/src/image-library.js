@@ -85,6 +85,7 @@ export function createImageLibrary({
   /** The pictures the last change took off the board, with the folders they were in. @type {Map<string, string[]>} */
   let left = new Map();
   let uploading = false, again = false, toldFull = false, toldSharedFull = false, soon = false;
+  let pendingKnown = false, hasPending = true;
   // Pictures in the workspace that are kept here and not yet on the server.
   let waiting = 0;
   const setWaiting = count => {
@@ -240,6 +241,7 @@ export function createImageLibrary({
     const { bytes, width, height } = await shrinkImage(file);
     const image = newImage(width, height);
     await store.put(image.id, bytes, true);
+    hasPending = true;
     added.set(image.id, image);
     remember(image.id, bytes);
     return image;
@@ -248,6 +250,7 @@ export function createImageLibrary({
   /** Uploads the images added here that the workspace refers to. Safe to call at any time. */
   async function upload() {
     if (!files) return;
+    if (pendingKnown && !hasPending && !readCopies().length) return;
     if (uploading) { again = true; return; }
     uploading = true;
     let sent = false;
@@ -259,7 +262,14 @@ export function createImageLibrary({
         const unavailableFolders = new Set(
           current.categories.flatMap(category => category.lists).filter(list => list.sharedId && list.unavailable).map(list => list.sharedId),
         );
-        const due = (await store.list()).filter(entry => entry.pending && referenced.has(entry.id) && !isStarterImage(referenced.get(entry.id).image));
+        const allStored = await store.list();
+        let remainingPending = 0;
+        const due = [];
+        for (const entry of allStored) {
+          if (!entry.pending) continue;
+          remainingPending++;
+          if (referenced.has(entry.id) && !isStarterImage(referenced.get(entry.id).image)) due.push(entry);
+        }
         // A copy is only owed while the board still has the image in that folder, unless that shared list is still loading.
         const allCopies = readCopies();
         const readyCopies = [];
@@ -272,7 +282,12 @@ export function createImageLibrary({
         const keptCopies = [...readyCopies, ...deferredCopies];
         setWaiting(due.length + keptCopies.length);
         // Offline, the pictures wait, and are counted so the app can say so.
-        if (!online()) { writeCopies(keptCopies); break; }
+        if (!online()) {
+          writeCopies(keptCopies);
+          pendingKnown = true;
+          hasPending = remainingPending > 0 || keptCopies.length > 0;
+          break;
+        }
         if (keptCopies.length !== allCopies.length) writeCopies(keptCopies);
         for (const entry of due) {
           const known = referenced.get(entry.id);
@@ -287,6 +302,7 @@ export function createImageLibrary({
             continue;
           }
           await store.setPending(known.image.id, false);
+          remainingPending--;
           sent = true;
           setWaiting(waiting - 1);
           if (known.folders.includes('')) toldFull = false;
@@ -306,6 +322,10 @@ export function createImageLibrary({
           writeCopies(readCopies().filter(each => each.id !== copy.id || each.folder !== copy.folder));
           sent = true;
           setWaiting(Math.max(0, waiting - 1));
+        }
+        if (!again) {
+          pendingKnown = true;
+          hasPending = remainingPending > 0 || deferredCopies.length > 0 || readCopies().length > 0;
         }
       } while (again);
     } catch (error) {
@@ -340,7 +360,16 @@ export function createImageLibrary({
     // nothing says which pictures it holds, so every copy stays.
     const hidden = workspace().categories.some(category => category.lists.some(list => list.unavailable));
     const stale = hidden ? [] : kept.filter(entry => !referenced.has(entry.id) && !spared.has(entry.id) && !find(entry.id) && entry.added <= now - UNREFERENCED_IMAGE_MS);
-    if (stale.length) await store.remove(stale.map(entry => entry.id));
+    if (stale.length) {
+      await store.remove(stale.map(entry => entry.id));
+      for (const entry of stale) {
+        const url = urls.get(entry.id);
+        if (url) {
+          URL.revokeObjectURL?.(url);
+          urls.delete(entry.id);
+        }
+      }
+    }
     soon = false;
     try { storage?.setItem(collectedKey, String(now)); } catch { /* It runs again next time. */ }
     if (lost) await upload();
@@ -383,6 +412,7 @@ export function createImageLibrary({
     for (const id of missing) {
       if (!here.has(id)) continue;
       await store.setPending(id, true);
+      hasPending = true;
       lost = true;
     }
     return lost;
@@ -450,6 +480,7 @@ export function createImageLibrary({
           if (all || !(error instanceof ImageQuotaError)) throw error;
           if (downloaded) await store.put(image.id, downloaded.buffer, true);
           else await store.setPending(image.id, true);
+          hasPending = true;
           reportFull(error);
         }
       }
@@ -483,6 +514,7 @@ export function createImageLibrary({
     }
     if (!found) return;
     writeCopies(copies);
+    hasPending = true;
     queueMicrotask(() => void upload());
   }
 
@@ -512,6 +544,7 @@ export function createImageLibrary({
     }
     if (!found) return;
     writeCopies(copies);
+    hasPending = true;
     void upload();
   }
 
@@ -543,12 +576,18 @@ export function createImageLibrary({
         const lacking = !onServer?.has(id);
         const kept = await store.get(id).catch(() => undefined);
         if (kept) {
-          if (lacking && !kept.pending) await store.setPending(id, true);
+          if (lacking && !kept.pending) {
+            await store.setPending(id, true);
+            hasPending = true;
+          }
           continue;
         }
         const bytes = await read();
         // Only a JPEG, as Noticas saves them.
-        if (bytes[0] === 0xff && bytes[1] === 0xd8) await store.put(id, bytes.buffer, lacking);
+        if (bytes[0] === 0xff && bytes[1] === 0xd8) {
+          await store.put(id, bytes.buffer, lacking);
+          if (lacking) hasPending = true;
+        }
       } catch { /* The other pictures are still restored. */ }
     }
     failed.clear();

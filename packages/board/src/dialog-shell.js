@@ -1,0 +1,25 @@
+import { copy as t, escapeHTML as e } from './text.js';
+import { icon } from './icons.js';
+
+export function button(action, label, glyph, className = '', attrs = '') {
+  return `<button type="button" data-action="${action}" class="${className}" ${attrs}>${glyph ? icon(glyph) : ''}<span>${e(label)}</span></button>`;
+}
+
+export function iconButton(action, label, glyph, attrs = '', tooltip = label) {
+  const tooltipAttr = tooltip ? ` data-tooltip="${e(tooltip)}"` : '';
+  return button(action, label, glyph, 'icon-button', `aria-label="${e(label)}"${tooltipAttr} ${attrs}`);
+}
+
+export function compactDialogHTML(title, body, actions, {
+  wide = false, form = false, titleId = 'dialog-title', headerBack = false, headerClose = false, closeAction = 'dialog.close',
+} = {}) {
+  const tag = form ? 'form' : 'div';
+  const heading = `<h2 id="${titleId}" tabindex="-1">${e(title)}</h2>`;
+  const back = headerBack ? iconButton('dialog.back', t.back, 'chevron-left', 'data-dialog-control="back"', null) : '';
+  const close = headerClose ? iconButton(closeAction, t.close, 'close', 'data-dialog-control="close"', null) : '';
+  return `<${tag} class="compact-dialog${wide ? ' compact-dialog-wide' : ''}">
+    ${back || close ? `<div class="compact-dialog-heading">${back}${heading}${close}</div>` : heading}
+    <div class="compact-dialog-body">${body}</div>
+    ${actions ? `<div class="dialog-actions">${actions}</div>` : ''}
+  </${tag}>`;
+}

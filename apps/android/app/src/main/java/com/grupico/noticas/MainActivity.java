@@ -130,6 +130,8 @@ public final class MainActivity extends Activity
     private RecyclerView boardRecycler;
     private LinearLayout emptyCategoryView;
     private LinearLayout noticeBanner;
+    // The strip over an archived category's lists, with Unarchive (.archived-banner).
+    private LinearLayout archivedBanner;
     private ToastStack toasts;
     private String noticeKey = "";
     private FrameLayout fabView;
@@ -762,6 +764,13 @@ public final class MainActivity extends Activity
         tblp.topMargin = UiStyle.dp(this, 5);
         boardColumn.addView(listTabBar, tblp);
 
+        archivedBanner = new LinearLayout(this);
+        archivedBanner.setOrientation(LinearLayout.HORIZONTAL);
+        archivedBanner.setGravity(Gravity.CENTER_VERTICAL);
+        archivedBanner.setVisibility(View.GONE);
+        boardColumn.addView(archivedBanner, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         // Main board area: horizontal list pager (phone) or side-by-side columns (tablet) + empty state
         boardArea = new FrameLayout(this);
         boardRecycler = new RecyclerView(this) {
@@ -978,16 +987,20 @@ public final class MainActivity extends Activity
                     break;
                 }
             }
-            if (activeCat == null && cats.length() > 0) {
-                activeCat = cats.optJSONObject(0);
+            if (activeCat == null) {
+                JSONArray inUse = ArchivedCategories.destinations(cats, null);
+                activeCat = inUse.length() > 0 ? inUse.optJSONObject(0) : cats.optJSONObject(0);
             }
         }
         currentCategory = activeCat;
+        // The bar and the top bar show the categories in use, and an archived one only while it is open.
+        JSONArray shownCats = cats != null ? ArchivedCategories.shown(cats, activeCat != null ? activeCat.optString("id") : "") : null;
         String activeCatId = activeCat != null ? activeCat.optString("id") : "";
         String activeCatName = activeCat != null ? activeCat.optString("name", "Noticas") : "Noticas";
 
         // Rebuild top bar for phone vs tablet
-        buildTopBar(tabletMode, cats, activeCatId, activeCatName);
+        buildTopBar(tabletMode, shownCats, activeCatId, activeCatName);
+        bindArchivedBanner(activeCat);
 
         // Attach/detach PagerSnapHelper based on phone vs tablet mode
         if (!tabletMode && !snapAttached) {
@@ -1063,7 +1076,7 @@ public final class MainActivity extends Activity
 
         // Update bottom category bar (phone mode, >= 2 categories)
         int widthDp = getResources().getConfiguration().screenWidthDp;
-        categoryBar.update(cats, activeCatId, widthDp, tabletMode, palette, hapticsEnabled, nowMs);
+        categoryBar.update(shownCats, activeCatId, widthDp, tabletMode, palette, hapticsEnabled, nowMs);
         categoryBarHiddenForTyping = false;
         applyTypingState();
         // A field removed by this render takes its focus away without a focus-change callback.
@@ -1095,6 +1108,48 @@ public final class MainActivity extends Activity
         applyCurrentInsets();
     }
 
+    /** An archived category's lists sit under a strip that says so, with Unarchive (view.js categoryPanelHTML). */
+    private void bindArchivedBanner(JSONObject category) {
+        if (archivedBanner == null) return;
+        if (!ArchivedCategories.isArchived(category)) {
+            archivedBanner.setVisibility(View.GONE);
+            archivedBanner.removeAllViews();
+            return;
+        }
+        String id = category.optString("id");
+        archivedBanner.removeAllViews();
+        archivedBanner.setBackgroundColor(palette.selection);
+        archivedBanner.setPadding(UiStyle.dp(this, 16), UiStyle.dp(this, 6), UiStyle.dp(this, 8), UiStyle.dp(this, 6));
+        NoticasIcons.IconView icon = new NoticasIcons.IconView(this, "archive", 18f, palette.muted);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(this, 18), UiStyle.dp(this, 18));
+        ilp.rightMargin = UiStyle.dp(this, 10);
+        archivedBanner.addView(icon, ilp);
+        TextView text = new TextView(this);
+        text.setText("Archived. Reminders here won’t go off until you unarchive it.");
+        text.setTypeface(fonts.regular);
+        text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        text.setTextColor(palette.muted);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tlp.rightMargin = UiStyle.dp(this, 10);
+        archivedBanner.addView(text, tlp);
+        TextView unarchive = new TextView(this);
+        unarchive.setText("Unarchive");
+        unarchive.setTypeface(fonts.semiBold);
+        unarchive.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        unarchive.setTextColor(palette.foreground);
+        unarchive.setGravity(Gravity.CENTER);
+        unarchive.setPadding(UiStyle.dp(this, 14), 0, UiStyle.dp(this, 14), 0);
+        unarchive.setBackground(UiStyle.sharpBox(0, (palette.foreground & 0x00FFFFFF) | 0x66000000, UiStyle.dp(this, 1)));
+        unarchive.setOnClickListener(v -> {
+            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            try {
+                dispatch(new JSONObject().put("type", "category.unarchive").put("id", id));
+            } catch (JSONException ignored) {}
+        });
+        archivedBanner.addView(unarchive, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(this, 36)));
+        archivedBanner.setVisibility(View.VISIBLE);
+    }
+
     private void buildTopBar(boolean tabletMode, JSONArray cats, String activeCatId, String activeCatName) {
         StringBuilder sig = new StringBuilder();
         boolean sharedCat = currentCategory != null && !currentCategory.optString("sharedCategoryId").isEmpty();
@@ -1105,7 +1160,8 @@ public final class MainActivity extends Activity
                 JSONObject c = cats.optJSONObject(i);
                 if (c == null) continue;
                 sig.append('|').append(c.optString("id")).append(':').append(c.optString("name", "Category"))
-                        .append(':').append(NoticasIcons.resolveCategoryIcon(c));
+                        .append(':').append(NoticasIcons.resolveCategoryIcon(c))
+                        .append(ArchivedCategories.isArchived(c) ? ":archived" : "");
             }
         }
         String nextSig = sig.toString();
@@ -1139,6 +1195,11 @@ public final class MainActivity extends Activity
                     tab.setMinimumHeight(UiStyle.dp(this, 44));
                     tab.setPadding(UiStyle.dp(this, 12), UiStyle.dp(this, 6), UiStyle.dp(this, 12), UiStyle.dp(this, 6));
                     if (active) tab.setBackgroundColor(palette.selection);
+                    // The open archived category holds a place at the end only while it is open, dimmed to say so.
+                    if (ArchivedCategories.isArchived(c)) {
+                        tab.setAlpha(.6f);
+                        tab.setContentDescription(cname + ", Archived");
+                    }
 
                     NoticasIcons.IconView ic = new NoticasIcons.IconView(
                             this, NoticasIcons.resolveCategoryIcon(c), 18f,
@@ -2024,9 +2085,11 @@ public final class MainActivity extends Activity
 
     @Override
     public void onMoreCategories(View anchor, List<JSONObject> overflowCategories) {
+        int archived = ArchivedCategories.count(board != null ? board.optJSONArray("categories") : null);
         PopoverMenus.showCategoryOverflowMenu(
                 anchor, overflowCategories, palette, fonts, System.currentTimeMillis(),
-                this::onSelectCategory, this::onManageCategories);
+                this::onSelectCategory, this::onManageCategories, archived,
+                () -> SettingsAndScreens.showCategoryManagerSlideUp(this, this, true));
     }
 
     @Override
@@ -2248,7 +2311,8 @@ public final class MainActivity extends Activity
         java.util.Map<String, Integer> nameCount = new java.util.HashMap<>();
         for (int i = 0; i < cats.length(); i++) {
             JSONObject c = cats.optJSONObject(i);
-            JSONArray lists = c != null ? c.optJSONArray("lists") : null;
+            // An archived category's lists aren't offered to share into.
+            JSONArray lists = c != null && !ArchivedCategories.isArchived(c) ? c.optJSONArray("lists") : null;
             if (lists == null) continue;
             for (int j = 0; j < lists.length(); j++) {
                 JSONObject l = lists.optJSONObject(j);
@@ -2895,6 +2959,18 @@ public final class MainActivity extends Activity
                     if (cat == null) return null;
                     String name = cat.optString("name");
                     return () -> toasts.showUndo("“" + name + "” deleted.", () -> undoDelete(id));
+                }
+                case "category.archive": {
+                    // Undo unarchives it, and opens it again if it was the open one.
+                    JSONObject cat = findCategoryObj(id);
+                    if (cat == null || ArchivedCategories.isArchived(cat)) return null;
+                    String message = ArchivedCategories.archivedMessage(cat.optString("name"), ArchivedCategories.reminders(cat));
+                    List<JSONObject> restore = new ArrayList<>();
+                    restore.add(new JSONObject().put("type", "category.unarchive").put("id", id));
+                    if (board != null && id.equals(board.optString("selectedId"))) {
+                        restore.add(new JSONObject().put("type", "category.select").put("id", id));
+                    }
+                    return () -> toasts.showUndoWrapped(message, () -> undoWithAll(restore));
                 }
                 case "task.reminder": {
                     JSONObject task = findTaskObj(id, null);

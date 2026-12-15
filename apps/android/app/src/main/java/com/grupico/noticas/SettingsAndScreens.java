@@ -3027,6 +3027,11 @@ final class SettingsAndScreens {
     // =========================================================================
 
     static void showCategoryManagerSlideUp(Context ctx, Host host) {
+        showCategoryManagerSlideUp(ctx, host, false);
+    }
+
+    /** With `archived`, it opens at the archived categories, as the bar's More menu and the web's Archived row do. */
+    static void showCategoryManagerSlideUp(Context ctx, Host host, boolean archived) {
         ThemePalette p = host.palette();
         final Runnable[] slideDown = new Runnable[1];
         Dialog dlg = UiStyle.createFullScreenDialog(ctx, p.background, WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -3036,9 +3041,11 @@ final class SettingsAndScreens {
         final Runnable[] render = new Runnable[1];
         // It redraws once the core has answered a change, not on a guess at how long that takes.
         final boolean[] awaiting = {false};
+        final boolean[] atArchived = {archived};
         render[0] = () -> {
             bodyHost.removeAllViews();
-            bodyHost.addView(buildCategoryManagerBody(ctx, host, dlg::dismiss, () -> awaiting[0] = true));
+            bodyHost.addView(buildCategoryManagerBody(ctx, host, dlg::dismiss, () -> awaiting[0] = true, atArchived[0]));
+            atArchived[0] = false;
         };
         render[0].run();
         Runnable onBoard = () -> {
@@ -3101,13 +3108,99 @@ final class SettingsAndScreens {
         LinearLayout shell = buildSettingsPageShell(ctx, host, "Manage categories", true,
                 () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
         shell.addView(buildCategoryManagerBody(ctx, host, dlg::dismiss,
-                () -> afterBoardChange(host, () -> renderSettingsTop(ctx, host, container, stack, dlg, 0))),
+                () -> afterBoardChange(host, () -> renderSettingsTop(ctx, host, container, stack, dlg, 0)), false),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         return shell;
     }
 
+    /** An archived category's row: tapping it opens it; Unarchive and Delete wait at the end. */
+    private static void bindArchivedRow(Context ctx, Host host, LinearLayout row, JSONObject cat, boolean first,
+                                        Runnable closeParent, Runnable refreshSelf) {
+        ThemePalette p = host.palette();
+        UiStyle.Fonts fonts = host.fonts();
+        row.removeAllViews();
+        if (first) row.setBackgroundColor(p.background);
+        else {
+            android.graphics.drawable.LayerDrawable bg = new android.graphics.drawable.LayerDrawable(
+                    new android.graphics.drawable.Drawable[]{new ColorDrawable(p.background), new ColorDrawable(p.line)});
+            bg.setLayerGravity(1, Gravity.TOP);
+            bg.setLayerHeight(1, UiStyle.dp(ctx, 1));
+            row.setBackground(bg);
+        }
+        String id = cat.optString("id");
+        String name = cat.optString("name", "Category");
+        LinearLayout open = new LinearLayout(ctx);
+        open.setOrientation(LinearLayout.HORIZONTAL);
+        open.setGravity(Gravity.CENTER_VERTICAL);
+        open.setMinimumHeight(UiStyle.dp(ctx, 44));
+        open.setPadding(UiStyle.dp(ctx, 4), 0, UiStyle.dp(ctx, 8), 0);
+        open.setBackground(pressedBackground(p));
+        open.setContentDescription("Open " + name);
+        NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, NoticasIcons.resolveCategoryIcon(cat), 20f, p.muted);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
+        ilp.rightMargin = UiStyle.dp(ctx, 8);
+        open.addView(ic, ilp);
+        TextView label = new TextView(ctx);
+        label.setText(name);
+        label.setTypeface(fonts.regular);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        label.setTextColor(p.foreground);
+        open.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        open.setOnClickListener(v -> {
+            try {
+                host.dispatch(new JSONObject().put("type", "category.select").put("id", id));
+            } catch (JSONException ignored) {}
+            closeParent.run();
+        });
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        olp.rightMargin = UiStyle.dp(ctx, 8);
+        row.addView(open, olp);
+
+        NoticasIcons.IconView unarchive = new NoticasIcons.IconView(ctx, "unarchive", 20f, p.muted);
+        unarchive.setContentDescription("Unarchive " + name);
+        unarchive.setBackground(pressedBackground(p));
+        unarchive.setOnClickListener(v -> {
+            try {
+                host.dispatch(new JSONObject().put("type", "category.unarchive").put("id", id));
+                refreshSelf.run();
+            } catch (JSONException ignored) {}
+        });
+        row.addView(unarchive, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
+
+        NoticasIcons.IconView del = new NoticasIcons.IconView(ctx, "trash", 20f, p.muted);
+        del.setContentDescription("Delete " + name);
+        del.setOnTouchListener((v, ev) -> {
+            int a = ev.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) del.setTint(p.danger);
+            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) del.setTint(p.muted);
+            return false;
+        });
+        del.setOnClickListener(v -> {
+            JSONArray ls = cat.optJSONArray("lists");
+            int lists = ls != null ? ls.length() : 0;
+            int[] counts = new int[2];
+            for (int k = 0; k < lists; k++) TaskOrder.addItemCounts(ls.optJSONObject(k), counts);
+            UiStyle.showConfirmDialog(ctx, p, fonts,
+                    "Delete category “" + name + "”?",
+                    lists == 0 ? "This will remove the category. You can undo this deletion."
+                            : "This will remove the category, its " + lists + (lists == 1 ? " list" : " lists") + ", and "
+                            + TaskOrder.countWords(counts[0], counts[1]) + ". You can undo this deletion.",
+                    "Cancel", "Delete", true, () -> {
+                        try {
+                            host.dispatch(new JSONObject().put("type", "category.delete").put("id", id));
+                            refreshSelf.run();
+                        } catch (JSONException ignored) {}
+                    });
+        });
+        row.addView(del, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
+    }
+
+    // The rows of Manage categories: the categories in use, which reorder, then, when there are any, a heading and
+    // the archived ones, which open, unarchive or delete (app.js renderCategoryManager).
+    private static final int ROW_CATEGORY = 0, ROW_ARCHIVED_HEADING = 1, ROW_ARCHIVED = 2;
+
     private static View buildCategoryManagerBody(
-            Context ctx, Host host, Runnable closeParent, Runnable refreshSelf) {
+            Context ctx, Host host, Runnable closeParent, Runnable refreshSelf, boolean atArchived) {
         ThemePalette p = host.palette();
         UiStyle.Fonts fonts = host.fonts();
 
@@ -3115,11 +3208,14 @@ final class SettingsAndScreens {
         wrap.setOrientation(LinearLayout.VERTICAL);
 
         final List<JSONObject> items = new ArrayList<>();
+        final List<JSONObject> archived = new ArrayList<>();
         JSONArray cats = host.currentBoard() != null ? host.currentBoard().optJSONArray("categories") : null;
         if (cats != null) {
             for (int i = 0; i < cats.length(); i++) {
                 JSONObject c = cats.optJSONObject(i);
-                if (c != null) items.add(c);
+                if (c == null) continue;
+                if (ArchivedCategories.isArchived(c)) archived.add(c);
+                else items.add(c);
             }
         }
 
@@ -3128,9 +3224,44 @@ final class SettingsAndScreens {
         final ItemTouchHelper[] helperRef = new ItemTouchHelper[1];
 
         RecyclerView.Adapter<RecyclerView.ViewHolder> adapter = new RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            @Override
+            public int getItemViewType(int position) {
+                if (position < items.size()) return ROW_CATEGORY;
+                return position == items.size() ? ROW_ARCHIVED_HEADING : ROW_ARCHIVED;
+            }
+
             @NonNull
             @Override
             public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+                if (viewType == ROW_ARCHIVED_HEADING) {
+                    // .archived-categories: a line above, the heading, and a note that they still count.
+                    LinearLayout head = new LinearLayout(ctx);
+                    head.setOrientation(LinearLayout.VERTICAL);
+                    head.setPadding(0, UiStyle.dp(ctx, 20), 0, UiStyle.dp(ctx, 4));
+                    android.graphics.drawable.LayerDrawable bg = new android.graphics.drawable.LayerDrawable(
+                            new android.graphics.drawable.Drawable[]{new ColorDrawable(p.background), new ColorDrawable(p.line)});
+                    bg.setLayerGravity(1, Gravity.TOP);
+                    bg.setLayerHeight(1, UiStyle.dp(ctx, 1));
+                    head.setBackground(bg);
+                    TextView title = new TextView(ctx);
+                    title.setText(ArchivedCategories.countLabel(archived.size()));
+                    title.setTypeface(fonts.semiBold);
+                    title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                    title.setTextColor(p.foreground);
+                    head.addView(title);
+                    TextView note = new TextView(ctx);
+                    note.setText("Archived categories still count toward the 25 Noticas can hold.");
+                    note.setTypeface(fonts.regular);
+                    note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                    note.setTextColor(p.muted);
+                    LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    nlp.topMargin = UiStyle.dp(ctx, 4);
+                    head.addView(note, nlp);
+                    head.setLayoutParams(new RecyclerView.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                    return new RecyclerView.ViewHolder(head) {};
+                }
                 // .managed-categories li: 52px min, 6px padding, 8px gaps, a 1px --line above all but the first.
                 LinearLayout row = new LinearLayout(ctx);
                 row.setOrientation(LinearLayout.HORIZONTAL);
@@ -3144,6 +3275,13 @@ final class SettingsAndScreens {
 
             @Override
             public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
+                int type = getItemViewType(position);
+                if (type == ROW_ARCHIVED_HEADING) return;
+                if (type == ROW_ARCHIVED) {
+                    bindArchivedRow(ctx, host, (LinearLayout) holder.itemView, archived.get(position - items.size() - 1),
+                            position == items.size() + 1, closeParent, refreshSelf);
+                    return;
+                }
                 JSONObject cat = items.get(position);
                 LinearLayout row = (LinearLayout) holder.itemView;
                 row.removeAllViews();
@@ -3195,6 +3333,20 @@ final class SettingsAndScreens {
                 elp.rightMargin = UiStyle.dp(ctx, 8);
                 row.addView(edit, elp);
 
+                // Archive sits beside Delete while another category stays in use.
+                if (items.size() > 1) {
+                    NoticasIcons.IconView arch = new NoticasIcons.IconView(ctx, "archive", 20f, p.muted);
+                    arch.setContentDescription("Archive " + cat.optString("name"));
+                    arch.setBackground(pressedBackground(p));
+                    arch.setOnClickListener(v -> {
+                        try {
+                            host.dispatch(new JSONObject().put("type", "category.archive").put("id", cat.optString("id")));
+                            refreshSelf.run();
+                        } catch (JSONException ignored) {}
+                    });
+                    row.addView(arch, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
+                }
+
                 // Quiet at rest; red while pressed.
                 NoticasIcons.IconView del = new NoticasIcons.IconView(ctx, "trash", 20f, p.muted);
                 del.setContentDescription("Delete " + cat.optString("name"));
@@ -3227,9 +3379,10 @@ final class SettingsAndScreens {
             }
 
             @Override
-            public int getItemCount() { return items.size(); }
+            public int getItemCount() { return items.size() + (archived.isEmpty() ? 0 : 1 + archived.size()); }
         };
         rv.setAdapter(adapter);
+        if (atArchived && !archived.isEmpty()) rv.post(() -> rv.scrollToPosition(adapter.getItemCount() - 1));
 
         ItemTouchHelper ith = new ItemTouchHelper(new ItemTouchHelper.SimpleCallback(
                 ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0) {
@@ -3239,6 +3392,12 @@ final class SettingsAndScreens {
 
             @Override
             public boolean isLongPressDragEnabled() { return true; }
+
+            // Only the categories in use reorder; archived ones keep their places in between.
+            @Override
+            public int getDragDirs(@NonNull RecyclerView r, @NonNull RecyclerView.ViewHolder vh) {
+                return vh.getItemViewType() == ROW_CATEGORY ? super.getDragDirs(r, vh) : 0;
+            }
 
             @Override
             public void onSelectedChanged(RecyclerView.ViewHolder vh, int state) {
@@ -3259,7 +3418,7 @@ final class SettingsAndScreens {
             public boolean onMove(@NonNull RecyclerView r, @NonNull RecyclerView.ViewHolder vh, @NonNull RecyclerView.ViewHolder target) {
                 int from = vh.getAdapterPosition();
                 int to = target.getAdapterPosition();
-                if (from < 0 || to < 0) return false;
+                if (from < 0 || to < 0 || to >= items.size() || from >= items.size()) return false;
                 if (draggedId == null) draggedId = items.get(from).optString("id");
                 Collections.swap(items, from, to);
                 adapter.notifyItemMoved(from, to);
@@ -3283,17 +3442,20 @@ final class SettingsAndScreens {
                     JSONArray now = host.currentBoard() != null ? host.currentBoard().optJSONArray("categories") : null;
                     for (int i = 0; now != null && i < now.length(); i++) {
                         JSONObject c = now.optJSONObject(i);
-                        if (c != null) items.add(c);
+                        if (c != null && !ArchivedCategories.isArchived(c)) items.add(c);
                     }
                     adapter.notifyDataSetChanged();
                     return;
                 }
                 if (draggedId != null && draggedTo >= 0) {
+                    // Placed beside its new neighbour among the categories in use, so archived ones in between
+                    // keep their places.
                     try {
-                        host.dispatch(new JSONObject()
-                                .put("type", "category.move")
-                                .put("id", draggedId)
-                                .put("toIndex", draggedTo));
+                        JSONObject move = new JSONObject().put("type", "category.move").put("id", draggedId);
+                        if (draggedTo + 1 < items.size()) move.put("before", items.get(draggedTo + 1).optString("id"));
+                        else if (draggedTo > 0) move.put("after", items.get(draggedTo - 1).optString("id"));
+                        else move.put("first", true);
+                        host.dispatch(move);
                     } catch (JSONException ignored) {}
                 }
                 draggedId = null;

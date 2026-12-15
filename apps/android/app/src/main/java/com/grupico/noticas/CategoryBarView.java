@@ -200,7 +200,10 @@ final class CategoryBarView extends LinearLayout {
             FrameLayout slot = new FrameLayout(ctx);
             slot.setClickable(true);
             slot.setFocusable(true);
-            slot.setContentDescription(cname);
+            boolean archived = ArchivedCategories.isArchived(cat);
+            slot.setContentDescription(archived ? cname + ", Archived" : cname);
+            // The open archived category holds a place at the end only while it is open, dimmed to say so.
+            if (archived) slot.setAlpha(.6f);
 
             FrameLayout pill = new FrameLayout(ctx);
             View highlight = new View(ctx);
@@ -315,7 +318,7 @@ final class CategoryBarView extends LinearLayout {
 
     private static String signatureOf(JSONObject c, long nowMs) {
         return c.optString("id") + ',' + c.optString("name") + ',' + NoticasIcons.resolveCategoryIcon(c) + ','
-                + ReminderFormatter.categoryHasOverdue(c, nowMs);
+                + ReminderFormatter.categoryHasOverdue(c, nowMs) + ',' + ArchivedCategories.isArchived(c);
     }
 
     // A new selection pulses from its first frame on screen, as the web's does once the switched board is drawn: the

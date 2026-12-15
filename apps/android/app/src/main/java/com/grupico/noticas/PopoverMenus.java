@@ -268,7 +268,8 @@ final class PopoverMenus {
                     }));
         }
 
-        JSONArray cats = board != null ? board.optJSONArray("categories") : null;
+        JSONArray cats = board != null
+                ? ArchivedCategories.destinations(board.optJSONArray("categories"), currentCategoryId) : null;
         if (cats != null && cats.length() > 1) {
             col.addView(menuRow(ctx, p, fonts, null, 0, "Move to category",
                     p.foreground, true, false, false, v -> {
@@ -373,7 +374,8 @@ final class PopoverMenus {
     /** Category `⋯` overflow menu anchored above `#category-bar-more` (Section 1.2c). */
     static void showCategoryOverflowMenu(
             View anchor, List<JSONObject> hiddenCategories, ThemePalette p, UiStyle.Fonts fonts,
-            long nowMs, Consumer<String> onSelectCategory, Runnable onManageCategories) {
+            long nowMs, Consumer<String> onSelectCategory, Runnable onManageCategories,
+            int archivedCount, Runnable onArchived) {
         Context ctx = anchor.getContext();
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -404,6 +406,14 @@ final class PopoverMenus {
         LinearLayout footer = new LinearLayout(ctx);
         footer.setOrientation(LinearLayout.VERTICAL);
         footer.setPadding(0, 0, 0, UiStyle.dp(ctx, 8));
+        // Archived categories are a tap away from the bar's More menu, as from the web's sidebar.
+        if (archivedCount > 0) {
+            footer.addView(menuRow(ctx, p, fonts, "archive", 17f, ArchivedCategories.countLabel(archivedCount),
+                    p.foreground, true, false, false, v -> {
+                        if (holder[0] != null) holder[0].dismiss();
+                        onArchived.run();
+                    }));
+        }
         footer.addView(menuRow(ctx, p, fonts, "edit", 17f, "Manage categories",
                 p.foreground, true, false, false, v -> {
                     if (holder[0] != null) holder[0].dismiss();
@@ -463,8 +473,18 @@ final class PopoverMenus {
             Context ctx, String title, JSONObject board, String currentListId,
             ThemePalette p, UiStyle.Fonts fonts, BiConsumer<String, JSONObject> onPicked) {
         if (board == null) return;
-        JSONArray cats = board.optJSONArray("categories");
-        if (cats == null) return;
+        JSONArray all = board.optJSONArray("categories");
+        if (all == null) return;
+        // An archived category isn't offered, unless the item is already in it.
+        String keepId = null;
+        for (int i = 0; keepId == null && currentListId != null && i < all.length(); i++) {
+            JSONObject c = all.optJSONObject(i);
+            JSONArray ls = c != null ? c.optJSONArray("lists") : null;
+            for (int j = 0; ls != null && j < ls.length(); j++) {
+                if (currentListId.equals(ls.optJSONObject(j).optString("id"))) { keepId = c.optString("id"); break; }
+            }
+        }
+        JSONArray cats = ArchivedCategories.destinations(all, keepId);
 
         Dialog d = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
         LinearLayout sheet = new LinearLayout(ctx);

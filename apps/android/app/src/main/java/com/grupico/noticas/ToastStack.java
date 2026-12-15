@@ -116,6 +116,11 @@ final class ToastStack {
         show(message, "Undo", onUndo, true, false);
     }
 
+    /** A toast with Undo whose words take more than one line. */
+    void showUndoWrapped(String message, Runnable onUndo) {
+        show(message, "Undo", onUndo, true, true);
+    }
+
     /** A confirmation that leaves on a shorter timer. */
     void showTimed(String message, boolean wrap) {
         show(message, null, null, false, wrap);

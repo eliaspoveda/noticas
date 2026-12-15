@@ -11,7 +11,9 @@
     "lint": "eslint .",
     "typecheck": "tsc -p jsconfig.json",
     "check": "npm run lint && npm run typecheck && npm test",
-    "install:phone": "node apps/android/scripts/install-phone.mjs"
+    "install:phone": "node apps/android/scripts/install-phone.mjs",
+    "install:cli": "sh apps/cli/scripts/install-cli.sh",
+    "setup": "git config core.hooksPath .githooks && npm run install:cli"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

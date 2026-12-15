@@ -3029,7 +3029,12 @@ dialog.account-panel-dialog[open].dialog-closing {
 .settings-profile strong { font-size:var(--text-md); font-weight:600; overflow-wrap:anywhere }
 .settings-page { display:grid; gap:var(--space-4) }
 .settings-page>*+* { border-top:1px solid var(--panel-line); padding-top:var(--space-4) }
-.settings-page h3 { margin:0 0 var(--space-1-5); color:var(--subtle); font-size:var(--text-xs); font-weight:700 }
+/* A section's title: the page's text colour, larger and heavier than its rows, so it reads as heading what follows. */
+.settings-page h3 { margin:0 0 var(--space-2); color:var(--ink); font-size:var(--text-lg); font-weight:700; letter-spacing:normal }
+/* A row led by an icon: the icon, its label beside it, then the value and chevron at the end. */
+.settings-actions>button.settings-icon-row { justify-content:flex-start }
+.settings-icon-row>svg { flex:none; width:18px; height:18px; color:var(--muted) }
+.settings-icon-row>svg+span { flex:1 }
 .settings-actions { display:grid }
 .settings-actions>button {
   display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); min-height:var(--control-lg);
@@ -3093,8 +3098,8 @@ dialog.account-panel-dialog[open].dialog-closing {
 .theme-option.mode-option { display:flex; justify-content:center; gap:var(--space-2); width:auto; height:auto; min-height:var(--control-md) }
 /* The themes the mode is not using stay choosable, with a quieter heading. */
 .theme-cards-section:not([data-in-use]) .theme-cards-heading { color:var(--muted); font-weight:500 }
-.settings-page h3.theme-cards-heading { display:flex; align-items:center; gap:var(--space-1-5); margin-bottom:var(--space-2-5) }
-.theme-cards-heading>svg { flex:none; width:14px; height:14px }
+.settings-page h3.theme-cards-heading { display:flex; align-items:center; gap:var(--space-2); margin-bottom:var(--space-2-5) }
+.theme-cards-heading>svg { flex:none; width:16px; height:16px }
 /* Each mode's three themes sit side by side, so the whole page fits without scrolling. */
 .theme-cards { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--space-1-5) }
 .theme-card {
@@ -3147,7 +3152,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 @media (pointer:coarse) {
   .settings-page { gap:var(--space-2); font-size:var(--text-lg) }
   .settings-page>*+* { padding-top:var(--space-2) }
-  .settings-page h3 { margin-block:var(--space-2) var(--space-1); font-size:var(--text-sm) }
+  .settings-page h3 { margin-block:var(--space-2) var(--space-1-5); font-size:var(--text-xl) }
   .settings-page .settings-actions>button,.settings-choice,.settings-toggle { min-height:56px }
   .settings-page .settings-actions>button { padding-block:var(--space-3) }
   .settings-value { font-size:var(--text-md) }
@@ -4058,12 +4063,10 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .backup-picker[data-state="ready"] { border-style:solid; border-color:var(--accent); color:var(--ink) }
 .backup-picker[data-state="ready"]>svg { color:var(--accent) }
 .backup-picker[data-state="invalid"] { border-style:solid; border-color:var(--danger) }
-.backups-export { display:grid; justify-items:start; gap:var(--space-3) }
-.backups-export-actions { display:flex; flex-wrap:wrap; gap:var(--space-2) }
-.backups-export>.dialog-description { margin:0; line-height:1.5 }
-.backups-export>small:not([hidden]) { font-size:var(--text-xs); line-height:1.5 }
-.backups-export>small:empty { display:none }
-.backup-last-export { color:var(--muted); font-size:var(--text-sm) }
+/* Data & backups: a line under a group's rows, for what an export is doing, what went wrong, or a hint. */
+.backups-note { margin-top:var(--space-1-5); color:var(--muted); font-size:var(--text-xs); line-height:1.5 }
+.backups-note.danger-text { color:var(--danger) }
+.backups-note:empty,.backups-note[hidden] { display:none }
 .google-tasks-steps { display:grid; gap:var(--space-1); margin:0; padding-inline-start:var(--space-5); color:var(--muted); font-size:var(--text-md); line-height:1.5 }
 .google-tasks-steps a { color:var(--ink) }
 .google-tasks-note { margin:0; color:var(--muted); font-size:var(--text-sm); line-height:1.5 }

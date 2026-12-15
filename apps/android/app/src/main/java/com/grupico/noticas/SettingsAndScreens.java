@@ -105,6 +105,7 @@ final class SettingsAndScreens {
         /** Runs recovery.add or recovery.remove in the core; the result has ok and error. */
         void recoveryAction(JSONObject action, Consumer<JSONObject> onResult);
         void requestImportBackup();
+        void requestImportGoogleTasks();
         void requestSignOut();
         void requestGenerateRecoveryCode(Consumer<JSONObject> onResult);
         void runShareAction(JSONObject action, Consumer<JSONObject> onResult);
@@ -2408,21 +2409,18 @@ final class SettingsAndScreens {
         navs.setOrientation(LinearLayout.VERTICAL);
         navs.setPadding(UiStyle.dp(ctx, 20), 0, UiStyle.dp(ctx, 20), 0);
         body.addView(navs);
-        navs.addView(settingsRow(ctx, p, fonts, "Restore from backup", null, true, () ->
-                UiStyle.showConfirmDialog(ctx, p, fonts,
-                        "Restore backup",
-                        "The workspace on this device, including its undo history, will be replaced. Export a backup first if you want to keep a copy.",
-                        "Cancel", "Choose backup file", false, () -> {
-                            dlg.dismiss();
-                            host.requestImportBackup();
-                        })));
+        // The file is chosen first, and what it holds is shown in the question before it replaces anything.
+        navs.addView(settingsRow(ctx, p, fonts, "Restore from backup", null, true, () -> {
+            dlg.dismiss();
+            host.requestImportBackup();
+        }));
         navs.addView(settingsRow(ctx, p, fonts, "Import from Google Tasks", null, true, () ->
                 UiStyle.showConfirmDialog(ctx, p, fonts,
                         "Import from Google Tasks",
                         "Choose the Tasks.json file from a Google Takeout export. Its lists are added beside yours.",
                         "Cancel", "Choose file", false, () -> {
                             dlg.dismiss();
-                            host.requestImportBackup();
+                            host.requestImportGoogleTasks();
                         })));
         // Recovery copies shows only while this device has some (settings.js hasRecoveryCopies).
         if (host.recoveryCopies().length() > 0) {

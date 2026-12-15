@@ -966,7 +966,7 @@ fn wave4_recovery_add_excludes_shared_categories_and_resolves_conflict_with_fres
     let latest = read_account(&dir).expect("concurrent writes leave valid JSON");
     assert!(latest.session.get("marker").and_then(|v| v.as_str()).is_some());
 
-    // import_backup_impl propagates write_local_store failures on both JSON backup and Google Tasks branches.
+    // Restoring a backup and importing from Google Tasks both propagate write_local_store failures.
     use std::os::unix::fs::PermissionsExt;
     let ro_dir = dir.join("readonly");
     fs::create_dir_all(&ro_dir).unwrap();
@@ -986,9 +986,64 @@ fn wave4_recovery_add_excludes_shared_categories_and_resolves_conflict_with_fres
     let r_json: Value = serde_json::from_str(&import_backup_impl(&ro_dir.to_string_lossy(), backup_json.as_bytes())).unwrap();
     assert_eq!(r_json["ok"], json!(false));
     let gt_json = json!({ "items": [{ "title": "Tasks", "items": [{ "title": "One", "status": "needsAction" }] }] }).to_string();
-    let r_gt: Value = serde_json::from_str(&import_backup_impl(&ro_dir.to_string_lossy(), gt_json.as_bytes())).unwrap();
+    let r_gt: Value = serde_json::from_str(&import_google_tasks_impl(&ro_dir.to_string_lossy(), gt_json.as_bytes())).unwrap();
     assert_eq!(r_gt["ok"], json!(false));
     fs::set_permissions(&ro_dir, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn google_tasks_import_never_restores_a_backup_and_restore_never_takes_google_tasks() {
+    let _serial = hold(&TEST_SERIAL);
+    let dir = std::env::temp_dir().join(format!("noticas-import-kinds-{}", random_uuid()));
+    fs::create_dir_all(&dir).unwrap();
+    let dir_str = dir.to_string_lossy().to_string();
+    let mut workspace = initial_state(None);
+    workspace.categories[0].name = "Mine".into();
+    let store = LocalStore {
+        workspace: workspace.clone(),
+        revision: None,
+        generation: 0,
+        pending: false,
+        base: None,
+        shared_lists: HashMap::new(),
+        shared_categories: HashMap::new(),
+        stamp: Default::default(),
+    };
+    write_local_store(&dir, &store).unwrap();
+    let categories = || read_local_store(&dir).unwrap().workspace.categories.iter().map(|c| c.name.clone()).collect::<Vec<_>>();
+    let before = categories();
+
+    // A Noticas backup chosen from Import from Google Tasks is refused, and the workspace stays as it was.
+    let mut other = initial_state(None);
+    other.categories.truncate(1);
+    other.categories[0].name = "From the backup".into();
+    let backup = noticas_core::backup::serialize_backup(&other).unwrap();
+    let refused: Value = serde_json::from_str(&import_google_tasks_impl(&dir_str, backup.as_bytes())).unwrap();
+    assert_eq!(refused["ok"], json!(false));
+    assert_eq!(categories(), before);
+
+    // A Google Tasks export chosen from Restore from backup is refused too.
+    let gt = json!({ "items": [{ "title": "Errands", "items": [{ "title": "Milk", "status": "needsAction" }] }] }).to_string();
+    let refused: Value = serde_json::from_str(&import_backup_impl(&dir_str, gt.as_bytes())).unwrap();
+    assert_eq!(refused["ok"], json!(false));
+    assert_eq!(categories(), before);
+
+    // Each goes through where it belongs: the export's lists are added beside the person's own.
+    let added: Value = serde_json::from_str(&import_google_tasks_impl(&dir_str, gt.as_bytes())).unwrap();
+    assert_eq!(added["ok"], json!(true));
+    let after = categories();
+    assert_eq!(&after[..before.len()], &before[..]);
+    assert_eq!(after.last().map(String::as_str), Some("Google Tasks"));
+
+    // The summary reads a backup without saving it.
+    let summary: Value = serde_json::from_str(&backup_summary_impl(backup.as_bytes())).unwrap();
+    assert_eq!(summary["ok"], json!(true));
+    assert_eq!(summary["categories"], json!(1));
+    assert_eq!(categories(), after);
+    let not_a_backup: Value = serde_json::from_str(&backup_summary_impl(gt.as_bytes())).unwrap();
+    assert_eq!(not_a_backup["ok"], json!(false));
 
     let _ = fs::remove_dir_all(&dir);
 }

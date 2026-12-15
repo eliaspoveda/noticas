@@ -115,7 +115,8 @@ public final class ReminderFormatter {
     }
 
     public static boolean categoryHasOverdue(JSONObject category, long nowMs) {
-        if (category == null) return false;
+        // An archived category's reminders don't go off, so it shows no overdue mark.
+        if (category == null || ArchivedCategories.isArchived(category)) return false;
         JSONArray lists = category.optJSONArray("lists");
         if (lists == null) return false;
         for (int i = 0; i < lists.length(); i++) {

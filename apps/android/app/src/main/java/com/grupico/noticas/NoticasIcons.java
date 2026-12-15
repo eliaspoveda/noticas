@@ -92,6 +92,8 @@ public final class NoticasIcons {
         add("crop", ShapeSpec.p("M7 3v14h14M3 7h14v14"));
         add("undo", ShapeSpec.p("M9 14 4 9l5-5"), ShapeSpec.p("M4 9h10.5a5.5 5.5 0 0 1 0 11H11"));
         add("trash", ShapeSpec.p("M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"));
+        add("archive", ShapeSpec.p("M3.5 4.5h17v4h-17zM5 8.5v11h14v-11M10 12h4"));
+        add("unarchive", ShapeSpec.p("M3.5 4.5h17v4h-17zM5 8.5v11h14v-11M12 18v-6M9.5 14.5 12 12l2.5 2.5"));
         add("grip", ShapeSpec.p("M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01", 3f));
         add("monitor", ShapeSpec.r(3f, 4f, 18f, 12f, 2f), ShapeSpec.p("M8 20h8M12 16v4"));
         add("sun", ShapeSpec.c(12f, 12f, 4f), ShapeSpec.p("M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"));

@@ -154,7 +154,7 @@ final class SharingDialogs {
             if (cats != null) {
                 for (int i = 0; i < cats.length(); i++) {
                     JSONObject c = cats.optJSONObject(i);
-                    if (c == null || !c.optString("sharedCategoryId").isEmpty()) continue;
+                    if (c == null || !c.optString("sharedCategoryId").isEmpty() || ArchivedCategories.isArchived(c)) continue;
                     catIds.add(c.optString("id"));
                     catNames.add(c.optString("name", "Category"));
                 }

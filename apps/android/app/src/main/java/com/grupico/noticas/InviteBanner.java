@@ -234,7 +234,7 @@ final class InviteBanner extends LinearLayout {
         if (busy || offers.isEmpty()) return;
         JSONObject o = offers.get(0);
         JSONObject board = host.currentBoard();
-        JSONArray cats = board != null ? board.optJSONArray("categories") : null;
+        JSONArray cats = board != null ? ArchivedCategories.destinations(board.optJSONArray("categories"), null) : null;
         if (!"list".equals(o.optString("_kind")) || cats == null || cats.length() < 2) {
             answer(true, null);
             return;

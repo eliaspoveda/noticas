@@ -11,6 +11,7 @@ import { listWidthChoice, listWidthChoices, selectListWidth } from './list-width
 import { selectWeekStart, weekStartChoice, weekStartChoices } from './week-start.js';
 import { selectTimeFormat, timeFormatChoice, timeFormatChoices } from './time-format.js';
 import { accountAvatarHTML, button, compactDialogHTML } from './view.js';
+import { icon } from './icons.js';
 
 export { attachThemePicker };
 
@@ -89,7 +90,6 @@ export function storageSectionsHTML({ space, imageUsage = undefined, completed =
   const parts = /** @type {const} */ (['open', 'completed', 'deleted']);
   const imageShare = typeof imageUsage === 'number' ? imageUsage / IMAGE_QUOTA_BYTES : 0;
   return `<section class="storage-section">
-      <h3>${t.storage}</h3>
       <div class="settings-choice">
         <span>${t.storageTasks}</span>
         <span class="settings-value"${nearlyFull(space.used >= WORKSPACE_NEARLY_FULL)}>${e(p.spaceUsage(space.used))}</span>
@@ -197,28 +197,50 @@ export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, 
   return compactDialogHTML(t.settings, content, null, { headerClose: true });
 }
 
-export function backupsHTML({ hasRecoveryCopies, lastExport, space, imageUsage = undefined, completed = 0, purgeable = 0 }) {
+// A settings row led by an icon: what goes out of Noticas shows a download, what comes in an upload.
+const iconRow = (action, name, label, attrs) =>
+  `<button type="button" data-action="${action}" class="settings-icon-row" ${attrs}>${icon(name)}<span>${label}</span></button>`;
+
+/**
+ * Data & backups: short rows in three groups. Backups first, then files for other apps, then a Storage row that
+ * opens its own page (storagePageHTML) and shows how full the fuller of the workspace and image storage is.
+ * `space` is as workspaceSpace gives it; `imageUsage` as storageSummary takes it.
+ */
+export function backupsHTML({ hasRecoveryCopies, lastExport, space, imageUsage = undefined }) {
+  const summary = space ? storageSummary(space.used, imageUsage) : null;
   const content = `<div class="settings-page backups-page">
-    <section class="backups-export">
-      <p class="dialog-description">${t.backupsDetail}</p>
-      <div class="backups-export-actions">
-        <button type="button" data-action="backup.export" class="primary-button" aria-describedby="backup-last-export">${t.exportBackup}</button>
-        <button type="button" data-action="backup.markdown" class="secondary-button" aria-describedby="markdown-hint">${t.exportMarkdown}</button>
-      </div>
-      <small id="backup-last-export" class="backup-last-export">${e(lastExport)}</small>
-      <small id="backup-export-error" class="danger-text" role="alert" hidden></small>
-      <small id="markdown-hint" class="backup-last-export">${t.markdownHint}</small>
-      <small id="markdown-status" class="backup-last-export" role="status"></small>
-      <small id="markdown-error" class="danger-text" role="alert" hidden></small>
+    <section class="settings-actions">
+      <h3>${t.backup}</h3>
+      <button type="button" data-action="backup.export" class="settings-icon-row">
+        ${icon('download')}<span>${t.exportBackup}</span><span id="backup-last-export" class="settings-value">${e(lastExport)}</span>
+      </button>
+      ${iconRow('backup.restore', 'upload', t.restoreFromBackup, 'aria-haspopup="dialog"')}
+      ${hasRecoveryCopies ? iconRow('backup.recovery', 'clock', t.recoveryCopies, 'aria-haspopup="dialog"') : ''}
+      <small id="backup-export-error" class="backups-note danger-text" role="alert" hidden></small>
     </section>
     <section class="settings-actions">
-      ${button('backup.restore', t.restoreFromBackup, null, '', 'aria-haspopup="dialog"')}
-      ${button('backup.googleTasks', t.googleTasks, null, '', 'aria-haspopup="dialog"')}
-      ${hasRecoveryCopies ? button('backup.recovery', t.recoveryCopies, null, '', 'aria-haspopup="dialog"') : ''}
+      <h3>${t.otherApps}</h3>
+      ${iconRow('backup.markdown', 'download', t.exportMarkdown, 'aria-describedby="markdown-hint"')}
+      ${iconRow('backup.googleTasks', 'upload', t.googleTasks, 'aria-haspopup="dialog"')}
+      <small id="markdown-status" class="backups-note" role="status"></small>
+      <small id="markdown-error" class="backups-note danger-text" role="alert" hidden></small>
+      <small id="markdown-hint" class="backups-note">${t.markdownHint}</small>
     </section>
-    ${space ? storageSectionsHTML({ space, imageUsage, completed, purgeable }) : ''}
+    ${summary ? `<section class="settings-actions">
+      <button type="button" data-action="backup.storage" aria-haspopup="dialog">
+        <span>${t.storage}</span><span class="settings-value storage-share"${nearlyFull(summary.nearlyFull)}>${e(p.spaceUsage(summary.share))}</span>
+      </button>
+    </section>` : ''}
   </div>`;
   return compactDialogHTML(t.dataAndBackups, content, null, { headerBack: true });
+}
+
+/** Storage, a page of its own under Data & backups: what takes the space, and the deletions that free it. */
+export function storagePageHTML({ space, imageUsage = undefined, completed = 0, purgeable = 0 }) {
+  const content = `<div class="settings-page storage-page">
+    ${storageSectionsHTML({ space, imageUsage, completed, purgeable })}
+  </div>`;
+  return compactDialogHTML(t.storage, content, null, { headerBack: true });
 }
 
 /** The desktop sidebar `trigger` sits in, when the account panel opens beside it. */

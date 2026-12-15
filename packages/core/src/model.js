@@ -420,6 +420,20 @@ export const isSharedList = list => typeof list?.sharedId === 'string';
 export const isSharedCategory = category => typeof category?.sharedCategoryId === 'string';
 /** Whether a list is in a shared category, as the pointer of a list in one says. */
 export const inSharedCategory = list => isSharedList(list) && typeof list.shared?.category === 'string';
+// An archived category is put out of sight but kept whole, for as long as the person wants it: `archivedAt` is when it
+// was archived. It stays in `categories`, in its place, so unarchiving puts it back where it was, and it counts
+// toward every limit like any other. The board leaves it out of the category bar, the sidebar and the list picker
+// while it is closed, and its reminders don't go off until it is unarchived. Archiving is the person's own: in a
+// shared category it is kept on their workspace's copy, not in the category's content, so it hides it for them alone.
+export const isArchivedCategory = category => Number.isSafeInteger(category?.archivedAt);
+/** The categories the bar and sidebar show: those not archived, then the open one if it is archived. */
+export function shownCategories({ categories, selectedId }) {
+  const shown = categories.filter(category => !isArchivedCategory(category));
+  const open = categories.find(category => category.id === selectedId);
+  return isArchivedCategory(open) ? [...shown, open] : shown;
+}
+export const archivedCategories = ({ categories }) => categories.filter(isArchivedCategory);
+export const ARCHIVE_LAST_CATEGORY = 'Keep at least one category that isn’t archived.';
 export const SHARED_CATEGORY_MOVE = 'A list shared on its own can’t move into a shared category. Remove the people on it first.';
 export const SHARED_CATEGORY_MOVE_OUT = 'A list in a shared category is shared with everyone in it, so it can’t simply move to another category. Moving it out in the Noticas app leaves you a copy and deletes it for everyone in the category.';
 /**
@@ -683,10 +697,14 @@ export function fitWorkspaceLimits(workspace, now = Date.now()) {
 // Version 7 added shared categories. A version that came before would take a shared category for one of the
 // person's own, so a workspace says it is version 7 while it holds one.
 //
+// Version 9 added archived categories. A version that came before would show an archived category as one in use,
+// set its reminders off, and drop `archivedAt` when it saved, so a workspace says it is version 9 while one of its
+// categories is archived. Deleting a category unarchives it, so the trash never holds an archived one.
+//
 // Version 8 let a list hold tasks and notes together, each note marked `kind: 'note'`, where before a list was for
 // one or the other. A version that came before would turn every note in a list of tasks into a task, so a workspace
 // says it is version 8 while it holds a note, in a list or in the trash.
-export const WORKSPACE_VERSION = 8;
+export const WORKSPACE_VERSION = 9;
 const hasSharedCategory = workspace => workspace.categories.some(isSharedCategory);
 const hasSharedList = workspace => workspace.categories.some(category => category.lists.some(isSharedList));
 function pastOldCounts(workspace) {
@@ -718,7 +736,7 @@ function holdsNote(workspace) {
     .flatMap(entry => entry.kind === 'list' ? [entry.entity] : entry.kind === 'category' ? entry.entity.lists : [])];
   return lists.some(list => list.tasks.some(isNote)) || (workspace.trash ?? []).some(entry => entry.kind === 'task' && isNote(entry.entity));
 }
-const versionOf = workspace => holdsNote(workspace) ? 8 : hasSharedCategory(workspace) ? 7 : holdsLaterOccurrence(workspace) ? 6 : sortsByReminder(workspace) ? 5 : pastOldCounts(workspace) ? 4 : hasSharedList(workspace) ? 3 : hasImages(workspace) ? 2 : 1;
+const versionOf = workspace => workspace.categories.some(isArchivedCategory) ? 9 : holdsNote(workspace) ? 8 : hasSharedCategory(workspace) ? 7 : holdsLaterOccurrence(workspace) ? 6 : sortsByReminder(workspace) ? 5 : pastOldCounts(workspace) ? 4 : hasSharedList(workspace) ? 3 : hasImages(workspace) ? 2 : 1;
 
 /** Sets the version a workspace needs for what it holds. Everything that changes a workspace ends with this. */
 export function stampVersion(workspace) {
@@ -964,6 +982,19 @@ export function transition(current, action, report) {
       break;
     }
     case 'category.select': if (category) state.selectedId = category.id; break;
+    case 'category.archive': {
+      if (!category || isArchivedCategory(category)) break;
+      const others = categories.filter(each => each !== category && !isArchivedCategory(each));
+      if (!others.length) throw new Error(ARCHIVE_LAST_CATEGORY);
+      category.archivedAt = now;
+      // The open category, archived, gives way to the one beside it among those still shown, as a deleted one does.
+      if (state.selectedId === category.id) {
+        const index = categories.indexOf(category);
+        state.selectedId = (categories.slice(index + 1).find(each => !isArchivedCategory(each)) ?? others.at(-1)).id;
+      }
+      break;
+    }
+    case 'category.unarchive': if (category) delete category.archivedAt; break;
     case 'category.move': if (category) move(categories, category, action.index); break;
     case 'category.delete': {
       if (!category) break;
@@ -971,8 +1002,13 @@ export function transition(current, action, report) {
       if (isSharedCategory(category)) throw new Error('A shared category can’t be moved to the trash.');
       // A shared list is not this person's alone to delete, and would not come back with the category.
       if (category.lists.some(isSharedList)) throw new Error('Move this category’s shared lists to another category first.');
+      // A deleted category comes back from the trash as one in use.
+      delete category.archivedAt;
       const index = remove('category', categories, category);
-      if (state.selectedId === category.id) state.selectedId = (categories[index] ?? categories.at(-1))?.id ?? null;
+      if (state.selectedId === category.id) {
+        state.selectedId = (categories.slice(index).find(each => !isArchivedCategory(each))
+          ?? categories.slice(0, index).findLast(each => !isArchivedCategory(each)) ?? categories[index] ?? categories.at(-1))?.id ?? null;
+      }
       break;
     }
     case 'list.add': {
@@ -1244,6 +1280,7 @@ export function transition(current, action, report) {
         if (later.index < index) index -= 1 + (later.children?.length ?? 0);
         else later.index += restored.length;
       }
+      if (entry.kind === 'category') delete entry.entity.archivedAt;
       items.splice(Math.min(Math.max(0, index), items.length), 0, ...restored);
       // Each item comes back in the form of its own kind, and a subtask whose parent has become a note stands alone.
       if (entry.kind === 'task') fitItems(items, now);
@@ -1342,7 +1379,7 @@ export function validateState(s) {
     && (c.sharedCategory.members === undefined || Array.isArray(c.sharedCategory.members))
     // Every list in a shared category is one of its lists, or a list of the person's own on its way into it.
     && c.lists.every(list => !isSharedList(list) || list.shared.category === c.sharedCategoryId);
-  const catOk = c => c && id(c.id) && name(c.name, CATEGORY_NAME_LIMIT) && (c.icon === undefined || isCategoryIcon(c.icon)) && Array.isArray(c.lists) && c.lists.length <= MAX_LISTS_PER_CATEGORY && c.lists.every(listOk)
+  const catOk = c => c && id(c.id) && name(c.name, CATEGORY_NAME_LIMIT) && (c.icon === undefined || isCategoryIcon(c.icon)) && stamp(c.archivedAt) && Array.isArray(c.lists) && c.lists.length <= MAX_LISTS_PER_CATEGORY && c.lists.every(listOk)
     && (c.sharedCategoryId === undefined ? c.lists.every(list => !inSharedCategory(list)) : sharedCategoryOk(c));
   if (!s || !Number.isInteger(s.version) || s.version < 1 || s.version > WORKSPACE_VERSION || !Array.isArray(s.categories) || workspaceCountError(s) || !s.categories.every(catOk)) return false;
   if (typeof s.haptics !== 'boolean' || !Array.isArray(s.trash)) return false;

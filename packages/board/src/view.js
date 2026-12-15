@@ -1,7 +1,7 @@
 import { copy as t, phrases as p, escapeHTML as e, linkify } from './text.js';
 import { icon } from './icons.js';
 import { account } from './account.js';
-import { TITLE_LIMIT, isNote, isSharedCategory, itemName, listTabLabel, sortOrderOf, sortedTaskGroups, taskCount } from './core.js';
+import { TITLE_LIMIT, archivedCategories, isArchivedCategory, isNote, isSharedCategory, itemName, shownCategories, listTabLabel, sortOrderOf, sortedTaskGroups, taskCount } from './core.js';
 import { reminderChipHTML } from './reminder-format.js';
 import { categoryIcon } from './category-icons.js';
 import { showBullets } from './bullets.js';
@@ -55,20 +55,26 @@ export function accountAvatarHTML() {
 }
 
 // While a signed-in device waits for its first lists, only Settings can be used.
-function categoryNavigationHTML({ categories }, cat, loading = false) {
+// An archived category shows in the sidebar and the bar only while it is open, at the end, marked as archived.
+function categoryNavigationHTML(state, cat, loading = false) {
   const waiting = loading ? ' inert' : '';
-  const tabs = categories.map(category => {
+  const tabs = shownCategories(state).map(category => {
     const { id, name } = category;
     const selected = id === cat?.id;
     const label = e(name);
-    return `<button type="button" id="category-tab-${id}" class="category-tab" role="tab"
+    const archived = isArchivedCategory(category);
+    return `<button type="button" id="category-tab-${id}" class="category-tab${archived ? ' category-tab-archived' : ''}" role="tab"
       aria-selected="${selected}" aria-controls="category-panel" aria-haspopup="menu" aria-expanded="false"
       aria-keyshortcuts="Shift+Space Shift+F10 ContextMenu" tabindex="${selected ? 0 : -1}"
       data-action="category.select" data-id="${id}" data-category="${id}"><span class="category-tab-content">
         ${selected ? '<span class="category-tab-indicator" aria-hidden="true"></span>' : ''}
-        ${categoryIconHTML(category)}<span class="category-name" data-label="${label}">${label}</span>
+        ${categoryIconHTML(category)}<span class="category-name" data-label="${label}">${label}</span>${archived ? `<span class="sr-only">, ${t.searchArchived}</span>` : ''}
       </span></button>`;
   }).join('');
+  const archivedCount = archivedCategories(state).length;
+  // A quiet row under the categories leads to the archived ones in Manage categories.
+  const archivedRow = archivedCount ? `<button type="button" id="desktop-category-archived" class="category-archived-row" data-action="category.archived"
+      aria-haspopup="dialog" aria-label="${e(p.archivedCount(archivedCount))}" data-tooltip="${e(p.archivedCount(archivedCount))}"><span class="category-tab-content">${icon('archive')}<span class="category-name" aria-hidden="true">${e(p.archivedCount(archivedCount))}</span></span></button>` : '';
   const dialogAttrs = 'aria-haspopup="dialog" aria-controls="editor"';
   const pickerAttrs = 'class="category-picker-control" data-action="category.picker" aria-haspopup="menu" aria-expanded="false"';
   // On phones a shared category says so with the people icon before its name, which opens who it is shared with. It
@@ -108,6 +114,7 @@ function categoryNavigationHTML({ categories }, cat, loading = false) {
           aria-label="${t.newCategory}" aria-haspopup="dialog"><span class="category-tab-content">${icon('plus')}<span class="category-name" aria-hidden="true">${t.newCategory}</span></span></button>
         ${iconButton('category.manage', t.manageCategories, 'edit', 'id="desktop-category-manage" aria-haspopup="dialog"')}
       </div>
+      ${archivedRow}
     </div>
     ${iconButton('settings', t.settings, 'gear', dialogAttrs)}
   </div>`;
@@ -116,10 +123,11 @@ function categoryNavigationHTML({ categories }, cat, loading = false) {
 // Phones switch categories from a bar of icons along the bottom of the screen, where the thumb rests. Hidden when
 // there is only one category, since Settings also opens Manage categories. category-bar.js hides the categories that
 // don't fit behind More, which leads to Manage categories too and shows only when needed.
-function categoryBarHTML({ categories }, cat, loading = false) {
+function categoryBarHTML(state, cat, loading = false) {
+  const categories = shownCategories(state);
   if (categories.length < 2) return '';
   // Each tab shows its icon; the names are for screen readers, since the title above names the open category.
-  const tabs = categories.map(category => `<button type="button" class="category-bar-tab" data-action="category.select"
+  const tabs = categories.map(category => `<button type="button" class="category-bar-tab${isArchivedCategory(category) ? ' category-bar-tab-archived' : ''}" data-action="category.select"
       data-id="${category.id}"${category.id === cat?.id ? ' aria-current="true"' : ''}><span class="category-bar-tab-content">
       ${categoryIconHTML(category)}<span class="category-name">${e(category.name)}</span></span></button>`).join('');
   return `<nav class="category-bar" aria-label="${t.categories}"${loading ? ' inert' : ''}>
@@ -464,6 +472,10 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
         ${button('shareInvite.decline', t.inviteDecline, null, 'banner-action', 'aria-describedby="share-invite-text"')}
         ${button('shareInvite.show', t.inviteShow, null, 'banner-action', 'aria-describedby="share-invite-text" hidden')}
       </div>
+      ${isArchivedCategory(cat) && !loading ? `<div class="archived-banner" role="note">
+        ${icon('archive')}<span id="archived-banner-text">${t.categoryArchivedBanner}</span>
+        ${button('category.unarchive', t.unarchive, null, 'banner-action', `data-id="${cat.id}" aria-describedby="archived-banner-text"`)}
+      </div>` : ''}
       ${hasLists ? listNavigationHTML(cat.lists) : ''}
       <div id="board" class="board ${!hasLists && (loading || !cat) ? 'board-empty' : ''}" role="region" aria-label="${e(cat?.name || 'Your')} lists"
         tabindex="0"${loading ? ' aria-busy="true"' : ''}>
@@ -505,7 +517,7 @@ export function searchResultsHTML(results) {
     <button type="button" class="search-result" data-action="search.open" data-id="${task.id}" data-category-id="${category.id}">
       <span class="search-result-title">${task.title ? searchHighlightHTML(task.title.normalize(), titleMatches) : e(itemName(task))}</span>
       ${excerpt ? `<span class="search-result-excerpt">${searchHighlightHTML(excerpt, excerptMatches)}</span>` : ''}
-      <span class="search-result-meta">${e(category.name)} <span aria-hidden="true">›</span> ${e(list.name)}${task.done ? ` · ${t.searchCompleted}` : ''}</span>
+      <span class="search-result-meta">${e(category.name)} <span aria-hidden="true">›</span> ${e(list.name)}${task.done ? ` · ${t.searchCompleted}` : ''}${isArchivedCategory(category) ? ` · ${t.searchArchived}` : ''}</span>
     </button>
   </li>`).join('');
 }

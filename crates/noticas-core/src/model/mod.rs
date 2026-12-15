@@ -343,7 +343,7 @@ mod wave4_core_tests {
             "title": "",
             "details": "First line\nSecond line"
         }), now).unwrap();
-        assert_eq!(ws.version, WORKSPACE_VERSION);
+        assert_eq!(ws.version, 8);
         ws = transition(&ws, &json!({ "type": "task.delete", "id": "untitled-note" }), now + 1).unwrap();
         let restored = transition(&ws, &json!({ "type": "undo", "id": "untitled-note" }), now + 3).unwrap();
         let list = restored.categories[0].lists.iter().find(|l| l.id == tasks_id).unwrap();
@@ -536,5 +536,46 @@ mod wave4_core_tests {
             "images": [img1.clone()]
         }), now + 2).unwrap();
         assert!(transition(&note_only_img, &json!({ "type": "task.images", "id": "photo-only", "removeId": img1.id }), now + 3).is_err());
+    }
+}
+
+#[cfg(test)]
+mod archived_category_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn archiving_keeps_a_category_in_place_moves_the_selection_and_asks_for_version_9() {
+        let now = 1_800_000_000_000i64;
+        let ws = initial_state(Some("me"));
+        let ids: Vec<String> = ws.categories.iter().map(|c| c.id.clone()).collect();
+        let archived = transition(&ws, &json!({ "type": "category.archive", "id": ids[0] }), now).unwrap();
+        assert_eq!(archived.categories[0].archived_at, Some(now));
+        assert_eq!(archived.categories.iter().map(|c| c.id.clone()).collect::<Vec<_>>(), ids);
+        assert_eq!(archived.selected_id.as_deref(), Some(ids[1].as_str()));
+        assert_eq!(archived.version, 9);
+        assert!(validate_state(&archived));
+        let json = serde_json::to_value(&archived).unwrap();
+        assert_eq!(json["categories"][0]["archivedAt"], json!(now));
+
+        let back = transition(&archived, &json!({ "type": "category.unarchive", "id": ids[0] }), now + 1).unwrap();
+        assert_eq!(back.categories[0].archived_at, None);
+        assert!(back.version < 9);
+    }
+
+    #[test]
+    fn the_last_category_in_use_cannot_be_archived_and_a_deleted_one_comes_back_in_use() {
+        let now = 1_800_000_000_000i64;
+        let mut ws = initial_state(Some("me"));
+        let ids: Vec<String> = ws.categories.iter().map(|c| c.id.clone()).collect();
+        ws = transition(&ws, &json!({ "type": "category.archive", "id": ids[1] }), now).unwrap();
+        ws = transition(&ws, &json!({ "type": "category.archive", "id": ids[2] }), now).unwrap();
+        assert!(transition(&ws, &json!({ "type": "category.archive", "id": ids[0] }), now).is_err());
+
+        ws = transition(&ws, &json!({ "type": "category.delete", "id": ids[1] }), now + 1).unwrap();
+        assert!(ws.trash.last().unwrap().entity.get("archivedAt").is_none());
+        ws = transition(&ws, &json!({ "type": "undo", "id": ids[1] }), now + 2).unwrap();
+        let restored = ws.categories.iter().find(|c| c.id == ids[1]).unwrap();
+        assert_eq!(restored.archived_at, None);
     }
 }

@@ -57,13 +57,15 @@ export function reminderMoment({ date, time = DEFAULT_REMINDER_TIME }) {
 }
 
 /**
- * Upcoming reminders for open tasks, soonest first.
- * @param {{ categories: { lists: { tasks: any[] }[] }[] }} state
+ * Upcoming reminders for open tasks, soonest first, leaving out archived categories'.
+ * @param {{ categories: { archivedAt?: number, lists: { tasks: any[] }[] }[] }} state
  * @returns {{ id: string, title: string, details: string, date: string, time: string, at: number }[]}
  */
 export function pendingReminders(state) {
   const reminders = [];
   for (const category of state.categories) {
+    // An archived category's reminders wait until it is unarchived.
+    if (Number.isSafeInteger(category.archivedAt)) continue;
     for (const list of category.lists) {
       for (const task of list.tasks) {
         if (task.done || !task.reminder) continue;

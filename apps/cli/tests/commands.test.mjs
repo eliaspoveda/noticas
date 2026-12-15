@@ -265,3 +265,22 @@ test('oversized titles/details and invalid reminder options return errors instea
   assert.deepEqual(titles(readState(), 'today'), ['Draft the brief', 'Review the brief']);
   assert.equal(task(readState(), 'draft').reminder, undefined);
 });
+
+test('a category is archived and unarchived, and show marks it while it is archived', async t => {
+  const { run, readState } = await setupWorkspace(t);
+  const [first, second] = readState().categories;
+  assert.equal((await run('category', 'archive', second.id)).code, 0);
+  let state = readState();
+  assert.ok(Number.isSafeInteger(state.categories[1].archivedAt));
+  assert.equal(state.version, 9);
+  const shown = (await run('show')).json;
+  assert.equal(shown.categories[1].archived, true);
+  assert.equal(shown.categories[0].archived, undefined);
+  // The last category in use stays.
+  const refused = await run('category', 'archive', first.id);
+  assert.equal(refused.code, 1);
+  assert.match(refused.err, /at least one category/);
+  assert.equal((await run('category', 'unarchive', second.id)).code, 0);
+  state = readState();
+  assert.equal(state.categories[1].archivedAt, undefined);
+});

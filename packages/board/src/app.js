@@ -2,6 +2,7 @@ import {
   transition, completedTasks, groupTasks, isSortedList, sortOrderOf, sortedTaskGroups, taskChildren, previewTaskGroupMove, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, WorkspaceLimitError, hasListTitleText, importGoogleTasks, isNote, itemCounts, itemName, listTabLabel,
   createImageFiles, hasImages, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, MAX_IMAGES_PER_ITEM, workspaceFill, workspaceSpace, WORKSPACE_NEARLY_FULL,
+  archivedCategories, isArchivedCategory, shownCategories,
   createSharedLists, deviceKey, isSharedList, isSharedCategory, inSharedCategory, listFromCopy, ownWorkspace, parseBackup, restoredWorkspace, sharedListsForBackup, withBackupSharedLists, isReminderDate, isReminderTime,
 } from './core.js';
 import { createRecordStore } from './list-records.js';
@@ -327,6 +328,9 @@ document.querySelector('#inline-edit-help').textContent = t.inlineHelp;
 document.querySelector('#task-move-help').textContent = t.taskMoveHelp;
 document.querySelector('#list-move-help').textContent = t.listMoveHelp;
 const current = () => state.categories.find(c => c.id === state.selectedId);
+// The categories something can be put into: those not archived, and `keep`, the one it is in, even when archived,
+// since an open archived category stays editable.
+const destinationCategories = (keep = state.selectedId) => state.categories.filter(cat => !isArchivedCategory(cat) || cat.id === keep);
 let announceTimer;
 // The open modal dialog on top, if any, other than the category manager, which places its notices itself. What is
 // behind a modal dialog can be neither seen nor reached, by eye or by a screen reader, so a notice about something
@@ -702,6 +706,7 @@ function undoStillApplies(entry) {
   if (entry.taskMoves) return entry.taskMoves.every(move => locateTask(move.taskId));
   if (entry.listMove) return state.categories.some(cat => cat.lists.some(list => list.id === entry.listMove.listId));
   if (entry.completedRestore) return state.categories.some(cat => cat.lists.some(list => list.id === entry.completedRestore.listId));
+  if (entry.archiveUndo) return isArchivedCategory(state.categories.find(cat => cat.id === entry.archiveUndo.categoryId));
   return false;
 }
 // The page the board would be drawn as for a workspace, with everything else as it is now.
@@ -764,7 +769,7 @@ function markOverdueReminders() {
 function overdueCategoryIds() {
   const now = new Date();
   return new Set(state.categories
-    .filter(cat => cat.lists.some(list => list.tasks.some(task => isOverdue(task, now)))).map(cat => cat.id));
+    .filter(cat => !isArchivedCategory(cat) && cat.lists.some(list => list.tasks.some(task => isOverdue(task, now)))).map(cat => cat.id));
 }
 function markOverdueMenuRows(element, overdue = overdueCategoryIds()) {
   for (const row of element.querySelectorAll('[data-action="category.select"]')) {
@@ -1078,11 +1083,48 @@ function restoreActiveList(categoryId, previousList, { preserveScroll = false } 
   const tab = listTab(previousList) || listTab(remembered) || app.querySelector('.list-tab');
   if (tab) listNavigation.show(tab, { reveal: tab.dataset.id !== previousList, remember: false, scroll: !preserveScroll });
 }
+// `index` is the place among the categories that aren't archived, as the sidebar and Manage categories show them.
+// Archived ones keep their places in between.
 function moveCategory(categoryId, index, { render = true } = {}) {
   const from = state.categories.findIndex(c => c.id === categoryId);
-  if (from < 0 || from === index) return;
+  if (from < 0 || isArchivedCategory(state.categories[from])) return;
+  const others = state.categories.filter(cat => cat.id !== categoryId);
+  const shown = others.filter(cat => !isArchivedCategory(cat));
+  const anchor = shown[index];
+  const to = anchor ? others.indexOf(anchor) : others.indexOf(shown.at(-1)) + 1;
+  if (to === from) return;
   const { name } = state.categories[from];
-  dispatch({ type: 'category.move', categoryId, index }, { render, message: p.position(name, index, state.categories.length) });
+  dispatch({ type: 'category.move', categoryId, index: to }, { render, message: p.position(name, index, shown.length + 1) });
+}
+// Archiving puts a category out of sight, with an Undo, and says where to find it.
+function archiveCategory(id) {
+  const cat = state.categories.find(c => c.id === id);
+  if (!cat || isArchivedCategory(cat)) return;
+  closeMenu(false);
+  const reminders = cat.lists.reduce((n, list) => n + list.tasks.filter(task => !task.done && task.reminder).length, 0);
+  const message = p.archived(cat.name, reminders);
+  const banner = { message, undoAction: 'category.undo-archive', archiveUndo: { categoryId: id, selected: state.selectedId === id }, wrap: true,
+    inCategoryManager: categoryManager.open };
+  if (!dispatch({ type: 'category.archive', categoryId: id }, { message, banner })) return;
+  pulse();
+  if (categoryManager.open) renderCategoryManager(id, 'category.unarchive');
+  else focusCategory();
+}
+function unarchiveCategory(id, { select = false, banner: undoing } = {}) {
+  const cat = state.categories.find(c => c.id === id);
+  if (!cat || !isArchivedCategory(cat)) {
+    if (undoing) toasts.dismiss(undoing);
+    return;
+  }
+  const message = p.unarchived(cat.name);
+  if (!dispatch({ type: 'category.unarchive', categoryId: id }, { message, dismissBanner: undoing })) return;
+  if (select) selectCategory(id);
+  if (categoryManager.open) renderCategoryManager(id, 'category.archive');
+}
+function undoArchive(banner) {
+  const undo = banner?.archiveUndo;
+  if (!undo) return;
+  unarchiveCategory(undo.categoryId, { select: undo.selected, banner });
 }
 const { editTaskField, editedTaskField } = createInlineEditing({
   state: () => state, activeEdit: () => activeInlineEdit, setActiveEdit: finish => { activeInlineEdit = finish; },
@@ -1777,7 +1819,8 @@ function findTaskIn(category, taskId) {
 // Where a task is now, so Undo can put it back exactly: its list, slot, status and parent.
 // The lists something in the given list can be moved to, in the workspace's order.
 function taskMoveGroups(fromListId) {
-  return state.categories
+  const home = state.categories.find(cat => cat.lists.some(list => list.id === fromListId))?.id ?? state.selectedId;
+  return destinationCategories(home)
     .map(category => ({ category, lists: category.lists.filter(list => list.id !== fromListId) }))
     .filter(group => group.lists.length);
 }
@@ -2201,7 +2244,7 @@ function renderableLists(listIds) {
 // one and the pulse on the bar's new tab is the only movement.
 function animateCategorySwitch(previousId, nextId, board, listTabs) {
   if (reduce.matches || !board || !previousId || previousId === nextId) return;
-  const ids = state.categories.map(category => category.id);
+  const ids = shownCategories(state).map(category => category.id);
   const direction = Math.sign(ids.indexOf(nextId) - ids.indexOf(previousId)) || 1;
   const slide = !isAndroid && !narrow.matches;
   const timing = { duration: 180, easing: ease };
@@ -2245,7 +2288,10 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   closeMenu(false);
   const cat = current();
   settleTaskStatus?.();
-  const keepNavigation = switchingCategory && Boolean(previousCategoryTab);
+  // An archived category has a place in the bar and the sidebar only while it is open, so opening or leaving one
+  // draws them again.
+  const keepNavigation = switchingCategory && Boolean(previousCategoryTab) && !isArchivedCategory(cat)
+    && !previousCategoryTab.classList.contains('category-tab-archived');
   if (partialLists) {
     for (const [element, list] of partialLists) element.outerHTML = listHTML(list, expandedCompleted.get(list.id) ?? 0, firstTaskHint(state));
   } else if (keepNavigation) {
@@ -2383,7 +2429,7 @@ function showMenu(kind, id, trigger, point) {
   if (acceptingShare) {
     // Accepting a shared list asks which category it goes in: the open one is ticked, and a full one can't take it.
     el.classList.add('category-picker-menu');
-    const rows = state.categories.map(cat => button('shareInvite.accept-to', cat.name, categoryIcon(cat), '',
+    const rows = destinationCategories(null).map(cat => button('shareInvite.accept-to', cat.name, categoryIcon(cat), '',
       `role="menuitemradio" aria-checked="${cat.id === state.selectedId}" data-id="${e(cat.id)}"${cat.lists.length >= LISTS_PER_CATEGORY ? ' disabled' : ''}`)).join('');
     el.innerHTML = `<div class="menu-section-label" role="presentation">${e(t.inviteAcceptTo)}</div>${rows}`;
   } else if (choosingCategory) {
@@ -2392,8 +2438,9 @@ function showMenu(kind, id, trigger, point) {
     // The phone's bar hides the categories that don't fit behind its More, whose menu holds only those and Manage
     // categories; the sidebar shows every one.
     const hidden = fromBar ? categoryBar?.hiddenIds : null;
-    const destinations = state.categories.filter(cat => showSelection || (cat.id !== state.selectedId
+    const destinations = (id ? destinationCategories(null) : shownCategories(state)).filter(cat => showSelection || (cat.id !== state.selectedId
       && (id || hidden?.has(cat.id))));
+    const archivedCount = archivedCategories(state).length;
     const rows = destinations.map(cat => {
       const selected = showSelection && cat.id === state.selectedId;
       const role = showSelection ? `role="menuitemradio" aria-checked="${selected}"` : 'role="menuitem"';
@@ -2409,6 +2456,7 @@ function showMenu(kind, id, trigger, point) {
       el.innerHTML = (rows ? `<div class="menu-scroll" role="none">${rows}</div>` : '')
         + `<div class="menu-pinned" role="none">${rows ? divider : ''}`
         + (showSelection ? button('category.add', t.newCategory, 'plus', '', dialogAttrs) : '')
+        + (archivedCount ? button('category.archived', p.archivedCount(archivedCount), 'archive', '', dialogAttrs) : '')
         + button('category.manage', t.manageCategories, 'edit', '', dialogAttrs) + '</div>';
       markOverdueMenuRows(el);
     }
@@ -2499,11 +2547,14 @@ function showMenu(kind, id, trigger, point) {
     const deleteCompleted = list && canDeleteCompleted(list) ? deleteCompletedButton(list, attrs) : '';
     const deletes = deleteCompleted + (!sharedList ? button(`${kind}.delete`, `Delete ${kind}`, null, 'danger-text', attrs)
       : shared ? button('list.leave', t.listLeave, null, 'danger-text', `${attrs} aria-haspopup="dialog"`) : '');
+    // A category is archived from its own menu, and an archived one, open, unarchived from it too.
+    const archive = !menuCategory ? '' : isArchivedCategory(menuCategory) ? button('category.unarchive', t.unarchive, null, '', attrs)
+      : shownCategories(state).filter(cat => !isArchivedCategory(cat)).length > 1 ? button('category.archive', t.archiveCategory, null, '', attrs) : '';
     el.innerHTML = (list?.unavailable ? '' : button(`${kind}.rename`, kind === 'list' ? 'Rename list' : t.renameCategory, null, '', attrs))
-      + manage + shareCategory
+      + manage + archive + shareCategory
       + (list && shared && !list.unavailable && !inSharedCategory(list)
         ? button('list.share', sharedList ? t.sharing : t.shareList, null, '', `${attrs} aria-haspopup="dialog"`) : '')
-      + (kind === 'list' && state.categories.length > 1 && compactCategories()
+      + (kind === 'list' && destinationCategories(null).filter(cat => cat.id !== state.selectedId).length && compactCategories()
         ? button('list.move-picker', t.moveToCategory, null, '', attrs) : '')
       + sortOptions
       + (deletes ? divider + deletes : '');
@@ -2552,27 +2603,46 @@ function renderCategoryManager(focusId, action) {
   hideTooltip(categoryManager);
   categoryManagerDrag?.cancel();
   const content = categoryManager.querySelector('.category-manager-categories');
-  const rows = state.categories.map(category => {
+  const active = state.categories.filter(category => !isArchivedCategory(category));
+  const archived = archivedCategories(state);
+  const rows = active.map(category => {
     const { id, name } = category;
     const attrs = `data-id="${id}"`;
     // The handle leads, as in a reorder list; tapping the category itself edits it, and delete waits at the far
-    // end, quiet until pressed, so the row reads as the category rather than as its riskiest action.
+    // end, quiet until pressed, so the row reads as the category rather than as its riskiest action. Archive sits
+    // beside it, while another category stays in use.
     return `<li data-managed-category="${id}">
-      ${reorderHandleHTML(name, 'category-drag-handle', 'category-manager-drag-help', state.categories.length === 1)}
+      ${reorderHandleHTML(name, 'category-drag-handle', 'category-manager-drag-help', active.length === 1)}
       <button type="button" class="managed-category-edit" data-action="category.rename" ${attrs} aria-label="${e(`Edit ${name}`)}">
         ${categoryIconHTML(category)}<span class="managed-category-name">${e(name)}</span>
       </button>
+      ${active.length > 1 ? iconButton('category.archive', p.archiveName(name), 'archive', attrs, t.archiveCategory) : ''}
       ${iconButton('category.delete', `Delete ${name}`, 'trash', attrs, t.delete)}</li>`;
   });
-  content.innerHTML = rows.length ? `<ol class="managed-categories" role="list">${rows.join('')}</ol>`
-    : `<p class="dialog-description">${t.noCategoriesToEdit}</p>`;
+  // Archived categories wait at the foot: tapping one opens it, and each can be unarchived or deleted.
+  const archivedRows = archived.map(category => {
+    const { id, name } = category;
+    const attrs = `data-id="${id}"`;
+    return `<li data-managed-category="${id}">
+      <button type="button" class="managed-category-edit" data-action="category.open-archived" ${attrs} aria-label="${e(p.openName(name))}">
+        ${categoryIconHTML(category)}<span class="managed-category-name">${e(name)}</span>
+      </button>
+      ${iconButton('category.unarchive', p.unarchiveName(name), 'unarchive', attrs, t.unarchive)}
+      ${iconButton('category.delete', `Delete ${name}`, 'trash', attrs, t.delete)}</li>`;
+  });
+  content.innerHTML = (rows.length ? `<ol class="managed-categories" role="list">${rows.join('')}</ol>`
+    : `<p class="dialog-description">${t.noCategoriesToEdit}</p>`)
+    + (archivedRows.length ? `<section class="archived-categories" aria-labelledby="archived-categories-title">
+        <h3 id="archived-categories-title" class="archived-categories-title" tabindex="-1">${e(p.archivedCount(archived.length))}</h3>
+        <p class="dialog-description">${t.archivedCountsNote}</p>
+        <ol class="archived-category-rows" role="list">${archivedRows.join('')}</ol></section>` : '');
   const list = content.querySelector('.managed-categories');
   categoryManagerDrag = list ? attachCategoryDrag({
     ...dragFeedback, list, dialog: categoryManager, onDrop: moveCategory,
   }) : null;
   if (categoryManager.open) observeCategoryManagerLayout();
   if (action) {
-    const row = list?.querySelector(`[data-managed-category="${focusId}"]`);
+    const row = content.querySelector(`[data-managed-category="${focusId}"]`);
     const control = row?.querySelector(`[data-action="${action}"]`)
       || managerCloseButton();
     control.focus();
@@ -2584,7 +2654,7 @@ function cancelCategoryManagerMotion() {
   categoryManager.classList.remove('page-moving');
   categoryManager.querySelector(':scope > .account-panel-outgoing')?.remove();
 }
-function manageCategories({ slideUp = false } = {}) {
+function manageCategories({ slideUp = false, archived = false } = {}) {
   const fromSettings = dialog.open && isSettingsPanel();
   let outgoing = null;
   if (fromSettings) {
@@ -2627,7 +2697,11 @@ function manageCategories({ slideUp = false } = {}) {
     });
   } else if (!fromSettings && fullScreenManager()) playSound('bladeOpen');
   toasts.render();
-  categoryManager.querySelector('#category-manager-title').focus({ preventScroll: true });
+  const archivedTitle = archived && categoryManager.querySelector('#archived-categories-title');
+  if (archivedTitle) {
+    archivedTitle.focus({ preventScroll: true });
+    archivedTitle.scrollIntoView({ block: 'start' });
+  } else categoryManager.querySelector('#category-manager-title').focus({ preventScroll: true });
   trackOverlayHistory();
 }
 function returnToSettingsFromCategoryManager() {
@@ -4563,7 +4637,7 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
   const screen = showTaskScreen({
     dialog: taskScreen, list, task, lists: category?.lists.length ? category.lists : [list], dismissOnBackdrop,
     // A task can be added or moved to a list in another category; its sheet lists every category in the workspace's order.
-    listGroups: !pendingList ? state.categories
+    listGroups: !pendingList ? destinationCategories(categoryId)
       .filter(cat => cat.lists.length).map(({ id, name, lists }) => ({ id, name, lists })) : null,
     reminderHint: reminderHint(), onReminderSet: reminderSaved, note: noteDraft, library: images, addImages: prefill?.images,
     card: () => (categoryId === state.selectedId ? app.querySelector(`[data-task="${CSS.escape(taskId)}"]`) : null),
@@ -4937,7 +5011,7 @@ function openNoteScreen({ card, listId: newListId }) {
   activeNote = showNoteScreen({
     listId,
     // Every list, in the workspace's order.
-    listGroups: () => state.categories
+    listGroups: () => destinationCategories(categoryId)
       .filter(cat => cat.lists.length).map(({ id: groupId, name, lists }) => ({ id: groupId, name, lists })),
     move(destination) {
       const from = state.categories.find(cat => cat.id === categoryId);
@@ -6034,6 +6108,11 @@ document.addEventListener('click', event => {
       categoryNameDialog(null, target);
       break;
     case 'category.manage': manageCategories(); break;
+    case 'category.archived': manageCategories({ archived: true }); break;
+    case 'category.archive': archiveCategory(id); break;
+    case 'category.unarchive': closeMenu(false); unarchiveCategory(id); break;
+    case 'category.undo-archive': undoArchive(toasts.forTarget(target)); break;
+    case 'category.open-archived': closeCategoryManager(); selectCategory(id); break;
     case 'category.manage-close': closeCategoryManager(); break;
     case 'category.rename': categoryNameDialog(id, target); break;
     case 'board.scroll': boardNavigation?.handleClick(event, target); break;

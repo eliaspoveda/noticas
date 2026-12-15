@@ -3952,6 +3952,15 @@ final class SettingsAndScreens {
             matchedQuery[0] = q;
             firstResult[0] = results.optJSONObject(0);
 
+            // Results from an archived category say so, as the web's do (view.js searchResultsHTML).
+            java.util.Set<String> archivedIds = new java.util.HashSet<>();
+            JSONObject board = host.currentBoard();
+            JSONArray cats = board != null ? board.optJSONArray("categories") : null;
+            for (int c = 0; cats != null && c < cats.length(); c++) {
+                JSONObject cat = cats.optJSONObject(c);
+                if (ArchivedCategories.isArchived(cat)) archivedIds.add(cat.optString("id"));
+            }
+
             int n = results.length();
             for (int i = 0; i < n; i++) {
                 JSONObject r = results.optJSONObject(i);
@@ -3994,8 +4003,25 @@ final class SettingsAndScreens {
                 cv.setTypeface(fonts.regular);
                 cv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
                 cv.setTextColor(p.muted);
-                cv.setPadding(0, UiStyle.dp(ctx, 3), 0, 0);
-                item.addView(cv);
+                if (archivedIds.contains(r.optString("categoryId"))) {
+                    // A result from an archived category has the archive icon before its category.
+                    LinearLayout meta = new LinearLayout(ctx);
+                    meta.setOrientation(LinearLayout.HORIZONTAL);
+                    // Level with the first line when the category's name wraps, as the web's inline icon is.
+                    meta.setGravity(Gravity.TOP);
+                    meta.setPadding(0, UiStyle.dp(ctx, 3), 0, 0);
+                    NoticasIcons.IconView mark = new NoticasIcons.IconView(ctx, "archive", 14f, p.muted);
+                    mark.setContentDescription("Archived");
+                    LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 14));
+                    mlp.rightMargin = UiStyle.dp(ctx, 4);
+                    mlp.topMargin = Math.max(0, Math.round((cv.getLineHeight() - UiStyle.dp(ctx, 14)) / 2f));
+                    meta.addView(mark, mlp);
+                    meta.addView(cv);
+                    item.addView(meta);
+                } else {
+                    cv.setPadding(0, UiStyle.dp(ctx, 3), 0, 0);
+                    item.addView(cv);
+                }
 
                 item.setOnClickListener(v -> open.accept(r));
                 if (i > 0) content.addView(divider(ctx, p.selection));

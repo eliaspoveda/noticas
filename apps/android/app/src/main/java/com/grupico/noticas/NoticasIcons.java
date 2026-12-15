@@ -26,17 +26,20 @@ import java.util.Set;
 public final class NoticasIcons {
     public static final String DEFAULT_CATEGORY_ICON = "folder";
 
-    /** All 50 category icons in exact picker order from `packages/board/src/text.js`. */
+    /** All 71 category icons in exact picker order from `packages/board/src/text.js`. */
     public static final String[] CATEGORY_ICONS = {
-            "home", "briefcase", "cart", "book", "idea", "star", "heart", "suitcase", "car", "dumbbell",
-            "food", "coffee", "music", "camera", "film", "game", "gift", "money", "school", "code",
-            "palette", "leaf", "paw", "wrench", "calendar", "people", "health", "flag", "mail", "plane",
-            "globe", "mountain", "umbrella", "bike", "ball", "pill", "phone", "chat", "tag", "chart",
-            "target", "clipboard", "pencil", "lock", "key", "cloud", "clock", "sun", "moon", "folder"
+            "home", "briefcase", "cart", "book", "idea", "star", "heart", "smile", "baby", "suitcase", "car", "train",
+            "dumbbell", "food", "coffee", "cake", "music", "headphones", "camera", "film", "game", "puzzle", "gift",
+            "balloon", "money", "school", "code", "palette", "scissors", "leaf", "flower", "tree", "paw", "wrench",
+            "broom", "shirt", "bed", "box", "calendar", "health", "flag", "trophy", "rocket", "mail", "plane", "map",
+            "globe", "mountain", "tent", "umbrella", "anchor", "bike", "ball", "pill", "phone", "chat", "tag",
+            "chart", "target", "clipboard", "pencil", "lock", "key", "shield", "cloud", "bolt", "flame", "clock",
+            "sun", "moon", "folder"
     };
 
     private static final Set<String> CATEGORY_ICON_SET =
             Collections.unmodifiableSet(new HashSet<>(Arrays.asList(CATEGORY_ICONS)));
+    private static final Set<String> RETIRED_CATEGORY_ICONS = Collections.singleton("people");
 
     private static final class ShapeSpec {
         final String pathData;
@@ -107,7 +110,8 @@ public final class NoticasIcons {
         add("sound-off", ShapeSpec.p("M4 9h4l5-4v14l-5-4H4z"), ShapeSpec.p("m16.5 9.5 5 5m0-5-5 5"));
         add("download", ShapeSpec.p("M12 4v11m-5-5 5 5 5-5M5 20h14"));
 
-        // Category icons (remaining 47; clock, sun, moon already registered above)
+        // Category icons (clock, sun and moon are registered above). People is drawn for the shared mark only: it is no
+        // longer a category icon.
         add("home", ShapeSpec.p("M3.5 11 12 4l8.5 7M6 9v11h12V9"), ShapeSpec.p("M10 20v-6h4v6"));
         add("briefcase", ShapeSpec.p("M3.5 7.5h17v12h-17zM9 7.5v-3h6v3M3.5 12.5h17"));
         add("cart", ShapeSpec.p("M3 4.5h2.5l2 10.5h11l2-7.5H6.4"), ShapeSpec.c(9f, 19f, 1.3f), ShapeSpec.c(17f, 19f, 1.3f));
@@ -155,6 +159,28 @@ public final class NoticasIcons {
         add("key", ShapeSpec.c(7.5f, 16f, 4f), ShapeSpec.p("M10.5 13 19 4.5M16 7.5l2.5 2.5M13.5 10l2 2"));
         add("cloud", ShapeSpec.p("M7 19a4 4 0 0 1-.4-8 5.5 5.5 0 0 1 10.7-1.5A4.75 4.75 0 0 1 17 19z"));
         add("folder", ShapeSpec.p("M3.5 6h6.5l2 2.5h8.5v11h-17z"));
+        add("smile", ShapeSpec.c(12f, 12f, 8.5f), ShapeSpec.p("M9 10h.01M15 10h.01", 2.4f), ShapeSpec.p("M8.5 14.5a4 4 0 0 0 7 0"));
+        add("baby", ShapeSpec.c(12f, 13f, 7f), ShapeSpec.p("M12 6c0-1.5 1-2.5 2.5-2.5M10.5 16.5h3"), ShapeSpec.p("M9.5 12.5h.01M14.5 12.5h.01", 2.4f));
+        add("cake", ShapeSpec.p("M4.5 12.5h15v8h-15zM4.5 16c2.5 1.5 5 1.5 7.5 0s5-1.5 7.5 0M8 12.5V10M12 12.5V10M16 12.5V10"), ShapeSpec.p("M8 6h.01M12 6h.01M16 6h.01", 2.4f));
+        add("balloon", ShapeSpec.p("M12 3.5a5.5 6.5 0 0 0-5.5 6.5c0 3.6 2.5 6 5.5 6s5.5-2.4 5.5-6A5.5 6.5 0 0 0 12 3.5ZM12 16v1.5c-1.5.8-1.5 2.2 0 3"));
+        add("rocket", ShapeSpec.p("M12 3c3 2.5 4 5.5 4 9v4.5H8V12c0-3.5 1-6.5 4-9ZM8 12.5l-3 3V19l3-1.5M16 12.5l3 3V19l-3-1.5M10.5 19.5 12 21.5l1.5-2"), ShapeSpec.c(12f, 9.5f, 1.5f));
+        add("trophy", ShapeSpec.p("M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v1.5a3 3 0 0 0 3 3M17 6h3v1.5a3 3 0 0 1-3 3M12 14v3.5M8 17.5h8v3H8z"));
+        add("bolt", ShapeSpec.p("M13 3 5.5 13.5H12l-1 7.5 7.5-10.5H12z"));
+        add("flame", ShapeSpec.p("M12 21a6 6 0 0 1-6-6c0-3.5 2.5-5.5 3.5-9 2 1 3 3 3 5 1-.5 1.8-1.6 2-3 2 1.8 3.5 4.3 3.5 7a6 6 0 0 1-6 6Z"));
+        add("box", ShapeSpec.p("M3.5 7.5 12 3.5l8.5 4v9L12 20.5l-8.5-4zM3.5 7.5l8.5 4 8.5-4M12 11.5v9"));
+        add("shirt", ShapeSpec.p("M8.5 3.5 3 6.5l2 4 2-1v11h10v-11l2 1 2-4-5.5-3c-.5 1.5-1.8 2.5-3.5 2.5s-3-1-3.5-2.5Z"));
+        add("bed", ShapeSpec.p("M3 5v15M3 16h18M21 20v-6.5a3 3 0 0 0-3-3h-7.5V16"), ShapeSpec.c(6.5f, 12.5f, 1.5f));
+        add("broom", ShapeSpec.p("M13 11l7.5-7.5M11 9 3.5 14.5l6 6L15 13zM6.5 17.5l4-4M8.5 19.5l4-4.5"));
+        add("tree", ShapeSpec.p("M12 3.5 5.5 12h3L5 17h14l-3.5-5h3zM12 17v3.5"));
+        add("flower", ShapeSpec.p("M7.5 4.5v4a4.5 4.5 0 0 0 9 0v-4l-2.25 2L12 4l-2.25 2.5zM12 13v7.5M12 17.5c-1-2-3-3-5-3 0 2 2 3.5 5 3"));
+        add("tent", ShapeSpec.p("M3 20.5h18M12 4.5l-7.5 16M12 4.5l7.5 16M9 20.5l3-6 3 6M10.5 3 12 4.5 13.5 3"));
+        add("map", ShapeSpec.p("M3.5 6 9 3.5 15 6l5.5-2.5V18L15 20.5 9 18l-5.5 2.5zM9 3.5V18M15 6v14.5"));
+        add("train", ShapeSpec.p("M6 3.5h12v13H6zM6 10h12M8 16.5 6 20.5M16 16.5l2 4"), ShapeSpec.p("M9 13.5h.01M15 13.5h.01", 2.4f));
+        add("anchor", ShapeSpec.c(12f, 5.5f, 2f), ShapeSpec.p("M12 7.5v13M8 11h8M4.5 13.5a7.5 7.5 0 0 0 15 0"));
+        add("headphones", ShapeSpec.p("M4 17.5V13a8 8 0 0 1 16 0v4.5M4 14h3.5v6H4zM16.5 14H20v6h-3.5z"));
+        add("puzzle", ShapeSpec.p("M4 7h4a2 2 0 1 1 4 0h4v4a2 2 0 1 1 0 4v4.5h-4a2 2 0 1 0-4 0H4z"));
+        add("shield", ShapeSpec.p("M12 3.5 4.5 6.5v5c0 4.5 3 7.7 7.5 9 4.5-1.3 7.5-4.5 7.5-9v-5z"));
+        add("scissors", ShapeSpec.c(7f, 17.5f, 2.5f), ShapeSpec.c(17f, 17.5f, 2.5f), ShapeSpec.p("M8.8 15.7 18 3.5M15.2 15.7 6 3.5"));
     }
 
     private static void add(String name, ShapeSpec... shapes) {
@@ -171,7 +197,10 @@ public final class NoticasIcons {
         if (category == null) return DEFAULT_CATEGORY_ICON;
         String explicit = category.optString("icon", "");
         if (!explicit.isEmpty()) {
-            return CATEGORY_ICON_SET.contains(explicit) ? explicit : DEFAULT_CATEGORY_ICON;
+            // People looked like the shared mark and is no longer offered: such a category shows its name's icon.
+            if (!RETIRED_CATEGORY_ICONS.contains(explicit)) {
+                return CATEGORY_ICON_SET.contains(explicit) ? explicit : DEFAULT_CATEGORY_ICON;
+            }
         }
         return suggestCategoryIcon(category.optString("name", ""));
     }
@@ -201,7 +230,7 @@ public final class NoticasIcons {
         if (containsAny(lower, "pet", "dog", "cat", "vet", "mascota")) return "paw";
         if (containsAny(lower, "fix", "repair", "tool", "diy", "maint")) return "wrench";
         if (containsAny(lower, "calendar", "event", "schedule", "agenda", "plan")) return "calendar";
-        if (containsAny(lower, "people", "friend", "team", "social", "group", "shared")) return "people";
+        if (containsAny(lower, "people", "friend", "social", "group")) return "smile";
         if (containsAny(lower, "health", "doctor", "medical", "med", "salud")) return "health";
         if (containsAny(lower, "car", "auto", "drive", "vehicle")) return "car";
         if (containsAny(lower, "goal", "target", "habit")) return "target";

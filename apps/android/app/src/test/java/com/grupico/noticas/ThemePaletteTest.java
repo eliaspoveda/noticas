@@ -76,8 +76,9 @@ public final class ThemePaletteTest {
     }
 
     @Test
-    public void categoryIconSuggestionsAndAll50IconsAreValid() {
-        assertEquals(50, NoticasIcons.CATEGORY_ICONS.length);
+    public void categoryIconSuggestionsAndAll71IconsAreValid() {
+        assertEquals(71, NoticasIcons.CATEGORY_ICONS.length);
+        assertFalse(NoticasIcons.isValidCategoryIcon("people"));
         for (String id : NoticasIcons.CATEGORY_ICONS) {
             assertTrue("Expected valid category icon: " + id, NoticasIcons.isValidCategoryIcon(id));
         }

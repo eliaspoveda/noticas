@@ -20,16 +20,16 @@ test('a new category keeps the icon it was given, and one added without an icon 
 
 test('editing a category changes its icon only when one is given', () => {
   let state = initialState();
-  state = act(state, { type: 'category.rename', name: 'Home', icon: 'people' });
-  assert.equal(state.categories[0].icon, 'people');
+  state = act(state, { type: 'category.rename', name: 'Home', icon: 'smile' });
+  assert.equal(state.categories[0].icon, 'smile');
   state = act(state, { type: 'category.rename', name: 'Family' });
-  assert.deepEqual([state.categories[0].name, state.categories[0].icon], ['Family', 'people']);
+  assert.deepEqual([state.categories[0].name, state.categories[0].icon], ['Family', 'smile']);
 });
 
 test('an icon must be a plain name, but one this version lacks still loads', () => {
   assert.throws(() => act(initialState(), { type: 'category.add', name: 'Bad', icon: '<svg>' }));
   const newer = initialState();
-  newer.categories[0].icon = 'rocket';
+  newer.categories[0].icon = 'spaceship';
   assert.ok(validateState(newer));
   assert.equal(categoryIcon(newer.categories[0]), DEFAULT_CATEGORY_ICON);
   newer.categories[0].icon = 'Not an icon';
@@ -58,4 +58,16 @@ test('a name suggests its icon, and a category without one shows the suggestion'
 
 test('every icon in the set has a drawing', () => {
   for (const name of CATEGORY_ICONS) assert.match(icon(name), /<(path|circle)/, name);
+});
+
+test('the people icon, which looks like the shared mark, is no longer offered, and a category that had it shows its name\'s icon', () => {
+  assert.equal(CATEGORY_ICONS.includes('people'), false);
+  assert.equal(categoryIcon({ name: 'Family', icon: 'people' }), 'baby');
+  assert.equal(categoryIcon({ name: 'Misc', icon: 'people' }), DEFAULT_CATEGORY_ICON);
+  assert.equal(suggestCategoryIcon('Friends'), 'smile');
+});
+
+test('every icon is offered once, with folder, the fallback, last', () => {
+  assert.equal(new Set(CATEGORY_ICONS).size, CATEGORY_ICONS.length);
+  assert.equal(CATEGORY_ICONS.at(-1), DEFAULT_CATEGORY_ICON);
 });

@@ -4,6 +4,10 @@ import { copy as t } from './text.js';
 export const CATEGORY_ICONS = Object.keys(t.categoryIcons);
 export const DEFAULT_CATEGORY_ICON = 'folder';
 const known = new Set(CATEGORY_ICONS);
+// Icons no longer offered. People looked like the mark that says a category or list is shared, so a category that had
+// it shows what its name suggests, as one without an icon does, until another is picked.
+const RETIRED_ICONS = new Set(['people']);
+export const hasOwnCategoryIcon = category => category?.icon !== undefined && !RETIRED_ICONS.has(category.icon);
 
 // A short word must match whole, give or take a plural, so "car" doesn't claim "cartoons". Longer ones match the start
 // of a word, so "grocer" catches "groceries".
@@ -25,10 +29,10 @@ export function suggestCategoryIcon(name) {
   return best;
 }
 
-// A category without an icon of its own, such as one from before icons or from an import, shows the one its name
-// suggests. One saved by a newer version with an icon this one lacks shows the fallback.
+// A category without an icon of its own, such as one from before icons, from an import or with a retired icon, shows the
+// one its name suggests. One saved by a newer version with an icon this one lacks shows the fallback.
 export function categoryIcon(category) {
   if (!category) return DEFAULT_CATEGORY_ICON;
-  if (category.icon === undefined) return suggestCategoryIcon(category.name);
+  if (!hasOwnCategoryIcon(category)) return suggestCategoryIcon(category.name);
   return known.has(category.icon) ? category.icon : DEFAULT_CATEGORY_ICON;
 }

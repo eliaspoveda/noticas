@@ -24,11 +24,13 @@ pub const TRASH_KEPT_MS: i64 = TRASH_DAYS * 24 * 60 * 60 * 1000;
 pub const MAX_IMAGES_PER_ITEM: usize = 10;
 
 pub const CATEGORY_ICONS: &[&str] = &[
-    "home", "briefcase", "cart", "book", "idea", "star", "heart", "suitcase", "car", "dumbbell",
-    "food", "coffee", "music", "camera", "film", "game", "gift", "money", "school", "code",
-    "palette", "leaf", "paw", "wrench", "calendar", "people", "health", "flag", "mail", "plane",
-    "globe", "mountain", "umbrella", "bike", "ball", "pill", "phone", "chat", "tag", "chart",
-    "target", "clipboard", "pencil", "lock", "key", "cloud", "folder",
+    "home", "briefcase", "cart", "book", "idea", "star", "heart", "smile", "baby", "suitcase",
+    "car", "train", "dumbbell", "food", "coffee", "cake", "music", "headphones", "camera", "film",
+    "game", "puzzle", "gift", "balloon", "money", "school", "code", "palette", "scissors", "leaf",
+    "flower", "tree", "paw", "wrench", "broom", "shirt", "bed", "box", "calendar", "health", "flag",
+    "trophy", "rocket", "mail", "plane", "map", "globe", "mountain", "tent", "umbrella", "anchor",
+    "bike", "ball", "pill", "phone", "chat", "tag", "chart", "target", "clipboard", "pencil",
+    "lock", "key", "shield", "cloud", "bolt", "flame", "clock", "sun", "moon", "folder",
 ];
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

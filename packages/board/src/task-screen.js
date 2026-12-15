@@ -43,7 +43,8 @@ export function showTaskScreen({
   // and a full-height one for a saved task.
   dialog.classList.add('task-sheet');
   dialog.classList.toggle('task-sheet-full', !isDraft);
-  // The reminder sits under the description, on a new task's sheet as on a saved task's page; a new note has none.
+  // The reminder sits under the description after Add image, on a new task's sheet as on a saved task's page; a new
+  // note has none.
   const reminderHTML = `
         <div class="task-screen-reminder"${noteDraft ? ' hidden' : ''}>
           <button type="button" class="task-screen-reminder-button" aria-haspopup="dialog" aria-expanded="false">
@@ -52,7 +53,7 @@ export function showTaskScreen({
           ${iconButton('task.remove-reminder', 'Remove reminder', 'close', 'hidden', null)}
         </div>`;
   // A saved task's page has its list beside Back, saving a row above the title; a new task's sheet has no header, so
-  // its list sits above the title, across from the button that adds an image. A subtask's page links to its parent there instead, as its title may be long.
+  // its list sits above the title. A subtask's page links to its parent there instead, as its title may be long.
   const listPicker = button('task.pick-list', list.name, 'chevron-down', 'task-screen-list',
     'aria-haspopup="dialog" aria-controls="task-list-picker" aria-expanded="false"')
     .replace(`<span>${e(list.name)}</span>`, `<span>${placeOf(list)}</span>`);
@@ -62,7 +63,6 @@ export function showTaskScreen({
         ${isDraft ? '' : `<header>
           ${iconButton('task.screen-back', t.back, 'back', '', null)}
           ${parent ? '' : listPicker}
-          ${imageAddHTML}
           ${iconButton('task.screen-menu', t.taskOptions, 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
         </header>`}
         ${parent
@@ -78,7 +78,7 @@ export function showTaskScreen({
         </label>
         ${isDraft ? '' : `<ul class="item-links" aria-label="${t.links}" hidden></ul>`}
         ${imageFieldHTML}
-        ${isDraft ? `<div class="task-sheet-tools">${imageAddHTML}${reminderHTML}</div>` : reminderHTML}
+        <div class="task-sheet-tools">${imageAddHTML}${reminderHTML}</div>
         <div class="task-screen-subtask-group"${parent || noteDraft ? ' hidden' : ''}>
           <ul class="task-screen-subtasks${reorderable ? '' : ' is-sorted'}" aria-label="${t.subtasks}"></ul>
           <p class="sr-only" id="task-screen-subtask-help">${t.reorderSubtasksHelp}</p>

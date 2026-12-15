@@ -813,12 +813,6 @@ final class TaskAndNoteScreens {
         if (isSubtask) placeBtn.setVisibility(View.INVISIBLE);
         header.addView(placeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        NoticasIcons.IconView addImgBtn = new NoticasIcons.IconView(ctx, "image", 22f, p.quietIcon);
-        addImgBtn.setContentDescription("Add image");
-        LinearLayout.LayoutParams aiLp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48));
-        aiLp.rightMargin = UiStyle.dp(ctx, 4);
-        header.addView(addImgBtn, aiLp);
-
         NoticasIcons.IconView menuBtn = new NoticasIcons.IconView(ctx, "dots-vertical", 22f, p.muted);
         menuBtn.setContentDescription("Task options");
         header.addView(menuBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
@@ -924,6 +918,9 @@ final class TaskAndNoteScreens {
                 titleInput.getText().toString() + "\n" + detailsInput.getText().toString());
         refreshLinks.run();
 
+        NoticasIcons.IconView addImgBtn = new NoticasIcons.IconView(ctx, "image", 20f, p.quietIcon);
+        addImgBtn.setContentDescription("Add image");
+
         // Image gallery
         // .image-field-images: wraps with an 8px gap.
         LinearLayout imgRow = new WrapRow(ctx, UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 8));
@@ -956,15 +953,26 @@ final class TaskAndNoteScreens {
         };
         refreshImages[0].run();
 
-        // Reminder row
+        // Tools row, as on a new task's sheet: Add image aligned with Add subtask's box, then the reminder, its bell
+        // icon-only until one is set.
+        LinearLayout toolsRow = new LinearLayout(ctx);
+        toolsRow.setOrientation(LinearLayout.HORIZONTAL);
+        toolsRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams trToolsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        trToolsLp.topMargin = UiStyle.dp(ctx, 10);
+        trToolsLp.leftMargin = UiStyle.dp(ctx, 22);
+        toolsRow.addView(addImgBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
+
         LinearLayout remRow = new LinearLayout(ctx);
         remRow.setOrientation(LinearLayout.HORIZONTAL);
         remRow.setGravity(Gravity.CENTER_VERTICAL);
         remRow.setMinimumHeight(UiStyle.dp(ctx, 44));
         LinearLayout.LayoutParams rrlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rrlp.topMargin = UiStyle.dp(ctx, 10);
-        panel.addView(remRow, rrlp);
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rrlp.leftMargin = UiStyle.dp(ctx, 4);
+        toolsRow.addView(remRow, rrlp);
+        panel.addView(toolsRow, trToolsLp);
 
         // The subtask being typed in Add subtask, saved when the page closes as when the field loses focus.
         final Handler autoSaveHandler = new Handler(Looper.getMainLooper());
@@ -974,7 +982,7 @@ final class TaskAndNoteScreens {
         refreshReminder[0] = () -> {
             remRow.removeAllViews();
             boolean isShared = !curList[0].optString("sharedId").isEmpty();
-            buildReminderRowContent(ctx, remRow, p, fonts, curReminder[0], taskObj.optBoolean("done"), host.is24Hour(), false,
+            buildReminderRowContent(ctx, remRow, p, fonts, curReminder[0], taskObj.optBoolean("done"), host.is24Hour(), true,
                     () -> ReminderPickerDialog.show(ctx, curReminder[0], isShared,
                             host.weekStartsMonday(), host.is24Hour(), host.hapticsEnabled(), p, fonts,
                             chosen -> {

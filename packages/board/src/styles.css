@@ -4613,7 +4613,7 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 .image-field-add[hidden] { display:none }
 .image-field-error { margin:0 }
 .note-screen-body>.image-field-error { flex:none; margin-block-end:var(--space-4) }
-/* A new task or note keeps Add image beside Add reminder, aligned with the Add subtask box, and leaves the bell icon-only until a reminder is set. */
+/* A task or a new note keeps Add image beside Add reminder, aligned with the Add subtask box, and leaves the bell icon-only until a reminder is set. */
 .task-sheet-tools {
   display:flex; align-items:center; gap:var(--space-1);
   margin:var(--space-2-5) 0 var(--space-2) calc(var(--task-screen-indent) - (var(--control-lg) - 20px) / 2)
@@ -4630,8 +4630,6 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 /* Add image is as quiet on a task's page as in the board's edit tools, lighting when pointed at. */
 #task-screen .image-field-add { color:var(--quiet-icon) }
 .mouse-hover #task-screen .image-field-add:hover { color:var(--ink) }
-/* A subtask's page has no list in its header, so Add image keeps to the right beside the options. */
-#task-screen .task-screen-panel header>[data-action="task.screen-back"]+.image-field-add { margin-inline-start:auto }
 
 .image-viewer {
   width:100vw; max-width:none; height:100dvh; max-height:none; margin:0; padding:0; border:0; background:rgb(0 0 0 / 97%);

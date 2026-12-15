@@ -2136,6 +2136,9 @@ function updateSelectedCategory(previous, cat) {
   pickerName.textContent = cat.name;
   pickerName.parentElement.querySelector('.category-icon')?.remove();
   pickerName.insertAdjacentHTML('beforebegin', categoryIconHTML(cat));
+  const share = document.querySelector('#category-share');
+  share.hidden = !(account.id && isSharedCategory(cat));
+  share.dataset.id = cat.id;
   const heading = document.querySelector('#category-heading');
   heading.textContent = cat.name;
   categoryBar?.select(cat.id, { animate: !reduce.matches });

@@ -1172,6 +1172,15 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-tab.category-opened .category-tab-content { color:var(--ink) }
 .category-tab.category-opened .category-tab-content::after { animation:category-opened-blink 480ms steps(1,end) forwards; transition:none }
 .category-tab.drag-ghost { min-height:0; padding:0; border-radius:0 }
+/* A new category pulses where its entry is, in the sidebar or the phone's category bar: the open category's highlight
+   glows toward the accent, holds a moment, then settles to its resting colour, while the icon swells once. */
+@keyframes category-added-glow { 0%,30% { background-color:color-mix(in srgb,var(--accent) 28%,var(--selected)) } }
+@keyframes category-added-pop { 0%,100% { scale:1 } 30% { scale:1.18 } }
+.category-tab.category-added .category-tab-indicator,
+.category-bar.category-added .category-bar-indicator { animation:category-added-glow 900ms ease-out }
+@media (prefers-reduced-motion:no-preference) {
+  :is(.category-tab,.category-bar-tab).category-added .category-icon { animation:category-added-pop var(--duration-slower) var(--ease) }
+}
 .category-name { overflow:hidden; text-overflow:ellipsis }
 /* Overdue reminders: a dot in the top left corner of the category's or list's box. It overlays the box,
    so nothing moves when it comes and goes. */
@@ -1229,6 +1238,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 }
 body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hover) }
 .category-add-row:focus-visible { outline:none }
+/* Once a category is made, the light goes out at once (settleCategoryAddButtons in app.js). */
+.category-add-row.category-add-settling,.category-add-row.category-add-settling * { transition:none !important }
 /* Beside the Settings blade the sidebar is inert, so the control under the pointer is marked [data-pointer-over] (app.js)
    and lit as a hover would light it. */
 :where(.mouse-hover) .topbar :is(button:enabled:not([aria-disabled="true"]),.category-add-row)[data-pointer-over] {

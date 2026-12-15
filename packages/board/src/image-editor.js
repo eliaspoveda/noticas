@@ -60,6 +60,7 @@ export function editImage({ url, returnTo = null }) {
           ${PEN_COLORS.map((color, index) => `<button type="button" role="radio" class="image-editor-color" data-color="${color}"
              aria-checked="${index === 0}" aria-label="${e(penNames()[index])}" style="--pen:${color}"></button>`).join('')}
         </div>
+        <button type="button" class="image-editor-save" data-editor="apply-crop" hidden disabled>${e(t.applyCrop)}</button>
       </footer>`;
     const canvas = /** @type {HTMLCanvasElement} */ (dialog.querySelector('canvas'));
     const context = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
@@ -69,6 +70,7 @@ export function editImage({ url, returnTo = null }) {
     const colors = /** @type {HTMLElement} */ (dialog.querySelector('.image-editor-colors'));
     const undoButton = /** @type {HTMLButtonElement} */ (dialog.querySelector('[data-editor="undo"]'));
     const saveButton = /** @type {HTMLButtonElement} */ (dialog.querySelector('[data-editor="save"]'));
+    const applyCropButton = /** @type {HTMLButtonElement} */ (dialog.querySelector('[data-editor="apply-crop"]'));
 
     /** Copies of the picture before each change, the latest last. @type {HTMLCanvasElement[]} */
     const history = [];
@@ -120,6 +122,7 @@ export function editImage({ url, returnTo = null }) {
       cropBox.style.top = `${crop.y * 100}%`;
       cropBox.style.width = `${crop.w * 100}%`;
       cropBox.style.height = `${crop.h * 100}%`;
+      applyCropButton.disabled = !cropped();
     }
     const cropped = () => crop.x > 0.001 || crop.y > 0.001 || crop.w < 0.999 || crop.h < 0.999;
     // Cuts the picture to the crop, as leaving the crop tool or saving does.
@@ -143,6 +146,8 @@ export function editImage({ url, returnTo = null }) {
       for (const button of dialog.querySelectorAll('[data-tool]')) button.setAttribute('aria-pressed', String(button.getAttribute('data-tool') === tool));
       cropLayer.hidden = tool !== 'crop';
       colors.hidden = tool !== 'draw';
+      // While cropping, the pen's colours give way to a button that cuts the picture and goes back to drawing.
+      applyCropButton.hidden = tool !== 'crop';
       frame.classList.toggle('is-drawing', tool === 'draw');
       // Cropping starts from the whole picture, so the box can be dragged in from any side.
       if (tool === 'crop') showCrop();
@@ -294,6 +299,7 @@ export function editImage({ url, returnTo = null }) {
       if (action === 'cancel') finish(null);
       else if (action === 'undo') undo();
       else if (action === 'rotate') rotate();
+      else if (action === 'apply-crop') choose('draw');
       else if (action === 'save') void save();
     });
     dialog.addEventListener('keydown', event => {

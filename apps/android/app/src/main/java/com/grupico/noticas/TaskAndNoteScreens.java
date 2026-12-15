@@ -74,9 +74,10 @@ final class TaskAndNoteScreens {
         void openTaskById(String taskId);
         /**
          * Turns a task into a note ("note") or a note into a task ("task"), asking first when a task would lose a
-         * reminder or subtasks. {@code onConfirmed} runs just before the change, and the item opens again after it.
+         * reminder or subtasks (app.js turnItemKind). Once confirmed, {@code close} closes the item's page and runs
+         * the runnable it is given when the page is gone; the card then changes form on the board, with Undo.
          */
-        default void turnItemInto(String taskId, String kind, Runnable onConfirmed) {}
+        default void turnItemInto(String taskId, String kind, Consumer<Runnable> close) {}
         /** Keeps an edited picture on this device as a new image and hands back its reference, or null if it couldn't. */
         void storeEditedImage(Bitmap edited, Consumer<JSONObject> onStored);
         default void registerOpenDialog(Dialog dialog, Runnable flushBeforeClose) {}
@@ -1349,12 +1350,15 @@ final class TaskAndNoteScreens {
                         }))));
 
         menuBtn.setOnClickListener(v -> PopoverMenus.showItemMenu(v, false, p, fonts, () -> {
-            // The task closes as it turns, and opens again as a note.
+            // The page closes into its card, which then turns into a note on the board (app.js turnCardWhenShown).
             flushEdits.run();
-            host.turnItemInto(taskId, "note", () -> {
+            host.turnItemInto(taskId, "note", turn -> {
                 autoSaveHandler.removeCallbacksAndMessages(null);
                 deletedOrClosed[0] = true;
-                dialog.dismiss();
+                UiStyle.shrinkIntoCard(dialog, () -> {
+                    dialog.dismiss();
+                    turn.run();
+                });
             });
         }, () -> {
             autoSaveHandler.removeCallbacksAndMessages(null);
@@ -1645,16 +1649,20 @@ final class TaskAndNoteScreens {
                         }))));
 
         menuBtn.setOnClickListener(v -> PopoverMenus.showItemMenu(v, true, p, fonts, () -> {
-            // The note closes as it turns, and opens again as a task. One left empty is simply deleted.
+            // The page closes into its card, which then turns into a task on the board. One left empty is simply
+            // deleted.
             flushOrDelete.run();
             if (deletedOrClosed[0]) {
                 dialog.dismiss();
                 return;
             }
-            host.turnItemInto(noteId, "task", () -> {
+            host.turnItemInto(noteId, "task", turn -> {
                 autoSaveHandler.removeCallbacksAndMessages(null);
                 deletedOrClosed[0] = true;
-                dialog.dismiss();
+                UiStyle.shrinkIntoCard(dialog, () -> {
+                    dialog.dismiss();
+                    turn.run();
+                });
             });
         }, () -> {
             autoSaveHandler.removeCallbacksAndMessages(null);

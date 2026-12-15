@@ -3071,22 +3071,24 @@ public final class MainActivity extends Activity
     }
 
     @Override
-    public void turnItemInto(String taskId, String kind, Runnable onConfirmed) {
+    public void turnItemInto(String taskId, String kind, java.util.function.Consumer<Runnable> close) {
         // Once the edits the screen has just saved are on the board, so the question and Undo see them.
-        ioPool.execute(() -> mainHandler.post(() -> turnItemIntoNow(taskId, kind, onConfirmed)));
+        ioPool.execute(() -> mainHandler.post(() -> turnItemIntoNow(taskId, kind, close)));
     }
 
-    private void turnItemIntoNow(String taskId, String kind, Runnable onConfirmed) {
+    private void turnItemIntoNow(String taskId, String kind, java.util.function.Consumer<Runnable> close) {
         JSONObject item = findTaskObj(taskId, null);
         if (item == null) return;
         boolean toNote = "note".equals(kind);
-        Runnable turn = () -> {
-            if (onConfirmed != null) onConfirmed.run();
+        // The page closes into its card first, and the card then changes form where it is, with Undo, as on the web.
+        Runnable turnCard = () -> {
             try {
                 dispatch(new JSONObject().put("type", "task.kind").put("id", taskId).put("kind", toNote ? "note" : "task"));
             } catch (JSONException ignored) {}
-            // Opened again in its new form, once the board has it: after the change's own render, which queues first.
-            ioPool.execute(() -> mainHandler.post(() -> openTaskById(taskId)));
+        };
+        Runnable turn = () -> {
+            if (close != null) close.accept(turnCard);
+            else turnCard.run();
         };
         // A task's reminder and subtasks don't stay with a note, so turning one that has either asks first
         // (app.js turnItemKind, text.js turnIntoNoteBody).

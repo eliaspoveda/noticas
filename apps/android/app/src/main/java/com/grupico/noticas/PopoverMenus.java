@@ -515,6 +515,7 @@ final class PopoverMenus {
         }
 
         boolean firstGroup = true;
+        View[] currentRow = new View[1];
         for (int i = 0; i < cats.length(); i++) {
             JSONObject c = cats.optJSONObject(i);
             JSONArray ls = c != null ? c.optJSONArray("lists") : null;
@@ -563,6 +564,7 @@ final class PopoverMenus {
                     onPicked.accept(catName, l);
                 });
                 body.addView(row);
+                if (isCurrent) currentRow[0] = row;
             }
         }
 
@@ -581,6 +583,18 @@ final class PopoverMenus {
                 if (scroll.getHeight() > maxScrollH) {
                     scroll.getLayoutParams().height = maxScrollH;
                     scroll.requestLayout();
+                }
+            });
+            // The order stays as it is; the current list starts in the middle of the sheet where the list allows,
+            // once the sheet has its final height.
+            if (currentRow[0] != null) scroll.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                @Override
+                public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                    if (scroll.getHeight() > maxScrollH) return;
+                    scroll.removeOnLayoutChangeListener(this);
+                    View row = currentRow[0];
+                    int rowCenter = body.getTop() + row.getTop() + row.getHeight() / 2;
+                    scroll.post(() -> scroll.scrollTo(0, Math.max(0, rowCenter - scroll.getHeight() / 2)));
                 }
             });
         }

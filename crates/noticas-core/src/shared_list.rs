@@ -740,9 +740,11 @@ pub fn merge_shared_list(
         .filter(|i| merged_map.contains_key(&i.id))
         .map(|i| i.id)
         .collect();
+    let dev_set: HashSet<&str> = dev_order.iter().map(|s| s.as_str()).collect();
+    let cloud_set: HashSet<&str> = cloud_order.iter().map(|s| s.as_str()).collect();
     let everywhere_set: HashSet<&str> = base_order
         .iter()
-        .filter(|id| dev_order.contains(id) && cloud_order.contains(id))
+        .filter(|id| dev_set.contains(id.as_str()) && cloud_set.contains(id.as_str()))
         .map(|s| s.as_str())
         .collect();
     let base_e: Vec<&str> = base_order

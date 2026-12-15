@@ -10,6 +10,9 @@ import android.os.SystemClock;
 
 import java.util.ArrayList;
 import java.util.Random;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Short interface sounds, synthesized as packages/board/src/sounds.js synthesizes them with the Web Audio API, so the
@@ -33,12 +36,17 @@ final class Sounds {
     private static final int SHARE_INVITE_STEP_MS = 140;
     private static final int SHARE_INVITE_PULSE_MS = 800;
     // After this long without a sound the audio device is released, which saves battery; the next sound wakes it.
-    private static final long IDLE_MS = 60000;
+    private static final long IDLE_MS = 4000;
     private static final int CHUNK = 240;
 
     private static final Object lock = new Object();
     private static final ArrayList<Voice> voices = new ArrayList<>();
     private static final Random random = new Random();
+    private static final ExecutorService synthExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "noticas-sounds-synth");
+        t.setDaemon(true);
+        return t;
+    });
     private static AudioTrack track;
     private static Thread mixer;
     private static long lastSoundAt;
@@ -82,22 +90,36 @@ final class Sounds {
      */
     static Runnable playStoppable(String name, int delayMs, String detail) {
         if (!enabled) return () -> {};
-        try {
-            Synth synth = new Synth(delayMs / 1000f);
-            if (!render(synth, name, detail)) return () -> {};
-            float[] samples = synth.finish(VOLUME * currentLevel());
-            Voice voice = new Voice(samples);
-            synchronized (lock) {
-                voices.add(voice);
-                lastSoundAt = SystemClock.uptimeMillis();
-                ensureMixer();
-                lock.notifyAll();
+        AtomicBoolean cancelled = new AtomicBoolean(false);
+        Voice[] holder = new Voice[1];
+        synthExecutor.execute(() -> {
+            if (cancelled.get() || !enabled) return;
+            try {
+                Synth synth = new Synth(delayMs / 1000f);
+                if (!render(synth, name, detail)) return;
+                float[] samples = synth.finish(VOLUME * currentLevel());
+                if (cancelled.get()) return;
+                Voice voice = new Voice(samples);
+                synchronized (lock) {
+                    if (cancelled.get()) return;
+                    holder[0] = voice;
+                    voices.add(voice);
+                    lastSoundAt = SystemClock.uptimeMillis();
+                    ensureMixer();
+                    lock.notifyAll();
+                }
+            } catch (RuntimeException ignored) {
+                // Sound is never required for an interaction.
             }
-            return () -> stop(voice);
-        } catch (RuntimeException ignored) {
-            // Sound is never required for an interaction.
-            return () -> {};
-        }
+        });
+        return () -> {
+            cancelled.set(true);
+            Voice v;
+            synchronized (lock) {
+                v = holder[0];
+            }
+            if (v != null) stop(v);
+        };
     }
 
     private static void stop(Voice voice) {

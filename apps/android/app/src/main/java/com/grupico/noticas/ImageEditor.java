@@ -34,7 +34,7 @@ final class ImageEditor {
     static final int[] PEN_COLORS = {0xFFE5322D, 0xFFFFD60A, 0xFF2FB84F, 0xFF2F7CF6, 0xFF111111, 0xFFFFFFFF};
     private static final String[] PEN_NAMES = {"Red", "Yellow", "Green", "Blue", "Black", "White"};
     // Steps the editor can go back; each keeps a copy of the picture, at most 1600 pixels a side.
-    private static final int UNDO_STEPS = 12;
+    private static final int UNDO_STEPS = 6;
     // A crop smaller than this share of the picture's side is too small to be meant.
     private static final float MIN_CROP = 0.05f;
 
@@ -187,6 +187,7 @@ final class ImageEditor {
             onSaved.accept(result);
         });
 
+        d.setOnDismissListener(dlg -> editor.release());
         showColors.run();
         refresh.run();
         d.setContentView(root);
@@ -213,6 +214,9 @@ final class ImageEditor {
         private final Paint shade = new Paint();
         private final Paint frame = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF shown = new RectF();
+        private final RectF bmpRect = new RectF();
+        private final RectF cropBoxRect = new RectF();
+        private final Path cornersPath = new Path();
         private final Matrix toBitmap = new Matrix();
         private final float density;
         // The crop, as shares of the picture's width and height.
@@ -262,13 +266,27 @@ final class ImageEditor {
             replace(history.pop());
         }
 
+        void release() {
+            while (!history.isEmpty()) {
+                Bitmap b = history.pop();
+                if (b != null && !b.isRecycled()) b.recycle();
+            }
+            if (bitmap != null && !bitmap.isRecycled()) {
+                bitmap.recycle();
+                bitmap = null;
+            }
+        }
+
         void rotateLeft() {
             applyCrop();
             remember();
             Matrix m = new Matrix();
             m.postRotate(-90);
-            replace(Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), m, true)
-                    .copy(Bitmap.Config.ARGB_8888, true));
+            Bitmap rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), m, true);
+            Bitmap mutable = rotated.isMutable() && rotated.getConfig() == Bitmap.Config.ARGB_8888
+                    ? rotated : rotated.copy(Bitmap.Config.ARGB_8888, true);
+            if (mutable != rotated) rotated.recycle();
+            replace(mutable);
         }
 
         void setCropping(boolean on) {
@@ -286,16 +304,21 @@ final class ImageEditor {
             int w = Math.max(1, Math.min(bitmap.getWidth() - x, Math.round(crop.width() * bitmap.getWidth())));
             int h = Math.max(1, Math.min(bitmap.getHeight() - y, Math.round(crop.height() * bitmap.getHeight())));
             crop.set(0, 0, 1, 1);
-            replace(Bitmap.createBitmap(bitmap, x, y, w, h).copy(Bitmap.Config.ARGB_8888, true));
+            Bitmap cropped = Bitmap.createBitmap(bitmap, x, y, w, h);
+            Bitmap mutable = cropped.isMutable() && cropped.getConfig() == Bitmap.Config.ARGB_8888
+                    ? cropped : cropped.copy(Bitmap.Config.ARGB_8888, true);
+            if (mutable != cropped) cropped.recycle();
+            replace(mutable);
         }
 
         @Override
         protected void onDraw(Canvas c) {
-            if (bitmap == null) return;
+            if (bitmap == null || bitmap.isRecycled()) return;
             float scale = Math.min((float) getWidth() / bitmap.getWidth(), (float) getHeight() / bitmap.getHeight());
             float w = bitmap.getWidth() * scale, h = bitmap.getHeight() * scale;
             shown.set((getWidth() - w) / 2f, (getHeight() - h) / 2f, (getWidth() + w) / 2f, (getHeight() + h) / 2f);
-            toBitmap.setRectToRect(shown, new RectF(0, 0, bitmap.getWidth(), bitmap.getHeight()), Matrix.ScaleToFit.FILL);
+            bmpRect.set(0, 0, bitmap.getWidth(), bitmap.getHeight());
+            toBitmap.setRectToRect(shown, bmpRect, Matrix.ScaleToFit.FILL);
             c.drawBitmap(bitmap, null, shown, bitmapPaint);
             if (!cropping) return;
             RectF box = cropBox();
@@ -308,17 +331,18 @@ final class ImageEditor {
             c.drawRect(box, frame);
             frame.setStrokeWidth(3 * density);
             float arm = 22 * density, inset = 1.5f * density;
-            Path corners = new Path();
-            corners.moveTo(box.left + inset, box.top + arm); corners.lineTo(box.left + inset, box.top + inset); corners.lineTo(box.left + arm, box.top + inset);
-            corners.moveTo(box.right - arm, box.top + inset); corners.lineTo(box.right - inset, box.top + inset); corners.lineTo(box.right - inset, box.top + arm);
-            corners.moveTo(box.left + inset, box.bottom - arm); corners.lineTo(box.left + inset, box.bottom - inset); corners.lineTo(box.left + arm, box.bottom - inset);
-            corners.moveTo(box.right - arm, box.bottom - inset); corners.lineTo(box.right - inset, box.bottom - inset); corners.lineTo(box.right - inset, box.bottom - arm);
-            c.drawPath(corners, frame);
+            cornersPath.reset();
+            cornersPath.moveTo(box.left + inset, box.top + arm); cornersPath.lineTo(box.left + inset, box.top + inset); cornersPath.lineTo(box.left + arm, box.top + inset);
+            cornersPath.moveTo(box.right - arm, box.top + inset); cornersPath.lineTo(box.right - inset, box.top + inset); cornersPath.lineTo(box.right - inset, box.top + arm);
+            cornersPath.moveTo(box.left + inset, box.bottom - arm); cornersPath.lineTo(box.left + inset, box.bottom - inset); cornersPath.lineTo(box.left + arm, box.bottom - inset);
+            cornersPath.moveTo(box.right - arm, box.bottom - inset); cornersPath.lineTo(box.right - inset, box.bottom - inset); cornersPath.lineTo(box.right - inset, box.bottom - arm);
+            c.drawPath(cornersPath, frame);
         }
 
         private RectF cropBox() {
-            return new RectF(shown.left + crop.left * shown.width(), shown.top + crop.top * shown.height(),
+            cropBoxRect.set(shown.left + crop.left * shown.width(), shown.top + crop.top * shown.height(),
                     shown.left + crop.right * shown.width(), shown.top + crop.bottom * shown.height());
+            return cropBoxRect;
         }
 
         private float u(float x) { return Math.max(0, Math.min(1, (x - shown.left) / shown.width())); }

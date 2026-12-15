@@ -79,7 +79,8 @@ final class UiStyle {
 
     static void exactText(View root) {
         applyExactText(root);
-        root.getViewTreeObserver().addOnPreDrawListener(() -> !applyExactText(root));
+        // Apply on layout changes (when new views/dialogs attach) rather than on every frame via OnPreDrawListener.
+        root.getViewTreeObserver().addOnGlobalLayoutListener(() -> applyExactText(root));
     }
 
     static void exactPaint(Paint paint) {

@@ -253,6 +253,74 @@ public final class NoticasIcons {
     }
 
     /** Crisp 24x24 Omarchy vector icon view centered inside its measured bounds. */
+    private static final Map<String, Path> PARSED_PATHS = new HashMap<>();
+
+    static Path parsedPath(String pathData) {
+        if (pathData == null) return null;
+        synchronized (PARSED_PATHS) {
+            Path p = PARSED_PATHS.get(pathData);
+            if (p != null) return p;
+            try {
+                p = PathParser.createPathFromPathData(pathData);
+                if (p != null) PARSED_PATHS.put(pathData, p);
+                return p;
+            } catch (RuntimeException ignored) {
+                return null;
+            }
+        }
+    }
+
+    static void drawIcon(
+            Canvas canvas,
+            String iconName,
+            float ox,
+            float oy,
+            float iconPx,
+            float baseStrokeWidth,
+            Paint paint,
+            Path drawPath,
+            Matrix matrix
+    ) {
+        ShapeSpec[] shapes = ICONS.get(iconName);
+        if (shapes == null) shapes = ICONS.get(DEFAULT_CATEGORY_ICON);
+        if (shapes == null) return;
+
+        float scale = iconPx / 24f;
+        matrix.reset();
+        matrix.setScale(scale, scale);
+        matrix.postTranslate(ox, oy);
+
+        for (ShapeSpec spec : shapes) {
+            float sw = (spec.strokeWidth > 0f ? spec.strokeWidth : baseStrokeWidth) * scale;
+            paint.setStrokeWidth(sw);
+            if (spec.pathData != null) {
+                Path parsed = parsedPath(spec.pathData);
+                if (parsed != null) {
+                    drawPath.reset();
+                    parsed.transform(matrix, drawPath);
+                    canvas.drawPath(drawPath, paint);
+                }
+            } else if (spec.circle != null) {
+                canvas.drawCircle(
+                        ox + spec.circle[0] * scale,
+                        oy + spec.circle[1] * scale,
+                        spec.circle[2] * scale,
+                        paint);
+            } else if (spec.rect != null) {
+                float l = ox + spec.rect[0] * scale;
+                float t = oy + spec.rect[1] * scale;
+                float r = l + spec.rect[2] * scale;
+                float b = t + spec.rect[3] * scale;
+                if (spec.rect[4] > 0f) {
+                    float rx = spec.rect[4] * scale;
+                    canvas.drawRoundRect(l, t, r, b, rx, rx, paint);
+                } else {
+                    canvas.drawRect(l, t, r, b, paint);
+                }
+            }
+        }
+    }
+
     static final class IconView extends View {
         private final float density;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -299,51 +367,10 @@ public final class NoticasIcons {
         @Override
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            ShapeSpec[] shapes = ICONS.get(iconName);
-            if (shapes == null) shapes = ICONS.get(DEFAULT_CATEGORY_ICON);
-            if (shapes == null) return;
-
             float iconPx = iconSizeDp * density;
-            float scale = iconPx / 24f;
             float ox = (getWidth() - iconPx) * 0.5f;
             float oy = (getHeight() - iconPx) * 0.5f;
-
-            for (ShapeSpec spec : shapes) {
-                float sw = (spec.strokeWidth > 0f ? spec.strokeWidth : baseStrokeWidth) * scale;
-                paint.setStrokeWidth(sw);
-                if (spec.pathData != null) {
-                    try {
-                        Path parsed = PathParser.createPathFromPathData(spec.pathData);
-                        if (parsed != null) {
-                            drawPath.reset();
-                            matrix.reset();
-                            matrix.setScale(scale, scale);
-                            matrix.postTranslate(ox, oy);
-                            parsed.transform(matrix, drawPath);
-                            canvas.drawPath(drawPath, paint);
-                        }
-                    } catch (RuntimeException ignored) {
-                        // Guard against any malformed path on unusual Android builds.
-                    }
-                } else if (spec.circle != null) {
-                    canvas.drawCircle(
-                            ox + spec.circle[0] * scale,
-                            oy + spec.circle[1] * scale,
-                            spec.circle[2] * scale,
-                            paint);
-                } else if (spec.rect != null) {
-                    float l = ox + spec.rect[0] * scale;
-                    float t = oy + spec.rect[1] * scale;
-                    float r = l + spec.rect[2] * scale;
-                    float b = t + spec.rect[3] * scale;
-                    if (spec.rect[4] > 0f) {
-                        float rx = spec.rect[4] * scale;
-                        canvas.drawRoundRect(l, t, r, b, rx, rx, paint);
-                    } else {
-                        canvas.drawRect(l, t, r, b, paint);
-                    }
-                }
-            }
+            drawIcon(canvas, iconName, ox, oy, iconPx, baseStrokeWidth, paint, drawPath, matrix);
         }
     }
 

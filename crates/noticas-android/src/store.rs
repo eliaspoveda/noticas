@@ -20,10 +20,33 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use zeroize::Zeroizing;
 
+#[derive(Debug, Default)]
+pub(crate) struct SyncStamp(AtomicU64);
+
+impl SyncStamp {
+    #[inline]
+    pub(crate) fn get(&self) -> u64 {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    #[inline]
+    pub(crate) fn set(&self, v: u64) {
+        self.0.store(v, Ordering::Relaxed);
+    }
+}
+
+impl Clone for SyncStamp {
+    fn clone(&self) -> Self {
+        Self(AtomicU64::new(self.get()))
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct ThemePrefs {
+pub(crate) struct ThemePrefs {
     mode: String,
     light: String,
     dark: String,
@@ -68,7 +91,7 @@ pub(crate) struct LocalStore {
     /// Which save of this device's copy this is, counted from the app's start: a board from an older one is never
     /// shown over a newer one.
     #[serde(skip)]
-    pub(crate) stamp: std::cell::Cell<u64>,
+    pub(crate) stamp: SyncStamp,
 }
 
 pub(crate) fn dir_path(storage_dir: &str) -> PathBuf {
@@ -80,9 +103,13 @@ fn hold_account_lock() -> std::sync::MutexGuard<'static, ()> {
 }
 
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    write_atomic_opts(path, bytes, true)
+}
+
+fn write_atomic_opts(path: &Path, bytes: &[u8], fsync_file: bool) -> Result<(), String> {
     use std::io::Write;
     if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
+        if !parent.as_os_str().is_empty() && !parent.exists() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
     }
@@ -94,7 +121,9 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
             .create_new(true)
             .open(&tmp)?;
         f.write_all(bytes)?;
-        f.sync_all()?;
+        if fsync_file {
+            f.sync_all()?;
+        }
         Ok(())
     })();
     if let Err(e) = write_res {
@@ -105,37 +134,94 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
         let _ = fs::remove_file(&tmp);
         return Err(e.to_string());
     }
-    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        if let Ok(d) = fs::File::open(parent) {
-            let _ = d.sync_all();
-        }
-    }
     Ok(())
 }
 
+fn file_stamp_opt(path: &Path) -> Option<FileStamp> {
+    fs::metadata(path).ok().map(|m| FileStamp::from_meta(&m))
+}
+
 fn read_theme(dir: &Path) -> ThemePrefs {
-    fs::read_to_string(dir.join("theme.json"))
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    let p = dir.join("theme.json");
+    let stamp = file_stamp_opt(&p);
+    {
+        let guard = hold(&runtime().theme_cache);
+        if let Some((cached_stamp, prefs)) = guard.as_ref().and_then(|m| m.get(dir)) {
+            if *cached_stamp == stamp {
+                return prefs.clone();
+            }
+        }
+    }
+    let prefs = if stamp.is_some() {
+        fs::read_to_string(&p)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    } else {
+        ThemePrefs::default()
+    };
+    let mut guard = hold(&runtime().theme_cache);
+    let map = guard.get_or_insert_with(HashMap::new);
+    if !map.contains_key(dir) && map.len() >= MAX_CACHED_STORES {
+        if let Some(evict) = map.keys().next().cloned() {
+            map.remove(&evict);
+        }
+    }
+    map.insert(dir.to_path_buf(), (stamp, prefs.clone()));
+    prefs
 }
 
 fn write_theme(dir: &Path, theme: &ThemePrefs) -> Result<(), String> {
     let text = serde_json::to_string(theme).map_err(|e| e.to_string())?;
-    write_atomic(&dir.join("theme.json"), text.as_bytes())
+    let p = dir.join("theme.json");
+    write_atomic(&p, text.as_bytes())?;
+    let stamp = file_stamp_opt(&p);
+    let mut guard = hold(&runtime().theme_cache);
+    let map = guard.get_or_insert_with(HashMap::new);
+    map.insert(dir.to_path_buf(), (stamp, theme.clone()));
+    Ok(())
 }
 
 pub(crate) fn read_account(dir: &Path) -> Option<AccountState> {
     let _guard = hold_account_lock();
-    fs::read_to_string(dir.join("account.json"))
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
+    let p = dir.join("account.json");
+    let stamp = file_stamp_opt(&p);
+    {
+        let cguard = hold(&runtime().account_cache);
+        if let Some((cached_stamp, acc)) = cguard.as_ref().and_then(|m| m.get(dir)) {
+            if *cached_stamp == stamp {
+                return acc.clone();
+            }
+        }
+    }
+    let acc = if stamp.is_some() {
+        fs::read_to_string(&p)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+    } else {
+        None
+    };
+    let mut cguard = hold(&runtime().account_cache);
+    let map = cguard.get_or_insert_with(HashMap::new);
+    if !map.contains_key(dir) && map.len() >= MAX_CACHED_STORES {
+        if let Some(evict) = map.keys().next().cloned() {
+            map.remove(&evict);
+        }
+    }
+    map.insert(dir.to_path_buf(), (stamp, acc.clone()));
+    acc
 }
 
 pub(crate) fn write_account(dir: &Path, acc: &AccountState) -> Result<(), String> {
     let _guard = hold_account_lock();
     let text = serde_json::to_string(acc).map_err(|e| e.to_string())?;
-    write_atomic(&dir.join("account.json"), text.as_bytes())
+    let p = dir.join("account.json");
+    write_atomic(&p, text.as_bytes())?;
+    let stamp = file_stamp_opt(&p);
+    let mut cguard = hold(&runtime().account_cache);
+    let map = cguard.get_or_insert_with(HashMap::new);
+    map.insert(dir.to_path_buf(), (stamp, Some(acc.clone())));
+    Ok(())
 }
 
 pub(crate) fn update_account<F>(dir: &Path, fallback: &mut AccountState, mutate: F) -> Result<(), String>
@@ -143,14 +229,20 @@ where
     F: FnOnce(&mut AccountState),
 {
     let _guard = hold_account_lock();
-    let mut latest = fs::read_to_string(dir.join("account.json"))
+    let p = dir.join("account.json");
+    let mut latest = fs::read_to_string(&p)
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_else(|| fallback.clone());
     mutate(&mut latest);
     *fallback = latest.clone();
     let text = serde_json::to_string(&latest).map_err(|e| e.to_string())?;
-    write_atomic(&dir.join("account.json"), text.as_bytes())
+    write_atomic(&p, text.as_bytes())?;
+    let stamp = file_stamp_opt(&p);
+    let mut cguard = hold(&runtime().account_cache);
+    let map = cguard.get_or_insert_with(HashMap::new);
+    map.insert(dir.to_path_buf(), (stamp, Some(latest)));
+    Ok(())
 }
 
 // Why this device's saved copy can't be opened, while it can't: it is then left as it is (sync.js readOnly), never
@@ -222,7 +314,22 @@ impl FileStamp {
 const MAX_CACHED_STORES: usize = 16;
 
 fn canonical_dir(dir: &Path) -> PathBuf {
-    fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf())
+    {
+        let guard = hold(&runtime().canonical_dirs);
+        if let Some(cached) = guard.as_ref().and_then(|m| m.get(dir)) {
+            return cached.clone();
+        }
+    }
+    let resolved = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    if resolved.exists() {
+        let mut guard = hold(&runtime().canonical_dirs);
+        let map = guard.get_or_insert_with(HashMap::new);
+        if !map.contains_key(dir) && map.len() >= MAX_CACHED_STORES * 2 {
+            map.clear();
+        }
+        map.insert(dir.to_path_buf(), resolved.clone());
+    }
+    resolved
 }
 
 fn invalidate_store_cache_key(key: &Path) {
@@ -237,9 +344,12 @@ pub(crate) fn invalidate_store_cache(dir: &Path) {
         map.remove(&key);
         map.remove(dir);
     }
+    if let Some(map) = hold(&runtime().canonical_dirs).as_mut() {
+        map.remove(dir);
+    }
 }
 
-fn put_cached_store(key: PathBuf, file_stamp: FileStamp, store: &LocalStore) {
+fn put_cached_store_arc(key: PathBuf, file_stamp: FileStamp, store: Arc<LocalStore>) {
     let mut guard = hold(&runtime().store_cache);
     let map = guard.get_or_insert_with(HashMap::new);
     if !map.contains_key(&key) && map.len() >= MAX_CACHED_STORES {
@@ -247,7 +357,7 @@ fn put_cached_store(key: PathBuf, file_stamp: FileStamp, store: &LocalStore) {
             map.remove(&evict);
         }
     }
-    map.insert(key, (file_stamp, store.clone()));
+    map.insert(key, (file_stamp, store));
 }
 
 #[cfg(test)]
@@ -255,6 +365,61 @@ pub(crate) fn clear_store_cache() {
     if let Some(map) = hold(&runtime().store_cache).as_mut() {
         map.clear();
     }
+    if let Some(map) = hold(&runtime().canonical_dirs).as_mut() {
+        map.clear();
+    }
+    if let Some(map) = hold(&runtime().theme_cache).as_mut() {
+        map.clear();
+    }
+    if let Some(map) = hold(&runtime().account_cache).as_mut() {
+        map.clear();
+    }
+    if let Some(map) = hold(&runtime().synced_base_rev).as_mut() {
+        map.clear();
+    }
+}
+
+#[derive(Serialize)]
+struct DiskLocalStore<'a> {
+    workspace: &'a Workspace,
+    revision: &'a Option<String>,
+    generation: u64,
+    pending: bool,
+    shared_lists: &'a HashMap<String, Value>,
+    shared_categories: &'a HashMap<String, Value>,
+}
+
+fn sync_base_file(dir: &Path, key: &Path, base: Option<&SyncBase>) -> Result<(), String> {
+    let base_path = dir.join("sync_base.json");
+    match base {
+        Some(b) => {
+            let already_saved = {
+                let guard = hold(&runtime().synced_base_rev);
+                guard
+                    .as_ref()
+                    .and_then(|m| m.get(key))
+                    .is_some_and(|r| r == &b.revision)
+            } && base_path.exists();
+            if !already_saved {
+                let bytes = serde_json::to_vec(b).map_err(|e| e.to_string())?;
+                write_atomic(&base_path, &bytes)?;
+                let mut guard = hold(&runtime().synced_base_rev);
+                guard
+                    .get_or_insert_with(HashMap::new)
+                    .insert(key.to_path_buf(), b.revision.clone());
+            }
+        }
+        None => {
+            let had_cached = {
+                let mut guard = hold(&runtime().synced_base_rev);
+                guard.as_mut().and_then(|m| m.remove(key)).is_some()
+            };
+            if had_cached || base_path.exists() {
+                let _ = fs::remove_file(&base_path);
+            }
+        }
+    }
+    Ok(())
 }
 
 fn same_except_selected(a: &Workspace, b: &Workspace) -> bool {
@@ -436,7 +601,16 @@ pub(crate) fn read_local_store_locked(dir: &Path) -> Option<LocalStore> {
     read_local_store(dir)
 }
 
+fn read_local_store_arc_locked(dir: &Path) -> Option<Arc<LocalStore>> {
+    let _l = hold(&runtime().store_lock);
+    read_local_store_arc(dir)
+}
+
 pub(crate) fn read_local_store(dir: &Path) -> Option<LocalStore> {
+    read_local_store_arc(dir).map(|a| (*a).clone())
+}
+
+pub(crate) fn read_local_store_arc(dir: &Path) -> Option<Arc<LocalStore>> {
     let ws_path = dir.join("workspace.json");
     let key = canonical_dir(dir);
     let meta = match fs::metadata(&ws_path) {
@@ -460,9 +634,10 @@ pub(crate) fn read_local_store(dir: &Path) -> Option<LocalStore> {
         if let Some((cached_stamp, cached_store)) = guard.as_ref().and_then(|m| m.get(&key)) {
             if *cached_stamp == file_stamp {
                 set_local_unreadable(None);
-                let store = cached_store.clone();
-                store.stamp.set(runtime().store_stamp.load(std::sync::atomic::Ordering::SeqCst));
-                return Some(store);
+                cached_store
+                    .stamp
+                    .set(runtime().store_stamp.load(Ordering::SeqCst));
+                return Some(Arc::clone(cached_store));
             }
         }
     }
@@ -481,6 +656,14 @@ pub(crate) fn read_local_store(dir: &Path) -> Option<LocalStore> {
         Ok(mut store) => {
             // TEMPORARY: lists once were for tasks or for notes (convert_workspace_notes_lists).
             noticas_core::model::convert_workspace_notes_lists(&mut store.workspace);
+            if store.base.is_none() {
+                let base_path = dir.join("sync_base.json");
+                if let Ok(base_text) = fs::read_to_string(&base_path) {
+                    if let Ok(base) = serde_json::from_str::<SyncBase>(&base_text) {
+                        store.base = Some(base);
+                    }
+                }
+            }
             if let Some(base) = store.base.as_mut() {
                 noticas_core::model::convert_workspace_notes_lists(&mut base.workspace);
             }
@@ -490,9 +673,10 @@ pub(crate) fn read_local_store(dir: &Path) -> Option<LocalStore> {
                 }
             }
             set_local_unreadable(None);
-            store.stamp.set(runtime().store_stamp.load(std::sync::atomic::Ordering::SeqCst));
-            put_cached_store(key, file_stamp, &store);
-            Some(store)
+            store.stamp.set(runtime().store_stamp.load(Ordering::SeqCst));
+            let arc = Arc::new(store);
+            put_cached_store_arc(key, file_stamp, Arc::clone(&arc));
+            Some(arc)
         }
         Err(_) => {
             invalidate_store_cache_key(&key);
@@ -515,6 +699,10 @@ pub(crate) fn read_local_store(dir: &Path) -> Option<LocalStore> {
 }
 
 pub(crate) fn write_local_store(dir: &Path, store: &LocalStore) -> Result<(), String> {
+    write_local_store_with_durability(dir, store, true)
+}
+
+fn write_local_store_with_durability(dir: &Path, store: &LocalStore, fsync_file: bool) -> Result<(), String> {
     if let Some(why) = local_unreadable() {
         return Err(why.to_string());
     }
@@ -528,17 +716,63 @@ pub(crate) fn write_local_store(dir: &Path, store: &LocalStore) -> Result<(), St
             .map(|(st, _)| st.len as usize + 512)
             .unwrap_or(4096)
     };
+    sync_base_file(dir, &key, store.base.as_ref())?;
     let mut buf = Vec::with_capacity(hint);
-    serde_json::to_writer(&mut buf, store).map_err(|e| e.to_string())?;
-    write_atomic(&ws_path, &buf)?;
-    store.stamp.set(runtime().store_stamp.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1);
+    let disk = DiskLocalStore {
+        workspace: &store.workspace,
+        revision: &store.revision,
+        generation: store.generation,
+        pending: store.pending,
+        shared_lists: &store.shared_lists,
+        shared_categories: &store.shared_categories,
+    };
+    serde_json::to_writer(&mut buf, &disk).map_err(|e| e.to_string())?;
+    write_atomic_opts(&ws_path, &buf, fsync_file)?;
+    store.stamp.set(runtime().store_stamp.fetch_add(1, Ordering::SeqCst) + 1);
     let final_key = canonical_dir(dir);
     if let Ok(meta) = fs::metadata(&ws_path) {
-        put_cached_store(final_key, FileStamp::from_meta(&meta), store);
+        put_cached_store_arc(final_key, FileStamp::from_meta(&meta), Arc::new(store.clone()));
     } else {
         invalidate_store_cache_key(&final_key);
     }
     Ok(())
+}
+
+fn write_local_store_owned(dir: &Path, store: LocalStore, fsync_file: bool) -> Result<Arc<LocalStore>, String> {
+    if let Some(why) = local_unreadable() {
+        return Err(why.to_string());
+    }
+    let ws_path = dir.join("workspace.json");
+    let key = canonical_dir(dir);
+    let hint = {
+        let guard = hold(&runtime().store_cache);
+        guard
+            .as_ref()
+            .and_then(|m| m.get(&key))
+            .map(|(st, _)| st.len as usize + 512)
+            .unwrap_or(4096)
+    };
+    sync_base_file(dir, &key, store.base.as_ref())?;
+    let mut buf = Vec::with_capacity(hint);
+    let disk = DiskLocalStore {
+        workspace: &store.workspace,
+        revision: &store.revision,
+        generation: store.generation,
+        pending: store.pending,
+        shared_lists: &store.shared_lists,
+        shared_categories: &store.shared_categories,
+    };
+    serde_json::to_writer(&mut buf, &disk).map_err(|e| e.to_string())?;
+    write_atomic_opts(&ws_path, &buf, fsync_file)?;
+    store.stamp.set(runtime().store_stamp.fetch_add(1, Ordering::SeqCst) + 1);
+    let arc = Arc::new(store);
+    let final_key = canonical_dir(dir);
+    if let Ok(meta) = fs::metadata(&ws_path) {
+        put_cached_store_arc(final_key, FileStamp::from_meta(&meta), Arc::clone(&arc));
+    } else {
+        invalidate_store_cache_key(&final_key);
+    }
+    Ok(arc)
 }
 
 pub(crate) fn workspace_key_of(acc: &AccountState) -> Result<Zeroizing<[u8; 32]>, String> {
@@ -683,6 +917,83 @@ fn ok_board_response_with_theme(
     serde_json::to_string(&resp).unwrap_or_else(|_| err_json("Failed to serialize board response."))
 }
 
+#[derive(Serialize)]
+struct MetaBoardResponse<'a> {
+    ok: bool,
+    #[serde(rename = "signedIn")]
+    signed_in: bool,
+    email: &'a str,
+    #[serde(rename = "accountName")]
+    account_name: &'a str,
+    #[serde(rename = "accountId")]
+    account_id: &'a str,
+    #[serde(rename = "hasPendingSync")]
+    has_pending_sync: bool,
+    stamp: u64,
+    #[serde(rename = "syncStatus")]
+    sync_status: &'a str,
+    #[serde(rename = "syncError")]
+    sync_error: String,
+    #[serde(rename = "sessionEnded")]
+    session_ended: bool,
+    theme: ThemePrefs,
+    #[serde(rename = "selectedId", skip_serializing_if = "Option::is_none")]
+    selected_id: Option<&'a str>,
+    haptics: bool,
+    notices: Vec<Value>,
+}
+
+/// Lightweight response (~200 bytes) for preference-only actions (`category.select`, `theme`, `haptics`)
+/// that do not mutate lists, tasks, reminders, or share targets.
+fn ok_meta_response_with_theme(
+    dir: &Path,
+    store: &LocalStore,
+    acc: Option<&AccountState>,
+    sync_status: &str,
+    theme: ThemePrefs,
+) -> String {
+    let account_name = acc
+        .and_then(|a| a.session.get("user"))
+        .and_then(|u| u.get("user_metadata"))
+        .and_then(|m| m.get("noticas_name"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim())
+        .unwrap_or("");
+    let unreadable = local_unreadable();
+    let trouble = sync_trouble();
+    let effective_status = if unreadable.is_some() || trouble.is_some() {
+        "error"
+    } else {
+        sync_status
+    };
+    let session_ended = unreadable.is_none() && trouble.as_ref().is_some_and(|t| t.1);
+    let sync_error = unreadable
+        .map(str::to_string)
+        .or_else(|| trouble.map(|t| t.0))
+        .unwrap_or_default();
+    let resp = MetaBoardResponse {
+        ok: true,
+        signed_in: acc.is_some(),
+        email: acc.map(|a| a.email.as_str()).unwrap_or(""),
+        account_name,
+        account_id: acc.map(|a| a.id.as_str()).unwrap_or(""),
+        has_pending_sync: store.pending || crate::images::waiting(dir) > 0,
+        stamp: store.stamp.get(),
+        sync_status: effective_status,
+        sync_error,
+        session_ended,
+        theme,
+        selected_id: store.workspace.selected_id.as_deref(),
+        haptics: store.workspace.haptics,
+        notices: crate::sharing::take_gone_notices(),
+    };
+    serde_json::to_string(&resp).unwrap_or_else(|_| err_json("Failed to serialize board response."))
+}
+
+fn ok_meta_response(dir: &Path, store: &LocalStore, acc: Option<&AccountState>, sync_status: &str) -> String {
+    ok_meta_response_with_theme(dir, store, acc, sync_status, read_theme(dir))
+}
+
 pub(crate) fn ok_board_response(dir: &Path, store: &LocalStore, acc: Option<&AccountState>, sync_status: &str) -> String {
     ok_board_response_with_theme(dir, store, acc, sync_status, read_theme(dir))
 }
@@ -707,7 +1018,7 @@ pub(crate) fn open_local_impl(storage_dir: &str, demo_mode: bool) -> String {
         .to_string();
     }
 
-    let store = match read_local_store(&dir) {
+    let store = match read_local_store_arc(&dir) {
         Some(s) => s,
         None => {
             let ws = initial_state(acc.as_ref().map(|a| a.id.as_str()));
@@ -721,8 +1032,19 @@ pub(crate) fn open_local_impl(storage_dir: &str, demo_mode: bool) -> String {
                 shared_categories: HashMap::new(),
                 stamp: Default::default(),
             };
-            let _ = write_local_store(&dir, &s);
-            s
+            match write_local_store_owned(&dir, s, true) {
+                Ok(arc) => arc,
+                Err(_) => Arc::new(LocalStore {
+                    workspace: initial_state(acc.as_ref().map(|a| a.id.as_str())),
+                    revision: None,
+                    generation: 0,
+                    pending: false,
+                    base: None,
+                    shared_lists: HashMap::new(),
+                    shared_categories: HashMap::new(),
+                    stamp: Default::default(),
+                }),
+            }
         }
     };
     ok_board_response_with_theme(&dir, &store, acc.as_ref(), if demo_mode { "demo" } else { "local" }, theme)
@@ -760,17 +1082,48 @@ pub(crate) fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64)
         if let Err(e) = write_theme(&dir, &theme) {
             return err_json(&e);
         }
-        let store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
-            workspace: initial_state(acc.as_ref().map(|a| a.id.as_str())),
-            revision: None,
-            generation: 0,
-            pending: false,
-            base: None,
-            shared_lists: HashMap::new(),
-            shared_categories: HashMap::new(),
-            stamp: Default::default(),
+        let store = read_local_store_arc(&dir).unwrap_or_else(|| {
+            Arc::new(LocalStore {
+                workspace: initial_state(acc.as_ref().map(|a| a.id.as_str())),
+                revision: None,
+                generation: 0,
+                pending: false,
+                base: None,
+                shared_lists: HashMap::new(),
+                shared_categories: HashMap::new(),
+                stamp: Default::default(),
+            })
         });
-        return ok_board_response_with_theme(&dir, &store, acc.as_ref(), "local", theme);
+        return ok_meta_response_with_theme(&dir, &store, acc.as_ref(), "local", theme);
+    }
+
+    // Fast path for `category.select` when trash is empty and version is current:
+    // avoids full workspace clone, validation, size check, deep PartialEq, fsync, and full board serialization.
+    if kind_of == "category.select" {
+        if let Some(existing) = read_local_store_arc(&dir) {
+            if existing.workspace.trash.is_empty()
+                && existing.workspace.version == noticas_core::model::WORKSPACE_VERSION
+            {
+                let target_id = action.get("id").and_then(|v| v.as_str());
+                let valid_target = target_id
+                    .filter(|id| existing.workspace.categories.iter().any(|c| c.id == *id));
+                let now = trusted_stamp(if now_ms > 0 { now_ms } else { now_unix_ms() });
+                if valid_target.is_none()
+                    || existing.workspace.selected_id.as_deref() == valid_target
+                {
+                    note_edit(&action, now);
+                    return ok_meta_response(&dir, &existing, acc.as_ref(), "unchanged");
+                }
+                let mut next_store = (*existing).clone();
+                next_store.workspace.selected_id = valid_target.map(str::to_string);
+                let saved = match write_local_store_owned(&dir, next_store, false) {
+                    Ok(arc) => arc,
+                    Err(e) => return err_json(&e),
+                };
+                note_edit(&action, now);
+                return ok_meta_response(&dir, &saved, acc.as_ref(), "unchanged");
+            }
+        }
     }
 
     let mut store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
@@ -870,19 +1223,21 @@ pub(crate) fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64)
         return ok_board_response(&dir, &store, acc.as_ref(), "pending");
     }
     stamp_replay_ids(&store.workspace, &mut action);
+    let kind = action.get("type").and_then(|v| v.as_str()).unwrap_or("");
     let next_ws = match transition(&store.workspace, &action, now) {
         Ok(w) => w,
         Err(e) => return err_json(&e.to_string()),
     };
     // Which category is open is this device's own choice: it is saved here but sends nothing (sync.js
     // saveWorkspace preferenceOnly), so another device's choice never moves this one.
-    if same_except_selected(&next_ws, &store.workspace) {
+    if kind == "category.select" && same_except_selected(&next_ws, &store.workspace) {
         store.workspace = next_ws;
-        if let Err(e) = write_local_store(&dir, &store) {
-            return err_json(&e);
-        }
+        let saved = match write_local_store_owned(&dir, store, false) {
+            Ok(arc) => arc,
+            Err(e) => return err_json(&e),
+        };
         note_edit(&action, now);
-        return ok_board_response(&dir, &store, acc.as_ref(), "unchanged");
+        return ok_meta_response(&dir, &saved, acc.as_ref(), "unchanged");
     }
 
     if store.base.is_none() {
@@ -893,14 +1248,42 @@ pub(crate) fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64)
             });
         }
     }
-    crate::images::note_change(&dir, &store.workspace, &next_ws);
+    if action_may_add_or_move_images(kind) {
+        crate::images::note_change(&dir, &store.workspace, &next_ws);
+    }
     store.workspace = next_ws;
     store.pending = true;
-    if let Err(e) = write_local_store(&dir, &store) {
-        return err_json(&e);
-    }
+    let saved = match write_local_store_owned(&dir, store, true) {
+        Ok(arc) => arc,
+        Err(e) => return err_json(&e),
+    };
     note_edit(&action, now);
-    ok_board_response(&dir, &store, acc.as_ref(), "pending")
+    if kind == "haptics" {
+        return ok_meta_response(&dir, &saved, acc.as_ref(), "pending");
+    }
+    ok_board_response(&dir, &saved, acc.as_ref(), "pending")
+}
+
+#[inline]
+fn action_may_add_or_move_images(kind: &str) -> bool {
+    !matches!(
+        kind,
+        "category.select"
+            | "haptics"
+            | "task.toggle"
+            | "task.later"
+            | "task.reminder"
+            | "task.delete"
+            | "list.rename"
+            | "list.sort"
+            | "list.delete"
+            | "category.rename"
+            | "category.archive"
+            | "category.unarchive"
+            | "category.move"
+            | "category.delete"
+            | "trash.purge"
+    )
 }
 
 pub(crate) fn apply_reminder_action_impl(storage_dir: &str, action_type: &str, task_id: &str, now_ms: i64) -> String {
@@ -968,44 +1351,67 @@ struct SearchResponse<'a> {
 
 pub(crate) fn search_impl(storage_dir: &str, query: &str) -> String {
     let dir = dir_path(storage_dir);
-    let Some(store) = read_local_store_locked(&dir) else {
+    let Some(store) = read_local_store_arc_locked(&dir) else {
         return "{\"ok\":true,\"results\":[]}".to_string();
     };
     let hits = search_tasks(&store.workspace, query);
     if hits.is_empty() {
         return "{\"ok\":true,\"results\":[]}".to_string();
     }
-    let total_tasks: usize = store
-        .workspace
-        .categories
-        .iter()
-        .flat_map(|c| c.lists.iter())
-        .map(|l| l.tasks.len())
-        .sum();
-    let mut index: HashMap<&str, (&noticas_core::model::Item, &List, &noticas_core::model::Category, bool)> =
-        HashMap::with_capacity(total_tasks);
-    for cat in &store.workspace.categories {
-        for list in &cat.lists {
-            for task in &list.tasks {
-                index.entry(task.id.as_str()).or_insert((task, list, cat, is_note(task)));
+    let mut results = Vec::with_capacity(hits.len());
+    if hits.len() <= 32 {
+        for h in hits {
+            if let Some(cat) = store.workspace.categories.iter().find(|c| c.id == h.category_id) {
+                if let Some(list) = cat.lists.iter().find(|l| l.id == h.list_id) {
+                    if let Some(task) = list.tasks.iter().find(|t| t.id == h.task_id) {
+                        results.push(SearchResultItem {
+                            task_id: &task.id,
+                            list_id: &list.id,
+                            category_id: &cat.id,
+                            title: &task.title,
+                            details: &task.details,
+                            excerpt: h.excerpt,
+                            done: task.done,
+                            is_note: is_note(task),
+                            list_name: &list.name,
+                            category_name: &cat.name,
+                        });
+                    }
+                }
             }
         }
-    }
-    let mut results = Vec::with_capacity(hits.len());
-    for h in hits {
-        if let Some(&(task, list, cat, is_note)) = index.get(h.task_id.as_str()) {
-            results.push(SearchResultItem {
-                task_id: &task.id,
-                list_id: &list.id,
-                category_id: &cat.id,
-                title: &task.title,
-                details: &task.details,
-                excerpt: h.excerpt,
-                done: task.done,
-                is_note,
-                list_name: &list.name,
-                category_name: &cat.name,
-            });
+    } else {
+        let total_tasks: usize = store
+            .workspace
+            .categories
+            .iter()
+            .flat_map(|c| c.lists.iter())
+            .map(|l| l.tasks.len())
+            .sum();
+        let mut index: HashMap<&str, (&noticas_core::model::Item, &List, &noticas_core::model::Category, bool)> =
+            HashMap::with_capacity(total_tasks);
+        for cat in &store.workspace.categories {
+            for list in &cat.lists {
+                for task in &list.tasks {
+                    index.entry(task.id.as_str()).or_insert((task, list, cat, is_note(task)));
+                }
+            }
+        }
+        for h in hits {
+            if let Some(&(task, list, cat, is_note)) = index.get(h.task_id.as_str()) {
+                results.push(SearchResultItem {
+                    task_id: &task.id,
+                    list_id: &list.id,
+                    category_id: &cat.id,
+                    title: &task.title,
+                    details: &task.details,
+                    excerpt: h.excerpt,
+                    done: task.done,
+                    is_note,
+                    list_name: &list.name,
+                    category_name: &cat.name,
+                });
+            }
         }
     }
     serde_json::to_string(&SearchResponse { ok: true, results })

@@ -138,9 +138,30 @@ final class TaskOrder {
     // localeCompare(..., { sensitivity: 'base', numeric: true }): case and accents ignored, numbers by value.
     private static final Comparator<JSONObject> BY_NAME = (a, b) -> naturalCompare(itemName(a), itemName(b));
 
+    private static final ThreadLocal<Locale> CACHED_LOCALE = new ThreadLocal<>();
+    private static final ThreadLocal<Collator> CACHED_COLLATOR = new ThreadLocal<>();
+
+    private static Collator primaryCollator() {
+        Locale loc = Locale.getDefault();
+        Collator c = CACHED_COLLATOR.get();
+        if (c == null || !loc.equals(CACHED_LOCALE.get())) {
+            c = Collator.getInstance(loc);
+            c.setStrength(Collator.PRIMARY);
+            CACHED_LOCALE.set(loc);
+            CACHED_COLLATOR.set(c);
+        }
+        return c;
+    }
+
+    private static String stripLeadingZeros(String s) {
+        int i = 0;
+        int last = s.length() - 1;
+        while (i < last && s.charAt(i) == '0') i++;
+        return i == 0 ? s : s.substring(i);
+    }
+
     static int naturalCompare(String a, String b) {
-        Collator collator = Collator.getInstance(Locale.getDefault());
-        collator.setStrength(Collator.PRIMARY);
+        Collator collator = primaryCollator();
         int i = 0, j = 0;
         while (i < a.length() && j < b.length()) {
             boolean da = Character.isDigit(a.charAt(i)), db = Character.isDigit(b.charAt(j));
@@ -150,7 +171,7 @@ final class TaskOrder {
             String ca = a.substring(i, ei), cb = b.substring(j, ej);
             int c;
             if (da && db) {
-                String na = ca.replaceFirst("^0+(?=.)", ""), nb = cb.replaceFirst("^0+(?=.)", "");
+                String na = stripLeadingZeros(ca), nb = stripLeadingZeros(cb);
                 c = na.length() != nb.length() ? Integer.compare(na.length(), nb.length()) : na.compareTo(nb);
             } else {
                 c = collator.compare(ca, cb);

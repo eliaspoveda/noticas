@@ -128,6 +128,7 @@ final class CategoryBarView extends LinearLayout {
         if (!isShownOnPhone(categories, tabletMode)) {
             setVisibility(GONE);
             row.removeAllViews();
+            tabSlots.clear();
             shownSignature = null;
             stopPulse();
             return;
@@ -170,18 +171,46 @@ final class CategoryBarView extends LinearLayout {
         lastSelectedId = selectedId != null ? selectedId : "";
         overflowCategories = new ArrayList<>(hidden);
 
+        boolean[] visibleOverdue = new boolean[visible.size()];
         StringBuilder sig = new StringBuilder()
-                .append(lastSelectedId).append('|').append(overflow).append('|')
+                .append(overflow).append('|')
                 .append(palette.background).append(',').append(palette.selection).append(',')
                 .append(palette.foreground).append(',').append(palette.muted).append(',')
                 .append(palette.danger).append(',').append(palette.hoverHighlight);
-        for (JSONObject c : visible) sig.append('|').append(signatureOf(c, nowMs));
+        for (int i = 0; i < visible.size(); i++) {
+            JSONObject c = visible.get(i);
+            visibleOverdue[i] = ReminderFormatter.categoryHasOverdue(c, nowMs);
+            sig.append('|').append(signatureOf(c, visibleOverdue[i]));
+        }
         sig.append("|more");
-        for (JSONObject c : hidden) sig.append('|').append(signatureOf(c, nowMs));
+        for (JSONObject c : hidden) sig.append('|').append(signatureOf(c, ReminderFormatter.categoryHasOverdue(c, nowMs)));
         String signature = sig.toString();
-        if (signature.equals(shownSignature)) return;
+        if (signature.equals(shownSignature) && tabSlots.size() == visible.size()) {
+            if (selectionChanged) {
+                dropPills.clear();
+                dropTargetId = null;
+                if (!lastSelectedId.equals(pulseId)) stopPulse();
+                for (TabSlot ts : tabSlots) {
+                    boolean isActive = ts.id.equals(lastSelectedId);
+                    ts.highlight.setVisibility(isActive ? VISIBLE : GONE);
+                    if (isActive) {
+                        ts.pill.setDuplicateParentStateEnabled(false);
+                        ts.pill.setBackground(null);
+                        ts.icon.setTint(palette.foreground);
+                        startPulse(ts.icon, true);
+                    } else {
+                        ts.pill.setDuplicateParentStateEnabled(true);
+                        ts.pill.setBackground(UiStyle.pressedSquare(palette));
+                        ts.icon.setTint(palette.muted);
+                        dropPills.put(ts.id, ts.pill);
+                    }
+                }
+            }
+            return;
+        }
         shownSignature = signature;
         row.removeAllViews();
+        tabSlots.clear();
         dropPills.clear();
         dropTargetId = null;
         if (!lastSelectedId.equals(pulseId)) stopPulse();
@@ -191,11 +220,12 @@ final class CategoryBarView extends LinearLayout {
         int pillW = UiStyle.dp(ctx, 46);
         int pillH = UiStyle.dp(ctx, 40);
 
-        for (JSONObject cat : visible) {
+        for (int i = 0; i < visible.size(); i++) {
+            JSONObject cat = visible.get(i);
             final String cid = cat.optString("id");
             final String cname = cat.optString("name", "Category");
             boolean isActive = cid.equals(lastSelectedId);
-            boolean overdue = ReminderFormatter.categoryHasOverdue(cat, nowMs);
+            boolean overdue = visibleOverdue[i];
 
             FrameLayout slot = new FrameLayout(ctx);
             slot.setClickable(true);
@@ -207,11 +237,11 @@ final class CategoryBarView extends LinearLayout {
 
             FrameLayout pill = new FrameLayout(ctx);
             View highlight = new View(ctx);
-            if (isActive) {
-                highlight.setBackgroundColor(palette.selection);
-                pill.addView(highlight, new FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-            } else {
+            highlight.setBackgroundColor(palette.selection);
+            highlight.setVisibility(isActive ? VISIBLE : GONE);
+            pill.addView(highlight, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            if (!isActive) {
                 // Another category's tab lights --hover while pressed.
                 pill.setDuplicateParentStateEnabled(true);
                 pill.setBackground(UiStyle.pressedSquare(palette));
@@ -222,6 +252,7 @@ final class CategoryBarView extends LinearLayout {
             FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
             pill.addView(icon, ilp);
+            tabSlots.add(new TabSlot(cid, pill, highlight, icon));
 
             if (overdue) {
                 View dot = new View(ctx);
@@ -316,9 +347,25 @@ final class CategoryBarView extends LinearLayout {
 
     private static final long PULSE_NANOS = 340_000_000L;
 
-    private static String signatureOf(JSONObject c, long nowMs) {
+    private static final class TabSlot {
+        final String id;
+        final FrameLayout pill;
+        final View highlight;
+        final NoticasIcons.IconView icon;
+
+        TabSlot(String id, FrameLayout pill, View highlight, NoticasIcons.IconView icon) {
+            this.id = id;
+            this.pill = pill;
+            this.highlight = highlight;
+            this.icon = icon;
+        }
+    }
+
+    private final List<TabSlot> tabSlots = new ArrayList<>();
+
+    private static String signatureOf(JSONObject c, boolean overdue) {
         return c.optString("id") + ',' + c.optString("name") + ',' + NoticasIcons.resolveCategoryIcon(c) + ','
-                + ReminderFormatter.categoryHasOverdue(c, nowMs) + ',' + ArchivedCategories.isArchived(c);
+                + overdue + ',' + ArchivedCategories.isArchived(c);
     }
 
     // A new selection pulses from its first frame on screen, as the web's does once the switched board is drawn: the

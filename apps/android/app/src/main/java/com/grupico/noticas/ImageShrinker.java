@@ -113,4 +113,29 @@ final class ImageShrinker {
         }
         return Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), m, true);
     }
+
+    /**
+     * Decodes a JPEG/PNG byte array downsampled via {@code inSampleSize} so neither edge exceeds
+     * {@code maxEdgePx} by more than 2x, dramatically reducing memory and decode time for thumbnails.
+     */
+    static Bitmap decodeSampled(byte[] bytes, int maxEdgePx) {
+        if (bytes == null || bytes.length == 0) return null;
+        if (maxEdgePx <= 0) {
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+        }
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+        int w = bounds.outWidth;
+        int h = bounds.outHeight;
+        int sample = 1;
+        if (w > 0 && h > 0) {
+            while ((w / (sample * 2)) >= maxEdgePx || (h / (sample * 2)) >= maxEdgePx) {
+                sample *= 2;
+            }
+        }
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inSampleSize = sample;
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+    }
 }

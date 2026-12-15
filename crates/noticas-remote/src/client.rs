@@ -1,7 +1,40 @@
 use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use ureq::Agent;
+
+static AGENT_POOL: OnceLock<Mutex<HashMap<(u128, bool), Agent>>> = OnceLock::new();
+
+fn shared_agent(timeout: Duration, is_https: bool) -> Agent {
+    let pool = AGENT_POOL.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = (timeout.as_millis(), is_https);
+    if let Ok(guard) = pool.lock() {
+        if let Some(existing) = guard.get(&key) {
+            return existing.clone();
+        }
+    }
+    let mut builder = Agent::config_builder()
+        .timeout_global(Some(timeout))
+        .http_status_as_error(false);
+    if is_https {
+        let _ = rustls::crypto::CryptoProvider::install_default(
+            oxitls_rustcrypto_provider::provider(),
+        );
+        let tls = TlsConfig::builder()
+            .provider(TlsProvider::Rustls)
+            .root_certs(RootCerts::WebPki)
+            .build();
+        builder = builder.tls_config(tls);
+    }
+    let agent = Agent::new_with_config(builder.build());
+    if let Ok(mut guard) = pool.lock() {
+        guard.entry(key).or_insert_with(|| agent.clone()).clone()
+    } else {
+        agent
+    }
+}
 
 pub const DEFAULT_SUPABASE_URL: &str = "https://yvvuhiqhqhaafekhdxvv.supabase.co";
 pub const DEFAULT_PUBLISHABLE_KEY: &str = "sb_publishable_1IXdS2GHEdHYpt0cuL-2ng_K4SY3xhM";
@@ -41,21 +74,9 @@ impl SupabaseClient {
 
     pub fn with_timeout(base_url: &str, apikey: &str, timeout: Duration) -> Self {
         let base_url = base_url.trim_end_matches('/').to_string();
-        let mut builder = Agent::config_builder()
-            .timeout_global(Some(timeout))
-            .http_status_as_error(false);
-        if base_url.starts_with("https://") {
-            let _ = rustls::crypto::CryptoProvider::install_default(
-                oxitls_rustcrypto_provider::provider(),
-            );
-            let tls = TlsConfig::builder()
-                .provider(TlsProvider::Rustls)
-                .root_certs(RootCerts::WebPki)
-                .build();
-            builder = builder.tls_config(tls);
-        }
+        let is_https = base_url.starts_with("https://");
         Self {
-            agent: Agent::new_with_config(builder.build()),
+            agent: shared_agent(timeout, is_https),
             base_url,
             apikey: apikey.to_string(),
         }

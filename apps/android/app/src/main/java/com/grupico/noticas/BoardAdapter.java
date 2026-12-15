@@ -91,13 +91,36 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
     private static final int COMPLETED_BATCH = 100;
     private final Set<SwipeRefreshLayout> activeRefreshers = new HashSet<>();
     private final Set<RecyclerView> activeListRecyclers = new HashSet<>();
-    private final LruCache<String, Bitmap> imageCache = new LruCache<>(48);
+    private final RecyclerView.RecycledViewPool sharedRowPool = new RecyclerView.RecycledViewPool();
+    private final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private static final java.util.concurrent.ExecutorService decodePool =
+            java.util.concurrent.Executors.newFixedThreadPool(2, r -> {
+                Thread t = new Thread(r, "noticas-img-decode");
+                t.setDaemon(true);
+                return t;
+            });
+    private final LruCache<String, Bitmap> imageCache = new LruCache<String, Bitmap>(
+            Math.max(4 * 1024 * 1024, Math.min(16 * 1024 * 1024, (int) (Runtime.getRuntime().maxMemory() / 12)))) {
+        @Override
+        protected int sizeOf(String key, Bitmap value) {
+            return value == null ? 0 : value.getAllocationByteCount();
+        }
+    };
+
+    void clearImageCache() {
+        imageCache.evictAll();
+    }
 
     BoardAdapter(ThemePalette palette, UiStyle.Fonts fonts, Listener listener) {
         this.palette = palette;
         this.fonts = fonts;
         this.listener = listener;
+        sharedRowPool.setMaxRecycledViews(ITEM_TASK, 24);
+        sharedRowPool.setMaxRecycledViews(ITEM_SUBTASK, 12);
+        sharedRowPool.setMaxRecycledViews(ITEM_NOTE, 16);
     }
+
+    private static final int ITEM_SUBTASK = 100;
 
     void setHapticsEnabled(boolean haptics) {
         this.hapticsEnabled = haptics;
@@ -233,6 +256,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
         RecyclerView rv = new RecyclerView(ctx);
         rv.setLayoutManager(new LinearLayoutManager(ctx));
+        rv.setRecycledViewPool(sharedRowPool);
         rv.setClipToPadding(false);
         rv.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
         SingleListAdapter listAdapter = new SingleListAdapter();
@@ -498,7 +522,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         addedTasks.addAll(ids);
         for (SingleListAdapter page : pagesByList.values()) page.playAddedIfShown();
         // A row that never shows soon after isn't new any more.
-        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> addedTasks.removeAll(ids), 1500);
+        mainHandler.postDelayed(() -> addedTasks.removeAll(ids), 1500);
     }
 
     /** Scrolls a list to the newly added task (at the top for manual lists, or its sorted spot) so it is in view. */
@@ -1436,26 +1460,65 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     remText, overdue, repeats, t.optJSONArray("images"), 0, false);
         }
 
-        @Override public int getItemViewType(int position) { return rows.get(position).type; }
+        @Override
+        public int getItemViewType(int position) {
+            Row r = rows.get(position);
+            return (r.type == ITEM_TASK && r.isSubtask) ? ITEM_SUBTASK : r.type;
+        }
         @Override public int getItemCount() { return rows.size(); }
 
         @NonNull
         @Override
         public RowHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            LinearLayout root = new LinearLayout(parent.getContext());
+            Context ctx = parent.getContext();
+            LinearLayout root = new LinearLayout(ctx);
             root.setOrientation(LinearLayout.VERTICAL);
             root.setLayoutParams(new RecyclerView.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            return new RowHolder(root);
+            if (viewType == ITEM_TASK || viewType == ITEM_SUBTASK) {
+                return new TaskRowHolder(ctx, root, viewType == ITEM_SUBTASK);
+            } else if (viewType == ITEM_NOTE) {
+                return new NoteRowHolder(ctx, root);
+            } else if (viewType == ITEM_COMPLETED_HEADER) {
+                return new CompletedHeaderHolder(ctx, root);
+            } else if (viewType == ITEM_SHOW_MORE) {
+                return new ShowMoreHolder(ctx, root);
+            } else if (viewType == ITEM_EMPTY) {
+                return new EmptyRowHolder(ctx, root);
+            } else {
+                return new SlotRowHolder(ctx, root);
+            }
+        }
+
+        @Override
+        public void onViewRecycled(@NonNull RowHolder h) {
+            super.onViewRecycled(h);
+            cancelFade(h);
+            if (h.boundTaskId != null) {
+                if (rowViews.get(h.boundTaskId) == h.boundRowView) {
+                    rowViews.remove(h.boundTaskId);
+                    boxes.remove(h.boundTaskId);
+                }
+                h.boundTaskId = null;
+                h.boundRowView = null;
+            }
         }
 
         @Override
         public void onBindViewHolder(@NonNull RowHolder h, int position) {
             Row row = rows.get(position);
             Context ctx = h.root.getContext();
-            h.root.removeAllViews();
             cancelFade(h);
+            // Clean up any prior task registration before rebinding this recycled holder.
+            if (h.boundTaskId != null && !h.boundTaskId.equals(row.taskId)) {
+                if (rowViews.get(h.boundTaskId) == h.boundRowView) {
+                    rowViews.remove(h.boundTaskId);
+                    boxes.remove(h.boundTaskId);
+                }
+            }
             h.root.setTag(null);
+            h.boundTaskId = row.taskId;
+            h.boundRowView = null;
             h.root.setAlpha(1f);
             // A row that was held is drawn at rest again, whatever its lift animation had reached.
             h.root.setScaleX(1f);
@@ -1470,71 +1533,63 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 h.root.setTranslationY(-UiStyle.dp(ctx, 8));
                 startFade(h, 1f, 0f, 40, 260, COMPLETED_OPEN);
             }
-            h.root.setBackgroundColor(palette.background);
 
-            if (row.type == ITEM_SLOT) {
-                View slot = new View(ctx);
-                // As where a task dragged within its list will land: the card of the tasks beside it, or the page, a
-                // gap where the card will be, when there are none.
+            if (h instanceof SlotRowHolder) {
+                SlotRowHolder sh = (SlotRowHolder) h;
                 boolean beside = (position > 0 && rows.get(position - 1).type == ITEM_TASK && !rows.get(position - 1).done)
                         || (position + 1 < rows.size() && rows.get(position + 1).type == ITEM_TASK && !rows.get(position + 1).done);
-                slot.setBackgroundColor(beside ? palette.surface : palette.background);
-                h.root.addView(slot, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                        Math.max(UiStyle.dp(ctx, 48), row.completedCount)));
-            } else if (row.type == ITEM_EMPTY) {
-                TextView empty = new TextView(ctx);
-                empty.setText(row.title);
-                empty.setTypeface(fonts.regular);
-                empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-                empty.setLineSpacing(UiStyle.dp(ctx, 4), 1f);
-                empty.setTextColor(palette.muted);
-                empty.setGravity(Gravity.CENTER);
-                empty.setMinHeight(UiStyle.dp(ctx, 120));
-                empty.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16));
-                h.root.addView(empty, new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            } else if (row.type == ITEM_NOTE) {
-                bindNoteCard(ctx, h.root, row);
-            } else if (row.type == ITEM_COMPLETED_HEADER) {
-                bindCompletedHeader(ctx, h.root, row);
-            } else if (row.type == ITEM_SHOW_MORE) {
-                // .completed-more: 40px, muted 13px, text in line with the task titles.
-                TextView more = new TextView(ctx);
-                more.setText(row.title);
-                more.setTypeface(fonts.regular);
-                more.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-                more.setTextColor(palette.muted);
-                more.setGravity(Gravity.CENTER_VERTICAL);
-                more.setBackgroundColor(palette.surface);
-                more.setPadding(UiStyle.dp(ctx, 54), 0, UiStyle.dp(ctx, 15), 0);
-                more.setOnClickListener(v -> {
+                sh.slot.setBackgroundColor(beside ? palette.surface : palette.background);
+                int targetH = Math.max(UiStyle.dp(ctx, 48), row.completedCount);
+                if (sh.slotLp.height != targetH) {
+                    sh.slotLp.height = targetH;
+                    sh.slot.setLayoutParams(sh.slotLp);
+                }
+            } else if (h instanceof EmptyRowHolder) {
+                EmptyRowHolder eh = (EmptyRowHolder) h;
+                eh.empty.setText(row.title);
+                eh.empty.setTypeface(fonts.regular);
+                eh.empty.setTextColor(palette.muted);
+            } else if (h instanceof NoteRowHolder) {
+                bindNoteCard(ctx, (NoteRowHolder) h, row);
+            } else if (h instanceof CompletedHeaderHolder) {
+                bindCompletedHeader(ctx, (CompletedHeaderHolder) h, row);
+            } else if (h instanceof ShowMoreHolder) {
+                ShowMoreHolder mh = (ShowMoreHolder) h;
+                mh.more.setText(row.title);
+                mh.more.setTypeface(fonts.regular);
+                mh.more.setTextColor(palette.muted);
+                mh.more.setBackgroundColor(palette.surface);
+                mh.more.setOnClickListener(v -> {
                     completedShown.put(row.listId, row.completedCount + COMPLETED_BATCH);
                     rebuild();
                 });
-                h.root.addView(more, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 40)));
-            } else {
-                bindTaskRow(ctx, h.root, row);
+            } else if (h instanceof TaskRowHolder) {
+                bindTaskRow(ctx, (TaskRowHolder) h, row);
             }
-            UiStyle.applyExactText(h.root);
         }
 
-        private void bindTaskRow(Context ctx, LinearLayout root, Row row) {
-            LinearLayout slice = new LinearLayout(ctx);
-            slice.setOrientation(LinearLayout.HORIZONTAL);
-            slice.setGravity(Gravity.TOP);
+        private void bindTaskRow(Context ctx, TaskRowHolder h, Row row) {
+            LinearLayout slice = h.slice;
             slice.setBackgroundColor(palette.surface);
             int padTop = UiStyle.dp(ctx, row.firstInGroup ? 10 : 2);
             int padBot = UiStyle.dp(ctx, row.lastInGroup ? 10 : 2);
             int padStart = UiStyle.dp(ctx, row.isSubtask ? 42 : 4);
             int padEnd = UiStyle.dp(ctx, 12);
-            slice.setPadding(padStart, padTop, padEnd, padBot);
-            slice.setMinimumHeight(UiStyle.dp(ctx, 48));
+            if (slice.getPaddingLeft() != padStart || slice.getPaddingTop() != padTop
+                    || slice.getPaddingRight() != padEnd || slice.getPaddingBottom() != padBot) {
+                slice.setPadding(padStart, padTop, padEnd, padBot);
+            }
+            int topMargin = row.topGap ? UiStyle.dp(ctx, 8) : 0;
+            if (h.sliceLp.topMargin != topMargin) {
+                h.sliceLp.topMargin = topMargin;
+                slice.setLayoutParams(h.sliceLp);
+            }
 
-            TaskCheckboxView cb = new TaskCheckboxView(ctx, row.isSubtask);
-            cb.setTag(UiStyle.PART_CHECK);
+            TaskCheckboxView cb = h.cb;
             cb.bind(row.done, palette, row.isViewer, hapticsEnabled);
             boxes.put(row.taskId, cb);
             rowViews.put(row.taskId, slice);
+            h.boundRowView = slice;
             if (addedTasks.contains(row.taskId)) {
                 slice.post(() -> {
                     if (addedTasks.remove(row.taskId)) playAdded(row.taskId, slice, cb);
@@ -1556,123 +1611,110 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     }
                     listener.onToggleTask(row.taskId, completing, lastTick);
                 });
+            } else {
+                cb.setOnClickListener(null);
+                cb.setClickable(false);
             }
-            LinearLayout.LayoutParams cblp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            cblp.rightMargin = UiStyle.dp(ctx, 8);
-            slice.addView(cb, cblp);
-
-            LinearLayout textCol = new LinearLayout(ctx);
-            textCol.setOrientation(LinearLayout.VERTICAL);
-            textCol.setPadding(0, UiStyle.dp(ctx, 10), 0, UiStyle.dp(ctx, 10));
 
             String primary = !row.title.isEmpty() ? row.title
                     : (row.images != null && row.images.length() > 0 ? "" : row.details);
             if (!primary.isEmpty()) {
-                TextView title = new TextView(ctx);
-                UiStyle.applyExactText(title);
-                title.setTypeface(fonts.regular);
-                title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-                title.setText(Links.linkify(ctx, primary, title.getTextSize(), palette.foreground));
-                Links.attachTaps(title);
-                // .task-title-text: 22px lines, the first centred on the box (the box's centre is 22dp down the
-                // 44dp check, which starts at the row's top), at any font size: the gap above the words comes from
-                // the font's own height instead of a fixed 10dp.
-                title.setIncludeFontPadding(false);
-                android.graphics.Paint.FontMetrics fm = title.getPaint().getFontMetrics();
+                h.title.setVisibility(View.VISIBLE);
+                h.title.setTypeface(fonts.regular);
+                h.title.setText(Links.linkify(ctx, primary, h.title.getTextSize(), palette.foreground));
+                android.graphics.Paint.FontMetrics fm = h.title.getPaint().getFontMetrics();
                 float content = fm.descent - fm.ascent;
                 float pitch = Math.max(UiStyle.dp(ctx, 22), content);
-                title.setLineSpacing(pitch - content, 1f);
-                textCol.setPadding(0, Math.max(0, Math.round(UiStyle.dp(ctx, 22) - content / 2f)), 0,
-                        UiStyle.dp(ctx, 10));
-                title.setMaxLines(6);
-                title.setEllipsize(TextUtils.TruncateAt.END);
-                // Noticas completed tasks keep full foreground ink with NO strikethrough.
-                title.setTextColor(palette.foreground);
-                if (!row.title.isEmpty()) title.setTag(UiStyle.PART_TITLE);
-                textCol.addView(title);
+                h.title.setLineSpacing(pitch - content, 1f);
+                int colTop = Math.max(0, Math.round(UiStyle.dp(ctx, 22) - content / 2f));
+                int colBot = UiStyle.dp(ctx, 10);
+                if (h.textCol.getPaddingTop() != colTop || h.textCol.getPaddingBottom() != colBot) {
+                    h.textCol.setPadding(0, colTop, 0, colBot);
+                }
+                h.title.setTextColor(palette.foreground);
+                h.title.setTag(!row.title.isEmpty() ? UiStyle.PART_TITLE : null);
+            } else {
+                h.title.setVisibility(View.GONE);
+                int colPad = UiStyle.dp(ctx, 10);
+                if (h.textCol.getPaddingTop() != colPad || h.textCol.getPaddingBottom() != colPad) {
+                    h.textCol.setPadding(0, colPad, 0, colPad);
+                }
             }
 
             if (!row.details.isEmpty() && !row.title.isEmpty()) {
-                TextView det = new TextView(ctx);
-                det.setTag(UiStyle.PART_TEXT);
-                det.setTypeface(fonts.regular);
-                det.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-                det.setText(Links.linkify(ctx, formatBullets(row.details), det.getTextSize(), palette.detailInk));
-                Links.attachTaps(det);
-                det.setLineSpacing(UiStyle.dp(ctx, 2), 1f);
-                // A long description shows its first 6 lines on the card (note-text-lines), as a note's text does.
-                det.setMaxLines(6);
-                det.setEllipsize(TextUtils.TruncateAt.END);
-                det.setTextColor(palette.detailInk);
-                det.setPadding(0, UiStyle.dp(ctx, 2), 0, 0);
-                textCol.addView(det);
+                h.det.setVisibility(View.VISIBLE);
+                h.det.setTypeface(fonts.regular);
+                h.det.setText(Links.linkify(ctx, formatBullets(row.details), h.det.getTextSize(), palette.detailInk));
+                h.det.setTextColor(palette.detailInk);
+            } else {
+                h.det.setVisibility(View.GONE);
             }
 
             if (row.images != null && row.images.length() > 0) {
-                View strip = buildImageStrip(ctx, row.taskId, row.listSharedId, row.images, 66, row.done ? 0.6f : 1f);
-                textCol.addView(strip);
+                float imgAlpha = row.done ? 0.6f : 1f;
+                String imgKey = row.taskId + "|" + row.listSharedId + "|" + imageIds(row.images) + "|" + palette.card;
+                h.imageSlot.setVisibility(View.VISIBLE);
+                if (!imgKey.equals(h.boundImageKey)) {
+                    h.boundImageKey = imgKey;
+                    h.imageSlot.removeAllViews();
+                    h.imageSlot.addView(buildImageStrip(ctx, row.taskId, row.listSharedId, row.images, 66, imgAlpha));
+                } else if (h.imageSlot.getChildCount() > 0) {
+                    h.imageSlot.getChildAt(0).setAlpha(imgAlpha);
+                }
+            } else {
+                if (h.boundImageKey != null) {
+                    h.boundImageKey = null;
+                    h.imageSlot.removeAllViews();
+                }
+                h.imageSlot.setVisibility(View.GONE);
             }
 
             if (!row.reminderText.isEmpty()) {
-                LinearLayout remRow = new LinearLayout(ctx);
-                remRow.setOrientation(LinearLayout.HORIZONTAL);
-                remRow.setGravity(Gravity.CENTER_VERTICAL);
-                remRow.setPadding(0, UiStyle.dp(ctx, 4), 0, 0);
-
+                h.remRow.setVisibility(View.VISIBLE);
                 int remColor = row.done ? palette.subtle
                         : (row.reminderOverdue ? palette.danger : palette.detailInk);
-
-                NoticasIcons.IconView bell = new NoticasIcons.IconView(ctx, "bell", 15f, remColor);
-                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 15), UiStyle.dp(ctx, 15));
-                blp.rightMargin = UiStyle.dp(ctx, 6);
-                remRow.addView(bell, blp);
-
-                TextView rLabel = new TextView(ctx);
-                rLabel.setText(row.reminderText);
-                rLabel.setTypeface(fonts.regular);
-                rLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-                rLabel.setSingleLine(true);
-                rLabel.setEllipsize(TextUtils.TruncateAt.END);
-                rLabel.setTextColor(remColor);
-                remRow.addView(rLabel);
-
+                h.bell.setTint(remColor);
+                h.rLabel.setText(row.reminderText);
+                h.rLabel.setTypeface(fonts.regular);
+                h.rLabel.setTextColor(remColor);
                 if (row.reminderRepeats) {
-                    NoticasIcons.IconView rep = new NoticasIcons.IconView(ctx, "repeat", 15f, remColor);
-                    LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 15), UiStyle.dp(ctx, 15));
-                    rlp.leftMargin = UiStyle.dp(ctx, 6);
-                    remRow.addView(rep, rlp);
+                    h.rep.setVisibility(View.VISIBLE);
+                    h.rep.setTint(remColor);
+                } else {
+                    h.rep.setVisibility(View.GONE);
                 }
                 if (!row.isViewer) {
-                    remRow.setBackground(pressedBackground());
-                    remRow.setMinimumHeight(UiStyle.dp(ctx, 32));
-                    remRow.setOnClickListener(v -> listener.onReminderChip(row.taskId));
-                    LinearLayout.LayoutParams rrlp = new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    textCol.addView(remRow, rrlp);
-                } else textCol.addView(remRow);
+                    h.remRow.setBackground(pressedBackground());
+                    h.remRow.setMinimumHeight(UiStyle.dp(ctx, 32));
+                    h.remRow.setOnClickListener(v -> listener.onReminderChip(row.taskId));
+                } else {
+                    h.remRow.setBackground(null);
+                    h.remRow.setMinimumHeight(0);
+                    h.remRow.setOnClickListener(null);
+                    h.remRow.setClickable(false);
+                }
+            } else {
+                h.remRow.setVisibility(View.GONE);
             }
 
-            slice.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             UiStyle.applyCardHiddenState(row.taskId, slice);
             slice.setOnClickListener(v -> {
                 UiStyle.noteCard(v, row.taskId);
                 listener.onOpenItem(row.listId, row.taskId, false);
             });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            // A task card that opens after a note sits 8dp below it, as notes sit apart.
-            if (row.topGap) lp.topMargin = UiStyle.dp(ctx, 8);
-            root.addView(slice, lp);
         }
 
-        private void bindNoteCard(Context ctx, LinearLayout root, Row row) {
-            LinearLayout card = new LinearLayout(ctx);
-            card.setOrientation(LinearLayout.VERTICAL);
+        private void bindNoteCard(Context ctx, NoteRowHolder h, Row row) {
+            LinearLayout card = h.card;
             card.setBackgroundColor(palette.surface);
-            card.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16));
+            int topMargin = row.topGap ? UiStyle.dp(ctx, 8) : 0;
+            if (h.cardLp.topMargin != topMargin) {
+                h.cardLp.topMargin = topMargin;
+                card.setLayoutParams(h.cardLp);
+            }
             // A note just saved from its sheet glows as a new task does (markAddedTasks applies to every card).
             rowViews.put(row.taskId, card);
+            h.boundRowView = card;
             if (addedTasks.contains(row.taskId)) {
                 card.post(() -> {
                     if (addedTasks.remove(row.taskId)) playAdded(row.taskId, card, null);
@@ -1682,39 +1724,46 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             }
 
             if (!row.title.isEmpty()) {
-                TextView title = new TextView(ctx);
-                title.setTypeface(fonts.semiBold);
-                title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-                title.setText(Links.linkify(ctx, row.title, title.getTextSize(), palette.foreground));
-                Links.attachTaps(title);
-                title.setLineSpacing(UiStyle.dp(ctx, 3), 1f);
-                title.setTextColor(palette.foreground);
-                title.setTag(UiStyle.PART_TITLE);
-                card.addView(title);
+                h.title.setVisibility(View.VISIBLE);
+                h.title.setTypeface(fonts.semiBold);
+                h.title.setText(Links.linkify(ctx, row.title, h.title.getTextSize(), palette.foreground));
+                h.title.setTextColor(palette.foreground);
+            } else {
+                h.title.setVisibility(View.GONE);
             }
 
             if (!row.details.isEmpty()) {
-                TextView body = new TextView(ctx);
-                body.setTypeface(fonts.regular);
+                h.body.setVisibility(View.VISIBLE);
+                h.body.setTypeface(fonts.regular);
                 // With no title the text names the note, in the title's ink but at the text's size (13px).
                 boolean promoted = row.title.isEmpty();
-                body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-                body.setText(Links.linkify(ctx, formatBullets(row.details), body.getTextSize(),
-                        promoted ? palette.foreground : palette.detailInk));
-                Links.attachTaps(body);
-                body.setLineSpacing(UiStyle.dp(ctx, 2), 1f);
+                int bodyColor = promoted ? palette.foreground : palette.detailInk;
+                h.body.setText(Links.linkify(ctx, formatBullets(row.details), h.body.getTextSize(), bodyColor));
                 Integer lines = noteLines.get(row.taskId);
-                body.setMaxLines(lines == null ? 6 : lines < 0 ? Integer.MAX_VALUE : lines);
-                body.setEllipsize(TextUtils.TruncateAt.END);
-                body.setTextColor(promoted ? palette.foreground : palette.detailInk);
-                if (!promoted) body.setPadding(0, UiStyle.dp(ctx, 4), 0, 0);
+                h.body.setMaxLines(lines == null ? 6 : lines < 0 ? Integer.MAX_VALUE : lines);
+                h.body.setTextColor(bodyColor);
+                int padTop = promoted ? 0 : UiStyle.dp(ctx, 4);
+                if (h.body.getPaddingTop() != padTop) h.body.setPadding(0, padTop, 0, 0);
                 // A note with pictures keeps its text in its face: on the page the pictures sit above it.
-                if (row.images == null || row.images.length() == 0) body.setTag(UiStyle.PART_TEXT);
-                card.addView(body);
+                h.body.setTag((row.images == null || row.images.length() == 0) ? UiStyle.PART_TEXT : null);
+            } else {
+                h.body.setVisibility(View.GONE);
             }
 
             if (row.images != null && row.images.length() > 0) {
-                card.addView(buildImageStrip(ctx, row.taskId, row.listSharedId, row.images, 120, 1f));
+                String imgKey = row.taskId + "|" + row.listSharedId + "|" + imageIds(row.images) + "|" + palette.card;
+                h.imageSlot.setVisibility(View.VISIBLE);
+                if (!imgKey.equals(h.boundImageKey)) {
+                    h.boundImageKey = imgKey;
+                    h.imageSlot.removeAllViews();
+                    h.imageSlot.addView(buildImageStrip(ctx, row.taskId, row.listSharedId, row.images, 120, 1f));
+                }
+            } else {
+                if (h.boundImageKey != null) {
+                    h.boundImageKey = null;
+                    h.imageSlot.removeAllViews();
+                }
+                h.imageSlot.setVisibility(View.GONE);
             }
 
             UiStyle.applyCardHiddenState(row.taskId, card);
@@ -1722,46 +1771,30 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 UiStyle.noteCard(v, row.taskId);
                 listener.onOpenItem(row.listId, row.taskId, true);
             });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (row.topGap) lp.topMargin = UiStyle.dp(ctx, 8);
-            root.addView(card, lp);
         }
 
-        private void bindCompletedHeader(Context ctx, LinearLayout root, Row row) {
-            LinearLayout hdr = new LinearLayout(ctx);
-            hdr.setOrientation(LinearLayout.HORIZONTAL);
-            hdr.setGravity(Gravity.CENTER_VERTICAL);
-            hdr.setBackgroundColor(palette.surface);
-            hdr.setMinimumHeight(UiStyle.dp(ctx, 44));
-            hdr.setPadding(UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 6));
-
-            TriangleChevronView chevron = new TriangleChevronView(ctx, palette.quietIcon, row.completedExpanded);
+        private void bindCompletedHeader(Context ctx, CompletedHeaderHolder h, Row row) {
+            h.hdr.setBackgroundColor(palette.surface);
+            int topMargin = row.topGap ? UiStyle.dp(ctx, 8) : 0;
+            if (h.hdrLp.topMargin != topMargin) {
+                h.hdrLp.topMargin = topMargin;
+                h.hdr.setLayoutParams(h.hdrLp);
+            }
+            h.chevron.bind(palette.quietIcon, row.completedExpanded);
             // A header redrawn mid-turn carries on turning from where the tapped one was.
-            if (row.listId.equals(togglingList) && togglingOpen == row.completedExpanded) chevron.turn(togglingOpen, toggleAt);
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
-            clp.rightMargin = UiStyle.dp(ctx, 18);
-            hdr.addView(chevron, clp);
-
-            TextView label = new TextView(ctx);
-            label.setText("Completed tasks (" + row.completedCount + ")");
-            label.setTypeface(fonts.regular);
-            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            label.setTextColor(palette.quietIcon);
-            hdr.addView(label);
-
-            hdr.setOnClickListener(v -> {
+            if (row.listId.equals(togglingList) && togglingOpen == row.completedExpanded) {
+                h.chevron.turn(togglingOpen, toggleAt);
+            }
+            h.label.setText("Completed tasks (" + row.completedCount + ")");
+            h.label.setTypeface(fonts.regular);
+            h.label.setTextColor(palette.quietIcon);
+            h.hdr.setOnClickListener(v -> {
                 if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 Sounds.play(expandedCompleted.contains(row.listId) ? "completedClose" : "completedOpen");
                 boolean opening = !expandedCompleted.contains(row.listId);
-                chevron.turn(opening, android.os.SystemClock.uptimeMillis());
+                h.chevron.turn(opening, android.os.SystemClock.uptimeMillis());
                 toggleCompleted(row.listId);
             });
-
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (row.topGap) lp.topMargin = UiStyle.dp(ctx, 8);
-            root.addView(hdr, lp);
         }
 
         private View buildImageStrip(Context ctx, String taskId, String listSharedId, JSONArray images, int heightDp, float alpha) {
@@ -1804,19 +1837,24 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 tile.addView(iv, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-                Bitmap cached = imageCache.get(cacheKey);
+                final int thumbPx = Math.max(UiStyle.dp(ctx, heightDp), UiStyle.dp(ctx, 160));
+                final String thumbKey = cacheKey + "@" + thumbPx;
+                Bitmap cached = imageCache.get(thumbKey);
                 if (cached != null) {
                     iv.setImageBitmap(cached);
                 } else {
-                    iv.setTag(cacheKey);
+                    iv.setTag(thumbKey);
                     listener.loadImageAsync(listSharedId, ref, bytes -> {
-                        if (bytes != null && bytes.length > 0) {
-                            Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-                            if (bmp != null) {
-                                imageCache.put(cacheKey, bmp);
-                                if (cacheKey.equals(iv.getTag())) iv.setImageBitmap(bmp);
-                            }
-                        }
+                        if (bytes == null || bytes.length == 0) return;
+                        if (!thumbKey.equals(iv.getTag())) return;
+                        decodePool.execute(() -> {
+                            Bitmap bmp = ImageShrinker.decodeSampled(bytes, thumbPx);
+                            if (bmp == null) return;
+                            imageCache.put(thumbKey, bmp);
+                            mainHandler.post(() -> {
+                                if (thumbKey.equals(iv.getTag())) iv.setImageBitmap(bmp);
+                            });
+                        });
                     });
                 }
 
@@ -2511,12 +2549,220 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             });
         }
 
-        final class RowHolder extends RecyclerView.ViewHolder {
+        class RowHolder extends RecyclerView.ViewHolder {
             final LinearLayout root;
             android.animation.Animator fade;
+            String boundTaskId;
+            View boundRowView;
             RowHolder(LinearLayout root) {
                 super(root);
                 this.root = root;
+            }
+        }
+
+        final class TaskRowHolder extends RowHolder {
+            final LinearLayout slice;
+            final LinearLayout.LayoutParams sliceLp;
+            final TaskCheckboxView cb;
+            final LinearLayout textCol;
+            final TextView title;
+            final TextView det;
+            final FrameLayout imageSlot;
+            final LinearLayout remRow;
+            final NoticasIcons.IconView bell;
+            final TextView rLabel;
+            final NoticasIcons.IconView rep;
+            String boundImageKey;
+
+            TaskRowHolder(Context ctx, LinearLayout root, boolean isSubtask) {
+                super(root);
+                slice = new LinearLayout(ctx);
+                slice.setOrientation(LinearLayout.HORIZONTAL);
+                slice.setGravity(Gravity.TOP);
+                slice.setMinimumHeight(UiStyle.dp(ctx, 48));
+
+                cb = new TaskCheckboxView(ctx, isSubtask);
+                cb.setTag(UiStyle.PART_CHECK);
+                LinearLayout.LayoutParams cblp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                cblp.rightMargin = UiStyle.dp(ctx, 8);
+                slice.addView(cb, cblp);
+
+                textCol = new LinearLayout(ctx);
+                textCol.setOrientation(LinearLayout.VERTICAL);
+                textCol.setPadding(0, UiStyle.dp(ctx, 10), 0, UiStyle.dp(ctx, 10));
+
+                title = new TextView(ctx);
+                UiStyle.applyExactText(title);
+                title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                title.setIncludeFontPadding(false);
+                title.setMaxLines(6);
+                title.setEllipsize(TextUtils.TruncateAt.END);
+                Links.attachTaps(title);
+                textCol.addView(title);
+
+                det = new TextView(ctx);
+                UiStyle.applyExactText(det);
+                det.setTag(UiStyle.PART_TEXT);
+                det.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                det.setLineSpacing(UiStyle.dp(ctx, 2), 1f);
+                det.setMaxLines(6);
+                det.setEllipsize(TextUtils.TruncateAt.END);
+                det.setPadding(0, UiStyle.dp(ctx, 2), 0, 0);
+                Links.attachTaps(det);
+                det.setVisibility(View.GONE);
+                textCol.addView(det);
+
+                imageSlot = new FrameLayout(ctx);
+                imageSlot.setVisibility(View.GONE);
+                textCol.addView(imageSlot, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                remRow = new LinearLayout(ctx);
+                remRow.setOrientation(LinearLayout.HORIZONTAL);
+                remRow.setGravity(Gravity.CENTER_VERTICAL);
+                remRow.setPadding(0, UiStyle.dp(ctx, 4), 0, 0);
+                bell = new NoticasIcons.IconView(ctx, "bell", 15f, palette.detailInk);
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 15), UiStyle.dp(ctx, 15));
+                blp.rightMargin = UiStyle.dp(ctx, 6);
+                remRow.addView(bell, blp);
+
+                rLabel = new TextView(ctx);
+                UiStyle.applyExactText(rLabel);
+                rLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                rLabel.setSingleLine(true);
+                rLabel.setEllipsize(TextUtils.TruncateAt.END);
+                remRow.addView(rLabel);
+
+                rep = new NoticasIcons.IconView(ctx, "repeat", 15f, palette.detailInk);
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 15), UiStyle.dp(ctx, 15));
+                rlp.leftMargin = UiStyle.dp(ctx, 6);
+                rep.setVisibility(View.GONE);
+                remRow.addView(rep, rlp);
+
+                remRow.setVisibility(View.GONE);
+                textCol.addView(remRow, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                slice.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                sliceLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                root.addView(slice, sliceLp);
+            }
+        }
+
+        final class NoteRowHolder extends RowHolder {
+            final LinearLayout card;
+            final LinearLayout.LayoutParams cardLp;
+            final TextView title;
+            final TextView body;
+            final FrameLayout imageSlot;
+            String boundImageKey;
+
+            NoteRowHolder(Context ctx, LinearLayout root) {
+                super(root);
+                card = new LinearLayout(ctx);
+                card.setOrientation(LinearLayout.VERTICAL);
+                card.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16));
+
+                title = new TextView(ctx);
+                UiStyle.applyExactText(title);
+                title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                title.setLineSpacing(UiStyle.dp(ctx, 3), 1f);
+                title.setTag(UiStyle.PART_TITLE);
+                Links.attachTaps(title);
+                title.setVisibility(View.GONE);
+                card.addView(title);
+
+                body = new TextView(ctx);
+                UiStyle.applyExactText(body);
+                body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                body.setLineSpacing(UiStyle.dp(ctx, 2), 1f);
+                body.setEllipsize(TextUtils.TruncateAt.END);
+                Links.attachTaps(body);
+                body.setVisibility(View.GONE);
+                card.addView(body);
+
+                imageSlot = new FrameLayout(ctx);
+                imageSlot.setVisibility(View.GONE);
+                card.addView(imageSlot, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                cardLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                root.addView(card, cardLp);
+            }
+        }
+
+        final class CompletedHeaderHolder extends RowHolder {
+            final LinearLayout hdr;
+            final LinearLayout.LayoutParams hdrLp;
+            final TriangleChevronView chevron;
+            final TextView label;
+
+            CompletedHeaderHolder(Context ctx, LinearLayout root) {
+                super(root);
+                hdr = new LinearLayout(ctx);
+                hdr.setOrientation(LinearLayout.HORIZONTAL);
+                hdr.setGravity(Gravity.CENTER_VERTICAL);
+                hdr.setMinimumHeight(UiStyle.dp(ctx, 44));
+                hdr.setPadding(UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 6));
+
+                chevron = new TriangleChevronView(ctx, palette.quietIcon, false);
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
+                clp.rightMargin = UiStyle.dp(ctx, 18);
+                hdr.addView(chevron, clp);
+
+                label = new TextView(ctx);
+                UiStyle.applyExactText(label);
+                label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                hdr.addView(label);
+
+                hdrLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                root.addView(hdr, hdrLp);
+            }
+        }
+
+        final class ShowMoreHolder extends RowHolder {
+            final TextView more;
+            ShowMoreHolder(Context ctx, LinearLayout root) {
+                super(root);
+                more = new TextView(ctx);
+                UiStyle.applyExactText(more);
+                more.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                more.setGravity(Gravity.CENTER_VERTICAL);
+                more.setPadding(UiStyle.dp(ctx, 54), 0, UiStyle.dp(ctx, 15), 0);
+                root.addView(more, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 40)));
+            }
+        }
+
+        final class EmptyRowHolder extends RowHolder {
+            final TextView empty;
+            EmptyRowHolder(Context ctx, LinearLayout root) {
+                super(root);
+                empty = new TextView(ctx);
+                UiStyle.applyExactText(empty);
+                empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                empty.setLineSpacing(UiStyle.dp(ctx, 4), 1f);
+                empty.setGravity(Gravity.CENTER);
+                empty.setMinHeight(UiStyle.dp(ctx, 120));
+                empty.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16));
+                root.addView(empty, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+        }
+
+        final class SlotRowHolder extends RowHolder {
+            final View slot;
+            final LinearLayout.LayoutParams slotLp;
+            SlotRowHolder(Context ctx, LinearLayout root) {
+                super(root);
+                slot = new View(ctx);
+                slotLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 48));
+                root.addView(slot, slotLp);
             }
         }
     }
@@ -2535,6 +2781,13 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             this.expanded = expanded;
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(color);
+        }
+
+        void bind(int color, boolean expanded) {
+            paint.setColor(color);
+            this.expanded = expanded;
+            this.turnStart = -1;
+            invalidate();
         }
 
         @Override

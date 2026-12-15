@@ -3,4 +3,7 @@
     native <methods>;
     public static <methods>;
 }
--keep class androidx.recyclerview.widget.** { *; }
+# RecyclerView is instantiated in Java (not XML); only keep its LayoutManager constructors if needed.
+-keepclassmembers class * extends androidx.recyclerview.widget.RecyclerView$LayoutManager {
+    public <init>(android.content.Context, android.util.AttributeSet, int, int);
+}

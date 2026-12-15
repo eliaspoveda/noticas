@@ -29,7 +29,7 @@ const UNREFERENCED_IMAGE_MS: i64 = 24 * 60 * 60 * 1000;
 const WARNED_FILE: &str = "image_nearly_full_warned";
 
 /// A picture owed to a folder: `folder` is a shared list's ID, or empty for this account's own folder.
-#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub(crate) struct Owed {
     pub(crate) id: String,
     #[serde(default)]
@@ -157,8 +157,42 @@ fn has_non_starter_images(ws: &Workspace) -> bool {
                     return true;
                 }
             }
-        } else if entry.entity.get("tasks").is_some() || entry.entity.get("lists").is_some() {
-            return true;
+        } else if entry.kind == "list" {
+            if entry
+                .entity
+                .get("tasks")
+                .and_then(|v| v.as_array())
+                .is_some_and(|tasks| {
+                    tasks.iter().any(|t| {
+                        t.get("images")
+                            .and_then(|v| v.as_array())
+                            .is_some_and(|a| !a.is_empty())
+                    })
+                })
+            {
+                return true;
+            }
+        } else if entry.kind == "category" {
+            if entry
+                .entity
+                .get("lists")
+                .and_then(|v| v.as_array())
+                .is_some_and(|lists| {
+                    lists.iter().any(|l| {
+                        l.get("tasks")
+                            .and_then(|v| v.as_array())
+                            .is_some_and(|tasks| {
+                                tasks.iter().any(|t| {
+                                    t.get("images")
+                                        .and_then(|v| v.as_array())
+                                        .is_some_and(|a| !a.is_empty())
+                                })
+                            })
+                    })
+                })
+            {
+                return true;
+            }
         }
     }
     false
@@ -355,8 +389,12 @@ pub(crate) fn upload_pending(dir: &Path, acc: &AccountState, client: &SupabaseCl
     {
         let _q = queue_lock();
         let now_queued = read_queue(dir);
-        let handled: Vec<&Owed> = read.iter().filter(|o| !left.contains(o)).collect();
-        let next: Vec<Owed> = now_queued.into_iter().filter(|o| !handled.contains(&o)).collect();
+        let left_set: HashSet<&Owed> = left.iter().collect();
+        let handled: HashSet<&Owed> = read.iter().filter(|o| !left_set.contains(o)).collect();
+        let next: Vec<Owed> = now_queued
+            .into_iter()
+            .filter(|o| !handled.contains(o))
+            .collect();
         write_queue(dir, &next);
     }
     // After pictures went up, says once that the storage is nearly full (image-library.js checkNearlyFull).

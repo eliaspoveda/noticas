@@ -1073,7 +1073,7 @@ pub fn sorted_task_groups<'a>(tasks: &'a [Item], sort_order: &str) -> GroupedTas
     // Group active tasks into (root, children) units and sort roots (and children within each root)
     // Sorted, a list shows its open tasks first and its notes after them: by name the notes are sorted too, by
     // reminder they keep their own order (model.js sortedTaskGroups).
-    let mut notes: Vec<&Item> = grouped.active.iter().copied().filter(|t| is_note(t)).collect();
+    let notes: Vec<&Item> = grouped.active.iter().copied().filter(|t| is_note(t)).collect();
     let mut units: Vec<(&Item, Vec<&Item>)> = Vec::new();
     for task in grouped.active.iter().filter(|t| !is_note(t)) {
         if grouped.parents.contains_key(&task.id) {
@@ -1084,31 +1084,58 @@ pub fn sorted_task_groups<'a>(tasks: &'a [Item], sort_order: &str) -> GroupedTas
             units.push((*task, Vec::new()));
         }
     }
-    let cmp_items = |a: &Item, b: &Item| -> std::cmp::Ordering {
+    let mut keyed_units: Vec<(&Item, String, Vec<(&Item, String)>)> = units
+        .into_iter()
+        .map(|(root, subs)| {
+            let rk = item_name(root).to_lowercase();
+            let ksubs = subs
+                .into_iter()
+                .map(|s| {
+                    let sk = item_name(s).to_lowercase();
+                    (s, sk)
+                })
+                .collect();
+            (root, rk, ksubs)
+        })
+        .collect();
+    let cmp_keyed = |a: &Item, ak: &str, b: &Item, bk: &str| -> std::cmp::Ordering {
         if sort_order == "reminder" {
             match (&a.reminder, &b.reminder) {
                 (Some(ra), Some(rb)) => reminder_key(ra)
                     .cmp(&reminder_key(rb))
-                    .then_with(|| item_name(a).to_lowercase().cmp(&item_name(b).to_lowercase())),
+                    .then_with(|| ak.cmp(bk)),
                 (Some(_), None) => std::cmp::Ordering::Less,
                 (None, Some(_)) => std::cmp::Ordering::Greater,
-                (None, None) => item_name(a).to_lowercase().cmp(&item_name(b).to_lowercase()),
+                (None, None) => ak.cmp(bk),
             }
         } else {
-            item_name(a).to_lowercase().cmp(&item_name(b).to_lowercase())
+            ak.cmp(bk)
         }
     };
-    units.sort_by(|(a, _), (b, _)| cmp_items(a, b));
+    keyed_units.sort_by(|(a, ak, _), (b, bk, _)| cmp_keyed(a, ak, b, bk));
     let mut active = Vec::with_capacity(grouped.active.len());
-    for (root, mut subs) in units {
-        subs.sort_by(|a, b| cmp_items(a, b));
+    for (root, _, mut subs) in keyed_units {
+        subs.sort_by(|(a, ak), (b, bk)| cmp_keyed(a, ak, b, bk));
         active.push(root);
-        active.extend(subs);
+        for (s, _) in subs {
+            active.push(s);
+        }
     }
     if sort_order == "name" {
-        notes.sort_by_key(|n| item_name(n).to_lowercase());
+        let mut keyed_notes: Vec<(&Item, String)> = notes
+            .into_iter()
+            .map(|n| {
+                let nk = item_name(n).to_lowercase();
+                (n, nk)
+            })
+            .collect();
+        keyed_notes.sort_by(|(_, ak), (_, bk)| ak.cmp(bk));
+        for (n, _) in keyed_notes {
+            active.push(n);
+        }
+    } else {
+        active.extend(notes);
     }
-    active.extend(notes);
     GroupedTasks {
         active,
         completed: grouped.completed,
@@ -1135,14 +1162,25 @@ pub fn prepend_completed_tasks(tasks: &mut [Item], group_ids: &[String]) {
         .and_then(|&i| tasks[i].completed_order)
         .unwrap_or(0);
     let max_safe: i64 = 9_007_199_254_740_991;
+    let group_positions: Vec<(usize, usize)> = {
+        let mut group_idx: HashMap<&str, usize> = HashMap::with_capacity(group_ids.len());
+        for (i, t) in tasks.iter().enumerate() {
+            if group_set.contains(t.id.as_str()) {
+                group_idx.insert(t.id.as_str(), i);
+            }
+        }
+        group_ids
+            .iter()
+            .enumerate()
+            .filter_map(|(pos, gid)| group_idx.get(gid.as_str()).map(|&idx| (pos, idx)))
+            .collect()
+    };
     if first_order > max_safe - group_ids.len() as i64 {
         let total = (group_ids.len() + other_completed.len()) as i64;
         let mut pos = 0i64;
-        for gid in group_ids {
-            if let Some(t) = tasks.iter_mut().find(|t| &t.id == gid) {
-                t.completed_order = Some(total - pos);
-                pos += 1;
-            }
+        for (_, idx) in group_positions {
+            tasks[idx].completed_order = Some(total - pos);
+            pos += 1;
         }
         for idx in other_completed {
             tasks[idx].completed_order = Some(total - pos);
@@ -1150,10 +1188,8 @@ pub fn prepend_completed_tasks(tasks: &mut [Item], group_ids: &[String]) {
         }
     } else {
         let n = group_ids.len() as i64;
-        for (i, gid) in group_ids.iter().enumerate() {
-            if let Some(t) = tasks.iter_mut().find(|t| &t.id == gid) {
-                t.completed_order = Some(first_order + n - i as i64);
-            }
+        for (i, idx) in group_positions {
+            tasks[idx].completed_order = Some(first_order + n - i as i64);
         }
     }
 }
@@ -1452,6 +1488,39 @@ fn nfc_cow(s: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+#[inline]
+fn contains_ascii_ignore_case(haystack: &str, needle_lower_ascii: &str) -> bool {
+    let hb = haystack.as_bytes();
+    let nb = needle_lower_ascii.as_bytes();
+    if nb.is_empty() {
+        return true;
+    }
+    if nb.len() > hb.len() {
+        return false;
+    }
+    let first = nb[0];
+    let last_start = hb.len() - nb.len();
+    let mut i = 0;
+    while i <= last_start {
+        if hb[i].to_ascii_lowercase() == first {
+            let mut matched = true;
+            let mut j = 1;
+            while j < nb.len() {
+                if hb[i + j].to_ascii_lowercase() != nb[j] {
+                    matched = false;
+                    break;
+                }
+                j += 1;
+            }
+            if matched {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
 /// Exact port of `packages/core/src/model.js:searchTasks`.
 pub fn search_tasks(workspace: &Workspace, query: &str) -> Vec<SearchHit> {
     let term = normalize_search_query(query);
@@ -1469,6 +1538,7 @@ pub fn search_tasks(workspace: &Workspace, query: &str) -> Vec<SearchHit> {
             unique_words.push(w.clone());
         }
     }
+    let all_words_ascii = unique_words.iter().all(|w| w.is_ascii());
     let raw_word_vecs: Vec<Vec<char>> = raw_words.iter().map(|w| w.chars().collect()).collect();
     let unique_word_vecs: Vec<Vec<char>> = unique_words.iter().map(|w| w.chars().collect()).collect();
 
@@ -1476,6 +1546,25 @@ pub fn search_tasks(workspace: &Workspace, query: &str) -> Vec<SearchHit> {
     for cat in &workspace.categories {
         for list in &cat.lists {
             for task in &list.tasks {
+                // Zero-allocation fast reject for ASCII tasks + ASCII queries.
+                if all_words_ascii && task.title.is_ascii() && task.details.is_ascii() {
+                    let all_in_title = unique_words
+                        .iter()
+                        .all(|w| contains_ascii_ignore_case(&task.title, w));
+                    if !all_in_title {
+                        if task.details.is_empty() {
+                            continue;
+                        }
+                        let all_anywhere = unique_words.iter().all(|w| {
+                            contains_ascii_ignore_case(&task.title, w)
+                                || contains_ascii_ignore_case(&task.details, w)
+                        });
+                        if !all_anywhere {
+                            continue;
+                        }
+                    }
+                }
+
                 let title_nfc = nfc_cow(&task.title);
                 let title_lower = if title_nfc.is_ascii() {
                     title_nfc.to_ascii_lowercase()
@@ -1484,16 +1573,23 @@ pub fn search_tasks(workspace: &Workspace, query: &str) -> Vec<SearchHit> {
                 };
                 let all_in_title = unique_words.iter().all(|w| title_lower.contains(w.as_str()));
 
-                let details_nfc = nfc_cow(&task.details);
-                let details_lower = if details_nfc.is_ascii() {
-                    details_nfc.to_ascii_lowercase()
+                let details_empty = task.details.is_empty();
+                let (details_nfc, details_lower) = if details_empty {
+                    (std::borrow::Cow::Borrowed(""), String::new())
                 } else {
-                    details_nfc.to_lowercase()
+                    let dn = nfc_cow(&task.details);
+                    let dl = if dn.is_ascii() {
+                        dn.to_ascii_lowercase()
+                    } else {
+                        dn.to_lowercase()
+                    };
+                    (dn, dl)
                 };
                 let all_anywhere = all_in_title
-                    || unique_words
-                        .iter()
-                        .all(|w| title_lower.contains(w.as_str()) || details_lower.contains(w.as_str()));
+                    || (!details_empty
+                        && unique_words
+                            .iter()
+                            .all(|w| title_lower.contains(w.as_str()) || details_lower.contains(w.as_str())));
                 if !all_anywhere {
                     continue;
                 }
@@ -1503,14 +1599,19 @@ pub fn search_tasks(workspace: &Workspace, query: &str) -> Vec<SearchHit> {
                 } else {
                     None
                 };
-                let all_in_details = unique_words.iter().all(|w| details_lower.contains(w.as_str()));
+                let all_in_details = !details_empty
+                    && unique_words.iter().all(|w| details_lower.contains(w.as_str()));
                 let details_phrase = if all_in_details {
                     find_phrase_utf16_lower(&details_lower, &raw_word_vecs)
                 } else {
                     None
                 };
 
-                let title_u16_len = utf16_len(&title_nfc);
+                let title_u16_len = if title_nfc.is_ascii() {
+                    title_nfc.len()
+                } else {
+                    utf16_len(&title_nfc)
+                };
                 let rank = if title_phrase == Some((0, title_u16_len)) && title_u16_len > 0 {
                     0
                 } else if title_phrase.is_some_and(|(s, _)| s == 0) {
@@ -1526,7 +1627,11 @@ pub fn search_tasks(workspace: &Workspace, query: &str) -> Vec<SearchHit> {
                 };
 
                 let title_matches = find_word_matches_utf16_lower(&title_lower, &unique_word_vecs);
-                let details_matches_all = find_word_matches_utf16_lower(&details_lower, &unique_word_vecs);
+                let details_matches_all = if details_empty {
+                    Vec::new()
+                } else {
+                    find_word_matches_utf16_lower(&details_lower, &unique_word_vecs)
+                };
                 let first_match = details_phrase.or_else(|| details_matches_all.first().copied());
 
                 let (excerpt, excerpt_matches) = if details_nfc.is_empty() {
@@ -1538,7 +1643,7 @@ pub fn search_tasks(workspace: &Workspace, query: &str) -> Vec<SearchHit> {
                     if start > 0 {
                         let prev_ch = char::from_u32(details_u16[start - 1] as u32);
                         if !prev_ch.is_some_and(is_js_whitespace) {
-                            let between = slice_utf16(&details_nfc, start, m_start);
+                            let between = String::from_utf16_lossy(&details_u16[start..m_start]);
                             let mut seen_non_ws = false;
                             let mut adv_u16 = 0usize;
                             let mut in_ws = false;
@@ -1575,7 +1680,7 @@ pub fn search_tasks(workspace: &Workspace, query: &str) -> Vec<SearchHit> {
                     if end > start && end < dlen && (0xD800..=0xDBFF).contains(&details_u16[end - 1]) {
                         end -= 1;
                     }
-                    let preview = slice_utf16(&details_nfc, start, end);
+                    let preview = String::from_utf16_lossy(&details_u16[start..end]);
                     let preview_lower = if preview.is_ascii() {
                         preview.to_ascii_lowercase()
                     } else {

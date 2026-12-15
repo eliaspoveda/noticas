@@ -35,21 +35,48 @@ pub fn is_valid_image_ref(img: &ImageRef) -> bool {
         && (1..=20_000).contains(&img.height)
 }
 
-fn validate_item(item: &Item, allow_untitled: bool, seen: &mut HashSet<String>) -> bool {
-    if !is_valid_id(&item.id) || !seen.insert(item.id.clone()) {
-        return false;
+struct SeenIds<'a> {
+    borrowed: HashSet<&'a str>,
+    owned: HashSet<String>,
+}
+
+impl<'a> SeenIds<'a> {
+    fn with_capacity(cap: usize) -> Self {
+        Self {
+            borrowed: HashSet::with_capacity(cap),
+            owned: HashSet::new(),
+        }
     }
+
+    fn insert_ref(&mut self, id: &'a str) -> bool {
+        if self.owned.contains(id) {
+            return false;
+        }
+        self.borrowed.insert(id)
+    }
+
+    fn insert_owned(&mut self, id: String) -> bool {
+        if self.borrowed.contains(id.as_str()) {
+            return false;
+        }
+        self.owned.insert(id)
+    }
+}
+
+fn validate_item_fields(item: &Item, allow_untitled: bool) -> bool {
     if item.kind.as_deref().is_some_and(|k| k != "note") {
         return false;
     }
-    if utf16_len(&item.title) > TITLE_LIMIT || utf16_len(&item.details) > DETAILS_LIMIT {
+    if (item.title.len() > TITLE_LIMIT && utf16_len(&item.title) > TITLE_LIMIT)
+        || (item.details.len() > DETAILS_LIMIT && utf16_len(&item.details) > DETAILS_LIMIT)
+    {
         return false;
     }
     if let Some(ref imgs) = item.images {
         if imgs.is_empty() || imgs.len() > MAX_IMAGES_PER_ITEM {
             return false;
         }
-        let mut img_ids = HashSet::new();
+        let mut img_ids = HashSet::with_capacity(imgs.len());
         for img in imgs {
             if !is_valid_image_ref(img) || !img_ids.insert(img.id.as_str()) {
                 return false;
@@ -94,6 +121,27 @@ fn validate_item(item: &Item, allow_untitled: bool, seen: &mut HashSet<String>) 
         }
     }
     true
+}
+
+fn validate_item(item: &Item, allow_untitled: bool, seen: &mut HashSet<String>) -> bool {
+    if !is_valid_id(&item.id) || !seen.insert(item.id.clone()) {
+        return false;
+    }
+    validate_item_fields(item, allow_untitled)
+}
+
+fn validate_item_ref<'a>(item: &'a Item, allow_untitled: bool, seen: &mut SeenIds<'a>) -> bool {
+    if !is_valid_id(&item.id) || !seen.insert_ref(&item.id) {
+        return false;
+    }
+    validate_item_fields(item, allow_untitled)
+}
+
+fn validate_item_owned(item: &Item, allow_untitled: bool, seen: &mut SeenIds<'_>) -> bool {
+    if !is_valid_id(&item.id) || !seen.insert_owned(item.id.clone()) {
+        return false;
+    }
+    validate_item_fields(item, allow_untitled)
 }
 
 fn validate_shared_pin(v: &Value) -> bool {
@@ -141,11 +189,10 @@ fn validate_shared_pin(v: &Value) -> bool {
     true
 }
 
-pub fn validate_list(list: &List, seen: &mut HashSet<String>) -> bool {
-    if !is_valid_id(&list.id) || !seen.insert(list.id.clone()) {
-        return false;
-    }
-    if js_trim(&list.name).is_empty() || utf16_len(&list.name) > LIST_NAME_LIMIT {
+fn validate_list_header(list: &List) -> bool {
+    if js_trim(&list.name).is_empty()
+        || (list.name.len() > LIST_NAME_LIMIT && utf16_len(&list.name) > LIST_NAME_LIMIT)
+    {
         return false;
     }
     // A list has no kind of its own any more: its items each have theirs.
@@ -178,6 +225,13 @@ pub fn validate_list(list: &List, seen: &mut HashSet<String>) -> bool {
             }
         }
     }
+    true
+}
+
+pub fn validate_list(list: &List, seen: &mut HashSet<String>) -> bool {
+    if !is_valid_id(&list.id) || !seen.insert(list.id.clone()) || !validate_list_header(list) {
+        return false;
+    }
     for task in &list.tasks {
         if !validate_item(task, false, seen) {
             return false;
@@ -186,11 +240,34 @@ pub fn validate_list(list: &List, seen: &mut HashSet<String>) -> bool {
     true
 }
 
-pub fn validate_category(cat: &Category, seen: &mut HashSet<String>) -> bool {
-    if !is_valid_id(&cat.id) || !seen.insert(cat.id.clone()) {
+fn validate_list_ref<'a>(list: &'a List, seen: &mut SeenIds<'a>) -> bool {
+    if !is_valid_id(&list.id) || !seen.insert_ref(&list.id) || !validate_list_header(list) {
         return false;
     }
-    if js_trim(&cat.name).is_empty() || utf16_len(&cat.name) > CATEGORY_NAME_LIMIT {
+    for task in &list.tasks {
+        if !validate_item_ref(task, false, seen) {
+            return false;
+        }
+    }
+    true
+}
+
+fn validate_list_owned(list: &List, seen: &mut SeenIds<'_>) -> bool {
+    if !is_valid_id(&list.id) || !seen.insert_owned(list.id.clone()) || !validate_list_header(list) {
+        return false;
+    }
+    for task in &list.tasks {
+        if !validate_item_owned(task, false, seen) {
+            return false;
+        }
+    }
+    true
+}
+
+fn validate_category_header(cat: &Category) -> bool {
+    if js_trim(&cat.name).is_empty()
+        || (cat.name.len() > CATEGORY_NAME_LIMIT && utf16_len(&cat.name) > CATEGORY_NAME_LIMIT)
+    {
         return false;
     }
     if let Some(ref icon) = cat.icon {
@@ -232,8 +309,39 @@ pub fn validate_category(cat: &Category, seen: &mut HashSet<String>) -> bool {
             }
         }
     }
+    true
+}
+
+pub fn validate_category(cat: &Category, seen: &mut HashSet<String>) -> bool {
+    if !is_valid_id(&cat.id) || !seen.insert(cat.id.clone()) || !validate_category_header(cat) {
+        return false;
+    }
     for list in &cat.lists {
         if !validate_list(list, seen) {
+            return false;
+        }
+    }
+    true
+}
+
+fn validate_category_ref<'a>(cat: &'a Category, seen: &mut SeenIds<'a>) -> bool {
+    if !is_valid_id(&cat.id) || !seen.insert_ref(&cat.id) || !validate_category_header(cat) {
+        return false;
+    }
+    for list in &cat.lists {
+        if !validate_list_ref(list, seen) {
+            return false;
+        }
+    }
+    true
+}
+
+fn validate_category_owned(cat: &Category, seen: &mut SeenIds<'_>) -> bool {
+    if !is_valid_id(&cat.id) || !seen.insert_owned(cat.id.clone()) || !validate_category_header(cat) {
+        return false;
+    }
+    for list in &cat.lists {
+        if !validate_list_owned(list, seen) {
             return false;
         }
     }
@@ -247,11 +355,19 @@ pub fn validate_state(workspace: &Workspace) -> bool {
     if workspace.categories.len() > CATEGORY_LIMIT {
         return false;
     }
-    let mut seen = HashSet::new();
+    let id_count: usize = workspace
+        .categories
+        .iter()
+        .map(|c| 1 + c.lists.iter().map(|l| 1 + l.tasks.len()).sum::<usize>())
+        .sum();
+    let mut seen = SeenIds::with_capacity(id_count);
     for cat in &workspace.categories {
-        if !validate_category(cat, &mut seen) {
+        if !validate_category_ref(cat, &mut seen) {
             return false;
         }
+    }
+    if workspace.trash.is_empty() {
+        return true;
     }
     let mut trash_counts: HashMap<Option<&str>, usize> = HashMap::new();
     for entry in &workspace.trash {
@@ -281,7 +397,7 @@ pub fn validate_state(workspace: &Workspace) -> bool {
                 let Ok(cat) = serde_json::from_value::<Category>(entry.entity.clone()) else {
                     return false;
                 };
-                if !validate_category(&cat, &mut seen) {
+                if !validate_category_owned(&cat, &mut seen) {
                     return false;
                 }
             }
@@ -292,7 +408,7 @@ pub fn validate_state(workspace: &Workspace) -> bool {
                 let Ok(list) = serde_json::from_value::<List>(entry.entity.clone()) else {
                     return false;
                 };
-                if !validate_list(&list, &mut seen) {
+                if !validate_list_owned(&list, &mut seen) {
                     return false;
                 }
             }
@@ -304,7 +420,7 @@ pub fn validate_state(workspace: &Workspace) -> bool {
                     return false;
                 };
                 let root_id = item.id.clone();
-                if !validate_item(&item, true, &mut seen) {
+                if !validate_item_owned(&item, true, &mut seen) {
                     return false;
                 }
                 if let Some(ref children) = entry.children {
@@ -312,7 +428,7 @@ pub fn validate_state(workspace: &Workspace) -> bool {
                         if child.parent_id.as_deref() != Some(root_id.as_str()) {
                             return false;
                         }
-                        if !validate_item(child, false, &mut seen) {
+                        if !validate_item_ref(child, false, &mut seen) {
                             return false;
                         }
                     }
@@ -394,8 +510,23 @@ pub fn assert_workspace_limits(workspace: &Workspace) -> CoreResult<()> {
             category_name: None,
         }));
     }
+    let has_shared = workspace
+        .categories
+        .iter()
+        .any(|c| is_shared_category(c) || c.lists.iter().any(is_shared_list))
+        || workspace.trash.iter().any(|e| e.shared.is_some());
+    if !has_shared {
+        if !personal_fits_fast_bound(workspace)
+            && crate::backup::serialized_backup_len(workspace)? > MAX_WORKSPACE_BYTES
+        {
+            return Err(CoreError::WorkspaceLimit(WorkspaceLimitDetail::size()));
+        }
+        return Ok(());
+    }
     let (personal, shared_lists) = split_board(workspace);
-    if crate::backup::serialized_backup_len(&personal)? > MAX_WORKSPACE_BYTES {
+    if !personal_fits_fast_bound(&personal)
+        && crate::backup::serialized_backup_len(&personal)? > MAX_WORKSPACE_BYTES
+    {
         return Err(CoreError::WorkspaceLimit(WorkspaceLimitDetail::size()));
     }
     for (sid, list) in &shared_lists {
@@ -412,29 +543,82 @@ pub fn assert_workspace_limits(workspace: &Workspace) -> CoreResult<()> {
     Ok(())
 }
 
+/// Conservative upper bound on `serialized_backup_len(workspace)`.
+/// Returns `true` only when the exact serialized backup length is mathematically guaranteed to be
+/// `<= MAX_WORKSPACE_BYTES`. Any unknown `extra` fields, non-empty `trash`, or `at` maps fall back
+/// to `false` so exact `serialized_backup_len` is used.
+fn personal_fits_fast_bound(workspace: &Workspace) -> bool {
+    if !workspace.extra.is_empty() || !workspace.trash.is_empty() {
+        return false;
+    }
+    // Backup envelope + Workspace top-level fields + selectedId.
+    let mut upper: usize = 512 + workspace.selected_id.as_deref().map_or(0, |s| s.len() * 6);
+    for cat in &workspace.categories {
+        if !cat.extra.is_empty() || cat.shared_category.is_some() || cat.sharing.is_some() {
+            return false;
+        }
+        upper = upper.saturating_add(
+            256 + cat.id.len() * 6
+                + cat.name.len() * 6
+                + cat.icon.as_deref().map_or(0, |s| s.len() * 6),
+        );
+        for list in &cat.lists {
+            if !list.extra.is_empty()
+                || list.shared.is_some()
+                || list.sharing.is_some()
+                || list.reminders.is_some()
+            {
+                return false;
+            }
+            upper = upper.saturating_add(256 + list.id.len() * 6 + list.name.len() * 6);
+            for item in &list.tasks {
+                if !item.extra.is_empty() || item.at.is_some() {
+                    return false;
+                }
+                upper = upper.saturating_add(
+                    320 + item.id.len() * 6
+                        + item.title.len() * 6
+                        + item.details.len() * 6
+                        + item.parent_id.as_deref().map_or(0, |s| s.len() * 6)
+                        + item.images.as_ref().map_or(0, |v| v.len() * 256)
+                        + item.reminder.as_ref().map_or(0, |_| 256),
+                );
+                if upper > MAX_WORKSPACE_BYTES {
+                    return false;
+                }
+            }
+        }
+    }
+    upper <= MAX_WORKSPACE_BYTES
+}
+
 /// Drops expired trash, enforces 200-per-scope cap, and greedily sheds oldest trash entries to fit `MAX_WORKSPACE_BYTES` / `MAX_SHARED_LIST_BYTES`.
 pub fn fit_workspace_limits(workspace: &mut Workspace, now_ms: i64) -> CoreResult<Vec<TrashEntry>> {
-    // 1. Filter expired and cap per shared scope to last TRASH_LIMIT
-    let mut buckets: HashMap<Option<String>, Vec<usize>> = HashMap::new();
-    for (idx, entry) in workspace.trash.iter().enumerate() {
-        if !trash_expired(entry, now_ms) {
-            buckets.entry(entry.shared.clone()).or_default().push(idx);
+    if !workspace.trash.is_empty() {
+        // 1. Filter expired and cap per shared scope to last TRASH_LIMIT
+        let mut buckets: HashMap<Option<String>, Vec<usize>> = HashMap::new();
+        for (idx, entry) in workspace.trash.iter().enumerate() {
+            if !trash_expired(entry, now_ms) {
+                buckets.entry(entry.shared.clone()).or_default().push(idx);
+            }
+        }
+        let mut keep = HashSet::new();
+        for indices in buckets.values() {
+            let start = indices.len().saturating_sub(TRASH_LIMIT);
+            for &idx in &indices[start..] {
+                keep.insert(idx);
+            }
+        }
+        if keep.len() < workspace.trash.len() {
+            let mut new_trash = Vec::with_capacity(keep.len());
+            for (idx, entry) in workspace.trash.drain(..).enumerate() {
+                if keep.contains(&idx) {
+                    new_trash.push(entry);
+                }
+            }
+            workspace.trash = new_trash;
         }
     }
-    let mut keep = HashSet::new();
-    for indices in buckets.values() {
-        let start = indices.len().saturating_sub(TRASH_LIMIT);
-        for &idx in &indices[start..] {
-            keep.insert(idx);
-        }
-    }
-    let mut new_trash = Vec::with_capacity(keep.len());
-    for (idx, entry) in workspace.trash.drain(..).enumerate() {
-        if keep.contains(&idx) {
-            new_trash.push(entry);
-        }
-    }
-    workspace.trash = new_trash;
 
     let mut dropped_for_size = Vec::new();
     loop {

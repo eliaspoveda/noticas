@@ -3840,19 +3840,27 @@ final class SettingsAndScreens {
         // The query kept on close, as the web keeps it: only one that found something.
         final String[] matchedQuery = {null};
         final JSONObject[] firstResult = {null};
+        final int[] searchGen = {0};
+        final android.os.Handler searchHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+        final java.util.concurrent.ExecutorService searchPool = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "noticas-search");
+            t.setDaemon(true);
+            return t;
+        });
         final Runnable[] renderRef = new Runnable[1];
+        final Runnable debouncedSearch = () -> renderRef[0].run();
         java.util.function.Consumer<JSONObject> open = r -> {
             dlg.dismiss();
             host.jumpToItem(r.optString("categoryId"), r.optString("listId"), r.optString("taskId"), r.optBoolean("isNote"));
         };
         renderRef[0] = () -> {
-            content.removeAllViews();
             String q = queryInput.getText().toString().trim();
             clearBtn.setVisibility(q.isEmpty() ? View.GONE : View.VISIBLE);
             matchedQuery[0] = null;
             firstResult[0] = null;
 
             if (q.isEmpty()) {
+                content.removeAllViews();
                 List<String> recents = host.recentSearches();
                 if (recents.isEmpty()) return;
                 // .search-history-row: the query as a result row, a 48px remove button; Clear all under a line.
@@ -3917,102 +3925,118 @@ final class SettingsAndScreens {
                 return;
             }
 
-            JSONArray results = host.searchSync(q);
-            if (results == null || results.length() == 0) {
-                TextView empty = new TextView(ctx);
-                empty.setText("Nothing matches.");
-                empty.setTypeface(fonts.regular);
-                empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-                empty.setTextColor(p.muted);
-                empty.setPadding(UiStyle.dp(ctx, 22), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 22), UiStyle.dp(ctx, 8));
-                content.addView(empty);
-                return;
-            }
-            matchedQuery[0] = q;
-            firstResult[0] = results.optJSONObject(0);
+            final int gen = ++searchGen[0];
+            searchPool.execute(() -> {
+                JSONArray results = host.searchSync(q);
+                searchHandler.post(() -> {
+                    if (gen != searchGen[0] || !dlg.isShowing()) return;
+                    content.removeAllViews();
+                    if (results == null || results.length() == 0) {
+                        TextView empty = new TextView(ctx);
+                        empty.setText("Nothing matches.");
+                        empty.setTypeface(fonts.regular);
+                        empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                        empty.setTextColor(p.muted);
+                        empty.setPadding(UiStyle.dp(ctx, 22), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 22), UiStyle.dp(ctx, 8));
+                        content.addView(empty);
+                        return;
+                    }
+                    matchedQuery[0] = q;
+                    firstResult[0] = results.optJSONObject(0);
 
-            // Results from an archived category say so, as the web's do (view.js searchResultsHTML).
-            java.util.Set<String> archivedIds = new java.util.HashSet<>();
-            JSONObject board = host.currentBoard();
-            JSONArray cats = board != null ? board.optJSONArray("categories") : null;
-            for (int c = 0; cats != null && c < cats.length(); c++) {
-                JSONObject cat = cats.optJSONObject(c);
-                if (ArchivedCategories.isArchived(cat)) archivedIds.add(cat.optString("id"));
-            }
+                    // Results from an archived category say so, as the web's do (view.js searchResultsHTML).
+                    java.util.Set<String> archivedIds = new java.util.HashSet<>();
+                    JSONObject board = host.currentBoard();
+                    JSONArray cats = board != null ? board.optJSONArray("categories") : null;
+                    for (int c = 0; cats != null && c < cats.length(); c++) {
+                        JSONObject cat = cats.optJSONObject(c);
+                        if (ArchivedCategories.isArchived(cat)) archivedIds.add(cat.optString("id"));
+                    }
 
-            int n = results.length();
-            for (int i = 0; i < n; i++) {
-                JSONObject r = results.optJSONObject(i);
-                if (r == null) continue;
-                String title = r.optString("title", "");
-                String excerpt = r.optString("excerpt", "");
-                boolean done = r.optBoolean("done");
+                    int n = results.length();
+                    for (int i = 0; i < n; i++) {
+                        JSONObject r = results.optJSONObject(i);
+                        if (r == null) continue;
+                        String title = r.optString("title", "");
+                        String excerpt = r.optString("excerpt", "");
+                        boolean done = r.optBoolean("done");
 
-                // .search-result: full-width rows, 1px --panel-line between, 3px gaps, 18px in from the edges.
-                LinearLayout item = new LinearLayout(ctx);
-                item.setOrientation(LinearLayout.VERTICAL);
-                item.setMinimumHeight(UiStyle.dp(ctx, 44));
-                item.setPadding(UiStyle.dp(ctx, 18), UiStyle.dp(ctx, i == 0 ? 10 : 14),
-                        UiStyle.dp(ctx, 18), UiStyle.dp(ctx, i == n - 1 ? 10 : 14));
-                item.setBackground(pressedBackground(p));
+                        // .search-result: full-width rows, 1px --panel-line between, 3px gaps, 18px in from the edges.
+                        LinearLayout item = new LinearLayout(ctx);
+                        item.setOrientation(LinearLayout.VERTICAL);
+                        item.setMinimumHeight(UiStyle.dp(ctx, 44));
+                        item.setPadding(UiStyle.dp(ctx, 18), UiStyle.dp(ctx, i == 0 ? 10 : 14),
+                                UiStyle.dp(ctx, 18), UiStyle.dp(ctx, i == n - 1 ? 10 : 14));
+                        item.setBackground(pressedBackground(p));
 
-                TextView tv = new TextView(ctx);
-                tv.setText(highlightMatches(title, q, p.yellow, p.yellowInk));
-                tv.setTypeface(fonts.semiBold);
-                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-                tv.setLineSpacing(0, 1.15f);
-                tv.setTextColor(p.foreground);
-                item.addView(tv);
+                        TextView tv = new TextView(ctx);
+                        tv.setText(highlightMatches(title, q, p.yellow, p.yellowInk));
+                        tv.setTypeface(fonts.semiBold);
+                        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                        tv.setLineSpacing(0, 1.15f);
+                        tv.setTextColor(p.foreground);
+                        item.addView(tv);
 
-                if (!excerpt.isEmpty()) {
-                    TextView nv = new TextView(ctx);
-                    nv.setText(highlightMatches(excerpt.replace('\n', ' '), q, p.yellow, p.yellowInk));
-                    nv.setTypeface(fonts.regular);
-                    nv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-                    nv.setLineSpacing(0, 1.15f);
-                    nv.setTextColor(p.muted);
-                    nv.setMaxLines(2);
-                    nv.setEllipsize(TextUtils.TruncateAt.END);
-                    nv.setPadding(0, UiStyle.dp(ctx, 3), 0, 0);
-                    item.addView(nv);
-                }
+                        if (!excerpt.isEmpty()) {
+                            TextView nv = new TextView(ctx);
+                            nv.setText(highlightMatches(excerpt.replace('\n', ' '), q, p.yellow, p.yellowInk));
+                            nv.setTypeface(fonts.regular);
+                            nv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                            nv.setLineSpacing(0, 1.15f);
+                            nv.setTextColor(p.muted);
+                            nv.setMaxLines(2);
+                            nv.setEllipsize(TextUtils.TruncateAt.END);
+                            nv.setPadding(0, UiStyle.dp(ctx, 3), 0, 0);
+                            item.addView(nv);
+                        }
 
-                TextView cv = new TextView(ctx);
-                cv.setText(r.optString("categoryName", "") + " › " + r.optString("listName", "") + (done ? " · Completed" : ""));
-                cv.setTypeface(fonts.regular);
-                cv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-                cv.setTextColor(p.muted);
-                if (archivedIds.contains(r.optString("categoryId"))) {
-                    // A result from an archived category has the archive icon before its category.
-                    LinearLayout meta = new LinearLayout(ctx);
-                    meta.setOrientation(LinearLayout.HORIZONTAL);
-                    // Level with the first line when the category's name wraps, as the web's inline icon is.
-                    meta.setGravity(Gravity.TOP);
-                    meta.setPadding(0, UiStyle.dp(ctx, 3), 0, 0);
-                    NoticasIcons.IconView mark = new NoticasIcons.IconView(ctx, "archive", 14f, p.muted);
-                    mark.setContentDescription("Archived");
-                    LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 14));
-                    mlp.rightMargin = UiStyle.dp(ctx, 4);
-                    mlp.topMargin = Math.max(0, Math.round((cv.getLineHeight() - UiStyle.dp(ctx, 14)) / 2f));
-                    meta.addView(mark, mlp);
-                    meta.addView(cv);
-                    item.addView(meta);
-                } else {
-                    cv.setPadding(0, UiStyle.dp(ctx, 3), 0, 0);
-                    item.addView(cv);
-                }
+                        TextView cv = new TextView(ctx);
+                        cv.setText(r.optString("categoryName", "") + " › " + r.optString("listName", "") + (done ? " · Completed" : ""));
+                        cv.setTypeface(fonts.regular);
+                        cv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                        cv.setTextColor(p.muted);
+                        if (archivedIds.contains(r.optString("categoryId"))) {
+                            // A result from an archived category has the archive icon before its category.
+                            LinearLayout meta = new LinearLayout(ctx);
+                            meta.setOrientation(LinearLayout.HORIZONTAL);
+                            // Level with the first line when the category's name wraps, as the web's inline icon is.
+                            meta.setGravity(Gravity.TOP);
+                            meta.setPadding(0, UiStyle.dp(ctx, 3), 0, 0);
+                            NoticasIcons.IconView mark = new NoticasIcons.IconView(ctx, "archive", 14f, p.muted);
+                            mark.setContentDescription("Archived");
+                            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 14));
+                            mlp.rightMargin = UiStyle.dp(ctx, 4);
+                            mlp.topMargin = Math.max(0, Math.round((cv.getLineHeight() - UiStyle.dp(ctx, 14)) / 2f));
+                            meta.addView(mark, mlp);
+                            meta.addView(cv);
+                            item.addView(meta);
+                        } else {
+                            cv.setPadding(0, UiStyle.dp(ctx, 3), 0, 0);
+                            item.addView(cv);
+                        }
 
-                item.setOnClickListener(v -> open.accept(r));
-                if (i > 0) content.addView(divider(ctx, p.selection));
-                content.addView(item, new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            }
+                        item.setOnClickListener(v -> open.accept(r));
+                        if (i > 0) content.addView(divider(ctx, p.selection));
+                        content.addView(item, new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                    }
+                    UiStyle.applyExactText(content);
+                });
+            });
         };
 
         queryInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            @Override public void afterTextChanged(Editable s) { renderRef[0].run(); }
+            @Override public void afterTextChanged(Editable s) {
+                searchHandler.removeCallbacks(debouncedSearch);
+                if (s == null || s.toString().trim().isEmpty()) {
+                    searchGen[0]++;
+                    renderRef[0].run();
+                } else {
+                    searchHandler.postDelayed(debouncedSearch, 90);
+                }
+            }
         });
         // Enter opens the first result.
         queryInput.setOnEditorActionListener((v, actionId, ev) -> {
@@ -4073,6 +4097,8 @@ final class SettingsAndScreens {
         });
         Sounds.play("searchOpen");
         dlg.setOnDismissListener(d -> {
+            searchHandler.removeCallbacksAndMessages(null);
+            searchPool.shutdownNow();
             if (matchedQuery[0] != null) host.saveRecentSearch(matchedQuery[0]);
             Sounds.play("searchClose");
         });

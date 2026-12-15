@@ -1,9 +1,9 @@
-use crate::store::{FileStamp, LocalStore};
+use crate::store::{AccountState, FileStamp, LocalStore, ThemePrefs};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Consolidated process-global synchronization and runtime state for the Android JNI bridge.
 ///
@@ -25,7 +25,11 @@ pub struct RuntimeState {
     pub(crate) long_gate: Mutex<()>,
     pub(crate) journal: Mutex<Option<Vec<(Value, i64)>>>,
     pub(crate) store_stamp: AtomicU64,
-    pub(crate) store_cache: Mutex<Option<HashMap<PathBuf, (FileStamp, LocalStore)>>>,
+    pub(crate) store_cache: Mutex<Option<HashMap<PathBuf, (FileStamp, Arc<LocalStore>)>>>,
+    pub(crate) canonical_dirs: Mutex<Option<HashMap<PathBuf, PathBuf>>>,
+    pub(crate) theme_cache: Mutex<Option<HashMap<PathBuf, (Option<FileStamp>, ThemePrefs)>>>,
+    pub(crate) account_cache: Mutex<Option<HashMap<PathBuf, (Option<FileStamp>, Option<AccountState>)>>>,
+    pub(crate) synced_base_rev: Mutex<Option<HashMap<PathBuf, String>>>,
 
     // From sharing/ (board notices & background job throttling)
     gone_notices: Mutex<Vec<Value>>,
@@ -50,6 +54,10 @@ impl RuntimeState {
             journal: Mutex::new(None),
             store_stamp: AtomicU64::new(0),
             store_cache: Mutex::new(None),
+            canonical_dirs: Mutex::new(None),
+            theme_cache: Mutex::new(None),
+            account_cache: Mutex::new(None),
+            synced_base_rev: Mutex::new(None),
             gone_notices: Mutex::new(Vec::new()),
             last_rotation: Mutex::new(None),
             told_full: AtomicBool::new(false),

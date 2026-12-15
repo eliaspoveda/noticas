@@ -429,27 +429,32 @@ final class ShareListDialog {
     }
 
     private void confirmRemove(JSONObject person) {
-        if (category) {
-            // A category's page takes someone off at once, as the web's does.
-            try {
-                host.runShareAction(new JSONObject().put("type", "remove_category_member")
-                        .put("sharedCategoryId", sharedId).put("memberId", person.optString("id")), r -> {
-                    if (!dialog.isShowing()) return;
-                    if (!r.optBoolean("ok")) {
-                        showError(r.optString("error", "Couldn’t reach Noticas. Check your connection and try again."));
-                        return;
-                    }
-                    highlight = "";
-                    notice = "";
-                    people = null;
-                    render();
-                    loadPeople();
-                });
-            } catch (JSONException ignored) {}
-            return;
-        }
         String who = person(person.optString("name"), person.optString("email"));
         boolean pending = "pending".equals(person.optString("state"));
+        if (category) {
+            // Taking someone off the category takes every list in it from them, so it is asked first, as the web's is.
+            UiStyle.showConfirmDialog(ctx, p, fonts, "Remove this person?",
+                    pending ? "The invite to “" + listName + "” for " + person.optString("email") + " will be cancelled. They are not told."
+                            : who + " will lose access to “" + listName + "” and every list in it, and they will go from their board.",
+                    "Cancel", "Remove", true, () -> {
+                        try {
+                            host.runShareAction(new JSONObject().put("type", "remove_category_member")
+                                    .put("sharedCategoryId", sharedId).put("memberId", person.optString("id")), r -> {
+                                if (!dialog.isShowing()) return;
+                                if (!r.optBoolean("ok")) {
+                                    showError(r.optString("error", "Couldn’t reach Noticas. Check your connection and try again."));
+                                    return;
+                                }
+                                highlight = "";
+                                notice = "";
+                                people = null;
+                                render();
+                                loadPeople();
+                            });
+                        } catch (JSONException ignored) {}
+                    });
+            return;
+        }
         UiStyle.showConfirmDialog(ctx, p, fonts, "Remove this person?",
                 pending ? "The invite to “" + listName + "” for " + person.optString("email") + " will be cancelled. They are not told."
                         : who + " will lose access to “" + listName + "”, and it will go from their board. They are told that it is no longer shared with them.",

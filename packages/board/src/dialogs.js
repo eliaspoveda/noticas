@@ -1,6 +1,8 @@
 // Dialog helpers that need nothing from the board's state: sizing full-screen dialogs to the visible viewport,
 // closing a dialog from its backdrop, and the slide between account panels.
 import { easeExit } from './motion.js';
+import { button, compactDialogHTML } from './view.js';
+import { copy as t, escapeHTML as e } from './text.js';
 
 export function positionFullScreenDialog(surface) {
   const viewport = window.visualViewport;
@@ -127,4 +129,40 @@ export function animateAccountPanelNavigation(dialog, direction, outgoing) {
     motion.push(fade);
   }
   return motion;
+}
+
+/**
+ * @param {HTMLElement} host
+ * @param {{ id: string, title: string, body: string, confirmLabel: string, onConfirm: () => void,
+ *   opener?: HTMLElement | null, danger?: boolean }} question
+ *
+ * Asks on top of `host`, an open dialog, as a draft's discard is asked, so what it shows stays as it was underneath.
+ * `body` is plain text. `onConfirm` runs once the question has closed on a yes; on a no, or Escape, focus goes back
+ * to `opener`. Does nothing while `host` is already asking something.
+ */
+export function confirmOver(host, { id, title, body, confirmLabel, onConfirm, opener = null, danger = true }) {
+  if (host.querySelector(':scope > .discard-confirmation')) return;
+  const confirmation = document.createElement('dialog');
+  confirmation.className = 'discard-confirmation';
+  confirmation.setAttribute('role', 'alertdialog');
+  confirmation.setAttribute('aria-labelledby', `${id}-title`);
+  confirmation.setAttribute('aria-describedby', `${id}-description`);
+  confirmation.innerHTML = compactDialogHTML(title,
+    `<p id="${id}-description" class="dialog-description">${e(body)}</p>`,
+    `${button('dialog.keep', t.cancel, null, '', 'autofocus')}${button(`${id}.confirm`, confirmLabel, null, danger ? 'danger-text' : '')}`,
+    { titleId: `${id}-title` });
+  let confirmed = false;
+  confirmation.querySelector(`[data-action="${id}.confirm"]`)?.addEventListener('click', event => {
+    event.stopPropagation();
+    confirmed = true;
+    confirmation.close();
+  });
+  confirmation.addEventListener('close', () => {
+    confirmation.remove();
+    if (confirmed) onConfirm();
+    else opener?.focus({ preventScroll: true });
+  });
+  dismissOnBackdrop(confirmation, () => confirmation.close(), () => true);
+  host.append(confirmation);
+  confirmation.showModal();
 }

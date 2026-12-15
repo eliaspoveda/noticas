@@ -17,7 +17,7 @@ import {
 import { icon } from './icons.js';
 import { askToDiscardDraft, draftDiscardOpen } from './draft-discard.js';
 import { hasCompleted, limitMessage, partialMoveMessage, trashGaveWay } from './limit-messages.js';
-import { CATEGORY_ICONS, categoryIcon, suggestCategoryIcon } from './category-icons.js';
+import { CATEGORY_ICONS, categoryIcon, hasOwnCategoryIcon, suggestCategoryIcon } from './category-icons.js';
 import { showTaskScreen } from './task-screen.js';
 import { showNoteScreen } from './note-screen.js';
 import { cardPageSettled } from './card-page-motion.js';
@@ -2906,7 +2906,7 @@ function categoryNameDialog(id = null, returnTo) {
   const input = dialog.querySelector('#category-title');
   // The icon follows the name as it's typed until one is picked, or while an existing category has none of its own.
   const iconPicker = attachCategoryIconPicker(dialog.querySelector('.category-icon-grid'), {
-    follows: !entity || entity.icon === undefined,
+    follows: !entity || !hasOwnCategoryIcon(entity),
   });
   positioning?.track(input);
   input.focus({ preventScroll: Boolean(positioning) });

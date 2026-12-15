@@ -207,14 +207,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         return lists.get(position);
     }
 
-    int indexOfListId(String listId) {
-        if (listId == null || listId.isEmpty()) return 0;
-        for (int i = 0; i < lists.size(); i++) {
-            if (listId.equals(lists.get(i).optString("id"))) return i;
-        }
-        return 0;
-    }
-
     @Override
     public int getItemCount() {
         return lists.size();
@@ -704,8 +696,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         for (SingleListAdapter a : new ArrayList<>(liveLists)) a.rebuild();
         return c;
     }
-
-    boolean isCarrying() { return carryTaskId != null; }
 
     private Runnable cancelDrag;
 

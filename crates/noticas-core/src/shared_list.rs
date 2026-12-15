@@ -62,17 +62,6 @@ pub fn convert_shared_list_content(content: &mut Value) -> bool {
     true
 }
 
-/// 32-bit FNV-1a hash over UTF-16 code units matching `shared-lists.js:markOf`.
-pub fn mark_of(text: &str) -> String {
-    let mut mark: u32 = 2_166_136_261;
-    let mut len: usize = 0;
-    for code in text.encode_utf16() {
-        mark = (mark ^ (code as u32)).wrapping_mul(16_777_619);
-        len += 1;
-    }
-    format!("{}.{}", to_radix36(len as u64), to_radix36(mark as u64))
-}
-
 pub fn to_radix36(mut n: u64) -> String {
     if n == 0 {
         return "0".to_string();

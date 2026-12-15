@@ -908,17 +908,6 @@ final class ReminderPickerDialog {
         return stack;
     }
 
-    private static RadioButton styledRadio(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String label, int id) {
-        RadioButton rb = new RadioButton(ctx);
-        rb.setId(id);
-        rb.setText(label);
-        rb.setTypeface(fonts.regular);
-        rb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        rb.setTextColor(p.foreground);
-        rb.setMinHeight(UiStyle.dp(ctx, 44));
-        return rb;
-    }
-
     private static String formatClockTime(String hhmm, boolean is24h) {
         try {
             LocalTime t = LocalTime.parse(hhmm);

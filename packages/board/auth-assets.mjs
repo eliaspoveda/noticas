@@ -1,5 +1,3 @@
-import { cp, writeFile } from 'node:fs/promises';
-
 export const hostedAuthFields = {
   supabaseUrl: /^https:\/\/[a-z0-9]+\.supabase\.co$/,
   publishableKey: /^sb_publishable_[\w-]+$/,
@@ -46,9 +44,4 @@ export function authConfig({ supabaseUrl, publishableKey }) {
     `export const supabaseUrl = ${JSON.stringify(supabaseUrl)};`,
     `export const publishableKey = ${JSON.stringify(publishableKey)};`,
   ].join('\n') + '\n';
-}
-
-export async function copyAuthAssets(output, config) {
-  for (const [file, source] of Object.entries(authLibraries)) await cp(source, `${output}/${file}`);
-  await writeFile(`${output}/src/auth-config.js`, authConfig(config));
 }

@@ -45,10 +45,6 @@ public final class NoticasCore {
     public static native String nativeGenerateRecoveryCode(
             String storageDir, String supabaseUrl, String publishableKey);
 
-    public static native String nativeRecoverAccount(
-            String storageDir, String supabaseUrl, String publishableKey,
-            String email, String recoveryCode, String newPassword);
-
     public static native String nativeShareAction(
             String storageDir, String supabaseUrl, String publishableKey, String actionJson);
 

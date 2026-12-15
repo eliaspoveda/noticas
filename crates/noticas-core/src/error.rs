@@ -86,21 +86,6 @@ impl CoreError {
         Self::SharedList { code, message }
     }
 
-    pub fn error_name(&self) -> &'static str {
-        match self {
-            Self::WorkspaceLimit(_) => "WorkspaceLimitError",
-            Self::NewerWorkspace => "NewerWorkspaceError",
-            Self::StaleListEpoch => "StaleListEpochError",
-            Self::InvalidSharedList => "InvalidSharedListError",
-            Self::ListGrant(_) => "ListGrantError",
-            Self::SharedList { .. } => "SharedListError",
-            Self::ImageQuota { .. } => "ImageQuotaError",
-            Self::Zip(_) => "ZipError",
-            Self::GoogleTasksFile(_) => "GoogleTasksFileError",
-            Self::Crypto(_) | Self::InvalidInput(_) | Self::NotFound(_) => "Error",
-        }
-    }
-
     pub fn error_code(&self) -> Option<&str> {
         match self {
             Self::WorkspaceLimit(d) => d.code.as_deref(),

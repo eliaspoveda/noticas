@@ -1,5 +1,5 @@
 use crate::auth::{
-    auth_step_impl, generate_recovery_code_impl, recover_account_impl, sign_in_impl, sign_out_impl,
+    auth_step_impl, generate_recovery_code_impl, sign_in_impl, sign_out_impl,
     sign_up_impl,
 };
 use crate::jni_abi::{
@@ -192,26 +192,6 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeGenerat
     let url = read_jstring(env, supabase_url);
     let pk = read_jstring(env, pub_key);
     make_jstring(env, &generate_recovery_code_impl(&dir, &url, &pk))
-}
-
-#[no_mangle]
-pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeRecoverAccount(
-    env: JniEnv,
-    _cls: JClass,
-    storage_dir: JString,
-    supabase_url: JString,
-    pub_key: JString,
-    email: JString,
-    code: JString,
-    new_password: JString,
-) -> JString {
-    let dir = read_jstring(env, storage_dir);
-    let url = read_jstring(env, supabase_url);
-    let pk = read_jstring(env, pub_key);
-    let em = read_jstring(env, email);
-    let rc = read_jstring(env, code);
-    let np = read_jstring(env, new_password);
-    make_jstring(env, &recover_account_impl(&dir, &url, &pk, &em, &rc, &np))
 }
 
 #[no_mangle]

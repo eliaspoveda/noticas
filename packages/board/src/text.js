@@ -556,7 +556,7 @@ export const phrases = {
   listShortcut: (label, arrow) => `${label} (${arrow} on keyboard)`,
   completed: n => `Completed tasks (${n})`,
   deleteTitle: (kind, name) => `Delete ${kind} “${name}”?`,
-  deleteScope: (kind, lists, items) => kind === 'category' ? `This will remove the category, its ${phrases.listCount(lists)}, and ${phrases.itemCount(items)}. You can undo this deletion.` : `This will remove the list and ${phrases.itemCount(items)} inside it. You can undo this deletion.`,
+  deleteScope: (kind, lists, items) => kind === 'category' && !lists ? 'This will remove the category. You can undo this deletion.' : kind === 'category' ? `This will remove the category, its ${phrases.listCount(lists)}, and ${phrases.itemCount(items)}. You can undo this deletion.` : `This will remove the list and ${phrases.itemCount(items)} inside it. You can undo this deletion.`,
   deleted: name => `“${name}” deleted.`,
   shareTitle: list => `Share “${list}”`,
   shareTitleShared: list => `Sharing “${list}”`,

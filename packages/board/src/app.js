@@ -2456,7 +2456,7 @@ function showMenu(kind, id, trigger, point) {
       el.innerHTML = (rows ? `<div class="menu-scroll" role="none">${rows}</div>` : '')
         + `<div class="menu-pinned" role="none">${rows ? divider : ''}`
         + (showSelection ? button('category.add', t.newCategory, 'plus', '', dialogAttrs) : '')
-        + (archivedCount ? button('category.archived', p.archivedCount(archivedCount), 'archive', '', dialogAttrs) : '')
+        + (archivedCount ? button('category.archived', t.archivedCategories, 'archive', '', dialogAttrs) : '')
         + button('category.manage', t.manageCategories, 'edit', '', dialogAttrs) + '</div>';
       markOverdueMenuRows(el);
     }
@@ -2599,12 +2599,35 @@ function showMenu(kind, id, trigger, point) {
   el.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
   trackOverlayHistory();
 }
+// The category manager shows either the categories in use, with a button at its foot to the archived ones, or the
+// archived categories alone, which open, unarchive or delete.
+let managerShowsArchived = false;
+// The archived categories were reached from the manager, so Back returns to it.
+let archivedFromManager = false;
 function renderCategoryManager(focusId, action) {
   hideTooltip(categoryManager);
   categoryManagerDrag?.cancel();
   const content = categoryManager.querySelector('.category-manager-categories');
-  const active = state.categories.filter(category => !isArchivedCategory(category));
   const archived = archivedCategories(state);
+  if (managerShowsArchived) {
+    categoryManagerDrag = null;
+    content.innerHTML = archived.length
+      ? `<ol class="archived-category-rows" role="list">${archived.map(category => {
+        const { id, name } = category;
+        const attrs = `data-id="${id}"`;
+        return `<li data-managed-category="${id}">
+          <button type="button" class="managed-category-edit" data-action="category.open-archived" ${attrs} aria-label="${e(p.openName(name))}">
+            ${categoryIconHTML(category)}<span class="managed-category-name">${e(name)}</span>
+          </button>
+          ${iconButton('category.unarchive', p.unarchiveName(name), 'unarchive', attrs, t.unarchive)}
+          ${iconButton('category.delete', `Delete ${name}`, 'trash', attrs, t.delete)}</li>`;
+      }).join('')}</ol>`
+      : `<p class="dialog-description">${t.noArchivedCategories}</p>`;
+    if (categoryManager.open) observeCategoryManagerLayout();
+    if (action) (content.querySelector(`[data-managed-category="${focusId}"] [data-action="${action}"]`) || managerCloseButton()).focus();
+    return;
+  }
+  const active = state.categories.filter(category => !isArchivedCategory(category));
   const rows = active.map(category => {
     const { id, name } = category;
     const attrs = `data-id="${id}"`;
@@ -2619,22 +2642,11 @@ function renderCategoryManager(focusId, action) {
       ${active.length > 1 ? iconButton('category.archive', p.archiveName(name), 'archive', attrs, t.archiveCategory) : ''}
       ${iconButton('category.delete', `Delete ${name}`, 'trash', attrs, t.delete)}</li>`;
   });
-  // Archived categories wait at the foot: tapping one opens it, and each can be unarchived or deleted.
-  const archivedRows = archived.map(category => {
-    const { id, name } = category;
-    const attrs = `data-id="${id}"`;
-    return `<li data-managed-category="${id}">
-      <button type="button" class="managed-category-edit" data-action="category.open-archived" ${attrs} aria-label="${e(p.openName(name))}">
-        ${categoryIconHTML(category)}<span class="managed-category-name">${e(name)}</span>
-      </button>
-      ${iconButton('category.unarchive', p.unarchiveName(name), 'unarchive', attrs, t.unarchive)}
-      ${iconButton('category.delete', `Delete ${name}`, 'trash', attrs, t.delete)}</li>`;
-  });
+  // The archived categories are a step away, behind a button at the foot.
   content.innerHTML = (rows.length ? `<ol class="managed-categories" role="list">${rows.join('')}</ol>`
     : `<p class="dialog-description">${t.noCategoriesToEdit}</p>`)
-    + (archivedRows.length ? `<section class="archived-categories" aria-labelledby="archived-categories-title">
-        <h3 id="archived-categories-title" class="archived-categories-title" tabindex="-1">${t.archivedCategories}</h3>
-        <ol class="archived-category-rows" role="list">${archivedRows.join('')}</ol></section>` : '');
+    + (archived.length ? `<button type="button" class="archived-categories-link" data-action="category.archived-view" aria-haspopup="dialog">
+        ${icon('archive')}<span>${t.archivedCategoriesTitle}</span>${icon('chevron-right')}</button>` : '');
   const list = content.querySelector('.managed-categories');
   categoryManagerDrag = list ? attachCategoryDrag({
     ...dragFeedback, list, dialog: categoryManager, onDrop: moveCategory,
@@ -2675,16 +2687,9 @@ function manageCategories({ slideUp = false, archived = false } = {}) {
     categoryDialogPosition.prepare();
     categoryManager.toggleAttribute('data-slide-up', Boolean(slideUp && fullScreenManager()));
   }
-  categoryManager.innerHTML = compactDialogHTML(t.manageCategories, `
-    ${storageWarningHTML('category-manager-warning')}
-    <div class="category-manager-categories"></div>
-    <p class="sr-only" id="category-manager-drag-help">${t.categoryMoveHelp}</p>
-    <div class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>`,
-  button('category.add', t.newCategory, 'plus', 'secondary-button category-manager-add', 'aria-haspopup="dialog"')
-    + button('category.manage-close', t.done, null, 'primary-button'),
-  { wide: true, titleId: 'category-manager-title', headerBack: fromSettings, headerClose: !fromSettings, closeAction: 'category.manage-close' });
-  if (fromSettings) categoryManager.querySelector('[data-action="dialog.back"]').onclick = () => returnToSettingsFromCategoryManager();
-  renderCategoryManager();
+  managerShowsArchived = archived;
+  archivedFromManager = false;
+  renderCategoryManagerShell();
   refreshStatus();
   categoryManager.showModal();
   observeCategoryManagerLayout();
@@ -2696,12 +2701,40 @@ function manageCategories({ slideUp = false, archived = false } = {}) {
     });
   } else if (!fromSettings && fullScreenManager()) playSound('bladeOpen');
   toasts.render();
-  const archivedTitle = archived && categoryManager.querySelector('#archived-categories-title');
-  if (archivedTitle) {
-    archivedTitle.focus({ preventScroll: true });
-    archivedTitle.scrollIntoView({ block: 'start' });
-  } else categoryManager.querySelector('#category-manager-title').focus({ preventScroll: true });
+  categoryManager.querySelector('#category-manager-title').focus({ preventScroll: true });
   trackOverlayHistory();
+}
+// The manager's frame: its title, its header's Back or Close, and its footer, for the view it shows.
+function renderCategoryManagerShell() {
+  const fromSettings = categoryManagerFromSettings();
+  const back = managerShowsArchived ? archivedFromManager || fromSettings : fromSettings;
+  categoryManager.innerHTML = compactDialogHTML(managerShowsArchived ? t.archivedCategoriesTitle : t.manageCategories, `
+    ${managerShowsArchived ? '' : storageWarningHTML('category-manager-warning')}
+    <div class="category-manager-categories"></div>
+    <p class="sr-only" id="category-manager-drag-help">${t.categoryMoveHelp}</p>
+    <div class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>`,
+  (managerShowsArchived ? '' : button('category.add', t.newCategory, 'plus', 'secondary-button category-manager-add', 'aria-haspopup="dialog"'))
+    + button('category.manage-close', t.done, null, 'primary-button'),
+  { wide: true, titleId: 'category-manager-title', headerBack: back, headerClose: !back, closeAction: 'category.manage-close' });
+  const backButton = categoryManager.querySelector('[data-action="dialog.back"]');
+  if (backButton) {
+    backButton.onclick = managerShowsArchived && archivedFromManager
+      ? () => switchCategoryManagerView(false) : () => returnToSettingsFromCategoryManager();
+  }
+  renderCategoryManager();
+}
+// Manage categories and its archived categories swap in place, inside the one dialog.
+function switchCategoryManagerView(archived) {
+  if (!categoryManager.open) return;
+  categoryManagerDrag?.cancel();
+  managerShowsArchived = archived;
+  archivedFromManager = archived;
+  renderCategoryManagerShell();
+  refreshStatus();
+  if (categoryManager.open) observeCategoryManagerLayout();
+  const focus = archived ? categoryManager.querySelector('#category-manager-title')
+    : categoryManager.querySelector('[data-action="category.archived-view"]') || categoryManager.querySelector('#category-manager-title');
+  focus.focus({ preventScroll: true });
 }
 function returnToSettingsFromCategoryManager() {
   if (!categoryManager.open || !categoryManagerFromSettings()) return;
@@ -6108,6 +6141,7 @@ document.addEventListener('click', event => {
       break;
     case 'category.manage': manageCategories(); break;
     case 'category.archived': manageCategories({ archived: true }); break;
+    case 'category.archived-view': switchCategoryManagerView(true); break;
     case 'category.archive': archiveCategory(id); break;
     case 'category.unarchive': closeMenu(false); unarchiveCategory(id); break;
     case 'category.undo-archive': undoArchive(toasts.forTarget(target)); break;

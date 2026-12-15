@@ -19,6 +19,7 @@ export const copy = {
   categories: 'Categories', resizeSidebar: 'Sidebar width', moveToCategory: 'Move to category',
   manageCategories: 'Manage categories', categoryOptions: 'Category options', categoryIcon: 'Icon',
   archiveCategory: 'Archive category', unarchive: 'Unarchive', archivedCategories: 'Archived',
+  archivedCategoriesTitle: 'Archived categories', noArchivedCategories: 'No archived categories.',
   categoryArchivedBanner: 'Archived. Reminders here won’t go off until you unarchive it.',
   categoryIcons: {
     home: 'Home', briefcase: 'Briefcase', cart: 'Shopping cart', book: 'Book', idea: 'Light bulb', star: 'Star',
@@ -564,7 +565,6 @@ export const phrases = {
   deleted: name => `“${name}” deleted.`,
   archived: (name, reminders) => `“${name}” archived. ${reminders ? `${reminders === 1 ? '1 reminder' : `${reminders} reminders`} won’t go off while it’s archived. ` : ''}Find it in Manage categories.`,
   unarchived: name => `“${name}” unarchived.`,
-  archivedCount: n => `Archived (${n})`,
   archiveName: name => `Archive ${name}`, unarchiveName: name => `Unarchive ${name}`, openName: name => `Open ${name}`,
   shareTitle: list => `Share “${list}”`,
   shareTitleShared: list => `Sharing “${list}”`,

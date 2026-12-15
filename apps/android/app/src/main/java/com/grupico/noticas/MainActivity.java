@@ -130,8 +130,6 @@ public final class MainActivity extends Activity
     private RecyclerView boardRecycler;
     private LinearLayout emptyCategoryView;
     private LinearLayout noticeBanner;
-    // The strip over an archived category's lists, with Unarchive (.archived-banner).
-    private LinearLayout archivedBanner;
     private ToastStack toasts;
     private String noticeKey = "";
     private FrameLayout fabView;
@@ -764,13 +762,6 @@ public final class MainActivity extends Activity
         tblp.topMargin = UiStyle.dp(this, 5);
         boardColumn.addView(listTabBar, tblp);
 
-        archivedBanner = new LinearLayout(this);
-        archivedBanner.setOrientation(LinearLayout.HORIZONTAL);
-        archivedBanner.setGravity(Gravity.CENTER_VERTICAL);
-        archivedBanner.setVisibility(View.GONE);
-        boardColumn.addView(archivedBanner, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
         // Main board area: horizontal list pager (phone) or side-by-side columns (tablet) + empty state
         boardArea = new FrameLayout(this);
         boardRecycler = new RecyclerView(this) {
@@ -1000,7 +991,7 @@ public final class MainActivity extends Activity
 
         // Rebuild top bar for phone vs tablet
         buildTopBar(tabletMode, shownCats, activeCatId, activeCatName);
-        bindArchivedBanner(activeCat);
+        refreshNotices();
 
         // Attach/detach PagerSnapHelper based on phone vs tablet mode
         if (!tabletMode && !snapAttached) {
@@ -1106,48 +1097,6 @@ public final class MainActivity extends Activity
         noteFabView.setVisibility(fabView.getVisibility());
 
         applyCurrentInsets();
-    }
-
-    /** An archived category's lists sit under a strip that says so, with Unarchive (view.js categoryPanelHTML). */
-    private void bindArchivedBanner(JSONObject category) {
-        if (archivedBanner == null) return;
-        if (!ArchivedCategories.isArchived(category)) {
-            archivedBanner.setVisibility(View.GONE);
-            archivedBanner.removeAllViews();
-            return;
-        }
-        String id = category.optString("id");
-        archivedBanner.removeAllViews();
-        archivedBanner.setBackgroundColor(palette.selection);
-        archivedBanner.setPadding(UiStyle.dp(this, 16), UiStyle.dp(this, 6), UiStyle.dp(this, 8), UiStyle.dp(this, 6));
-        NoticasIcons.IconView icon = new NoticasIcons.IconView(this, "archive", 18f, palette.muted);
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(this, 18), UiStyle.dp(this, 18));
-        ilp.rightMargin = UiStyle.dp(this, 10);
-        archivedBanner.addView(icon, ilp);
-        TextView text = new TextView(this);
-        text.setText("Archived. Reminders here won’t go off until you unarchive it.");
-        text.setTypeface(fonts.regular);
-        text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        text.setTextColor(palette.muted);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tlp.rightMargin = UiStyle.dp(this, 10);
-        archivedBanner.addView(text, tlp);
-        TextView unarchive = new TextView(this);
-        unarchive.setText("Unarchive");
-        unarchive.setTypeface(fonts.semiBold);
-        unarchive.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        unarchive.setTextColor(palette.foreground);
-        unarchive.setGravity(Gravity.CENTER);
-        unarchive.setPadding(UiStyle.dp(this, 14), 0, UiStyle.dp(this, 14), 0);
-        unarchive.setBackground(UiStyle.sharpBox(0, (palette.foreground & 0x00FFFFFF) | 0x66000000, UiStyle.dp(this, 1)));
-        unarchive.setOnClickListener(v -> {
-            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            try {
-                dispatch(new JSONObject().put("type", "category.unarchive").put("id", id));
-            } catch (JSONException ignored) {}
-        });
-        archivedBanner.addView(unarchive, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(this, 36)));
-        archivedBanner.setVisibility(View.VISIBLE);
     }
 
     private void buildTopBar(boolean tabletMode, JSONArray cats, String activeCatId, String activeCatName) {
@@ -1392,6 +1341,15 @@ public final class MainActivity extends Activity
                     "You can change this anytime in Settings.",
                     new String[]{"Turn on", "Keep off"},
                     new Runnable[]{() -> answerSoundPrompt(true), () -> answerSoundPrompt(false)}, null);
+        } else if (ArchivedCategories.isArchived(currentCategory)) {
+            // An archived category says so in the last of the notices that take turns, with Unarchive (#archived-banner).
+            String id = currentCategory.optString("id");
+            bindNotice("archived", "archive", null, "Archived. Reminders here won’t go off until you unarchive it.", null,
+                    new String[]{"Unarchive"}, new Runnable[]{() -> {
+                        try {
+                            dispatch(new JSONObject().put("type", "category.unarchive").put("id", id));
+                        } catch (JSONException ignored) {}
+                    }}, null);
         } else {
             hideNotice();
         }
@@ -2089,7 +2047,7 @@ public final class MainActivity extends Activity
         PopoverMenus.showCategoryOverflowMenu(
                 anchor, overflowCategories, palette, fonts, System.currentTimeMillis(),
                 this::onSelectCategory, this::onManageCategories, archived,
-                () -> SettingsAndScreens.showCategoryManagerSlideUp(this, this, true));
+                () -> SettingsAndScreens.showArchivedCategories(this, this, null));
     }
 
     @Override

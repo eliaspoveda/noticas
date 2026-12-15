@@ -71,10 +71,9 @@ function categoryNavigationHTML(state, cat, loading = false) {
         ${categoryIconHTML(category)}<span class="category-name" data-label="${label}">${label}</span>${archived ? `<span class="sr-only">, ${t.searchArchived}</span>` : ''}
       </span></button>`;
   }).join('');
-  const archivedCount = archivedCategories(state).length;
-  // A quiet row under the categories leads to the archived ones in Manage categories.
-  const archivedRow = archivedCount ? `<button type="button" id="desktop-category-archived" class="category-archived-row" data-action="category.archived"
-      aria-haspopup="dialog" aria-label="${e(p.archivedCount(archivedCount))}" data-tooltip="${e(p.archivedCount(archivedCount))}"><span class="category-tab-content">${icon('archive')}<span class="category-name" aria-hidden="true">${e(p.archivedCount(archivedCount))}</span></span></button>` : '';
+  // A quiet row just above Settings opens the archived categories, when there are any.
+  const archivedRow = archivedCategories(state).length ? `<button type="button" id="desktop-category-archived" class="category-archived-row" data-action="category.archived"
+      aria-haspopup="dialog" data-tooltip="${t.archivedCategoriesTitle}">${icon('archive')}<span>${t.archivedCategories}</span></button>` : '';
   const dialogAttrs = 'aria-haspopup="dialog" aria-controls="editor"';
   const pickerAttrs = 'class="category-picker-control" data-action="category.picker" aria-haspopup="menu" aria-expanded="false"';
   // On phones a shared category says so with the people icon before its name, which opens who it is shared with. It
@@ -114,8 +113,8 @@ function categoryNavigationHTML(state, cat, loading = false) {
           aria-label="${t.newCategory}" aria-haspopup="dialog"><span class="category-tab-content">${icon('plus')}<span class="category-name" aria-hidden="true">${t.newCategory}</span></span></button>
         ${iconButton('category.manage', t.manageCategories, 'edit', 'id="desktop-category-manage" aria-haspopup="dialog"')}
       </div>
-      ${archivedRow}
     </div>
+    ${archivedRow}
     ${iconButton('settings', t.settings, 'gear', dialogAttrs)}
   </div>`;
 }
@@ -465,6 +464,10 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
           ${button('notificationPrompt.enable', t.notificationPromptAction, null, 'banner-action', 'aria-describedby="notification-prompt-text"')}
           ${iconButton('notificationPrompt.dismiss', t.dismissNotificationPrompt, 'close', 'aria-describedby="notification-prompt-text"')}
         </div>
+        ${isArchivedCategory(cat) && !loading ? `<div id="archived-banner" class="banner" role="note">
+          ${icon('archive')}<span id="archived-banner-text">${t.categoryArchivedBanner}</span>
+          ${button('category.unarchive', t.unarchive, null, 'banner-action', `data-id="${cat.id}" aria-describedby="archived-banner-text"`)}
+        </div>` : ''}
       </div>
       <div id="share-invite" class="banner banner-question banner-raised" role="note" tabindex="-1" hidden>
         <span id="share-invite-text"></span>
@@ -472,10 +475,6 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
         ${button('shareInvite.decline', t.inviteDecline, null, 'banner-action', 'aria-describedby="share-invite-text"')}
         ${button('shareInvite.show', t.inviteShow, null, 'banner-action', 'aria-describedby="share-invite-text" hidden')}
       </div>
-      ${isArchivedCategory(cat) && !loading ? `<div class="archived-banner" role="note">
-        ${icon('archive')}<span id="archived-banner-text">${t.categoryArchivedBanner}</span>
-        ${button('category.unarchive', t.unarchive, null, 'banner-action', `data-id="${cat.id}" aria-describedby="archived-banner-text"`)}
-      </div>` : ''}
       ${hasLists ? listNavigationHTML(cat.lists) : ''}
       <div id="board" class="board ${!hasLists && (loading || !cat) ? 'board-empty' : ''}" role="region" aria-label="${e(cat?.name || 'Your')} lists"
         tabindex="0"${loading ? ' aria-busy="true"' : ''}>

@@ -2889,6 +2889,13 @@ dialog.account-panel-dialog[open].dialog-closing {
    a header control instead. */
 #category-manager:not([data-full-screen],.account-panel-dialog) .compact-dialog-heading { display:block; padding:0 }
 #category-manager:not([data-full-screen],.account-panel-dialog) .compact-dialog-heading>h2 { padding:var(--space-4) var(--space-4) var(--space-3); font-weight:700 }
+/* The archived categories, reached from the manager, lead back to it with Back beside their title. */
+#category-manager:not([data-full-screen],.account-panel-dialog) .compact-dialog-heading:has(>[data-dialog-control="back"]) {
+  display:flex; align-items:center; gap:0; padding:var(--space-2) var(--space-4) 0 var(--space-2)
+}
+#category-manager:not([data-full-screen],.account-panel-dialog) .compact-dialog-heading:has(>[data-dialog-control="back"])>h2 {
+  padding:var(--space-2) var(--space-2) var(--space-3) 0
+}
 #category-manager:not([data-full-screen],.account-panel-dialog) [data-dialog-control="close"],
 #category-manager:is([data-full-screen],.account-panel-dialog) .dialog-actions>[data-action="category.manage-close"] { display:none }
 /* On phones it's a screen of its own: the whole viewport. Holding a category icon on the bottom bar slides it up from
@@ -4308,8 +4315,23 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   :root:not([data-platform="android"]) .category-navigation {
     --sidebar-header-after:calc((var(--list-add-row-height) - var(--sidebar-control-size)) / 2 - var(--space-1));
     flex:1; min-height:0; display:grid; align-items:center; gap:var(--space-1);
-    grid-template:"search" auto "tabs" minmax(0,1fr) "settings" auto / minmax(0,1fr)
+    grid-template:"search" auto "tabs" minmax(0,1fr) "archived" auto "settings" auto / minmax(0,1fr)
   }
+  /* Archived sits just above Settings, laid out as Settings is but smaller and quieter: archived categories are
+     reached now and then, not every day. */
+  :root:not([data-platform="android"]) .category-navigation>.category-archived-row {
+    grid-area:archived; display:grid; grid-template-columns:var(--sidebar-control-size) minmax(0,1fr); align-items:center;
+    justify-items:start; min-height:32px; padding:0; color:var(--subtle); font-size:var(--text-sm); text-align:start;
+    transition:color var(--duration-medium) ease
+  }
+  :root:not([data-platform="android"]) .category-archived-row>svg { width:16px; height:16px; justify-self:center }
+  :root:not([data-platform="android"]) .category-archived-row>span {
+    max-width:100%; padding-inline-end:var(--space-2-5); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+    translate:0 1px; transition:opacity var(--duration-medium) ease
+  }
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-archived-row>span { opacity:0 }
+  :root:not([data-platform="android"]):not([data-sidebar="collapsed"]) .category-archived-row { --tooltip:none }
+  .mouse-hover .category-navigation>.category-archived-row:hover,.category-navigation>.category-archived-row:active { --hover-highlight-opacity:1; color:var(--ink) }
   :root:not([data-platform="android"]) .category-actions { display:contents }
   /* The header sits level with the lists' titles: a 40px row centred in their 60px header. The first category is
      centred on a list's Add task row, which follows its title at once (.list-head>.task-add-button), so the margin
@@ -4761,28 +4783,20 @@ body.picture-dragging, body.picture-dragging * { cursor:grabbing !important }
 .share-delete { margin-inline-end:auto }
 
 /* Archived categories. One shows in the sidebar or the bar only while it is open, at the end, quieter than the rest.
-   Its board carries a strip that says so, with Unarchive, above the lists: a note to read, not one of the floating
-   notices that take turns. The sidebar's Archived row sits under the categories, as quiet as New category, and
-   Manage categories lists them at its foot. */
+   Its board carries a floating notice that says so, with Unarchive, the last of the notices that take turns. The
+   archived categories have a panel of their own, reached from the sidebar's Archived row and from Manage categories. */
 .category-tab-archived .category-name,.category-tab-archived .category-icon { opacity:.7 }
 .category-bar-tab-archived .category-icon { opacity:.6 }
-.archived-banner {
-  display:flex; flex:none; align-items:center; gap:var(--space-1) var(--space-3); flex-wrap:wrap;
-  margin-block-end:var(--space-2); padding:var(--space-1) var(--space-1-5) var(--space-1) var(--list-inset, var(--space-3));
-  background:var(--hover); color:var(--muted); font-size:var(--text-sm); line-height:1.4
+/* The sidebar's Archived row lives only in the desktop sidebar, above Settings. */
+.category-archived-row { display:none }
+/* Manage categories leads to the archived categories from a quiet row at its foot. */
+.archived-categories-link {
+  display:flex; align-items:center; gap:var(--space-2); width:100%; min-height:44px; margin-top:var(--space-3);
+  padding:0 var(--space-2); border-top:1px solid var(--line); color:var(--muted); font-size:var(--text-sm); text-align:start
 }
-.archived-banner>svg { flex:none; inline-size:18px; block-size:18px }
-.archived-banner>span { flex:1 1 16em; padding-block:var(--space-1-5); text-wrap:pretty }
-.archived-banner>.banner-action { color:var(--ink) }
-.category-archived-row {
-  display:flex; flex:none; min-width:var(--control-lg); margin-top:var(--space-1); padding:0 1px; color:var(--subtle);
-  font-size:var(--text-md); font-weight:500; white-space:nowrap; text-align:start; transition:color var(--duration-medium) ease
-}
-.category-archived-row .category-tab-content { flex:1; padding-inline:var(--list-inset) }
-.category-archived-row svg { width:18px; height:18px }
-.mouse-hover .category-archived-row:hover,.category-archived-row:active { --hover-highlight-opacity:1; color:var(--ink) }
-.archived-categories { margin-top:var(--space-4); padding-top:var(--space-3); border-top:1px solid var(--line) }
-.archived-categories-title { margin:0 0 var(--space-2); font-size:var(--text-md); font-weight:600; outline:none }
+.archived-categories-link>span { flex:1 }
+.archived-categories-link>svg { flex:none; width:18px; height:18px }
+.mouse-hover .archived-categories-link:hover,.archived-categories-link:active { --hover-highlight-opacity:1; color:var(--ink) }
 .archived-category-rows { margin:0; padding:0; list-style:none }
 .archived-category-rows li {
   display:flex; align-items:center; gap:var(--space-2); min-height:52px; padding:var(--space-1-5) 0; border-top:1px solid var(--line)

@@ -3364,11 +3364,13 @@ final class SettingsAndScreens {
         root.addView(title);
 
         final int bodyMax = UiStyle.dp(ctx, 390);
+        // The body never pushes the actions under the keyboard: bodyCap is lowered to what fits above it (below).
+        final int[] bodyCap = {bodyMax};
         ScrollView bodyScroll = new ScrollView(ctx) {
             @Override
             protected void onMeasure(int widthSpec, int heightSpec) {
                 int avail = MeasureSpec.getSize(heightSpec);
-                int cap = MeasureSpec.getMode(heightSpec) == MeasureSpec.UNSPECIFIED ? bodyMax : Math.min(bodyMax, avail);
+                int cap = MeasureSpec.getMode(heightSpec) == MeasureSpec.UNSPECIFIED ? bodyCap[0] : Math.min(bodyCap[0], avail);
                 super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST));
             }
         };
@@ -3530,6 +3532,23 @@ final class SettingsAndScreens {
             w.setDimAmount(0.45f);
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
                     | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            // With the keyboard up, the icons scroll in what is left between the name and the actions, so Cancel and
+            // Create stay in view a gap above the keyboard, as the web's dialog does.
+            final View decor = w.getDecorView();
+            final android.graphics.Rect visible = new android.graphics.Rect();
+            final int[] onScreen = new int[2];
+            final int keyboardGap = UiStyle.dp(ctx, 13);
+            final int minBody = UiStyle.dp(ctx, 120);
+            decor.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+                if (!root.isLaidOut()) return;
+                decor.getWindowVisibleDisplayFrame(visible);
+                root.getLocationOnScreen(onScreen);
+                int room = visible.bottom - keyboardGap - onScreen[1] - (root.getHeight() - bodyScroll.getHeight());
+                int cap = Math.max(minBody, Math.min(bodyMax, room));
+                if (cap == bodyCap[0]) return;
+                bodyCap[0] = cap;
+                bodyScroll.requestLayout();
+            });
         }
         // Cancel, Back or a tap outside closes it, asking first when a new category's name was typed.
         final boolean[] confirming = {false};

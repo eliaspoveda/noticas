@@ -3307,8 +3307,9 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
 .banner>span:has(>strong) { color:var(--muted) }
 .banner>span>.banner-line { display:block }
 .banner>span>strong { display:block; margin-block-end:var(--space-1); color:var(--ink); font-size:var(--text-lg); font-weight:600; line-height:1.3 }
-/* An icon says what the banner is about. */
-.banner>svg { flex-shrink:0; inline-size:20px; block-size:20px; color:var(--accent-text) }
+/* A titled banner's icon leads its title, and what it means starts below the icon, at the banner's edge. */
+.banner>span>strong:has(>svg) { display:flex; align-items:center; gap:var(--space-2) }
+.banner>span>strong>svg { flex:none; inline-size:20px; block-size:20px; color:var(--accent-text) }
 .banner>.icon-button { flex-shrink:0; align-self:stretch }
 .banner-action {
   min-height:var(--control-sm); padding:var(--space-1) var(--space-3-5); border-radius:0;
@@ -3564,13 +3565,9 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .banner:has(>.icon-button)>span { grid-column:1 }
   .banner>.banner-action { grid-column:1; justify-self:start; min-height:var(--control-md); margin-block:0 var(--space-4) }
   .banner>.icon-button { grid-column:2; grid-row:1; align-self:start; width:var(--control-xl); height:var(--control-xl) }
-  /* A question's two answers sit side by side; its icon stands beside the words and the answers, in a column of its
-     own. */
+  /* A question's two answers sit side by side. */
   .banner-question { grid-template-columns:auto auto 1fr; column-gap:var(--space-3) }
   .banner-question>.banner-action { grid-column:auto }
-  .banner-question:has(>svg) { grid-template-columns:auto auto auto 1fr }
-  .banner>svg { grid-column:1; grid-row:1 / span 2; align-self:start; margin-block-start:var(--space-3) }
-  .banner:has(>svg)>span { grid-column:2 / -1 }
   /* On phones the invite spans the board below the list tabs. */
   #share-invite:not([hidden]) { left:var(--board-gutter); right:var(--board-gutter); inline-size:auto; max-inline-size:none }
   .category-panel:has(>.list-navigation)>#share-invite { top:calc(var(--space-1) + 44px + var(--space-3)) }
@@ -4317,21 +4314,8 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
     flex:1; min-height:0; display:grid; align-items:center; gap:var(--space-1);
     grid-template:"search" auto "tabs" minmax(0,1fr) "archived" auto "settings" auto / minmax(0,1fr)
   }
-  /* Archived sits just above Settings, laid out as Settings is but smaller and quieter: archived categories are
-     reached now and then, not every day. */
-  :root:not([data-platform="android"]) .category-navigation>.category-archived-row {
-    grid-area:archived; display:grid; grid-template-columns:var(--sidebar-control-size) minmax(0,1fr); align-items:center;
-    justify-items:start; min-height:32px; padding:0; color:var(--subtle); font-size:var(--text-sm); text-align:start;
-    transition:color var(--duration-medium) ease
-  }
-  :root:not([data-platform="android"]) .category-archived-row>svg { width:16px; height:16px; justify-self:center }
-  :root:not([data-platform="android"]) .category-archived-row>span {
-    max-width:100%; padding-inline-end:var(--space-2-5); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
-    translate:0 1px; transition:opacity var(--duration-medium) ease
-  }
-  :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-archived-row>span { opacity:0 }
-  :root:not([data-platform="android"]):not([data-sidebar="collapsed"]) .category-archived-row { --tooltip:none }
-  .mouse-hover .category-navigation>.category-archived-row:hover,.category-navigation>.category-archived-row:active { --hover-highlight-opacity:1; color:var(--ink) }
+  /* Archived sits just above Settings, a row like New category's: as quiet, its name shown the same way. */
+  :root:not([data-platform="android"]) .category-navigation>.category-archived-row { grid-area:archived; display:flex }
   :root:not([data-platform="android"]) .category-actions { display:contents }
   /* The header sits level with the lists' titles: a 40px row centred in their 60px header. The first category is
      centred on a list's Add task row, which follows its title at once (.list-head>.task-add-button), so the margin

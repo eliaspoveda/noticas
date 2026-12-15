@@ -1411,7 +1411,8 @@ public final class MainActivity extends Activity
         noticeBanner.removeAllViews();
         noticeBanner.setBackground(UiStyle.sharpBox(palette.card, palette.selection, UiStyle.dp(this, 1)));
         noticeBanner.setPadding(UiStyle.dp(this, 16), 0, UiStyle.dp(this, 16), 0);
-        if (icon != null) {
+        // A titled banner's icon leads its title; what it means starts below the icon, at the banner's edge.
+        if (icon != null && title == null) {
             NoticasIcons.IconView iv = new NoticasIcons.IconView(this, icon, 20f, palette.accentText);
             LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(this, 20), UiStyle.dp(this, 20));
             ilp.topMargin = UiStyle.dp(this, 12);
@@ -1433,7 +1434,19 @@ public final class MainActivity extends Activity
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             tlp.bottomMargin = UiStyle.dp(this, 4);
-            words.addView(tv, tlp);
+            if (icon != null) {
+                LinearLayout titleRow = new LinearLayout(this);
+                titleRow.setOrientation(LinearLayout.HORIZONTAL);
+                titleRow.setGravity(Gravity.CENTER_VERTICAL);
+                NoticasIcons.IconView iv = new NoticasIcons.IconView(this, icon, 20f, palette.accentText);
+                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(this, 20), UiStyle.dp(this, 20));
+                ilp.rightMargin = UiStyle.dp(this, 8);
+                titleRow.addView(iv, ilp);
+                titleRow.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                words.addView(titleRow, tlp);
+            } else {
+                words.addView(tv, tlp);
+            }
         }
         TextView body = new TextView(this);
         body.setText(line != null ? text + "\n" + line : text);

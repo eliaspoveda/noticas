@@ -81,6 +81,37 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 cat.icon = Some(icon.to_string());
             }
         }
+        "category.archive" => {
+            let id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let idx = next
+                .categories
+                .iter()
+                .position(|c| c.id == id)
+                .ok_or_else(|| CoreError::NotFound("Category not found.".to_string()))?;
+            if !is_archived_category(&next.categories[idx]) {
+                if !next.categories.iter().enumerate().any(|(i, c)| i != idx && !is_archived_category(c)) {
+                    return Err(CoreError::InvalidInput(
+                        "Keep at least one category that isn’t archived.".to_string(),
+                    ));
+                }
+                next.categories[idx].archived_at = Some(now_ms);
+                // The open category, archived, gives way to the one beside it among those still shown.
+                if next.selected_id.as_deref() == Some(id) {
+                    let after = next.categories[idx + 1..].iter().find(|c| !is_archived_category(c));
+                    let before = next.categories[..idx].iter().rev().find(|c| !is_archived_category(c));
+                    next.selected_id = after.or(before).map(|c| c.id.clone());
+                }
+            }
+        }
+        "category.unarchive" => {
+            let id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let cat = next
+                .categories
+                .iter_mut()
+                .find(|c| c.id == id)
+                .ok_or_else(|| CoreError::NotFound("Category not found.".to_string()))?;
+            cat.archived_at = None;
+        }
         "category.move" => {
             let id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
             let from = next
@@ -123,7 +154,9 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                     "Cannot delete a shared category or a category holding a shared list.".to_string(),
                 ));
             }
-            let removed = next.categories.remove(idx);
+            let mut removed = next.categories.remove(idx);
+            // A deleted category comes back from the trash as one in use.
+            removed.archived_at = None;
             let entity = serde_json::to_value(&removed)
                 .map_err(|_| CoreError::InvalidInput("Serialize failed.".to_string()))?;
             next.trash.push(TrashEntry {
@@ -139,7 +172,12 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 ..Default::default()
             });
             if next.selected_id.as_deref() == Some(id) {
-                next.selected_id = next.categories.first().map(|c| c.id.clone());
+                next.selected_id = next
+                    .categories
+                    .iter()
+                    .find(|c| !is_archived_category(c))
+                    .or(next.categories.first())
+                    .map(|c| c.id.clone());
             }
         }
         "list.add" => {
@@ -867,8 +905,9 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             }
             match entry.kind.as_str() {
                 "category" => {
-                    let cat: Category = serde_json::from_value(entry.entity)
+                    let mut cat: Category = serde_json::from_value(entry.entity)
                         .map_err(|_| CoreError::InvalidInput("Invalid trash category.".to_string()))?;
+                    cat.archived_at = None;
                     let mut index = entry.index as isize;
                     for later in &mut next.trash[entry_idx..] {
                         if later.kind == "category" {

@@ -1129,7 +1129,8 @@ pub fn merge_workspace(
                 let prev = before.and_then(|b| b.fields.get(&field));
                 let curr = fd.fields.get(&field);
                 let lat = fc.fields.get(&field);
-                let merged_val = if field == "created" || field == "edited" || field == "completedOrder" {
+                // When a category was archived merges like a note's times: the later stands, and nobody is asked.
+                let merged_val = if field == "created" || field == "edited" || field == "completedOrder" || field == "archivedAt" {
                     merge_stamp(prev, curr, lat)
                 } else if pointer {
                     if fd.kind == "category" && field == "sharedCategory" {

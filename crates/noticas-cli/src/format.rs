@@ -1,5 +1,5 @@
 use noticas_core::model::{
-    in_shared_category, is_note, is_shared_category, is_shared_list, item_name,
+    in_shared_category, is_archived_category, is_note, is_shared_category, is_shared_list, item_name,
     sort_order_of, sorted_task_groups, Category, Item, List, Workspace,
 };
 use noticas_core::reminders::epoch_ms_to_ymd_hm;
@@ -28,6 +28,8 @@ pub const USAGES: &[&str] = &[
     "category add <name> [--icon <icon>]",
     "category edit <id> [--name <name>] [--icon <icon>]",
     "category move <id> (--before <id> | --after <id> | --first | --last)",
+    "category archive <id>",
+    "category unarchive <id>",
     "category delete <id>",
     "list add <category> <name>",
     "list edit <id> [--name <name>] [--sort manual|name|reminder]",
@@ -524,6 +526,10 @@ pub fn describe_category(
     obj.insert("name".to_string(), Value::String(cat.name.clone()));
     if let Some(ref icon) = cat.icon {
         obj.insert("icon".to_string(), Value::String(icon.clone()));
+    }
+    // An archived category is out of sight in the app, and its reminders don't go off until it is unarchived.
+    if is_archived_category(cat) {
+        obj.insert("archived".to_string(), Value::Bool(true));
     }
     if is_shared_category(cat) {
         let mut sh = Map::new();

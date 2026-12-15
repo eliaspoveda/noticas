@@ -588,7 +588,7 @@ pub fn execute(state: &Workspace, argv: &[String], ctx: &mut ExecContext) -> Res
         String::new()
     };
     let (cmd, rest): (&str, &[String]) = match two.as_str() {
-        "category add" | "category edit" | "category move" | "category delete"
+        "category add" | "category edit" | "category move" | "category archive" | "category unarchive" | "category delete"
         | "list add" | "list edit" | "list move" | "list delete" | "list clear-completed"
         | "task add" | "task edit" | "task done" | "task reopen" | "task remind" | "task move"
         | "task delete" | "task to-note" | "note add" | "note edit" | "note move" | "note delete"
@@ -953,6 +953,27 @@ pub fn execute(state: &Workspace, argv: &[String], ctx: &mut ExecContext) -> Res
                 }
             }
             let next = apply_preserving_selection(state, &Value::Object(act), now)?;
+            Ok(ExecResult {
+                state: next,
+                output: json!({ "ok": true }),
+                changed: true,
+            })
+        }
+        "category archive" | "category unarchive" => {
+            let p = parse_args(rest, &[], &[], usage)?;
+            if p.positionals.len() != 1 {
+                return Err(format!("Usage: noticas {usage}"));
+            }
+            let r = resolve_ref(&p.positionals[0], &ctx.names)?;
+            let (cid, _) = pick(&all_cats, r, "category")?;
+            // Archiving is the person's own, so a shared category can be archived too: it hides it for them alone.
+            // The open category, archived, gives way to the one beside it, as in the app.
+            let action = json!({ "type": if cmd == "category archive" { "category.archive" } else { "category.unarchive" }, "id": cid });
+            let next = if cmd == "category archive" {
+                transition(state, &action, now).map_err(|e| e.to_string())?
+            } else {
+                apply_preserving_selection(state, &action, now)?
+            };
             Ok(ExecResult {
                 state: next,
                 output: json!({ "ok": true }),

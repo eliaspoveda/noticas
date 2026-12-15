@@ -125,7 +125,9 @@ export function markdownFiles({ categories }, { describeReminder = plainReminder
   const categoryName = namer();
   categoryName(IMAGES_FOLDER);
   for (const category of categories) {
-    const folder = categoryName(fileName(category.name, 'Category'));
+    // An archived category is exported with the rest, its folder marked as archived.
+    const archived = Number.isSafeInteger(category.archivedAt);
+    const folder = categoryName(fileName(archived ? `${category.name} (archived)` : category.name, 'Category'));
     const listName = namer();
     for (const list of category.lists) {
       if (list.unavailable) continue;

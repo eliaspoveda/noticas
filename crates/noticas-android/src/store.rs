@@ -596,7 +596,8 @@ struct BoardResponse<'a> {
 
 fn pending_reminders_list(ws: &Workspace) -> Vec<PendingReminderItem<'_>> {
     let mut out = Vec::new();
-    for cat in &ws.categories {
+    // An archived category's reminders wait until it is unarchived (reminders.js pendingReminders).
+    for cat in ws.categories.iter().filter(|c| c.archived_at.is_none()) {
         for list in &cat.lists {
             for task in &list.tasks {
                 if task.done {

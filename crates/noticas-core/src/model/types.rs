@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use unicode_normalization::UnicodeNormalization;
 use unicode_segmentation::UnicodeSegmentation;
 
-pub const WORKSPACE_VERSION: u64 = 8;
+pub const WORKSPACE_VERSION: u64 = 9;
 pub const CATEGORY_NAME_LIMIT: usize = 24;
 pub const LIST_NAME_LIMIT: usize = 40;
 pub const TITLE_LIMIT: usize = 1024;
@@ -51,6 +51,9 @@ pub struct Category {
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// When the category was archived: out of sight, kept whole, still counted (model.js isArchivedCategory).
+    #[serde(rename = "archivedAt", skip_serializing_if = "Option::is_none")]
+    pub archived_at: Option<i64>,
     pub lists: Vec<List>,
     #[serde(rename = "sharedCategoryId", skip_serializing_if = "Option::is_none")]
     pub shared_category_id: Option<String>,
@@ -559,8 +562,17 @@ fn holds_note(workspace: &Workspace) -> bool {
         })
 }
 
+/// Whether a category is archived (model.js isArchivedCategory).
+pub fn is_archived_category(category: &Category) -> bool {
+    category.archived_at.is_some()
+}
+
 /// Exact port of `packages/core/src/model.js:stampVersion`.
 pub fn stamp_version(workspace: &mut Workspace) {
+    if workspace.categories.iter().any(is_archived_category) {
+        workspace.version = 9;
+        return;
+    }
     if holds_note(workspace) {
         workspace.version = 8;
         return;

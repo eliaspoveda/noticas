@@ -446,7 +446,7 @@ final class PopoverMenus {
         col.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
 
         final PopupWindow[] holder = new PopupWindow[1];
-        col.addView(menuRow(ctx, p, fonts, note ? "task-check" : "notes", 20f,
+        col.addView(menuRow(ctx, p, fonts, note ? "checkbox" : "notes", 20f,
                 note ? "Turn into task" : "Turn into note", p.foreground, true, false, false, v -> {
                     if (holder[0] != null) holder[0].dismiss();
                     onTurn.run();

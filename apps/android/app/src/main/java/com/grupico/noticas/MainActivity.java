@@ -1344,7 +1344,7 @@ public final class MainActivity extends Activity
         } else if (ArchivedCategories.isArchived(currentCategory)) {
             // An archived category says so in the last of the notices that take turns, with Unarchive (#archived-banner).
             String id = currentCategory.optString("id");
-            bindNotice("archived", "archive", null, "Archived. Reminders here won’t go off until you unarchive it.", null,
+            bindNotice("archived", "archive", "Archived", "Reminders here won’t go off until you unarchive it.", null,
                     new String[]{"Unarchive"}, new Runnable[]{() -> {
                         try {
                             dispatch(new JSONObject().put("type", "category.unarchive").put("id", id));

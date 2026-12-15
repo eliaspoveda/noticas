@@ -20,7 +20,7 @@ export const copy = {
   manageCategories: 'Manage categories', categoryOptions: 'Category options', categoryIcon: 'Icon',
   archiveCategory: 'Archive category', unarchive: 'Unarchive', archivedCategories: 'Archived',
   archivedCategoriesTitle: 'Archived categories', noArchivedCategories: 'No archived categories.',
-  categoryArchivedBanner: 'Archived. Reminders here won’t go off until you unarchive it.',
+  categoryArchivedTitle: 'Archived', categoryArchivedBanner: 'Reminders here won’t go off until you unarchive it.',
   categoryIcons: {
     home: 'Home', briefcase: 'Briefcase', cart: 'Shopping cart', book: 'Book', idea: 'Light bulb', star: 'Star',
     heart: 'Heart', smile: 'Smiling face', baby: 'Baby', suitcase: 'Suitcase', car: 'Car', train: 'Train',

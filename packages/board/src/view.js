@@ -464,8 +464,8 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
           ${button('notificationPrompt.enable', t.notificationPromptAction, null, 'banner-action', 'aria-describedby="notification-prompt-text"')}
           ${iconButton('notificationPrompt.dismiss', t.dismissNotificationPrompt, 'close', 'aria-describedby="notification-prompt-text"')}
         </div>
-        ${isArchivedCategory(cat) && !loading ? `<div id="archived-banner" class="banner" role="note">
-          ${icon('archive')}<span id="archived-banner-text">${t.categoryArchivedBanner}</span>
+        ${isArchivedCategory(cat) && !loading ? `<div id="archived-banner" class="banner banner-question" role="note">
+          ${icon('archive')}<span id="archived-banner-text"><strong>${t.categoryArchivedTitle}</strong> ${t.categoryArchivedBanner}</span>
           ${button('category.unarchive', t.unarchive, null, 'banner-action', `data-id="${cat.id}" aria-describedby="archived-banner-text"`)}
         </div>` : ''}
       </div>

@@ -2336,6 +2336,39 @@ public final class MainActivity extends Activity
         return currentCategory != null ? currentCategory.optString("name", "Category") : "Category";
     }
 
+    /**
+     * Moves a list to another category. Into or out of a shared category Undo can't take it back, since the list
+     * becomes everyone's in it or is deleted there for them, so it is asked first (app.js sharedCategoryMove).
+     */
+    private void moveListToCategory(JSONObject list, String fromCatId, String toCatId) {
+        String listId = list.optString("id");
+        Runnable move = () -> {
+            try {
+                dispatch(new JSONObject().put("type", "list.move").put("id", listId).put("categoryId", toCatId));
+            } catch (JSONException ignored) {}
+        };
+        JSONObject from = findCategoryObj(fromCatId), to = findCategoryObj(toCatId);
+        boolean into = to != null && !to.optString("sharedId").isEmpty();
+        boolean outOf = from != null && !from.optString("sharedId").isEmpty();
+        if (fromCatId.equals(toCatId) || (!into && !outOf) || to == null || from == null) {
+            move.run();
+            return;
+        }
+        String name = list.optString("name", "List");
+        if (into) {
+            UiStyle.showConfirmDialog(this, palette, fonts,
+                    "Share “" + name + "” with “" + to.optString("name") + "”?",
+                    "Everyone in “" + to.optString("name") + "” will be able to see and change it. Undo can’t take this back.",
+                    "Cancel", "Move and share", false, move);
+        } else {
+            UiStyle.showConfirmDialog(this, palette, fonts,
+                    "Move “" + name + "” out of “" + from.optString("name") + "”?",
+                    "It becomes a list of your own in “" + to.optString("name") + "”, and is deleted in “"
+                            + from.optString("name") + "” for everyone in it. They can restore their copy from Recently deleted lists for 30 days. Undo can’t take this back.",
+                    "Cancel", "Move out", true, move);
+        }
+    }
+
     @Override
     public void onListMenu(View anchor, String listId, String listName, boolean isShared) {
         JSONObject l = findListObj(listId);
@@ -2358,11 +2391,7 @@ public final class MainActivity extends Activity
                     }
                 },
                 () -> openListSharing(listId),
-                targetCatId -> {
-                    try {
-                        dispatch(new JSONObject().put("type", "list.move").put("id", listId).put("categoryId", targetCatId));
-                    } catch (JSONException ignored) {}
-                },
+                targetCatId -> moveListToCategory(l, curCatId, targetCatId),
                 order -> {
                     try {
                         dispatch(new JSONObject().put("type", "list.sort").put("id", listId).put("sortOrder", order));

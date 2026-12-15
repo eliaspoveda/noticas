@@ -7,6 +7,7 @@ import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import { compactDialogHTML } from './view.js';
 import { isAndroid } from './platform.js';
+import { confirmOver } from './dialogs.js';
 
 // How long ago a backup was exported, in days, as people say it.
 export function exportedWhen(at, now = Date.now()) {
@@ -231,10 +232,19 @@ export function createBackups({
       if (images > backup.pictures.size) error.textContent = p.backupLacksImages(images - backup.pictures.size);
       confirm.disabled = false;
     };
+    // Restoring replaces everything with no Undo, so it is asked once more, with what the backup holds.
     confirm.onclick = () => {
       if (!backup) return;
-      const message = restore(backup.workspace, backup.pictures, backup.shared);
-      if (message) error.textContent = message;
+      const chosen = backup;
+      confirmOver(dialog, {
+        id: 'restore', title: t.restoreConfirmTitle, confirmLabel: t.restoreBackup, opener: confirm,
+        body: t.restoreConfirmBody(picker.querySelector('.backup-picker-hint').textContent, t.restoreTarget(email)),
+        onConfirm() {
+          if (!dialog.open || backup !== chosen) return;
+          const message = restore(chosen.workspace, chosen.pictures, chosen.shared);
+          if (message) error.textContent = message;
+        },
+      });
     };
   }
 

@@ -21,7 +21,7 @@ import { CATEGORY_ICONS, categoryIcon, hasOwnCategoryIcon, suggestCategoryIcon }
 import { showTaskScreen } from './task-screen.js';
 import { showNoteScreen } from './note-screen.js';
 import { cardPageSettled } from './card-page-motion.js';
-import { animateAccountPanelNavigation, controlAt, dismissOnBackdrop, positionFullScreenDialog, snapshotAccountPanel } from './dialogs.js';
+import { animateAccountPanelNavigation, confirmOver, controlAt, dismissOnBackdrop, positionFullScreenDialog, snapshotAccountPanel } from './dialogs.js';
 import { createTaskSearch } from './task-search.js';
 import {
   createInlineEditing, foldSavedReminderRow, renderReminderButton, updateTaskLabels, watchInlineEdit, watchSubtaskInputs,
@@ -1126,22 +1126,58 @@ function updateListArrivalHighlights() {
   }
 }
 
+// Asks before something Undo can't take back: over the open dialog when there is one, else in a dialog of its own.
+// `body` is plain text; `onConfirm` runs once the question has closed on a yes.
+function confirmAction({ id, title, body, confirmLabel, danger = true, returnTo, onConfirm }) {
+  if (dialog.open) return confirmOver(dialog, { id, title, body, confirmLabel, danger, opener: returnTo, onConfirm });
+  const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
+    <button type="button" class="${danger ? 'danger-button' : 'primary-button'}" id="confirm-action">${e(confirmLabel)}</button>`;
+  openDialog(compactDialogHTML(title, `<p class="dialog-description">${e(body)}</p>`, actions), returnTo);
+  dialog.querySelector('[data-action="dialog.close"]').focus();
+  dialog.querySelector('#confirm-action').onclick = () => {
+    closeDialog(true);
+    onConfirm();
+  };
+}
+
 // A list moving into or out of a shared category is not a move Undo can take back: one of this person's own
 // becomes a copy everyone in the category has, and one leaving is copied to them and deleted there for everyone.
-// Says whether it was such a move.
+// So it is asked first, and carried out on a yes. Says whether it was such a move.
 function sharedCategoryMove(listIds, source, destination, index = undefined) {
   if (!shared || source.id === destination.id || (!isSharedCategory(source) && !isSharedCategory(destination))) return false;
   pendingListBatch = null;
   const lists = listIds.map(id => source.lists.find(list => list.id === id)).filter(Boolean);
+  if (!lists.length) return true;
+  const into = isSharedCategory(destination);
+  if (into && lists.some(isSharedList)) return void showActionError(sharingError({ code: 'has-shared' })), true;
+  const returnTo = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+  confirmAction({
+    id: 'shared-category-move', returnTo, danger: !into,
+    title: into ? p.moveIntoSharedCategoryTitle(lists.map(list => list.name), destination.name)
+      : p.moveOutOfSharedCategoryTitle(lists.map(list => list.name), source.name),
+    body: into ? p.moveIntoSharedCategoryBody(lists.length, destination.name)
+      : p.moveOutOfSharedCategoryBody(lists.length, source.name, destination.name),
+    confirmLabel: into ? t.moveAndShare : t.moveOut,
+    onConfirm() {
+      const from = state.categories.find(cat => cat.id === source.id);
+      const to = state.categories.find(cat => cat.id === destination.id);
+      // Only the lists still where they were go, into a category still there.
+      const still = from && to ? lists.map(list => from.lists.find(each => each.id === list.id)).filter(Boolean) : [];
+      if (still.length) moveAcrossSharedCategory(still, from, to, index);
+    },
+  });
+  return true;
+}
+function moveAcrossSharedCategory(lists, source, destination, index) {
   if (isSharedCategory(destination)) {
-    if (lists.some(isSharedList)) return void showActionError(sharingError({ code: 'has-shared' })), true;
-    let at = index ?? destination.lists.length;
+    if (lists.some(isSharedList)) return void showActionError(sharingError({ code: 'has-shared' }));
+    let at = Math.min(index ?? destination.lists.length, destination.lists.length);
     for (const list of lists) dispatch({ type: 'list.move', listId: list.id, categoryId: source.id, toCategoryId: destination.id, index: at++ }, { render: false });
     renderApp();
     const message = lists.length === 1 ? p.movedIntoSharedCategory(lists[0].name, destination.name) : p.movedIntoSharedCategory('', destination.name, lists.length);
     toasts.show({ message, wrap: true, timed: true });
     announce(message);
-    return true;
+    return;
   }
   void (async () => {
     let at = index;
@@ -1161,7 +1197,6 @@ function sharedCategoryMove(listIds, source, destination, index = undefined) {
       announce(message);
     }
   })();
-  return true;
 }
 function moveListToCategory(listId, toCategoryId, arrival, batch = [], fromCategoryId = state.selectedId) {
   const sourceOf = () => state.categories.find(cat => cat.id === fromCategoryId);
@@ -6955,7 +6990,7 @@ function showShareCategory(categoryId, trigger = null) {
     const form = dialog.querySelector('form');
     if (form) form.onsubmit = event => { event.preventDefault(); void invite(input.value); };
     for (const control of dialog.querySelectorAll('[data-remove-person]')) {
-      control.onclick = () => void removePerson(people.find(person => person.id === control.dataset.removePerson));
+      control.onclick = () => confirmRemovePerson(people.find(person => person.id === control.dataset.removePerson), control);
     }
   }
   async function loadPeople() {
@@ -6983,6 +7018,16 @@ function showShareCategory(categoryId, trigger = null) {
     } catch (error) {
       draw(sharingError(error), address);
     }
+  }
+  // Taking someone off the category takes every list in it from them, so it is asked first, as for one list.
+  function confirmRemovePerson(person, opener) {
+    if (!person) return;
+    const name = state.categories.find(each => each.id === categoryId)?.name ?? '';
+    confirmOver(dialog, {
+      id: 'category-share-remove', title: t.shareRemoveTitle, confirmLabel: t.shareRemove, opener,
+      body: person.state === 'pending' ? p.shareCancelScope(person.email, name) : p.shareRemoveCategoryScope(p.person(person.name, person.email), name),
+      onConfirm: () => void removePerson(person),
+    });
   }
   async function removePerson(person) {
     if (!person) return;
@@ -7068,9 +7113,17 @@ function showCategoryDeleted(categoryId) {
     const alert = dialog.querySelector('[role="alert"]');
     if (error) { alert.hidden = false; alert.textContent = error; }
     for (const control of dialog.querySelectorAll('[data-restore-list], [data-purge-list]')) {
-      control.onclick = async () => {
+      control.onclick = () => {
         const id = control.dataset.restoreList ?? control.dataset.purgeList;
         const name = lists.find(each => each.id === id)?.name ?? '';
+        if (control.dataset.restoreList) return void act(id, name);
+        // Deleting for good can't be undone, and the list goes for everyone in the category, so it is asked first.
+        confirmOver(dialog, {
+          id: 'category-purge', title: p.deleteForeverTitle(name), confirmLabel: t.deleteForever, opener: control,
+          body: p.categoryPurgeBody(category.name), onConfirm: () => void act(id, name),
+        });
+      };
+      const act = async (id, name) => {
         control.disabled = true;
         try {
           if (control.dataset.restoreList) await shared.restoreCategoryList(category.sharedCategoryId, id);

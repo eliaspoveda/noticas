@@ -144,10 +144,6 @@ pub fn weekday_of_day(day: i64) -> u8 {
     ((day + 4).rem_euclid(7)) as u8
 }
 
-pub fn weekday_of(date: &str) -> Option<u8> {
-    Some(weekday_of_day(day_number(date)?))
-}
-
 pub fn add_months(date: &str, months: i64) -> Option<String> {
     let (y, m, d) = parse_date_ymd(date)?;
     let total = (y as i64) * 12 + (m as i64 - 1) + months;

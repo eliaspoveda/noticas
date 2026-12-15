@@ -125,10 +125,6 @@ final class SettingsAndScreens {
         showSettingsAt(ctx, host, null);
     }
 
-    static void showAppearanceStandalone(Context ctx, Host host) {
-        showSettingsAt(ctx, host, "appearance");
-    }
-
     /** Before signing in: About as the web's #signin-about, a bordered dialog over the landing page. */
     static void showAboutModal(Context ctx, Host host) {
         showSettingsAt(ctx, host, "about", true);
@@ -2819,18 +2815,6 @@ final class SettingsAndScreens {
         return tv;
     }
 
-    private static View insetLine(Context ctx, ThemePalette p) {
-        View v = new View(ctx);
-        v.setBackgroundColor(p.line);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 1));
-        lp.leftMargin = UiStyle.dp(ctx, 20);
-        lp.rightMargin = UiStyle.dp(ctx, 20);
-        lp.topMargin = UiStyle.dp(ctx, 4);
-        lp.bottomMargin = UiStyle.dp(ctx, 4);
-        v.setLayoutParams(lp);
-        return v;
-    }
-
     private static void storageButton(Button b, Context ctx, ThemePalette p, UiStyle.Fonts fonts) {
         UiStyle.styleSecondaryButton(b, ctx, p, fonts);
         b.setTextColor(p.danger);
@@ -2911,11 +2895,6 @@ final class SettingsAndScreens {
         if (tr != null) sb.trash = tr.toString().getBytes(StandardCharsets.UTF_8).length;
         sb.total = board.toString().getBytes(StandardCharsets.UTF_8).length;
         return sb;
-    }
-
-    private static String formatBytes(int b) {
-        if (b < 1024) return b + " B";
-        return String.format(Locale.US, "%.1f KB", b / 1024f);
     }
 
     private static final class StorageBarView extends View {
@@ -4241,27 +4220,6 @@ final class SettingsAndScreens {
         return v;
     }
 
-    private static TextView sectionHeader(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String text) {
-        TextView tv = new TextView(ctx);
-        tv.setText(text.toUpperCase(Locale.ROOT));
-        tv.setTypeface(fonts.semiBold);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        tv.setLetterSpacing(0.08f);
-        tv.setTextColor(p.subtle);
-        tv.setPadding(0, UiStyle.dp(ctx, 22), 0, UiStyle.dp(ctx, 8));
-        return tv;
-    }
-
-    private static TextView fieldLabel(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String text) {
-        TextView tv = new TextView(ctx);
-        tv.setText(text);
-        tv.setTypeface(fonts.medium);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tv.setTextColor(p.muted);
-        tv.setPadding(0, UiStyle.dp(ctx, 10), 0, UiStyle.dp(ctx, 6));
-        return tv;
-    }
-
     private static EditText styledInput(
             Context ctx, ThemePalette p, UiStyle.Fonts fonts, String hint, String value, int inputType) {
         EditText et = new EditText(ctx);
@@ -4277,72 +4235,6 @@ final class SettingsAndScreens {
         et.setBackground(UiStyle.sharpBox(p.surface, p.fieldLine, UiStyle.dp(ctx, 1)));
         et.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 12), 0);
         return et;
-    }
-
-    private static LinearLayout navRow(
-            Context ctx, ThemePalette p, UiStyle.Fonts fonts, String label, String detail, Runnable onClick) {
-        LinearLayout row = new LinearLayout(ctx);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(UiStyle.dp(ctx, 50));
-        row.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
-
-        TextView tv = new TextView(ctx);
-        tv.setText(label);
-        tv.setTypeface(fonts.regular);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        tv.setTextColor(p.foreground);
-        row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        if (detail != null && !detail.isEmpty()) {
-            TextView dv = new TextView(ctx);
-            dv.setText(detail);
-            dv.setTypeface(fonts.regular);
-            dv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            dv.setTextColor(p.subtle);
-            dv.setPadding(UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 10), 0);
-            row.addView(dv);
-        }
-
-        row.addView(new UiStyle.RightChevronView(ctx, p.quietIcon));
-        row.setOnClickListener(v -> onClick.run());
-        return row;
-    }
-
-    private static LinearLayout navRowWithSwatch(
-            Context ctx, ThemePalette p, UiStyle.Fonts fonts, String label, String detail, Runnable onClick) {
-        LinearLayout row = new LinearLayout(ctx);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(UiStyle.dp(ctx, 54));
-        row.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
-
-        MiniBoardPreviewView swatch = new MiniBoardPreviewView(ctx, p);
-        swatch.setBackground(UiStyle.sharpBox(p.background, p.selection, UiStyle.dp(ctx, 1)));
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 32), UiStyle.dp(ctx, 32));
-        slp.rightMargin = UiStyle.dp(ctx, 12);
-        row.addView(swatch, slp);
-
-        LinearLayout col = new LinearLayout(ctx);
-        col.setOrientation(LinearLayout.VERTICAL);
-        TextView tv = new TextView(ctx);
-        tv.setText(label);
-        tv.setTypeface(fonts.regular);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        tv.setTextColor(p.foreground);
-        col.addView(tv);
-
-        TextView dv = new TextView(ctx);
-        dv.setText(detail);
-        dv.setTypeface(fonts.regular);
-        dv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        dv.setTextColor(p.subtle);
-        col.addView(dv);
-        row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        row.addView(new UiStyle.RightChevronView(ctx, p.quietIcon));
-        row.setOnClickListener(v -> onClick.run());
-        return row;
     }
 
     // A switch row (.settings-toggle): label and switch, 56px tall on touch screens; switching plays its click.

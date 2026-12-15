@@ -4,15 +4,11 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.ViewGroup;
 import android.widget.Button;
-import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -277,193 +273,6 @@ final class SharingDialogs {
         ShareListDialog.showCategory(ctx, host, catObj.optString("id"), catObj.optString("name", "Category"), sharedCatId, owner);
     }
 
-    @SuppressWarnings("unused")
-    private static void showCategorySharingDialogOld(Context ctx, JSONObject catObj, Host host) {
-        if (catObj == null) return;
-        String catId = catObj.optString("id");
-        String catName = catObj.optString("name", "Category");
-        String sharedCatId = catObj.optString("sharedCategoryId", "");
-        JSONObject sharedCat = catObj.optJSONObject("sharedCategory");
-
-        if (sharedCatId.isEmpty()) {
-            LinearLayout box = paddedBox(ctx);
-            box.addView(mutedLabel(ctx, host.palette(),
-                    "Share this entire category and its lists with end-to-end encryption. Everyone invited can add and edit lists in it."));
-            EditText emailInput = emailEditText(ctx);
-            box.addView(emailInput);
-            new AlertDialog.Builder(ctx)
-                    .setTitle("Share category \"" + catName + "\"")
-                    .setView(box)
-                    .setPositiveButton("Share category", (d, w) -> {
-                        String email = emailInput.getText().toString().trim();
-                        try {
-                            host.runShareAction(new JSONObject()
-                                    .put("type", "share_category")
-                                    .put("categoryId", catId)
-                                    .put("email", email), r -> {
-                                if (r.optBoolean("ok")) {
-                                    Toast.makeText(ctx, "Category shared", Toast.LENGTH_SHORT).show();
-                                } else {
-                                    Toast.makeText(ctx, r.optString("error", "Could not share category"), Toast.LENGTH_LONG).show();
-                                }
-                            });
-                        } catch (JSONException ignored) {}
-                    })
-                    .setNegativeButton("Cancel", null)
-                    .show();
-            return;
-        }
-
-        boolean isOwner = sharedCat != null && host.accountId().equals(sharedCat.optString("owner"));
-        LinearLayout box = paddedBox(ctx);
-        box.addView(mutedLabel(ctx, host.palette(), "Loading category members…"));
-        ScrollView scroll = new ScrollView(ctx);
-        scroll.addView(box);
-
-        AlertDialog dialog = new AlertDialog.Builder(ctx)
-                .setTitle("Shared category: " + catName)
-                .setView(scroll)
-                .setNegativeButton("Done", null)
-                .create();
-        UiStyle.showStyled(dialog, host.palette(), new UiStyle.Fonts(host.monoFont()));
-
-        try {
-            host.runShareAction(new JSONObject()
-                    .put("type", "category_members")
-                    .put("sharedCategoryId", sharedCatId), resp -> {
-                box.removeAllViews();
-                if (!resp.optBoolean("ok")) {
-                    box.addView(errorLabel(ctx, host.palette(), resp.optString("error", "Could not load members.")));
-                    return;
-                }
-                boolean owner = resp.optBoolean("isOwner", isOwner);
-                if (!owner) {
-                    String from = personDisplay(resp.optString("ownerName"), resp.optString("ownerEmail"));
-                    box.addView(mutedLabel(ctx, host.palette(),
-                            "Shared by " + (from.isEmpty() ? "another account" : from)));
-                    Button leaveBtn = actionButton(ctx, host.palette(), "Leave shared category", true);
-                    leaveBtn.setOnClickListener(v -> confirmAndRun(ctx,
-                            "Leave \"" + catName + "\"?",
-                            "This category and its lists will be removed from your board.",
-                            "Leave", () -> {
-                                try {
-                                    host.runShareAction(new JSONObject()
-                                            .put("type", "leave_category")
-                                            .put("sharedCategoryId", sharedCatId), r -> {
-                                        if (r.optBoolean("ok")) {
-                                            dialog.dismiss();
-                                            Toast.makeText(ctx, "Left shared category", Toast.LENGTH_SHORT).show();
-                                        } else {
-                                            Toast.makeText(ctx, r.optString("error", "Could not leave"), Toast.LENGTH_LONG).show();
-                                        }
-                                    });
-                                } catch (JSONException ignored) {}
-                            }));
-                    box.addView(leaveBtn);
-                    return;
-                }
-
-                box.addView(sectionTitle(ctx, host, "People in this category"));
-                JSONArray members = resp.optJSONArray("members");
-                if (members == null || members.length() == 0) {
-                    box.addView(mutedLabel(ctx, host.palette(), "Nobody else yet."));
-                } else {
-                    for (int i = 0; i < members.length(); i++) {
-                        JSONObject m = members.optJSONObject(i);
-                        if (m == null) continue;
-                        String mid = m.optString("id");
-                        String who = personDisplay(m.optString("name"), m.optString("email"));
-                        String sub = m.optString("state", "");
-                        box.addView(memberRow(ctx, host, who, sub, () -> confirmAndRun(ctx,
-                                "Remove " + who + "?",
-                                "Their access will be revoked and all category & list keys will rotate.",
-                                "Remove", () -> {
-                                    try {
-                                        host.runShareAction(new JSONObject()
-                                                .put("type", "remove_category_member")
-                                                .put("sharedCategoryId", sharedCatId)
-                                                .put("memberId", mid), r -> {
-                                            if (r.optBoolean("ok")) {
-                                                dialog.dismiss();
-                                                Toast.makeText(ctx, "Removed & rotated keys", Toast.LENGTH_SHORT).show();
-                                            } else {
-                                                Toast.makeText(ctx, r.optString("error", "Could not remove"), Toast.LENGTH_LONG).show();
-                                            }
-                                        });
-                                    } catch (JSONException ignored) {}
-                                })));
-                    }
-                }
-
-                box.addView(sectionTitle(ctx, host, "Invite by email"));
-                EditText emailInput = emailEditText(ctx);
-                box.addView(emailInput);
-                Button inviteBtn = actionButton(ctx, host.palette(), "Send invite", false);
-                inviteBtn.setOnClickListener(v -> {
-                    String email = emailInput.getText().toString().trim();
-                    if (email.isEmpty()) return;
-                    inviteBtn.setEnabled(false);
-                    try {
-                        host.runShareAction(new JSONObject()
-                                .put("type", "invite_category")
-                                .put("sharedCategoryId", sharedCatId)
-                                .put("email", email), r -> {
-                            inviteBtn.setEnabled(true);
-                            if (r.optBoolean("ok")) {
-                                dialog.dismiss();
-                                Toast.makeText(ctx, "Invited " + email, Toast.LENGTH_SHORT).show();
-                            } else {
-                                Toast.makeText(ctx, r.optString("error", "Invite failed"), Toast.LENGTH_LONG).show();
-                            }
-                        });
-                    } catch (JSONException ignored) {}
-                });
-                box.addView(inviteBtn);
-
-                box.addView(sectionTitle(ctx, host, "Stop sharing"));
-                Button unshareBtn = actionButton(ctx, host.palette(), "Stop sharing (keep for me)", false);
-                unshareBtn.setOnClickListener(v -> confirmAndRun(ctx,
-                        "Stop sharing \"" + catName + "\"?",
-                        "This category and all its lists become personal again.",
-                        "Stop sharing", () -> {
-                            try {
-                                host.runShareAction(new JSONObject()
-                                        .put("type", "unshare_category")
-                                        .put("sharedCategoryId", sharedCatId), r -> {
-                                    if (r.optBoolean("ok")) {
-                                        dialog.dismiss();
-                                        Toast.makeText(ctx, "Category is now personal", Toast.LENGTH_SHORT).show();
-                                    } else {
-                                        Toast.makeText(ctx, r.optString("error", "Could not unshare"), Toast.LENGTH_LONG).show();
-                                    }
-                                });
-                            } catch (JSONException ignored) {}
-                        }));
-                box.addView(unshareBtn);
-
-                Button delBtn = actionButton(ctx, host.palette(), "Delete category for everyone", true);
-                delBtn.setOnClickListener(v -> confirmAndRun(ctx,
-                        "Delete \"" + catName + "\" for everyone?",
-                        "Everyone loses access; a copy stays in your Recently deleted.",
-                        "Delete for everyone", () -> {
-                            try {
-                                host.runShareAction(new JSONObject()
-                                        .put("type", "delete_shared_category")
-                                        .put("sharedCategoryId", sharedCatId), r -> {
-                                    if (r.optBoolean("ok")) {
-                                        dialog.dismiss();
-                                        Toast.makeText(ctx, "Deleted category for everyone", Toast.LENGTH_SHORT).show();
-                                    } else {
-                                        Toast.makeText(ctx, r.optString("error", "Could not delete"), Toast.LENGTH_LONG).show();
-                                    }
-                                });
-                            } catch (JSONException ignored) {}
-                        }));
-                box.addView(delBtn);
-            });
-        } catch (JSONException ignored) {}
-    }
-
     private static JSONObject findSharedCategoryObj(JSONObject board, String sharedCatId) {
         if (board == null) return null;
         JSONArray cats = board.optJSONArray("categories");
@@ -480,15 +289,6 @@ final class SharingDialogs {
         String e = email != null ? email.trim() : "";
         if (!n.isEmpty() && !e.isEmpty()) return n + " (" + e + ")";
         return !n.isEmpty() ? n : e;
-    }
-
-    private static void confirmAndRun(Context ctx, String title, String msg, String okLabel, Runnable action) {
-        new AlertDialog.Builder(ctx)
-                .setTitle(title)
-                .setMessage(msg)
-                .setPositiveButton(okLabel, (d, w) -> action.run())
-                .setNegativeButton("Cancel", null)
-                .show();
     }
 
     private static LinearLayout offerCard(
@@ -538,64 +338,6 @@ final class SharingDialogs {
         clp.bottomMargin = 10 * dp;
         card.setLayoutParams(clp);
         return card;
-    }
-
-    private static LinearLayout memberRow(Context ctx, Host host, String who, String status, Runnable onRemove) {
-        int dp = Math.round(ctx.getResources().getDisplayMetrics().density);
-        ThemePalette p = host.palette();
-        LinearLayout row = new LinearLayout(ctx);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, 6 * dp, 0, 6 * dp);
-
-        LinearLayout col = new LinearLayout(ctx);
-        col.setOrientation(LinearLayout.VERTICAL);
-        TextView name = new TextView(ctx);
-        name.setText(who);
-        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        name.setTextColor(p.foreground);
-        col.addView(name);
-
-        TextView st = new TextView(ctx);
-        st.setText(status);
-        st.setTypeface(host.monoFont());
-        st.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        st.setTextColor(p.muted);
-        col.addView(st);
-        row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView rm = new TextView(ctx);
-        rm.setText("Remove");
-        rm.setTypeface(host.monoFont(), Typeface.BOLD);
-        rm.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        rm.setTextColor(p.danger);
-        rm.setPadding(10 * dp, 6 * dp, 4 * dp, 6 * dp);
-        rm.setOnClickListener(v -> onRemove.run());
-        row.addView(rm);
-        return row;
-    }
-
-    private static EditText emailEditText(Context ctx) {
-        EditText et = new EditText(ctx);
-        et.setHint("person@example.com");
-        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
-        et.setSingleLine(true);
-        return et;
-    }
-
-    private static RadioGroup roleRadioGroup(Context ctx) {
-        RadioGroup rg = new RadioGroup(ctx);
-        rg.setOrientation(LinearLayout.HORIZONTAL);
-        RadioButton editor = new RadioButton(ctx);
-        editor.setId(1);
-        editor.setText("Can edit");
-        editor.setChecked(true);
-        RadioButton viewer = new RadioButton(ctx);
-        viewer.setId(2);
-        viewer.setText("View only");
-        rg.addView(editor);
-        rg.addView(viewer);
-        return rg;
     }
 
     private static TextView sectionTitle(Context ctx, Host host, String text) {

@@ -307,15 +307,6 @@ pub fn has_list_title_text(name: &str) -> bool {
     !strip_emojis(name).is_empty()
 }
 
-pub fn list_tab_label(name: &str) -> String {
-    let s = strip_emojis(name);
-    if s.is_empty() {
-        js_trim(name).to_string()
-    } else {
-        s
-    }
-}
-
 pub fn normalize_search_query(query: &str) -> String {
     let term: String = js_trim(query).nfc().collect();
     if term.graphemes(true).count() < 2 {
@@ -1654,42 +1645,6 @@ pub fn suggest_category_icon(name: &str) -> &'static str {
         }
     }
     "folder"
-}
-
-/// Parses incoming shared text (e.g. from Android ACTION_SEND) into `{ title, details }`.
-pub fn parse_shared_task(text: &str) -> (String, String) {
-    let trimmed = js_trim(text);
-    if trimmed.is_empty() {
-        return (String::new(), String::new());
-    }
-    let lines: Vec<&str> = trimmed.lines().map(js_trim).filter(|l| !l.is_empty()).collect();
-    if lines.len() == 1 && (lines[0].starts_with("http://") || lines[0].starts_with("https://")) {
-        let url = lines[0];
-        let is_x = url.contains("://x.com/") || url.contains("://twitter.com/");
-        let title = if is_x {
-            String::new()
-        } else {
-            url.split("://")
-                .nth(1)
-                .unwrap_or(url)
-                .split('/')
-                .next()
-                .unwrap_or("")
-                .trim_start_matches("www.")
-                .to_string()
-        };
-        return (truncate_utf16(&title, TITLE_LIMIT), truncate_utf16(url, DETAILS_LIMIT));
-    }
-    let first = one_line(lines[0]);
-    let rest = if lines.len() > 1 {
-        lines[1..].join("\n")
-    } else {
-        String::new()
-    };
-    (
-        truncate_utf16(&first, TITLE_LIMIT),
-        truncate_utf16(&rest, DETAILS_LIMIT),
-    )
 }
 
 pub fn reminder_key(r: &Reminder) -> String {

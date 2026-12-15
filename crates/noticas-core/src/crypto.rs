@@ -28,7 +28,6 @@ pub const MAX_WORKSPACE_CIPHERTEXT_BYTES: usize =
     3 + 15 + 1 + 16 + 1 + ((MAX_WORKSPACE_BYTES + 16) * 4).div_ceil(3);
 pub const ACCOUNT_NAME_LIMIT: usize = 50;
 pub const ACCOUNT_NAME_DIGITS: usize = 4;
-pub const MINIMUM_PASSWORD_LENGTH: usize = 15;
 
 // Exact 36-byte ASN.1 DER PKCS#8 v1 PrivateKeyInfo prefix for NIST P-256 (matching WebCrypto exportKey('pkcs8')).
 const P256_PKCS8_PREFIX: [u8; 36] = [

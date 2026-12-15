@@ -820,87 +820,6 @@ final class UiStyle {
         return d;
     }
 
-    /** Centered Omarchy single-line text prompt modal (max 350dp, 2dp solid accent border, 0dp corners). */
-    static Dialog showPromptDialog(
-            Context ctx, ThemePalette p, Fonts fonts,
-            String title, String hint, String initial, int maxLen, String confirmText,
-            Consumer<String> onSubmit) {
-        Dialog d = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
-        LinearLayout root = new LinearLayout(ctx);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(sharpBox(p.background, p.accent, dp(ctx, 2)));
-
-        TextView titleView = new TextView(ctx);
-        titleView.setText(title);
-        titleView.setTypeface(fonts.bold);
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-        titleView.setTextColor(p.foreground);
-        titleView.setPadding(dp(ctx, 24), dp(ctx, 24), dp(ctx, 24), dp(ctx, 12));
-        root.addView(titleView);
-
-        EditText input = new EditText(ctx);
-        input.setHint(hint);
-        input.setHintTextColor(p.subtle);
-        input.setText(initial != null ? initial : "");
-        input.setSelection(input.getText().length());
-        input.setTextColor(p.foreground);
-        input.setTypeface(fonts.regular);
-        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        input.setSingleLine(true);
-        if (maxLen > 0) {
-            input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(maxLen)});
-        }
-        input.setBackground(sharpBox(p.surface, p.fieldLine, dp(ctx, 1)));
-        input.setPadding(dp(ctx, 12), 0, dp(ctx, 12), 0);
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 44));
-        ilp.leftMargin = dp(ctx, 24);
-        ilp.rightMargin = dp(ctx, 24);
-        ilp.bottomMargin = dp(ctx, 10);
-        root.addView(input, ilp);
-
-        LinearLayout actions = new LinearLayout(ctx);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        actions.setPadding(dp(ctx, 16), dp(ctx, 8), dp(ctx, 16), dp(ctx, 14));
-
-        Button cancelBtn = new Button(ctx);
-        cancelBtn.setText("Cancel");
-        styleTextButton(cancelBtn, ctx, p.foreground, fonts);
-        cancelBtn.setOnClickListener(v -> d.dismiss());
-        actions.addView(cancelBtn);
-
-        Button okBtn = new Button(ctx);
-        okBtn.setText(confirmText != null ? confirmText : "Save");
-        stylePrimaryButton(okBtn, ctx, p, fonts);
-        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        olp.leftMargin = dp(ctx, 8);
-        okBtn.setOnClickListener(v -> {
-            String val = input.getText().toString().trim();
-            if (val.isEmpty()) return;
-            d.dismiss();
-            if (onSubmit != null) onSubmit.accept(val);
-        });
-        actions.addView(okBtn, olp);
-        root.addView(actions);
-
-        d.setContentView(root);
-        Window w = d.getWindow();
-        if (w != null) {
-            int maxW = Math.min(ctx.getResources().getDisplayMetrics().widthPixels - dp(ctx, 48), dp(ctx, 350));
-            w.setLayout(maxW, ViewGroup.LayoutParams.WRAP_CONTENT);
-            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
-            w.setDimAmount(0.44f);
-            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
-        }
-        dialogIn(d, root);
-        show(d);
-        input.requestFocus();
-        return d;
-    }
-
     /** Applies Omarchy 2dp solid accent border, 0dp corners, and JetBrains Mono typography to an AlertDialog. */
     static AlertDialog showStyled(AlertDialog dialog, ThemePalette palette, Fonts fonts) {
         show(dialog);
@@ -972,11 +891,6 @@ final class UiStyle {
         }
 
         boolean isChecked() { return checked; }
-
-        void setPalette(ThemePalette p) {
-            this.palette = p;
-            invalidate();
-        }
 
         @Override
         protected void onMeasure(int wSpec, int hSpec) {

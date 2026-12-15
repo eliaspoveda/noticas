@@ -3,8 +3,8 @@ use crate::http::SupabaseClient;
 use crate::runtime::{hold, runtime};
 use crate::sync::resolve_conflict;
 use noticas_core::backup::{
-    backup_images, parse_backup_with_shared, read_backup_file, restored_workspace,
-    with_backup_shared_lists,
+    backup_images, read_backup_file, restored_workspace,
+    with_backup_shared_lists, RestoredBackupFile,
 };
 use noticas_core::crypto::{
     base64url, decrypt_image, encrypt_image, from_base64url, new_workspace_key, trusted_stamp,
@@ -1162,7 +1162,48 @@ pub(crate) fn load_image_impl(
     Vec::new()
 }
 
+/// Restores a Noticas backup, replacing the workspace. Nothing else is read as one: a Google Tasks export goes
+/// through `import_google_tasks_impl`, which adds its lists beside the person's own.
 pub(crate) fn import_backup_impl(storage_dir: &str, bytes: &[u8]) -> String {
+    import_impl(storage_dir, bytes, false)
+}
+
+/// Adds the lists of a Google Tasks export (Takeout's Tasks.json) in a new category, beside the person's own. A
+/// Noticas backup chosen here is refused rather than restored, since restoring replaces the workspace.
+pub(crate) fn import_google_tasks_impl(storage_dir: &str, bytes: &[u8]) -> String {
+    import_impl(storage_dir, bytes, true)
+}
+
+/// What a Noticas backup holds, for the person to see before restoring it replaces their workspace: its lists,
+/// tasks and notes, the shared lists kept beside them, and its pictures. Reads the file only; nothing is saved.
+pub(crate) fn backup_summary_impl(bytes: &[u8]) -> String {
+    match read_backup_file(bytes) {
+        Ok(restored) => {
+            let (mut lists, mut tasks, mut notes) = (0, 0, 0);
+            for category in &restored.workspace.categories {
+                for list in &category.lists {
+                    lists += 1;
+                    for item in &list.tasks {
+                        if is_note(item) { notes += 1 } else { tasks += 1 }
+                    }
+                }
+            }
+            serde_json::json!({
+                "ok": true,
+                "categories": restored.workspace.categories.len(),
+                "lists": lists,
+                "tasks": tasks,
+                "notes": notes,
+                "shared": restored.shared.len(),
+                "pictures": restored.pictures.len(),
+            })
+            .to_string()
+        }
+        Err(e) => err_json(&e.to_string()),
+    }
+}
+
+fn import_impl(storage_dir: &str, bytes: &[u8], google_tasks: bool) -> String {
     let dir = dir_path(storage_dir);
     let _round = begin_long();
     let _store = hold(&runtime().store_lock);
@@ -1179,49 +1220,48 @@ pub(crate) fn import_backup_impl(storage_dir: &str, bytes: &[u8]) -> String {
         stamp: Default::default(),
     });
 
-    // Try Noticas .zip / .json backup first
-    if let Ok(restored) = read_backup_file(bytes) {
-        let refs = backup_images(&restored.workspace, &restored.shared);
-        for (id, plain) in &restored.pictures {
-            if let Some(img) = refs.get(id) {
-                if !is_starter_image(img) {
-                    if let Ok(enc) = encrypt_image(img, plain) {
-                        let _ = write_atomic(&dir.join("images").join(format!("{id}.bin")), &enc);
-                    }
+    if !google_tasks {
+        return match read_backup_file(bytes) {
+            Ok(restored) => restore_backup(&dir, &mut store, acc.as_ref(), restored),
+            Err(e) => err_json(&e.to_string()),
+        };
+    }
+
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        if let Some(response) = import_google_tasks(&dir, &mut store, acc.as_ref(), text) {
+            return response;
+        }
+    }
+    err_json("Choose the Tasks.json file from a Google Takeout export.")
+}
+
+fn restore_backup(dir: &Path, store: &mut LocalStore, acc: Option<&AccountState>, restored: RestoredBackupFile) -> String {
+    let refs = backup_images(&restored.workspace, &restored.shared);
+    for (id, plain) in &restored.pictures {
+        if let Some(img) = refs.get(id) {
+            if !is_starter_image(img) {
+                if let Ok(enc) = encrypt_image(img, plain) {
+                    let _ = write_atomic(&dir.join("images").join(format!("{id}.bin")), &enc);
                 }
             }
         }
-        let merged = match restored_workspace(&restored.workspace, &store.workspace) {
-            Ok(w) => w,
-            Err(e) => return err_json(&e.to_string()),
-        };
-        // The shared lists the backup keeps come back as lists of the person's own, never into the shared lists.
-        let (merged, _, _) = with_backup_shared_lists(merged, &restored.shared, &store.workspace);
-        crate::images::note_change(&dir, &store.workspace, &merged);
-        store.workspace = merged;
-        store.pending = true;
-        if let Err(e) = write_local_store(&dir, &store) {
-            return err_json(&e);
-        }
-        return ok_board_response(&dir, &store, acc.as_ref(), "pending");
     }
+    let merged = match restored_workspace(&restored.workspace, &store.workspace) {
+        Ok(w) => w,
+        Err(e) => return err_json(&e.to_string()),
+    };
+    // The shared lists the backup keeps come back as lists of the person's own, never into the shared lists.
+    let (merged, _, _) = with_backup_shared_lists(merged, &restored.shared, &store.workspace);
+    crate::images::note_change(dir, &store.workspace, &merged);
+    store.workspace = merged;
+    store.pending = true;
+    if let Err(e) = write_local_store(dir, store) {
+        return err_json(&e);
+    }
+    ok_board_response(dir, store, acc, "pending")
+}
 
-    // Fallback: raw JSON backup or Google Tasks export
-    if let Ok(text) = std::str::from_utf8(bytes) {
-        if let Ok((ws, shared)) = parse_backup_with_shared(text) {
-            let merged = match restored_workspace(&ws, &store.workspace) {
-                Ok(w) => w,
-                Err(e) => return err_json(&e.to_string()),
-            };
-            let (merged, _, _) = with_backup_shared_lists(merged, &shared, &store.workspace);
-            crate::images::note_change(&dir, &store.workspace, &merged);
-            store.workspace = merged;
-            store.pending = true;
-            if let Err(e) = write_local_store(&dir, &store) {
-                return err_json(&e);
-            }
-            return ok_board_response(&dir, &store, acc.as_ref(), "pending");
-        }
+fn import_google_tasks(dir: &Path, store: &mut LocalStore, acc: Option<&AccountState>, text: &str) -> Option<String> {
         if let Ok(gt) = serde_json::from_str::<Value>(text) {
             if let Some(items) = gt.get("items").and_then(|v| v.as_array()) {
                 let mut ws = store.workspace.clone();
@@ -1283,18 +1323,17 @@ pub(crate) fn import_backup_impl(storage_dir: &str, bytes: &[u8]) -> String {
                         ..Default::default()
                     });
                     if let Ok(norm) = normalize_workspace(ws) {
-                        crate::images::note_change(&dir, &store.workspace, &norm);
+                        crate::images::note_change(dir, &store.workspace, &norm);
                         store.workspace = norm;
                         store.pending = true;
-                        if let Err(e) = write_local_store(&dir, &store) {
-                            return err_json(&e);
+                        if let Err(e) = write_local_store(dir, store) {
+                            return Some(err_json(&e));
                         }
-                        return ok_board_response(&dir, &store, acc.as_ref(), "pending");
+                        return Some(ok_board_response(dir, store, acc, "pending"));
                     }
                 }
             }
         }
-    }
-    err_json("Choose a backup exported from Noticas or Google Tasks.")
+    None
 }
 

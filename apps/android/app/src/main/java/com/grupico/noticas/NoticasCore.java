@@ -67,4 +67,8 @@ public final class NoticasCore {
             String storageDir, String supabaseUrl, String publishableKey, String format);
 
     public static native String nativeImportBackup(String storageDir, byte[] backupBytes);
+    /** Adds a Google Tasks export's lists in a new category; a Noticas backup chosen here is refused. */
+    public static native String nativeImportGoogleTasks(String storageDir, byte[] fileBytes);
+    /** What a Noticas backup holds, read without saving anything: lists, tasks, notes, shared lists and pictures. */
+    public static native String nativeBackupSummary(byte[] backupBytes);
 }

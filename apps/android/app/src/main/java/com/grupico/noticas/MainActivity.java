@@ -81,6 +81,7 @@ public final class MainActivity extends Activity
     private static final int REQ_NOTIFICATIONS = 3;
     private static final int REQ_PICK_IMAGE = 4;
     private static final int REQ_TAKE_PHOTO = 5;
+    private static final int REQ_OPEN_GOOGLE_TASKS = 6;
 
     // Controls Android draws itself follow the shown Noticas theme; see res/values/theme_accents.xml.
     private static final Map<String, Integer> THEME_OVERLAYS = Map.ofEntries(
@@ -3256,6 +3257,63 @@ public final class MainActivity extends Activity
     }
 
     @Override
+    public void requestImportGoogleTasks() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*");
+        startActivityForResult(i, REQ_OPEN_GOOGLE_TASKS);
+    }
+
+    /** Reads a chosen file whole, or null when it can't be read. */
+    private byte[] readChosenFile(Uri uri) {
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) return null;
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            byte[] tmp = new byte[8192];
+            int n;
+            while ((n = in.read(tmp)) > 0) buf.write(tmp, 0, n);
+            return buf.toByteArray();
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /** Saves what an import returned to the board, and syncs it. */
+    private void applyImport(String raw) {
+        JSONObject obj = parseCoreJson(raw);
+        mainHandler.post(() -> {
+            applyCoreResponse(obj);
+            if (BuildConfig.AUTHENTICATED && signedIn) requestSync();
+        });
+    }
+
+    /**
+     * Restoring replaces the workspace and its undo history, so the person sees what the chosen backup holds and
+     * says yes before it does (backups.js showRestore and its confirmation).
+     */
+    private void confirmRestore(byte[] bytes) {
+        JSONObject summary = parseCoreJson(NoticasCore.nativeBackupSummary(bytes));
+        mainHandler.post(() -> {
+            if (!summary.optBoolean("ok")) {
+                applyCoreResponse(summary);
+                return;
+            }
+            List<String> parts = new ArrayList<>();
+            int categories = summary.optInt("categories"), lists = summary.optInt("lists");
+            parts.add(categories + (categories == 1 ? " category" : " categories"));
+            parts.add(lists + (lists == 1 ? " list" : " lists"));
+            parts.add(TaskOrder.countWords(summary.optInt("tasks"), summary.optInt("notes")));
+            int shared = summary.optInt("shared");
+            if (shared > 0) parts.add(shared + (shared == 1 ? " shared list" : " shared lists"));
+            String target = signedIn && !accountEmail().isEmpty() ? "The workspace for " + accountEmail() : "The workspace on this device";
+            String body = "This backup holds " + String.join(", ", parts) + ". " + target
+                    + ", including its undo history, will be replaced. Export a backup first if you want to keep a copy.";
+            UiStyle.showConfirmDialog(this, palette, fonts, "Replace your workspace?", body, "Cancel", "Restore backup", true,
+                    () -> ioPool.execute(() -> applyImport(NoticasCore.nativeImportBackup(storageDir, bytes))));
+        });
+    }
+
+    @Override
     public void requestGenerateRecoveryCode(Consumer<JSONObject> onResult) {
         netPool.execute(() -> {
             String raw = NoticasCore.nativeGenerateRecoveryCode(
@@ -3686,22 +3744,18 @@ public final class MainActivity extends Activity
                     mainHandler.post(() -> Toast.makeText(this, "Export failed", Toast.LENGTH_SHORT).show());
                 }
             });
-        } else if (requestCode == REQ_OPEN_BACKUP && data != null && data.getData() != null) {
+        } else if ((requestCode == REQ_OPEN_BACKUP || requestCode == REQ_OPEN_GOOGLE_TASKS)
+                && data != null && data.getData() != null) {
             final Uri uri = data.getData();
+            final boolean restore = requestCode == REQ_OPEN_BACKUP;
             ioPool.execute(() -> {
-                try (InputStream in = getContentResolver().openInputStream(uri)) {
-                    if (in == null) return;
-                    ByteArrayOutputStream buf = new ByteArrayOutputStream();
-                    byte[] tmp = new byte[8192];
-                    int n;
-                    while ((n = in.read(tmp)) > 0) buf.write(tmp, 0, n);
-                    JSONObject obj = parseCoreJson(NoticasCore.nativeImportBackup(storageDir, buf.toByteArray()));
-                    mainHandler.post(() -> {
-                        applyCoreResponse(obj);
-                        if (BuildConfig.AUTHENTICATED && signedIn) requestSync();
-                    });
-                } catch (IOException e) {
+                byte[] bytes = readChosenFile(uri);
+                if (bytes == null) {
                     mainHandler.post(() -> Toast.makeText(this, "Import failed", Toast.LENGTH_SHORT).show());
+                } else if (restore) {
+                    confirmRestore(bytes);
+                } else {
+                    applyImport(NoticasCore.nativeImportGoogleTasks(storageDir, bytes));
                 }
             });
         }

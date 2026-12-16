@@ -1,4 +1,4 @@
-import { TITLE_LIMIT, isSortedList, parentForNewSubtasks, taskChildren, uid } from './core.js';
+import { TITLE_LIMIT, isSortedList, newTaskTitle, parentForNewSubtasks, taskChildren, uid } from './core.js';
 import { copy as t, escapeHTML as e, linkButtonsHTML, phrases as p } from './text.js';
 import { focusSubtaskInput, syncPromptValue, focusQuietly } from './focus.js';
 import { icon } from './icons.js';
@@ -182,9 +182,10 @@ export function showTaskScreen({
   // Pictures shared to Noticas start a new task or note holding them.
   if (isDraft && addImages.length) void imageField.add(addImages);
 
-  const updateUnloadGuard = isDraft ? watchUntitledDraftUnload(dialog, title, () => !closing && !draftSaved && (
+  // One with a picture can be saved without a title, so it needs no warning.
+  const updateUnloadGuard = isDraft ? watchUntitledDraftUnload(dialog, title, () => !closing && !draftSaved && !imageField.images().length && (
     details.value.trim() || draft.value.trim() || [...subtasks.querySelectorAll('textarea')].some(field => field.value.trim())
-    || reminder || imageField.images().length
+    || reminder
   ), signal) : null;
 
   function apply(action, message) {
@@ -442,7 +443,7 @@ export function showTaskScreen({
     // A note keeps what is typed in its title and text; the reminder and subtasks wait in case it becomes a task again.
     if (noteDraft) return { kind: 'note', title: title.value.trim(), details: details.value.trim(), subtasks: [], ...images };
     return {
-      title: title.value.trim(), details: details.value.trim(),
+      title: newTaskTitle(title.value, imageField.images().length > 0), details: details.value.trim(),
       subtasks: draftSubtasks.filter(subtask => subtask.title),
       ...(reminder ? { reminder } : {}),
       ...images,
@@ -542,9 +543,8 @@ export function showTaskScreen({
   if (isDraft) attachSheetSwipe(dialog, surface, { signal, dismiss: back });
 
   // A new task can't be saved without a title, nor a new note without a title or description, so Save stays
-  // disabled until one is typed.
-  // A note can also be only an image.
-  function canSave() { return Boolean(title.value.trim() || (noteDraft && (details.value.trim() || imageField.images().length))); }
+  // disabled until one is typed. Either can also be only an image.
+  function canSave() { return Boolean(title.value.trim() || imageField.images().length || (noteDraft && details.value.trim())); }
   function updateSaveButton() { if (isDraft) saveButton.disabled = !canSave(); }
   updateSaveButton();
   title.addEventListener('input', () => {

@@ -430,7 +430,8 @@ final class TaskAndNoteScreens {
         Runnable syncSaveEnabled = () -> {
             boolean hasTitle = !titleInput.getText().toString().trim().isEmpty();
             boolean hasDetails = !detailsInput.getText().toString().trim().isEmpty();
-            boolean valid = noteDraft[0] ? (hasTitle || hasDetails || !stagedImages.isEmpty()) : hasTitle;
+            // Either can be only an image; a task then goes by the name such a note does.
+            boolean valid = hasTitle || !stagedImages.isEmpty() || (noteDraft[0] && hasDetails);
             saveBtn.setEnabled(valid);
             saveBtn.setAlpha(valid ? 1f : 0.4f);
             notesIcon.setTint(hasDetails ? p.foreground : p.quietIcon);
@@ -590,6 +591,8 @@ final class TaskAndNoteScreens {
             if (saved[0]) return;
             String t = titleInput.getText().toString().trim();
             String d = detailsInput.getText().toString();
+            // model.js newTaskTitle: a task with an image needs no title.
+            if (!noteDraft[0] && t.isEmpty() && !stagedImages.isEmpty()) t = "Image";
             if (!noteDraft[0] && t.isEmpty()) {
                 titleInput.animate().translationX(UiStyle.dp(ctx, 5)).setDuration(60)
                         .withEndAction(() -> titleInput.animate().translationX(0).setDuration(60).start()).start();

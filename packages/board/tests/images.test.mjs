@@ -48,8 +48,10 @@ test('a task and a note keep references to their images, and a note can be only 
   assert.ok(!('images' in item(state, 'today', 'draft')));
   // A note that is only its last image is deleted, not emptied.
   assert.throws(() => act(state, { type: 'task.images', listId: 'ideas', taskId: 'voucher', images: [] }));
-  // A task still needs a title, with or without images.
-  assert.throws(() => act(state, { type: 'task.add', listId: 'today', title: '', images: [a] }));
+  // A new task with an image and no title is named Image; one with neither is refused.
+  state = act(state, { type: 'task.add', listId: 'today', id: 'photo', title: '', images: [a] });
+  assert.equal(item(state, 'today', 'photo').title, 'Image');
+  assert.throws(() => act(state, { type: 'task.add', listId: 'today', title: '' }));
 });
 
 test('images that are not references, or too many of them, are refused', () => {

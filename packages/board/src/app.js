@@ -1,6 +1,6 @@
 import {
   transition, completedTasks, groupTasks, isSortedList, sortOrderOf, sortedTaskGroups, taskChildren, previewTaskGroupMove, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
-  CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, WorkspaceLimitError, hasListTitleText, importGoogleTasks, isNote, itemCounts, itemName, listTabLabel,
+  CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, WorkspaceLimitError, hasListTitleText, importGoogleTasks, isNote, itemCounts, itemName, listTabLabel, newTaskTitle,
   createImageFiles, hasImages, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, MAX_IMAGES_PER_ITEM, workspaceFill, workspaceSpace, WORKSPACE_NEARLY_FULL,
   archivedCategories, isArchivedCategory, shownCategories,
   createSharedLists, deviceKey, isSharedList, isSharedCategory, inSharedCategory, listFromCopy, ownWorkspace, parseBackup, restoredWorkspace, sharedListsForBackup, withBackupSharedLists, isReminderDate, isReminderTime,
@@ -1182,6 +1182,10 @@ function confirmAction({ id, title, body, confirmLabel, danger = true, returnTo,
   };
 }
 
+// Why lists already shared can't go into a shared category, and what to do instead.
+const sharedListMoveRefused = (lists, source, destination) => isSharedCategory(source)
+  ? p.betweenSharedCategories(lists.map(list => list.name), destination.name)
+  : p.sharedListIntoSharedCategory(lists.find(isSharedList).name, destination.name);
 // A list moving into or out of a shared category is not a move Undo can take back: one of this person's own
 // becomes a copy everyone in the category has, and one leaving is copied to them and deleted there for everyone.
 // So it is asked first, and carried out on a yes. Says whether it was such a move.
@@ -1191,7 +1195,7 @@ function sharedCategoryMove(listIds, source, destination, index = undefined) {
   const lists = listIds.map(id => source.lists.find(list => list.id === id)).filter(Boolean);
   if (!lists.length) return true;
   const into = isSharedCategory(destination);
-  if (into && lists.some(isSharedList)) return void showActionError(sharingError({ code: 'has-shared' })), true;
+  if (into && lists.some(isSharedList)) return void showActionError(sharedListMoveRefused(lists, source, destination)), true;
   const returnTo = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
   confirmAction({
     id: 'shared-category-move', returnTo, danger: !into,
@@ -1212,7 +1216,7 @@ function sharedCategoryMove(listIds, source, destination, index = undefined) {
 }
 function moveAcrossSharedCategory(lists, source, destination, index) {
   if (isSharedCategory(destination)) {
-    if (lists.some(isSharedList)) return void showActionError(sharingError({ code: 'has-shared' }));
+    if (lists.some(isSharedList)) return void showActionError(sharedListMoveRefused(lists, source, destination));
     let at = Math.min(index ?? destination.lists.length, destination.lists.length);
     for (const list of lists) dispatch({ type: 'list.move', listId: list.id, categoryId: source.id, toCategoryId: destination.id, index: at++ }, { render: false });
     renderApp();
@@ -3469,7 +3473,7 @@ function addTask(listId, { after = '' } = {}) {
     const keepingOpen = reminderPickerOpen() || pickingImages || imageViewerOpen();
     if (!flush && keepingOpen) return;
     if (flush && keepingOpen) {
-      const title = titleInput.value.trim(), details = detailsInput.value.trim();
+      const title = newTaskTitle(titleInput.value, pictures.length > 0), details = detailsInput.value.trim();
       const subtasks = cancel ? [] : readSubtasks();
       if (!cancel && !refused && title) {
         if (!savedDraft) {
@@ -3496,12 +3500,12 @@ function addTask(listId, { after = '' } = {}) {
       return false;
     }
     if (draftDiscardOpen()) return false;
-    const title = titleInput.value.trim(), details = detailsInput.value.trim();
+    const title = newTaskTitle(titleInput.value, pictures.length > 0), details = detailsInput.value.trim();
     const subtasks = cancel ? [] : readSubtasks();
     // Escape on an untitled draft closes it, as there is nothing to save without a title, and so does Enter on one
     // left empty: that ends a run of tasks added one after another.
-    const empty = !title && !details && !subtasks.length && !reminder && !pictures.length;
-    if (!cancel && !escape && !title && !(submit && empty) && (submit || details || subtasks.length || pictures.length)) {
+    const empty = !title && !details && !subtasks.length && !reminder;
+    if (!cancel && !escape && !title && !(submit && empty) && (submit || details || subtasks.length)) {
       showTaskTitleRequired(titleInput, announce);
       return false;
     }
@@ -3752,8 +3756,9 @@ function addTask(listId, { after = '' } = {}) {
   imageButton.addEventListener('blur', () => setTimeout(() => {
     if (!pickingImages && !imageViewerOpen() && !draft.contains(document.activeElement)) finish();
   }, 0), { signal: events.signal });
+  // One with a picture can be saved without a title, so it needs no warning.
   updateUnloadGuard = watchUntitledDraftUnload(draft, titleInput,
-    () => detailsInput.value.trim() || readSubtasks().length || reminder || pictures.length, events.signal);
+    () => !pictures.length && (detailsInput.value.trim() || readSubtasks().length || reminder), events.signal);
   // Measure the collapsed layout before starting the first transition.
   if (!reduce.matches) draft.getBoundingClientRect();
   draft.inert = false;

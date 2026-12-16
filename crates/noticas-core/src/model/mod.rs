@@ -331,6 +331,29 @@ mod wave4_core_tests {
     }
 
     #[test]
+    fn a_task_with_an_image_needs_no_title() {
+        let now = 1_700_000_000_000;
+        let ws = initial_state(Some("22222222-2222-4222-8222-222222222222"));
+        let list_id = ws.categories[0].lists[0].id.clone();
+        let image = json!({ "id": "00000000-0000-4000-8000-000000000001", "key": "k".repeat(43), "width": 200, "height": 100 });
+        let added = transition(&ws, &json!({ "type": "task.add", "id": "photo", "listId": list_id, "title": " ", "images": [image] }), now).unwrap();
+        let photo = added.categories[0].lists[0].tasks.iter().find(|t| t.id == "photo").unwrap();
+        assert_eq!(photo.title, "Image");
+        assert!(validate_state(&added));
+        assert!(transition(&ws, &json!({ "type": "task.add", "listId": list_id, "title": "", "details": "Only text" }), now).is_err());
+    }
+
+    #[test]
+    fn lists_on_their_way_into_a_shared_category_stay_where_they_were_put() {
+        let list = |id: &str| List { id: id.to_string(), ..Default::default() };
+        let before = ["films", "a", "books", "games", "b"].map(str::to_string);
+        let mut lists = vec![list("a"), list("b"), list("new")];
+        put_in_their_places(&before, &mut lists, vec![list("films"), list("books"), list("games")]);
+        let order: Vec<&str> = lists.iter().map(|l| l.id.as_str()).collect();
+        assert_eq!(order, ["films", "a", "books", "games", "b", "new"]);
+    }
+
+    #[test]
     fn undo_restores_an_untitled_note_as_a_note_in_any_list() {
         let now = 1_800_000_000_000i64;
         let mut ws = initial_state(Some("me"));

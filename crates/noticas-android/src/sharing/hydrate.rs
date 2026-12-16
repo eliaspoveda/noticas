@@ -10,7 +10,9 @@ use super::{
 };
 use crate::http::SupabaseClient;
 use crate::{AccountState, LocalStore};
-use noticas_core::model::{in_shared_category, is_shared_category, Item, List, TrashEntry};
+use noticas_core::model::{
+    in_shared_category, is_shared_category, put_in_their_places, Item, List, TrashEntry,
+};
 use noticas_core::seeded::random_uuid;
 use noticas_core::shared_crypto::{
     category_list_id, decrypt_shared_list, encrypt_shared_list, export_list_key, import_list_key,
@@ -633,6 +635,12 @@ fn sync_and_promote_category_edits(
 
         // Promote newly added personal lists or retry already-recorded entries missing server list rows.
         let mut promoted_lists: Vec<PromotedCategoryList> = Vec::new();
+        // The board's lists in order, each by the ID it has in the category's content.
+        let mut board: Vec<(String, Option<String>)> = store.workspace.categories[cat_idx]
+            .lists
+            .iter()
+            .map(|l| (l.id.clone(), l.shared_id.clone()))
+            .collect();
         if cat_rows_ok {
             for own_list in new_own_lists {
                 let Some(sid) =
@@ -640,6 +648,9 @@ fn sync_and_promote_category_edits(
                 else {
                     continue;
                 };
+                if let Some(slot) = board.iter_mut().find(|(id, _)| *id == own_list.id) {
+                    slot.1 = Some(sid.clone());
+                }
                 let content = stamp_shared_list(None, own_list, &[], now);
                 if !shared_list_fits(&content) {
                     continue;
@@ -687,11 +698,28 @@ fn sync_and_promote_category_edits(
                     };
                     let nk_str = export_list_key(&nk);
                     if let Some(arr) = trial.get_mut("lists").and_then(|v| v.as_array_mut()) {
-                        arr.push(json!({
-                            "id": sid,
-                            "at": now,
-                            "keys": { ep_str: nk_str }
-                        }));
+                        // Where the person put it: after the nearest list ahead of it that is there (lists.js placeIn).
+                        let at = match board.iter().position(|(id, _)| *id == own_list.id) {
+                            Some(index) => board[..index]
+                                .iter()
+                                .rev()
+                                .filter_map(|(_, ahead)| ahead.as_deref())
+                                .find_map(|ahead| {
+                                    arr.iter().position(|e| {
+                                        e.get("id").and_then(|v| v.as_str()) == Some(ahead)
+                                    })
+                                })
+                                .map_or(0, |i| i + 1),
+                            None => arr.len(),
+                        };
+                        arr.insert(
+                            at,
+                            json!({
+                                "id": sid,
+                                "at": now,
+                                "keys": { ep_str: nk_str }
+                            }),
+                        );
                         cat_changed = true;
                     }
                     nk
@@ -898,6 +926,7 @@ fn reconcile_category_pointers(
             }
         }
         if let Some(entries) = clean.get("lists").and_then(|v| v.as_array()) {
+            let before: Vec<String> = cat.lists.iter().map(|l| l.id.clone()).collect();
             let mut existing: HashMap<String, List> = HashMap::new();
             let mut remaining_own: Vec<List> = Vec::new();
             for l in cat.lists.drain(..) {
@@ -951,14 +980,19 @@ fn reconcile_category_pointers(
                     cat.lists.push(ptr);
                 }
             }
-            // Preserve any unpromoted local lists up to the category cap; overflow lists are set aside cleanly.
+            // Preserve any unpromoted local lists, where they were put, up to the category cap; overflow lists are
+            // set aside cleanly.
+            let mut kept: Vec<List> = Vec::new();
             for l in remaining_own {
-                if !nl007_orig_ids.contains(&l.id) && cat.lists.len() < MAX_LISTS_PER_CATEGORY {
-                    cat.lists.push(l);
+                if !nl007_orig_ids.contains(&l.id)
+                    && cat.lists.len() + kept.len() < MAX_LISTS_PER_CATEGORY
+                {
+                    kept.push(l);
                 } else {
                     aside_lists.push(l);
                 }
             }
+            put_in_their_places(&before, &mut cat.lists, kept);
         }
     }
     state.workspace_dirty |= set_aside_category_lists(store, cat_idx, aside_lists, now);

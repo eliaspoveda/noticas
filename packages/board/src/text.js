@@ -625,6 +625,10 @@ export const phrases = {
   categoryDeletedTitle: category => `Recently deleted in “${category}”`,
   categoryRestored: list => `“${list}” is back.`,
   moveIntoSharedCategoryTitle: (names, category) => names.length === 1 ? `Share “${names[0]}” with “${category}”?` : `Share ${names.length} lists with “${category}”?`,
+  betweenSharedCategories: (names, to) => names.length === 1
+    ? `“${names[0]}” can’t go straight from one shared category to another. Move it to a category of your own first, then into “${to}”.`
+    : `These lists can’t go straight from one shared category to another. Move them to a category of your own first, then into “${to}”.`,
+  sharedListIntoSharedCategory: (list, to) => `“${list}” is already shared on its own, so it can’t go into “${to}”, which shares its lists with everyone in it.`,
   moveIntoSharedCategoryBody: (count, category) => `Everyone in “${category}” will be able to see and change ${count === 1 ? 'it' : 'them'}. Undo can’t take this back.`,
   moveOutOfSharedCategoryTitle: (names, category) => names.length === 1 ? `Move “${names[0]}” out of “${category}”?` : `Move ${names.length} lists out of “${category}”?`,
   moveOutOfSharedCategoryBody: (count, category, to) => `${count === 1 ? 'It becomes a list' : 'They become lists'} of your own in “${to}”, and ${count === 1 ? 'is' : 'are'} deleted in “${category}” for everyone in it. They can restore their copy from Recently deleted lists for 30 days. Undo can’t take this back.`,

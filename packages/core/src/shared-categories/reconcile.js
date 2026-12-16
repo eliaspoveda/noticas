@@ -2,7 +2,7 @@ import { CATEGORY_NAME_LIMIT, isSharedCategory, isSharedList, uid } from '../mod
 import { readSharedCategory } from '../shared-category.js';
 import { decryptSharedCategory, openCategoryGrant } from '../shared-list-crypto.js';
 import {
-  ABANDONED, accountedFor, ASK_AGAIN, beingShared, categoryOf, changeCategory, isCategoryIcon,
+  ABANDONED, accountedFor, ASK_AGAIN, beingShared, categoryOf, changeCategory, inTheirPlaces, isCategoryIcon,
   MAX_CATEGORIES, MAX_LISTS_PER_CATEGORY, offBoard, RECORD, RECORD_AGAIN, RETRY, same, setAsideIn,
   sharedCategories, STRAY_AFTER, unsharingIn,
 } from './helpers.js';
@@ -31,7 +31,7 @@ export function createCategoryReconcile(ctx) {
 
   // The workspace's category as the content has it: its name and icon, and a pointer for every list the content
   // holds whose row is on the server and not deleted, in the content's order. Lists of the person's own on their
-  // way into the category stay after them, each standing for its own copy there until it becomes the pointer. A
+  // way into the category stay where they were put, each standing for its own copy there until it becomes the pointer. A
   // category holds thirty lists: one of the person's own that it has no room for is moved aside, never dropped.
   function reconcile(categoryId) {
     const entry = entries.get(categoryId);
@@ -48,13 +48,13 @@ export function createCategoryReconcile(ctx) {
       const live = entry.content.lists.filter(each => entry.rows.get(each.id) && !entry.rows.get(each.id).deleted_at && (pointers.has(each.id) || !coming.has(each.id)));
       const room = Math.max(0, MAX_LISTS_PER_CATEGORY - live.length);
       aside = own.slice(room);
-      const lists = [...live.map(each => {
+      const lists = inTheirPlaces(category.lists, live.map(each => {
         const loaded = listEntry(each.id)?.container.content;
         return pointers.get(each.id) ?? {
           id: uid(), name: loaded?.name ?? 'List', tasks: [], sharedId: each.id,
           shared: { owner: pin.owner, signingKey: pin.signingKey, epoch: 1, category: categoryId },
         };
-      }), ...own.slice(0, room)];
+      }), own.slice(0, room));
       const name = entry.content.name.slice(0, 100);
       const icon = isCategoryIcon(entry.content.icon) ? entry.content.icon : undefined;
       const { icon: _, ...rest } = category;

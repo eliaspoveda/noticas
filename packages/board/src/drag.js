@@ -1,4 +1,4 @@
-import { attachDragInput, categoryPreviewTransform, createDragGhost, liftedDragTransform, removeDragGhost, settleDragGhost, stripRunsDown } from './drag-input.js';
+import { attachDragInput, categoryPreviewTransform, createDragGhost, frameListGhost, liftedDragTransform, removeDragGhost, settleDragGhost, stripRunsDown } from './drag-input.js';
 import {
   categoryIdOf, categoryTargetAt, copyForStack, openCategoryTabAt, createCategoryHover, fadeStack, flyStackInto, followStack, landStack,
   liftStack, removeStack, returnStack,
@@ -564,6 +564,11 @@ function attachReorderDrag({
     onPreview(drag.element.dataset[idKey], to);
     announce(`Position ${to + 1} of ${list.length}. Enter to place; Escape to cancel.`);
   }
+  // The mouse over a list's header draws a line around the list, which needs to know where its cards end.
+  if (lists) board.addEventListener('pointerover', event => {
+    const list = event.pointerType === 'mouse' && event.target.closest?.('.list-head')?.closest(itemSelector);
+    if (list) frameListGhost(list);
+  });
   // List tabs already use Shift+Space to open the reorder dialog.
   if (!listTabs) board.addEventListener('keydown', event => {
     const handle = event.target.closest(handleSelector);

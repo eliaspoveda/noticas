@@ -1323,7 +1323,11 @@ export function transition(current, action, report) {
       const sameParent = list === destination && item.parentId === action.parentId;
       if (action.parentId) item.parentId = action.parentId;
       else delete item.parentId;
-      if (item.parentId && !sameParent && !groupTasks(destination.tasks).parents.has(item.id)) delete item.parentId;
+      // A completed task's place among the completed comes from when it was completed, not from where it is put, so it
+      // can go under any task that takes subtasks.
+      const parent = item.done && destination.tasks.find(task => task.id === item.parentId);
+      const joins = parent && parent !== item && canAddSubtasks(parent, destination.tasks) && !taskChildren(destination.tasks, item.id).length;
+      if (item.parentId && !sameParent && !joins && !groupTasks(destination.tasks).parents.has(item.id)) delete item.parentId;
       break;
     }
     case 'undo': {

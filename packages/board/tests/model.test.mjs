@@ -792,6 +792,20 @@ test('a subtask put in another place under its own parent stays its subtask, whi
   }
 });
 
+test('a completed task put under an open one becomes its subtask, one level deep', () => {
+  const workspace = exampleWorkspace();
+  workspace.categories[0].lists[0].tasks = [
+    { id: 'parent', title: 'Parent', details: '', done: false },
+    { id: 'child', title: 'Child', details: '', done: false, parentId: 'parent' },
+    { id: 'ticked', title: 'Ticked', details: '', done: true, completedOrder: 1 },
+  ];
+  const under = parentId => act(workspace, { type: 'task.move', listId: 'today', taskId: 'ticked', toListId: 'today', index: 1, parentId })
+    .categories[0].lists[0].tasks.find(task => task.id === 'ticked').parentId;
+  assert.equal(under('parent'), 'parent');
+  assert.equal(under('child'), undefined);
+  assert.equal(under('gone'), undefined);
+});
+
 test('dropping a parent into Completed completes its children and keeps the group at the drop slot', () => {
   const workspace = exampleWorkspace();
   const [source, destination] = workspace.categories[0].lists;

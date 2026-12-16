@@ -895,7 +895,18 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             for (offset, m) in moving.into_iter().enumerate() {
                 target_list.tasks.insert(pos + offset, m);
             }
-            if moved_has_parent && !same_parent && !group_tasks(&target_list.tasks).parents.contains_key(&moved_id) {
+            // A completed task's place among the completed comes from when it was completed, not from where it is put, so
+            // it can go under any task that takes subtasks, when asked to.
+            let tasks = &target_list.tasks;
+            let joins = action.get("parentId").and_then(|v| v.as_str()).is_some_and(|pid| {
+                pid != moved_id
+                    && tasks.iter().any(|t| t.id == moved_id && t.done)
+                    && tasks.iter().any(|p| {
+                        p.id == pid && !tasks.iter().any(|t| p.parent_id.as_deref() == Some(t.id.as_str()))
+                    })
+                    && !tasks.iter().any(|t| t.parent_id.as_deref() == Some(moved_id.as_str()))
+            });
+            if moved_has_parent && !same_parent && !joins && !group_tasks(tasks).parents.contains_key(&moved_id) {
                 if let Some(m) = target_list.tasks.iter_mut().find(|t| t.id == moved_id) {
                     m.parent_id = None;
                 }

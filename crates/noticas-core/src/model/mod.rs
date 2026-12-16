@@ -435,6 +435,42 @@ mod wave4_core_tests {
         assert_eq!(out.categories[0].lists[0].tasks.iter().find(|t| t.id == "new").unwrap().parent_id, None);
     }
 
+    // What Android's Undo sends after a task is turned into a note (MainActivity kindRestore).
+    #[test]
+    fn undoing_a_turn_into_a_note_gives_back_completed_subtasks() {
+        let now = 1_800_000_000_000i64;
+        let start = initial_state(Some("me"));
+        let l = start.categories[0].lists[0].id.clone();
+        let run = |ws: &Workspace, actions: &[serde_json::Value]| {
+            actions.iter().fold(ws.clone(), |ws, action| transition(&ws, action, now).unwrap())
+        };
+        let toggle = |id: &str| json!({ "type": "task.toggle", "id": id });
+        let kind = |id: &str, kind: &str| json!({ "type": "task.kind", "id": id, "kind": kind });
+        let under = |id: &str, after: &str| json!({ "type": "task.move", "id": id, "listId": l, "parentId": "p", "after": after });
+        let parent_of = |ws: &Workspace, id: &str| ws.categories[0].lists[0].tasks.iter().find(|t| t.id == id).unwrap().parent_id.clone();
+        let ws = run(&start, &[
+            json!({ "type": "task.add", "listId": l, "id": "p", "title": "Parent", "first": true }),
+            json!({ "type": "task.subtask.add", "listId": l, "parentId": "p", "id": "a", "title": "A" }),
+            json!({ "type": "task.subtask.add", "listId": l, "parentId": "p", "id": "b", "title": "B" }),
+            json!({ "type": "task.add", "listId": l, "id": "other", "title": "Other", "last": true }),
+            toggle("a"),
+        ]);
+        // An open task with a completed subtask.
+        let undone = run(&ws, &[kind("p", "note"), kind("p", "task"), under("a", "p"), under("b", "a")]);
+        assert_eq!((parent_of(&undone, "a").as_deref(), parent_of(&undone, "b").as_deref()), (Some("p"), Some("p")));
+        // A completed task, with another completed since: its subtasks come back grouped under it.
+        let ws = run(&ws, &[toggle("p"), toggle("other")]);
+        let undone = run(&ws, &[kind("p", "note"), kind("p", "task"), under("a", "p"), under("b", "a"), toggle("p")]);
+        let parents = group_tasks(&undone.categories[0].lists[0].tasks).parents;
+        assert!(parents.contains_key("a") && parents.contains_key("b"));
+        // A completed subtask.
+        let undone = run(&ws, &[kind("a", "note"), kind("a", "task"), toggle("a"), under("a", "p")]);
+        assert_eq!(parent_of(&undone, "a").as_deref(), Some("p"));
+        // Tasks still nest one level deep.
+        let nested = run(&ws, &[json!({ "type": "task.move", "id": "other", "listId": l, "parentId": "a", "after": "a" })]);
+        assert_eq!(parent_of(&nested, "other"), None);
+    }
+
     #[test]
     fn old_notes_lists_are_converted_on_load() {
         let ws = initial_state(Some("me"));

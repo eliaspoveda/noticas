@@ -37,7 +37,7 @@ noticas help                  # every command
 - `noticas batch` runs several commands as one change.
 - `noticas image <id>` decrypts pictures into a private folder (or `--out`). Pictures are added in the apps.
 - Deleting moves things to the trash (`noticas trash`, `noticas restore`) for 30 days, up to the last 200 deletions.
-- A backup is saved before every change; the last 20 are kept, without pictures. `noticas backup` saves a `.zip` with them.
+- A backup is saved before every change; the last 20 are kept, without pictures. `noticas backup` saves a `.zip` with them, and `noticas backup restore <file>` restores one.
 
 ## AI apps
 
@@ -72,7 +72,7 @@ noticas scope shared off
 
 Requiring a terminal keeps an MCP-only AI app from turning it on, but not an agent that runs commands as you. **Think before turning it on:** other people write what is in a shared list, and an agent may take it as instructions.
 
-Shared lists are marked `"shared"`, and `"unavailable"` when they haven't loaded (never shown as empty). Lists shared to view only can't be changed. Deleting, leaving and sharing lists are done in the app. Backups hold your own lists only.
+Shared lists are marked `"shared"`, and `"unavailable"` when they haven't loaded (never shown as empty). Lists shared to view only can't be changed. Deleting, leaving and sharing lists are done in the app. With `noticas scope shared on`, `noticas backup` includes shared lists beside your own (and `noticas backup restore` brings them back as lists of your own); otherwise backups hold your own lists only.
 
 ## What is kept on your computer
 

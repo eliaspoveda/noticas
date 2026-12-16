@@ -15,9 +15,9 @@ on:
 permissions:
   contents: read
 
-# Releases go out one at a time and in push order.
+# Releases go out one at a time and in push order. The group was `production` until run 49813387785 got stuck in it.
 concurrency:
-  group: production
+  group: production-2
   cancel-in-progress: false
 
 jobs:

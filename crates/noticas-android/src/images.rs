@@ -34,6 +34,8 @@ pub(crate) struct Owed {
     pub(crate) id: String,
     #[serde(default)]
     pub(crate) folder: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) from: Option<String>,
 }
 
 /// Every picture on the board with the folders its file belongs in: a shared list's own, and this account's for
@@ -60,11 +62,12 @@ pub(crate) fn placed(ws: &Workspace) -> HashMap<String, (ImageRef, BTreeSet<Stri
     }
     for entry in &ws.trash {
         if entry.kind == "task" {
+            let folder = entry.shared.as_deref().unwrap_or("");
             if let Ok(item) = serde_json::from_value::<Item>(entry.entity.clone()) {
-                add(&[item], "");
+                add(&[item], folder);
             }
             if let Some(ref children) = entry.children {
-                add(children, "");
+                add(children, folder);
             }
         } else if let Ok(list) = serde_json::from_value::<noticas_core::model::List>(entry.entity.clone()) {
             add(&list.tasks, "");
@@ -112,8 +115,8 @@ pub(crate) fn waiting(dir: &Path) -> usize {
 pub(crate) fn enqueue_owed(dir: &Path, id: &str, folder: &str) -> Result<(), String> {
     let _q = queue_lock();
     let mut queue = read_queue(dir);
-    let owed = Owed { id: id.to_string(), folder: folder.to_string() };
-    if !queue.contains(&owed) {
+    let owed = Owed { id: id.to_string(), folder: folder.to_string(), from: None };
+    if !queue.iter().any(|e| e.id == owed.id && e.folder == owed.folder) {
         queue.push(owed);
         let text = serde_json::to_string(&queue).map_err(|e| e.to_string())?;
         crate::write_atomic(&queue_path(dir), text.as_bytes())?;
@@ -212,11 +215,16 @@ pub(crate) fn note_change(dir: &Path, before: &Workspace, after: &Workspace) {
     let mut newly_owed: Vec<Owed> = Vec::new();
     for (id, (_, folders)) in &now {
         let old = was.get(id).map(|(_, f)| f);
+        let from_hint = old.and_then(|f| f.iter().next().cloned());
         for folder in folders {
             if old.is_some_and(|f| f.contains(folder)) {
                 continue;
             }
-            newly_owed.push(Owed { id: id.clone(), folder: folder.clone() });
+            newly_owed.push(Owed {
+                id: id.clone(),
+                folder: folder.clone(),
+                from: from_hint.clone().filter(|f| f != folder),
+            });
         }
     }
     if newly_owed.is_empty() {
@@ -226,7 +234,7 @@ pub(crate) fn note_change(dir: &Path, before: &Workspace, after: &Workspace) {
     let mut queue = read_queue(dir);
     let mut changed = false;
     for owed in newly_owed {
-        if !queue.contains(&owed) {
+        if !queue.iter().any(|e| e.id == owed.id && e.folder == owed.folder) {
             queue.push(owed);
             changed = true;
         }
@@ -254,6 +262,7 @@ fn send_one(
     img: &ImageRef,
     folders: &BTreeSet<String>,
     to: &str,
+    from_hint: Option<&str>,
 ) -> Sent {
     let folder_name = |f: &str| if f.is_empty() { acc.id.clone() } else { f.to_string() };
     let local = fs::read(dir.join("images").join(format!("{}.bin", img.id))).ok();
@@ -262,15 +271,27 @@ fn send_one(
         None => {
             // A picture this device doesn't hold is copied from a folder that has it, as image-library.js place.
             let mut found = None;
-            let mut sources: Vec<String> = folders.iter().filter(|f| f.as_str() != to).cloned().collect();
+            let mut sources: Vec<String> = Vec::new();
+            if let Some(fh) = from_hint {
+                if fh != to {
+                    sources.push(fh.to_string());
+                }
+            }
+            for f in folders {
+                if f.as_str() != to && !sources.contains(f) {
+                    sources.push(f.clone());
+                }
+            }
             if !sources.iter().any(|f| f.is_empty()) && !to.is_empty() {
                 sources.push(String::new());
             }
             for from in sources {
                 match client.download_image(token, &folder_name(&from), &img.id) {
                     Ok(Some(b)) => {
-                        found = Some(b);
-                        break;
+                        if noticas_core::crypto::decrypt_image(img, &b).is_ok() {
+                            found = Some(b);
+                            break;
+                        }
                     }
                     Ok(None) => {}
                     Err(_) => return Sent::Offline,
@@ -341,21 +362,36 @@ pub(crate) fn upload_pending(dir: &Path, acc: &AccountState, client: &SupabaseCl
         return;
     }
     let on_board = placed(ws);
+    let unavailable_folders: HashSet<String> = ws
+        .categories
+        .iter()
+        .flat_map(|c| c.lists.iter())
+        .filter(|l| l.unavailable.is_some())
+        .filter_map(|l| l.shared_id.clone())
+        .collect();
     let mut left = Vec::new();
     let read = queue.clone();
     let mut sent_own = false;
     let mut offline = false;
     for owed in queue {
-        // Owed only while the board still has the picture in that folder.
-        let Some((img, folders)) = on_board.get(&owed.id) else { continue };
+        // Owed only while the board still has the picture in that folder, unless that shared list is unavailable.
+        let Some((img, folders)) = on_board.get(&owed.id) else {
+            if !owed.folder.is_empty() && unavailable_folders.contains(&owed.folder) {
+                left.push(owed);
+            }
+            continue;
+        };
         if !folders.contains(&owed.folder) {
+            if !owed.folder.is_empty() && unavailable_folders.contains(&owed.folder) {
+                left.push(owed);
+            }
             continue;
         }
         if offline {
             left.push(owed);
             continue;
         }
-        match send_one(dir, client, token, acc, img, folders, &owed.folder) {
+        match send_one(dir, client, token, acc, img, folders, &owed.folder, owed.from.as_deref()) {
             Sent::Done => {
                 if owed.folder.is_empty() {
                     sent_own = true;
@@ -463,8 +499,8 @@ fn clear_folder(
         if present.contains(id.as_str()) || !dir.join("images").join(format!("{id}.bin")).exists() {
             continue;
         }
-        let owed = Owed { id: id.clone(), folder: queue_folder.to_string() };
-        if !queue.contains(&owed) {
+        let owed = Owed { id: id.clone(), folder: queue_folder.to_string(), from: None };
+        if !queue.iter().any(|e| e.id == owed.id && e.folder == owed.folder) {
             queue.push(owed);
             changed = true;
         }
@@ -487,7 +523,7 @@ pub(crate) fn collect(
     confirmed_lists: &HashSet<String>,
     now: i64,
 ) {
-    if store.pending || store.revision.is_none() || waiting(dir) > 0 {
+    if store.pending || store.revision.is_none() {
         return;
     }
     let last: i64 = fs::read_to_string(dir.join(COLLECTED_FILE)).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
@@ -495,6 +531,9 @@ pub(crate) fn collect(
         return;
     }
     let mut spared = BTreeSet::new();
+    for owed in read_queue(dir) {
+        spared.insert(owed.id);
+    }
     for copy in crate::recovery::read(dir, &acc.id) {
         if let Some(ws) = &copy.workspace {
             spared.extend(placed(ws).into_keys());
@@ -601,13 +640,13 @@ mod tests {
         let mut after = before.clone();
         with_image(&mut after, 0, "img-1");
         note_change(&dir, &before, &after);
-        assert_eq!(read_queue(&dir), vec![Owed { id: "img-1".into(), folder: String::new() }]);
+        assert_eq!(read_queue(&dir), vec![Owed { id: "img-1".into(), folder: String::new(), from: None }]);
 
-        // Moved to a shared list: owed there too.
+        // Moved to a shared list: owed there too (with `from` pointing to personal folder "").
         let mut shared = after.clone();
         shared.categories[0].lists[0].shared_id = Some("s-1".into());
         note_change(&dir, &after, &shared);
-        assert!(read_queue(&dir).contains(&Owed { id: "img-1".into(), folder: "s-1".into() }));
+        assert!(read_queue(&dir).contains(&Owed { id: "img-1".into(), folder: "s-1".into(), from: Some(String::new()) }));
         assert_eq!(waiting(&dir), 2);
         forget(&dir);
         let _ = fs::remove_dir_all(&dir);
@@ -774,7 +813,7 @@ mod tests {
         };
         let img = ImageRef { id: id.into(), key: "k".into(), width: 1, height: 1 };
         let folders = BTreeSet::from([String::new()]);
-        let sent = send_one(&dir, &client, "tok", &acc, &img, &folders, "");
+        let sent = send_one(&dir, &client, "tok", &acc, &img, &folders, "", None);
         assert!(matches!(sent, Sent::Refused { full: true }));
         let _ = fs::remove_dir_all(&dir);
     }

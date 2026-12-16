@@ -378,13 +378,23 @@ pub(super) fn handle_unshare_or_delete_list(
                 ..Default::default()
             });
         }
+        store
+            .workspace
+            .trash
+            .retain(|e| e.shared.as_deref() != Some(sid));
     } else {
+        let new_list_id = personal_list.id.clone();
+        let cat_id = store.workspace.categories[ci].id.clone();
         store.workspace.categories[ci].lists[li] = personal_list;
+        // Preserve the shared list's task trash as personal trash when taking back/unsharing.
+        for e in &mut store.workspace.trash {
+            if e.shared.as_deref() == Some(sid) {
+                e.shared = None;
+                e.list_id = Some(new_list_id.clone());
+                e.category_id = Some(cat_id.clone());
+            }
+        }
     }
-    store
-        .workspace
-        .trash
-        .retain(|e| e.shared.as_deref() != Some(sid));
     store.shared_lists.remove(sid);
     store.pending = true;
 
@@ -445,6 +455,12 @@ fn handle_leave_category(
     for l in &removed.lists {
         if let Some(ref sid) = l.shared_id {
             store.shared_lists.remove(sid);
+        } else if let Some(target) = store.workspace.categories.iter_mut().find(|c| {
+            c.shared_category_id.is_none()
+                && c.archived_at.is_none()
+                && c.lists.len() < super::MAX_LISTS_PER_CATEGORY
+        }) {
+            target.lists.push(l.clone());
         }
     }
     store.shared_categories.remove(sc_id);

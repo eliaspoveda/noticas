@@ -166,9 +166,14 @@ final class Reminders {
             throw new IllegalStateException(invalid);
         }
         try {
-            String kind = ACTION_DONE.equals(type) ? "done" : "later";
-            NoticasCore.nativeApplyReminderAction(
-                    context.getFilesDir().getAbsolutePath(), kind, id, System.currentTimeMillis());
+            String nativeKind = ACTION_DONE.equals(type)
+                    ? "done|" + date + "|" + time
+                    : "later|" + action.optString("laterDate") + "|" + action.optString("laterTime") + "|" + date + "|" + time;
+            String res = NoticasCore.nativeApplyReminderAction(
+                    context.getFilesDir().getAbsolutePath(), nativeKind, id, System.currentTimeMillis());
+            if (res != null && new JSONObject(res).optBoolean("ok")) {
+                action.put("appliedNative", true);
+            }
         } catch (Throwable ignored) {
             // Fall back to queued delivery on next MainActivity resume.
         }
@@ -313,6 +318,9 @@ final class Reminders {
         notification.addAction(new Notification.Action.Builder(null, laterToday(LocalDateTime.now()) ? "Later today" : "Tomorrow",
                 action(context, ACTION_LATER, id, date, time)).build());
         notifications.notify(id, 1, notification.build());
+        if (items(prefs(context)).length() > MAX_SCHEDULED) {
+            schedule(context);
+        }
     }
 
     // The data keeps each reminder's buttons apart; the extras name the reminder the notification showed.

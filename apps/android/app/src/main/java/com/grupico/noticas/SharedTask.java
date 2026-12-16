@@ -53,7 +53,9 @@ final class SharedTask {
         String full = host + path;
         boolean cut = full.length() > LINK_LABEL_LIMIT;
         String label = cut ? full.substring(0, LINK_LABEL_LIMIT - 1).replaceAll("[/\\-_.]+$", "") : full;
-        boolean more = cut || parsed.getEncodedQuery() != null || parsed.getEncodedFragment() != null;
+        String query = parsed.getEncodedQuery();
+        String fragment = parsed.getEncodedFragment();
+        boolean more = cut || (query != null && !query.isEmpty()) || (fragment != null && !fragment.isEmpty());
         return more ? label + "…" : label;
     }
 

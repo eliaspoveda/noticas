@@ -2123,18 +2123,32 @@ public final class MainActivity extends Activity
         if (actions.length() == 0) return;
         ioPool.execute(() -> {
             String last = null;
+            boolean anyAppliedNative = false;
             JSONArray keys = new JSONArray();
             for (int i = 0; i < actions.length(); i++) {
                 JSONObject a = actions.optJSONObject(i);
                 if (a == null) continue;
                 String key = a.optString("key");
+                if (a.optBoolean("appliedNative")) {
+                    anyAppliedNative = true;
+                    keys.put(key);
+                    continue;
+                }
                 String type = a.optString("type");
                 String taskId = a.optString("task");
+                String date = a.optString("date");
+                String time = a.optString("time");
+                String nativeKind = "done".equals(type)
+                        ? "done|" + date + "|" + time
+                        : "later|" + a.optString("laterDate") + "|" + a.optString("laterTime") + "|" + date + "|" + time;
                 long at = a.optLong("at", System.currentTimeMillis());
-                last = NoticasCore.nativeApplyReminderAction(storageDir, type, taskId, at);
+                last = NoticasCore.nativeApplyReminderAction(storageDir, nativeKind, taskId, at);
                 keys.put(key);
             }
             if (keys.length() > 0) Reminders.applied(this, keys);
+            if (last == null && anyAppliedNative) {
+                last = NoticasCore.nativeOpenLocal(storageDir, !BuildConfig.AUTHENTICATED);
+            }
             if (last != null) {
                 final JSONObject finalObj = parseCoreJson(last);
                 mainHandler.post(() -> {
@@ -2686,20 +2700,11 @@ public final class MainActivity extends Activity
             JSONObject stored = null;
             byte[] jpeg = null;
             try {
-                Bitmap out = edited;
-                int edge = Math.max(edited.getWidth(), edited.getHeight());
-                if (edge > EDITED_IMAGE_EDGE) {
-                    float scale = (float) EDITED_IMAGE_EDGE / edge;
-                    out = Bitmap.createScaledBitmap(edited, Math.max(1, Math.round(edited.getWidth() * scale)),
-                            Math.max(1, Math.round(edited.getHeight() * scale)), true);
-                }
-                java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
-                out.compress(Bitmap.CompressFormat.JPEG, EDITED_IMAGE_QUALITY, bytes);
-                jpeg = bytes.toByteArray();
-                JSONObject res = parseCoreJson(NoticasCore.nativeStoreImage(storageDir, jpeg, out.getWidth(), out.getHeight()));
+                ImageShrinker.Shrunk shrunk = ImageShrinker.shrinkBitmap(edited);
+                jpeg = shrunk.jpeg;
+                JSONObject res = parseCoreJson(NoticasCore.nativeStoreImage(storageDir, jpeg, shrunk.width, shrunk.height));
                 if (res != null && res.optBoolean("ok")) stored = res.optJSONObject("image");
-                if (out != edited) out.recycle();
-            } catch (RuntimeException ignored) {
+            } catch (java.io.IOException | RuntimeException ignored) {
                 // Reported below as a picture that couldn't be kept.
             }
             edited.recycle();
@@ -3462,6 +3467,9 @@ public final class MainActivity extends Activity
         requestSync(false);
     }
 
+    private boolean syncDeferred;
+    private boolean syncDeferredMayShowLine;
+
     // The line at the top shows only for a check made as Noticas opens or comes back into view, and only when it
     // takes longer than 0.8 s (app.js showSyncCheck): edits, the 20 s checks and pulls to refresh show nothing.
     private void requestSync(boolean mayShowLine) {
@@ -3470,6 +3478,11 @@ public final class MainActivity extends Activity
             return;
         }
         mainHandler.removeCallbacks(editSync);
+        if (syncInFlightCount > 0) {
+            syncDeferred = true;
+            syncDeferredMayShowLine = syncDeferredMayShowLine || mayShowLine;
+            return;
+        }
         syncInFlightCount++;
         mainHandler.removeCallbacks(showSyncBarRunnable);
         if (mayShowLine) mainHandler.postDelayed(showSyncBarRunnable, 800L);
@@ -3490,6 +3503,12 @@ public final class MainActivity extends Activity
                     holdSync(obj);
                 }
                 refreshOffersCountIfDue();
+                if (syncDeferred && syncInFlightCount == 0) {
+                    boolean show = syncDeferredMayShowLine;
+                    syncDeferred = false;
+                    syncDeferredMayShowLine = false;
+                    requestSync(show);
+                }
             });
         });
     }

@@ -185,7 +185,25 @@ fn category_lost(
         .ok()
         .and_then(|v| v.as_array().cloned())
         .unwrap_or_default();
-    let cat = store.workspace.categories.remove(index);
+    let mut cat = store.workspace.categories.remove(index);
+    let unpromoted: Vec<List> = cat
+        .lists
+        .iter()
+        .filter(|l| l.shared_id.is_none())
+        .cloned()
+        .collect();
+    if !unpromoted.is_empty() {
+        for rescued in unpromoted {
+            if let Some(target) = store.workspace.categories.iter_mut().find(|c| {
+                c.shared_category_id.is_none()
+                    && c.archived_at.is_none()
+                    && c.lists.len() < MAX_LISTS_PER_CATEGORY
+            }) {
+                target.lists.push(rescued);
+            }
+        }
+        cat.lists.retain(|l| l.shared_id.is_some());
+    }
     let owner = cat_pin(&cat).is_some_and(|p| p.owner == acc.id);
     let reason = notes
         .first()
@@ -254,7 +272,14 @@ fn show_shared_content(list: &mut List, content: &Value) {
     list.extra.remove("kind");
     if let Some(tv) = content.get("tasks") {
         if let Ok(mut tasks) = serde_json::from_value::<Vec<Item>>(tv.clone()) {
-            if let Some(ref rems) = list.reminders {
+            if let Some(ref mut rems) = list.reminders {
+                // Drop personal reminders for tasks that were removed, completed, or converted to notes remotely.
+                let active_task_ids: HashSet<&str> = tasks
+                    .iter()
+                    .filter(|t| !t.done && !noticas_core::model::is_note(t))
+                    .map(|t| t.id.as_str())
+                    .collect();
+                rems.retain(|id, _| active_task_ids.contains(id.as_str()));
                 for t in &mut tasks {
                     // A note has no reminder (model.js fillSharedList).
                     if noticas_core::model::is_note(t) {
@@ -265,6 +290,9 @@ fn show_shared_content(list: &mut List, content: &Value) {
                             t.reminder = Some(r);
                         }
                     }
+                }
+                if rems.is_empty() {
+                    list.reminders = None;
                 }
             }
             list.tasks = tasks;
@@ -506,7 +534,7 @@ fn sync_and_promote_category_edits(
     let sc_id = meta.sc_id;
     let owner = meta.owner;
     let skey = meta.skey;
-    let (loc_name, loc_icon, _loc_order, new_own_lists) = local;
+    let (loc_name, loc_icon, loc_order, new_own_lists) = local;
     let loc_name = loc_name.as_str();
     let loc_icon = loc_icon.as_deref();
     let cat_rows_ok = row.cat_rows_ok;
@@ -526,6 +554,16 @@ fn sync_and_promote_category_edits(
         .as_ref()
         .and_then(|v| v.get("icon"))
         .and_then(|v| v.as_str());
+    let prev_order: Vec<String> = prev_cached
+        .as_ref()
+        .and_then(|v| v.get("lists"))
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|e| e.get("id").and_then(|v| v.as_str()).map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
     let mut final_promoted: Vec<PromotedCategoryList> = Vec::new();
     let mut had_cat_edits = false;
     let mut cat_save_failed = false;
@@ -555,6 +593,41 @@ fn sync_and_promote_category_edits(
                     at.insert("icon".to_string(), Value::from(now));
                 }
                 cat_changed = true;
+            }
+        }
+
+        if prev_cached.is_some() && !loc_order.is_empty() && loc_order != &prev_order {
+            if let Some(arr) = trial.get_mut("lists").and_then(|v| v.as_array_mut()) {
+                let before_ids: Vec<String> = arr
+                    .iter()
+                    .filter_map(|e| e.get("id").and_then(|v| v.as_str()).map(str::to_string))
+                    .collect();
+                let mut by_id: HashMap<String, Value> = arr
+                    .drain(..)
+                    .filter_map(|e| {
+                        let id = e.get("id").and_then(|v| v.as_str()).map(str::to_string)?;
+                        Some((id, e))
+                    })
+                    .collect();
+                let mut reordered = Vec::with_capacity(by_id.len());
+                for id in loc_order {
+                    if let Some(entry) = by_id.remove(id) {
+                        reordered.push(entry);
+                    }
+                }
+                for id in &before_ids {
+                    if let Some(entry) = by_id.remove(id) {
+                        reordered.push(entry);
+                    }
+                }
+                let after_ids: Vec<String> = reordered
+                    .iter()
+                    .filter_map(|e| e.get("id").and_then(|v| v.as_str()).map(str::to_string))
+                    .collect();
+                *arr = reordered;
+                if after_ids != before_ids {
+                    cat_changed = true;
+                }
             }
         }
 

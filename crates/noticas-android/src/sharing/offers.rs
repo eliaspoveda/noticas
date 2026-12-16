@@ -241,6 +241,11 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
             if row.get("to_user").and_then(|v| v.as_str()) != Some(acc.id.as_str())
                 || row.get("accepted_at").is_some_and(|v| !v.is_null())
                 || row.get("declined_at").is_some_and(|v| !v.is_null())
+                || row
+                    .get("expires_at")
+                    .and_then(|v| v.as_str())
+                    .and_then(super::timestamp_ms)
+                    .is_some_and(|exp| exp <= now)
             {
                 continue;
             }

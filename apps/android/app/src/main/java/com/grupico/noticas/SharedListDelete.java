@@ -111,7 +111,7 @@ final class SharedListDelete {
                     }
                     JSONObject req = r.optJSONObject("handoverRequest");
                     long expires = parseTime(req != null ? req.optString("expiresAt") : "");
-                    if (req != null && (expires == 0 || expires > System.currentTimeMillis())) {
+                    if (req != null && !req.optBoolean("declined") && (expires == 0 || expires > System.currentTimeMillis())) {
                         renderRequest(req, expires);
                         return;
                     }

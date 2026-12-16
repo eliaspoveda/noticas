@@ -175,8 +175,11 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 next.selected_id = next
                     .categories
                     .iter()
+                    .skip(idx)
                     .find(|c| !is_archived_category(c))
-                    .or(next.categories.first())
+                    .or_else(|| next.categories[..idx].iter().rev().find(|c| !is_archived_category(c)))
+                    .or_else(|| next.categories.get(idx))
+                    .or_else(|| next.categories.last())
                     .map(|c| c.id.clone());
             }
         }
@@ -226,6 +229,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 ));
             }
             let list = find_list_mut(&mut next, id)?;
+            ensure_available(list)?;
             list.name = name;
         }
         "list.sort" => {
@@ -273,6 +277,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
         "list.delete-completed" => {
             let id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
             let list = find_list_mut(&mut next, id)?;
+            ensure_available(list)?;
             list.tasks.retain(|t| !t.done);
         }
         "list.restore-completed" => {
@@ -285,6 +290,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 .cloned()
                 .ok_or_else(|| CoreError::InvalidInput("Missing items.".to_string()))?;
             let list = find_list_mut(&mut next, id)?;
+            ensure_available(list)?;
             let mut present: HashSet<String> = list.tasks.iter().map(|t| t.id.clone()).collect();
             for entry in items {
                 let Some(index) = entry.get("index").and_then(|v| v.as_u64()) else { continue };
@@ -321,7 +327,6 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 }
             }
             let (ci, li) = found.ok_or_else(|| CoreError::NotFound("List not found.".to_string()))?;
-            let list = next.categories[ci].lists.remove(li);
             let target_cat_id = action
                 .get("categoryId")
                 .and_then(|v| v.as_str())
@@ -332,6 +337,21 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 .iter()
                 .position(|c| c.id == target_cat_id)
                 .ok_or_else(|| CoreError::NotFound("Category not found.".to_string()))?;
+            if ci != target_ci {
+                if is_shared_category(&next.categories[ci]) {
+                    return Err(CoreError::InvalidInput(
+                        "Cannot move a list out of a shared category.".to_string(),
+                    ));
+                }
+                if is_shared_category(&next.categories[target_ci])
+                    && is_shared_list(&next.categories[ci].lists[li])
+                {
+                    return Err(CoreError::InvalidInput(
+                        "Cannot move a shared list into a shared category.".to_string(),
+                    ));
+                }
+            }
+            let list = next.categories[ci].lists.remove(li);
             let lists = &mut next.categories[target_ci].lists;
             let pos = if let Some(before) = action.get("before").and_then(|v| v.as_str()) {
                 lists.iter().position(|l| l.id == before).unwrap_or(lists.len())
@@ -352,14 +372,22 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
         "task.add" => {
             let list_id = action.get("listId").and_then(|v| v.as_str()).unwrap_or("");
             let list = find_list_mut(&mut next, list_id)?;
+            ensure_available(list)?;
             // Any list holds tasks and notes: `"kind": "note"` adds a note, anything else a task.
             let notes = action.get("kind").and_then(|v| v.as_str()) == Some("note");
             let title = js_trim(&one_line(action.get("title").and_then(|v| v.as_str()).unwrap_or(""))).to_string();
             let details = js_trim(action.get("details").and_then(|v| v.as_str()).unwrap_or("")).to_string();
-            let images: Option<Vec<ImageRef>> = action
-                .get("images")
-                .and_then(|v| serde_json::from_value(v.clone()).ok())
-                .filter(|v: &Vec<ImageRef>| !v.is_empty());
+            let images: Option<Vec<ImageRef>> = match action.get("images") {
+                None | Some(Value::Null) => None,
+                Some(v) => {
+                    let parsed: Vec<ImageRef> = serde_json::from_value(v.clone())
+                        .map_err(|_| CoreError::InvalidInput("Invalid images.".to_string()))?;
+                    if parsed.len() > MAX_IMAGES_PER_ITEM {
+                        return Err(CoreError::InvalidInput("Too many images on this item.".to_string()));
+                    }
+                    if parsed.is_empty() { None } else { Some(parsed) }
+                }
+            };
             if notes {
                 if title.is_empty() && details.is_empty() && images.is_none() {
                     return Err(CoreError::InvalidInput("Give the note a title or details.".to_string()));
@@ -413,6 +441,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             let list_id = action.get("listId").and_then(|v| v.as_str()).unwrap_or("");
             let parent_id = action.get("parentId").and_then(|v| v.as_str()).unwrap_or("");
             let list = find_list_mut(&mut next, list_id)?;
+            ensure_available(list)?;
             let p_idx = list
                 .tasks
                 .iter()
@@ -464,6 +493,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
         "task.edit" => {
             let task_id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
             let (list, tidx) = find_task_mut(&mut next, task_id)?;
+            ensure_available(list)?;
             let notes = is_note(&list.tasks[tidx]);
             let mut next_title = list.tasks[tidx].title.clone();
             let mut next_details = list.tasks[tidx].details.clone();
@@ -496,18 +526,30 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
         }
         "task.images" => {
             let task_id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
-            let add_img: Option<ImageRef> = action
-                .get("add")
-                .and_then(|v| serde_json::from_value(v.clone()).ok());
+            let add_img: Option<ImageRef> = match action.get("add") {
+                None | Some(Value::Null) => None,
+                Some(v) => Some(
+                    serde_json::from_value(v.clone())
+                        .map_err(|_| CoreError::InvalidInput("Invalid image.".to_string()))?,
+                ),
+            };
             let remove_id = action
                 .get("removeId")
                 .and_then(|v| v.as_str())
                 .filter(|s| !s.is_empty());
-            let given_imgs: Vec<ImageRef> = action
-                .get("images")
-                .and_then(|v| serde_json::from_value(v.clone()).ok())
-                .unwrap_or_default();
+            let given_imgs: Option<Vec<ImageRef>> = match action.get("images") {
+                None | Some(Value::Null) => None,
+                Some(v) => {
+                    let parsed: Vec<ImageRef> = serde_json::from_value(v.clone())
+                        .map_err(|_| CoreError::InvalidInput("Invalid images.".to_string()))?;
+                    if parsed.len() > MAX_IMAGES_PER_ITEM {
+                        return Err(CoreError::InvalidInput("Too many images on this item.".to_string()));
+                    }
+                    Some(parsed)
+                }
+            };
             let (list, tidx) = find_task_mut(&mut next, task_id)?;
+            ensure_available(list)?;
             let imgs: Vec<ImageRef> = if let Some(added) = add_img {
                 let mut cur = list.tasks[tidx].images.clone().unwrap_or_default();
                 if !cur.iter().any(|x| x.id == added.id) {
@@ -522,7 +564,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 cur.retain(|x| x.id != rem_id);
                 cur
             } else {
-                given_imgs
+                given_imgs.unwrap_or_default()
             };
             let notes = is_note(&list.tasks[tidx]);
             if imgs.is_empty()
@@ -576,24 +618,20 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 ));
             }
             let (list, tidx) = find_task_mut(&mut next, task_id)?;
+            ensure_available(list)?;
             if is_note(&list.tasks[tidx]) {
                 return Err(CoreError::InvalidInput("Notes have no reminders.".to_string()));
             }
-            if let Some(ref existing) = list.tasks[tidx].reminder {
-                list.tasks[tidx].reminder = Some(later_reminder(existing, date, time));
-            } else {
-                list.tasks[tidx].reminder = Some(Reminder {
-                    date,
-                    time,
-                    repeat: None,
-                    occurrence: None,
-                    next: None,
-                });
+            if !list.tasks[tidx].done {
+                if let Some(ref existing) = list.tasks[tidx].reminder {
+                    list.tasks[tidx].reminder = Some(later_reminder(existing, date, time));
+                }
             }
         }
         "task.toggle" => {
             let task_id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
             let (list, tidx) = find_task_mut(&mut next, task_id)?;
+            ensure_available(list)?;
             if is_note(&list.tasks[tidx]) {
                 return Err(CoreError::InvalidInput("Notes cannot be completed.".to_string()));
             }
@@ -611,10 +649,14 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 for &ci in &child_indices {
                     group_ids.push(list.tasks[ci].id.clone());
                 }
+                let local_now_ms = action
+                    .get("localNowMs")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(now_ms);
                 let spawned_rem = list.tasks[tidx]
                     .reminder
                     .as_ref()
-                    .and_then(|r| next_reminder(r, now_ms));
+                    .and_then(|r| next_reminder(r, local_now_ms));
                 if let Some(ref rem) = list.tasks[tidx].reminder {
                     list.tasks[tidx].reminder = Some(series_reminder(rem));
                 }
@@ -639,6 +681,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                     copy.done = false;
                     copy.completed_order = None;
                     copy.reminder = Some(next_rem);
+                    copy.at = None;
                     let mut copies = vec![copy];
                     for (idx, &ci) in child_indices.iter().enumerate() {
                         let mut c = list.tasks[ci].clone();
@@ -651,6 +694,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                         c.done = false;
                         c.completed_order = None;
                         c.reminder = None;
+                        c.at = None;
                         c.parent_id = Some(copy_id.clone());
                         copies.push(c);
                     }
@@ -702,6 +746,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 _ => return Err(CoreError::InvalidInput("Choose task or note.".to_string())),
             };
             let (list, tidx) = find_task_mut(&mut next, task_id)?;
+            ensure_available(list)?;
             set_item_kind(&mut list.tasks, tidx, note, now_ms);
         }
         "task.delete" => {
@@ -717,6 +762,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             }
             let (ci, li, ti, cat_id, list_id, shared_id) =
                 found.ok_or_else(|| CoreError::NotFound("Task not found.".to_string()))?;
+            ensure_available(&next.categories[ci].lists[li])?;
             let removed = next.categories[ci].lists[li].tasks.remove(ti);
             let mut children = Vec::new();
             let mut kept = Vec::with_capacity(next.categories[ci].lists[li].tasks.len());
@@ -755,6 +801,17 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 }
             }
             let (ci, li, ti) = found.ok_or_else(|| CoreError::NotFound("Task not found.".to_string()))?;
+            ensure_available(&next.categories[ci].lists[li])?;
+            let target_list_id = action
+                .get("listId")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| next.categories[ci].lists[li].id.clone());
+            if let Ok(dest) = find_list_mut(&mut next, &target_list_id) {
+                ensure_available(dest)?;
+            } else {
+                return Err(CoreError::NotFound("List not found.".to_string()));
+            }
             let mut item = next.categories[ci].lists[li].tasks.remove(ti);
             let mut children = Vec::new();
             let mut kept = Vec::new();
@@ -767,11 +824,6 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             }
             next.categories[ci].lists[li].tasks = kept;
 
-            let target_list_id = action
-                .get("listId")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| next.categories[ci].lists[li].id.clone());
             let target_list = find_list_mut(&mut next, &target_list_id)?;
             let target_shared = is_shared_list(target_list);
             let note = is_note(&item);
@@ -813,8 +865,15 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             } else {
                 0
             };
+            let moved_id = moving[0].id.clone();
+            let moved_has_parent = moving[0].parent_id.is_some();
             for (offset, m) in moving.into_iter().enumerate() {
                 target_list.tasks.insert(pos + offset, m);
+            }
+            if moved_has_parent && !group_tasks(&target_list.tasks).parents.contains_key(&moved_id) {
+                if let Some(m) = target_list.tasks.iter_mut().find(|t| t.id == moved_id) {
+                    m.parent_id = None;
+                }
             }
             if note {
                 // A note goes wherever it is put, except between a task and its open subtasks: it goes after them.
@@ -853,6 +912,17 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                     .ok_or_else(|| CoreError::NotFound("The trash is empty.".to_string()))?
             };
             let mut entry = next.trash.remove(entry_idx);
+            if let Some(ref sid) = entry.shared {
+                if next.categories.iter().any(|c| {
+                    c.lists
+                        .iter()
+                        .any(|l| l.shared_id.as_deref() == Some(sid.as_str()) && l.unavailable.is_some())
+                }) {
+                    return Err(CoreError::InvalidInput(
+                        "This shared list is unavailable right now.".to_string(),
+                    ));
+                }
+            }
             if let Some(rep) = entry.replaced.take() {
                 // A text that lost a clash in a shared list goes back into the item it was the text of, in place of
                 // the text there now (model.js undo); `values` gives other text instead, as when both are kept.
@@ -986,6 +1056,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                         }
                     }
                     let list = &mut next.categories[ci].lists[li];
+                    ensure_available(list)?;
                     let pos = (index.max(0) as usize).min(list.tasks.len());
                     for (i, r) in restored.into_iter().enumerate() {
                         list.tasks.insert((pos + i).min(list.tasks.len()), r);
@@ -998,11 +1069,63 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             }
         }
         "trash.purge" => {
+            let owned: HashSet<String> = action
+                .get("owned")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let can_purge = |e: &TrashEntry| -> bool {
+                match &e.shared {
+                    None => true,
+                    Some(sid) => owned.contains(sid),
+                }
+            };
             if let Some(id) = action.get("id").and_then(|v| v.as_str()) {
-                next.trash
-                    .retain(|e| e.entity.get("id").and_then(|v| v.as_str()) != Some(id));
+                if let Some(target) = next
+                    .trash
+                    .iter()
+                    .find(|e| e.entity.get("id").and_then(|v| v.as_str()) == Some(id))
+                {
+                    if can_purge(target) {
+                        let mut purged_ids = HashSet::new();
+                        purged_ids.insert(id.to_string());
+                        loop {
+                            let before = purged_ids.len();
+                            for e in &next.trash {
+                                if !can_purge(e) {
+                                    continue;
+                                }
+                                let parent_purged = e
+                                    .category_id
+                                    .as_deref()
+                                    .is_some_and(|cid| purged_ids.contains(cid))
+                                    || e.list_id
+                                        .as_deref()
+                                        .is_some_and(|lid| purged_ids.contains(lid));
+                                if parent_purged {
+                                    if let Some(eid) = e.entity.get("id").and_then(|v| v.as_str()) {
+                                        purged_ids.insert(eid.to_string());
+                                    }
+                                }
+                            }
+                            if purged_ids.len() == before {
+                                break;
+                            }
+                        }
+                        next.trash.retain(|e| {
+                            !e.entity
+                                .get("id")
+                                .and_then(|v| v.as_str())
+                                .is_some_and(|eid| purged_ids.contains(eid))
+                        });
+                    }
+                }
             } else {
-                next.trash.retain(|e| e.shared.is_some());
+                next.trash.retain(|e| !can_purge(e));
             }
         }
         _ => {
@@ -1012,6 +1135,17 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
         }
     }
 
+    for cat in &mut next.categories {
+        for list in &mut cat.lists {
+            if is_shared_list(list) {
+                for task in &mut list.tasks {
+                    if let Some(ref rem) = task.reminder {
+                        task.reminder = Some(own_reminder(rem));
+                    }
+                }
+            }
+        }
+    }
     if !next
         .selected_id
         .as_deref()
@@ -1080,6 +1214,15 @@ fn withdraw_next_occurrence(tasks: &mut Vec<Item>, tidx: usize, now_ms: i64) {
         rem.repeat = None;
         rem.occurrence = None;
     }
+}
+
+fn ensure_available(list: &List) -> CoreResult<()> {
+    if list.unavailable.is_some() {
+        return Err(CoreError::InvalidInput(
+            "This shared list is unavailable right now.".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 fn find_list_mut<'a>(ws: &'a mut Workspace, list_id: &str) -> CoreResult<&'a mut List> {

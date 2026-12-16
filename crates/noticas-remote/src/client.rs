@@ -336,25 +336,59 @@ impl SupabaseClient {
         wrapped_key: &str,
     ) -> Result<(), HttpError> {
         let existing = self.get_recovery_code(token, user_id)?;
-        if existing.is_some() {
-            let path = format!("/rest/v1/noticas_recovery_codes?user_id=eq.{user_id}");
-            let _ = self.send_json(
+        let saved = self.save_recovery_code_cas(token, user_id, wrapped_key, existing.as_deref())?;
+        if !saved {
+            return Err(HttpError::Status {
+                status: 409,
+                body: "Recovery code was changed by another device.".to_string(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Saves a recovery code using compare-and-swap against `previous`, matching Web's
+    /// `saveRecoveryCode`: returns `Ok(true)` when saved, `Ok(false)` when another device changed it.
+    pub fn save_recovery_code_cas(
+        &self,
+        token: &str,
+        user_id: &str,
+        wrapped_key: &str,
+        previous: Option<&str>,
+    ) -> Result<bool, HttpError> {
+        if let Some(prev) = previous {
+            let mut encoded = String::with_capacity(prev.len());
+            for b in prev.bytes() {
+                if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+                    encoded.push(b as char);
+                } else {
+                    encoded.push_str(&format!("%{b:02X}"));
+                }
+            }
+            let path = format!(
+                "/rest/v1/noticas_recovery_codes?user_id=eq.{user_id}&wrapped_key=eq.{encoded}&select=user_id"
+            );
+            let (_, text) = self.send_json(
                 "PATCH",
                 &path,
                 Some(token),
                 Some(&json!({ "wrapped_key": wrapped_key })),
-                &[("Prefer", "return=minimal")],
+                &[("Prefer", "return=representation")],
             )?;
+            let arr: Vec<Value> = serde_json::from_str(&text).unwrap_or_default();
+            Ok(!arr.is_empty())
         } else {
-            let _ = self.send_json(
+            match self.send_json(
                 "POST",
                 "/rest/v1/noticas_recovery_codes",
                 Some(token),
                 Some(&json!({ "user_id": user_id, "wrapped_key": wrapped_key })),
                 &[("Prefer", "return=minimal")],
-            )?;
+            ) {
+                Ok(_) => Ok(true),
+                Err(HttpError::Status { status: 409, .. }) => Ok(false),
+                Err(e) => Err(e),
+            }
         }
-        Ok(())
     }
 
     pub fn rpc(&self, token: &str, name: &str, params: &Value) -> Result<Value, HttpError> {

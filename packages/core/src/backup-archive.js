@@ -101,45 +101,54 @@ export function readZip(bytes) {
   for (let n = 0; n < count && at + 46 <= bytes.length; n++) {
     if (view.getUint32(at, true) !== 0x02014b50) break;
     const method = view.getUint16(at + 10, true);
+    const expectedCrc = view.getUint32(at + 16, true);
     const packed = view.getUint32(at + 20, true);
     const size = view.getUint32(at + 24, true);
     const nameLength = view.getUint16(at + 28, true);
     const local = view.getUint32(at + 42, true);
     const name = decoder.decode(bytes.subarray(at + 46, at + 46 + nameLength));
     at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
-    if (local + 30 > bytes.length) continue;
+    if (local + 30 > bytes.length || view.getUint32(local, true) !== 0x04034b50) continue;
     files.push({
       name, size,
       async read(limit = Infinity) {
         if (size > limit) throw new ZipError('A file in this .zip is too large.');
         const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+        if (start + packed > bytes.length) throw new ZipError('This .zip file could not be read.');
         const data = bytes.subarray(start, start + packed);
-        if (method === 0) return data.slice();
-        if (method !== 8) throw new ZipError('This .zip file could not be read.');
-        // The size a zip states is not to be trusted, so the inflated bytes are counted as they come.
-        const reader = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
-        const chunks = [];
-        let total = 0;
-        try {
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            total += value.length;
-            if (total > limit) {
-              await reader.cancel();
-              throw new ZipError('A file in this .zip is too large.');
+        let out;
+        if (method === 0) {
+          if (packed > limit) throw new ZipError('A file in this .zip is too large.');
+          out = data.slice();
+        } else if (method === 8) {
+          // The size a zip states is not to be trusted, so the inflated bytes are counted as they come.
+          const reader = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+          const chunks = [];
+          let total = 0;
+          try {
+            for (;;) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              total += value.length;
+              if (total > limit) {
+                await reader.cancel();
+                throw new ZipError('A file in this .zip is too large.');
+              }
+              chunks.push(value);
             }
-            chunks.push(value);
+          } catch (error) {
+            throw error instanceof ZipError ? error : new ZipError('This .zip file could not be read.');
           }
-        } catch (error) {
-          throw error instanceof ZipError ? error : new ZipError('This .zip file could not be read.');
+          out = new Uint8Array(total);
+          let offset = 0;
+          for (const chunk of chunks) {
+            out.set(chunk, offset);
+            offset += chunk.length;
+          }
+        } else {
+          throw new ZipError('This .zip file could not be read.');
         }
-        const out = new Uint8Array(total);
-        let offset = 0;
-        for (const chunk of chunks) {
-          out.set(chunk, offset);
-          offset += chunk.length;
-        }
+        if (expectedCrc !== 0 && crc32(out) !== expectedCrc) throw new ZipError('This .zip file could not be read.');
         return out;
       },
     });

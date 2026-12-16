@@ -75,59 +75,61 @@ impl RuntimeState {
     }
 
     pub(crate) fn set_local_unreadable(&self, why: Option<&'static str>) {
-        if let Ok(mut v) = self.local_unreadable.lock() {
-            *v = why;
-        }
+        *hold(&self.local_unreadable) = why;
     }
 
     pub(crate) fn local_unreadable(&self) -> Option<&'static str> {
-        self.local_unreadable.lock().ok().and_then(|v| *v)
+        *hold(&self.local_unreadable)
     }
 
     pub(crate) fn set_sync_trouble(&self, t: Option<(String, bool)>) {
-        if let Ok(mut v) = self.sync_trouble.lock() {
-            *v = t;
-        }
+        *hold(&self.sync_trouble) = t;
     }
 
     pub(crate) fn sync_trouble(&self) -> Option<(String, bool)> {
-        self.sync_trouble.lock().ok().and_then(|v| v.clone())
+        hold(&self.sync_trouble).clone()
     }
 
     pub(crate) fn set_newer_cloud(&self, rev: Option<String>) {
-        if let Ok(mut v) = self.newer_cloud.lock() {
-            *v = rev;
-        }
+        *hold(&self.newer_cloud) = rev;
     }
 
     pub(crate) fn newer_cloud(&self) -> Option<String> {
-        self.newer_cloud.lock().ok().and_then(|v| v.clone())
+        hold(&self.newer_cloud).clone()
     }
 
     pub(crate) fn push_notice(&self, n: Value) {
-        if let Ok(mut v) = self.gone_notices.lock() {
-            v.push(n);
-        }
+        hold(&self.gone_notices).push(n);
     }
 
     pub(crate) fn take_gone_notices(&self) -> Vec<Value> {
-        self.gone_notices
-            .lock()
-            .map(|mut v| std::mem::take(&mut *v))
-            .unwrap_or_default()
+        std::mem::take(&mut *hold(&self.gone_notices))
     }
 
     /// Whether the background job `key` may run now, at most once every `every` ms, noting the run.
     pub(crate) fn may_run(&self, key: &str, every: i64, now: i64) -> bool {
-        let Ok(mut guard) = self.last_rotation.lock() else {
-            return true;
-        };
+        let mut guard = hold(&self.last_rotation);
         let map = guard.get_or_insert_with(HashMap::new);
         if map.get(key).is_some_and(|t| now - t < every) {
             return false;
         }
         map.insert(key.to_string(), now);
         true
+    }
+
+    pub(crate) fn reset_for_account_exit(&self, dir: &std::path::Path) {
+        self.set_local_unreadable(None);
+        self.set_sync_trouble(None);
+        self.set_newer_cloud(None);
+        let _ = self.take_gone_notices();
+        self.reset_image_full_flags();
+        if let Some(map) = hold(&self.synced_base_rev).as_mut() {
+            map.remove(dir);
+        }
+        if let Some(map) = hold(&self.account_cache).as_mut() {
+            map.remove(dir);
+        }
+        noticas_core::crypto::reset_trusted_time();
     }
 
     pub(crate) fn hold_queue_lock(&self) -> MutexGuard<'_, ()> {

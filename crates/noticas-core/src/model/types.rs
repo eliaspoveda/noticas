@@ -1065,6 +1065,52 @@ pub fn group_tasks(tasks: &[Item]) -> GroupedTasks<'_> {
     }
 }
 
+fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    let mut ai = a.chars().peekable();
+    let mut bi = b.chars().peekable();
+    loop {
+        match (ai.peek().copied(), bi.peek().copied()) {
+            (None, None) => return std::cmp::Ordering::Equal,
+            (None, Some(_)) => return std::cmp::Ordering::Less,
+            (Some(_), None) => return std::cmp::Ordering::Greater,
+            (Some(ac), Some(bc)) if ac.is_ascii_digit() && bc.is_ascii_digit() => {
+                let mut a_digits = String::new();
+                while let Some(&c) = ai.peek() {
+                    if c.is_ascii_digit() {
+                        a_digits.push(c);
+                        ai.next();
+                    } else {
+                        break;
+                    }
+                }
+                let mut b_digits = String::new();
+                while let Some(&c) = bi.peek() {
+                    if c.is_ascii_digit() {
+                        b_digits.push(c);
+                        bi.next();
+                    } else {
+                        break;
+                    }
+                }
+                let a_trim = a_digits.trim_start_matches('0');
+                let b_trim = b_digits.trim_start_matches('0');
+                let ord = a_trim.len().cmp(&b_trim.len()).then_with(|| a_trim.cmp(b_trim));
+                if ord != std::cmp::Ordering::Equal {
+                    return ord;
+                }
+            }
+            (Some(ac), Some(bc)) => {
+                ai.next();
+                bi.next();
+                let ord = ac.cmp(&bc);
+                if ord != std::cmp::Ordering::Equal {
+                    return ord;
+                }
+            }
+        }
+    }
+}
+
 pub fn sorted_task_groups<'a>(tasks: &'a [Item], sort_order: &str) -> GroupedTasks<'a> {
     let grouped = group_tasks(tasks);
     if sort_order == "manual" {
@@ -1101,15 +1147,13 @@ pub fn sorted_task_groups<'a>(tasks: &'a [Item], sort_order: &str) -> GroupedTas
     let cmp_keyed = |a: &Item, ak: &str, b: &Item, bk: &str| -> std::cmp::Ordering {
         if sort_order == "reminder" {
             match (&a.reminder, &b.reminder) {
-                (Some(ra), Some(rb)) => reminder_key(ra)
-                    .cmp(&reminder_key(rb))
-                    .then_with(|| ak.cmp(bk)),
+                (Some(ra), Some(rb)) => reminder_key(ra).cmp(&reminder_key(rb)),
                 (Some(_), None) => std::cmp::Ordering::Less,
                 (None, Some(_)) => std::cmp::Ordering::Greater,
-                (None, None) => ak.cmp(bk),
+                (None, None) => std::cmp::Ordering::Equal,
             }
         } else {
-            ak.cmp(bk)
+            natural_cmp(ak, bk)
         }
     };
     keyed_units.sort_by(|(a, ak, _), (b, bk, _)| cmp_keyed(a, ak, b, bk));
@@ -1121,7 +1165,7 @@ pub fn sorted_task_groups<'a>(tasks: &'a [Item], sort_order: &str) -> GroupedTas
             active.push(s);
         }
     }
-    if sort_order == "name" {
+    let completed = if sort_order == "name" {
         let mut keyed_notes: Vec<(&Item, String)> = notes
             .into_iter()
             .map(|n| {
@@ -1129,16 +1173,38 @@ pub fn sorted_task_groups<'a>(tasks: &'a [Item], sort_order: &str) -> GroupedTas
                 (n, nk)
             })
             .collect();
-        keyed_notes.sort_by(|(_, ak), (_, bk)| ak.cmp(bk));
+        keyed_notes.sort_by(|(_, ak), (_, bk)| natural_cmp(ak, bk));
         for (n, _) in keyed_notes {
             active.push(n);
         }
+        // Sort completed tasks by name as well, keeping subtask blocks under their parent (model.js).
+        let mut comp_units: Vec<(&Item, String, Vec<(&Item, String)>)> = Vec::new();
+        for task in &grouped.completed {
+            if grouped.parents.contains_key(&task.id) {
+                if let Some(last) = comp_units.last_mut() {
+                    last.2.push((*task, item_name(task).to_lowercase()));
+                    continue;
+                }
+            }
+            comp_units.push((*task, item_name(task).to_lowercase(), Vec::new()));
+        }
+        comp_units.sort_by(|(_, ak, _), (_, bk, _)| natural_cmp(ak, bk));
+        let mut sorted_comp = Vec::with_capacity(grouped.completed.len());
+        for (root, _, mut subs) in comp_units {
+            subs.sort_by(|(_, ak), (_, bk)| natural_cmp(ak, bk));
+            sorted_comp.push(root);
+            for (s, _) in subs {
+                sorted_comp.push(s);
+            }
+        }
+        sorted_comp
     } else {
         active.extend(notes);
-    }
+        grouped.completed
+    };
     GroupedTasks {
         active,
-        completed: grouped.completed,
+        completed,
         parents: grouped.parents,
     }
 }

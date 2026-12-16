@@ -684,6 +684,18 @@ pub(super) fn rotate_shared_category_key(
 
         let on_server: HashSet<String> = all_mrows.iter().filter_map(|r| r.user_id.clone()).collect();
         let record = pin.members.clone().unwrap_or_default();
+        // Refuse to rotate if the server has a member this device's pin record hasn't synced yet
+        // (matching rotate_shared_list_key and Web's rotation.js record-behind guard).
+        let known_ids: HashSet<String> = record
+            .iter()
+            .filter_map(|m| m.get("id").and_then(|v| v.as_str()).map(str::to_string))
+            .collect();
+        let unknown_on_server = on_server
+            .iter()
+            .any(|uid| uid != &acc.id && !known_ids.contains(uid) && !removed_set.contains(uid.as_str()));
+        if unknown_on_server {
+            return Err("Sync before changing category members: another device added someone.".to_string());
+        }
 
         let next_epoch = cur_epoch + 1;
         let (next_ckey, _) = new_list_key(next_epoch).map_err(|e| e.to_string())?;
@@ -764,14 +776,23 @@ pub(super) fn rotate_shared_category_key(
                         .and_then(import_list_key);
                     let (fresh_k, _) = new_list_key(next_epoch).map_err(|e| e.to_string())?;
                     let fresh_str = export_list_key(&fresh_k);
+                    // Preserve up to 2 prior epoch keys alongside next_epoch (MAX_KEYS = 3),
+                    // so lists not yet resaved from an earlier rotation remain decryptable.
                     let mut next_km = Map::new();
                     next_km.insert(next_epoch.to_string(), Value::String(fresh_str));
-                    if let Some(old_str) = entry
-                        .get("keys")
-                        .and_then(|v| v.get(cur_epoch_key.as_str()))
-                        .and_then(|v| v.as_str())
-                    {
-                        next_km.insert(cur_epoch_key.clone(), Value::String(old_str.to_string()));
+                    if let Some(prev_keys) = entry.get("keys").and_then(|v| v.as_object()) {
+                        let mut prev_epochs: Vec<(i64, String, String)> = prev_keys
+                            .iter()
+                            .filter_map(|(k, v)| {
+                                let ep = k.parse::<i64>().ok()?;
+                                let val = v.as_str()?.to_string();
+                                Some((ep, k.clone(), val))
+                            })
+                            .collect();
+                        prev_epochs.sort_by(|a, b| b.0.cmp(&a.0));
+                        for (_, k, val) in prev_epochs.into_iter().take(2) {
+                            next_km.entry(k).or_insert(Value::String(val));
+                        }
                     }
                     if let Some(obj) = entry.as_object_mut() {
                         obj.insert("keys".to_string(), Value::Object(next_km));

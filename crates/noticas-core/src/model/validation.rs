@@ -95,18 +95,19 @@ fn validate_item_fields(item: &Item, allow_untitled: bool) -> bool {
     if !has_content {
         return false;
     }
+    const MAX_SAFE_INT: i64 = 9_007_199_254_740_991;
     if let Some(c) = item.created {
-        if c <= 0 {
+        if c <= 0 || c > MAX_SAFE_INT {
             return false;
         }
     }
     if let Some(e) = item.edited {
-        if e <= 0 {
+        if e <= 0 || e > MAX_SAFE_INT {
             return false;
         }
     }
     if let Some(co) = item.completed_order {
-        if co <= 0 {
+        if co <= 0 || co > MAX_SAFE_INT {
             return false;
         }
     }
@@ -377,7 +378,7 @@ pub fn validate_state(workspace: &Workspace) -> bool {
             return false;
         }
         if let Some(del) = entry.deleted {
-            if del <= 0 {
+            if del <= 0 || del > 9_007_199_254_740_991 {
                 return false;
             }
         }

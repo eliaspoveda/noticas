@@ -1,7 +1,7 @@
 use crate::crypto::is_uuid_lower;
 use crate::error::{CoreError, CoreResult};
 use crate::model::{
-    fit_items, is_note, is_valid_icon, mark_note, mark_note_value, trash_expired, truncate_utf16, utf16_len, validate_state, Category,
+    fit_items, is_note, mark_note, mark_note_value, trash_expired, truncate_utf16, utf16_len, validate_state, Category,
     Item, List, TrashEntry, Workspace, LIST_ITEM_LIMIT, LIST_NAME_LIMIT, MAX_IMAGES_PER_ITEM,
     TRASH_LIMIT,
 };
@@ -1019,42 +1019,113 @@ pub fn merge_shared_list(
     }
 }
 
+fn is_category_list_key(s: &str) -> bool {
+    s.len() == 43
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+fn read_category_keys(value: Option<&Value>) -> serde_json::Map<String, Value> {
+    let Some(obj) = value.and_then(|v| v.as_object()) else {
+        return serde_json::Map::new();
+    };
+    let mut epochs: Vec<(u64, &str, &str)> = obj
+        .iter()
+        .filter_map(|(k, v)| {
+            if k.is_empty() || k.len() > 10 || k.starts_with('0') || !k.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            let n = k.parse::<u64>().ok()?;
+            let s = v.as_str()?;
+            if !is_category_list_key(s) {
+                return None;
+            }
+            Some((n, k.as_str(), s))
+        })
+        .collect();
+    epochs.sort_by(|a, b| b.0.cmp(&a.0));
+    epochs.truncate(3);
+    let mut out = serde_json::Map::new();
+    for (_, k, v) in epochs {
+        out.insert(k.to_string(), Value::String(v.to_string()));
+    }
+    out
+}
+
+fn read_category_time(value: Option<&Value>) -> Value {
+    match value {
+        Some(Value::Number(n)) if n.as_f64().is_some_and(|f| f.is_finite() && f >= 0.0) => {
+            Value::Number(n.clone())
+        }
+        _ => Value::Number(0.into()),
+    }
+}
+
+fn read_category_entries(value: Option<&Value>, limit: usize, seen: &mut HashSet<String>) -> Vec<Value> {
+    let Some(arr) = value.and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    let mut entries = Vec::new();
+    for entry in arr {
+        let Some(obj) = entry.as_object() else {
+            continue;
+        };
+        let Some(id) = obj.get("id").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if !is_uuid_lower(id) || !seen.insert(id.to_string()) {
+            continue;
+        }
+        let mut out = serde_json::Map::new();
+        out.insert("id".to_string(), Value::String(id.to_string()));
+        out.insert("at".to_string(), read_category_time(obj.get("at")));
+        out.insert("keys".to_string(), Value::Object(read_category_keys(obj.get("keys"))));
+        entries.push(Value::Object(out));
+        if entries.len() >= limit {
+            break;
+        }
+    }
+    entries
+}
+
 pub fn read_shared_category(raw: &Value) -> CoreResult<Value> {
     let Some(obj) = raw.as_object() else {
         return Err(CoreError::InvalidSharedList);
     };
-    let ver = obj.get("version").and_then(|v| v.as_u64()).unwrap_or(0);
-    if ver > SHARED_CATEGORY_VERSION {
-        return Err(CoreError::InvalidInput(
-            "This shared category was saved by a newer Noticas.".to_string(),
-        ));
-    }
-    if ver != SHARED_CATEGORY_VERSION {
-        return Err(CoreError::InvalidSharedList);
-    }
-    let Some(name) = obj.get("name").and_then(|v| v.as_str()) else {
-        return Err(CoreError::InvalidSharedList);
-    };
-    if js_trim(name).is_empty() || utf16_len(name) > 400 {
-        return Err(CoreError::InvalidSharedList);
-    }
-    if let Some(icon) = obj.get("icon").and_then(|v| v.as_str()) {
-        if utf16_len(icon) > 64 || !is_valid_icon(icon) {
-            return Err(CoreError::InvalidSharedList);
+    if let Some(ver) = obj.get("version").and_then(|v| v.as_u64()) {
+        if ver > SHARED_CATEGORY_VERSION {
+            return Err(CoreError::InvalidInput(
+                "This shared category was saved by a newer Noticas.".to_string(),
+            ));
         }
     }
-    if let Some(lists) = obj.get("lists").and_then(|v| v.as_array()) {
-        for l in lists {
-            if !l.get("id").and_then(|v| v.as_str()).is_some_and(is_uuid_lower) {
-                return Err(CoreError::InvalidSharedList);
-            }
-        }
-    } else {
-        return Err(CoreError::InvalidSharedList);
-    }
-    let mut cloned = obj.clone();
-    cloned.insert("name".to_string(), Value::String(truncate_utf16(name, 400)));
-    Ok(Value::Object(cloned))
+    let name = obj
+        .get("name")
+        .and_then(|v| v.as_str())
+        .filter(|s| !js_trim(s).is_empty())
+        .map(|s| truncate_utf16(s, 400))
+        .unwrap_or_else(|| "Shared category".to_string());
+    let icon = obj
+        .get("icon")
+        .and_then(|v| v.as_str())
+        .filter(|s| utf16_len(s) <= 64)
+        .map(|s| Value::String(s.to_string()))
+        .unwrap_or(Value::Null);
+    let at_obj = obj.get("at").and_then(|v| v.as_object());
+    let mut at = serde_json::Map::new();
+    at.insert("name".to_string(), read_category_time(at_obj.and_then(|a| a.get("name"))));
+    at.insert("icon".to_string(), read_category_time(at_obj.and_then(|a| a.get("icon"))));
+    let mut seen = HashSet::new();
+    let lists = read_category_entries(obj.get("lists"), 30, &mut seen);
+    let deleted = read_category_entries(obj.get("deleted"), 30, &mut seen);
+    let mut out = serde_json::Map::new();
+    out.insert("version".to_string(), Value::Number(SHARED_CATEGORY_VERSION.into()));
+    out.insert("name".to_string(), Value::String(name));
+    out.insert("icon".to_string(), icon);
+    out.insert("at".to_string(), Value::Object(at));
+    out.insert("lists".to_string(), Value::Array(lists));
+    out.insert("deleted".to_string(), Value::Array(deleted));
+    Ok(Value::Object(out))
 }
 
 #[cfg(test)]

@@ -830,6 +830,13 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             } else {
                 return Err(CoreError::NotFound("List not found.".to_string()));
             }
+            // A subtask put in another place under the parent it has stays there: one of the two may be completed, and
+            // then they aren't in the same visible group.
+            let same_parent = next.categories[ci].lists[li].id == target_list_id
+                && action
+                    .get("parentId")
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|p| next.categories[ci].lists[li].tasks[ti].parent_id.as_deref() == Some(p));
             let mut item = next.categories[ci].lists[li].tasks.remove(ti);
             let mut children = Vec::new();
             let mut kept = Vec::new();
@@ -888,7 +895,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             for (offset, m) in moving.into_iter().enumerate() {
                 target_list.tasks.insert(pos + offset, m);
             }
-            if moved_has_parent && !group_tasks(&target_list.tasks).parents.contains_key(&moved_id) {
+            if moved_has_parent && !same_parent && !group_tasks(&target_list.tasks).parents.contains_key(&moved_id) {
                 if let Some(m) = target_list.tasks.iter_mut().find(|t| t.id == moved_id) {
                     m.parent_id = None;
                 }

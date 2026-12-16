@@ -1318,9 +1318,12 @@ export function transition(current, action, report) {
           setCompletedOrder(completed);
         }
       }
+      // A subtask put in another place under the parent it has stays there: one of the two may be completed, and then
+      // they aren't in the same visible group.
+      const sameParent = list === destination && item.parentId === action.parentId;
       if (action.parentId) item.parentId = action.parentId;
       else delete item.parentId;
-      if (item.parentId && !groupTasks(destination.tasks).parents.has(item.id)) delete item.parentId;
+      if (item.parentId && !sameParent && !groupTasks(destination.tasks).parents.has(item.id)) delete item.parentId;
       break;
     }
     case 'undo': {

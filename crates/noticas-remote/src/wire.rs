@@ -322,6 +322,20 @@ pub enum ShareAction {
         #[serde(default, rename = "sharedId")]
         shared_id: String,
     },
+    ListLeftOut {
+        #[serde(default, rename = "sharedId")]
+        shared_id: String,
+        #[serde(default, rename = "sharedCategoryId")]
+        shared_category_id: String,
+    },
+    MoveListIntoCategory {
+        #[serde(default, rename = "sharedId")]
+        shared_id: String,
+        #[serde(default, rename = "sharedCategoryId")]
+        shared_category_id: String,
+        #[serde(default)]
+        index: Option<usize>,
+    },
     MoveOutCategoryList {
         #[serde(default, rename = "sharedCategoryId", alias = "categoryId")]
         shared_category_id: String,

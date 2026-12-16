@@ -2550,9 +2550,7 @@ public final class MainActivity extends Activity
         String name = list.optString("name", "List");
         String listSharedId = list.optString("sharedId", "");
         if (into && !outOf && !listSharedId.isEmpty()) {
-            // text.js sharedListIntoSharedCategory.
-            if (toasts != null) toasts.showError("“" + name + "” is already shared on its own, so it can’t go into “"
-                    + to.optString("name") + "”, which shares its lists with everyone in it.");
+            moveOwnSharedList(list, listSharedId, name, to, toScId);
             return;
         }
         if (into && !outOf) {
@@ -2589,6 +2587,60 @@ public final class MainActivity extends Activity
                         } catch (JSONException ignored) {}
                     });
         }
+    }
+
+    /**
+     * Moves a list shared on its own into a shared category, which only its owner can do. It is then shared only
+     * through the category, so the people on it who aren't there are named first (text.js moveOwnSharedBody).
+     */
+    private void moveOwnSharedList(JSONObject list, String listSharedId, String name, JSONObject to, String toScId) {
+        String toName = to.optString("name");
+        JSONObject shared = list.optJSONObject("shared");
+        if (shared == null || !shared.optString("owner").equals(accountId)) {
+            // text.js sharedListNotYours.
+            if (toasts != null) toasts.showError("“" + name + "” is shared with you by someone else, so only they can move it into “" + toName + "”.");
+            return;
+        }
+        try {
+            runShareAction(new JSONObject().put("type", "list_left_out").put("sharedId", listSharedId)
+                    .put("sharedCategoryId", toScId), r -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (!r.optBoolean("ok")) {
+                    if (toasts != null) toasts.showError(r.optString("error", "Couldn’t check who is in “" + toName + "”."));
+                    return;
+                }
+                List<String> people = new ArrayList<>();
+                JSONArray rows = r.optJSONArray("people");
+                for (int i = 0; rows != null && i < rows.length(); i++) {
+                    JSONObject person = rows.optJSONObject(i);
+                    if (person == null) continue;
+                    String called = person.optString("name", ""), email = person.optString("email", "");
+                    people.add(called.isEmpty() ? email : email.isEmpty() ? called : called + " (" + email + ")");
+                }
+                int last = people.size() - 1;
+                String who = people.isEmpty() ? "" : last == 0 ? people.get(0)
+                        : TextUtils.join(", ", people.subList(0, last)) + " and " + people.get(last);
+                String gone = people.isEmpty() ? "Everyone it is shared with now is in “" + toName + "” already, so nobody loses it."
+                        : r.optBoolean("sure") ? who + (last == 0 ? " isn’t" : " aren’t") + " in “" + toName + "” and will lose it, with no way to restore it."
+                        : who + " will lose it, with no way to restore it, unless they are in “" + toName + "”. Only its owner can see everyone in it.";
+                UiStyle.showConfirmDialog(this, palette, fonts,
+                        "Share “" + name + "” with “" + toName + "”?",
+                        "Everyone in “" + toName + "” will be able to see and change it. It is then shared only through “"
+                                + toName + "”. " + gone + " Undo can’t take this back.",
+                        "Cancel", "Move and share", !people.isEmpty(), () -> {
+                            try {
+                                runShareAction(new JSONObject().put("type", "move_list_into_category").put("sharedId", listSharedId)
+                                        .put("sharedCategoryId", toScId), moved -> {
+                                    if (!moved.optBoolean("ok")) {
+                                        if (toasts != null) toasts.showError(moved.optString("error", "Couldn’t move the list."));
+                                        return;
+                                    }
+                                    notice("“" + name + "” moved to “" + toName + "”.");
+                                });
+                            } catch (JSONException ignored) {}
+                        });
+            });
+        } catch (JSONException ignored) {}
     }
 
     @Override

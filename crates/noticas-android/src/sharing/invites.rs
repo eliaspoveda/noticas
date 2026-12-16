@@ -21,7 +21,7 @@ use noticas_remote::{
     cas_save_shared_category, CasSaveParams, CasSaveResult, CategoryMemberRow, SharedPin,
 };
 use serde_json::{json, Map, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 fn check_tofu_public_key(
     ws: &Workspace,
@@ -730,6 +730,86 @@ pub(super) fn handle_list_members(
         "handoverRequest": handover_req,
     })
     .to_string()
+}
+
+/// Who on a list this account owns would lose it if it moved into the shared category `sc_id`, as the web's
+/// shared-lists/invites.js leftOut: `sure` is whether that is known, since only a category's owner sees everyone
+/// in it. A lookup the server didn't answer is an error, never a list of nobody.
+pub(super) fn handle_list_left_out(
+    ctx: &RemoteCtx<'_>,
+    store: &mut LocalStore,
+    sid: &str,
+    sc_id: &str,
+) -> String {
+    let (client, token) = (ctx.client, ctx.token);
+    let owner = |pin: Option<SharedPin>| pin.map(|p| p.owner).unwrap_or_default();
+    let Some(list_owner) =
+        find_list_by_shared_id(&store.workspace, sid).map(|l| owner(list_pin(l)))
+    else {
+        return err_json("Shared list not found.");
+    };
+    if list_owner != ctx.acc.id {
+        return err_json("Only the owner can perform this action.");
+    }
+    let Some(cat_owner) = find_cat_by_shared_id(&store.workspace, sc_id).map(|c| owner(cat_pin(c)))
+    else {
+        return err_json("Shared category not found.");
+    };
+    let sure = cat_owner == ctx.acc.id;
+    let there = if sure {
+        client.rest_get(
+            token,
+            &format!(
+                "/rest/v1/noticas_category_members?category_id=eq.{sc_id}&accepted_at=not.is.null&select=user_id"
+            ),
+        )
+    } else {
+        client.rpc(
+            token,
+            "noticas_category_names",
+            &json!({ "p_category_id": sc_id }),
+        )
+    };
+    let on_list = client.rest_get(
+        token,
+        &format!("/rest/v1/noticas_list_members?list_id=eq.{sid}&select=user_id"),
+    );
+    let ids = |rows: Value| -> HashSet<String> {
+        rows.as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| {
+                r.get("user_id")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string)
+            })
+            .collect()
+    };
+    let (mut there, on_list) = match (there, on_list) {
+        (Ok(a), Ok(b)) => (ids(a), ids(b)),
+        (Err(e), _) | (_, Err(e)) => return err_json(&format_share_http_error(&e)),
+    };
+    there.insert(cat_owner);
+    let called = fetch_names_map(client, token, "noticas_list_names", "p_list_id", sid);
+    let set = |m: &Value, field: &str| m.get(field).is_some_and(|v| !v.is_null());
+    let people: Vec<Value> = find_list_by_shared_id(&store.workspace, sid)
+        .and_then(list_pin)
+        .and_then(|p| p.members)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|m| {
+            let id = m.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let gone = set(m, "removing") || (!set(m, "pending") && !on_list.contains(id));
+            (!gone && !there.contains(id)).then(|| {
+                json!({
+                    "id": id,
+                    "email": m.get("email").and_then(|v| v.as_str()).unwrap_or(""),
+                    "name": called.get(id).cloned().unwrap_or_default(),
+                })
+            })
+        })
+        .collect();
+    json!({ "ok": true, "sure": sure, "people": people }).to_string()
 }
 
 pub(super) fn handle_remove_list_member(

@@ -284,6 +284,19 @@ export function withoutDeleting(workspace, sharedId) {
   };
 }
 
+// What was deleted inside a shared list, as the workspace's own deletions in the list `at` names, where its IDs allow.
+export function ownDeletions(workspace, pointer, content, at) {
+  const taken = idsIn(workspace, pointer);
+  for (const item of content.tasks) taken.add(item.id);
+  const own = ({ at: stamp, ...item }) => item;
+  return content.trash.flatMap(({ replaced, ...entry }) => {
+    const items = [entry.entity, ...entry.children ?? []];
+    if (replaced || entry.deleted === undefined || items.some(item => taken.has(item.id))) return [];
+    for (const item of items) taken.add(item.id);
+    return [{ ...entry, entity: own(entry.entity), ...(entry.children ? { children: entry.children.map(own) } : {}), ...at }];
+  });
+}
+
 /**
  * A workspace in which a shared list is its owner's own again, where its pointer was, with the items it held. The
  * list carries a note that its shared list is still to be deleted, as a list does that was shared for an invite
@@ -297,15 +310,7 @@ export function takenBack(workspace, sharedId, content, at, deletions = true) {
   const { list, renamed } = listOfOwn(workspace, pointer, content);
   const { owner, signingKey, epoch, handedOver } = pointer.shared;
   const next = changeList(workspace, sharedId, () => ({ ...list, sharing: { id: sharedId, shared: { owner, signingKey, epoch, ...(handedOver ? { handedOver } : {}) }, hold: true, at } }));
-  const taken = idsIn(workspace, pointer);
-  for (const item of list.tasks) taken.add(item.id);
-  const own = ({ at: stamp, ...item }) => item;
-  const carried = renamed || !deletions ? [] : content.trash.flatMap(({ replaced, ...entry }) => {
-    const items = [entry.entity, ...entry.children ?? []];
-    if (replaced || entry.deleted === undefined || items.some(item => taken.has(item.id))) return [];
-    for (const item of items) taken.add(item.id);
-    return [{ ...entry, entity: own(entry.entity), ...(entry.children ? { children: entry.children.map(own) } : {}), categoryId: category.id, listId: list.id }];
-  });
+  const carried = renamed || !deletions ? [] : ownDeletions(workspace, pointer, content, { categoryId: category.id, listId: list.id });
   const trash = [...(next.trash ?? []).filter(entry => entry.shared !== sharedId), ...carried].sort((a, b) => a.deleted - b.deleted);
   return { ...next, trash };
 }

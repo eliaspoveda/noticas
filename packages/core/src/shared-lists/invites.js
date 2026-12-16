@@ -1,10 +1,11 @@
-import { fitWorkspaceLimits, isSharedList, stampVersion, uid, validateState } from '../model.js';
+import { fitWorkspaceLimits, inSharedCategory, isSharedList, stampVersion, uid, validateState } from '../model.js';
+import { categoryListId } from '../shared-categories/helpers.js';
 import { readSharedList, sharedListFits } from '../shared-list.js';
 import { decryptSharedList, encryptSharedList, makeListGrant, newListKey, openListGrant } from '../shared-list-crypto.js';
 import { accountName, isAccountPublicKey } from '../workspace-crypto.js';
 import {
   ABANDONED, ADOPT_AFTER, ASK_AGAIN, changeList, changeListById, changePinned, deletingIn,
-  EMAIL_WAIT, holderOf, inviteId, listOfOwn, listsOf, MAX_LISTS_PER_CATEGORY, ms, ownReminders,
+  EMAIL_WAIT, holderOf, inviteId, listOfOwn, listsOf, MAX_LISTS_PER_CATEGORY, ms, ownDeletions, ownReminders, renamedContent,
   pinnedOf, pointerOf, pointersOf, same, SharedListError, sharedListError, takenBack,
   trashSharedList, withoutDeleting, withoutReminder,
 } from './helpers.js';
@@ -22,6 +23,8 @@ export function createSharedListsInvites(ctx) {
     lists, held, awaited, sharing, emailsAsked, noticesAsked, settling, rotating,
     takingBack, deleting, deleteTried,
   } = state;
+  // The lists being moved into a shared category right now.
+  const movingIn = new Set();
 
   // The list in the workspace that stands for a shared list this account owns.
   const owned = sharedId => {
@@ -825,7 +828,117 @@ export function createSharedListsInvites(ctx) {
     }
   }
 
+  /**
+   * Who on a list this account owns would lose it if it moved into the shared category `categoryId`: the people on
+   * the list who haven't joined the category. `sure` is whether that is known: only a category's owner sees everyone
+   * in it, and anyone else sees those who gave themselves a name.
+   * @returns {Promise<{ people: any[], sure: boolean }>}
+   */
+  async function leftOut(sharedId, categoryId) {
+    const category = sync.workspace.categories.find(each => each.sharedCategoryId === categoryId);
+    if (!category) throw new SharedListError('missing');
+    const sure = category.sharedCategory.owner === owner;
+    const [onList, there] = await Promise.all([
+      people(sharedId),
+      sure ? ctx.categories.people(categoryId).then(found => {
+        // Without an answer everyone would read as left out.
+        if (found.some(each => each.state === 'unknown')) throw new SharedListError('offline');
+        return found.filter(each => each.state === 'accepted').map(each => each.id);
+      })
+        : ask(client.rpc('noticas_category_names', { p_category_id: categoryId })).then(rows => [category.sharedCategory.owner, ...(rows ?? []).map(row => row.user_id)]),
+    ]);
+    const joined = new Set(there);
+    return { people: onList.filter(each => !joined.has(each.id) && !['removing', 'missing'].includes(each.state)), sure };
+  }
+
+  /**
+   * Moves a list this account owns, and shares on its own, into the shared category `categoryId`, at `index` or at
+   * the end. It goes into the category as a copy first, and only once everyone there has it is the list itself
+   * deleted for everyone on it, so a move that stops in between leaves the list in both places and never in none.
+   * One that fails takes the copy out again. Resolves with the shared ID of the list in the category.
+   * @param {string} sharedId @param {string} categoryId @param {number} [index]
+   */
+  async function moveIntoCategory(sharedId, categoryId, index = undefined) {
+    const pointer = owned(sharedId);
+    const destination = () => sync.workspace.categories.find(each => each.sharedCategoryId === categoryId);
+    if (!isSharedList(pointer) || inSharedCategory(pointer) || !destination()) throw new SharedListError('missing');
+    if (destination().lists.length >= MAX_LISTS_PER_CATEGORY) throw new SharedListError('category-lists-full');
+    if (movingIn.has(sharedId)) throw new SharedListError('not-now');
+    movingIn.add(sharedId);
+    try {
+      const container = lists.get(sharedId)?.container;
+      try { await container?.check({ round: {} }); } catch { /* As this device has it: what is missing follows below. */ }
+      const found = container?.content;
+      if (!found) throw new SharedListError('not-ready');
+      // The copy's items get IDs of their own: for a while, or for longer if this stops in between, both lists are on
+      // the boards of the people in both, and an ID there has to be one thing.
+      const given = new Map();
+      const fresh = id => given.get(id) ?? given.set(id, uid()).get(id);
+      const content = renamedContent(found, fresh);
+      if (images?.take) await images.take(content.tasks, sharedId, { all: true });
+      if (pointerOf(sync.workspace, sharedId)?.shared.owner !== owner || !destination()) throw new SharedListError('missing');
+      const held = pointerOf(sync.workspace, sharedId);
+      const reminders = Object.fromEntries(Object.entries(held.reminders ?? {}).map(([id, reminder]) => [fresh(id), reminder]));
+      const { list } = listOfOwn(sync.workspace, { ...held, reminders }, content);
+      /** @type {any} */
+      const own = { ...list, id: uid() };
+      const placed = workspace => ({
+        ...workspace,
+        categories: workspace.categories.map(each => each.sharedCategoryId === categoryId
+          ? { ...each, lists: each.lists.toSpliced(index ?? each.lists.length, 0, own) } : each),
+      });
+      const staged = stampVersion(placed(sync.workspace));
+      try { fitWorkspaceLimits(staged, now()); } catch { throw new SharedListError('not-saved'); }
+      if (!validateState(staged) || !ctx.edit(placed)) throw new SharedListError('not-saved');
+      // Takes the copy out again, for everyone in the category too when it had reached them.
+      const undo = async () => {
+        const copy = listsOf(sync.workspace).find(each => each.id === own.id);
+        await ctx.categories.deleteList(categoryId, copy?.sharedId ?? await categoryListId(categoryId, own.id)).catch(() => {});
+        ctx.edit(workspace => ({
+          ...workspace, categories: workspace.categories.map(each => ({ ...each, lists: each.lists.filter(peer => peer.id !== own.id) })),
+        }));
+      };
+      /** @type {string} */
+      let copyId;
+      try {
+        copyId = await ctx.categories.addList(categoryId, own.id);
+        if (!copyId) throw new SharedListError('category-lists-full');
+        await deleteForEveryone(sharedId);
+      } catch (error) {
+        await undo();
+        throw error;
+      }
+      // Its owner keeps what they delete for everyone in their trash, and this list isn't gone: that goes again,
+      // once the server has let go of the list, and what was deleted inside the list takes its place.
+      /** @type {any[]} */
+      const kept = [];
+      const settled = deletions => workspace => {
+        const trash = workspace.trash.filter(entry => {
+          const it = entry.kind === 'list' && entry.entity.id === pointer.id;
+          if (it) kept.push(entry.entity);
+          return !it || entry.entity.sharing;
+        });
+        const next = { ...workspace, trash };
+        const carried = !deletions ? [] : ownDeletions(next, pointer, content, { categoryId: destination()?.id, listId: own.id });
+        return { ...next, trash: [...trash, ...carried].sort((a, b) => a.deleted - b.deleted) };
+      };
+      const fits = validateState(stampVersion(settled(true)(sync.workspace)));
+      ctx.edit(settled(Boolean(destination()) && fits));
+      // What someone changed in the list while it was moving goes into it where it is now.
+      const last = kept.at(-1);
+      const edited = last && renamedContent({ tasks: last.tasks, trash: [] }, fresh).tasks;
+      if (edited && !same(edited, own.tasks)) ctx.carry(copyId, own.tasks, edited);
+      return copyId;
+    } catch (error) {
+      throw sharedListError(error);
+    } finally {
+      movingIn.delete(sharedId);
+      ctx.tell();
+    }
+  }
+
   return {
+    leftOut, moveIntoCategory,
     owned, ask, share, finishSharing, invite, notify, considerInvites, people, names,
     alone, takeBack, remove, leave, invites, accept, decline, finishDeleting, deleteForEveryone,
   };

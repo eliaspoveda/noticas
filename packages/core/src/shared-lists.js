@@ -81,7 +81,7 @@ export function createSharedLists({
     board: ctx.board, peek: ctx.peek, save: ctx.save, carry: ctx.carry, pins: ctx.pins, beforeMerge: ctx.beforeMerge,
     share: ctx.share, invite: ctx.invite, people: ctx.people, names: ctx.names, invites: ctx.invites,
     accept: ctx.accept, decline: ctx.decline, deleteForEveryone: ctx.deleteForEveryone, remove: ctx.remove,
-    leave: ctx.leave, rotate: ctx.rotate, takeBack: ctx.takeBack,
+    leave: ctx.leave, rotate: ctx.rotate, takeBack: ctx.takeBack, leftOut: ctx.leftOut, moveIntoCategory: ctx.moveIntoCategory,
     heir: ctx.heir, heirs: ctx.heirs, askToTakeOver: ctx.askToTakeOver, handoverRequest: ctx.handoverRequest,
     withdrawHandover: ctx.withdrawHandover, ownedLists: ctx.ownedLists,
     canUploadWorkspace: ctx.canUploadWorkspace,

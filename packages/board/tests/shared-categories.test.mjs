@@ -342,6 +342,117 @@ test('a list moves from one shared category into another: everyone there gets it
   assert.deepEqual(alex.titles('Chores'), ['Sweep', 'Dishes']);
 });
 
+// Pat also shares Books on its own, with Sam, who is in Home, and Alex, who isn't.
+async function withBooks(t) {
+  const setup = await shared(t, { extra: ['alex@example.com'] });
+  const { server, accounts, hers, his } = setup;
+  const alex = await device(t, server, accounts[2]);
+  hers.act({ type: 'category.add', name: 'Own', id: 'own' });
+  hers.act({ type: 'list.add', categoryId: 'own', name: 'Books', id: 'books' });
+  for (const id of ['dune', 'emma']) hers.act({ type: 'task.add', categoryId: 'own', listId: 'books', id, title: id });
+  const booksId = await hers.shared.share('books', { email: 'sam@example.com' });
+  await hers.shared.invite(booksId, 'alex@example.com');
+  for (const each of [his, alex]) {
+    const offer = (await each.shared.invites(each.board.categories[0].id)).find(found => found.sharedId === booksId);
+    await each.shared.accept(offer, each.board.categories.find(category => !category.sharedCategoryId).id);
+    await each.round();
+    each.notices.length = 0;
+  }
+  await hers.round();
+  return { ...setup, alex, booksId };
+}
+const holding = (each, name) => each.board.categories.filter(category => category.lists.some(list => list.name === name)).map(category => category.name);
+
+test('a list its owner shares on its own moves into a shared category, and those who aren’t in it are named first', async t => {
+  const { server, sam, hers, his, alex, categoryId, booksId } = await withBooks(t);
+  const { people: left, sure } = await hers.shared.leftOut(booksId, categoryId);
+  assert.deepEqual([left.map(person => person.email), sure], [['alex@example.com'], true]);
+  await rejectsWith(his.shared.moveIntoCategory(booksId, categoryId), 'not-owner');
+
+  // Something Pat deleted in it can still be restored, and what Sam wrote last comes along.
+  hers.act({ type: 'task.delete', categoryId: 'own', listId: hers.list('Books').id, taskId: 'emma' });
+  await hers.round();
+  await his.round();
+  const at = his.board.categories.find(category => category.lists.some(list => list.name === 'Books'));
+  his.act({ type: 'task.add', categoryId: at.id, listId: his.list('Books').id, id: 'ulysses', title: 'ulysses' });
+  await his.round();
+
+  const moved = await hers.shared.moveIntoCategory(booksId, categoryId, 1);
+  for (let i = 0; i < 3; i++) await hers.round();
+  assert.deepEqual(names(hers.category('Home')), ['Groceries', 'Books', 'Chores']);
+  assert.deepEqual(holding(hers, 'Books'), ['Home']);
+  assert.deepEqual([hers.list('Books').sharedId, hers.list('Books').shared.category], [moved, categoryId]);
+  assert.deepEqual(hers.titles('Books'), ['ulysses', 'dune']);
+  // Both lists can be on one board for a while, so the items don't keep their IDs.
+  assert.ok(hers.list('Books').tasks.every(item => !['ulysses', 'dune'].includes(item.id)));
+  assert.ok(!server.tables.noticas_shared_lists.some(row => row.id === booksId));
+  assert.deepEqual(deletedLists(hers), [], 'a list that moved is not among the deleted ones');
+  assert.ok(hers.sync.workspace.trash.some(entry => entry.entity.title === 'emma' && entry.listId === hers.list('Books').id));
+  assert.equal(validateState(hers.sync.workspace), true);
+
+  for (let i = 0; i < 3; i++) { await his.round(); await alex.round(); }
+  assert.deepEqual(holding(his, 'Books'), ['Home']);
+  assert.deepEqual(his.titles('Books'), ['ulysses', 'dune']);
+  assert.deepEqual(his.notices.filter(notice => notice.kind === 'gone').map(({ reason, into }) => [reason, into]), [['moved', 'Home']]);
+  assert.deepEqual(holding(alex, 'Books'), []);
+  assert.deepEqual(alex.notices.filter(notice => notice.kind === 'gone').map(({ reason, into }) => [reason, into]), [['list_deleted', undefined]]);
+  assert.ok(sam.id);
+});
+
+test('a list shared on its own that can’t be moved into a shared category stays with everyone on it', async t => {
+  const { server, hers, his, alex, categoryId, booksId } = await withBooks(t);
+  const stays = async why => {
+    for (let i = 0; i < 2; i++) for (const each of [hers, his, alex]) await each.round();
+    for (const each of [hers, his, alex]) {
+      assert.equal(each.list('Books')?.sharedId, booksId, why);
+      assert.deepEqual(each.titles('Books'), ['emma', 'dune'], why);
+      assert.equal(each.board.categories.flatMap(category => category.lists).filter(list => list.name === 'Books').length, 1, why);
+      assert.deepEqual(each.notices.filter(notice => notice.kind === 'gone'), [], why);
+    }
+    assert.deepEqual(deletedLists(hers), [], why);
+  };
+  for (const rpc of ['noticas_create_category_list', 'noticas_delete_shared_list']) {
+    server.failure = call => call.rpc === rpc ? { message: 'refused', code: 'P0001' } : null;
+    await assert.rejects(hers.shared.moveIntoCategory(booksId, categoryId));
+    server.failure = null;
+    await stays(rpc);
+  }
+});
+
+test('what someone changes in a list while it is moving into a shared category comes along', async t => {
+  const { pat, hers, his, categoryId, booksId } = await withBooks(t);
+  const rpc = pat.client.rpc.bind(pat.client);
+  let wrote = false;
+  pat.client.rpc = (name, args) => name !== 'noticas_create_category_list' ? rpc(name, args) : (async () => {
+    const answer = await rpc(name, args);
+    if (!wrote) {
+      wrote = true;
+      const at = his.board.categories.find(category => category.lists.some(list => list.sharedId === booksId));
+      his.act({ type: 'task.add', categoryId: at.id, listId: at.lists.find(list => list.sharedId === booksId).id, id: 'ulysses', title: 'ulysses' });
+      await his.round();
+    }
+    return answer;
+  })();
+  await hers.shared.moveIntoCategory(booksId, categoryId);
+  assert.ok(wrote);
+  for (let i = 0; i < 3; i++) { await hers.round(); await his.round(); }
+  for (const each of [hers, his]) {
+    assert.deepEqual(holding(each, 'Books'), ['Home']);
+    assert.deepEqual(each.titles('Books').sort(), ['dune', 'emma', 'ulysses']);
+  }
+});
+
+test('someone who doesn’t own the category is told they can’t see everyone in it', async t => {
+  const { hers, his, categoryId } = await shared(t);
+  his.act({ type: 'category.add', name: 'Mine', id: 'mine' });
+  his.act({ type: 'list.add', categoryId: 'mine', name: 'Films', id: 'films' });
+  const id = await his.shared.share('films', { email: 'pat@example.com' });
+  const { people: left, sure } = await his.shared.leftOut(id, categoryId);
+  // Pat owns the category, so she is in it whatever Sam can see.
+  assert.deepEqual([left, sure], [[], false]);
+  assert.ok(hers);
+});
+
 test('lists of one\'s own go into a shared category where they were put, for everyone in it', async t => {
   const { hers, his } = await shared(t);
   his.act({ type: 'category.add', name: 'Mine', id: 'mine' });

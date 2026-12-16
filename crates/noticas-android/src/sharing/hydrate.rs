@@ -11,7 +11,7 @@ use super::{
 use crate::http::SupabaseClient;
 use crate::{AccountState, LocalStore};
 use noticas_core::model::{
-    in_shared_category, is_shared_category, put_in_their_places, Item, List, TrashEntry,
+    in_shared_category, is_shared_category, put_in_their_places, Item, List, TrashEntry, Workspace,
 };
 use noticas_core::seeded::random_uuid;
 use noticas_core::shared_crypto::{
@@ -1005,6 +1005,8 @@ struct ListHydrationState {
     gone_lists: Vec<String>,
     beside_lists: Vec<(String, List)>,
     shown_trash: Vec<(String, Vec<TrashEntry>)>,
+    /// Lists shared with this person that were deleted for everyone: the name and the tasks' titles.
+    deleted_by_owner: Vec<(String, Vec<String>)>,
     confirmed_lists: HashSet<String>,
     workspace_dirty: bool,
 }
@@ -1061,6 +1063,7 @@ fn hydrate_shared_lists(
         gone_lists: Vec::new(),
         beside_lists: Vec::new(),
         shown_trash: Vec::new(),
+        deleted_by_owner: Vec::new(),
         confirmed_lists: HashSet::new(),
         workspace_dirty: false,
     };
@@ -1349,6 +1352,26 @@ fn hydrate_single_shared_list(
     state.confirmed_lists.insert(sid);
 }
 
+/// The shared category on this board that a list deleted for everyone was moved into: the copy there has the list's
+/// name and, where it had any, at least half of its tasks (recovery.js movedInto).
+pub(super) fn moved_into(ws: &Workspace, name: &str, titles: &[String]) -> Option<String> {
+    let same = |l: &List| {
+        l.shared_id.is_some()
+            && l.unavailable.is_none()
+            && l.name == name
+            && if titles.is_empty() {
+                l.tasks.is_empty()
+            } else {
+                titles.iter().filter(|t| l.tasks.iter().any(|i| i.title == **t)).count() * 2
+                    >= titles.len()
+            }
+    };
+    ws.categories
+        .iter()
+        .find(|c| c.shared_category_id.is_some() && c.lists.iter().any(same))
+        .map(|c| c.name.clone())
+}
+
 fn handle_gone_shared_list(
     ctx: &ShareCtx<'_>,
     shared_lists: &HashMap<String, Value>,
@@ -1421,7 +1444,12 @@ fn handle_gone_shared_list(
             .lists
             .get(sid)
             .is_some_and(|(local, _)| crate::recovery::keep(dir, &acc.id, local, now));
-    if let Some(msg) = gone_message(&list.name, own, reason, &taker, kept) {
+    if !own && reason == "list_deleted" {
+        // It may have moved into a shared category, which can be told once every list has been read.
+        let local = snapshot.lists.get(sid).map_or(&*list, |(local, _)| local);
+        let titles = local.tasks.iter().map(|t| t.title.clone()).collect();
+        state.deleted_by_owner.push((list.name.clone(), titles));
+    } else if let Some(msg) = gone_message(&list.name, own, reason, &taker, kept) {
         push_notice(json!({ "message": msg, "copies": kept }));
     }
     state.gone_lists.push(list.id.clone());
@@ -1815,6 +1843,17 @@ fn reconcile_hydration_outcomes(
                 .map_or(cat.lists.len(), |i| i + 1);
             cat.lists.insert(at, beside);
             workspace_dirty = true;
+        }
+    }
+    for (name, titles) in &list_state.deleted_by_owner {
+        let message = match moved_into(&store.workspace, name, titles) {
+            Some(category) => Some(format!(
+                "“{name}” moved into “{category}”, which is shared with you too."
+            )),
+            None => gone_message(name, false, "list_deleted", "", false),
+        };
+        if let Some(msg) = message {
+            push_notice(json!({ "message": msg, "copies": false }));
         }
     }
     if !list_state.gone_lists.is_empty() {

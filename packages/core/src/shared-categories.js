@@ -54,7 +54,7 @@ export function createSharedCategories(env) {
     deleteForEveryone: ctx.deleteForEveryone, deletePlan: ctx.deletePlan, takeBack: ctx.takeBack, shareCheck: ctx.shareCheck,
     /** Why a category nobody else is in could not come back to its owner: `{ reason, over }`, or null. */
     room: categoryId => entries.get(categoryId)?.room ?? null,
-    addList: ctx.addList, holdList: ctx.holdList, nameList: ctx.nameList,
+    addList: ctx.addList, deleteList: ctx.deleteList, holdList: ctx.holdList, nameList: ctx.nameList,
     moveOut: ctx.moveOut, restoreList: ctx.restoreList, purgeList: ctx.purgeList, deletedLists: ctx.deletedLists,
     refresh: ctx.refresh,
     /** The list key of a list in a shared category, for its container; the other one to try; and which one opened it. */

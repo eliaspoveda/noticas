@@ -1043,6 +1043,8 @@ final class AuthViews {
                         if (!r.optBoolean("ok")) { setAlert(r.optString("error")); return; }
                         signIn(email, r.optString("notice"));
                     }));
+            submit[0].setBackground(UiStyle.sharpBox(p.danger, p.danger, 0));
+            submit[0].setTextColor(p.background);
             actions("Back to sign in", leave, null);
             finish();
         }

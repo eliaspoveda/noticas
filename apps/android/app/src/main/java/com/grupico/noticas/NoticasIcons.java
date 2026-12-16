@@ -210,46 +210,109 @@ public final class NoticasIcons {
         return suggestCategoryIcon(category.optString("name", ""));
     }
 
-    public static String suggestCategoryIcon(String name) {
-        if (name == null || name.trim().isEmpty()) return DEFAULT_CATEGORY_ICON;
-        String lower = name.toLowerCase(Locale.ROOT);
-        if (containsAny(lower, "home", "personal", "house", "casa", "hogar", "family", "familia")) return "home";
-        if (containsAny(lower, "work", "office", "job", "trabajo", "career", "project", "client")) return "briefcase";
-        if (containsAny(lower, "shop", "grocery", "groceries", "buy", "compra", "supermarket", "store", "market")) return "cart";
-        if (containsAny(lower, "book", "read", "libro", "lectura", "library")) return "book";
-        if (containsAny(lower, "idea", "brain", "thought", "spark")) return "idea";
-        if (containsAny(lower, "travel", "trip", "flight", "viaje", "vacation", "holiday")) return "plane";
-        if (containsAny(lower, "gym", "fitness", "workout", "exercise", "sport", "run")) return "dumbbell";
-        if (containsAny(lower, "food", "cook", "recipe", "meal", "dinner", "comida", "kitchen")) return "food";
-        if (containsAny(lower, "coffee", "cafe", "tea")) return "coffee";
-        if (containsAny(lower, "music", "song", "album", "playlist", "guitar", "piano")) return "music";
-        if (containsAny(lower, "photo", "camera", "picture")) return "camera";
-        if (containsAny(lower, "movie", "film", "watch", "cinema", "tv", "series")) return "film";
-        if (containsAny(lower, "game", "gaming", "play")) return "game";
-        if (containsAny(lower, "gift", "present", "birthday", "regalo")) return "gift";
-        if (containsAny(lower, "money", "finance", "budget", "bill", "bank", "tax", "dinero")) return "money";
-        if (containsAny(lower, "school", "study", "class", "course", "uni", "college", "exam")) return "school";
-        if (containsAny(lower, "code", "dev", "software", "tech", "prog", "github", "bug")) return "code";
-        if (containsAny(lower, "art", "design", "draw", "paint", "creative")) return "palette";
-        if (containsAny(lower, "plant", "garden", "nature", "eco")) return "leaf";
-        if (containsAny(lower, "pet", "dog", "cat", "vet", "mascota")) return "paw";
-        if (containsAny(lower, "fix", "repair", "tool", "diy", "maint")) return "wrench";
-        if (containsAny(lower, "calendar", "event", "schedule", "agenda", "plan")) return "calendar";
-        if (containsAny(lower, "people", "friend", "social", "group")) return "smile";
-        if (containsAny(lower, "health", "doctor", "medical", "med", "salud")) return "health";
-        if (containsAny(lower, "car", "auto", "drive", "vehicle")) return "car";
-        if (containsAny(lower, "goal", "target", "habit")) return "target";
-        if (containsAny(lower, "note", "write", "journal", "diary")) return "pencil";
-        if (containsAny(lower, "star", "favorite", "top", "priority")) return "star";
-        if (containsAny(lower, "heart", "love", "wish")) return "heart";
-        return DEFAULT_CATEGORY_ICON;
+    private static final java.util.regex.Pattern WORD_RE =
+            java.util.regex.Pattern.compile("[\\p{L}\\p{N}-]+");
+
+    private static final String[][] CATEGORY_ICON_WORDS = {
+            {"home", "home", "house", "personal", "chore", "household", "apartment"},
+            {"briefcase", "work", "job", "office", "business", "client", "career", "meeting", "team"},
+            {"cart", "shop", "grocer", "errand", "buy", "store"},
+            {"book", "read", "book", "study", "learn", "library"},
+            {"idea", "idea", "brainstorm", "inspiration", "thought"},
+            {"star", "favorite", "favourite", "important", "wish", "priority"},
+            {"heart", "love", "relationship", "wedding", "dating", "partner", "self-care"},
+            {"suitcase", "travel", "trip", "vacation", "holiday", "packing"},
+            {"car", "car", "drive", "driving", "commute", "vehicle"},
+            {"dumbbell", "fitness", "gym", "workout", "exercise", "sport", "training", "running"},
+            {"food", "food", "recipe", "cook", "meal", "restaurant", "dinner", "lunch"},
+            {"coffee", "coffee", "cafe", "café", "tea"},
+            {"music", "music", "song", "band", "playlist", "album"},
+            {"camera", "photo", "camera", "picture"},
+            {"film", "movie", "film", "watch", "tv", "show", "series"},
+            {"game", "game", "gaming", "play"},
+            {"gift", "gift", "christmas", "present"},
+            {"money", "money", "financ", "budget", "bill", "tax", "bank", "expense", "invest"},
+            {"school", "school", "class", "college", "university", "homework", "course", "exam"},
+            {"code", "code", "coding", "dev", "programming", "software", "app"},
+            {"palette", "art", "design", "draw", "creative", "paint"},
+            {"leaf", "garden", "plant", "nature", "outdoor"},
+            {"paw", "pet", "dog", "cat", "puppy", "vet"},
+            {"wrench", "repair", "fix", "diy", "maintenance", "tool", "renovation"},
+            {"calendar", "event", "plan", "schedule", "appointment", "week", "today"},
+            {"smile", "friend", "social", "people", "fun", "hangout"},
+            {"baby", "family", "kid", "children", "child", "baby", "parent"},
+            {"cake", "birthday", "cake", "bake", "baking", "anniversary"},
+            {"balloon", "party", "celebrat", "festival", "balloon"},
+            {"rocket", "launch", "startup", "rocket", "release"},
+            {"trophy", "win", "award", "competition", "achievement", "trophy", "tournament"},
+            {"bolt", "quick", "energy", "power", "electric"},
+            {"flame", "hot", "fire", "streak", "burn"},
+            {"box", "move", "moving", "package", "delivery", "shipping", "storage", "box"},
+            {"shirt", "clothes", "clothing", "fashion", "wardrobe", "outfit", "laundry"},
+            {"bed", "bed", "bedroom", "nap"},
+            {"broom", "clean", "cleaning", "tidy", "declutter", "broom"},
+            {"tree", "tree", "forest", "woods"},
+            {"flower", "flower", "bloom", "spring", "florist"},
+            {"tent", "camping", "tent"},
+            {"map", "map", "route", "places", "visit", "explore", "sightseeing"},
+            {"train", "train", "transit", "metro", "subway", "rail"},
+            {"anchor", "boat", "sail", "anchor", "cruise", "fishing"},
+            {"headphones", "podcast", "audio", "listen", "audiobook", "headphone"},
+            {"puzzle", "puzzle", "hobby", "hobbies"},
+            {"shield", "insurance", "warranty", "safety", "protect", "shield"},
+            {"scissors", "craft", "sewing", "haircut", "scissor"},
+            {"health", "health", "doctor", "medical", "medicine", "dentist", "therapy"},
+            {"flag", "goal", "project", "someday", "resolution", "milestone"},
+            {"mail", "email", "mail", "inbox", "message", "letter"},
+            {"plane", "flight", "fly", "airport", "plane"},
+            {"globe", "world", "language", "abroad", "international", "spanish", "english", "french", "german"},
+            {"mountain", "hike", "hiking", "mountain", "climb", "ski", "skiing"},
+            {"umbrella", "beach", "summer", "weather", "rain"},
+            {"bike", "bike", "bicycle", "cycling", "ride"},
+            {"ball", "ball", "soccer", "football", "basketball", "tennis", "match"},
+            {"pill", "pill", "medication", "pharmacy", "prescription", "vitamin"},
+            {"phone", "phone", "call", "mobile", "contact"},
+            {"chat", "chat", "talk", "conversation", "discuss", "feedback", "question"},
+            {"tag", "sale", "sell", "price", "deal", "tag"},
+            {"chart", "stats", "report", "analytics", "metric", "growth", "sales"},
+            {"target", "target", "focus", "objective", "okr"},
+            {"clipboard", "todo", "to-do", "checklist", "list", "admin", "paperwork"},
+            {"pencil", "write", "writing", "draft", "journal", "blog", "note"},
+            {"lock", "private", "secret", "password", "security"},
+            {"key", "key", "rent", "landlord", "estate", "property"},
+            {"cloud", "cloud", "server", "hosting", "backup"},
+            {"clock", "time", "deadline", "urgent", "soon", "later", "waiting"},
+            {"sun", "morning", "sun", "daily", "routine", "habit"},
+            {"moon", "night", "evening", "sleep", "dream"},
+    };
+
+    private static boolean iconWordMatches(String word, String key) {
+        return word.equals(key)
+                || word.equals(key + "s")
+                || word.equals(key + "es")
+                || (key.length() > 3 && word.startsWith(key));
     }
 
-    private static boolean containsAny(String haystack, String... words) {
-        for (String w : words) {
-            if (haystack.contains(w)) return true;
+    public static String suggestCategoryIcon(String name) {
+        if (name == null || name.trim().isEmpty()) return DEFAULT_CATEGORY_ICON;
+        String lower = name.toLowerCase(Locale.getDefault());
+        java.util.regex.Matcher m = WORD_RE.matcher(lower);
+        String best = DEFAULT_CATEGORY_ICON;
+        int bestLength = 0;
+        while (m.find()) {
+            String word = m.group();
+            for (String[] row : CATEGORY_ICON_WORDS) {
+                String icon = row[0];
+                for (int i = 1; i < row.length; i++) {
+                    String key = row[i];
+                    if (key.length() > bestLength && iconWordMatches(word, key)) {
+                        best = icon;
+                        bestLength = key.length();
+                    }
+                }
+            }
         }
-        return false;
+        return CATEGORY_ICON_SET.contains(best) ? best : DEFAULT_CATEGORY_ICON;
     }
 
     /** Crisp 24x24 Omarchy vector icon view centered inside its measured bounds. */

@@ -491,11 +491,18 @@ export function showImageViewer({ library, images, index = 0, remove = null, rep
     }
   }
 
+  /** @type {{ x: number, y: number } | null} */
+  let swipeStart = null;
   stage.addEventListener('pointerdown', event => {
     if (!pointers.size) dragged = false;
     if (img.hidden || /** @type {HTMLElement} */ (event.target).closest('[data-viewer]')) return;
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (pointers.size === 1) pressedImage = event.target === img;
+    if (pointers.size === 1) {
+      pressedImage = event.target === img;
+      swipeStart = zoom <= 1.01 ? { x: event.clientX, y: event.clientY } : null;
+    } else {
+      swipeStart = null;
+    }
     startGesture();
   });
   stage.addEventListener('pointermove', event => {
@@ -528,6 +535,18 @@ export function showImageViewer({ library, images, index = 0, remove = null, rep
   });
   const pointerEnd = event => {
     if (!pointers.delete(event.pointerId)) return;
+    if (event.type === 'pointerup' && !pointers.size && swipeStart && zoom <= 1.01 && images.length > 1) {
+      const dx = event.clientX - swipeStart.x, dy = event.clientY - swipeStart.y;
+      swipeStart = null;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+        dragged = true;
+        if (dx < 0 && index < images.length - 1) show(index + 1);
+        else if (dx > 0 && index > 0) show(index - 1);
+        startGesture();
+        return;
+      }
+    }
+    swipeStart = null;
     if (event.type === 'pointerup' && !pointers.size && !dragged && pressedImage) {
       // A double tap zooms in at the point tapped, or back out to the whole picture.
       const now = event.timeStamp;

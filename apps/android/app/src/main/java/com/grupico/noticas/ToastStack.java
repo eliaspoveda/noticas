@@ -41,6 +41,7 @@ final class ToastStack {
         View view;
         Runnable expire;
         boolean undo;
+        boolean error;
         boolean timed;
         long remaining;
         long startedAt;
@@ -128,7 +129,17 @@ final class ToastStack {
 
     /** A notice with an action, which stays until acted on or dismissed (the web's kept, untimed toasts). */
     void showKept(String message, String actionLabel, Runnable onAction) {
-        show(message, actionLabel, onAction, false, true, true);
+        show(message, actionLabel, onAction, false, true, true, false);
+    }
+
+    /** An error toast: stays until dismissed or until a later action succeeds (matching web toasts.js). */
+    void showError(String message) {
+        show(message, null, null, false, true, true, true);
+    }
+
+    /** Dismisses any active error toast (called when a subsequent action succeeds). */
+    void clearError() {
+        for (Entry e : new ArrayList<>(entries)) if (e.error) remove(e, true);
     }
 
     /** Adding a task dismisses the Undo toasts (toasts.dismissUndo). */
@@ -141,17 +152,18 @@ final class ToastStack {
     }
 
     private void show(String message, String actionLabel, Runnable onAction, boolean undo, boolean wrap) {
-        show(message, actionLabel, onAction, undo, wrap, false);
+        show(message, actionLabel, onAction, undo, wrap, false, false);
     }
 
-    private void show(String message, String actionLabel, Runnable onAction, boolean undo, boolean wrap, boolean stays) {
+    private void show(String message, String actionLabel, Runnable onAction, boolean undo, boolean wrap, boolean stays, boolean error) {
         if (palette == null) return;
         Entry entry = new Entry();
         entry.undo = undo;
+        entry.error = error;
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.HORIZONTAL);
         box.setGravity(Gravity.CENTER_VERTICAL);
-        box.setBackground(UiStyle.sharpBox(palette.surface, palette.accent, UiStyle.dp(ctx, 2)));
+        box.setBackground(UiStyle.sharpBox(palette.surface, error ? palette.danger : palette.accent, UiStyle.dp(ctx, 2)));
         int pad = UiStyle.dp(ctx, 8);
         box.setPadding(UiStyle.dp(ctx, 16), pad, pad, pad);
         Object max = stack.getTag();
@@ -163,12 +175,14 @@ final class ToastStack {
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         text.setLineSpacing(0, 1.15f);
         text.setTextColor(palette.foreground);
+        int reserved = UiStyle.dp(ctx, actionLabel != null ? 140 : 68);
+        int available = Math.max(UiStyle.dp(ctx, 160), maxWidth - reserved);
         if (wrap) {
-            text.setMaxWidth(maxWidth - UiStyle.dp(ctx, 120));
+            text.setMaxWidth(available);
         } else {
             text.setSingleLine(true);
             text.setEllipsize(TextUtils.TruncateAt.END);
-            text.setMaxWidth(UiStyle.dp(ctx, 160));
+            text.setMaxWidth(available);
         }
         box.addView(text, new LinearLayout.LayoutParams(wrap ? 0 : ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, wrap ? 1f : 0f));

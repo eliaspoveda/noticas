@@ -587,11 +587,12 @@ public final class MainActivity extends Activity
         }
         if (!obj.optBoolean("ok")) {
             String error = obj.optString("error", "Operation failed");
-            if (toasts != null && boardOverlay != null && boardOverlay.isAttachedToWindow()) toasts.showTimed(error, true);
+            if (toasts != null && boardOverlay != null && boardOverlay.isAttachedToWindow()) toasts.showError(error);
             else Toast.makeText(this, error, Toast.LENGTH_LONG).show();
             if (boardAdapter != null) boardAdapter.stopAllRefreshIndicators();
             return;
         }
+        if (toasts != null) toasts.clearError();
         // Drop a held sync board only when this response carries a board at least as new as the held one.
         long incomingStamp = obj.optLong("stamp", -1);
         if (heldSync != null && obj != heldSync && obj.has("board")
@@ -933,7 +934,7 @@ public final class MainActivity extends Activity
                     onSelectCategory(categoryId);
                 }
             }
-            @Override public void actionError(String message) { if (toasts != null) toasts.showTimed(message, true); }
+            @Override public void actionError(String message) { if (toasts != null) toasts.showError(message); }
             @Override public boolean haptics() { return hapticsEnabled; }
             @Override public void recheck() { refreshOffersCount(); }
             @Override public void offerAccountName() {
@@ -1140,7 +1141,12 @@ public final class MainActivity extends Activity
             noteFabView.setBackground(noteStates);
             noteFabIcon.setTint(palette.foreground);
         }
-        fabView.setVisibility(!tabletMode && listCount > 0 ? View.VISIBLE : View.GONE);
+        boolean activeListUnavailable = false;
+        if (!tabletMode && listCount > 0 && currentListIndex >= 0 && currentListIndex < lists.length()) {
+            JSONObject activeL = lists.optJSONObject(currentListIndex);
+            activeListUnavailable = activeL != null && !activeL.optString("unavailable").isEmpty();
+        }
+        fabView.setVisibility(!tabletMode && listCount > 0 && !activeListUnavailable ? View.VISIBLE : View.GONE);
         noteFabLabel.setTextColor(palette.foreground);
         noteFabView.setVisibility(fabView.getVisibility());
 
@@ -1148,17 +1154,20 @@ public final class MainActivity extends Activity
     }
 
     private void buildTopBar(boolean tabletMode, JSONArray cats, String activeCatId, String activeCatName) {
+        long nowMs = System.currentTimeMillis();
+        int archivedCount = ArchivedCategories.count(cats);
         StringBuilder sig = new StringBuilder();
         boolean sharedCat = currentCategory != null && !currentCategory.optString("sharedCategoryId").isEmpty();
         sig.append(tabletMode).append('|').append(palette.id).append('|').append(activeCatId).append('|').append(activeCatName)
-                .append('|').append(sharedCat);
+                .append('|').append(sharedCat).append('|').append(archivedCount > 0);
         if (tabletMode && cats != null) {
             for (int i = 0; i < cats.length(); i++) {
                 JSONObject c = cats.optJSONObject(i);
                 if (c == null) continue;
                 sig.append('|').append(c.optString("id")).append(':').append(c.optString("name", "Category"))
                         .append(':').append(NoticasIcons.resolveCategoryIcon(c))
-                        .append(ArchivedCategories.isArchived(c) ? ":archived" : "");
+                        .append(ArchivedCategories.isArchived(c) ? ":archived" : "")
+                        .append(ReminderFormatter.categoryHasOverdue(c, nowMs) ? ":overdue" : "");
             }
         }
         String nextSig = sig.toString();
@@ -1215,6 +1224,14 @@ public final class MainActivity extends Activity
                     lbl.setMaxWidth(UiStyle.dp(this, 220));
                     tab.addView(lbl);
 
+                    if (ReminderFormatter.categoryHasOverdue(c, nowMs)) {
+                        View dot = new View(this);
+                        dot.setBackgroundColor(palette.danger);
+                        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(UiStyle.dp(this, 6), UiStyle.dp(this, 6));
+                        dlp.leftMargin = UiStyle.dp(this, 6);
+                        tab.addView(dot, dlp);
+                    }
+
                     tab.setOnClickListener(v -> onSelectCategory(cid));
                     LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1233,6 +1250,25 @@ public final class MainActivity extends Activity
             editCats.setContentDescription("Manage categories");
             editCats.setOnClickListener(v -> onManageCategories());
             catRow.addView(editCats, new LinearLayout.LayoutParams(UiStyle.dp(this, 44), UiStyle.dp(this, 44)));
+
+            if (archivedCount > 0) {
+                NoticasIcons.IconView archBtn = new NoticasIcons.IconView(this, "archive", 18f, palette.subtle);
+                archBtn.setContentDescription("Archived categories");
+                archBtn.setOnClickListener(v -> SettingsAndScreens.showArchivedCategories(this, this, null));
+                catRow.addView(archBtn, new LinearLayout.LayoutParams(UiStyle.dp(this, 44), UiStyle.dp(this, 44)));
+            }
+
+            if (sharedCat) {
+                JSONObject sharedCategory = currentCategory;
+                NoticasIcons.IconView people = new NoticasIcons.IconView(this, "people", 18f, palette.muted);
+                people.setContentDescription("Shared category");
+                people.setBackground(UiStyle.pressedSquare(palette));
+                people.setOnClickListener(v -> {
+                    if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    openCategorySharing(sharedCategory);
+                });
+                catRow.addView(people, new LinearLayout.LayoutParams(UiStyle.dp(this, 44), UiStyle.dp(this, 44)));
+            }
 
             topBar.addView(catScroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         } else {
@@ -1297,6 +1333,21 @@ public final class MainActivity extends Activity
     // 8dp under the title, 120dp tall, "+ Add list" in ink at 500. It opens the New list page.
     private void bindEmptyCategoryState(String catId, String catName) {
         emptyCategoryView.removeAllViews();
+        if (catId == null || catId.isEmpty()) {
+            // 0 categories in workspace: primary "+ New category" CTA (matching web view.js .empty-board-button)
+            emptyCategoryView.setGravity(Gravity.CENTER);
+            emptyCategoryView.setPadding(UiStyle.dp(this, 24), UiStyle.dp(this, 24), UiStyle.dp(this, 24), UiStyle.dp(this, 24));
+            Button newCatBtn = new Button(this);
+            newCatBtn.setText("+ New category");
+            UiStyle.styleFilledCtaButton(newCatBtn, this, palette, fonts);
+            newCatBtn.setOnClickListener(v -> {
+                if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                SettingsAndScreens.showCategoryEditorDialog(this, this, null, null, null);
+            });
+            emptyCategoryView.addView(newCatBtn, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            return;
+        }
         emptyCategoryView.setGravity(Gravity.TOP);
         emptyCategoryView.setPadding(UiStyle.dp(this, 12), UiStyle.dp(this, 8), UiStyle.dp(this, 12), 0);
         LinearLayout slot = new LinearLayout(this);
@@ -1325,9 +1376,21 @@ public final class MainActivity extends Activity
         slot.addView(label);
         slot.setOnClickListener(v -> {
             if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            if (!catId.isEmpty()) SettingsAndScreens.showNewListScreen(this, this, catId);
+            SettingsAndScreens.showNewListScreen(this, this, catId);
         });
         emptyCategoryView.addView(slot, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(this, 120)));
+
+        if (currentCategory != null && !currentCategory.optString("sharedCategoryId").isEmpty()) {
+            JSONObject sharedCat = currentCategory;
+            Button sharedBtn = new Button(this);
+            sharedBtn.setText("Shared category");
+            UiStyle.styleSecondaryButton(sharedBtn, this, palette, fonts);
+            sharedBtn.setOnClickListener(v -> openCategorySharing(sharedCat));
+            LinearLayout.LayoutParams sblp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            sblp.topMargin = UiStyle.dp(this, 12);
+            emptyCategoryView.addView(sharedBtn, sblp);
+        }
     }
 
 
@@ -1384,6 +1447,8 @@ public final class MainActivity extends Activity
                 showingRecoveryReminder = false;
                 refreshNotices();
             });
+        } else if (inviteBanner != null && inviteBanner.getVisibility() == View.VISIBLE) {
+            hideNotice();
         } else if (soundPromptDue()) {
             bindNotice("sound", "sound", "Play sound effects?", "Short sounds as you add, complete and move tasks.",
                     "You can change this anytime in Settings.",
@@ -2449,13 +2514,20 @@ public final class MainActivity extends Activity
             } catch (JSONException ignored) {}
         };
         JSONObject from = findCategoryObj(fromCatId), to = findCategoryObj(toCatId);
-        boolean into = to != null && !to.optString("sharedId").isEmpty();
-        boolean outOf = from != null && !from.optString("sharedId").isEmpty();
+        String toScId = to != null ? to.optString("sharedCategoryId", "") : "";
+        String fromScId = from != null ? from.optString("sharedCategoryId", "") : "";
+        boolean into = !toScId.isEmpty();
+        boolean outOf = !fromScId.isEmpty();
         if (fromCatId.equals(toCatId) || (!into && !outOf) || to == null || from == null) {
             move.run();
             return;
         }
         String name = list.optString("name", "List");
+        String listSharedId = list.optString("sharedId", "");
+        if (into && !listSharedId.isEmpty()) {
+            if (toasts != null) toasts.showError("A shared list can’t be moved into a shared category.");
+            return;
+        }
         if (into) {
             UiStyle.showConfirmDialog(this, palette, fonts,
                     "Share “" + name + "” with “" + to.optString("name") + "”?",
@@ -2466,7 +2538,25 @@ public final class MainActivity extends Activity
                     "Move “" + name + "” out of “" + from.optString("name") + "”?",
                     "It becomes a list of your own in “" + to.optString("name") + "”, and is deleted in “"
                             + from.optString("name") + "” for everyone in it. They can restore their copy from Recently deleted lists for 30 days. Undo can’t take this back.",
-                    "Cancel", "Move out", true, move);
+                    "Cancel", "Move out", true, () -> {
+                        if (listSharedId.isEmpty()) {
+                            move.run();
+                            return;
+                        }
+                        try {
+                            runShareAction(new JSONObject()
+                                    .put("type", "move_out_category_list")
+                                    .put("sharedCategoryId", fromScId)
+                                    .put("sharedId", listSharedId)
+                                    .put("toCategoryId", toCatId), r -> {
+                                if (!r.optBoolean("ok")) {
+                                    if (toasts != null) toasts.showError(r.optString("error", "Couldn’t move list out."));
+                                    return;
+                                }
+                                notice("“" + name + "” moved to “" + to.optString("name") + "”.");
+                            });
+                        } catch (JSONException ignored) {}
+                    });
         }
     }
 
@@ -2512,14 +2602,19 @@ public final class MainActivity extends Activity
                         });
                 },
                 () -> {
+                    if (!inCat.isEmpty() && !sid.isEmpty()) {
+                        String catLabel = currentCategory != null ? currentCategory.optString("name", "this category") : "this category";
+                        UiStyle.showConfirmDialog(
+                                this, palette, fonts,
+                                "Delete “" + listName + "”?",
+                                "“" + listName + "” will be deleted for everyone in “" + catLabel + "”. Anyone in it can restore it from Recently deleted lists for 30 days.",
+                                "Cancel", "Delete", true, () -> deleteListInSharedCategory(inCat, sid));
+                        return;
+                    }
                     Runnable remove = () -> {
-                        if (!inCat.isEmpty() && !sid.isEmpty()) {
-                            deleteListInSharedCategory(inCat, sid);
-                        } else {
-                            try {
-                                dispatch(new JSONObject().put("type", "list.delete").put("id", listId));
-                            } catch (JSONException ignored) {}
-                        }
+                        try {
+                            dispatch(new JSONObject().put("type", "list.delete").put("id", listId));
+                        } catch (JSONException ignored) {}
                     };
                     int[] counts = new int[2];
                     TaskOrder.addItemCounts(l, counts);
@@ -2569,6 +2664,12 @@ public final class MainActivity extends Activity
     @Override
     public void onListShare(String listId) {
         if (BuildConfig.AUTHENTICATED && signedIn) {
+            JSONObject l = findListObj(listId);
+            JSONObject sh = l != null ? l.optJSONObject("shared") : null;
+            if (sh != null && !sh.optString("category").isEmpty() && currentCategory != null) {
+                openCategorySharing(currentCategory);
+                return;
+            }
             openListSharing(listId);
         }
     }
@@ -2978,6 +3079,33 @@ public final class MainActivity extends Activity
                     String name = list.optString("name");
                     return () -> toasts.showUndo("“" + name + "” deleted.", () -> undoDelete(id));
                 }
+                case "list.move": {
+                    String toCatId = action.optString("categoryId", action.optString("toCategoryId", ""));
+                    if (toCatId.isEmpty() || board == null) return null;
+                    JSONObject dest = findCategoryObj(toCatId);
+                    if (dest == null || !dest.optString("sharedCategoryId").isEmpty()) return null;
+                    JSONObject list = findListObj(id);
+                    if (list == null) return null;
+                    String fromCatId = null;
+                    JSONArray catsArr = board.optJSONArray("categories");
+                    for (int i = 0; catsArr != null && i < catsArr.length() && fromCatId == null; i++) {
+                        JSONObject c = catsArr.optJSONObject(i);
+                        JSONArray ls = c != null ? c.optJSONArray("lists") : null;
+                        for (int j = 0; ls != null && j < ls.length(); j++) {
+                            JSONObject l = ls.optJSONObject(j);
+                            if (l != null && id.equals(l.optString("id"))) {
+                                if (!c.optString("sharedCategoryId").isEmpty()) return null;
+                                fromCatId = c.optString("id");
+                                break;
+                            }
+                        }
+                    }
+                    if (fromCatId == null || fromCatId.equals(toCatId)) return null;
+                    String listName = list.optString("name", "List");
+                    String destName = dest.optString("name", "Category");
+                    JSONObject back = new JSONObject().put("type", "list.move").put("id", id).put("categoryId", fromCatId);
+                    return () -> toasts.showUndo("“" + listName + "” moved to “" + destName + "”.", () -> undoWith(back));
+                }
                 case "category.delete": {
                     JSONObject cat = findCategoryObj(id);
                     if (cat == null) return null;
@@ -3372,10 +3500,12 @@ public final class MainActivity extends Activity
     public void requestExportBackup(String format) {
         pendingExportFormat = format;
         String mime = "application/zip";
-        String name = "markdown".equals(format) ? "noticas-markdown.zip"
-                : format.startsWith("recovery:") ? "noticas-recovery.zip"
-                : format.equals("conflict:device") ? "noticas-device-copy.zip"
-                : format.equals("conflict:cloud") ? "noticas-cloud-copy.zip" : "noticas-backup.zip";
+        String day = java.time.LocalDate.now().toString();
+        String name = "markdown".equals(format) ? "noticas-markdown-" + day + ".zip"
+                : format.startsWith("recovery:") ? "noticas-recovery-" + day + ".zip"
+                : format.equals("conflict:device") ? "noticas-device-copy-" + day + ".zip"
+                : format.equals("conflict:cloud") ? "noticas-cloud-copy-" + day + ".zip"
+                : "noticas-backup-" + day + ".zip";
         Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
                 .setType(mime)
@@ -3440,9 +3570,15 @@ public final class MainActivity extends Activity
             parts.add(TaskOrder.countWords(summary.optInt("tasks"), summary.optInt("notes")));
             int shared = summary.optInt("shared");
             if (shared > 0) parts.add(shared + (shared == 1 ? " shared list" : " shared lists"));
+            int images = summary.optInt("images");
+            if (images > 0) parts.add(images + (images == 1 ? " image" : " images"));
+            int missingImages = summary.optInt("missingImages");
             String target = signedIn && !accountEmail().isEmpty() ? "The workspace for " + accountEmail() : "The workspace on this device";
-            String body = "This backup holds " + String.join(", ", parts) + ". " + target
-                    + ", including its undo history, will be replaced. Export a backup first if you want to keep a copy.";
+            String missingNote = missingImages > 0
+                    ? " " + missingImages + (missingImages == 1 ? " image is" : " images are") + " missing from the backup file."
+                    : "";
+            String body = "This backup holds " + String.join(", ", parts) + "." + missingNote + " " + target
+                    + ", including its undo history, will be replaced, and this can’t be undone.";
             UiStyle.showConfirmDialog(this, palette, fonts, "Replace your workspace?", body, "Cancel", "Restore backup", true,
                     () -> ioPool.execute(() -> applyImport(NoticasCore.nativeImportBackup(storageDir, bytes))));
         });
@@ -3777,6 +3913,49 @@ public final class MainActivity extends Activity
         if (category != null) SharingDialogs.showCategorySharingDialog(this, category, this);
     }
 
+    @Override
+    public void openCategoryDeletedLists(JSONObject category) {
+        if (category != null) SharingDialogs.showCategoryDeletedListsDialog(this, category, this);
+    }
+
+    @Override
+    public void confirmDeleteCategory(JSONObject cat, Runnable onDone) {
+        if (cat == null) return;
+        if (!cat.optString("sharedCategoryId").isEmpty()) {
+            SharingDialogs.showSharedCategoryDeleteDialog(this, cat, this, onDone);
+            return;
+        }
+        JSONArray ls = cat.optJSONArray("lists");
+        int lists = ls != null ? ls.length() : 0;
+        boolean hasShared = false;
+        for (int k = 0; k < lists; k++) {
+            JSONObject l = ls.optJSONObject(k);
+            if (l != null && !l.optString("sharedId").isEmpty()) {
+                hasShared = true;
+                break;
+            }
+        }
+        if (hasShared) {
+            SharingDialogs.showCategoryDeleteSharedDialog(this, cat, this, this::dispatch, onDone);
+            return;
+        }
+        int[] counts = new int[2];
+        for (int k = 0; k < lists; k++) TaskOrder.addItemCounts(ls.optJSONObject(k), counts);
+        String name = cat.optString("name", "Category");
+        String id = cat.optString("id");
+        UiStyle.showConfirmDialog(this, palette, fonts,
+                "Delete category “" + name + "”?",
+                lists == 0 ? "This will remove the category. You can undo this deletion."
+                        : "This will remove the category, its " + lists + (lists == 1 ? " list" : " lists") + ", and "
+                        + TaskOrder.countWords(counts[0], counts[1]) + ". You can undo this deletion.",
+                "Cancel", "Delete", true, () -> {
+                    try {
+                        dispatch(new JSONObject().put("type", "category.delete").put("id", id));
+                        if (onDone != null) onDone.run();
+                    } catch (JSONException ignored) {}
+                });
+    }
+
     public void deleteListInSharedCategory(String sharedCategoryId, String sharedId) {
         try {
             runShareAction(new JSONObject()
@@ -3784,7 +3963,7 @@ public final class MainActivity extends Activity
                     .put("sharedCategoryId", sharedCategoryId)
                     .put("sharedId", sharedId), r -> {
                 if (!r.optBoolean("ok")) {
-                    Toast.makeText(this, r.optString("error", "Could not delete list"), Toast.LENGTH_LONG).show();
+                    if (toasts != null) toasts.showError(r.optString("error", "Could not delete list."));
                 }
             });
         } catch (JSONException ignored) {}
@@ -3903,11 +4082,13 @@ public final class MainActivity extends Activity
             final int limit = pendingEditorImageMaxCount;
             pendingEditorImageCallback = null;
             final List<Uri> uris = new ArrayList<>();
+            int droppedForLimit = 0;
             if (requestCode == REQ_TAKE_PHOTO && pendingPhotoFile != null) {
                 uris.add(Uri.fromFile(pendingPhotoFile));
             } else if (data != null) {
                 ClipData clip = data.getClipData();
                 if (clip != null && clip.getItemCount() > 0) {
+                    if (clip.getItemCount() > limit) droppedForLimit = clip.getItemCount() - limit;
                     for (int i = 0; i < clip.getItemCount() && uris.size() < limit; i++) {
                         Uri u = clip.getItemAt(i).getUri();
                         if (u != null) uris.add(u);
@@ -3917,18 +4098,28 @@ public final class MainActivity extends Activity
                 }
             }
             if (uris.isEmpty()) return;
+            final int limitSkipped = droppedForLimit;
             ioPool.execute(() -> {
                 List<ImageShrinker.Shrunk> shrunkList = new ArrayList<>();
+                int decodeFailed = 0;
                 for (Uri u : uris) {
                     try {
                         shrunkList.add(ImageShrinker.shrink(getContentResolver(), u));
-                    } catch (IOException ignored) {}
+                    } catch (IOException ignored) {
+                        decodeFailed++;
+                    }
                 }
+                final int failedCount = decodeFailed;
                 mainHandler.post(() -> {
                     if (shrunkList.isEmpty()) {
-                        Toast.makeText(this, "Could not attach image", Toast.LENGTH_SHORT).show();
+                        if (toasts != null) toasts.showError("Noticas couldn’t read that file as a picture.");
                     } else {
                         cb.accept(shrunkList);
+                        if (limitSkipped > 0 && toasts != null) {
+                            toasts.showTimed("A note or task can have up to 10 images.", true);
+                        } else if (failedCount > 0 && toasts != null) {
+                            toasts.showTimed("Some images couldn’t be read.", true);
+                        }
                     }
                 });
             });
@@ -3941,10 +4132,14 @@ public final class MainActivity extends Activity
                 try (OutputStream out = getContentResolver().openOutputStream(uri)) {
                     if (out != null && bytes != null) out.write(bytes);
                     if (!"markdown".equals(fmt) && !fmt.startsWith("recovery:") && !fmt.startsWith("conflict:")) uiPrefs.edit().putLong("last_export_ms", System.currentTimeMillis()).apply();
-                    String toast = "markdown".equals(fmt) ? "Markdown exported" : "Backup exported";
-                    mainHandler.post(() -> Toast.makeText(this, toast, Toast.LENGTH_SHORT).show());
+                    String toast = "markdown".equals(fmt) ? "Markdown exported." : "Backup exported.";
+                    mainHandler.post(() -> {
+                        if (toasts != null) toasts.showTimed(toast, false);
+                    });
                 } catch (IOException e) {
-                    mainHandler.post(() -> Toast.makeText(this, "Export failed", Toast.LENGTH_SHORT).show());
+                    mainHandler.post(() -> {
+                        if (toasts != null) toasts.showError("Export failed.");
+                    });
                 }
             });
         } else if ((requestCode == REQ_OPEN_BACKUP || requestCode == REQ_OPEN_GOOGLE_TASKS)
@@ -3954,7 +4149,9 @@ public final class MainActivity extends Activity
             ioPool.execute(() -> {
                 byte[] bytes = readChosenFile(uri);
                 if (bytes == null) {
-                    mainHandler.post(() -> Toast.makeText(this, "Import failed", Toast.LENGTH_SHORT).show());
+                    mainHandler.post(() -> {
+                        if (toasts != null) toasts.showError("Import failed.");
+                    });
                 } else if (restore) {
                     confirmRestore(bytes);
                 } else {

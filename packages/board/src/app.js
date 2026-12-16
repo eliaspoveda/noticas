@@ -6144,6 +6144,7 @@ document.addEventListener('click', event => {
       if (!taskSearch.close()) taskSearch.show(target);
       break;
     case 'search.close': taskSearch.close(); break;
+    case 'search.clear': taskSearch.clear(target); break;
     case 'search.open': openSearchResult(target.dataset); break;
     case 'search.use-recent': taskSearch.useRecent(target); break;
     case 'search.remove-recent':

@@ -360,6 +360,7 @@ final class ImageEditor {
             toBitmap.mapPoints(p);
             switch (ev.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN: {
+                    if (!shown.contains(ev.getX(), ev.getY())) return false;
                     getParent().requestDisallowInterceptTouchEvent(true);
                     remember();
                     pen.setColor(color);

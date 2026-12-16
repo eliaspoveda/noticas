@@ -83,9 +83,15 @@ public final class ThemePaletteTest {
             assertTrue("Expected valid category icon: " + id, NoticasIcons.isValidCategoryIcon(id));
         }
         assertEquals("home", NoticasIcons.suggestCategoryIcon("Personal"));
-        assertEquals("briefcase", NoticasIcons.suggestCategoryIcon("Work Projects"));
+        assertEquals("briefcase", NoticasIcons.suggestCategoryIcon("Work"));
+        assertEquals("flag", NoticasIcons.suggestCategoryIcon("Work Projects"));
         assertEquals("cart", NoticasIcons.suggestCategoryIcon("Weekly Groceries"));
+        assertEquals("folder", NoticasIcons.suggestCategoryIcon("Cartoons"));
         assertEquals("folder", NoticasIcons.suggestCategoryIcon("Xyzzy Unrelated"));
+        assertEquals(0xFF026fde, ThemePalette.byId("lupine").yellow);
+        assertEquals(0xFFfafafa, ThemePalette.byId("lupine").yellowInk);
+        assertEquals(0xFFb91c1c, ThemePalette.byId("matte-black").yellow);
+        assertEquals(0xFFffffff, ThemePalette.byId("matte-black").yellowInk);
     }
 
     @Test

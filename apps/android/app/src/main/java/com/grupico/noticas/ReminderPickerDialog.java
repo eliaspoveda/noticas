@@ -55,6 +55,20 @@ final class ReminderPickerDialog {
             boolean weekStartsMonday, boolean is24Hour, boolean haptics,
             ThemePalette palette, UiStyle.Fonts fonts,
             Consumer<JSONObject> onResult) {
+        String hint = null;
+        if (android.os.Build.VERSION.SDK_INT >= 33
+                && ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            hint = "Notifications are off for Noticas. Turn them on in system settings to get alerts.";
+        }
+        show(ctx, initialReminder, isSharedList, weekStartsMonday, is24Hour, haptics, palette, fonts, hint, onResult);
+    }
+
+    static void show(
+            Context ctx, JSONObject initialReminder, boolean isSharedList,
+            boolean weekStartsMonday, boolean is24Hour, boolean haptics,
+            ThemePalette palette, UiStyle.Fonts fonts, String hint,
+            Consumer<JSONObject> onResult) {
         LocalDate initialDate = LocalDate.now();
         String initialTime = "";
         JSONObject initialRepeat = null;
@@ -139,10 +153,12 @@ final class ReminderPickerDialog {
             // 7-column calendar grid
             GridLayout grid = new GridLayout(ctx);
             grid.setColumnCount(7);
-            String[] dayLetters = weekStartsMonday
-                    ? new String[]{"M", "T", "W", "T", "F", "S", "S"}
-                    : new String[]{"S", "M", "T", "W", "T", "F", "S"};
-            for (String dl : dayLetters) {
+            int[] dayOrder = weekStartsMonday
+                    ? new int[]{1, 2, 3, 4, 5, 6, 7}
+                    : new int[]{7, 1, 2, 3, 4, 5, 6};
+            for (int dowVal : dayOrder) {
+                String dl = java.time.DayOfWeek.of(dowVal).getDisplayName(
+                        java.time.format.TextStyle.NARROW, Locale.getDefault());
                 TextView dh = new TextView(ctx);
                 dh.setText(dl);
                 dh.setTypeface(fonts.medium);
@@ -188,6 +204,10 @@ final class ReminderPickerDialog {
                     if (haptics) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                     selectedDate[0] = cellDate;
                     shownMonth[0] = YearMonth.from(cellDate);
+                    if (selectedRepeat[0] != null) {
+                        try { selectedRepeat[0].put("start", cellDate.toString()); }
+                        catch (JSONException ignored) {}
+                    }
                     showDateView[0].run();
                 });
 
@@ -220,6 +240,20 @@ final class ReminderPickerDialog {
                             selectedRepeat[0] = null;
                             showDateView[0].run();
                         }));
+            }
+
+            // Optional permission hint (matching web reminder-picker.js)
+            if (hint != null && !hint.isEmpty()) {
+                TextView hintTv = new TextView(ctx);
+                hintTv.setText(hint);
+                hintTv.setTypeface(fonts.regular);
+                hintTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                hintTv.setLineSpacing(0, 1.3f);
+                hintTv.setTextColor(palette.muted);
+                LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                hlp.topMargin = UiStyle.dp(ctx, 12);
+                root.addView(hintTv, hlp);
             }
 
             // Footer
@@ -338,24 +372,60 @@ final class ReminderPickerDialog {
 
                 if (typingMode[0]) {
                     modeToggle.setIcon("clock");
+                    modeToggle.setContentDescription("Pick on clock");
                     LinearLayout row = new LinearLayout(ctx);
                     row.setOrientation(LinearLayout.HORIZONTAL);
                     row.setGravity(Gravity.CENTER);
 
                     int dispH = is24Hour ? hour24[0] : ((hour24[0] % 12 == 0) ? 12 : hour24[0] % 12);
                     typedH[0] = timeNumInput(ctx, palette, fonts, String.format(Locale.US, "%02d", dispH));
-                    row.addView(typedH[0], new LinearLayout.LayoutParams(UiStyle.dp(ctx, 84), UiStyle.dp(ctx, 68)));
+                    typedH[0].setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(2)});
+                    typedM[0] = timeNumInput(ctx, palette, fonts, String.format(Locale.US, "%02d", minute[0]));
+                    typedM[0].setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(2)});
+                    typedH[0].addTextChangedListener(new android.text.TextWatcher() {
+                        @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                        @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+                        @Override public void afterTextChanged(android.text.Editable s) {
+                            if (s != null && s.length() == 2 && typedM[0] != null) {
+                                typedM[0].requestFocus();
+                                typedM[0].selectAll();
+                            }
+                        }
+                    });
+
+                    LinearLayout hCol = new LinearLayout(ctx);
+                    hCol.setOrientation(LinearLayout.VERTICAL);
+                    hCol.setGravity(Gravity.CENTER_HORIZONTAL);
+                    hCol.addView(typedH[0], new LinearLayout.LayoutParams(UiStyle.dp(ctx, 84), UiStyle.dp(ctx, 68)));
+                    TextView hLbl = new TextView(ctx);
+                    hLbl.setText("Hour");
+                    hLbl.setTypeface(fonts.regular);
+                    hLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                    hLbl.setTextColor(palette.muted);
+                    hLbl.setPadding(0, UiStyle.dp(ctx, 6), 0, 0);
+                    hCol.addView(hLbl);
+                    row.addView(hCol);
 
                     TextView colon = new TextView(ctx);
                     colon.setText(":");
                     colon.setTypeface(fonts.regular);
                     colon.setTextSize(TypedValue.COMPLEX_UNIT_SP, 40);
                     colon.setTextColor(palette.muted);
-                    colon.setPadding(UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8), 0);
+                    colon.setPadding(UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 18));
                     row.addView(colon);
 
-                    typedM[0] = timeNumInput(ctx, palette, fonts, String.format(Locale.US, "%02d", minute[0]));
-                    row.addView(typedM[0], new LinearLayout.LayoutParams(UiStyle.dp(ctx, 84), UiStyle.dp(ctx, 68)));
+                    LinearLayout mCol = new LinearLayout(ctx);
+                    mCol.setOrientation(LinearLayout.VERTICAL);
+                    mCol.setGravity(Gravity.CENTER_HORIZONTAL);
+                    mCol.addView(typedM[0], new LinearLayout.LayoutParams(UiStyle.dp(ctx, 84), UiStyle.dp(ctx, 68)));
+                    TextView mLbl = new TextView(ctx);
+                    mLbl.setText("Minute");
+                    mLbl.setTypeface(fonts.regular);
+                    mLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                    mLbl.setTextColor(palette.muted);
+                    mLbl.setPadding(0, UiStyle.dp(ctx, 6), 0, 0);
+                    mCol.addView(mLbl);
+                    row.addView(mCol);
 
                     if (!is24Hour) {
                         row.addView(meridiemStack(ctx, palette, fonts, hour24, () -> {}));
@@ -369,8 +439,14 @@ final class ReminderPickerDialog {
                     errTv[0].setPadding(0, UiStyle.dp(ctx, 10), 0, 0);
                     errTv[0].setVisibility(View.GONE);
                     body.addView(errTv[0]);
+
+                    typedH[0].post(() -> {
+                        typedH[0].requestFocus();
+                        typedH[0].selectAll();
+                    });
                 } else {
                     modeToggle.setIcon("keyboard");
+                    modeToggle.setContentDescription("Type the time");
                     LinearLayout headRow = new LinearLayout(ctx);
                     headRow.setOrientation(LinearLayout.HORIZONTAL);
                     headRow.setGravity(Gravity.CENTER);
@@ -439,6 +515,23 @@ final class ReminderPickerDialog {
             };
 
             modeToggle.setOnClickListener(v -> {
+                if (typingMode[0] && typedH[0] != null && typedM[0] != null) {
+                    try {
+                        int hVal = Integer.parseInt(typedH[0].getText().toString().trim());
+                        int mVal = Integer.parseInt(typedM[0].getText().toString().trim());
+                        boolean valid = is24Hour
+                                ? (hVal >= 0 && hVal <= 23 && mVal >= 0 && mVal <= 59)
+                                : (hVal >= 1 && hVal <= 12 && mVal >= 0 && mVal <= 59);
+                        if (valid) {
+                            if (!is24Hour) {
+                                boolean isPm = hour24[0] >= 12;
+                                hVal = (hVal % 12) + (isPm ? 12 : 0);
+                            }
+                            hour24[0] = hVal;
+                            minute[0] = mVal;
+                        }
+                    } catch (NumberFormatException ignored) {}
+                }
                 typingMode[0] = !typingMode[0];
                 renderTimeBody.run();
             });
@@ -647,6 +740,10 @@ final class ReminderPickerDialog {
                 View.OnClickListener pick = v -> {
                     ends[0] = endKeys[idx];
                     syncEnds.run();
+                    if ("count".equals(ends[0])) {
+                        countInput.requestFocus();
+                        countInput.selectAll();
+                    }
                 };
                 rb.setOnClickListener(pick);
                 label.setOnClickListener(pick);
@@ -1015,7 +1112,7 @@ final class ReminderPickerDialog {
                     double a = Math.toRadians(i * 30.0 - 90.0);
                     float x = cx + (float) (Math.cos(a) * outerR);
                     float y = cy + (float) (Math.sin(a) * outerR);
-                    boolean sel = (minute / 5) * 5 == m;
+                    boolean sel = minute == m;
                     textPaint.setColor(sel ? palette.primaryInk : palette.foreground);
                     drawCenteredText(canvas, String.format(Locale.US, "%02d", m), x, y);
                 }

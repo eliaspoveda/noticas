@@ -209,7 +209,12 @@ final class SharedListDelete {
                     host.runShareAction(new JSONObject().put("type", "request_handover")
                             .put("sharedId", sharedId).put("toUserId", ids[i]), r -> {
                         if (!r.optBoolean("ok")) {
-                            alert(r.optString("error", "Couldn’t reach Noticas. Check your connection and try again."));
+                            String err = r.optString("error", "Couldn’t reach Noticas. Check your connection and try again.");
+                            if (err.toLowerCase(java.util.Locale.ROOT).contains("heir")
+                                    || err.toLowerCase(java.util.Locale.ROOT).contains("no longer")) {
+                                start();
+                            }
+                            alert(err);
                             return;
                         }
                         dialog.dismiss();
@@ -237,8 +242,8 @@ final class SharedListDelete {
                             alert(r.optString("error", "Couldn’t reach Noticas. Check your connection and try again."));
                             return;
                         }
-                        dialog.dismiss();
                         host.notice("Request cancelled. The list is still yours.");
+                        if (dialog.isShowing()) start();
                     });
                 } catch (JSONException ignored) {}
             }));
@@ -268,9 +273,15 @@ final class SharedListDelete {
                     });
         }
 
+        TextView errorTv;
+
         void alert(String message) {
-            TextView t = text(message, 12);
-            t.setTextColor(p.danger);
+            if (errorTv == null || errorTv.getParent() != body) {
+                errorTv = text(message, 12);
+                errorTv.setTextColor(p.danger);
+            } else {
+                errorTv.setText(message);
+            }
         }
 
         TextView text(String s, int top) {

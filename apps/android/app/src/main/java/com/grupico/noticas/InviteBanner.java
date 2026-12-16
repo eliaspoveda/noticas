@@ -211,7 +211,12 @@ final class InviteBanner extends LinearLayout {
         b.setTextColor(p.foreground);
         b.setGravity(Gravity.CENTER);
         b.setPadding(dp(14), 0, dp(14), 0);
-        b.setBackground(UiStyle.sharpBox(0, (p.foreground & 0x00FFFFFF) | 0x66000000, dp(1)));
+        int border = (p.foreground & 0x00FFFFFF) | 0x66000000;
+        int pressedFill = (p.foreground & 0x00FFFFFF) | 0x24000000;
+        android.graphics.drawable.StateListDrawable bg = new android.graphics.drawable.StateListDrawable();
+        bg.addState(new int[]{android.R.attr.state_pressed}, UiStyle.sharpBox(pressedFill, border, dp(1)));
+        bg.addState(new int[]{}, UiStyle.sharpBox(0, border, dp(1)));
+        b.setBackground(bg);
         b.setClickable(true);
         b.setFocusable(true);
         b.setAccessibilityDelegate(new View.AccessibilityDelegate() {

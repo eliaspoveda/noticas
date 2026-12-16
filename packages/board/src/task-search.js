@@ -61,6 +61,8 @@ export function createTaskSearch({
   /** @param {HTMLFormElement} form */
   function renderTaskSearch(form) {
     const value = inputOf(form).value;
+    const clearButton = /** @type {HTMLElement | null} */ (form.querySelector('[data-action="search.clear"]'));
+    if (clearButton) clearButton.hidden = !value;
     const query = normalizeSearchQuery(value);
     const matches = query ? searchTasks(state(), query) : [];
     const showHistory = !value.trim() && recentSearches.length > 0;
@@ -74,6 +76,15 @@ export function createTaskSearch({
     lastQuery = query;
     lastMatched = matches.length > 0;
     return matches.length ? query : '';
+  }
+  /** @param {HTMLButtonElement} target */
+  function clearSearch(target) {
+    const form = /** @type {HTMLFormElement} */ (target.form ?? target.closest('form'));
+    if (!form) return;
+    const input = inputOf(form);
+    input.value = '';
+    renderTaskSearch(form);
+    input.focus({ preventScroll: true });
   }
   /** @param {HTMLButtonElement} target */
   function useRecentSearch(target) {
@@ -179,7 +190,7 @@ export function createTaskSearch({
   }
 
   return {
-    active, show: showTaskSearch, close: closeTaskSearch, useRecent: useRecentSearch, deleteRecent: deleteRecentSearch,
+    active, show: showTaskSearch, close: closeTaskSearch, clear: clearSearch, useRecent: useRecentSearch, deleteRecent: deleteRecentSearch,
     closing: () => Boolean(finishSearchClose),
   };
 }

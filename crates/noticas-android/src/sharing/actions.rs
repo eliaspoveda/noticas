@@ -8,17 +8,25 @@ use super::invites::{
 use super::offers::{handle_accept_offer, handle_decline_offer, handle_offers, AcceptOfferReq};
 use super::{
     capture_local_shared_snapshot, cat_pin, collect_workspace_ids_except, copy_task_images,
-    empty_image_folder, find_cat_by_shared_id_mut, find_list_by_shared_id, format_share_http_error,
-    format_sync_row_error, list_pin, open_account_key_bundle, strip_at_and_apply_reminders,
-    sync_and_return_board, sync_and_return_board_from, ShareCtx, ShareSession,
+    empty_image_folder, find_cat_by_shared_id, find_cat_by_shared_id_mut, find_list_by_shared_id,
+    format_share_http_error, format_sync_row_error, list_pin, open_account_key_bundle,
+    open_category_grant_for_acc, own_reminders_map, strip_at_and_apply_reminders,
+    sync_and_return_board, sync_and_return_board_from, timestamp_ms, ShareCtx, ShareSession,
+    MAX_CAS_RETRIES, MAX_LISTS_PER_CATEGORY,
 };
 use crate::http::SupabaseClient;
 use crate::{err_json, sync_workspace_row, AccountState, LocalStore};
 use noticas_core::crypto::trusted_stamp;
-use noticas_core::model::{in_shared_category, Category, List, TrashEntry};
+use noticas_core::model::{in_shared_category, is_shared_category, Category, List, TrashEntry};
 use noticas_core::reminders::now_unix_ms;
-use noticas_remote::ShareAction;
+use noticas_core::seeded::random_uuid;
+use noticas_core::shared_crypto::{decrypt_shared_list, import_list_key};
+use noticas_remote::{
+    cas_save_shared_category, decrypt_and_read_category_row, CasSaveParams, CasSaveResult,
+    CategoryGrantOpen, ShareAction, SharedCategoryRow, SharedListRow,
+};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::path::Path;
 
 fn is_known_share_action_type(kind: &str) -> bool {
@@ -44,6 +52,11 @@ fn is_known_share_action_type(kind: &str) -> bool {
             | "unshare_category"
             | "delete_shared_category"
             | "delete_category_list"
+            | "move_out_category_list"
+            | "category_deleted_lists"
+            | "restore_category_list"
+            | "purge_category_list"
+            | "account_delete_preflight"
     )
 }
 
@@ -66,6 +79,10 @@ fn parse_share_action(action: &Value) -> Result<ShareAction, String> {
                 | "leave_category"
                 | "unshare_category"
                 | "delete_shared_category"
+                | "move_out_category_list"
+                | "category_deleted_lists"
+                | "restore_category_list"
+                | "purge_category_list"
         ) {
             match obj.get("sharedCategoryId") {
                 Some(Value::String(s)) if !s.is_empty() => {
@@ -226,6 +243,36 @@ pub fn execute_share_action(
             shared_category_id,
             shared_id,
         } => handle_delete_category_list(&session, store, &shared_category_id, &shared_id),
+
+        ShareAction::MoveOutCategoryList {
+            shared_category_id,
+            shared_id,
+            to_category_id,
+            index,
+        } => handle_move_out_category_list(
+            &session,
+            store,
+            &shared_category_id,
+            &shared_id,
+            &to_category_id,
+            index,
+        ),
+
+        ShareAction::CategoryDeletedLists { shared_category_id } => {
+            handle_category_deleted_lists(&remote, store, &shared_category_id)
+        }
+
+        ShareAction::RestoreCategoryList {
+            shared_category_id,
+            shared_id,
+        } => handle_restore_category_list(&session, store, &shared_category_id, &shared_id),
+
+        ShareAction::PurgeCategoryList {
+            shared_category_id,
+            shared_id,
+        } => handle_purge_category_list(&ctx, store, &shared_category_id, &shared_id),
+
+        ShareAction::AccountDeletePreflight => handle_account_delete_preflight(&remote, store),
     }
 }
 
@@ -651,6 +698,390 @@ fn handle_delete_category_list(
     sync_and_return_board(session, store, &[])
 }
 
+fn handle_move_out_category_list(
+    session: &ShareSession<'_>,
+    store: &mut LocalStore,
+    sc_id: &str,
+    sid: &str,
+    to_category_id: &str,
+    index: Option<usize>,
+) -> String {
+    let dir = session.dir;
+    let acc = session.acc;
+    let client = session.client;
+    let token = session.token;
+
+    let Some(list) = find_cat_by_shared_id(&store.workspace, sc_id)
+        .and_then(|c| c.lists.iter().find(|l| l.shared_id.as_deref() == Some(sid)))
+        .cloned()
+    else {
+        return err_json("Shared list not found in this category.");
+    };
+    if list.unavailable.is_some() {
+        return err_json("This list isn’t ready to move yet.");
+    }
+    let Some(dest_idx) = store
+        .workspace
+        .categories
+        .iter()
+        .position(|c| c.id == to_category_id)
+    else {
+        return err_json("Destination category not found.");
+    };
+    if is_shared_category(&store.workspace.categories[dest_idx]) {
+        return err_json("Move this list to a category of your own first.");
+    }
+    if store.workspace.categories[dest_idx].lists.len() >= MAX_LISTS_PER_CATEGORY {
+        return err_json("That category already has 30 lists.");
+    }
+
+    if let Err(e) = copy_task_images(dir, client, token, &list.tasks, sid, &acc.id, true) {
+        return err_json(&e);
+    }
+
+    let taken = collect_workspace_ids_except(&store.workspace, &list.id, sid);
+    let reminders = own_reminders_map(&list.tasks);
+    let own_id = random_uuid();
+    let own = List {
+        id: own_id.clone(),
+        name: list.name.clone(),
+        tasks: strip_at_and_apply_reminders(&list.tasks, reminders.as_ref(), &taken),
+        sort_order: list.sort_order.clone(),
+        shared_id: None,
+        shared: None,
+        unavailable: None,
+        reminders: None,
+        sharing: None,
+        extra: Default::default(),
+    };
+
+    let before_ws = store.workspace.clone();
+    let before_sl = store.shared_lists.clone();
+    let before_pending = store.pending;
+
+    let dest_lists = &mut store.workspace.categories[dest_idx].lists;
+    let insert_at = index.unwrap_or(dest_lists.len()).min(dest_lists.len());
+    dest_lists.insert(insert_at, own);
+
+    if let Err(e) = client.rpc(
+        token,
+        "noticas_delete_category_list",
+        &json!({ "p_list_id": sid }),
+    ) {
+        store.workspace = before_ws;
+        store.shared_lists = before_sl;
+        store.pending = before_pending;
+        return err_json(&format_share_http_error(&e));
+    }
+
+    if let Some(cat_mut) = find_cat_by_shared_id_mut(&mut store.workspace, sc_id) {
+        cat_mut.lists.retain(|l| l.shared_id.as_deref() != Some(sid));
+    }
+    store.shared_lists.remove(sid);
+    store.pending = true;
+    sync_and_return_board(session, store, &[("listId", Value::String(own_id))])
+}
+
+fn handle_category_deleted_lists(
+    ctx: &super::RemoteCtx<'_>,
+    store: &LocalStore,
+    sc_id: &str,
+) -> String {
+    let client = ctx.client;
+    let token = ctx.token;
+    let Some(cat) = find_cat_by_shared_id(&store.workspace, sc_id) else {
+        return err_json("Shared category not found.");
+    };
+    let Some(pin) = cat_pin(cat) else {
+        return err_json("Missing shared category metadata.");
+    };
+
+    let crow = match client
+        .rest_get(
+            token,
+            &format!(
+                "/rest/v1/noticas_shared_categories?id=eq.{sc_id}&select=id,owner_id,epoch,revision,ciphertext,rotation_due_at"
+            ),
+        )
+        .map_err(|e| format_share_http_error(&e))
+        .and_then(|v| {
+            SharedCategoryRow::vec_from_value(v)
+                .and_then(|mut rows| rows.pop())
+                .ok_or_else(|| "Shared category not found.".to_string())
+        }) {
+        Ok(r) => r,
+        Err(e) => return err_json(&e),
+    };
+    let epoch = crow.epoch.unwrap_or(pin.epoch);
+    let floor = pin.epoch;
+    let Some((ckey, _)) = open_category_grant_for_acc(
+        ctx,
+        &CategoryGrantOpen {
+            category_id: sc_id,
+            owner_id: &pin.owner,
+            signing_key: &pin.signing_key,
+            floor,
+            fallback_epoch: epoch,
+        },
+    ) else {
+        return err_json("Could not open shared category key.");
+    };
+    let Some(dec_cat) = decrypt_and_read_category_row(&ckey, sc_id, &crow, epoch, floor) else {
+        return err_json("Could not read shared category.");
+    };
+
+    let deleted_rows = match client.rest_get(
+        token,
+        &format!(
+            "/rest/v1/noticas_shared_lists?category_id=eq.{sc_id}&deleted_at=not.is.null&select=id,epoch,revision,ciphertext,deleted_at"
+        ),
+    ) {
+        Ok(v) => SharedListRow::vec_from_value(v).unwrap_or_default(),
+        Err(e) => return err_json(&format_share_http_error(&e)),
+    };
+    let row_by_id: HashMap<String, SharedListRow> = deleted_rows
+        .into_iter()
+        .filter_map(|r| Some((r.id.clone()?, r)))
+        .collect();
+
+    let mut found: Vec<Value> = Vec::new();
+    if let Some(entries) = dec_cat.content.get("deleted").and_then(|v| v.as_array()) {
+        for entry in entries {
+            let Some(lid) = entry.get("id").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let Some(row) = row_by_id.get(lid) else {
+                continue;
+            };
+            let mut name = "List".to_string();
+            let key_str = entry
+                .get("key")
+                .and_then(|v| v.as_str())
+                .or_else(|| {
+                    dec_cat
+                        .content
+                        .get("lists")
+                        .and_then(|v| v.as_array())
+                        .and_then(|arr| {
+                            arr.iter()
+                                .find(|e| e.get("id").and_then(|v| v.as_str()) == Some(lid))
+                        })
+                        .and_then(|e| e.get("key").and_then(|v| v.as_str()))
+                });
+            if let (Some(ks), Some(rev), Some(ct)) =
+                (key_str, row.revision.as_deref(), row.ciphertext.as_deref())
+            {
+                if let Some(lkey) = import_list_key(ks) {
+                    let row_epoch = row.epoch.unwrap_or(1);
+                    if let Ok((plain, _)) =
+                        decrypt_shared_list(&lkey, lid, rev, row_epoch, ct, row_epoch)
+                    {
+                        if let Some(n) = plain
+                            .get("list")
+                            .and_then(|l| l.get("name"))
+                            .and_then(|v| v.as_str())
+                        {
+                            name = n.chars().take(100).collect();
+                        }
+                    }
+                }
+            }
+            let deleted_ms = row
+                .deleted_at
+                .as_deref()
+                .and_then(timestamp_ms)
+                .or_else(|| entry.get("at").and_then(|v| v.as_i64()))
+                .unwrap_or(0);
+            found.push(json!({
+                "id": lid,
+                "name": name,
+                "deleted": deleted_ms,
+            }));
+        }
+    }
+
+    json!({
+        "ok": true,
+        "isOwner": pin.owner == ctx.acc.id,
+        "lists": found,
+    })
+    .to_string()
+}
+
+fn handle_restore_category_list(
+    session: &ShareSession<'_>,
+    store: &mut LocalStore,
+    _sc_id: &str,
+    sid: &str,
+) -> String {
+    if let Err(e) = session.client.rpc(
+        session.token,
+        "noticas_restore_category_list",
+        &json!({ "p_list_id": sid }),
+    ) {
+        return err_json(&format_share_http_error(&e));
+    }
+    sync_and_return_board(session, store, &[])
+}
+
+fn handle_purge_category_list(
+    ctx: &ShareCtx<'_>,
+    store: &LocalStore,
+    sc_id: &str,
+    sid: &str,
+) -> String {
+    let client = ctx.client;
+    let token = ctx.token;
+    let Some(cat) = find_cat_by_shared_id(&store.workspace, sc_id) else {
+        return err_json("Shared category not found.");
+    };
+    let Some(pin) = cat_pin(cat) else {
+        return err_json("Missing shared category metadata.");
+    };
+    if pin.owner != ctx.acc.id {
+        return err_json("Only the owner can delete a list forever.");
+    }
+
+    if let Err(e) = client.rpc(
+        token,
+        "noticas_purge_category_list",
+        &json!({ "p_list_id": sid }),
+    ) {
+        return err_json(&format_share_http_error(&e));
+    }
+    empty_image_folder(client, token, sid);
+
+    // Best-effort remove the purged ID from the category's encrypted `deleted` array.
+    let remote = ctx.remote();
+    for _ in 0..MAX_CAS_RETRIES {
+        let Ok(v) = client.rest_get(
+            token,
+            &format!(
+                "/rest/v1/noticas_shared_categories?id=eq.{sc_id}&select=id,owner_id,epoch,revision,ciphertext,rotation_due_at"
+            ),
+        ) else {
+            break;
+        };
+        let Some(crow) = SharedCategoryRow::vec_from_value(v).and_then(|mut r| r.pop()) else {
+            break;
+        };
+        let epoch = crow.epoch.unwrap_or(pin.epoch);
+        let floor = pin.epoch;
+        let Some((ckey, _)) = open_category_grant_for_acc(
+            &remote,
+            &CategoryGrantOpen {
+                category_id: sc_id,
+                owner_id: &pin.owner,
+                signing_key: &pin.signing_key,
+                floor,
+                fallback_epoch: epoch,
+            },
+        ) else {
+            break;
+        };
+        let Some(dec_cat) = decrypt_and_read_category_row(&ckey, sc_id, &crow, epoch, floor) else {
+            break;
+        };
+        let mut next = dec_cat.content.clone();
+        if let Some(arr) = next.get_mut("deleted").and_then(|v| v.as_array_mut()) {
+            let before_len = arr.len();
+            arr.retain(|e| e.get("id").and_then(|v| v.as_str()) != Some(sid));
+            if arr.len() == before_len {
+                break;
+            }
+        } else {
+            break;
+        }
+        let nrev = random_uuid();
+        let ngen = dec_cat.generation + 1;
+        let Ok(cas) = cas_save_shared_category(
+            client,
+            token,
+            &CasSaveParams {
+                id: sc_id,
+                expected_revision: &dec_cat.revision,
+                new_revision: &nrev,
+                save_epoch: epoch,
+                next_generation: ngen,
+                save_key: &ckey,
+                content: &next,
+            },
+        ) else {
+            break;
+        };
+        if matches!(cas, Ok(CasSaveResult::Saved)) {
+            break;
+        }
+    }
+
+    json!({ "ok": true }).to_string()
+}
+
+fn handle_account_delete_preflight(ctx: &super::RemoteCtx<'_>, store: &LocalStore) -> String {
+    let client = ctx.client;
+    let token = ctx.token;
+    let me = &ctx.acc.id;
+    let now = ctx.now;
+
+    let owned_ids: Vec<String> = match client.rest_get(
+        token,
+        &format!("/rest/v1/noticas_shared_lists?owner_id=eq.{me}&category_id=is.null&select=id"),
+    ) {
+        Ok(Value::Array(rows)) => rows
+            .into_iter()
+            .filter_map(|r| r.get("id").and_then(|v| v.as_str()).map(|s| s.to_string()))
+            .collect(),
+        Err(e) => return err_json(&format_share_http_error(&e)),
+        _ => Vec::new(),
+    };
+
+    let mut accepted_handovers: Vec<Value> = Vec::new();
+    if let Ok(Value::Array(reqs)) = client.rest_get(
+        token,
+        &format!(
+            "/rest/v1/noticas_list_handover_requests?from_owner=eq.{me}&accepted_at=not.is.null&declined_at=is.null&select=list_id,to_user,expires_at,accepted_at"
+        ),
+    ) {
+        for r in reqs {
+            if r.get("expires_at")
+                .and_then(|v| v.as_str())
+                .and_then(timestamp_ms)
+                .is_some_and(|exp| exp <= now)
+            {
+                continue;
+            }
+            let sid = r.get("list_id").and_then(|v| v.as_str()).unwrap_or("");
+            let to_uid = r.get("to_user").and_then(|v| v.as_str()).unwrap_or("");
+            let list = find_list_by_shared_id(&store.workspace, sid);
+            let list_name = list.map(|l| l.name.as_str()).unwrap_or("List");
+            let to_email = list
+                .and_then(list_pin)
+                .and_then(|p| p.members)
+                .and_then(|arr| {
+                    arr.into_iter().find_map(|m| {
+                        (m.get("id").and_then(|v| v.as_str()) == Some(to_uid))
+                            .then(|| m.get("email").and_then(|v| v.as_str()).map(|s| s.to_string()))
+                            .flatten()
+                    })
+                })
+                .unwrap_or_default();
+            accepted_handovers.push(json!({
+                "sharedId": sid,
+                "listName": list_name,
+                "toUser": to_uid,
+                "toEmail": to_email,
+            }));
+        }
+    }
+
+    json!({
+        "ok": true,
+        "ownedIds": owned_ids,
+        "acceptedHandovers": accepted_handovers,
+    })
+    .to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -778,6 +1209,64 @@ mod tests {
         assert_eq!(
             err_non_obj,
             "Invalid sharing action: expected JSON object."
+        );
+    }
+
+    #[test]
+    fn parse_share_action_handles_shared_category_ops_and_preflight() {
+        assert_eq!(
+            parse_share_action(&json!({
+                "type": "move_out_category_list",
+                "sharedCategoryId": "sc-1",
+                "sharedId": "sl-1",
+                "toCategoryId": "cat-2",
+                "index": 1
+            }))
+            .unwrap(),
+            ShareAction::MoveOutCategoryList {
+                shared_category_id: "sc-1".to_string(),
+                shared_id: "sl-1".to_string(),
+                to_category_id: "cat-2".to_string(),
+                index: Some(1),
+            }
+        );
+        assert_eq!(
+            parse_share_action(&json!({
+                "type": "category_deleted_lists",
+                "sharedCategoryId": "sc-1"
+            }))
+            .unwrap(),
+            ShareAction::CategoryDeletedLists {
+                shared_category_id: "sc-1".to_string(),
+            }
+        );
+        assert_eq!(
+            parse_share_action(&json!({
+                "type": "restore_category_list",
+                "sharedCategoryId": "sc-1",
+                "sharedId": "sl-1"
+            }))
+            .unwrap(),
+            ShareAction::RestoreCategoryList {
+                shared_category_id: "sc-1".to_string(),
+                shared_id: "sl-1".to_string(),
+            }
+        );
+        assert_eq!(
+            parse_share_action(&json!({
+                "type": "purge_category_list",
+                "sharedCategoryId": "sc-1",
+                "sharedId": "sl-1"
+            }))
+            .unwrap(),
+            ShareAction::PurgeCategoryList {
+                shared_category_id: "sc-1".to_string(),
+                shared_id: "sl-1".to_string(),
+            }
+        );
+        assert_eq!(
+            parse_share_action(&json!({ "type": "account_delete_preflight" })).unwrap(),
+            ShareAction::AccountDeletePreflight
         );
     }
 }

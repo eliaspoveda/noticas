@@ -110,7 +110,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
 
   // `leave` replaces Back to sign in when the form was opened from somewhere other than the sign-in form.
   // `switchTo` instead shows the way back as a line under the button, such as "Already have an account? Sign in".
-  function render({ title, description = '', fields, submit, action, email, resend, back, leave, switchTo }) {
+  function render({ title, description = '', fields, submit, danger = false, action, email, resend, back, leave, switchTo }) {
     const body = `
       ${description ? `<p class="signin-hint">${e(description)}</p>` : ''}
       <div class="signin-fields">
@@ -118,7 +118,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
         <div class="signin-error danger-text" role="alert"></div>
         <div class="signin-hint" role="status"></div>
       </div>`;
-    const submitHTML = `<button type="submit" class="primary-button">${submit}</button>`;
+    const submitHTML = `<button type="submit" class="${danger ? 'danger-button' : 'primary-button'}">${submit}</button>`;
     const resendHTML = resend ? `<button type="button" class="text-button" data-auth-resend>${t.resendCode}</button>` : '';
     const leaveHTML = switchTo
       ? `<p class="signin-switch">${switchTo.prompt}
@@ -386,7 +386,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
       const stake = await sharedListsAtStake(client);
       if (!form.isConnected) return;
       render({ title: t.deleteAccountTitle, description: t.deleteAccountDetail,
-        fields: startOverWarningHTML(stake), submit: t.deleteAccount, email: user.email,
+        fields: startOverWarningHTML(stake), submit: t.deleteAccount, danger: true, email: user.email,
         back: finish,
         async action(_fields, isCurrent) {
           const { error, notice } = await deleteVerifiedAccount(client, user.id);

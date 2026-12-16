@@ -358,9 +358,8 @@ final class TaskAndNoteScreens {
         detailsRow.addView(detailsInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         panel.addView(detailsRow, drlp);
 
-        // Staged images strip
-        LinearLayout imgStrip = new LinearLayout(ctx);
-        imgStrip.setOrientation(LinearLayout.HORIZONTAL);
+        // Staged images strip (wraps cleanly as WrapRow matching saved galleries)
+        LinearLayout imgStrip = new WrapRow(ctx, UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 8));
         imgStrip.setVisibility(View.GONE);
         LinearLayout.LayoutParams islp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -435,6 +434,10 @@ final class TaskAndNoteScreens {
             saveBtn.setEnabled(valid);
             saveBtn.setAlpha(valid ? 1f : 0.4f);
             notesIcon.setTint(hasDetails ? p.foreground : p.quietIcon);
+            if (hasTitle) {
+                decoCheck.setBackground(UiStyle.sharpBox(0x00000000, p.foreground, UiStyle.dp(ctx, 1.8f)));
+                titleInput.setHintTextColor(p.muted);
+            }
         };
 
         final Runnable[] renderStagedImages = new Runnable[1];
@@ -464,9 +467,7 @@ final class TaskAndNoteScreens {
                     stagedImages.remove(idx);
                     renderStagedImages[0].run();
                 }));
-                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(size, size);
-                tlp.rightMargin = UiStyle.dp(ctx, 8);
-                imgStrip.addView(tile, tlp);
+                imgStrip.addView(tile, new LinearLayout.LayoutParams(size, size));
             }
             syncSaveEnabled.run();
         };
@@ -502,15 +503,29 @@ final class TaskAndNoteScreens {
             row.addView(sq, sqlp);
 
             EditText st = borderlessInput(ctx, p, fonts, "Add subtask", 15, true);
+            st.setImeOptions(EditorInfo.IME_ACTION_NEXT);
             fieldLines(ctx, st, 24f, 12, 12, 48);
+            st.setOnEditorActionListener((v, actionId, ev) -> {
+                boolean isEnter = ev != null && ev.getKeyCode() == KeyEvent.KEYCODE_ENTER && ev.getAction() == KeyEvent.ACTION_DOWN;
+                if (actionId == EditorInfo.IME_ACTION_NEXT || actionId == EditorInfo.IME_ACTION_DONE || isEnter) {
+                    int pos = subtaskInputs.indexOf(st);
+                    if (pos >= 0 && pos + 1 < subtaskInputs.size()) {
+                        subtaskInputs.get(pos + 1).requestFocus();
+                    } else if (!st.getText().toString().trim().isEmpty()) {
+                        addSubtaskDraftRow[0].run();
+                        subtaskInputs.get(subtaskInputs.size() - 1).requestFocus();
+                    }
+                    return true;
+                }
+                return false;
+            });
             st.addTextChangedListener(new TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
                 @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
                 @Override
                 public void afterTextChanged(Editable s) {
                     if (!s.toString().trim().isEmpty()
-                            && subtaskInputs.get(subtaskInputs.size() - 1) == st
-                            && subtaskInputs.size() < 20) {
+                            && subtaskInputs.get(subtaskInputs.size() - 1) == st) {
                         addSubtaskDraftRow[0].run();
                     }
                 }
@@ -1019,6 +1034,7 @@ final class TaskAndNoteScreens {
         refreshReminder[0].run();
 
         // Inline Subtasks section (for top-level tasks)
+        final Runnable[] renderSubtasks = new Runnable[1];
         if (!isSubtask) {
             LinearLayout subtasksCol = new LinearLayout(ctx);
             subtasksCol.setOrientation(LinearLayout.VERTICAL);
@@ -1033,7 +1049,6 @@ final class TaskAndNoteScreens {
             panel.setClipToPadding(false);
             panel.addView(subtasksCol, sclp);
 
-            final Runnable[] renderSubtasks = new Runnable[1];
             final boolean[] refocusAddSubtask = {false};
             renderSubtasks[0] = () -> {
                 if (!deletedOrClosed[0]) {
@@ -1052,6 +1067,12 @@ final class TaskAndNoteScreens {
                 final List<View> subRows = new ArrayList<>();
                 final List<String> subIds = new ArrayList<>();
                 if (tasks != null) {
+                    int subCount = 0;
+                    for (int i = 0; i < tasks.length(); i++) {
+                        JSONObject sub = tasks.optJSONObject(i);
+                        if (sub != null && taskId.equals(sub.optString("parentId"))) subCount++;
+                    }
+                    boolean showGrip = reorderable && subCount >= 2;
                     for (int i = 0; i < tasks.length(); i++) {
                         JSONObject sub = tasks.optJSONObject(i);
                         if (sub == null || !taskId.equals(sub.optString("parentId"))) continue;
@@ -1065,7 +1086,7 @@ final class TaskAndNoteScreens {
                         sRow.setMinimumHeight(UiStyle.dp(ctx, 48));
                         // The row reaches 12px left of the column, past the box, so the outline a lifted subtask
                         // draws stands clear of its box (.subtask-drag-ghost); the padding keeps the content in place.
-                        sRow.setPadding(UiStyle.dp(ctx, 12), 0, reorderable ? 0 : UiStyle.dp(ctx, 12), 0);
+                        sRow.setPadding(UiStyle.dp(ctx, 12), 0, showGrip ? 0 : UiStyle.dp(ctx, 12), 0);
 
                         TaskCheckboxView scb = new TaskCheckboxView(ctx, true);
                         scb.bind(sub.optBoolean("done"), p, false, host.hapticsEnabled());
@@ -1128,7 +1149,7 @@ final class TaskAndNoteScreens {
                             if (!hasFocus) flushSubtaskOrRevert.run();
                         });
                         LinearLayout.LayoutParams selp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                        if (reorderable) selp.rightMargin = UiStyle.dp(ctx, 10);
+                        if (showGrip) selp.rightMargin = UiStyle.dp(ctx, 10);
                         sRow.addView(sEdit, selp);
                         // Measured, not assumed: the box and handle are moved onto the middle of the title's first line
                         // as the font draws it. On the row, which lays out after all three are placed.
@@ -1144,7 +1165,7 @@ final class TaskAndNoteScreens {
                                 child.setTranslationY(mid - (child.getTop() + child.getHeight() / 2f));
                             }
                         });
-                        if (reorderable) {
+                        if (showGrip) {
                             NoticasIcons.IconView grip = new NoticasIcons.IconView(ctx, "grip", 20f, p.fieldLine);
                             gripHolder[0] = grip;
                             grip.setContentDescription("Drag " + subTracker.savedTitle() + " to reorder");
@@ -1337,6 +1358,11 @@ final class TaskAndNoteScreens {
                         curCatName[0] = catName;
                         curList[0] = pickedList;
                         placeText.setText(formatPlaceSpan(catName, pickedList.optString("name", "List"), p, fonts, false));
+                        if (!pickedList.optString("sharedId").isEmpty() && curReminder[0] != null) {
+                            curReminder[0].remove("repeat");
+                        }
+                        refreshReminder[0].run();
+                        if (renderSubtasks[0] != null) renderSubtasks[0].run();
                     }
                 }));
 
@@ -1494,10 +1520,18 @@ final class TaskAndNoteScreens {
         EditText detailsInput = borderlessInput(ctx, p, fonts, "Add description", 15, false);
         detailsInput.setHintTextColor(p.subtle);
         detailsInput.setLineSpacing(UiStyle.dp(ctx, 6), 1f);
+        savedDetails[0] = normalizeBulletsForDisplay(savedDetails[0]);
         detailsInput.setText(savedDetails[0]);
         attachBulletContinuation(detailsInput);
         body.addView(detailsInput, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        body.setOnClickListener(v -> {
+            detailsInput.requestFocus();
+            detailsInput.setSelection(detailsInput.getText().length());
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.showSoftInput(detailsInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+        });
 
         // .item-links: wraps, 16px between links, no gap between lines.
         LinearLayout linksRow = new WrapRow(ctx, UiStyle.dp(ctx, 16), 0);
@@ -1547,7 +1581,8 @@ final class TaskAndNoteScreens {
         detailsInput.addTextChangedListener(watcher);
 
         titleInput.setOnEditorActionListener((v, actionId, ev) -> {
-            if (actionId == EditorInfo.IME_ACTION_NEXT) {
+            boolean isEnter = ev != null && ev.getKeyCode() == KeyEvent.KEYCODE_ENTER && ev.getAction() == KeyEvent.ACTION_DOWN;
+            if (actionId == EditorInfo.IME_ACTION_NEXT || isEnter) {
                 detailsInput.requestFocus();
                 return true;
             }
@@ -1757,6 +1792,7 @@ final class TaskAndNoteScreens {
         hdr.addView(editBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 44)));
 
         View trashBtn = viewerAction(ctx, host.fonts(), "trash", "Remove", "Remove image");
+        trashBtn.setVisibility(onRemoveAt != null ? View.VISIBLE : View.GONE);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 44));
         tlp.leftMargin = UiStyle.dp(ctx, 4);
         hdr.addView(trashBtn, tlp);
@@ -1769,12 +1805,26 @@ final class TaskAndNoteScreens {
         stage.addView(photo, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        TextView statusTv = new TextView(ctx);
+        statusTv.setTypeface(host.fonts().regular);
+        statusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        statusTv.setTextColor(0xCCFFFFFF);
+        statusTv.setGravity(Gravity.CENTER);
+        statusTv.setPadding(UiStyle.dp(ctx, 24), 0, UiStyle.dp(ctx, 24), 0);
+        statusTv.setVisibility(View.GONE);
+        FrameLayout.LayoutParams stlp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stlp.gravity = Gravity.CENTER;
+        stage.addView(statusTv, stlp);
+
         NoticasIcons.IconView prevBtn = new NoticasIcons.IconView(ctx, "chevron-left", 24f, 0xFFFFFFFF);
+        prevBtn.setContentDescription("Previous image");
         FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48));
         plp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
         stage.addView(prevBtn, plp);
 
         NoticasIcons.IconView nextBtn = new NoticasIcons.IconView(ctx, "chevron-right", 24f, 0xFFFFFFFF);
+        nextBtn.setContentDescription("Next image");
         FrameLayout.LayoutParams nlp = new FrameLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48));
         nlp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
         stage.addView(nextBtn, nlp);
@@ -1795,32 +1845,46 @@ final class TaskAndNoteScreens {
             photo.setImageDrawable(null);
             shownBitmap[0] = null;
             editBtn.setAlpha(0.35f);
+            statusTv.setText("Loading the image…");
+            statusTv.setVisibility(View.VISIBLE);
             JSONObject ref = curArr[0].optJSONObject(curIdx[0]);
             if (ref != null) {
                 host.loadImageAsync(listSharedId, ref, bytes -> {
-                    if (bytes != null && bytes.length > 0 && ref == curArr[0].optJSONObject(curIdx[0])) {
-                        imgDecodePool.execute(() -> {
-                            Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-                            if (bmp == null) return;
-                            imgMainHandler.post(() -> {
-                                if (d.isShowing() && ref == curArr[0].optJSONObject(curIdx[0])) {
-                                    photo.setImageBitmap(bmp);
-                                    shownBitmap[0] = bmp;
-                                    editBtn.setAlpha(1f);
-                                }
-                            });
+                    if (ref != curArr[0].optJSONObject(curIdx[0])) return;
+                    if (bytes == null || bytes.length == 0) {
+                        imgMainHandler.post(() -> {
+                            if (d.isShowing() && ref == curArr[0].optJSONObject(curIdx[0])) {
+                                statusTv.setText("This image isn’t on this device yet.");
+                                statusTv.setVisibility(View.VISIBLE);
+                            }
                         });
+                        return;
                     }
+                    imgDecodePool.execute(() -> {
+                        Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                        imgMainHandler.post(() -> {
+                            if (d.isShowing() && ref == curArr[0].optJSONObject(curIdx[0])) {
+                                if (bmp == null) {
+                                    statusTv.setText("This image couldn’t be opened.");
+                                    statusTv.setVisibility(View.VISIBLE);
+                                    return;
+                                }
+                                statusTv.setVisibility(View.GONE);
+                                photo.setImageBitmap(bmp);
+                                shownBitmap[0] = bmp;
+                                editBtn.setAlpha(1f);
+                            }
+                        });
+                    });
                 });
             }
         };
 
-        prevBtn.setOnClickListener(v -> {
-            if (curIdx[0] > 0) { curIdx[0]--; render.run(); }
-        });
-        nextBtn.setOnClickListener(v -> {
-            if (curIdx[0] < curArr[0].length() - 1) { curIdx[0]++; render.run(); }
-        });
+        Runnable goPrev = () -> { if (curIdx[0] > 0) { curIdx[0]--; render.run(); } };
+        Runnable goNext = () -> { if (curIdx[0] < curArr[0].length() - 1) { curIdx[0]++; render.run(); } };
+        prevBtn.setOnClickListener(v -> goPrev.run());
+        nextBtn.setOnClickListener(v -> goNext.run());
+        photo.setOnSwipe(goPrev, goNext);
         editBtn.setOnClickListener(v -> {
             Bitmap bmp = shownBitmap[0];
             JSONObject ref = curArr[0].optJSONObject(curIdx[0]);
@@ -2044,7 +2108,7 @@ final class TaskAndNoteScreens {
                             String prev = v.substring(lineStart, start);
                             String indent = prev.substring(0, prev.length() - prev.replaceAll("^\\s+", "").length());
                             String body = prev.substring(indent.length());
-                            if (body.equals("• ")) {
+                            if (body.startsWith("• ") && body.substring(2).trim().isEmpty()) {
                                 // Enter on an empty bullet ends the list.
                                 text.delete(lineStart + indent.length(), start + 1);
                             } else if (body.startsWith("• ")) {
@@ -2069,6 +2133,12 @@ final class TaskAndNoteScreens {
                 }
             }
         });
+    }
+
+    /** Replaces leading Markdown `- ` / `* ` bullets with `• ` on load (matching web bullets.js showBullets). */
+    static String normalizeBulletsForDisplay(String text) {
+        if (text == null || text.isEmpty()) return "";
+        return text.replaceAll("(?m)^([ \\t]*)[-*] ", "$1• ");
     }
 
     /** "Category / List": the category muted and regular; on a task's page the list in ink at 600, on a note's muted. */
@@ -2110,17 +2180,25 @@ final class TaskAndNoteScreens {
             return;
         }
 
+        LinearLayout pickGroup = new LinearLayout(ctx);
+        pickGroup.setOrientation(LinearLayout.HORIZONTAL);
+        pickGroup.setGravity(Gravity.CENTER_VERTICAL);
+        pickGroup.setMinimumHeight(UiStyle.dp(ctx, 44));
+        pickGroup.setClickable(true);
+        pickGroup.setFocusable(true);
+        pickGroup.setOnClickListener(v -> onPick.run());
+
         NoticasIcons.IconView bell = new NoticasIcons.IconView(ctx, "bell", 20f, tint);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
         if (compactIconOnly) blp.leftMargin = UiStyle.dp(ctx, 12);
         blp.rightMargin = UiStyle.dp(ctx, compactIconOnly ? 10 : 18);
-        bell.setOnClickListener(v -> onPick.run());
-        row.addView(bell, blp);
+        pickGroup.addView(bell, blp);
 
         TextView label = new TextView(ctx);
         label.setTypeface(fonts.regular);
+        String formatted = hasRem ? ReminderFormatter.format(reminder, nowMs, is24h) : "";
         if (hasRem) {
-            label.setText(ReminderFormatter.format(reminder, nowMs, is24h));
+            label.setText(formatted);
             label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             label.setTextColor(tint);
             label.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 5), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 5));
@@ -2130,15 +2208,24 @@ final class TaskAndNoteScreens {
             label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
             label.setTextColor(p.quietIcon);
         }
-        label.setOnClickListener(v -> onPick.run());
-        row.addView(label);
+        pickGroup.addView(label);
 
-        if (hasRem && reminder.optJSONObject("repeat") != null) {
+        JSONObject repObj = hasRem ? reminder.optJSONObject("repeat") : null;
+        if (repObj != null) {
             NoticasIcons.IconView rep = new NoticasIcons.IconView(ctx, "repeat", 18f, tint);
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 18), UiStyle.dp(ctx, 18));
             rlp.leftMargin = UiStyle.dp(ctx, 10);
-            row.addView(rep, rlp);
+            pickGroup.addView(rep, rlp);
         }
+
+        if (hasRem) {
+            String desc = "Reminder " + formatted;
+            if (repObj != null) desc += ", " + ReminderFormatter.describeRepeat(repObj);
+            pickGroup.setContentDescription(desc + ". Change reminder");
+        } else {
+            pickGroup.setContentDescription("Add reminder");
+        }
+        row.addView(pickGroup);
 
         if (hasRem) {
             NoticasIcons.IconView clr = new NoticasIcons.IconView(ctx, "close", 20f, tint);

@@ -299,6 +299,7 @@ final class CategoryBarView extends LinearLayout {
             FrameLayout moreSlot = new FrameLayout(ctx);
             moreSlot.setClickable(true);
             moreSlot.setFocusable(true);
+            moreSlot.setBackground(UiStyle.pressedSquare(palette));
             moreSlot.setContentDescription("More categories");
 
             NoticasIcons.IconView dots = new NoticasIcons.IconView(ctx, "dots", 22f, palette.muted);
@@ -317,6 +318,8 @@ final class CategoryBarView extends LinearLayout {
 
             moreSlot.setOnClickListener(v -> {
                 if (hapticsEnabled) v.performHapticFeedback(UiStyle.haptic("step"));
+                dots.animate().scaleX(1.15f).scaleY(1.15f).setDuration(90).withEndAction(
+                        () -> dots.animate().scaleX(1f).scaleY(1f).setDuration(120).start()).start();
                 listener.onMoreCategories(v, overflowCategories);
             });
             moreSlot.setOnLongClickListener(v -> {

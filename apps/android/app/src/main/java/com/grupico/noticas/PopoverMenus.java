@@ -391,12 +391,20 @@ final class PopoverMenus {
             for (JSONObject c : hiddenCategories) {
                 String cid = c.optString("id");
                 String label = c.optString("name", "Category");
-                if (ReminderFormatter.categoryHasOverdue(c, nowMs)) label = "• " + label;
-                listCol.addView(menuRow(ctx, p, fonts, NoticasIcons.resolveCategoryIcon(c), 18f,
+                boolean overdue = ReminderFormatter.categoryHasOverdue(c, nowMs);
+                LinearLayout row = menuRow(ctx, p, fonts, NoticasIcons.resolveCategoryIcon(c), 18f,
                         label, p.foreground, true, true, false, v -> {
                             if (holder[0] != null) holder[0].dismiss();
                             onSelectCategory.accept(cid);
-                        }));
+                        });
+                if (overdue) {
+                    View dot = new View(ctx);
+                    dot.setBackgroundColor(p.danger);
+                    LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 6));
+                    dlp.leftMargin = UiStyle.dp(ctx, 8);
+                    row.addView(dot, dlp);
+                }
+                listCol.addView(row);
             }
             root.addView(scroll, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));

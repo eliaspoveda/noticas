@@ -26,6 +26,13 @@ final class ZoomImageView extends ImageView {
     private final ScaleGestureDetector scaler;
     private final GestureDetector gestures;
     private ValueAnimator settling;
+    private Runnable onSwipeNext;
+    private Runnable onSwipePrev;
+
+    void setOnSwipe(Runnable onPrev, Runnable onNext) {
+        this.onSwipePrev = onPrev;
+        this.onSwipeNext = onNext;
+    }
 
     ZoomImageView(Context ctx) {
         super(ctx);
@@ -58,6 +65,17 @@ final class ZoomImageView extends ImageView {
                 zoom.postTranslate(-dx, -dy);
                 apply();
                 return true;
+            }
+
+            @Override public boolean onFling(MotionEvent a, MotionEvent b, float vx, float vy) {
+                if (scale() > 1.01f || a == null || b == null) return false;
+                float dx = b.getX() - a.getX();
+                float dy = b.getY() - a.getY();
+                if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 80f && Math.abs(vx) > 250f) {
+                    if (dx < 0 && onSwipeNext != null) { onSwipeNext.run(); return true; }
+                    if (dx > 0 && onSwipePrev != null) { onSwipePrev.run(); return true; }
+                }
+                return false;
             }
         });
     }

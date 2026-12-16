@@ -353,7 +353,9 @@ final class ShareListDialog {
                 owner = r.optBoolean("isOwner", owner);
                 if (!owner) {
                     String who = person(r.optString("ownerName"), r.optString("ownerEmail"));
-                    from = category || who.isEmpty() ? who : who + " shared this list with you.";
+                    boolean handedOver = r.optBoolean("handedOver", false);
+                    from = category || who.isEmpty() ? who
+                            : (handedOver ? who + " took over this list." : who + " shared this list with you.");
                 }
                 people = r.optJSONArray("members");
                 if (people == null) people = new JSONArray();
@@ -376,9 +378,11 @@ final class ShareListDialog {
                 if (m == null || !address.equalsIgnoreCase(m.optString("email"))) continue;
                 String who = person(m.optString("name"), m.optString("email"));
                 String st = m.optString("state");
-                showError("accepted".equals(st) ? who + " is already on this list."
-                        : "pending".equals(st) ? who + " is already invited. They are not on Noticas yet: once they sign up with this address, the list reaches them."
-                        : who + " is already invited. The list reaches them once they accept.");
+                highlight = address;
+                notice = "accepted".equals(st) ? who + " is already on this " + (category ? "category." : "list.")
+                        : "pending".equals(st) ? who + " is already invited. They are not on Noticas yet: once they sign up with this address, the " + (category ? "category" : "list") + " reaches them."
+                        : who + " is already invited. The " + (category ? "category" : "list") + " reaches them once they accept.";
+                render();
                 return;
             }
         }

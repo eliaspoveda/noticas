@@ -1,24 +1,34 @@
 package com.grupico.noticas;
 
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Context;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
+import android.widget.Spinner;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.text.DateFormat;
 import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /**
@@ -167,9 +177,9 @@ final class SharingDialogs {
                     if (resp.optBoolean("ok")) {
                         parentDialog.dismiss();
                         host.refreshOffersCount();
-                        Toast.makeText(ctx, "Shared list added to board", Toast.LENGTH_SHORT).show();
+                        host.notice("Shared list added to board.");
                     } else {
-                        Toast.makeText(ctx, resp.optString("error", "Could not accept"), Toast.LENGTH_LONG).show();
+                        host.notice(resp.optString("error", "Could not accept."));
                     }
                 });
             } catch (JSONException ignored) {}
@@ -187,9 +197,9 @@ final class SharingDialogs {
                             if (resp.optBoolean("ok")) {
                                 parentDialog.dismiss();
                                 host.refreshOffersCount();
-                                Toast.makeText(ctx, "Shared list added to board", Toast.LENGTH_SHORT).show();
+                                host.notice("Shared list added to board.");
                             } else {
-                                Toast.makeText(ctx, resp.optString("error", "Could not accept"), Toast.LENGTH_LONG).show();
+                                host.notice(resp.optString("error", "Could not accept."));
                             }
                         });
                     } catch (JSONException ignored) {}
@@ -210,12 +220,15 @@ final class SharingDialogs {
                 if (resp.optBoolean("ok")) {
                     parentDialog.dismiss();
                     host.refreshOffersCount();
-                    String msg = "decline_offer".equals(type) ? "Declined"
-                            : "handover".equals(offerKind) ? "Ownership transferred"
-                            : "Accepted";
-                    Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show();
+                    String answer = resp.optString("answer", "");
+                    String msg = "decline_offer".equals(type) ? "Declined."
+                            : "handover".equals(offerKind)
+                            ? ("waiting".equals(answer) ? "Accepted. Waiting for the owner’s device to finish the handover."
+                                    : "Ownership transferred.")
+                            : "Accepted.";
+                    host.notice(msg);
                 } else {
-                    Toast.makeText(ctx, resp.optString("error", "Action failed"), Toast.LENGTH_LONG).show();
+                    host.notice(resp.optString("error", "Action failed."));
                 }
             });
         } catch (JSONException ignored) {}
@@ -232,9 +245,13 @@ final class SharingDialogs {
                 if (resp.optBoolean("ok")) {
                     parentDialog.dismiss();
                     host.refreshOffersCount();
-                    Toast.makeText(ctx, "decline_offer".equals(type) ? "Declined" : "Shared category added", Toast.LENGTH_SHORT).show();
+                    String answer = resp.optString("answer", "");
+                    String msg = "decline_offer".equals(type) ? "Declined."
+                            : "early".equals(answer) ? "Accepted. The category will appear once the owner’s device finishes sharing it."
+                            : "Shared category added.";
+                    host.notice(msg);
                 } else {
-                    Toast.makeText(ctx, resp.optString("error", "Action failed"), Toast.LENGTH_LONG).show();
+                    host.notice(resp.optString("error", "Action failed."));
                 }
             });
         } catch (JSONException ignored) {}
@@ -271,6 +288,579 @@ final class SharingDialogs {
         JSONObject sc = catObj.optJSONObject("sharedCategory");
         boolean owner = sharedCatId.isEmpty() || (sc != null && host.accountId().equals(sc.optString("owner")));
         ShareListDialog.showCategory(ctx, host, catObj.optString("id"), catObj.optString("name", "Category"), sharedCatId, owner);
+    }
+
+    /** Shows recently deleted lists in a shared category (matching web categoryDeletedHTML / showCategoryDeleted). */
+    static void showCategoryDeletedListsDialog(Context ctx, JSONObject catObj, Host host) {
+        if (catObj == null) return;
+        String scId = catObj.optString("sharedCategoryId", "");
+        if (scId.isEmpty()) return;
+        String catName = catObj.optString("name", "Category");
+        ThemePalette p = host.palette();
+        UiStyle.Fonts fonts = new UiStyle.Fonts(host.monoFont());
+
+        Dialog dlg = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        LinearLayout panel = new LinearLayout(ctx);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(UiStyle.sharpBox(p.background, p.accent, UiStyle.dp(ctx, 2)));
+        panel.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16));
+
+        TextView titleTv = new TextView(ctx);
+        titleTv.setText("Recently deleted in “" + catName + "”");
+        titleTv.setTypeface(fonts.bold);
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        titleTv.setTextColor(p.foreground);
+        panel.addView(titleTv);
+
+        TextView subTv = new TextView(ctx);
+        subTv.setText("Lists deleted in this shared category can be restored for 30 days by anyone in it.");
+        subTv.setTypeface(fonts.regular);
+        subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        subTv.setLineSpacing(0, 1.3f);
+        subTv.setTextColor(p.muted);
+        subTv.setPadding(0, UiStyle.dp(ctx, 6), 0, UiStyle.dp(ctx, 12));
+        panel.addView(subTv);
+
+        ScrollView scroll = new ScrollView(ctx);
+        LinearLayout listCol = new LinearLayout(ctx);
+        listCol.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(listCol);
+        panel.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        TextView errTv = new TextView(ctx);
+        errTv.setTypeface(fonts.regular);
+        errTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        errTv.setTextColor(p.danger);
+        errTv.setPadding(0, UiStyle.dp(ctx, 8), 0, 0);
+        errTv.setVisibility(View.GONE);
+        panel.addView(errTv);
+
+        LinearLayout footer = new LinearLayout(ctx);
+        footer.setOrientation(LinearLayout.HORIZONTAL);
+        footer.setGravity(Gravity.END);
+        footer.setPadding(0, UiStyle.dp(ctx, 14), 0, 0);
+        Button closeBtn = new Button(ctx);
+        closeBtn.setText("Close");
+        UiStyle.stylePrimaryButton(closeBtn, ctx, p, fonts);
+        closeBtn.setOnClickListener(v -> dlg.dismiss());
+        footer.addView(closeBtn);
+        panel.addView(footer);
+
+        final Runnable[] load = new Runnable[1];
+        load[0] = () -> {
+            listCol.removeAllViews();
+            errTv.setVisibility(View.GONE);
+            listCol.addView(mutedLabel(ctx, p, "Loading deleted lists…"));
+            try {
+                host.runShareAction(new JSONObject()
+                        .put("type", "category_deleted_lists")
+                        .put("sharedCategoryId", scId), resp -> {
+                    if (!dlg.isShowing()) return;
+                    listCol.removeAllViews();
+                    if (!resp.optBoolean("ok")) {
+                        errTv.setText(resp.optString("error", "Couldn’t load deleted lists."));
+                        errTv.setVisibility(View.VISIBLE);
+                        return;
+                    }
+                    boolean isOwner = resp.optBoolean("isOwner", false);
+                    JSONArray lists = resp.optJSONArray("lists");
+                    if (lists == null || lists.length() == 0) {
+                        listCol.addView(mutedLabel(ctx, p, "No recently deleted lists."));
+                        return;
+                    }
+                    DateFormat df = DateFormat.getDateInstance(DateFormat.MEDIUM);
+                    for (int i = 0; i < lists.length(); i++) {
+                        JSONObject item = lists.optJSONObject(i);
+                        if (item == null) continue;
+                        String lid = item.optString("id");
+                        String lname = item.optString("name", "List");
+                        long deletedMs = item.optLong("deleted", 0L);
+
+                        LinearLayout row = new LinearLayout(ctx);
+                        row.setOrientation(LinearLayout.VERTICAL);
+                        row.setBackground(UiStyle.sharpBox(p.card, p.line, UiStyle.dp(ctx, 1)));
+                        row.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 10));
+
+                        TextView nameTv = new TextView(ctx);
+                        nameTv.setText(lname);
+                        nameTv.setTypeface(fonts.semiBold);
+                        nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+                        nameTv.setTextColor(p.foreground);
+                        row.addView(nameTv);
+
+                        if (deletedMs > 0) {
+                            TextView dateTv = new TextView(ctx);
+                            dateTv.setText("Deleted " + df.format(new Date(deletedMs)));
+                            dateTv.setTypeface(fonts.regular);
+                            dateTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                            dateTv.setTextColor(p.muted);
+                            dateTv.setPadding(0, UiStyle.dp(ctx, 2), 0, UiStyle.dp(ctx, 8));
+                            row.addView(dateTv);
+                        }
+
+                        LinearLayout btns = new LinearLayout(ctx);
+                        btns.setOrientation(LinearLayout.HORIZONTAL);
+                        Button restoreBtn = new Button(ctx);
+                        restoreBtn.setText("Restore");
+                        UiStyle.styleSecondaryButton(restoreBtn, ctx, p, fonts);
+                        restoreBtn.setOnClickListener(v -> {
+                            restoreBtn.setEnabled(false);
+                            try {
+                                host.runShareAction(new JSONObject()
+                                        .put("type", "restore_category_list")
+                                        .put("sharedCategoryId", scId)
+                                        .put("sharedId", lid), r -> {
+                                    if (!dlg.isShowing()) return;
+                                    if (!r.optBoolean("ok")) {
+                                        restoreBtn.setEnabled(true);
+                                        errTv.setText(r.optString("error", "Couldn’t restore list."));
+                                        errTv.setVisibility(View.VISIBLE);
+                                        return;
+                                    }
+                                    host.notice("“" + lname + "” restored.");
+                                    load[0].run();
+                                });
+                            } catch (JSONException ignored) {}
+                        });
+                        btns.addView(restoreBtn);
+
+                        if (isOwner) {
+                            Button purgeBtn = new Button(ctx);
+                            purgeBtn.setText("Delete forever");
+                            UiStyle.styleTextButton(purgeBtn, ctx, p.danger, fonts);
+                            purgeBtn.setOnClickListener(v -> UiStyle.showConfirmDialog(
+                                    ctx, p, fonts,
+                                    "Delete “" + lname + "” forever?",
+                                    "“" + lname + "” and its images will be permanently removed for everyone in “" + catName + "”. This can’t be undone.",
+                                    "Cancel", "Delete forever", true, () -> {
+                                        try {
+                                            host.runShareAction(new JSONObject()
+                                                    .put("type", "purge_category_list")
+                                                    .put("sharedCategoryId", scId)
+                                                    .put("sharedId", lid), r -> {
+                                                if (!dlg.isShowing()) return;
+                                                if (!r.optBoolean("ok")) {
+                                                    errTv.setText(r.optString("error", "Couldn’t delete list."));
+                                                    errTv.setVisibility(View.VISIBLE);
+                                                    return;
+                                                }
+                                                host.notice("“" + lname + "” deleted forever.");
+                                                load[0].run();
+                                            });
+                                        } catch (JSONException ignored) {}
+                                    }));
+                            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                            plp.leftMargin = UiStyle.dp(ctx, 8);
+                            btns.addView(purgeBtn, plp);
+                        }
+
+                        row.addView(btns);
+                        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        rlp.bottomMargin = UiStyle.dp(ctx, 8);
+                        listCol.addView(row, rlp);
+                    }
+                });
+            } catch (JSONException ignored) {}
+        };
+
+        dlg.setContentView(panel);
+        UiStyle.showCompactDialog(dlg, ctx, p, 380);
+        load[0].run();
+    }
+
+    /** Deletes or leaves a shared category (matching web categoryLeaveHTML / confirmLeaveCategory). */
+    static void showSharedCategoryDeleteDialog(Context ctx, JSONObject catObj, Host host, Runnable onDone) {
+        if (catObj == null) return;
+        String scId = catObj.optString("sharedCategoryId", "");
+        String catName = catObj.optString("name", "Category");
+        JSONObject sc = catObj.optJSONObject("sharedCategory");
+        boolean isOwner = sc != null && host.accountId().equals(sc.optString("owner"));
+        ThemePalette p = host.palette();
+        UiStyle.Fonts fonts = new UiStyle.Fonts(host.monoFont());
+
+        String title = isOwner ? "Delete “" + catName + "” for everyone?" : "Delete “" + catName + "” for me?";
+        String msg = isOwner
+                ? "“" + catName + "” and every list in it will be gone for everyone it is shared with, and they keep no copy. For 30 days you can restore it from Recently deleted, as a category of your own."
+                : "“" + catName + "” and its lists will go from your board. Everyone else keeps it.";
+        String actionLabel = isOwner ? "Delete for everyone" : "Delete for me";
+
+        UiStyle.showConfirmDialog(ctx, p, fonts, title, msg, "Cancel", actionLabel, true, () -> {
+            try {
+                host.runShareAction(new JSONObject()
+                        .put("type", isOwner ? "delete_shared_category" : "leave_category")
+                        .put("sharedCategoryId", scId), r -> {
+                    if (!r.optBoolean("ok")) {
+                        host.notice(r.optString("error", "Couldn’t delete category."));
+                        return;
+                    }
+                    host.notice(isOwner
+                            ? "Category deleted for everyone. You can restore it from Recently deleted."
+                            : "“" + catName + "” removed from your board.");
+                    if (onDone != null) onDone.run();
+                });
+            } catch (JSONException ignored) {}
+        });
+    }
+
+    /**
+     * Orchestrated deletion of a personal category that contains shared lists
+     * (matching web packages/board/src/category-delete.js + app.js confirmDeleteSharedCategory).
+     */
+    static void showCategoryDeleteSharedDialog(
+            Context ctx, JSONObject catObj, Host host,
+            Consumer<JSONObject> dispatchAction, Runnable onDone) {
+        if (catObj == null) return;
+        String catId = catObj.optString("id");
+        String catName = catObj.optString("name", "Category");
+        JSONArray allLists = catObj.optJSONArray("lists");
+        if (allLists == null) return;
+
+        List<JSONObject> sharedLists = new ArrayList<>();
+        int ownListCount = 0;
+        for (int i = 0; i < allLists.length(); i++) {
+            JSONObject l = allLists.optJSONObject(i);
+            if (l == null) continue;
+            if (!l.optString("sharedId").isEmpty()) sharedLists.add(l);
+            else ownListCount++;
+        }
+        if (sharedLists.isEmpty()) return;
+
+        // Eligible move-target categories: other non-shared, non-archived categories
+        List<JSONObject> targets = new ArrayList<>();
+        JSONObject board = host.currentBoard();
+        JSONArray allCats = board != null ? board.optJSONArray("categories") : null;
+        int selfIdx = -1;
+        if (allCats != null) {
+            for (int i = 0; i < allCats.length(); i++) {
+                JSONObject c = allCats.optJSONObject(i);
+                if (c != null && catId.equals(c.optString("id"))) selfIdx = i;
+            }
+            for (int i = 0; i < allCats.length(); i++) {
+                JSONObject c = allCats.optJSONObject(i);
+                if (c == null || catId.equals(c.optString("id"))) continue;
+                if (!c.optString("sharedCategoryId").isEmpty() || ArchivedCategories.isArchived(c)) continue;
+                targets.add(c);
+            }
+        }
+        // Default target: next non-shared category after self, else previous (matching category-delete.js)
+        JSONObject defaultTarget = null;
+        if (allCats != null && !targets.isEmpty()) {
+            for (int i = selfIdx + 1; i < allCats.length(); i++) {
+                JSONObject c = allCats.optJSONObject(i);
+                if (targets.contains(c)) { defaultTarget = c; break; }
+            }
+            if (defaultTarget == null) defaultTarget = targets.get(targets.size() - 1);
+        }
+
+        ThemePalette p = host.palette();
+        UiStyle.Fonts fonts = new UiStyle.Fonts(host.monoFont());
+        String myId = host.accountId();
+
+        Dialog dlg = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        LinearLayout panel = new LinearLayout(ctx);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(UiStyle.sharpBox(p.background, p.accent, UiStyle.dp(ctx, 2)));
+        panel.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16));
+
+        TextView titleTv = new TextView(ctx);
+        titleTv.setText("Delete “" + catName + "”?");
+        titleTv.setTypeface(fonts.bold);
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        titleTv.setTextColor(p.foreground);
+        panel.addView(titleTv);
+
+        String intro = ownListCount > 0
+                ? (ownListCount == 1 ? "1 of your own lists" : ownListCount + " of your own lists")
+                  + " will go to Recently deleted. Choose what to do with each shared list first:"
+                : (sharedLists.size() == 1
+                  ? "“" + sharedLists.get(0).optString("name", "List") + "” is shared. Choose what to do with it:"
+                  : "This category holds shared lists. Choose what to do with each one:");
+        TextView introTv = new TextView(ctx);
+        introTv.setText(intro);
+        introTv.setTypeface(fonts.regular);
+        introTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        introTv.setLineSpacing(0, 1.3f);
+        introTv.setTextColor(p.muted);
+        introTv.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 12));
+        panel.addView(introTv);
+
+        ScrollView scroll = new ScrollView(ctx);
+        LinearLayout choicesCol = new LinearLayout(ctx);
+        choicesCol.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(choicesCol);
+        panel.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        TextView errTv = new TextView(ctx);
+        errTv.setTypeface(fonts.regular);
+        errTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        errTv.setTextColor(p.danger);
+        errTv.setPadding(0, UiStyle.dp(ctx, 8), 0, 0);
+        errTv.setVisibility(View.GONE);
+        panel.addView(errTv);
+
+        // Per-shared-list state
+        class ListChoice {
+            final JSONObject list;
+            final String listId;
+            final String sharedId;
+            final String listName;
+            final boolean isOwner;
+            String action; // "move", "hand-over", "leave", "everyone"
+            String targetCategoryId;
+            String heirUserId = "";
+            String heirDisplay = "";
+            RadioButton handoverRb;
+
+            ListChoice(JSONObject l) {
+                this.list = l;
+                this.listId = l.optString("id");
+                this.sharedId = l.optString("sharedId");
+                this.listName = l.optString("name", "List");
+                JSONObject sh = l.optJSONObject("shared");
+                this.isOwner = sh != null && myId.equals(sh.optString("owner"));
+            }
+        }
+
+        List<ListChoice> choices = new ArrayList<>();
+        String[] targetNames = new String[targets.size()];
+        for (int i = 0; i < targets.size(); i++) targetNames[i] = targets.get(i).optString("name", "Category");
+        int defaultTargetPos = defaultTarget != null ? Math.max(0, targets.indexOf(defaultTarget)) : 0;
+
+        for (JSONObject sl : sharedLists) {
+            ListChoice lc = new ListChoice(sl);
+            choices.add(lc);
+            lc.targetCategoryId = defaultTarget != null ? defaultTarget.optString("id") : "";
+            lc.action = !targets.isEmpty() ? "move" : (lc.isOwner ? "everyone" : "leave");
+
+            LinearLayout card = new LinearLayout(ctx);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(UiStyle.sharpBox(p.card, p.line, UiStyle.dp(ctx, 1)));
+            card.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 10));
+
+            TextView lTitle = new TextView(ctx);
+            lTitle.setText(lc.listName);
+            lTitle.setTypeface(fonts.semiBold);
+            lTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            lTitle.setTextColor(p.foreground);
+            card.addView(lTitle);
+
+            RadioGroup rg = new RadioGroup(ctx);
+            rg.setOrientation(RadioGroup.VERTICAL);
+
+            Spinner targetSpinner = null;
+            if (!targets.isEmpty()) {
+                RadioButton moveRb = styledRadio(ctx, p, fonts, "Move to another category");
+                moveRb.setTag("move");
+                rg.addView(moveRb);
+
+                targetSpinner = new Spinner(ctx);
+                ArrayAdapter<String> adapter = new ArrayAdapter<>(ctx, android.R.layout.simple_spinner_dropdown_item, targetNames);
+                targetSpinner.setAdapter(adapter);
+                targetSpinner.setSelection(defaultTargetPos);
+                targetSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+                    @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                        lc.targetCategoryId = targets.get(pos).optString("id");
+                    }
+                    @Override public void onNothingSelected(AdapterView<?> parent) {}
+                });
+                LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                slp.leftMargin = UiStyle.dp(ctx, 28);
+                slp.bottomMargin = UiStyle.dp(ctx, 4);
+                rg.addView(targetSpinner, slp);
+                moveRb.setChecked(true);
+            }
+
+            boolean unavailable = !sl.optString("unavailable").isEmpty();
+            if (lc.isOwner) {
+                if (!targets.isEmpty() && !unavailable) {
+                    RadioButton hoRb = styledRadio(ctx, p, fonts, "Ask someone to take it over…");
+                    hoRb.setTag("hand-over");
+                    hoRb.setEnabled(false);
+                    hoRb.setAlpha(0.5f);
+                    lc.handoverRb = hoRb;
+                    rg.addView(hoRb);
+
+                    // Async load longest heir via list_members
+                    try {
+                        host.runShareAction(new JSONObject().put("type", "list_members").put("sharedId", lc.sharedId), r -> {
+                            if (!dlg.isShowing()) return;
+                            JSONArray heirs = r.optJSONArray("heirs");
+                            if (heirs != null && heirs.length() > 0) {
+                                JSONObject h0 = heirs.optJSONObject(0);
+                                if (h0 != null) {
+                                    lc.heirUserId = h0.optString("id");
+                                    lc.heirDisplay = personDisplay(h0.optString("name"), h0.optString("email"));
+                                    hoRb.setText("Ask " + lc.heirDisplay + " to take it over");
+                                    hoRb.setEnabled(true);
+                                    hoRb.setAlpha(1f);
+                                    return;
+                                }
+                            }
+                            hoRb.setVisibility(View.GONE);
+                        });
+                    } catch (JSONException ignored) {}
+                }
+                RadioButton delAllRb = styledRadio(ctx, p, fonts, "Delete for everyone");
+                delAllRb.setTag("everyone");
+                rg.addView(delAllRb);
+                if (targets.isEmpty()) delAllRb.setChecked(true);
+            } else {
+                RadioButton leaveRb = styledRadio(ctx, p, fonts, "Delete for me");
+                leaveRb.setTag("leave");
+                rg.addView(leaveRb);
+                if (targets.isEmpty()) leaveRb.setChecked(true);
+            }
+
+            final Spinner spinnerRef = targetSpinner;
+            rg.setOnCheckedChangeListener((group, checkedId) -> {
+                View checked = group.findViewById(checkedId);
+                if (checked != null && checked.getTag() instanceof String) {
+                    lc.action = (String) checked.getTag();
+                    if (spinnerRef != null) {
+                        spinnerRef.setEnabled("move".equals(lc.action));
+                        spinnerRef.setAlpha("move".equals(lc.action) ? 1f : 0.45f);
+                    }
+                }
+            });
+
+            card.addView(rg);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            clp.bottomMargin = UiStyle.dp(ctx, 10);
+            choicesCol.addView(card, clp);
+        }
+
+        LinearLayout footer = new LinearLayout(ctx);
+        footer.setOrientation(LinearLayout.HORIZONTAL);
+        footer.setGravity(Gravity.END);
+        footer.setPadding(0, UiStyle.dp(ctx, 14), 0, 0);
+
+        Button cancelBtn = new Button(ctx);
+        cancelBtn.setText("Cancel");
+        UiStyle.styleSecondaryButton(cancelBtn, ctx, p, fonts);
+        cancelBtn.setOnClickListener(v -> dlg.dismiss());
+        footer.addView(cancelBtn);
+
+        Button confirmBtn = new Button(ctx);
+        confirmBtn.setText("Delete category");
+        UiStyle.styleDangerButton(confirmBtn, ctx, p, fonts);
+        LinearLayout.LayoutParams cblp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cblp.leftMargin = UiStyle.dp(ctx, 10);
+        footer.addView(confirmBtn, cblp);
+        panel.addView(footer);
+
+        confirmBtn.setOnClickListener(v -> {
+            errTv.setVisibility(View.GONE);
+            // Room check: each target category can hold at most 30 lists (matching moveWithoutRoom in category-delete.js)
+            Map<String, Integer> addCounts = new HashMap<>();
+            for (ListChoice lc : choices) {
+                if ("move".equals(lc.action) || "hand-over".equals(lc.action)) {
+                    String tid = lc.targetCategoryId;
+                    if (tid == null || tid.isEmpty()) {
+                        errTv.setText("Choose a destination category for “" + lc.listName + "”.");
+                        errTv.setVisibility(View.VISIBLE);
+                        return;
+                    }
+                    addCounts.put(tid, addCounts.getOrDefault(tid, 0) + 1);
+                }
+                if ("hand-over".equals(lc.action) && lc.heirUserId.isEmpty()) {
+                    errTv.setText("No one is available to take over “" + lc.listName + "”.");
+                    errTv.setVisibility(View.VISIBLE);
+                    return;
+                }
+            }
+            for (JSONObject t : targets) {
+                String tid = t.optString("id");
+                int adding = addCounts.getOrDefault(tid, 0);
+                if (adding == 0) continue;
+                JSONArray tl = t.optJSONArray("lists");
+                int existing = tl != null ? tl.length() : 0;
+                if (existing + adding > 30) {
+                    errTv.setText("“" + t.optString("name", "Category") + "” doesn’t have room for all moved lists (max 30).");
+                    errTv.setVisibility(View.VISIBLE);
+                    return;
+                }
+            }
+
+            confirmBtn.setEnabled(false);
+            confirmBtn.setText("Deleting…");
+
+            // 1. Perform all local moves first (for both "move" and "hand-over")
+            for (ListChoice lc : choices) {
+                if ("move".equals(lc.action) || "hand-over".equals(lc.action)) {
+                    try {
+                        dispatchAction.accept(new JSONObject()
+                                .put("type", "list.move")
+                                .put("id", lc.listId)
+                                .put("toCategoryId", lc.targetCategoryId));
+                    } catch (JSONException ignored) {}
+                }
+            }
+
+            // 2. Run remote sharing actions sequentially ("leave", "hand-over", "everyone")
+            List<ListChoice> remoteOps = new ArrayList<>();
+            for (ListChoice lc : choices) {
+                if (!"move".equals(lc.action)) remoteOps.add(lc);
+            }
+            final Runnable[] step = new Runnable[1];
+            final int[] idx = {0};
+            step[0] = () -> {
+                if (idx[0] >= remoteOps.size()) {
+                    try {
+                        dispatchAction.accept(new JSONObject().put("type", "category.delete").put("id", catId));
+                    } catch (JSONException ignored) {}
+                    dlg.dismiss();
+                    if (onDone != null) onDone.run();
+                    return;
+                }
+                ListChoice lc = remoteOps.get(idx[0]++);
+                try {
+                    JSONObject act;
+                    if ("leave".equals(lc.action)) {
+                        act = new JSONObject().put("type", "leave_list").put("sharedId", lc.sharedId);
+                    } else if ("hand-over".equals(lc.action)) {
+                        act = new JSONObject().put("type", "request_handover")
+                                .put("sharedId", lc.sharedId).put("toUserId", lc.heirUserId);
+                    } else {
+                        act = new JSONObject().put("type", "delete_shared_list").put("sharedId", lc.sharedId);
+                    }
+                    host.runShareAction(act, r -> {
+                        if (!dlg.isShowing()) return;
+                        if (!r.optBoolean("ok")) {
+                            confirmBtn.setEnabled(true);
+                            confirmBtn.setText("Delete category");
+                            errTv.setText(r.optString("error", "Couldn’t update “" + lc.listName + "”."));
+                            errTv.setVisibility(View.VISIBLE);
+                            return;
+                        }
+                        step[0].run();
+                    });
+                } catch (JSONException ignored) {
+                    step[0].run();
+                }
+            };
+            step[0].run();
+        });
+
+        dlg.setContentView(panel);
+        UiStyle.showCompactDialog(dlg, ctx, p, 390);
+    }
+
+    private static RadioButton styledRadio(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String label) {
+        RadioButton rb = new RadioButton(ctx);
+        rb.setText(label);
+        rb.setTypeface(fonts.regular);
+        rb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        rb.setTextColor(p.foreground);
+        rb.setButtonTintList(android.content.res.ColorStateList.valueOf(p.accentText));
+        rb.setMinHeight(UiStyle.dp(ctx, 40));
+        return rb;
     }
 
     private static JSONObject findSharedCategoryObj(JSONObject board, String sharedCatId) {

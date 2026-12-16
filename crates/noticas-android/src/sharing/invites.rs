@@ -622,6 +622,7 @@ pub(super) fn handle_list_members(
             "ownerName": called.get(&pin.owner).cloned().unwrap_or_default(),
             "role": role,
             "inCategory": in_shared_category(&list),
+            "handedOver": pin.handed_over.is_some(),
         })
         .to_string();
     }

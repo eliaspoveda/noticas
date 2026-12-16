@@ -376,7 +376,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
         if (tabletMode) {
             h.tabletHead.setVisibility(View.VISIBLE);
-            bindTabletHeader(ctx, h.tabletHead, listId, listName, isShared);
+            JSONObject sharedObj = list.optJSONObject("shared");
+            boolean inSharedCategory = sharedObj != null && !sharedObj.optString("category").isEmpty();
+            boolean unavailable = !list.optString("unavailable").isEmpty();
+            bindTabletHeader(ctx, h.tabletHead, listId, listName, isShared, inSharedCategory, unavailable);
             UiStyle.applyExactText(h.tabletHead);
             h.rv.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 24));
         } else if (listId.equals(renamingListId)) {
@@ -542,7 +545,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
     }
 
     private void bindTabletHeader(
-            Context ctx, LinearLayout head, String listId, String listName, boolean isShared) {
+            Context ctx, LinearLayout head, String listId, String listName,
+            boolean isShared, boolean inSharedCategory, boolean unavailable) {
         head.removeAllViews();
         LinearLayout titleRow = new LinearLayout(ctx);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -560,8 +564,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
         if (isShared) {
             NoticasIcons.IconView people = new NoticasIcons.IconView(ctx, "people", 16f, palette.muted);
-            people.setContentDescription("Shared list");
-            people.setOnClickListener(v -> listener.onListShare(listId));
+            people.setContentDescription(inSharedCategory ? "Shared category" : "Shared list");
+            people.setEnabled(!unavailable);
+            people.setAlpha(unavailable ? 0.35f : 1f);
+            if (!unavailable) people.setOnClickListener(v -> listener.onListShare(listId));
             LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 28), UiStyle.dp(ctx, 28));
             plp.leftMargin = UiStyle.dp(ctx, 4);
             titleRow.addView(people, plp);
@@ -579,11 +585,20 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         // Tablet Add task and Add note buttons (.list-add-row, sharp 44dp --surface cards side by side, 8dp apart)
         LinearLayout addRow = new LinearLayout(ctx);
         addRow.setOrientation(LinearLayout.HORIZONTAL);
-        addRow.addView(addButton(ctx, listId, "plus", "Task", false),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        LinearLayout taskBtn = addButton(ctx, listId, "plus", "Task", false);
+        LinearLayout noteBtn = addButton(ctx, listId, "plus", "Note", true);
+        if (unavailable) {
+            taskBtn.setEnabled(false);
+            taskBtn.setClickable(false);
+            taskBtn.setAlpha(0.35f);
+            noteBtn.setEnabled(false);
+            noteBtn.setClickable(false);
+            noteBtn.setAlpha(0.35f);
+        }
+        addRow.addView(taskBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         nlp.leftMargin = UiStyle.dp(ctx, 8);
-        addRow.addView(addButton(ctx, listId, "plus", "Note", true), nlp);
+        addRow.addView(noteBtn, nlp);
 
         head.addView(addRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 44)));

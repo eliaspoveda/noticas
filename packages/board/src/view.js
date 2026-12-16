@@ -89,6 +89,7 @@ function categoryNavigationHTML(state, cat, loading = false) {
         <div class="search-field">
           ${iconButton('search.close', t.back, 'chevron-left', '', null)}
           <input type="search" aria-label="${t.searchTasks}" placeholder="${t.searchPlaceholder}" maxlength="10000" autocomplete="off" spellcheck="false" enterkeyhint="go">
+          ${iconButton('search.clear', 'Clear search', 'close', '', 'hidden')}
         </div>
         <div class="search-panel" hidden>
           <p class="search-status" role="status" hidden>${t.searchEmpty}</p>

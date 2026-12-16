@@ -100,6 +100,8 @@ final class SettingsAndScreens {
         long lastExportMillis();
         void openSharingOffers();
         void openCategorySharing(JSONObject category);
+        void openCategoryDeletedLists(JSONObject category);
+        void confirmDeleteCategory(JSONObject category, Runnable onDone);
         void requestExportBackup(String format);
         JSONArray recoveryCopies();
         /** Runs recovery.add or recovery.remove in the core; the result has ok and error. */
@@ -685,7 +687,16 @@ final class SettingsAndScreens {
         body.addView(settingsRow(ctx, p, fonts, "Recently deleted",
                 trashCount > 0 ? settingsValue(ctx, p, fonts, String.valueOf(trashCount)) : null, true,
                 () -> pushPage(ctx, host, container, stack, dlg, "trash")));
-        body.addView(settingsRow(ctx, p, fonts, "Data & backups", null, true,
+        double wsShare = measureBoardStorage(host.currentBoard()).total / (double) (1024 * 1024);
+        long imgBytes = (BuildConfig.AUTHENTICATED && host.isSignedIn()) ? host.lastImageUsage() : -1;
+        double imgShare = imgBytes >= 0 ? imgBytes / (double) IMAGE_QUOTA_BYTES : 0;
+        double maxShare = Math.max(wsShare, imgShare);
+        TextView dataBadge = null;
+        if (maxShare >= 0.9) {
+            dataBadge = settingsValue(ctx, p, fonts, spaceUsage(maxShare));
+            dataBadge.setTextColor(p.danger);
+        }
+        body.addView(settingsRow(ctx, p, fonts, "Data & backups", dataBadge, true,
                 () -> pushPage(ctx, host, container, stack, dlg, "data")));
 
         settingsBreak(ctx, p, body);
@@ -1282,16 +1293,83 @@ final class SettingsAndScreens {
         f.add(label, ViewGroup.LayoutParams.WRAP_CONTENT, f.dp(12));
         EditText password = f.password(null, "password", null, f.dp(16));
         f.submitOnDone(password);
-        f.action = () -> f.run("Deleting…", req("type", "account_delete", "password", password.getText().toString()), res -> {
-            if (!res.optBoolean("ok")) {
-                f.setAlert(res.optString("error"));
-                password.selectAll();
+        final java.util.Set<String>[] unseenWarned = new java.util.Set[]{null};
+        f.action = () -> {
+            String pwd = password.getText().toString();
+            if (pwd.isEmpty()) {
+                f.setAlert("Enter your password.");
                 password.requestFocus();
                 return;
             }
-            dlg.dismiss();
-            host.requestSignOut();
-        });
+            Runnable proceedDelete = () -> f.run("Deleting…", req("type", "account_delete", "password", pwd), res -> {
+                if (!res.optBoolean("ok")) {
+                    f.setAlert(res.optString("error"));
+                    password.selectAll();
+                    password.requestFocus();
+                    return;
+                }
+                dlg.dismiss();
+                host.requestSignOut();
+            });
+            // Preflight: check active accepted handovers (takeOverUnderWay) and unseen owned shared lists (ownedUnseen).
+            f.run("Checking…", req("type", "account_delete_preflight"), pre -> {
+                if (!pre.optBoolean("ok")) {
+                    // If offline or preflight failed, let account_delete report the error directly.
+                    proceedDelete.run();
+                    return;
+                }
+                JSONArray handovers = pre.optJSONArray("acceptedHandovers");
+                if (handovers != null && handovers.length() > 0) {
+                    JSONObject h0 = handovers.optJSONObject(0);
+                    String lName = h0 != null ? h0.optString("listName", "your list") : "your list";
+                    String toEmail = h0 != null ? h0.optString("toEmail", "someone") : "someone";
+                    f.setAlert("Wait a moment — " + (toEmail.isEmpty() ? "someone" : toEmail)
+                            + " said yes to taking over “" + lName
+                            + "”. Keep Noticas open until the handover finishes, then try deleting your account again.");
+                    return;
+                }
+                JSONArray ownedIds = pre.optJSONArray("ownedIds");
+                if (ownedIds != null && ownedIds.length() > 0) {
+                    String me = host instanceof SharingDialogs.Host ? ((SharingDialogs.Host) host).accountId() : "";
+                    java.util.Set<String> boardOwned = new java.util.HashSet<>();
+                    java.util.Set<String> boardOther = new java.util.HashSet<>();
+                    JSONObject b = host.currentBoard();
+                    JSONArray cats = b != null ? b.optJSONArray("categories") : null;
+                    for (int i = 0; cats != null && i < cats.length(); i++) {
+                        JSONObject c = cats.optJSONObject(i);
+                        JSONArray ls = c != null ? c.optJSONArray("lists") : null;
+                        for (int j = 0; ls != null && j < ls.length(); j++) {
+                            JSONObject l = ls.optJSONObject(j);
+                            if (l == null) continue;
+                            String sid = l.optString("sharedId", "");
+                            if (sid.isEmpty()) continue;
+                            JSONObject sh = l.optJSONObject("shared");
+                            if (sh != null && me.equals(sh.optString("owner"))) boardOwned.add(sid);
+                            else boardOther.add(sid);
+                        }
+                    }
+                    java.util.Set<String> unseen = new java.util.HashSet<>();
+                    int handed = 0, offBoard = 0;
+                    for (int i = 0; i < ownedIds.length(); i++) {
+                        String oid = ownedIds.optString(i, "");
+                        if (oid.isEmpty() || boardOwned.contains(oid)) continue;
+                        unseen.add(oid);
+                        if (boardOther.contains(oid)) handed++;
+                        else offBoard++;
+                    }
+                    if (!unseen.isEmpty() && !unseen.equals(unseenWarned[0])) {
+                        unseenWarned[0] = unseen;
+                        int total = handed + offBoard;
+                        String msg = total == 1
+                                ? "Your account also owns 1 shared list not shown above; deleting your account will delete it for everyone it is shared with. Tap Delete account again to continue."
+                                : "Your account also owns " + total + " shared lists not shown above; deleting your account will delete them for everyone they are shared with. Tap Delete account again to continue.";
+                        f.setAlert(msg);
+                        return;
+                    }
+                }
+                proceedDelete.run();
+            });
+        };
         return f.build();
     }
 
@@ -1611,8 +1689,7 @@ final class SettingsAndScreens {
                 code.setText(res.optString("code"));
                 saved.setVisibility(View.GONE);
                 intro.setVisibility(View.VISIBLE);
-                // As on the web, the button stays, greyed, while the new code waits to be saved.
-                generate.setAlpha(.4f);
+                generate.setVisibility(View.GONE);
                 fields.setVisibility(View.VISIBLE);
                 bar.setVisibility(View.VISIBLE);
                 code.requestFocus();
@@ -1650,6 +1727,7 @@ final class SettingsAndScreens {
                 copyCode.setText("Copy code");
                 fields.setVisibility(View.GONE);
                 bar.setVisibility(View.GONE);
+                generate.setVisibility(View.VISIBLE);
                 generate.setAlpha(1f);
                 generate.setEnabled(true);
                 generate.setText("Replace recovery code");
@@ -1867,8 +1945,8 @@ final class SettingsAndScreens {
             Sounds.play("choose");
             return;
         }
-        double lb = luminanceOf(before.background), la = luminanceOf(after.background);
-        stopRevealSound = Sounds.playStoppable("themeReveal", 0, Math.abs(la - lb) < 0.05 ? "level" : la > lb ? "lighter" : "darker");
+        double lb = cieLightness(before.background), la = cieLightness(after.background);
+        stopRevealSound = Sounds.playStoppable("themeReveal", 0, Math.abs(la - lb) < 30.0 ? "level" : la > lb ? "lighter" : "darker");
         final android.graphics.Bitmap old = shot;
         float radius = Math.max(Math.max(cx, decor.getWidth() - cx), Math.max(cy, decor.getHeight() - cy));
         View overlay = new View(ctx) {
@@ -1908,8 +1986,17 @@ final class SettingsAndScreens {
         anim.start();
     }
 
-    private static double luminanceOf(int c) {
-        return (0.2126 * ((c >> 16) & 0xFF) + 0.7152 * ((c >> 8) & 0xFF) + 0.0722 * (c & 0xFF)) / 255.0;
+    /** CIE L* lightness (0–100), matching packages/board/src/theme.js so dark-to-dark stays "level". */
+    private static double cieLightness(int c) {
+        double r = srgbToLinear(((c >> 16) & 0xFF) / 255.0);
+        double g = srgbToLinear(((c >> 8) & 0xFF) / 255.0);
+        double b = srgbToLinear((c & 0xFF) / 255.0);
+        double y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        return y > 0.008856 ? 116.0 * Math.cbrt(y) - 16.0 : 903.3 * y;
+    }
+
+    private static double srgbToLinear(double v) {
+        return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
     }
 
     // Each mode's themes three to a row (.theme-cards, 6px apart): a small board in the theme's colours and its name.
@@ -2043,14 +2130,18 @@ final class SettingsAndScreens {
             row.addView(lbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             final boolean week = r == 0;
             boolean firstSelected = week ? host.weekStartsMonday() : host.is24Hour();
-            row.addView(smallOption(ctx, p, fonts, rows[r][1], firstSelected, false, () -> {
+            View firstOpt = smallOption(ctx, p, fonts, rows[r][1], firstSelected, false, () -> {
                 if (week) host.setWeekStartsMonday(true); else host.setIs24Hour(true);
                 renderSettingsTop(ctx, host, container, stack, dlg, 0);
-            }));
-            row.addView(smallOption(ctx, p, fonts, rows[r][2], !firstSelected, true, () -> {
+            });
+            firstOpt.setContentDescription(week ? "Monday" : "24-hour clock, 21:30");
+            row.addView(firstOpt);
+            View secondOpt = smallOption(ctx, p, fonts, rows[r][2], !firstSelected, true, () -> {
                 if (week) host.setWeekStartsMonday(false); else host.setIs24Hour(false);
                 renderSettingsTop(ctx, host, container, stack, dlg, 0);
-            }));
+            });
+            secondOpt.setContentDescription(week ? "Sunday" : "12-hour clock, 9:30 PM");
+            row.addView(secondOpt);
             body.addView(row);
         }
 
@@ -2397,14 +2488,72 @@ final class SettingsAndScreens {
             dlg.dismiss();
             host.requestExportBackup("markdown");
         }));
-        body.addView(settingsRow(ctx, p, fonts, "upload", "Import from Google Tasks", null, true, () ->
-                UiStyle.showConfirmDialog(ctx, p, fonts,
-                        "Import from Google Tasks",
-                        "Choose the .zip file from Google Takeout, or the Tasks.json inside it. Its lists are added beside yours.",
-                        "Cancel", "Choose file", false, () -> {
-                            dlg.dismiss();
-                            host.requestImportGoogleTasks();
-                        })));
+        body.addView(settingsRow(ctx, p, fonts, "upload", "Import from Google Tasks", null, true, () -> {
+            Dialog gDlg = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+            LinearLayout gPanel = new LinearLayout(ctx);
+            gPanel.setOrientation(LinearLayout.VERTICAL);
+            gPanel.setBackground(UiStyle.sharpBox(p.background, p.accent, UiStyle.dp(ctx, 2)));
+            gPanel.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16));
+
+            TextView gTitle = new TextView(ctx);
+            gTitle.setText("Import from Google Tasks");
+            gTitle.setTypeface(fonts.bold);
+            gTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            gTitle.setTextColor(p.foreground);
+            gPanel.addView(gTitle);
+
+            String step1Prefix = "1. Export your tasks from ";
+            String takeoutLabel = "Google Takeout";
+            String step1Suffix = " as a .zip file.\n\n2. Choose the .zip file (or the Tasks.json inside it). Its lists are added beside yours.";
+            SpannableString stepsSpan = new SpannableString(step1Prefix + takeoutLabel + step1Suffix);
+            stepsSpan.setSpan(new android.text.style.ClickableSpan() {
+                @Override public void onClick(View w) {
+                    try {
+                        ctx.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse("https://takeout.google.com/settings/takeout/custom/tasks")));
+                    } catch (RuntimeException ignored) {}
+                }
+                @Override public void updateDrawState(android.text.TextPaint ds) {
+                    ds.setColor(p.accentText);
+                    ds.setUnderlineText(true);
+                }
+            }, step1Prefix.length(), step1Prefix.length() + takeoutLabel.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            TextView gMsg = new TextView(ctx);
+            gMsg.setText(stepsSpan);
+            gMsg.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+            gMsg.setHighlightColor(0);
+            gMsg.setTypeface(fonts.regular);
+            gMsg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            gMsg.setLineSpacing(0, 1.35f);
+            gMsg.setTextColor(p.muted);
+            gMsg.setPadding(0, UiStyle.dp(ctx, 10), 0, UiStyle.dp(ctx, 16));
+            gPanel.addView(gMsg);
+
+            LinearLayout gFooter = new LinearLayout(ctx);
+            gFooter.setOrientation(LinearLayout.HORIZONTAL);
+            gFooter.setGravity(Gravity.END);
+            Button gCancel = new Button(ctx);
+            gCancel.setText("Cancel");
+            UiStyle.styleSecondaryButton(gCancel, ctx, p, fonts);
+            gCancel.setOnClickListener(v -> gDlg.dismiss());
+            gFooter.addView(gCancel);
+            Button gPick = new Button(ctx);
+            gPick.setText("Choose file");
+            UiStyle.stylePrimaryButton(gPick, ctx, p, fonts);
+            gPick.setOnClickListener(v -> {
+                gDlg.dismiss();
+                dlg.dismiss();
+                host.requestImportGoogleTasks();
+            });
+            LinearLayout.LayoutParams gplp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            gplp.leftMargin = UiStyle.dp(ctx, 10);
+            gFooter.addView(gPick, gplp);
+            gPanel.addView(gFooter);
+
+            gDlg.setContentView(gPanel);
+            UiStyle.showCompactDialog(gDlg, ctx, p, 360);
+        }));
         body.addView(dataText(ctx, p, fonts,
                 "Markdown is for Obsidian, Notion, Bear and other apps. Noticas can’t restore from it.", 12, 6));
 
@@ -2457,7 +2606,9 @@ final class SettingsAndScreens {
         TextView usedLabel = dataText(ctx, p, fonts, "Tasks and notes", 15, 0);
         usedLabel.setTextColor(p.foreground);
         used.addView(usedLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        used.addView(dataText(ctx, p, fonts, spaceUsage(sb.total / (double) budgetBytes), 13, 0));
+        TextView usedPct = dataText(ctx, p, fonts, spaceUsage(sb.total / (double) budgetBytes), 13, 0);
+        if (sb.total / (double) budgetBytes >= 0.9) usedPct.setTextColor(p.danger);
+        used.addView(usedPct);
         storage.addView(used);
         StorageBarView bar = new StorageBarView(ctx, p, sb.active, sb.completed, sb.trash, budgetBytes);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 8));
@@ -2485,7 +2636,17 @@ final class SettingsAndScreens {
         }
         int completedCount = countCompleted(host.currentBoard());
         JSONArray trash = host.currentBoard() != null ? host.currentBoard().optJSONArray("trash") : null;
-        int purgeable = trash != null ? trash.length() : 0;
+        int purgeable = 0;
+        boolean trashHasImages = false;
+        if (trash != null) {
+            for (int i = 0; i < trash.length(); i++) {
+                JSONObject e = trash.optJSONObject(i);
+                if (e != null && e.optString("shared", "").isEmpty()) {
+                    purgeable++;
+                    if (trashEntryHasImages(e)) trashHasImages = true;
+                }
+            }
+        }
         if (completedCount > 0) {
             Button del = new Button(ctx);
             del.setText("Delete completed tasks");
@@ -2493,22 +2654,29 @@ final class SettingsAndScreens {
             del.setOnClickListener(v -> UiStyle.showDiscardDialog(ctx, p, fonts, "Delete completed tasks?",
                     "This permanently deletes " + completedCount + " completed " + (completedCount == 1 ? "task" : "tasks") + ".",
                     "Cancel", "Delete", () -> {
+                        afterBoardChange(host, () -> renderSettingsTop(ctx, host, container, stack, dlg, 0));
                         clearAllCompleted(host);
-                        body.postDelayed(() -> renderSettingsTop(ctx, host, container, stack, dlg, 0), 140);
                     }));
             storage.addView(del, storageButtonParams(ctx));
         }
         if (purgeable > 0) {
+            final int purgeCount = purgeable;
+            final boolean hasImgs = trashHasImages;
             Button empty = new Button(ctx);
             empty.setText("Empty Recently deleted");
             storageButton(empty, ctx, p, fonts);
+            String purgeMsg = (purgeCount == 1
+                    ? "It can’t be restored afterwards, on any of your devices."
+                    : "They can’t be restored afterwards, on any of your devices.")
+                    + (hasImgs ? (purgeCount == 1 ? " Its images stop counting toward your image storage."
+                    : " Their images stop counting toward your image storage.") : "");
             empty.setOnClickListener(v -> UiStyle.showDiscardDialog(ctx, p, fonts,
-                    purgeable == 1 ? "Delete 1 item forever?" : "Delete " + purgeable + " items forever?",
-                    "They can’t be restored afterwards, on any of your devices.",
+                    purgeCount == 1 ? "Delete 1 item forever?" : "Delete " + purgeCount + " items forever?",
+                    purgeMsg,
                     "Cancel", "Delete forever", () -> {
                         try {
+                            afterBoardChange(host, () -> renderSettingsTop(ctx, host, container, stack, dlg, 0));
                             host.dispatch(new JSONObject().put("type", "trash.purge"));
-                            body.postDelayed(() -> renderSettingsTop(ctx, host, container, stack, dlg, 0), 140);
                         } catch (JSONException ignored) {}
                     }));
             storage.addView(empty, storageButtonParams(ctx));
@@ -3214,23 +3382,7 @@ final class SettingsAndScreens {
             else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) del.setTint(p.muted);
             return false;
         });
-        del.setOnClickListener(v -> {
-            JSONArray ls = cat.optJSONArray("lists");
-            int lists = ls != null ? ls.length() : 0;
-            int[] counts = new int[2];
-            for (int k = 0; k < lists; k++) TaskOrder.addItemCounts(ls.optJSONObject(k), counts);
-            UiStyle.showConfirmDialog(ctx, p, fonts,
-                    "Delete category “" + name + "”?",
-                    lists == 0 ? "This will remove the category. You can undo this deletion."
-                            : "This will remove the category, its " + lists + (lists == 1 ? " list" : " lists") + ", and "
-                            + TaskOrder.countWords(counts[0], counts[1]) + ". You can undo this deletion.",
-                    "Cancel", "Delete", true, () -> {
-                        try {
-                            host.dispatch(new JSONObject().put("type", "category.delete").put("id", id));
-                            refreshSelf.run();
-                        } catch (JSONException ignored) {}
-                    });
-        });
+        del.setOnClickListener(v -> host.confirmDeleteCategory(cat, refreshSelf));
         row.addView(del, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
     }
 
@@ -3358,7 +3510,7 @@ final class SettingsAndScreens {
                 name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
                 name.setTextColor(p.foreground);
                 edit.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                if (!cat.optString("sharedId").isEmpty()) {
+                if (!cat.optString("sharedCategoryId").isEmpty()) {
                     NoticasIcons.IconView sh = new NoticasIcons.IconView(ctx, "people", 15f, p.muted);
                     edit.addView(sh, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 24)));
                 }
@@ -3390,25 +3542,7 @@ final class SettingsAndScreens {
                     else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) del.setTint(p.muted);
                     return false;
                 });
-                del.setOnClickListener(v -> {
-                    Runnable remove = () -> {
-                        try {
-                            host.dispatch(new JSONObject().put("type", "category.delete").put("id", cat.optString("id")));
-                            refreshSelf.run();
-                        } catch (JSONException ignored) {}
-                    };
-                    JSONArray ls = cat.optJSONArray("lists");
-                    int lists = ls != null ? ls.length() : 0;
-                    // A category always asks, even with no lists, as the web app does.
-                    int[] items = new int[2];
-                    for (int k = 0; k < lists; k++) TaskOrder.addItemCounts(ls.optJSONObject(k), items);
-                    UiStyle.showConfirmDialog(ctx, p, fonts,
-                            "Delete category “" + cat.optString("name") + "”?",
-                            lists == 0 ? "This will remove the category. You can undo this deletion."
-                                    : "This will remove the category, its " + lists + (lists == 1 ? " list" : " lists") + ", and "
-                                    + TaskOrder.countWords(items[0], items[1]) + ". You can undo this deletion.",
-                            "Cancel", "Delete", true, remove);
-                });
+                del.setOnClickListener(v -> host.confirmDeleteCategory(cat, refreshSelf));
                 row.addView(del, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
             }
 
@@ -3637,6 +3771,37 @@ final class SettingsAndScreens {
         }
         refreshIconGrid.run();
         body.addView(iconGrid);
+
+        if (isEdit && BuildConfig.AUTHENTICATED && host.isSignedIn()) {
+            boolean isSharedCat = !existing.optString("sharedCategoryId").isEmpty();
+            LinearLayout shareRow = new LinearLayout(ctx);
+            shareRow.setOrientation(LinearLayout.HORIZONTAL);
+            shareRow.setPadding(0, UiStyle.dp(ctx, 14), 0, 0);
+
+            Button shareBtn = new Button(ctx);
+            shareBtn.setText(isSharedCat ? "Shared category…" : "Share category…");
+            UiStyle.styleSecondaryButton(shareBtn, ctx, p, fonts);
+            shareBtn.setOnClickListener(v -> {
+                d.dismiss();
+                host.openCategorySharing(existing);
+            });
+            shareRow.addView(shareBtn);
+
+            if (isSharedCat) {
+                Button deletedBtn = new Button(ctx);
+                deletedBtn.setText("Deleted lists…");
+                UiStyle.styleSecondaryButton(deletedBtn, ctx, p, fonts);
+                deletedBtn.setOnClickListener(v -> {
+                    d.dismiss();
+                    host.openCategoryDeletedLists(existing);
+                });
+                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                dlp.leftMargin = UiStyle.dp(ctx, 8);
+                shareRow.addView(deletedBtn, dlp);
+            }
+            body.addView(shareRow);
+        }
 
         nameInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -3925,6 +4090,11 @@ final class SettingsAndScreens {
                 return;
             }
 
+            if (q.codePointCount(0, q.length()) < 2) {
+                content.removeAllViews();
+                return;
+            }
+
             final int gen = ++searchGen[0];
             searchPool.execute(() -> {
                 JSONArray results = host.searchSync(q);
@@ -3960,6 +4130,7 @@ final class SettingsAndScreens {
                         String title = r.optString("title", "");
                         String excerpt = r.optString("excerpt", "");
                         boolean done = r.optBoolean("done");
+                        String displayTitle = !title.isEmpty() ? title : (r.optBoolean("isNote") ? "Note" : "Task");
 
                         // .search-result: full-width rows, 1px --panel-line between, 3px gaps, 18px in from the edges.
                         LinearLayout item = new LinearLayout(ctx);
@@ -3970,7 +4141,7 @@ final class SettingsAndScreens {
                         item.setBackground(pressedBackground(p));
 
                         TextView tv = new TextView(ctx);
-                        tv.setText(highlightMatches(title, q, p.yellow, p.yellowInk));
+                        tv.setText(!title.isEmpty() ? highlightMatches(title, q, p.yellow, p.yellowInk) : displayTitle);
                         tv.setTypeface(fonts.semiBold);
                         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
                         tv.setLineSpacing(0, 1.15f);
@@ -4109,19 +4280,55 @@ final class SettingsAndScreens {
     // Each word of the query is marked wherever it appears, as searchMatchRanges does.
     private static CharSequence highlightMatches(String text, String query, int bg, int fg) {
         if (text == null || query == null || query.trim().isEmpty()) return text == null ? "" : text;
-        SpannableString ss = new SpannableString(text);
-        String lowerText = text.toLowerCase(Locale.ROOT);
-        for (String word : query.trim().toLowerCase(Locale.ROOT).split("\\s+")) {
+        String normText = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFC);
+        String normQuery = java.text.Normalizer.normalize(query.trim(), java.text.Normalizer.Form.NFC);
+        SpannableString ss = new SpannableString(normText);
+        String lowerText = normText.toLowerCase(Locale.ROOT);
+        for (String word : normQuery.toLowerCase(Locale.ROOT).split("\\s+")) {
             if (word.isEmpty()) continue;
             int idx = 0;
             while ((idx = lowerText.indexOf(word, idx)) >= 0) {
-                int end = idx + word.length();
-                ss.setSpan(new BackgroundColorSpan(bg), idx, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-                ss.setSpan(new ForegroundColorSpan(fg), idx, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                int end = Math.min(normText.length(), idx + word.length());
+                if (idx < end) {
+                    ss.setSpan(new BackgroundColorSpan(bg), idx, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    ss.setSpan(new ForegroundColorSpan(fg), idx, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
                 idx = end;
             }
         }
         return ss;
+    }
+
+    private static boolean trashEntryHasImages(JSONObject entry) {
+        if (entry == null) return false;
+        JSONObject ent = entry.optJSONObject("entity");
+        if (ent != null) {
+            JSONArray imgs = ent.optJSONArray("images");
+            if (imgs != null && imgs.length() > 0) return true;
+            JSONArray tasks = ent.optJSONArray("tasks");
+            for (int i = 0; tasks != null && i < tasks.length(); i++) {
+                JSONObject t = tasks.optJSONObject(i);
+                JSONArray ti = t != null ? t.optJSONArray("images") : null;
+                if (ti != null && ti.length() > 0) return true;
+            }
+            JSONArray lists = ent.optJSONArray("lists");
+            for (int i = 0; lists != null && i < lists.length(); i++) {
+                JSONObject l = lists.optJSONObject(i);
+                JSONArray lt = l != null ? l.optJSONArray("tasks") : null;
+                for (int j = 0; lt != null && j < lt.length(); j++) {
+                    JSONObject t = lt.optJSONObject(j);
+                    JSONArray ti = t != null ? t.optJSONArray("images") : null;
+                    if (ti != null && ti.length() > 0) return true;
+                }
+            }
+        }
+        JSONArray children = entry.optJSONArray("children");
+        for (int i = 0; children != null && i < children.length(); i++) {
+            JSONObject c = children.optJSONObject(i);
+            JSONArray ci = c != null ? c.optJSONArray("images") : null;
+            if (ci != null && ci.length() > 0) return true;
+        }
+        return false;
     }
 
     // =========================================================================

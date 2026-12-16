@@ -128,6 +128,18 @@ final class UiStyle {
         if (w != null) exactText(w.getDecorView());
     }
 
+    /** Shows a compact bordered dialog sized up to maxWidthDp with dimmed scrim. */
+    static void showCompactDialog(Dialog d, Context ctx, ThemePalette p, int maxWidthDp) {
+        Window w = d.getWindow();
+        if (w != null) {
+            int maxW = Math.min(ctx.getResources().getDisplayMetrics().widthPixels - dp(ctx, 24), dp(ctx, maxWidthDp));
+            w.setLayout(maxW, ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.setBackgroundDrawable(new ColorDrawable(0));
+            w.setDimAmount(0.44f);
+        }
+        show(d);
+    }
+
     static void stylePrimaryButton(Button btn, Context ctx, ThemePalette p, Fonts fonts) {
         btn.setAllCaps(false);
         btn.setTypeface(fonts.bold);
@@ -160,7 +172,7 @@ final class UiStyle {
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         btn.setTextColor(p.muted);
         btn.setBackground(sharpBox(0x00000000, p.line, dp(ctx, 1)));
-        btn.setPadding(dp(ctx, 16), dp(ctx, 8), dp(ctx, 16), dp(ctx, 8));
+        btn.setPadding(dp(ctx, 20), dp(ctx, 8), dp(ctx, 20), dp(ctx, 8));
         btn.setMinimumHeight(dp(ctx, 40));
         btn.setStateListAnimator(null);
         btn.setElevation(0f);
@@ -169,7 +181,7 @@ final class UiStyle {
     /** `.danger-button`: solid --danger fill, --danger-ink text. */
     static void styleDangerButton(Button btn, Context ctx, ThemePalette p, Fonts fonts) {
         btn.setAllCaps(false);
-        btn.setTypeface(fonts.bold);
+        btn.setTypeface(fonts.regular);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         btn.setTextColor(p.background);
         btn.setBackground(sharpBox(p.danger, p.danger, 0));
@@ -182,7 +194,7 @@ final class UiStyle {
     /** Borderless dialog text action button. */
     static void styleTextButton(Button btn, Context ctx, int color, Fonts fonts) {
         btn.setAllCaps(false);
-        btn.setTypeface(fonts.medium);
+        btn.setTypeface(fonts.regular);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         btn.setTextColor(color);
         btn.setBackground(null);

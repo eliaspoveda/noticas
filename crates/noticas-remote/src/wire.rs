@@ -322,4 +322,31 @@ pub enum ShareAction {
         #[serde(default, rename = "sharedId")]
         shared_id: String,
     },
+    MoveOutCategoryList {
+        #[serde(default, rename = "sharedCategoryId", alias = "categoryId")]
+        shared_category_id: String,
+        #[serde(default, rename = "sharedId")]
+        shared_id: String,
+        #[serde(default, rename = "toCategoryId")]
+        to_category_id: String,
+        #[serde(default)]
+        index: Option<usize>,
+    },
+    CategoryDeletedLists {
+        #[serde(default, rename = "sharedCategoryId", alias = "categoryId")]
+        shared_category_id: String,
+    },
+    RestoreCategoryList {
+        #[serde(default, rename = "sharedCategoryId", alias = "categoryId")]
+        shared_category_id: String,
+        #[serde(default, rename = "sharedId")]
+        shared_id: String,
+    },
+    PurgeCategoryList {
+        #[serde(default, rename = "sharedCategoryId", alias = "categoryId")]
+        shared_category_id: String,
+        #[serde(default, rename = "sharedId")]
+        shared_id: String,
+    },
+    AccountDeletePreflight,
 }

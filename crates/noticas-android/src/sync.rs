@@ -1,6 +1,6 @@
 use crate::auth::{
-    ensure_valid_token, kept_paths, password_email_of, remove_kept_paths, sign_out_impl,
-    valid_token,
+    ensure_account_key_pairs, ensure_valid_token, kept_paths, password_email_of,
+    remove_kept_paths, sign_out_impl, valid_token,
 };
 use crate::http::{HttpError, SupabaseClient};
 use crate::runtime::{hold, runtime};
@@ -122,7 +122,110 @@ pub(crate) fn resolve_conflict(dir: &Path, store: &mut LocalStore, acc: Option<&
     if let Err(e) = write_local_store(dir, store) {
         return err_json(&e);
     }
-    ok_board_response(dir, store, acc, "pending")
+    ok_board_response(dir, store, acc, if store.pending { "pending" } else { "synced" })
+}
+
+#[cfg(unix)]
+#[repr(C)]
+struct LibcTm {
+    tm_sec: std::ffi::c_int,
+    tm_min: std::ffi::c_int,
+    tm_hour: std::ffi::c_int,
+    tm_mday: std::ffi::c_int,
+    tm_mon: std::ffi::c_int,
+    tm_year: std::ffi::c_int,
+    tm_wday: std::ffi::c_int,
+    tm_yday: std::ffi::c_int,
+    tm_isdst: std::ffi::c_int,
+    tm_gmtoff: std::ffi::c_long,
+    tm_zone: *const std::ffi::c_char,
+}
+
+#[cfg(unix)]
+unsafe extern "C" {
+    fn localtime_r(timep: *const i64, result: *mut LibcTm) -> *mut LibcTm;
+    fn mktime(tm: *mut LibcTm) -> i64;
+}
+
+/// Converts a UTC epoch millisecond timestamp into a wall-clock-shifted millisecond value
+/// in the device's local timezone (so `epoch_ms_to_ymd_hm` and `next_reminder` operate on local time).
+pub(crate) fn local_wall_clock_ms(utc_ms: i64) -> i64 {
+    #[cfg(unix)]
+    {
+        let secs = utc_ms.div_euclid(1000);
+        let mut tm = LibcTm {
+            tm_sec: 0, tm_min: 0, tm_hour: 0, tm_mday: 0, tm_mon: 0, tm_year: 0,
+            tm_wday: 0, tm_yday: 0, tm_isdst: 0, tm_gmtoff: 0, tm_zone: std::ptr::null(),
+        };
+        let ptr = unsafe { localtime_r(&secs, &mut tm) };
+        if !ptr.is_null() {
+            return utc_ms + (tm.tm_gmtoff as i64) * 1000;
+        }
+    }
+    utc_ms
+}
+
+/// Converts a local wall-clock reminder `(YYYY-MM-DD, HH:MM)` into UTC epoch milliseconds
+/// using the device's local timezone rules (including DST), matching JS `new Date(y, m - 1, d, h, min)`.
+pub(crate) fn local_reminder_moment_ms(date: &str, time: Option<&str>) -> Option<i64> {
+    #[cfg(unix)]
+    {
+        let parts: Vec<&str> = date.split('-').collect();
+        if parts.len() != 3 {
+            return None;
+        }
+        let y: i32 = parts[0].parse().ok()?;
+        let m: i32 = parts[1].parse().ok()?;
+        let d: i32 = parts[2].parse().ok()?;
+        let (h, min) = match time {
+            Some(t) if !t.is_empty() => {
+                let tp: Vec<&str> = t.split(':').collect();
+                if tp.len() != 2 {
+                    return None;
+                }
+                (tp[0].parse::<i32>().ok()?, tp[1].parse::<i32>().ok()?)
+            }
+            _ => (9, 0),
+        };
+        let mut tm = LibcTm {
+            tm_sec: 0,
+            tm_min: min,
+            tm_hour: h,
+            tm_mday: d,
+            tm_mon: m - 1,
+            tm_year: y - 1900,
+            tm_wday: 0,
+            tm_yday: 0,
+            tm_isdst: -1,
+            tm_gmtoff: 0,
+            tm_zone: std::ptr::null(),
+        };
+        let secs = unsafe { mktime(&mut tm) };
+        if secs != -1 {
+            return Some(secs * 1000);
+        }
+    }
+    reminder_moment_ms(date, time)
+}
+
+fn truncate_with_ellipsis(s: &str, max_chars: usize) -> String {
+    let mut chars = s.chars();
+    let mut out = String::new();
+    for _ in 0..max_chars {
+        match chars.next() {
+            Some(c) => out.push(c),
+            None => return out,
+        }
+    }
+    if chars.next().is_some() {
+        out.pop();
+        out.push('…');
+    }
+    out
+}
+
+fn same_workspace_contents(a: &Workspace, b: &Workspace) -> bool {
+    a.categories == b.categories && a.trash == b.trash && a.haptics == b.haptics
 }
 
 pub(crate) fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
@@ -197,6 +300,11 @@ pub(crate) fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) ->
         stamp: Default::default(),
     });
 
+    // Short-circuit while a conflict is waiting for the person, as on the web (sync.js run).
+    if crate::conflict::read(&dir, &acc.id).is_some() {
+        return ok_board_response(&dir, &store, Some(&acc), "conflict");
+    }
+
     // Snapshot local shared-list tasks and shared-category edits BEFORE syncing the personal workspace row
     // (which strips shared list tasks via split_board).
     let local_shared_snap = crate::sharing::capture_local_shared_snapshot(&store.workspace);
@@ -227,27 +335,29 @@ pub(crate) fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) ->
         }
         Err(SyncRowError::Unauthorized) => {
             set_sync_trouble(Some((SESSION_ENDED.to_string(), true)));
-            let _ = commit_store(&dir, &mut store);
             return ok_board_response(&dir, &store, Some(&acc), "error");
         }
         Err(SyncRowError::Fatal(msg)) => {
             set_sync_trouble(Some((msg, false)));
-            let _ = commit_store(&dir, &mut store);
             return ok_board_response(&dir, &store, Some(&acc), "error");
         }
         Err(SyncRowError::Conflict(c)) => {
-            // Choices made in an earlier round of the same review carry over.
+            // Choices made in an earlier round of the same review carry over only for the same cloud revision.
             let mut c = *c;
             c.account_id = acc.id.clone();
             if let Some(prev) = crate::conflict::read(&dir, &acc.id) {
-                c.choices = prev.choices;
+                if prev.revision == c.revision {
+                    c.choices = prev.choices;
+                }
             }
             crate::conflict::write(&dir, &c);
             // The shared lists wait for the workspace, as on the web.
-            let _ = commit_store(&dir, &mut store);
             return ok_board_response(&dir, &store, Some(&acc), "conflict");
         }
     }
+
+    // Ensure account exchange + signing key pairs exist (e.g. for accounts created on Web before signing keys existed).
+    let _ = ensure_account_key_pairs(&dir, &client, &token, &mut acc, &ws_key);
 
     // 2. Hydrate shared categories & shared lists (and save any modified shared lists / categories)
     let share_session = crate::sharing::ShareSession {
@@ -263,27 +373,57 @@ pub(crate) fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) ->
         &local_shared_snap,
         now,
     );
+    let mut follow_up_conflict = false;
     if shared_dirty {
         store.pending = true;
-        let _ = sync_workspace_row(&acc, &ws_key, &client, &token, &mut store, now);
+        if let Err(err) = sync_workspace_row(&acc, &ws_key, &client, &token, &mut store, now) {
+            match err {
+                SyncRowError::Conflict(c) => {
+                    let mut c = *c;
+                    c.account_id = acc.id.clone();
+                    crate::conflict::write(&dir, &c);
+                    follow_up_conflict = true;
+                }
+                SyncRowError::Unauthorized => set_sync_trouble(Some((SESSION_ENDED.to_string(), true))),
+                SyncRowError::Fatal(msg) => set_sync_trouble(Some((msg, false))),
+                SyncRowError::Offline | SyncRowError::ServerDown => {}
+            }
+        }
     }
     // 2b. The owner's upkeep of the lists it shares.
-    if crate::sharing::owner_upkeep(&dir, &acc, &ws_key, &client, &token, &mut store, now) {
+    if !follow_up_conflict
+        && crate::sharing::owner_upkeep(&dir, &acc, &ws_key, &client, &token, &mut store, now)
+    {
         store.pending = true;
-        let _ = sync_workspace_row(&acc, &ws_key, &client, &token, &mut store, now);
+        if let Err(err) = sync_workspace_row(&acc, &ws_key, &client, &token, &mut store, now) {
+            match err {
+                SyncRowError::Conflict(c) => {
+                    let mut c = *c;
+                    c.account_id = acc.id.clone();
+                    crate::conflict::write(&dir, &c);
+                    follow_up_conflict = true;
+                }
+                SyncRowError::Unauthorized => set_sync_trouble(Some((SESSION_ENDED.to_string(), true))),
+                SyncRowError::Fatal(msg) => set_sync_trouble(Some((msg, false))),
+                SyncRowError::Offline | SyncRowError::ServerDown => {}
+            }
+        }
     }
 
     // 3. Publish reminder schedule RPC, only when it differs from the last one published from here.
     if let Some(ref rev) = store.revision {
         let mut planned = Vec::new();
         for cat in &store.workspace.categories {
+            if cat.archived_at.is_some() {
+                continue;
+            }
             for list in &cat.lists {
                 for task in &list.tasks {
                     if task.done {
                         continue;
                     }
                     let Some(ref rem) = task.reminder else { continue };
-                    let Some(due) = reminder_moment_ms(&rem.date, rem.time.as_deref()) else {
+                    let Some(due) = local_reminder_moment_ms(&rem.date, rem.time.as_deref()) else {
                         continue;
                     };
                     if due <= now {
@@ -292,21 +432,21 @@ pub(crate) fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) ->
                     let tstr = rem.time.as_deref().unwrap_or("");
                     let eid = reminder_entry_id(&task.id, &rem.date, tstr);
                     let payload = serde_json::to_vec(&json!({
-                        "title": task.title,
-                        "body": task.details.chars().take(120).collect::<String>(),
+                        "title": truncate_with_ellipsis(&task.title, 120),
+                        "body": truncate_with_ellipsis(&task.details, 120),
                         "task": task.id,
                         "date": rem.date,
                         "time": tstr,
                     }))
                     .unwrap_or_default();
-                    planned.push((eid, due, payload));
+                    planned.push((due, eid, payload));
                 }
             }
         }
+        planned.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
         let fingerprint = {
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
-            rev.hash(&mut h);
             planned.hash(&mut h);
             format!("{:016x}", h.finish())
         };
@@ -314,7 +454,7 @@ pub(crate) fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) ->
         if std::fs::read_to_string(&published).ok().as_deref() != Some(fingerprint.as_str()) {
             let entries: Vec<Value> = planned
                 .iter()
-                .filter_map(|(eid, due, payload)| {
+                .filter_map(|(due, eid, payload)| {
                     seal_reminder(&ws_key, &acc.id, eid, *due, payload)
                         .ok()
                         .map(|sealed| json!({ "id": eid, "due": due, "payload": sealed }))
@@ -338,12 +478,17 @@ pub(crate) fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) ->
 
     // 4. Pictures still owed to the server.
     crate::images::upload_pending(&dir, &acc, &client, &token, &store.workspace);
-    // 5. Once a day, the picture folders are tidied against the board.
-    crate::images::collect(&dir, &acc, &client, &token, &store, &confirmed_lists, now);
+    // 5. Once a day, the picture folders are tidied against the board — only once the workspace is settled.
+    if !store.pending && !follow_up_conflict {
+        crate::images::collect(&dir, &acc, &client, &token, &store, &confirmed_lists, now);
+    }
 
     // Fold in any edits made while pictures were uploading or tidying.
     if hold(&runtime().journal).as_ref().is_some_and(|j| !j.is_empty()) {
         let _ = commit_store(&dir, &mut store);
+    }
+    if follow_up_conflict {
+        return ok_board_response(&dir, &store, Some(&acc), "conflict");
     }
     // "Synced" only once this device's changes are in the cloud.
     ok_board_response(&dir, &store, Some(&acc), if store.pending { "pending" } else { "synced" })
@@ -416,14 +561,25 @@ pub(crate) fn sync_workspace_row(
     fn row_error(e: HttpError) -> SyncRowError {
         match e {
             HttpError::Unreachable(_) => SyncRowError::Offline,
-            HttpError::Status { status: 500..=599, .. } => SyncRowError::ServerDown,
+            HttpError::Status { status: 429 | 500..=599, .. } => SyncRowError::ServerDown,
             HttpError::Status { status: 401, .. } => SyncRowError::Unauthorized,
-            HttpError::Status { status, body } => SyncRowError::Fatal(format!("Sync error ({status}): {body}")),
+            HttpError::Status { status, body } => {
+                if body.contains("23514") || body.contains("noticas_workspaces_ciphertext_size") {
+                    SyncRowError::Fatal("This workspace is too large to sync. Delete some completed tasks or old items in Recently Deleted.".to_string())
+                } else {
+                    SyncRowError::Fatal(format!("Sync error ({status})."))
+                }
+            }
         }
     }
 
-    fn cant_encrypt() -> SyncRowError {
-        SyncRowError::Fatal("Your changes couldn’t be encrypted, so they stay on this device for now.".to_string())
+    fn encrypt_err(e: noticas_core::error::CoreError) -> SyncRowError {
+        match e {
+            noticas_core::error::CoreError::WorkspaceLimit(_) => {
+                SyncRowError::Fatal("This workspace is too large to sync. Delete some completed tasks or old items in Recently Deleted.".to_string())
+            }
+            _ => SyncRowError::Fatal("Your changes couldn’t be encrypted, so they stay on this device for now.".to_string()),
+        }
     }
 
     // Saving loses to another device's save at most a few times in a row; then the next sync tries again.
@@ -441,13 +597,26 @@ pub(crate) fn sync_workspace_row(
                 if !store.pending {
                     return Ok(());
                 }
+                // Recover missing merge base before attempting PATCH so a lost race can still auto-merge.
+                if store.base.is_none() {
+                    if let Ok(Some(row)) = client.get_workspace_row(token, &acc.id) {
+                        let rrev = row.get("revision").and_then(|v| v.as_str()).unwrap_or("");
+                        let rct = row.get("ciphertext").and_then(|v| v.as_str()).unwrap_or("");
+                        if rrev == crev {
+                            if let Ok((bws, bgen)) = decrypt_workspace_snapshot(ws_key, &acc.id, rrev, rct) {
+                                store.base = Some(SyncBase { revision: rrev.to_string(), workspace: bws });
+                                store.generation = store.generation.max(bgen);
+                            }
+                        }
+                    }
+                }
                 let mut local_split = split_board(&store.workspace).0;
                 stamp_version(&mut local_split);
                 let crev = crev.to_string();
                 let new_rev = random_uuid();
                 let next_gen = store.generation + 1;
-                if let Ok(ct) = encrypt_workspace(ws_key, &acc.id, &new_rev, &local_split, next_gen) {
-                    match client.update_workspace_row(token, &acc.id, &crev, &new_rev, &ct) {
+                match encrypt_workspace(ws_key, &acc.id, &new_rev, &local_split, next_gen) {
+                    Ok(ct) => match client.update_workspace_row(token, &acc.id, &crev, &new_rev, &ct) {
                         Ok(true) => {
                             let mut to_upload = local_split;
                             carry_shared_contents(&store.workspace, &mut to_upload);
@@ -462,9 +631,8 @@ pub(crate) fn sync_workspace_row(
                         // Another device saved in between: the full round below merges with its copy.
                         Ok(false) => {}
                         Err(e) => return Err(row_error(e)),
-                    }
-                } else {
-                    return Err(cant_encrypt());
+                    },
+                    Err(e) => return Err(encrypt_err(e)),
                 }
             }
         }
@@ -473,11 +641,16 @@ pub(crate) fn sync_workspace_row(
 
         match cloud_row {
             None => {
+                if store.revision.is_some() {
+                    return Err(SyncRowError::Fatal(
+                        "The synced workspace is missing from the cloud. Export this device's copy to keep it safe.".to_string(),
+                    ));
+                }
                 let mut split_ws = split_board(&store.workspace).0;
                 stamp_version(&mut split_ws);
                 let new_rev = random_uuid();
                 let next_gen = store.generation + 1;
-                let ct = encrypt_workspace(ws_key, &acc.id, &new_rev, &split_ws, next_gen).map_err(|_| cant_encrypt())?;
+                let ct = encrypt_workspace(ws_key, &acc.id, &new_rev, &split_ws, next_gen).map_err(encrypt_err)?;
                 match client.insert_workspace_row(token, &acc.id, &new_rev, &ct) {
                     Ok(_) => {
                         store.revision = Some(new_rev);
@@ -533,7 +706,20 @@ pub(crate) fn sync_workspace_row(
                             _ => None,
                         };
                         match outcome {
-                            Some(MergeOutcome::Merged(m)) => m,
+                            Some(MergeOutcome::Merged(m)) => {
+                                if same_workspace_contents(&m, &cws) {
+                                    let mut applied = cws;
+                                    carry_shared_contents(&store.workspace, &mut applied);
+                                    keep_choice(&store.workspace, &mut applied);
+                                    store.workspace = applied;
+                                    store.revision = Some(crev);
+                                    store.generation = store.generation.max(cgen);
+                                    store.pending = false;
+                                    store.base = None;
+                                    return Ok(());
+                                }
+                                m
+                            }
                             other => {
                                 let (issues, limit) = match &other {
                                     Some(MergeOutcome::Issues(i)) => (Some(i.iter().map(crate::conflict::Issue::from).collect()), None),
@@ -558,7 +744,7 @@ pub(crate) fn sync_workspace_row(
                     };
                     let new_rev = random_uuid();
                     let next_gen = store.generation.max(cgen) + 1;
-                    let ct = encrypt_workspace(ws_key, &acc.id, &new_rev, &to_upload, next_gen).map_err(|_| cant_encrypt())?;
+                    let ct = encrypt_workspace(ws_key, &acc.id, &new_rev, &to_upload, next_gen).map_err(encrypt_err)?;
                     match client.update_workspace_row(token, &acc.id, &crev, &new_rev, &ct) {
                         Ok(true) => {
                             let mut to_upload = to_upload;
@@ -620,20 +806,32 @@ pub(crate) fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: 
         let Some(trimmed) = noticas_core::crypto::account_name(raw_name) else {
             return err_json("Use a name of up to 50 characters, without links, email addresses or phone numbers.");
         };
-        if let Err(e) = client.update_user(&token, &json!({ "data": { "noticas_name": trimmed } })) {
-            if e.is_unreachable() {
-                return err_json("Connect to the internet to save your name.");
-            }
-            return err_json("Couldn’t save your name. Try again.");
-        }
-        let _ = update_account(&dir, &mut acc, |a| {
-            if let Some(user_obj) = a.session.get_mut("user").and_then(|v| v.as_object_mut()) {
-                let meta = user_obj.entry("user_metadata").or_insert_with(|| json!({}));
-                if let Some(m) = meta.as_object_mut() {
-                    m.insert("noticas_name".to_string(), Value::String(trimmed.clone()));
+        let current_name = acc
+            .session
+            .get("user")
+            .and_then(|u| u.get("user_metadata"))
+            .and_then(|m| m.get("noticas_name"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        if trimmed != current_name {
+            if let Err(e) = client.update_user(&token, &json!({ "data": { "noticas_name": trimmed } })) {
+                if e.is_unreachable() {
+                    return err_json("Connect to the internet to save your name.");
                 }
+                if matches!(&e, HttpError::Status { status: 429, .. }) {
+                    return err_json("Too many requests. Wait a moment and try again.");
+                }
+                return err_json("Couldn’t save your name. Try again.");
             }
-        });
+            let _ = update_account(&dir, &mut acc, |a| {
+                if let Some(user_obj) = a.session.get_mut("user").and_then(|v| v.as_object_mut()) {
+                    let meta = user_obj.entry("user_metadata").or_insert_with(|| json!({}));
+                    if let Some(m) = meta.as_object_mut() {
+                        m.insert("noticas_name".to_string(), Value::String(trimmed.clone()));
+                    }
+                }
+            });
+        }
         let store = read_local_store_locked(&dir).unwrap_or_else(|| LocalStore {
             workspace: initial_state(Some(&acc.id)),
             revision: None,
@@ -655,10 +853,23 @@ pub(crate) fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: 
         }
         let pw_email = password_email_of(&acc);
         let old_derived = derive_account_keys(&pw_email, current_pw);
-        if let Err(e) = client.sign_in_with_password(&pw_email, &old_derived.credential) {
-            if e.is_unreachable() {
-                return err_json("Couldn’t change your password. Check your connection and try again.");
+        let reauth = match client.sign_in_with_password(&pw_email, &old_derived.credential) {
+            Ok(s) => s,
+            Err(e) => {
+                if e.is_unreachable() {
+                    return err_json("Couldn’t change your password. Check your connection and try again.");
+                }
+                if matches!(&e, HttpError::Status { status: 429, .. }) {
+                    return err_json("Too many requests. Wait a moment and try again.");
+                }
+                return err_json("Incorrect password.");
             }
+        };
+        let reauth_uid = reauth.get("user").and_then(|u| u.get("id")).and_then(|v| v.as_str());
+        if let Some(rtok) = reauth.get("access_token").and_then(|v| v.as_str()) {
+            let _ = client.sign_out(rtok);
+        }
+        if reauth_uid != Some(acc.id.as_str()) {
             return err_json("Incorrect password.");
         }
         let address = normalize_account_email(&acc.email);
@@ -668,15 +879,27 @@ pub(crate) fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: 
             Ok(s) => s,
             Err(e) => return err_json(&e.to_string()),
         };
-        if client.update_user(
+        if let Err(e) = client.update_user(
             &token,
             &json!({
                 "password": new_derived.credential,
                 "current_password": old_derived.credential,
                 "data": { "noticas_password_key": new_sealed, "noticas_password_email": address }
             }),
-        ).is_err() {
-            return err_json("Couldn’t change your password. Check your connection and try again.");
+        ) {
+            if matches!(&e, HttpError::Status { status: 429, .. }) {
+                return err_json("Too many requests. Wait a moment and try again.");
+            }
+            let code = e.json_body().and_then(|j| {
+                j.get("error_code").or_else(|| j.get("code")).and_then(|v| v.as_str()).map(str::to_string)
+            });
+            return err_json(match code.as_deref() {
+                Some("current_password_invalid") => "Incorrect password.",
+                Some("same_password") => "Choose a different password from your current one.",
+                Some("weak_password") => "That password is too weak. Choose a stronger one.",
+                Some("session_not_found" | "session_expired") => "Sign in again before changing your password.",
+                _ => "Couldn’t change your password. Check your connection and try again.",
+            });
         }
         if let Ok(fresh) = client.sign_in_with_password(&address, &new_derived.credential) {
             let _ = update_account(&dir, &mut acc, |a| a.session = fresh.clone());
@@ -698,8 +921,20 @@ pub(crate) fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: 
     }
     if kind == "recovery_save" {
         let envelope = action.get("envelope").and_then(|v| v.as_str()).unwrap_or("");
+        let has_previous = action.get("previous").is_some();
+        if has_previous {
+            let previous = action.get("previous").and_then(|v| v.as_str());
+            return match client.save_recovery_code_cas(&token, &acc.id, envelope, previous) {
+                Ok(true) => json!({ "ok": true }).to_string(),
+                Ok(false) => err_json("Another device changed your recovery code. Close this dialog and create a new one."),
+                Err(_) => err_json("Couldn’t save your recovery code. Check your connection and try again."),
+            };
+        }
         return match client.save_recovery_code(&token, &acc.id, envelope) {
             Ok(()) => json!({ "ok": true }).to_string(),
+            Err(HttpError::Status { status: 409, .. }) => {
+                err_json("Another device changed your recovery code. Close this dialog and create a new one.")
+            }
             Err(_) => err_json("Couldn’t save your recovery code. Check your connection and try again."),
         };
     }
@@ -727,10 +962,23 @@ pub(crate) fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: 
         }
         let pw_email = password_email_of(&acc);
         let derived = derive_account_keys(&pw_email, password);
-        if let Err(e) = client.sign_in_with_password(&pw_email, &derived.credential) {
-            if e.is_unreachable() {
-                return err_json("Couldn’t change your email. Check your connection and try again.");
+        let reauth = match client.sign_in_with_password(&pw_email, &derived.credential) {
+            Ok(s) => s,
+            Err(e) => {
+                if e.is_unreachable() {
+                    return err_json("Couldn’t change your email. Check your connection and try again.");
+                }
+                if matches!(&e, HttpError::Status { status: 429, .. }) {
+                    return err_json("Too many requests. Wait a moment and try again.");
+                }
+                return err_json("Incorrect password.");
             }
+        };
+        let reauth_uid = reauth.get("user").and_then(|u| u.get("id")).and_then(|v| v.as_str());
+        if let Some(rtok) = reauth.get("access_token").and_then(|v| v.as_str()) {
+            let _ = client.sign_out(rtok);
+        }
+        if reauth_uid != Some(acc.id.as_str()) {
             return err_json("Incorrect password.");
         }
         let next_derived = derive_account_keys(&next, password);
@@ -780,8 +1028,12 @@ pub(crate) fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: 
         }
         let user = match client.get_user(&token) {
             Ok(u) => u,
+            Err(e) if e.is_unreachable() => return answer(&pending, Some("Couldn’t change your email. Check your connection and try again.")),
             Err(_) => return answer(&pending, Some("Sign in again before changing your email.")),
         };
+        if user.get("id").and_then(|v| v.as_str()) != Some(acc.id.as_str()) {
+            return answer(&pending, Some("Sign in again before changing your email."));
+        }
         if user.get("email").and_then(|v| v.as_str()).map(normalize_account_email).as_deref() != Some(next.as_str()) {
             return answer(&pending, Some("Couldn’t change your email. Check your connection and try again."));
         }
@@ -809,14 +1061,21 @@ pub(crate) fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: 
         let password = action.get("password").and_then(|v| v.as_str()).unwrap_or("");
         let user = match client.get_user(&token) {
             Ok(u) => u,
+            Err(e) if e.is_unreachable() => return err_json("Couldn’t change your email. Check your connection and try again."),
             Err(_) => return err_json("Sign in again before changing your email."),
         };
+        if user.get("id").and_then(|v| v.as_str()) != Some(acc.id.as_str()) {
+            return err_json("Sign in again before changing your email.");
+        }
         let email = user.get("email").and_then(|v| v.as_str()).map(normalize_account_email).unwrap_or_default();
         let meta = user.get("user_metadata");
         let previous = meta.and_then(|m| m.get("noticas_password_email")).and_then(|v| v.as_str())
             .map(normalize_account_email).unwrap_or_else(|| email.clone());
         if previous == email {
-            return json!({ "ok": true }).to_string();
+            if !email.is_empty() && email != acc.email {
+                let _ = update_account(&dir, &mut acc, |a| a.email = email.clone());
+            }
+            return json!({ "ok": true, "email": email }).to_string();
         }
         let derived = derive_account_keys(&previous, password);
         let envelope = meta.and_then(|m| m.get("noticas_password_key")).and_then(|v| v.as_str()).unwrap_or("");
@@ -862,18 +1121,24 @@ pub(crate) fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: 
         let fresh = match client.sign_in_with_password(&pw_email, &derived.credential) {
             Ok(s) => s,
             Err(e) if e.is_unreachable() => return err_json("Couldn’t delete your account. Check your connection and try again."),
+            Err(HttpError::Status { status: 429, .. }) => return err_json("Too many requests. Wait a moment and try again."),
             Err(_) => return err_json("Incorrect password."),
         };
-        let fresh_tok = fresh
-            .get("access_token")
-            .and_then(|v| v.as_str())
-            .unwrap_or(&token);
+        let fresh_tok = fresh.get("access_token").and_then(|v| v.as_str()).unwrap_or("");
+        let fresh_uid = fresh.get("user").and_then(|u| u.get("id")).and_then(|v| v.as_str());
+        if fresh_tok.is_empty() || fresh_uid != Some(acc.id.as_str()) {
+            if !fresh_tok.is_empty() {
+                let _ = client.sign_out(fresh_tok);
+            }
+            return err_json("Incorrect password.");
+        }
         match client.invoke_function(fresh_tok, "delete-account", &json!({})) {
             Ok(resp) if resp.get("deleted").and_then(|v| v.as_bool()) == Some(true) => {
                 let _store = hold(&runtime().store_lock);
                 crate::conflict::clear(&dir, &acc.id);
                 crate::conflict::clear(&dir, "");
                 remove_kept_paths(&kept_paths(&dir, &acc.id));
+                let _ = fs::remove_file(dir.join(format!("recoveries-{}.json", acc.id)));
                 let _ = fs::remove_file(dir.join("account.json"));
                 let _ = fs::remove_file(dir.join("workspace.json"));
                 let _ = fs::remove_file(dir.join("sync_base.json"));
@@ -881,15 +1146,34 @@ pub(crate) fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: 
                 let _ = fs::remove_file(dir.join("reminders_published"));
                 crate::images::forget(&dir);
                 let _ = fs::remove_dir_all(dir.join("images"));
-                set_local_unreadable(None);
-                set_sync_trouble(None);
-                runtime().set_newer_cloud(None);
+                runtime().reset_for_account_exit(&dir);
                 return json!({ "ok": true, "signedIn": false }).to_string();
             }
-            Ok(_) => return err_json("Could not delete account. Please try again."),
-            Err(e) => return err_json(&format!("Could not delete account: {e:?}")),
+            Ok(_) => {
+                let _ = client.sign_out(fresh_tok);
+                return err_json("Could not delete account. Please try again.");
+            }
+            Err(e) => {
+                let _ = client.sign_out(fresh_tok);
+                if e.is_unreachable() {
+                    return err_json("Couldn’t delete your account. Check your connection and try again.");
+                }
+                if let HttpError::Status { status: 403, .. } = &e {
+                    let code = e.json_body().and_then(|j| {
+                        j.get("code").or_else(|| j.get("error_code")).and_then(|v| v.as_str()).map(str::to_string)
+                    });
+                    if code.as_deref() == Some("password_changed_recently") {
+                        return err_json("You changed your password recently. Wait a moment before deleting your account.");
+                    }
+                }
+                if matches!(&e, HttpError::Status { status: 401 | 403, .. }) {
+                    return err_json("Sign in again before deleting your account.");
+                }
+                return err_json("Could not delete account. Please try again.");
+            }
         }
     }
+    let _ = ensure_account_key_pairs(&dir, &client, &token, &mut acc, &ws_key);
     let _round = begin_long();
     let mut store = read_for_long(&dir).unwrap_or_else(|| LocalStore {
         workspace: initial_state(Some(&acc.id)),
@@ -901,7 +1185,14 @@ pub(crate) fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: 
         shared_categories: HashMap::new(),
         stamp: Default::default(),
     });
-    let res = crate::sharing::execute_share_action(&dir, &acc, &ws_key, &client, &token, &mut store, &action);
+    let mut res = crate::sharing::execute_share_action(&dir, &acc, &ws_key, &client, &token, &mut store, &action);
+    // Retry once with a freshly refreshed token if the session was rejected as expired.
+    if res.contains("Session expired") || res.contains("401") {
+        if let Ok(fresh_token) = valid_token(&dir, &client, &mut acc, true) {
+            let _ = ensure_account_key_pairs(&dir, &client, &fresh_token, &mut acc, &ws_key);
+            res = crate::sharing::execute_share_action(&dir, &acc, &ws_key, &client, &fresh_token, &mut store, &action);
+        }
+    }
     let action_ok = serde_json::from_str::<Value>(&res)
         .ok()
         .and_then(|v| v.get("ok").and_then(|b| b.as_bool()))
@@ -943,6 +1234,7 @@ pub(crate) fn export_backup_impl(storage_dir: &str, supabase_url: &str, pub_key:
                 ws.categories[0].name = "Recovery copies".to_string();
                 ws.categories[0].lists = vec![list];
                 ws.trash.clear();
+                stamp_version(&mut ws);
                 ws
             }
             _ => return Vec::new(),

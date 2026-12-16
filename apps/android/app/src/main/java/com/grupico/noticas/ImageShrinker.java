@@ -3,6 +3,8 @@ package com.grupico.noticas;
 import android.content.ContentResolver;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Matrix;
 import android.net.Uri;
 
@@ -13,12 +15,14 @@ import java.io.IOException;
 import java.io.InputStream;
 
 /**
- * Decodes, EXIF-orients, downscales (max 1600px on longest edge), and re-encodes images to JPEG @ 82% quality
- * to match the Web client's image attachment contract while keeping RAM usage bounded.
+ * Decodes, EXIF-orients, composites transparency onto white, downscales (max 1600px on longest edge),
+ * and re-encodes images to JPEG <= 1,000,000 bytes (matching Web's image-shrink.js).
  */
 final class ImageShrinker {
     private static final int MAX_EDGE = 1600;
-    private static final int JPEG_QUALITY = 82;
+    static final int MAX_IMAGE_BYTES = 1_000_000;
+    private static final int[] QUALITIES = { 85, 70, 50 };
+    private static final int MAX_SCALE_PASSES = 6;
 
     static final class Shrunk {
         final byte[] jpeg;
@@ -72,22 +76,51 @@ final class ImageShrinker {
         Bitmap oriented = applyOrientation(bmp, orientation);
         if (oriented != bmp) bmp.recycle();
 
-        int maxDim = Math.max(oriented.getWidth(), oriented.getHeight());
-        Bitmap finalBmp = oriented;
-        if (maxDim > MAX_EDGE) {
-            float scale = (float) MAX_EDGE / maxDim;
-            int nw = Math.max(1, Math.round(oriented.getWidth() * scale));
-            int nh = Math.max(1, Math.round(oriented.getHeight() * scale));
-            finalBmp = Bitmap.createScaledBitmap(oriented, nw, nh, true);
-            if (finalBmp != oriented) oriented.recycle();
+        try {
+            return shrinkBitmap(oriented);
+        } finally {
+            oriented.recycle();
         }
+    }
 
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        finalBmp.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out);
-        int outW = finalBmp.getWidth();
-        int outH = finalBmp.getHeight();
-        finalBmp.recycle();
-        return new Shrunk(out.toByteArray(), outW, outH);
+    /** Scales, flattens alpha onto white, and compresses a bitmap to JPEG <= MAX_IMAGE_BYTES. Does not recycle {@code src}. */
+    static Shrunk shrinkBitmap(Bitmap src) throws IOException {
+        int srcW = src.getWidth();
+        int srcH = src.getHeight();
+        if (srcW <= 0 || srcH <= 0) throw new IOException("Unsupported image");
+
+        float scale = Math.min(1f, (float) MAX_EDGE / Math.max(srcW, srcH));
+        for (int pass = 0; pass < MAX_SCALE_PASSES; pass++) {
+            int nw = Math.max(1, Math.round(srcW * scale));
+            int nh = Math.max(1, Math.round(srcH * scale));
+            Bitmap candidate;
+            if (src.hasAlpha()) {
+                candidate = Bitmap.createBitmap(nw, nh, Bitmap.Config.ARGB_8888);
+                Canvas canvas = new Canvas(candidate);
+                canvas.drawColor(Color.WHITE);
+                Bitmap scaled = (nw == srcW && nh == srcH) ? src : Bitmap.createScaledBitmap(src, nw, nh, true);
+                canvas.drawBitmap(scaled, 0, 0, null);
+                if (scaled != src) scaled.recycle();
+            } else if (nw == srcW && nh == srcH) {
+                candidate = src;
+            } else {
+                candidate = Bitmap.createScaledBitmap(src, nw, nh, true);
+            }
+            try {
+                for (int quality : QUALITIES) {
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    candidate.compress(Bitmap.CompressFormat.JPEG, quality, out);
+                    byte[] bytes = out.toByteArray();
+                    if (bytes.length <= MAX_IMAGE_BYTES) {
+                        return new Shrunk(bytes, nw, nh);
+                    }
+                }
+            } finally {
+                if (candidate != src) candidate.recycle();
+            }
+            scale *= 0.7f;
+        }
+        throw new IOException("Image could not be shrunk under 1 MB");
     }
 
     private static Bitmap applyOrientation(Bitmap bmp, int orientation) {
@@ -107,6 +140,14 @@ final class ImageShrinker {
                 break;
             case ExifInterface.ORIENTATION_FLIP_VERTICAL:
                 m.postScale(1, -1);
+                break;
+            case ExifInterface.ORIENTATION_TRANSPOSE:
+                m.postRotate(90);
+                m.postScale(-1, 1);
+                break;
+            case ExifInterface.ORIENTATION_TRANSVERSE:
+                m.postRotate(270);
+                m.postScale(-1, 1);
                 break;
             default:
                 return bmp;

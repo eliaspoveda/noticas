@@ -748,7 +748,12 @@ pub fn extract_zip_entry(bytes: &[u8], entry: &ZipEntryInfo, max_bytes: usize) -
         .ok_or_else(|| CoreError::Zip("Truncated ZIP entry data.".to_string()))?;
 
     let plain = match entry.method {
-        0 => comp.to_vec(),
+        0 => {
+            if entry.compressed_size > max_bytes {
+                return Err(CoreError::Zip("ZIP entry exceeds size limit.".to_string()));
+            }
+            comp.to_vec()
+        }
         8 => {
             let mut decoder = DeflateDecoder::new(comp);
             let mut out = Vec::new();
@@ -995,7 +1000,9 @@ pub fn read_shared_backup_lists(value: Option<&Value>) -> Vec<Value> {
             unavailable: None,
             ..Default::default()
         };
-        if !crate::model::validate_list(&list, &mut HashSet::new()) {
+        if list.tasks.len() > crate::model::LIST_ITEM_LIMIT
+            || !crate::model::validate_list(&list, &mut HashSet::new())
+        {
             continue;
         }
         let mut clean = Map::new();

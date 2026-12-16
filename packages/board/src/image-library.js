@@ -253,7 +253,7 @@ export function createImageLibrary({
     if (pendingKnown && !hasPending && !readCopies().length) return;
     if (uploading) { again = true; return; }
     uploading = true;
-    let sent = false;
+    let sentOwn = false;
     try {
       do {
         again = false;
@@ -303,9 +303,12 @@ export function createImageLibrary({
           }
           await store.setPending(known.image.id, false);
           remainingPending--;
-          sent = true;
           setWaiting(waiting - 1);
-          if (known.folders.includes('')) toldFull = false;
+          if (known.folders.includes('')) {
+            sentOwn = true;
+            toldFull = false;
+          }
+          if (known.folders.some(folder => folder !== '')) toldSharedFull = false;
         }
         for (const copy of readyCopies) {
           const known = referenced.get(copy.id);
@@ -320,7 +323,12 @@ export function createImageLibrary({
             continue;
           }
           writeCopies(readCopies().filter(each => each.id !== copy.id || each.folder !== copy.folder));
-          sent = true;
+          if (copy.folder === '') {
+            sentOwn = true;
+            toldFull = false;
+          } else {
+            toldSharedFull = false;
+          }
           setWaiting(Math.max(0, waiting - 1));
         }
         if (!again) {
@@ -334,7 +342,7 @@ export function createImageLibrary({
     } finally {
       uploading = false;
     }
-    if (sent) await checkNearlyFull();
+    if (sentOwn) await checkNearlyFull();
   }
 
   /**

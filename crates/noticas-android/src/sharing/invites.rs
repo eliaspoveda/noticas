@@ -779,10 +779,28 @@ pub(super) fn handle_remove_list_member(
             }
         }
         store.pending = true;
-    } else if let Err(e) =
-        rotate_shared_list_key(&ctx.remote(), store, sid, &[member_id.to_string()])
-    {
-        return err_json(&e);
+    } else {
+        // Persist `removing` on the member record before rotating so upkeep finishes if interrupted.
+        if let Some(lm) = find_list_by_shared_id_mut(&mut store.workspace, sid) {
+            if let Some(mut cur_pin) = list_pin(lm) {
+                if let Some(ref mut arr) = cur_pin.members {
+                    for entry in arr.iter_mut() {
+                        if entry.get("id").and_then(|v| v.as_str()) == Some(member_id) {
+                            if let Some(obj) = entry.as_object_mut() {
+                                obj.insert("removing".to_string(), json!(ctx.now));
+                            }
+                        }
+                    }
+                }
+                lm.shared = Some(cur_pin.to_value());
+                store.pending = true;
+            }
+        }
+        if let Err(e) =
+            rotate_shared_list_key(&ctx.remote(), store, sid, &[member_id.to_string()])
+        {
+            return err_json(&e);
+        }
     }
     sync_and_return_board(&session, store, &[])
 }

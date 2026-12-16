@@ -429,6 +429,7 @@ pub fn next_reminder(reminder: &Reminder, now_local_ms: i64) -> Option<Reminder>
     }
 
     let mut next_rep = repeat.clone();
+    next_rep.start = Some(start.to_string());
     if let Some(c) = next_rep.count {
         next_rep.count = Some(c - 1);
     }

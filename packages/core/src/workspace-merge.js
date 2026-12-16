@@ -3,7 +3,21 @@ import { nextReminder } from './reminders.js';
 import { trustedStamp } from './trusted-time.js';
 import { WorkspaceLimitError } from './workspace-backup.js';
 
-const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+function same(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!same(a[i], b[i])) return false;
+    return true;
+  }
+  const aKeys = Object.keys(a).filter(k => a[k] !== undefined);
+  const bKeys = Object.keys(b).filter(k => b[k] !== undefined);
+  if (aKeys.length !== bKeys.length) return false;
+  for (const k of aKeys) if (!Object.hasOwn(b, k) || !same(a[k], b[k])) return false;
+  return true;
+}
 // A note may have no title; then the first line of its text names it.
 const name = item => item.name ?? itemName(item);
 // The times a note keeps, and when a category was archived. When both devices changed one, the later time stands and
@@ -523,8 +537,16 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
     const categoryId = records.get(entry.listId)?.parent ?? trash.get(entry.listId)?.categoryId;
     return categoryId ? { ...entry, categoryId } : entry;
   });
+  const knownTopKeys = new Set(['version', 'categories', 'selectedId', 'trash', 'haptics']);
+  const extraTop = {};
+  for (const key of new Set([...Object.keys(device), ...Object.keys(cloud)])) {
+    if (knownTopKeys.has(key)) continue;
+    const mergedExtra = settle(base?.[key], device[key], cloud[key]);
+    if (mergedExtra !== undefined) extraTop[key] = mergedExtra;
+  }
   const workspace = {
-    ...device,
+    ...extraTop,
+    version: device.version,
     categories,
     selectedId: records.has(device.selectedId) ? device.selectedId : categories[0]?.id ?? null,
     trash: positionUndoEntries(undoEntries, mergedOrders, original, trashMaps[1], trashMaps[2]),

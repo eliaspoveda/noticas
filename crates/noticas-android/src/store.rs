@@ -194,13 +194,18 @@ pub(crate) fn read_account(dir: &Path) -> Option<AccountState> {
             }
         }
     }
-    let acc = if stamp.is_some() {
+    let acc: Option<AccountState> = if stamp.is_some() {
         fs::read_to_string(&p)
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
     } else {
         None
     };
+    if let Some(ref a) = acc {
+        if let Some(tok) = a.session.get("access_token").and_then(|v| v.as_str()) {
+            noticas_core::crypto::trust_session_token(tok);
+        }
+    }
     let mut cguard = hold(&runtime().account_cache);
     let map = cguard.get_or_insert_with(HashMap::new);
     if !map.contains_key(dir) && map.len() >= MAX_CACHED_STORES {
@@ -1026,7 +1031,7 @@ pub(crate) fn open_local_impl(storage_dir: &str, demo_mode: bool) -> String {
                 workspace: ws,
                 revision: None,
                 generation: 0,
-                pending: acc.is_some() && local_unreadable().is_none(),
+                pending: false,
                 base: None,
                 shared_lists: HashMap::new(),
                 shared_categories: HashMap::new(),
@@ -1102,7 +1107,7 @@ pub(crate) fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64)
     if kind_of == "category.select" {
         if let Some(existing) = read_local_store_arc(&dir) {
             if existing.workspace.trash.is_empty()
-                && existing.workspace.version == noticas_core::model::WORKSPACE_VERSION
+                && (1..=noticas_core::model::WORKSPACE_VERSION).contains(&existing.workspace.version)
             {
                 let target_id = action.get("id").and_then(|v| v.as_str());
                 let valid_target = target_id
@@ -1223,6 +1228,13 @@ pub(crate) fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64)
         return ok_board_response(&dir, &store, acc.as_ref(), "pending");
     }
     stamp_replay_ids(&store.workspace, &mut action);
+    if action.get("type").and_then(|v| v.as_str()) == Some("task.toggle")
+        && action.get("localNowMs").is_none()
+    {
+        if let Some(obj) = action.as_object_mut() {
+            obj.insert("localNowMs".to_string(), Value::Number(crate::sync::local_wall_clock_ms(now).into()));
+        }
+    }
     let kind = action.get("type").and_then(|v| v.as_str()).unwrap_or("");
     let next_ws = match transition(&store.workspace, &action, now) {
         Ok(w) => w,
@@ -1292,22 +1304,48 @@ pub(crate) fn apply_reminder_action_impl(storage_dir: &str, action_type: &str, t
         return err_json("No workspace on device.");
     };
     let now = if now_ms > 0 { now_ms } else { now_unix_ms() };
-    let act = if action_type == "done" {
-        let already_done = store
-            .workspace
-            .categories
-            .iter()
-            .flat_map(|c| c.lists.iter())
-            .flat_map(|l| l.tasks.iter())
-            .find(|t| t.id == task_id)
-            .is_some_and(|t| t.done);
-        if already_done {
+    let parts: Vec<&str> = action_type.split('|').collect();
+    let kind = parts.first().copied().unwrap_or(action_type);
+    let current_task = store
+        .workspace
+        .categories
+        .iter()
+        .flat_map(|c| c.lists.iter())
+        .flat_map(|l| l.tasks.iter())
+        .find(|t| t.id == task_id);
+
+    // Optional stale-reminder guard: "done|expDate|expTime" or "later|nextDate|nextTime|expDate|expTime"
+    let expected = if kind == "done" && parts.len() >= 3 {
+        Some((parts[1], parts[2]))
+    } else if kind == "later" && parts.len() >= 5 {
+        Some((parts[3], parts[4]))
+    } else {
+        None
+    };
+    if let Some((exp_date, exp_time)) = expected {
+        if !exp_date.is_empty() {
+            let matches_current = current_task
+                .and_then(|t| t.reminder.as_ref())
+                .is_some_and(|r| r.date == exp_date && r.time.as_deref().unwrap_or("") == exp_time);
+            if !matches_current {
+                return ok_board_response(&dir, &store, read_account(&dir).as_ref(), "local");
+            }
+        }
+    }
+
+    let act = if kind == "done" {
+        if current_task.is_some_and(|t| t.done) {
             return ok_board_response(&dir, &store, read_account(&dir).as_ref(), "local");
         }
         json!({ "type": "task.toggle", "id": task_id })
+    } else if kind == "later" && parts.len() >= 3 && !parts[1].is_empty() {
+        let next_date = parts[1].to_string();
+        let next_time = if parts[2].is_empty() { Value::Null } else { Value::String(parts[2].to_string()) };
+        json!({ "type": "task.later", "id": task_id, "date": next_date, "time": next_time })
     } else {
-        // Later today (+3 hours on the hour up to 21:00) else tomorrow at 09:00
-        let (y, m, d, h, _, _) = epoch_ms_to_ymd_hm(now);
+        // Fallback when caller did not provide local date/time: compute +3h up to 21:00 else tomorrow 09:00 in local time.
+        let local_now = crate::sync::local_wall_clock_ms(now);
+        let (y, m, d, h, _, _) = epoch_ms_to_ymd_hm(local_now);
         let today = format!("{y:04}-{m:02}-{d:02}");
         let later_hour = h + 3;
         let (next_date, next_time) = if later_hour <= 21 {
@@ -1552,15 +1590,32 @@ pub(crate) fn load_image_impl(
         if let Some(mut acc) = read_account(&dir) {
             let client = SupabaseClient::new(supabase_url, pub_key);
             if let Ok(token) = ensure_valid_token(&dir, &client, &mut acc) {
-                let folder = if list_shared_id.is_empty() {
-                    acc.id.as_str()
+                let primary = if list_shared_id.is_empty() {
+                    acc.id.clone()
                 } else {
-                    list_shared_id
+                    list_shared_id.to_string()
                 };
-                if let Ok(Some(enc)) = client.download_image(&token, folder, &img.id) {
-                    let _ = write_atomic(&local_path, &enc);
-                    if let Ok(plain) = decrypt_image(&img, &enc) {
-                        return plain;
+                let mut candidates = vec![primary];
+                if let Some(store) = read_local_store_locked(&dir) {
+                    let on_board = crate::images::placed(&store.workspace);
+                    if let Some((_, folders)) = on_board.get(&img.id) {
+                        for f in folders {
+                            let remote_folder = if f.is_empty() { acc.id.clone() } else { f.clone() };
+                            if !candidates.contains(&remote_folder) {
+                                candidates.push(remote_folder);
+                            }
+                        }
+                    }
+                }
+                if !candidates.contains(&acc.id) {
+                    candidates.push(acc.id.clone());
+                }
+                for folder in &candidates {
+                    if let Ok(Some(enc)) = client.download_image(&token, folder, &img.id) {
+                        if let Ok(plain) = decrypt_image(&img, &enc) {
+                            let _ = write_atomic(&local_path, &enc);
+                            return plain;
+                        }
                     }
                 }
             }
@@ -1595,6 +1650,7 @@ pub(crate) fn backup_summary_impl(bytes: &[u8]) -> String {
                     }
                 }
             }
+            let total_images = noticas_core::backup::backup_images(&restored.workspace, &restored.shared).len();
             serde_json::json!({
                 "ok": true,
                 "categories": restored.workspace.categories.len(),
@@ -1602,6 +1658,7 @@ pub(crate) fn backup_summary_impl(bytes: &[u8]) -> String {
                 "tasks": tasks,
                 "notes": notes,
                 "shared": restored.shared.len(),
+                "images": total_images,
                 "pictures": restored.pictures.len(),
             })
             .to_string()

@@ -625,9 +625,9 @@ export const phrases = {
   categoryDeletedTitle: category => `Recently deleted in “${category}”`,
   categoryRestored: list => `“${list}” is back.`,
   moveIntoSharedCategoryTitle: (names, category) => names.length === 1 ? `Share “${names[0]}” with “${category}”?` : `Share ${names.length} lists with “${category}”?`,
-  betweenSharedCategories: (names, to) => names.length === 1
-    ? `“${names[0]}” can’t go straight from one shared category to another. Move it to a category of your own first, then into “${to}”.`
-    : `These lists can’t go straight from one shared category to another. Move them to a category of your own first, then into “${to}”.`,
+  moveBetweenSharedCategoriesTitle: (names, from, to) => names.length === 1 ? `Move “${names[0]}” from “${from}” to “${to}”?` : `Move ${names.length} lists from “${from}” to “${to}”?`,
+  moveBetweenSharedCategoriesBody: (count, from, to) => `Everyone in “${to}” will be able to see and change ${count === 1 ? 'it' : 'them'}. ${count === 1 ? 'It is' : 'They are'} deleted in “${from}” for everyone in it, who can restore their copy from Recently deleted lists for 30 days. Undo can’t take this back.`,
+  movedBetweenSharedCategories: (list, from, to) => `“${list}” is now in “${to}”, where everyone it is shared with can see and change it. It was deleted in “${from}”, where the others can restore their copy from Recently deleted lists for 30 days.`,
   sharedListIntoSharedCategory: (list, to) => `“${list}” is already shared on its own, so it can’t go into “${to}”, which shares its lists with everyone in it.`,
   moveIntoSharedCategoryBody: (count, category) => `Everyone in “${category}” will be able to see and change ${count === 1 ? 'it' : 'them'}. Undo can’t take this back.`,
   moveOutOfSharedCategoryTitle: (names, category) => names.length === 1 ? `Move “${names[0]}” out of “${category}”?` : `Move ${names.length} lists out of “${category}”?`,

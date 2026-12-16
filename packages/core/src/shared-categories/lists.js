@@ -189,10 +189,11 @@ export function createCategoryLists(ctx) {
   }
 
   /**
-   * Moves a list out of a shared category into a category of this person's own: a copy of it, with its pictures,
-   * becomes their own list there, and it is deleted in the shared category, where the others find it among the
-   * deleted lists. `categoryId` is the shared category's ID, `toCategoryId` the workspace ID of the destination, and
-   * `index` where it goes there, at the end when left out.
+   * Moves a list out of a shared category into another category: a copy of it, with its pictures, becomes this
+   * person's own list there, and it is deleted in the shared category, where the others find it among the deleted
+   * lists. When the other category is shared too, the copy then goes into it as any list of their own does, once
+   * the first category has let the list go. `categoryId` is the shared category's ID, `toCategoryId` the workspace
+   * ID of the destination, and `index` where it goes there, at the end when left out.
    * @param {string} categoryId
    * @param {string} sharedId
    * @param {string} toCategoryId
@@ -203,7 +204,7 @@ export function createCategoryLists(ctx) {
     const pointer = category?.lists.find(list => list.sharedId === sharedId);
     const destination = sync.workspace.categories.find(each => each.id === toCategoryId);
     if (!pointer || !destination) throw makeError('missing');
-    if (destination.sharedCategoryId) throw makeError('missing');
+    if (destination === category) throw makeError('missing');
     if (destination.lists.length >= MAX_LISTS_PER_CATEGORY) throw makeError('category-full');
     const container = listEntry(sharedId)?.container;
     try { await container?.check({ round: {} }); } catch { /* Use local container copy if refresh is unavailable. */ }
@@ -225,21 +226,36 @@ export function createCategoryLists(ctx) {
     if (images?.take) await images.take(content.tasks, sharedId);
     const latestPointer = categoryOf(sync.workspace, categoryId)?.lists.find(list => list.sharedId === sharedId);
     const latestDestination = sync.workspace.categories.find(each => each.id === toCategoryId);
-    if (!latestPointer || !latestDestination || latestDestination.sharedCategoryId) throw makeError('missing');
+    if (!latestPointer || !latestDestination) throw makeError('missing');
     if (latestDestination.lists.length >= MAX_LISTS_PER_CATEGORY) throw makeError('category-full');
     const own = { ...listOfOwn(sync.workspace, latestPointer, content).list, id: uid() };
     checkCandidate(sync.workspace, own);
     const before = sync.workspace;
+    // Nobody in the other shared category gets the copy while the delete could still fail and take it back.
+    const between = isSharedCategory(latestDestination);
+    if (between) holdList(own.id);
     if (!edit(workspace => ({
       ...workspace,
       categories: workspace.categories.map(each => each.id === toCategoryId
         ? { ...each, lists: each.lists.toSpliced(index ?? each.lists.length, 0, own) } : each),
-    }))) throw makeError('not-saved');
+    }))) {
+      naming.delete(own.id);
+      throw makeError('not-saved');
+    }
     const afterAdd = sync.workspace;
     try {
       await deleteList(categoryId, sharedId);
     } catch (error) {
       if (sync.workspace === afterAdd) edit(() => before);
+      // Something else changed meanwhile: the copy alone is taken back, unless it was itself changed.
+      else if (between) {
+        edit(workspace => ({
+          ...workspace,
+          categories: workspace.categories.map(each => each.id === toCategoryId
+            ? { ...each, lists: each.lists.filter(list => list.id !== own.id || !same(list.tasks, own.tasks)) } : each),
+        }));
+      }
+      naming.delete(own.id);
       throw error;
     }
     edit(workspace => ({
@@ -247,6 +263,7 @@ export function createCategoryLists(ctx) {
       categories: workspace.categories.map(each => each.sharedCategoryId === categoryId
         ? { ...each, lists: each.lists.filter(list => list.sharedId !== sharedId) } : each),
     }));
+    if (between) nameList(own.id);
     tell();
     return own.id;
   }

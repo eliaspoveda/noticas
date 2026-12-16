@@ -17,7 +17,7 @@ use super::{
 use crate::http::SupabaseClient;
 use crate::{err_json, sync_workspace_row, AccountState, LocalStore};
 use noticas_core::crypto::trusted_stamp;
-use noticas_core::model::{in_shared_category, is_shared_category, Category, List, TrashEntry};
+use noticas_core::model::{in_shared_category, Category, List, TrashEntry};
 use noticas_core::reminders::now_unix_ms;
 use noticas_core::seeded::random_uuid;
 use noticas_core::shared_crypto::{decrypt_shared_list, import_list_key};
@@ -698,7 +698,7 @@ fn handle_delete_category_list(
     sync_and_return_board(session, store, &[])
 }
 
-fn handle_move_out_category_list(
+pub(super) fn handle_move_out_category_list(
     session: &ShareSession<'_>,
     store: &mut LocalStore,
     sc_id: &str,
@@ -728,8 +728,14 @@ fn handle_move_out_category_list(
     else {
         return err_json("Destination category not found.");
     };
-    if is_shared_category(&store.workspace.categories[dest_idx]) {
-        return err_json("Move this list to a category of your own first.");
+    // Into another shared category the copy starts as this person's own too: the sync below brings it in, as it
+    // does any list of theirs (lists.js moveOut).
+    if store.workspace.categories[dest_idx]
+        .shared_category_id
+        .as_deref()
+        == Some(sc_id)
+    {
+        return err_json("This list is already in that category.");
     }
     if store.workspace.categories[dest_idx].lists.len() >= MAX_LISTS_PER_CATEGORY {
         return err_json("That category already has 30 lists.");

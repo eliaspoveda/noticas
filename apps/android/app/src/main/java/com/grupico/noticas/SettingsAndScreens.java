@@ -2400,7 +2400,7 @@ final class SettingsAndScreens {
         body.addView(settingsRow(ctx, p, fonts, "upload", "Import from Google Tasks", null, true, () ->
                 UiStyle.showConfirmDialog(ctx, p, fonts,
                         "Import from Google Tasks",
-                        "Choose the Tasks.json file from a Google Takeout export. Its lists are added beside yours.",
+                        "Choose the .zip file from Google Takeout, or the Tasks.json inside it. Its lists are added beside yours.",
                         "Cancel", "Choose file", false, () -> {
                             dlg.dismiss();
                             host.requestImportGoogleTasks();

@@ -2,14 +2,13 @@ use crate::http::{HttpError, SupabaseClient};
 use crate::runtime::{hold, runtime};
 use crate::store::{
     dir_path, err_json, invalidate_store_cache, local_unreadable, read_account, read_local_store,
-    set_local_unreadable, set_sync_trouble, update_account, workspace_key_of, write_account,
-    AccountState, begin_long,
+    update_account, workspace_key_of, write_account, AccountState, begin_long,
 };
 use crate::sync::sync_impl;
 use noticas_core::crypto::{
-    base64url, derive_account_keys, import_recovery_code, is_uuid_lower, new_account_key_pair,
-    new_recovery_code, new_signing_key_pair, new_workspace_key, normalize_account_email,
-    open_workspace_key, seal_workspace_key, trust_saved_session,
+    derive_account_keys, import_recovery_code, is_account_public_key, is_uuid_lower,
+    new_account_key_pair, new_recovery_code, new_signing_key_pair, new_workspace_key,
+    normalize_account_email, open_workspace_key, seal_workspace_key, trust_saved_session,
 };
 use noticas_core::reminders::now_unix_ms;
 use serde_json::{json, Value};
@@ -137,10 +136,18 @@ pub(crate) fn sign_in_impl(storage_dir: &str, supabase_url: &str, pub_key: &str,
             return err_json("Could not unlock your notes with that password.");
         }
     };
+    let wrapped_key = match crate::keystore::remember_device_key(&dir, user_id, &ws_key) {
+        Ok(w) => w,
+        Err(e) => {
+            revoke_session(&client, &session);
+            return err_json(&e);
+        }
+    };
     let acc = AccountState {
         id: user_id.to_string(),
         email: user.get("email").and_then(|v| v.as_str()).unwrap_or(&address).trim().to_string(),
-        workspace_key_b64: base64url(&*ws_key),
+        workspace_key_b64: String::new(),
+        workspace_key_wrapped: Some(wrapped_key),
         session: session.clone(),
     };
     if let Err(e) = write_account(&dir, &acc) {
@@ -221,14 +228,17 @@ pub(crate) fn sign_up_impl(storage_dir: &str, supabase_url: &str, pub_key: &str,
             let anon = user.get("is_anonymous").and_then(|v| v.as_bool()) == Some(true);
             if !anon {
                 if let Some(uid) = user.get("id").and_then(|v| v.as_str()).filter(|s| is_uuid_lower(s)) {
-                    let acc = AccountState {
-                        id: uid.to_string(),
-                        email: address,
-                        workspace_key_b64: base64url(&*ws_key),
-                        session: resp,
-                    };
-                    let _ = write_account(&dir, &acc);
-                    return sync_impl(storage_dir, supabase_url, pub_key);
+                    if let Ok(wrapped_key) = crate::keystore::remember_device_key(&dir, uid, &ws_key) {
+                        let acc = AccountState {
+                            id: uid.to_string(),
+                            email: address,
+                            workspace_key_b64: String::new(),
+                            workspace_key_wrapped: Some(wrapped_key),
+                            session: resp,
+                        };
+                        let _ = write_account(&dir, &acc);
+                        return sync_impl(storage_dir, supabase_url, pub_key);
+                    }
                 }
             }
             let _ = client.sign_out(tok);
@@ -333,13 +343,16 @@ pub(crate) fn auth_step_impl(storage_dir: &str, supabase_url: &str, pub_key: &st
                 }
             };
             let has_key = user.get("user_metadata").and_then(|m| m.get("noticas_password_key")).and_then(|v| v.as_str()).is_some();
+            let user_id = user.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let trusted_device = kind == "verify_recovery"
+                && crate::keystore::read_trusted_device_key(&dir_path(storage_dir), user_id).is_some();
             let password = field("password");
             if kind == "verify_signup" && password.chars().count() >= 15 {
-                return claim_and_sign_in(storage_dir, supabase_url, pub_key, &client, &session, &user, &address, &password);
+                return claim_and_sign_in(storage_dir, supabase_url, pub_key, &client, &session, &user, &address, &password, None);
             }
-            json!({ "ok": true, "session": session, "hasPasswordKey": has_key }).to_string()
+            json!({ "ok": true, "session": session, "hasPasswordKey": has_key, "trustedDevice": trusted_device }).to_string()
         }
-        // A verified sign-up that still has no password of its own.
+        // A verified sign-up (or recovery for an account without a password envelope) that still has no password of its own.
         "first_password" => {
             let password = field("password");
             let n = password.chars().count();
@@ -351,9 +364,21 @@ pub(crate) fn auth_step_impl(storage_dir: &str, supabase_url: &str, pub_key: &st
                 Ok(u) => u,
                 Err(e) => return auth_error(&e, FAILED),
             };
-            claim_and_sign_in(storage_dir, supabase_url, pub_key, &client, &session, &user, &address, &password)
+            let user_id = user.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let trusted = crate::keystore::read_trusted_device_key(&dir_path(storage_dir), user_id);
+            claim_and_sign_in(
+                storage_dir,
+                supabase_url,
+                pub_key,
+                &client,
+                &session,
+                &user,
+                &address,
+                &password,
+                trusted.as_deref(),
+            )
         }
-        // choosePassword: a new password after a reset code, keeping the notes with the recovery code.
+        // choosePassword: a new password after a reset code, keeping the notes with this device's trusted key or recovery code.
         "reset_password" => {
             let password = field("password");
             let n = password.chars().count();
@@ -369,7 +394,7 @@ pub(crate) fn auth_step_impl(storage_dir: &str, supabase_url: &str, pub_key: &st
             let user_id = user.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
             let email = user.get("email").and_then(|v| v.as_str()).map(normalize_account_email).unwrap_or(address.clone());
             let code = field("recoveryCode");
-            let mut key = None;
+            let mut key = crate::keystore::read_trusted_device_key(&dir_path(storage_dir), &user_id);
             if !code.trim().is_empty() {
                 let wrap = match import_recovery_code(code.trim()) {
                     Ok(w) => w,
@@ -445,6 +470,7 @@ pub(crate) fn auth_step_impl(storage_dir: &str, supabase_url: &str, pub_key: &st
                     if let Some(ref id) = uid {
                         let dir = dir_path(storage_dir);
                         remove_kept_paths(&kept_paths(&dir, id));
+                        crate::keystore::remove_device_key(&dir, id);
                         crate::conflict::clear(&dir, id);
                         let _ = fs::remove_file(dir.join(format!("recoveries-{id}.json")));
                     }
@@ -485,6 +511,7 @@ pub(crate) fn auth_step_impl(storage_dir: &str, supabase_url: &str, pub_key: &st
 fn claim_and_sign_in(
     storage_dir: &str, supabase_url: &str, pub_key: &str, client: &SupabaseClient,
     session: &Value, user: &Value, address: &str, password: &str,
+    trusted: Option<&[u8; 32]>,
 ) -> String {
     let token = session.get("access_token").and_then(|v| v.as_str()).unwrap_or("");
     let derived = derive_account_keys(address, password);
@@ -502,11 +529,37 @@ fn claim_and_sign_in(
         })
         .unwrap_or(false);
     if !opens {
-        let (credential, mut data) = match new_account_metadata(address, password) {
-            Ok(v) => v,
-            Err(e) => return err_json(&e),
+        let (credential, data) = if let Some(trusted_key) = trusted {
+            let ctx = format!("noticas.password.v1:{address}");
+            let sealed_pw = match seal_workspace_key(trusted_key, &derived.wrapping_key, &ctx) {
+                Ok(s) => s,
+                Err(e) => return err_json(&e.to_string()),
+            };
+            let mut d = json!({
+                "noticas_password_key": sealed_pw,
+                "noticas_password_email": address,
+            });
+            let has_pub = meta
+                .and_then(|m| m.get("noticas_public_key"))
+                .and_then(|v| v.as_str())
+                .is_some_and(is_account_public_key);
+            if !has_pub {
+                let acc_pair = match new_account_key_pair(trusted_key) {
+                    Ok(p) => p,
+                    Err(e) => return err_json(&e.to_string()),
+                };
+                d["noticas_public_key"] = Value::String(acc_pair.public_key);
+                d["noticas_private_key"] = Value::String(acc_pair.private_key);
+            }
+            (derived.credential.clone(), d)
+        } else {
+            let (cred, mut d) = match new_account_metadata(address, password) {
+                Ok(v) => v,
+                Err(e) => return err_json(&e),
+            };
+            d["noticas_name"] = Value::Null;
+            (cred, d)
         };
-        data["noticas_name"] = Value::Null;
         if let Err(e) = client.update_user(token, &json!({ "password": credential, "data": data })) {
             let code = e.json_body().and_then(|j| {
                 j.get("error_code").or_else(|| j.get("code")).and_then(|v| v.as_str()).map(str::to_string)
@@ -551,20 +604,23 @@ fn claim_and_sign_in(
                         if let Some(obj) = sess.as_object_mut() {
                             obj.insert("user".to_string(), confirmed_user.clone());
                         }
-                        let acc = AccountState {
-                            id: uid.to_string(),
-                            email: confirmed_user
-                                .get("email")
-                                .and_then(|v| v.as_str())
-                                .unwrap_or(address)
-                                .trim()
-                                .to_string(),
-                            workspace_key_b64: base64url(&*ws_key),
-                            session: sess,
-                        };
                         let dir = dir_path(storage_dir);
-                        if write_account(&dir, &acc).is_ok() {
-                            return sync_impl(storage_dir, supabase_url, pub_key);
+                        if let Ok(wrapped_key) = crate::keystore::remember_device_key(&dir, uid, &ws_key) {
+                            let acc = AccountState {
+                                id: uid.to_string(),
+                                email: confirmed_user
+                                    .get("email")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or(address)
+                                    .trim()
+                                    .to_string(),
+                                workspace_key_b64: String::new(),
+                                workspace_key_wrapped: Some(wrapped_key),
+                                session: sess,
+                            };
+                            if write_account(&dir, &acc).is_ok() {
+                                return sync_impl(storage_dir, supabase_url, pub_key);
+                            }
                         }
                     }
                 }
@@ -630,6 +686,9 @@ pub(crate) fn sign_out_impl(storage_dir: &str, supabase_url: &str, pub_key: &str
         crate::conflict::clear(&dir, &acc.id);
     }
     crate::conflict::clear(&dir, "");
+    // account.json is removed on sign-out, while the per-account Keystore-wrapped device key
+    // (`device-key-<id>.key`) is intentionally retained so password reset on this trusted device
+    // can still recover notes (cleared only on account deletion).
     let _ = fs::remove_file(dir.join("account.json"));
     let _ = fs::remove_file(dir.join("workspace.json"));
     let _ = fs::remove_file(dir.join("sync_base.json"));

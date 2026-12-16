@@ -25,6 +25,7 @@ fn make_account(id: &str, email: &str) -> TestAccount {
         id: id.to_string(),
         email: email.to_string(),
         workspace_key_b64: base64url(&ws_key),
+        workspace_key_wrapped: None,
         session: json!({
             "access_token": format!("tok-{id}"),
             "user": {

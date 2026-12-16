@@ -7,7 +7,7 @@ use crate::runtime::{hold, runtime};
 use crate::store::{
     begin_long, commit_store, dir_path, err_json, invalidate_store_cache, load_image_impl,
     local_unreadable, ok_board_response, open_local_impl, read_account, read_for_long,
-    read_local_store_locked, set_local_unreadable, set_sync_trouble, update_account,
+    read_local_store_locked, set_sync_trouble, update_account,
     workspace_key_of, write_atomic, write_local_store, AccountState, LocalStore, SyncBase,
     SESSION_ENDED, SYNC_PAUSED,
 };
@@ -19,7 +19,7 @@ use noticas_core::crypto::{
     new_recovery_code, normalize_account_email, open_workspace_key, reminder_entry_id,
     seal_reminder, seal_workspace_key, trusted_stamp,
 };
-use noticas_core::model::{initial_state, is_note, split_board, stamp_version, List, Workspace};
+use noticas_core::model::{initial_state, split_board, stamp_version, List, Workspace};
 use noticas_core::reminders::{now_unix_ms, reminder_moment_ms};
 use noticas_core::seeded::random_uuid;
 use noticas_core::workspace_merge::{merge_workspace, MergeChoice, MergeOutcome};
@@ -1138,6 +1138,7 @@ pub(crate) fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: 
                 crate::conflict::clear(&dir, &acc.id);
                 crate::conflict::clear(&dir, "");
                 remove_kept_paths(&kept_paths(&dir, &acc.id));
+                crate::keystore::remove_device_key(&dir, &acc.id);
                 let _ = fs::remove_file(dir.join(format!("recoveries-{}.json", acc.id)));
                 let _ = fs::remove_file(dir.join("account.json"));
                 let _ = fs::remove_file(dir.join("workspace.json"));
@@ -1241,32 +1242,42 @@ pub(crate) fn export_backup_impl(storage_dir: &str, supabase_url: &str, pub_key:
         };
     }
     if format == "markdown" {
-        let mut md = String::from("# Noticas\n\n");
-        for cat in &own.categories {
-            md.push_str(&format!("## {}\n\n", cat.name));
-            for list in &cat.lists {
-                md.push_str(&format!("### {}\n\n", list.name));
-                for task in &list.tasks {
-                    if is_note(task) {
-                        if !task.title.is_empty() {
-                            md.push_str(&format!("#### {}\n\n", task.title));
-                        }
-                        if !task.details.is_empty() {
-                            md.push_str(&format!("{}\n\n", task.details));
-                        }
-                    } else {
-                        let box_s = if task.done { "x" } else { " " };
-                        let indent = if task.parent_id.is_some() { "  " } else { "" };
-                        md.push_str(&format!("{indent}- [{box_s}] {}\n", task.title));
-                        if !task.details.is_empty() {
-                            md.push_str(&format!("{indent}  {}\n", task.details.replace('\n', "\n  ")));
-                        }
-                    }
+        let mut folders_by_id: HashMap<String, Vec<String>> = HashMap::new();
+        for (id, (_, dirs)) in crate::images::placed(&store.workspace) {
+            let entry = folders_by_id.entry(id).or_default();
+            for f in dirs {
+                if !entry.contains(&f) {
+                    entry.push(f);
                 }
-                md.push('\n');
             }
         }
-        return md.into_bytes();
+        let now = now_unix_ms();
+        return match noticas_core::markdown_export::create_markdown_export(
+            &store.workspace,
+            now,
+            noticas_core::markdown_export::describe_reminder_text,
+            |img| {
+                let img_json = serde_json::to_string(img).unwrap_or_default();
+                let candidates: &[String] = folders_by_id
+                    .get(&img.id)
+                    .map(|v| v.as_slice())
+                    .unwrap_or(&[]);
+                for folder in candidates
+                    .iter()
+                    .map(String::as_str)
+                    .chain(candidates.is_empty().then_some(""))
+                {
+                    let b = load_image_impl(storage_dir, supabase_url, pub_key, folder, &img_json);
+                    if !b.is_empty() {
+                        return Some(b);
+                    }
+                }
+                None
+            },
+        ) {
+            Ok(out) => out.bytes,
+            Err(_) => Vec::new(),
+        };
     }
     let refs = backup_images(&own, &shared);
     let mut folders_by_id: HashMap<String, Vec<String>> = HashMap::new();

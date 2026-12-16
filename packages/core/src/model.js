@@ -934,6 +934,9 @@ const taskValue = ({ title, details = '' }) => {
   return { title, details };
 };
 
+/** The title a new task is saved with: what was typed, or, for one with images and no title, Image, as a note is named. */
+export const newTaskTitle = (title, hasImage) => String(title ?? '').trim() || (hasImage ? IMAGE_NAME : '');
+
 // The index describes the position in the destination after removal.
 function move(source, entity, index, destination = source) {
   if (!Number.isInteger(index)) return;
@@ -1165,7 +1168,7 @@ export function transition(current, action, report) {
         break;
       }
       const task = {
-        id: action.id || uid(), ...taskValue(action), done: false,
+        id: action.id || uid(), ...taskValue({ ...action, title: newTaskTitle(action.title, images.length > 0) }), done: false,
         ...(action.reminder ? { reminder: reminderValue(action.reminder) } : {}), ...withImages(images),
       };
       const children = (action.subtasks ?? []).map(subtask => ({

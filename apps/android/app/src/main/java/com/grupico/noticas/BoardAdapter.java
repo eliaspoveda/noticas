@@ -271,7 +271,22 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     dispatchAddFinished(holder);
                     return false;
                 }
+                // The slot of a carried task shows at once, and so does the task let go in it: fading in, either would
+                // leave the page showing where the card is.
+                if (holder instanceof SingleListAdapter.SlotRowHolder || landing()) {
+                    dispatchAddFinished(holder);
+                    return false;
+                }
                 return super.animateAdd(holder);
+            }
+
+            @Override
+            public boolean animateRemove(RecyclerView.ViewHolder holder) {
+                if (holder instanceof SingleListAdapter.SlotRowHolder) {
+                    dispatchRemoveFinished(holder);
+                    return false;
+                }
+                return super.animateRemove(holder);
             }
         };
         // Rows make way for a dragged one in 160ms, as the web's do.
@@ -281,6 +296,13 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         // (sharing a list, a sync) rebound the page mid-fade, and crash the app.
         rowAnimator.setSupportsChangeAnimations(false);
         rv.setItemAnimator(rowAnimator);
+        // While a task is carried, its card's surface stays under the rows making way for the slot.
+        rv.addItemDecoration(new RecyclerView.ItemDecoration() {
+            @Override
+            public void onDraw(@NonNull Canvas c, @NonNull RecyclerView view, @NonNull RecyclerView.State state) {
+                listAdapter.fillCarryCards(c, view);
+            }
+        });
         activeListRecyclers.add(rv);
         liveLists.add(listAdapter);
         ItemTouchHelper dragHelper = listAdapter.createDragHelper();
@@ -719,6 +741,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
     }
 
     private String carryTaskId;
+    private boolean carryNote;
+    private long carryEndedAt = Long.MIN_VALUE / 2;
     private String carrySlotList;
     private int carrySlotIndex = -1;
     private int carrySlotHeight;
@@ -731,6 +755,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         Carry c = h != null ? h.get() : null;
         if (c == null) return null;
         carryTaskId = c.taskId;
+        carryNote = c.note;
         carrySlotHeight = c.height;
         for (SingleListAdapter a : new ArrayList<>(liveLists)) a.rebuild();
         return c;
@@ -788,8 +813,14 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         return null;
     }
 
+    /** Whether a carried task has just been let go, and the lists are drawing it where it landed. */
+    private boolean landing() {
+        return android.os.SystemClock.uptimeMillis() - carryEndedAt < 250;
+    }
+
     void endCarry() {
         if (carryTaskId == null) return;
+        carryEndedAt = android.os.SystemClock.uptimeMillis();
         carryTaskId = null;
         carrySlotList = null;
         carrySlotIndex = -1;
@@ -841,6 +872,13 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             this.images = images;
             this.completedCount = completedCount;
             this.completedExpanded = completedExpanded;
+        }
+
+        /** The same row with another place in its card. */
+        Row inCard(boolean first, boolean last, boolean gap) {
+            return first == firstInGroup && last == lastInGroup && gap == topGap ? this
+                    : new Row(type, key, listId, listSharedId, isViewer, first, last, gap, taskId, title, details, done,
+                    isSubtask, reminderText, reminderOverdue, reminderRepeats, images, completedCount, completedExpanded);
         }
     }
 
@@ -1201,8 +1239,72 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             int open = 0;
             while (open < next.size() && (next.get(open).type == ITEM_TASK || next.get(open).type == ITEM_NOTE)
                     && !next.get(open).done) open++;
-            next.add(Math.min(carrySlotIndex, open), new Row(ITEM_SLOT, "carry-slot", carrySlotList, "", false,
-                    true, true, false, "", "", "", false, false, "", false, false, null, carrySlotHeight, false));
+            int at = Math.min(carrySlotIndex, open);
+            Row above = at > 0 ? next.get(at - 1) : null, below = at < open ? next.get(at) : null;
+            // A task joins the card of the tasks beside it; a note, or a task beside none, is a card of its own.
+            boolean joinsAbove = !carryNote && above != null && above.type == ITEM_TASK;
+            boolean joinsBelow = !carryNote && below != null && below.type == ITEM_TASK;
+            next.add(at, new Row(ITEM_SLOT, "carry-slot", carrySlotList, "", false,
+                    !joinsAbove, !joinsBelow, above != null && !joinsAbove, "", "", "", false, false, "", false, false,
+                    null, carrySlotHeight, false));
+            // The rows beside the slot take the edges and gaps they will have once the task is there.
+            if (above != null && above.type == ITEM_TASK) next.set(at - 1, above.inCard(above.firstInGroup, !joinsAbove, above.topGap));
+            if (below != null && below.type == ITEM_TASK) next.set(at + 1, below.inCard(!joinsBelow, below.lastInGroup, !joinsBelow));
+            else if (below != null) next.set(at + 1, below.inCard(true, true, true));
+        }
+
+        /** The surface under each card of open tasks with a carried task's slot, which the rows sliding apart bare. */
+        void fillCarryCards(Canvas c, RecyclerView rv) {
+            if (carryTaskId == null && !landing()) return;
+            fillCards(c, rv, r -> (r.type == ITEM_TASK && !r.done)
+                    || (r.type == ITEM_SLOT && !(r.firstInGroup && r.lastInGroup)), null, null);
+            // Moving rows don't redraw the list by themselves.
+            for (int k = 0; k < rv.getChildCount(); k++) {
+                if (rv.getChildAt(k).getTranslationY() != 0f) {
+                    rv.postInvalidateOnAnimation();
+                    break;
+                }
+            }
+        }
+
+        private final Paint cardPaint = new Paint();
+
+        /** Fills every run of rows that share a card, over the space they take now and where they are sliding from.
+         *  `held` is the row lifted by the finger and `heldView` its view, whose own place is filled, not the finger's. */
+        private void fillCards(Canvas c, RecyclerView rv, java.util.function.Predicate<Row> inCard, Row held, View heldView) {
+            java.util.TreeMap<Integer, View> shown = new java.util.TreeMap<>();
+            for (int k = 0; k < rv.getChildCount(); k++) {
+                View child = rv.getChildAt(k);
+                int pos = rv.getChildAdapterPosition(child);
+                if (pos >= 0 && pos < rows.size()) shown.put(pos, child);
+            }
+            float top = Float.MAX_VALUE, bottom = -Float.MAX_VALUE, left = 0, right = 0;
+            int last = -2;
+            cardPaint.setColor(palette.surface);
+            for (java.util.Map.Entry<Integer, View> e : shown.entrySet()) {
+                int pos = e.getKey();
+                View child = e.getValue();
+                Row r = rows.get(pos);
+                boolean in = inCard.test(r);
+                // A card ends at a row that isn't one of its tasks, or where a task opens a card after a note.
+                if (!in || pos != last + 1 || (r.topGap && r != held)) {
+                    if (top < bottom && right > left) c.drawRect(left, top, right, bottom, cardPaint);
+                    top = Float.MAX_VALUE;
+                    bottom = -Float.MAX_VALUE;
+                }
+                last = in ? pos : -2;
+                if (!in) continue;
+                View face = child instanceof ViewGroup && ((ViewGroup) child).getChildCount() > 0
+                        ? ((ViewGroup) child).getChildAt(0) : child;
+                float ty = child == heldView ? 0f : child.getTranslationY();
+                // From the card's face down, past the gap above a card that opens after a note.
+                int faceTop = child.getTop() + (face == child ? 0 : face.getTop());
+                top = Math.min(top, Math.min(faceTop, faceTop + ty));
+                bottom = Math.max(bottom, Math.max(child.getBottom(), child.getBottom() + ty));
+                left = child.getLeft() + (face == child ? 0 : face.getLeft());
+                right = left + face.getWidth();
+            }
+            if (top < bottom && right > left) c.drawRect(left, top, right, bottom, cardPaint);
         }
 
         private List<Row> openRows() {
@@ -1551,12 +1653,13 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
             if (h instanceof SlotRowHolder) {
                 SlotRowHolder sh = (SlotRowHolder) h;
-                boolean beside = (position > 0 && rows.get(position - 1).type == ITEM_TASK && !rows.get(position - 1).done)
-                        || (position + 1 < rows.size() && rows.get(position + 1).type == ITEM_TASK && !rows.get(position + 1).done);
-                sh.slot.setBackgroundColor(beside ? palette.surface : palette.background);
+                // The card of the tasks beside it, or, with none, the page, a gap where the card will be.
+                sh.slot.setBackgroundColor(row.firstInGroup && row.lastInGroup ? palette.background : palette.surface);
                 int targetH = Math.max(UiStyle.dp(ctx, 48), row.completedCount);
-                if (sh.slotLp.height != targetH) {
+                int gap = row.topGap ? UiStyle.dp(ctx, 8) : 0;
+                if (sh.slotLp.height != targetH || sh.slotLp.topMargin != gap) {
                     sh.slotLp.height = targetH;
+                    sh.slotLp.topMargin = gap;
                     sh.slot.setLayoutParams(sh.slotLp);
                 }
             } else if (h instanceof EmptyRowHolder) {
@@ -1992,6 +2095,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         c.drawBitmap(b, 0, y, null);
                         y += b.getHeight();
                     }
+                    // A subtask's card starts at its check: what applyShape cuts off the row stays off its picture.
+                    if (v.getClipBounds() != null) c.clipRect(v.getClipBounds());
                     v.draw(c);
                     Carry carry = new Carry();
                     carry.taskId = dragRow.taskId;
@@ -2304,39 +2409,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
                 private void fillCard(Canvas c, RecyclerView rv) {
                     if (dragRow == null || dragRow.type != ITEM_TASK) return;
-                    java.util.TreeMap<Integer, View> shown = new java.util.TreeMap<>();
-                    for (int k = 0; k < rv.getChildCount(); k++) {
-                        View child = rv.getChildAt(k);
-                        int pos = rv.getChildAdapterPosition(child);
-                        if (pos >= 0 && pos < rows.size()) shown.put(pos, child);
-                    }
-                    float top = Float.MAX_VALUE, bottom = -Float.MAX_VALUE, left = 0, right = 0;
-                    int last = -2;
-                    slotPaint.setColor(palette.surface);
-                    for (java.util.Map.Entry<Integer, View> e : shown.entrySet()) {
-                        int pos = e.getKey();
-                        View child = e.getValue();
-                        Row r = rows.get(pos);
-                        boolean inCard = r.type == ITEM_TASK && r.done == dragRow.done && r.listId.equals(dragRow.listId);
-                        // A card ends at a row that isn't one of its tasks, or where a task opens a card after a note.
-                        if (!inCard || pos != last + 1 || (r.topGap && r != dragRow)) {
-                            if (top < bottom && right > left) c.drawRect(left, top, right, bottom, slotPaint);
-                            top = Float.MAX_VALUE;
-                            bottom = -Float.MAX_VALUE;
-                        }
-                        last = inCard ? pos : -2;
-                        if (!inCard) continue;
-                        View face = child instanceof ViewGroup && ((ViewGroup) child).getChildCount() > 0
-                                ? ((ViewGroup) child).getChildAt(0) : child;
-                        float ty = child == draggedView ? 0f : child.getTranslationY();
-                        // From the card's face down, past the gap above a card that opens after a note.
-                        int faceTop = child.getTop() + (face == child ? 0 : face.getTop());
-                        top = Math.min(top, Math.min(faceTop, faceTop + ty));
-                        bottom = Math.max(bottom, Math.max(child.getBottom(), child.getBottom() + ty));
-                        left = child.getLeft() + (face == child ? 0 : face.getLeft());
-                        right = left + face.getWidth();
-                    }
-                    if (top < bottom && right > left) c.drawRect(left, top, right, bottom, slotPaint);
+                    Row held = dragRow;
+                    fillCards(c, rv, r -> r.type == ITEM_TASK && r.done == held.done && r.listId.equals(held.listId), held, draggedView);
                 }
 
                 @Override

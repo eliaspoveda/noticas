@@ -417,13 +417,14 @@ test('untitled draft keeps beforeunload active for details, subtasks, images, an
     const ws = exampleWorkspace();
     const list = ws.categories[0].lists[0];
     let imgCounter = 0;
+    const created = [];
 
     const screen = showTaskScreen({
       dialog: /** @type {any} */ (dom.dialog),
       list,
       task: { id: 'draft-2', title: '', details: '', done: false },
       lists: [list],
-      create: () => true,
+      create: (_, fields) => Boolean(created.push(fields)),
       update: () => true,
       move: () => true,
       restoreBoard: () => null,
@@ -448,7 +449,6 @@ test('untitled draft keeps beforeunload active for details, subtasks, images, an
     assert.equal(isUnloadGuarded(), false);
 
     // 2. Untitled draft with details should warn.
-    const title = dom.dialog.querySelector('[name="title"]');
     const details = dom.dialog.querySelector('[name="details"]');
     details.value = 'Check passport expiry';
     details.emit('input');
@@ -478,7 +478,7 @@ test('untitled draft keeps beforeunload active for details, subtasks, images, an
     dom.dialog.querySelector('[data-action="task.remove-reminder"]').emit('click');
     assert.equal(isUnloadGuarded(), false);
 
-    // 5. Untitled draft with an added image should warn.
+    // 5. An image makes the draft one that can be saved without a title, so it should not warn.
     const addBtn = dom.dialog.querySelector('.task-screen-panel .image-field-add');
     const origCreate = dom.doc.createElement.bind(dom.doc);
     let pickedInput = null;
@@ -496,14 +496,9 @@ test('untitled draft keeps beforeunload active for details, subtasks, images, an
     addBtn.emit('click');
     assert.ok(pickedInput);
     await delay(20);
-    assert.equal(isUnloadGuarded(), true, 'beforeunload must be active when an untitled draft has an image');
-
-    // Adding a title turns off the untitled-draft unload guard, since save() can now commit it.
-    title.value = 'Labeled photo';
-    title.emit('input');
     assert.equal(isUnloadGuarded(), false);
-
-    screen.close('discard');
+    screen.close('save');
+    assert.deepEqual(created.map(fields => [fields.title, fields.images.length]), [['Image', 1]]);
   } finally {
     dom.cleanup();
   }

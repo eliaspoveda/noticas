@@ -292,6 +292,25 @@ test('a list of one\'s own moves into a shared category as a copy, and one movin
   assert.deepEqual((await his.shared.deletedCategoryLists(categoryId)).map(list => list.name), ['Chores']);
 });
 
+test('lists of one\'s own go into a shared category where they were put, for everyone in it', async t => {
+  const { hers, his } = await shared(t);
+  his.act({ type: 'category.add', name: 'Mine', id: 'mine' });
+  for (const name of ['Books', 'Films', 'Games']) his.act({ type: 'list.add', categoryId: 'mine', name, id: name.toLowerCase() });
+  const home = his.category('Home').id;
+  // Films goes first, and Books and Games together between the two that were there.
+  his.act({ type: 'list.move', categoryId: 'mine', listId: 'films', toCategoryId: home, index: 0 });
+  his.act({ type: 'list.move', categoryId: 'mine', listId: 'books', toCategoryId: home, index: 2 });
+  his.act({ type: 'list.move', categoryId: 'mine', listId: 'games', toCategoryId: home, index: 3 });
+  const order = ['Films', 'Groceries', 'Books', 'Games', 'Chores'];
+  assert.deepEqual(names(his.category('Home')), order);
+  for (let i = 0; i < 3; i++) await his.round();
+  assert.ok(his.category('Home').lists.every(list => list.sharedId));
+  assert.deepEqual(names(his.category('Home')), order);
+  await hers.round();
+  await hers.round();
+  assert.deepEqual(names(hers.category('Home')), order);
+});
+
 // ---- Review of 11 December 2026, S27 to S42 ----
 
 // S27

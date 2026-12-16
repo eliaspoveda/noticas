@@ -442,6 +442,8 @@ public final class MainActivity extends Activity
             return true;
         }
         if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+            edgeArmed = false;
+            edgeDir = 0;
             // A press anywhere but the field finishes naming a list in place, keeping the name (watchInlineEdit).
             if (boardAdapter != null && boardAdapter.isRenaming()
                     && !boardAdapter.renameFieldContains(event.getRawX(), event.getRawY())) {
@@ -1426,10 +1428,11 @@ public final class MainActivity extends Activity
             // .banner-warning: --warning, 20% yellow over the background, with the ink as it is.
             noticeBanner.setBackground(UiStyle.sharpBox(
                     androidx.core.graphics.ColorUtils.blendARGB(palette.background, palette.yellow, .2f), palette.selection, UiStyle.dp(this, 1)));
-        } else if (BuildConfig.AUTHENTICATED && signedIn && "offline".equals(syncStatus)) {
+        } else if (BuildConfig.AUTHENTICATED && signedIn && hasPendingSync && "offline".equals(syncStatus)) {
+            // Only while something here is waiting to be sent, as on the web: with nothing to save there is nothing to say.
             bindNotice("offline", null, null, "Saved on this device. Changes will sync when you reconnect.", null,
                     new String[0], new Runnable[0], this::requestSync);
-        } else if (BuildConfig.AUTHENTICATED && signedIn && "unavailable".equals(syncStatus)) {
+        } else if (BuildConfig.AUTHENTICATED && signedIn && hasPendingSync && "unavailable".equals(syncStatus)) {
             // Connected, but the server isn't answering: not the person's connection (text.js loadingListsRetry).
             bindNotice("offline", null, null, "Can’t reach Noticas right now. Changes are saved on this device and will sync when it’s back.", null,
                     new String[0], new Runnable[0], this::requestSync);
@@ -1836,8 +1839,17 @@ public final class MainActivity extends Activity
     private android.graphics.drawable.BitmapDrawable carryGhost;
     private String hoverKey;
     private Runnable hoverFire;
-    private long pagedAt = Long.MIN_VALUE / 2;
-    private long edgeSeenAt = Long.MIN_VALUE / 2;
+    // task-drag.js heldAtSide: turning the first page takes a card held against the screen's very side, and kept still
+    // there. One picked up there has to leave the side first.
+    private static final int EDGE_DP = 32, EDGE_SLOP_DP = 16;
+    private static final long EDGE_HOLD_MS = 500, EDGE_REPEAT_MS = 650;
+    private boolean edgeArmed;
+    private int edgeDir;
+    private int edgeHold;
+    private float edgeX, edgeY;
+    private long edgeSince;
+    // When this hold last turned a page, or -1.
+    private long pagedAt = -1;
 
     private String visibleListId() {
         JSONArray lists = currentCategory != null ? currentCategory.optJSONArray("lists") : null;
@@ -1879,7 +1891,7 @@ public final class MainActivity extends Activity
         } else if (tab == null) {
             int[] at = new int[2];
             boardRecycler.getLocationOnScreen(at);
-            int margin = UiStyle.dp(this, 65);
+            int margin = UiStyle.dp(this, EDGE_DP);
             int dir = 0;
             if (y >= at[1] && y <= at[1] + boardRecycler.getHeight()) {
                 if (x < at[0] + margin) dir = -1;
@@ -1887,12 +1899,21 @@ public final class MainActivity extends Activity
             }
             JSONArray lists = currentCategory != null ? currentCategory.optJSONArray("lists") : null;
             int next = currentListIndex + dir;
-            if (dir != 0) edgeSeenAt = now;
-            else if (now - edgeSeenAt > 250) pagedAt = Long.MIN_VALUE / 2;
-            if (dir != 0 && lists != null && next >= 0 && next < lists.length()) {
+            if (dir == 0) {
+                edgeArmed = true;
+                edgeDir = 0;
+            } else if (edgeDir != dir || Math.hypot(x - edgeX, y - edgeY) > UiStyle.dp(this, EDGE_SLOP_DP)) {
+                edgeDir = dir;
+                edgeX = x;
+                edgeY = y;
+                edgeSince = now;
+                pagedAt = -1;
+                edgeHold++;
+            }
+            if (dir != 0 && edgeArmed && lists != null && next >= 0 && next < lists.length()) {
                 final String id = lists.optJSONObject(next).optString("id");
-                key = "edge:" + id;
-                delay = Math.max(0, 650 - (now - pagedAt));
+                key = "edge:" + edgeHold + ":" + id;
+                delay = Math.max(0, pagedAt < 0 ? EDGE_HOLD_MS - (now - edgeSince) : EDGE_REPEAT_MS - (now - pagedAt));
                 action = () -> {
                     pagedAt = android.os.SystemClock.uptimeMillis();
                     showListForCarry(id);
@@ -2145,7 +2166,11 @@ public final class MainActivity extends Activity
             syncStatus = status;
             noticeChanged = true;
         }
-        hasPendingSync = obj.optBoolean("hasPendingSync", hasPendingSync);
+        boolean waiting = obj.optBoolean("hasPendingSync", hasPendingSync);
+        if (waiting != hasPendingSync) {
+            hasPendingSync = waiting;
+            noticeChanged = true;
+        }
         if (obj.has("syncError")) {
             String err = obj.optString("syncError", "");
             if (!err.equals(syncError)) {
@@ -2525,7 +2550,11 @@ public final class MainActivity extends Activity
         String name = list.optString("name", "List");
         String listSharedId = list.optString("sharedId", "");
         if (into && !listSharedId.isEmpty()) {
-            if (toasts != null) toasts.showError("A shared list can’t be moved into a shared category.");
+            // text.js betweenSharedCategories, sharedListIntoSharedCategory.
+            String toName = to.optString("name");
+            if (toasts != null) toasts.showError(outOf
+                    ? "“" + name + "” can’t go straight from one shared category to another. Move it to a category of your own first, then into “" + toName + "”."
+                    : "“" + name + "” is already shared on its own, so it can’t go into “" + toName + "”, which shares its lists with everyone in it.");
             return;
         }
         if (into) {

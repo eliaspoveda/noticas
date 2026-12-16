@@ -1158,7 +1158,7 @@ test('dispatch() rolls back and updates rollback target when behindOtherTab() ca
   }
 });
 
-test('inline untitled task draft keeps beforeunload active when an image is pasted', async () => {
+test('an inline untitled task draft with an image needs no warning, as leaving the page saves it', async () => {
   const f = await fixture();
   try {
     const title = f.add();
@@ -1174,7 +1174,11 @@ test('inline untitled task draft keeps beforeunload active when an image is past
       clipboardData: { files: [new File([new Uint8Array([1, 2, 3])], 'clip.png', { type: 'image/png' })], items: [] },
     });
     await delay(25);
-    assert.equal(isGuarded(), true, 'beforeunload must be active after pasting an image into an untitled inline draft');
+    assert.equal(isGuarded(), false);
+    f.win.dispatchEvent({ type: 'pagehide' });
+    const [task] = f.saved().categories[0].lists[0].tasks;
+    assert.equal(task.title, 'Image');
+    assert.equal(task.images.length, 1);
   } finally {
     f.cleanup();
   }

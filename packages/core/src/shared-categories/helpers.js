@@ -16,6 +16,21 @@ export const MAX_CATEGORIES = 25;
 export const MAX_LISTS_PER_CATEGORY = 30;
 
 export const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * `lists` with each of `own` put back where it stands in `before`: after the nearest list ahead of it there that is
+ * among them, or first when none is.
+ */
+export function inTheirPlaces(before, lists, own) {
+  const placed = [...lists];
+  for (const list of own) {
+    let at = 0;
+    for (let i = before.findIndex(each => each.id === list.id) - 1; i >= 0 && !at; i--) at = placed.findIndex(each => each.id === before[i].id) + 1;
+    placed.splice(at, 0, list);
+  }
+  return placed;
+}
+
 export const inviteId = address => `invite:${address}`;
 export const isCategoryIcon = value => typeof value === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(value);
 

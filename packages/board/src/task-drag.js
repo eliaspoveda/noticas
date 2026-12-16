@@ -9,6 +9,11 @@ import { ease, prefersReducedMotion } from './motion.js';
 
 // How long a card held at a phone's side waits before turning to the list after the next one.
 const PAGE_REPEAT_MS = 650;
+// Turning the first page takes a card held against the screen's very side, and kept still there: a card is nearly as
+// wide as the screen, so on its way up, down or into a task the finger often comes near one.
+const PAGE_EDGE = 32;
+const PAGE_HOLD_MS = 500;
+const PAGE_HOLD_SLOP = 16;
 
 const INDENT_DISTANCE = 40;
 const OUTDENT_DISTANCE = 20;
@@ -404,6 +409,19 @@ export function attachTaskDrag({
     } else ghost.style.transform = liftedDragTransform(x - offsetX, y - offsetY, offsetX, offsetY);
     followStack(drag.followers, ghost);
   }
+  // Whether a card has been held at that side (-1 or 1, 0 for neither) long enough to turn the page. One picked up
+  // there has to leave the side first.
+  function heldAtSide(side, time) {
+    if (!side) {
+      drag.edge = { side: 0 };
+      return false;
+    }
+    if (!drag.edge) return false;
+    const { x, y } = drag;
+    if (drag.edge.side !== side || Math.hypot(x - drag.edge.x, y - drag.edge.y) > PAGE_HOLD_SLOP) drag.edge = { side, x, y, since: time };
+    const { since, pagedAt } = drag.edge;
+    return pagedAt === undefined ? time - since >= PAGE_HOLD_MS : time - pagedAt > PAGE_REPEAT_MS;
+  }
   function frame(time) {
     if (!drag?.active || drag.keyboard) return;
     const rect = board.getBoundingClientRect();
@@ -413,20 +431,21 @@ export function attachTaskDrag({
     const speed = (value, start, end, margin) => value < start + margin ? -Math.min(1, (start + margin - value) / margin) : value > end - margin ? Math.min(1, (value - end + margin) / margin) : 0;
     if (drag.x >= rect.left && drag.x <= rect.right && drag.y >= rect.top && drag.y <= rect.bottom) {
       const oldX = drag.lastScrollLeft ?? board.scrollLeft;
-      const sideways = speed(drag.x, rect.left, rect.right, 65);
-      if (!pagedBoard()) board.scrollLeft += sideways * delta * .75;
-      else if (sideways && time - (drag.pagedAt ?? -Infinity) > PAGE_REPEAT_MS) {
+      const paged = pagedBoard();
+      const sideways = speed(drag.x, rect.left, rect.right, paged ? PAGE_EDGE : 65);
+      if (!paged) board.scrollLeft += sideways * delta * .75;
+      else if (heldAtSide(Math.sign(sideways), time)) {
         // Where one list fills the screen, held at its side the card turns the page to the next list in one smooth
         // step, as a flick does, rather than sliding the board along; still held there, it turns another after a pause.
         const from = visibleList();
         let next = from && (sideways > 0 ? from.nextElementSibling : from.previousElementSibling);
         while (next && !next.matches('.list')) next = sideways > 0 ? next.nextElementSibling : next.previousElementSibling;
         if (from && next) {
-          drag.pagedAt = time;
+          drag.edge.pagedAt = time;
           const left = board.scrollLeft + next.getBoundingClientRect().left - from.getBoundingClientRect().left;
           board.scrollTo({ left, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
         }
-      } else if (!sideways && time - (drag.pagedAt ?? -Infinity) > 250) drag.pagedAt = -Infinity;
+      }
       drag.lastScrollLeft = board.scrollLeft;
       const list = listAt(drag.x);
       const scroller = list && scrollerFor(list);

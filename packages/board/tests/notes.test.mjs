@@ -82,6 +82,17 @@ test('a task turned into a note is reopened and loses its reminder, and its subt
   assert.ok(validateState(state));
 });
 
+test('a task with an image needs no title, and is named as a note of only images is', () => {
+  const image = { id: '00000000-0000-4000-8000-000000000001', key: 'k'.repeat(43), width: 200, height: 100 };
+  const add = fields => act(exampleWorkspace(), { type: 'task.add', listId: 'today', id: 'photo', ...fields });
+  const state = add({ title: ' ', images: [image] });
+  assert.equal(item(state, 'today', 'photo').title, 'Image');
+  assert.ok(validateState(state));
+  assert.equal(item(add({ title: 'Receipt', images: [image] }), 'today', 'photo').title, 'Receipt');
+  assert.throws(() => add({ title: '' }), /title/);
+  assert.throws(() => add({ title: '', details: 'Only text' }), /title/);
+});
+
 test('a note turned into a task takes its first line as the title if it has none', () => {
   let state = withNote({ details: 'Call the bank\nAsk about the card' });
   state = act(state, { type: 'task.kind', listId: 'ideas', taskId: 'note', kind: 'task' });

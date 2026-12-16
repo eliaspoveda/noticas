@@ -393,7 +393,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             ensure_available(list)?;
             // Any list holds tasks and notes: `"kind": "note"` adds a note, anything else a task.
             let notes = action.get("kind").and_then(|v| v.as_str()) == Some("note");
-            let title = js_trim(&one_line(action.get("title").and_then(|v| v.as_str()).unwrap_or(""))).to_string();
+            let mut title = js_trim(&one_line(action.get("title").and_then(|v| v.as_str()).unwrap_or(""))).to_string();
             let details = js_trim(action.get("details").and_then(|v| v.as_str()).unwrap_or("")).to_string();
             let images: Option<Vec<ImageRef>> = match action.get("images") {
                 None | Some(Value::Null) => None,
@@ -411,7 +411,11 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                     return Err(CoreError::InvalidInput("Give the note a title or details.".to_string()));
                 }
             } else if title.is_empty() {
-                return Err(CoreError::InvalidInput("Give the task a title.".to_string()));
+                // A task with images needs no title: it is named as a note of only images is (model.js newTaskTitle).
+                if images.is_none() {
+                    return Err(CoreError::InvalidInput("Give the task a title.".to_string()));
+                }
+                title = "Image".to_string();
             }
             check_item_limits(&title, &details, notes)?;
             let reminder: Option<Reminder> = match action.get("reminder") {

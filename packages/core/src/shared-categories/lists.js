@@ -82,13 +82,26 @@ export function createCategoryLists(ctx) {
       // with, which this device kept; a list on the server whose key nobody has waits for the owner's device to
       // delete it, and is added afresh then.
       const fresh = await exportListKey((await newListKey()).key);
+      // It goes into the content where the person put it: after the nearest list ahead of it that is there.
+      const placeIn = lists => {
+        const board = categoryOf(sync.workspace, categoryId)?.lists ?? [];
+        const index = board.findIndex(each => each.id === listId);
+        if (index < 0) return lists.length;
+        for (const ahead of board.slice(0, index).reverse()) {
+          const id = ahead.sharedId ?? arriving.get(`${categoryId}:${ahead.id}`);
+          const at = id ? lists.findIndex(each => each.id === id) : -1;
+          if (at >= 0) return at + 1;
+        }
+        return 0;
+      };
       const note = current => {
         if ([...current.lists, ...current.deleted].some(each => each.id === sharedId)) return current;
         if (current.lists.length >= SHARED_CATEGORY_LIMITS.lists) throw makeError('category-lists-full');
         const row = entry.rows?.get(sharedId);
         const kept = entry.kept.get(sharedId);
         if (row && kept?.epoch !== row.epoch) throw makeError('not-ready');
-        return { ...current, lists: [...current.lists, { id: sharedId, at: now(), keys: row ? { [kept.epoch]: kept.key } : { [entry.epoch]: fresh } }] };
+        const added = { id: sharedId, at: now(), keys: row ? { [kept.epoch]: kept.key } : { [entry.epoch]: fresh } };
+        return { ...current, lists: current.lists.toSpliced(placeIn(current.lists), 0, added) };
       };
       try {
         for (let attempt = 0; ; attempt++) {

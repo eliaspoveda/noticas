@@ -326,6 +326,20 @@ pub fn is_shared_list(list: &List) -> bool {
     list.shared_id.is_some()
 }
 
+/// Puts each of `own` back among `lists` where it stands in `before` (list IDs, in order): after the nearest list
+/// ahead of it there that is among them, or first when none is (helpers.js inTheirPlaces).
+pub fn put_in_their_places(before: &[String], lists: &mut Vec<List>, own: Vec<List>) {
+    for list in own {
+        let index = before.iter().position(|id| *id == list.id).unwrap_or(0);
+        let at = before[..index]
+            .iter()
+            .rev()
+            .find_map(|ahead| lists.iter().position(|l| l.id == *ahead))
+            .map_or(0, |i| i + 1);
+        lists.insert(at, list);
+    }
+}
+
 pub fn in_shared_category(list: &List) -> bool {
     is_shared_list(list)
         && list

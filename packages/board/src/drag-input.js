@@ -114,8 +114,9 @@ export function removeDragGhost(ghost) {
 }
 
 // A list's box reaches past its cards, into the header's top padding, a scrollbar's gutter and the room below them.
-// The dragged copy is painted and stroked only where its header row and visible cards are, so it is told their bounds.
-function frameListGhost(list, ghost) {
+// The dragged copy is painted and stroked only where its header row and visible cards are, so it is told their bounds,
+// and so is a list whose header the mouse is over, which has the same line around it.
+export function frameListGhost(list, ghost = list) {
   const box = list.getBoundingClientRect();
   const headEl = list.querySelector('.list-head');
   const head = headEl?.getBoundingClientRect();

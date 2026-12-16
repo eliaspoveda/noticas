@@ -6,7 +6,7 @@ use noticas_core::backup::serialize_backup;
 use noticas_core::crypto::{open_account_private_key, trusted_stamp};
 use noticas_core::model::{
     assert_workspace_limits, in_shared_category, is_shared_category, is_shared_list,
-    stamp_version, validate_state, Category, Item, List, TrashEntry, Workspace,
+    put_in_their_places, stamp_version, validate_state, Category, Item, List, TrashEntry, Workspace,
     LISTS_PER_CATEGORY_LIMIT,
 };
 use noticas_core::reminders::now_unix_ms;
@@ -675,6 +675,7 @@ fn reconcile_shared_category_lists(
     let Some(entries) = cc.get("lists").and_then(|v| v.as_array()) else {
         return;
     };
+    let before: Vec<String> = cat.lists.iter().map(|l| l.id.clone()).collect();
     let mut existing: HashMap<String, List> = HashMap::new();
     let mut personal_unpromoted: Vec<List> = Vec::new();
     for l in cat.lists.drain(..) {
@@ -729,7 +730,7 @@ fn reconcile_shared_category_lists(
     } else {
         Vec::new()
     };
-    cat.lists.extend(personal_unpromoted);
+    put_in_their_places(&before, &mut cat.lists, personal_unpromoted);
     for extra in overflow.drain(..) {
         meta.aside_lists.push((cat.id.clone(), extra));
     }

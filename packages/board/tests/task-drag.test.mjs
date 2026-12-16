@@ -876,3 +876,61 @@ test('a touch drag held over a phone category icon opens that category', t => {
     assert.equal(f.commits.length, 0);
   } finally { f.cleanup(); }
 });
+
+// A phone's board, on which the second list is the one in view.
+function onePage(board, turns) {
+  globalThis.matchMedia ??= /** @type {any} */ (() => ({ matches: true }));
+  const rect = board.getBoundingClientRect();
+  Object.assign(board, { style: { getPropertyValue: () => 'x mandatory' }, scrollTo: ({ left }) => turns.push(left),
+    getBoundingClientRect: () => ({ ...rect, width: rect.right - rect.left }) });
+}
+
+test('a phone turns to the next list only for a card held still against the side of the screen', () => {
+  const f = fixture();
+  const turns = [];
+  // One list fills the screen: the second is in view, with the third after it.
+  onePage(f.board, turns);
+  const [, second, third] = f.board.lists;
+  Object.assign(second, { nextElementSibling: third, previousElementSibling: null });
+  third.matches = () => true;
+  const move = (clientX, clientY, time) => { f.doc.emit('pointermove', { pointerId: 1, clientX, clientY }); f.tick(time); };
+  try {
+    f.pointer('b1');
+    // Near the side, as when nesting a task, however long.
+    move(590, 300, 100);
+    f.tick(2000);
+    assert.deepEqual(turns, []);
+    // At the side, but still on its way down the list.
+    for (let i = 0; i < 10; i++) move(630, 300 + i * 20, 2100 + i * 100);
+    assert.deepEqual(turns, []);
+    // Held still there, it turns once, then again after a pause.
+    f.tick(3350);
+    assert.equal(turns.length, 0);
+    f.tick(3450);
+    assert.equal(turns.length, 1);
+    f.tick(4050);
+    assert.equal(turns.length, 1);
+    f.tick(4150);
+    assert.equal(turns.length, 2);
+  } finally { f.cleanup(); }
+});
+
+test('a card picked up at the side of a phone\'s screen has to leave it before it turns the page', () => {
+  const f = fixture();
+  const turns = [];
+  onePage(f.board, turns);
+  const [first, second] = f.board.lists;
+  Object.assign(second, { nextElementSibling: null, previousElementSibling: first });
+  first.matches = () => true;
+  const move = (clientX, clientY, time) => { f.doc.emit('pointermove', { pointerId: 1, clientX, clientY }); f.tick(time); };
+  try {
+    f.pointer('b1', { clientX: 10, clientY: 200 });
+    move(10, 260, 100);
+    f.tick(3000);
+    assert.deepEqual(turns, []);
+    move(100, 260, 3100);
+    move(10, 260, 3200);
+    f.tick(3800);
+    assert.equal(turns.length, 1);
+  } finally { f.cleanup(); }
+});

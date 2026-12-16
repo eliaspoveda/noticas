@@ -3209,7 +3209,20 @@ public final class MainActivity extends Activity
         }
         JSONArray tasks = list != null ? list.optJSONArray("tasks") : null;
         String listId = list != null ? list.optString("id") : "";
-        // A subtask gets back its parent, in the place it had; the turn left the item where it was.
+        for (int i = 1; tasks != null && i < tasks.length(); i++) {
+            JSONObject t = tasks.optJSONObject(i);
+            JSONObject before = tasks.optJSONObject(i - 1);
+            if (t == null || before == null || !id.equals(t.optString("parentId", ""))) continue;
+            restore.add(new JSONObject().put("type", "task.move").put("id", t.optString("id")).put("listId", listId)
+                    .put("parentId", id).put("after", before.optString("id")));
+        }
+        // A completed task is completed again: after its subtasks rejoin it (they stayed completed), so they go to the
+        // top of Completed together, and before its reminder comes back, so a repeating one starts no new occurrence.
+        if (item.optBoolean("done")) {
+            restore.add(new JSONObject().put("type", "task.toggle").put("id", id));
+        }
+        // A subtask gets back its parent, in the place it had, once it is completed again if it was:
+        // only a completed one can go back under a completed parent. The turn left the item where it was.
         String parentId = item.optString("parentId", "");
         if (!parentId.isEmpty()) {
             String after = null;
@@ -3224,22 +3237,10 @@ public final class MainActivity extends Activity
             else move.put("first", true);
             restore.add(move);
         }
-        // A completed task is completed again, before its reminder comes back so a repeating one starts no new
-        // occurrence, and before its subtasks rejoin it (they stayed completed). It goes to the top of Completed.
-        if (item.optBoolean("done")) {
-            restore.add(new JSONObject().put("type", "task.toggle").put("id", id));
-        }
         JSONObject reminder = item.optJSONObject("reminder");
         if (reminder != null) {
             restore.add(new JSONObject().put("type", "task.reminder").put("id", id)
                     .put("reminder", new JSONObject(reminder.toString())));
-        }
-        for (int i = 1; tasks != null && i < tasks.length(); i++) {
-            JSONObject t = tasks.optJSONObject(i);
-            JSONObject before = tasks.optJSONObject(i - 1);
-            if (t == null || before == null || !id.equals(t.optString("parentId", ""))) continue;
-            restore.add(new JSONObject().put("type", "task.move").put("id", t.optString("id")).put("listId", listId)
-                    .put("parentId", id).put("after", before.optString("id")));
         }
         return restore;
     }

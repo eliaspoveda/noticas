@@ -650,7 +650,9 @@ final class TaskAndNoteScreens {
             return false;
         });
 
+        final Dialog[] discardPrompt = {null};
         Runnable requestClose = () -> {
+            if (discardPrompt[0] != null && discardPrompt[0].isShowing()) return;
             boolean dirty = !titleInput.getText().toString().trim().isEmpty()
                     || !detailsInput.getText().toString().trim().isEmpty()
                     || !stagedImages.isEmpty()
@@ -664,7 +666,7 @@ final class TaskAndNoteScreens {
                 slideAway.run();
                 return;
             }
-            UiStyle.showDiscardDialog(ctx, p, fonts,
+            discardPrompt[0] = UiStyle.showDiscardDialog(ctx, p, fonts,
                     noteDraft[0] ? "Discard current note?" : "Discard current task?",
                     "Are you sure that you want to discard the current draft?",
                     "Cancel", "Discard", slideAway);
@@ -689,18 +691,24 @@ final class TaskAndNoteScreens {
         });
         final boolean[] waiting = {true};
         final int[] imeShown = {0};
+        final boolean[] imeOpened = {false};
         final int[] navBottom = {0};
         final boolean[] imeAnimating = {false};
+        // The sheet has started coming in. A keyboard slide that was prepared but never ran doesn't count.
+        final boolean[] entered = {false};
         java.util.function.IntConsumer place = ime -> lift.setTranslationY(-Math.max(0, ime - navBottom[0]));
         container.setOnApplyWindowInsetsListener((v, insets) -> {
             android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars());
             navBottom[0] = bars.bottom;
             v.setPadding(0, bars.top, 0, bars.bottom);
             int ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
-            int was = imeShown[0];
             imeShown[0] = ime;
+            if (ime > 0) imeOpened[0] = true;
+            // Visibility, not height: a keyboard still open can report no height, as a floating or resizing one may.
+            boolean hidden = imeOpened[0] && ime == 0 && !insets.isVisible(android.view.WindowInsets.Type.ime());
+            if (hidden) imeOpened[0] = false;
             if (!imeAnimating[0] && !waiting[0]) place.accept(ime);
-            if (was > 0 && ime == 0 && !leaving[0] && dialog.getWindow() != null && dialog.getWindow().getDecorView().hasWindowFocus()
+            if (hidden && !leaving[0] && dialog.getWindow() != null && dialog.getWindow().getDecorView().hasWindowFocus()
                     && dialog.getCurrentFocus() instanceof EditText && closeRequest[0] != null) {
                 closeRequest[0].run();
             }
@@ -721,11 +729,18 @@ final class TaskAndNoteScreens {
             @Override
             public android.view.WindowInsets onProgress(android.view.WindowInsets insets,
                                                         java.util.List<android.view.WindowInsetsAnimation> running) {
-                int ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
-                float f = 1f;
+                android.view.WindowInsetsAnimation slide = null;
                 for (android.view.WindowInsetsAnimation a : running) {
-                    if ((a.getTypeMask() & android.view.WindowInsets.Type.ime()) != 0) f = a.getInterpolatedFraction();
+                    if ((a.getTypeMask() & android.view.WindowInsets.Type.ime()) != 0) slide = a;
                 }
+                if (slide == null) return insets;
+                // A slide that runs after the sheet came in without it only moves the sheet with the keyboard.
+                if (entered[0] && !imeAnimating[0]) entering = false;
+                lift.animate().cancel();
+                imeAnimating[0] = true;
+                entered[0] = true;
+                int ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+                float f = slide.getInterpolatedFraction();
                 float lifted = -Math.max(0, ime - navBottom[0]);
                 // Coming in, the sheet travels up from below the screen over the keyboard's slide.
                 if (entering) lifted += (1f - f) * (lift.getHeight() + navBottom[0]);
@@ -738,6 +753,7 @@ final class TaskAndNoteScreens {
                 if ((a.getTypeMask() & android.view.WindowInsets.Type.ime()) == 0) return;
                 imeAnimating[0] = false;
                 entering = false;
+                entered[0] = true;
                 place.accept(imeShown[0]);
             }
         });
@@ -755,8 +771,10 @@ final class TaskAndNoteScreens {
         }
         lift.setTranslationY(ctx.getResources().getDisplayMetrics().heightPixels);
         lift.postDelayed(() -> {
-            if (!waiting[0]) return;
+            if (entered[0]) return;
+            entered[0] = true;
             waiting[0] = false;
+            imeAnimating[0] = false;
             lift.setTranslationY(lift.getHeight() + navBottom[0]);
             lift.animate().translationY(-Math.max(0, imeShown[0] - navBottom[0])).setDuration(200)
                     .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start();

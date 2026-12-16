@@ -1182,26 +1182,26 @@ function confirmAction({ id, title, body, confirmLabel, danger = true, returnTo,
   };
 }
 
-// Why lists already shared can't go into a shared category, and what to do instead.
-const sharedListMoveRefused = (lists, source, destination) => isSharedCategory(source)
-  ? p.betweenSharedCategories(lists.map(list => list.name), destination.name)
-  : p.sharedListIntoSharedCategory(lists.find(isSharedList).name, destination.name);
 // A list moving into or out of a shared category is not a move Undo can take back: one of this person's own
 // becomes a copy everyone in the category has, and one leaving is copied to them and deleted there for everyone.
+// From one shared category to another it is both. A list shared on its own has people of its own, and stays out.
 // So it is asked first, and carried out on a yes. Says whether it was such a move.
 function sharedCategoryMove(listIds, source, destination, index = undefined) {
   if (!shared || source.id === destination.id || (!isSharedCategory(source) && !isSharedCategory(destination))) return false;
   pendingListBatch = null;
   const lists = listIds.map(id => source.lists.find(list => list.id === id)).filter(Boolean);
   if (!lists.length) return true;
-  const into = isSharedCategory(destination);
-  if (into && lists.some(isSharedList)) return void showActionError(sharedListMoveRefused(lists, source, destination)), true;
+  const into = isSharedCategory(destination), outOf = isSharedCategory(source);
+  const alone = into && !outOf && lists.find(isSharedList);
+  if (alone) return void showActionError(p.sharedListIntoSharedCategory(alone.name, destination.name)), true;
+  const names = lists.map(list => list.name);
   const returnTo = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
   confirmAction({
-    id: 'shared-category-move', returnTo, danger: !into,
-    title: into ? p.moveIntoSharedCategoryTitle(lists.map(list => list.name), destination.name)
-      : p.moveOutOfSharedCategoryTitle(lists.map(list => list.name), source.name),
-    body: into ? p.moveIntoSharedCategoryBody(lists.length, destination.name)
+    id: 'shared-category-move', returnTo, danger: outOf,
+    title: into && outOf ? p.moveBetweenSharedCategoriesTitle(names, source.name, destination.name)
+      : into ? p.moveIntoSharedCategoryTitle(names, destination.name) : p.moveOutOfSharedCategoryTitle(names, source.name),
+    body: into && outOf ? p.moveBetweenSharedCategoriesBody(lists.length, source.name, destination.name)
+      : into ? p.moveIntoSharedCategoryBody(lists.length, destination.name)
       : p.moveOutOfSharedCategoryBody(lists.length, source.name, destination.name),
     confirmLabel: into ? t.moveAndShare : t.moveOut,
     onConfirm() {
@@ -1215,8 +1215,8 @@ function sharedCategoryMove(listIds, source, destination, index = undefined) {
   return true;
 }
 function moveAcrossSharedCategory(lists, source, destination, index) {
-  if (isSharedCategory(destination)) {
-    if (lists.some(isSharedList)) return void showActionError(sharedListMoveRefused(lists, source, destination));
+  const into = isSharedCategory(destination);
+  if (into && !isSharedCategory(source)) {
     let at = Math.min(index ?? destination.lists.length, destination.lists.length);
     for (const list of lists) dispatch({ type: 'list.move', listId: list.id, categoryId: source.id, toCategoryId: destination.id, index: at++ }, { render: false });
     renderApp();
@@ -1238,7 +1238,7 @@ function moveAcrossSharedCategory(lists, source, destination, index) {
       sharedBehind = true;
       takeSharedLists();
       renderApp();
-      const message = p.movedOutOfSharedCategory(list.name, source.name);
+      const message = into ? p.movedBetweenSharedCategories(list.name, source.name, destination.name) : p.movedOutOfSharedCategory(list.name, source.name);
       toasts.show({ message, wrap: true, timed: true });
       announce(message);
     }

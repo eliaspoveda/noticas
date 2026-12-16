@@ -2549,25 +2549,27 @@ public final class MainActivity extends Activity
         }
         String name = list.optString("name", "List");
         String listSharedId = list.optString("sharedId", "");
-        if (into && !listSharedId.isEmpty()) {
-            // text.js betweenSharedCategories, sharedListIntoSharedCategory.
-            String toName = to.optString("name");
-            if (toasts != null) toasts.showError(outOf
-                    ? "“" + name + "” can’t go straight from one shared category to another. Move it to a category of your own first, then into “" + toName + "”."
-                    : "“" + name + "” is already shared on its own, so it can’t go into “" + toName + "”, which shares its lists with everyone in it.");
+        if (into && !outOf && !listSharedId.isEmpty()) {
+            // text.js sharedListIntoSharedCategory.
+            if (toasts != null) toasts.showError("“" + name + "” is already shared on its own, so it can’t go into “"
+                    + to.optString("name") + "”, which shares its lists with everyone in it.");
             return;
         }
-        if (into) {
+        if (into && !outOf) {
             UiStyle.showConfirmDialog(this, palette, fonts,
                     "Share “" + name + "” with “" + to.optString("name") + "”?",
                     "Everyone in “" + to.optString("name") + "” will be able to see and change it. Undo can’t take this back.",
                     "Cancel", "Move and share", false, move);
         } else {
+            // text.js moveBetweenSharedCategories*, moveOutOfSharedCategory*.
             UiStyle.showConfirmDialog(this, palette, fonts,
-                    "Move “" + name + "” out of “" + from.optString("name") + "”?",
-                    "It becomes a list of your own in “" + to.optString("name") + "”, and is deleted in “"
-                            + from.optString("name") + "” for everyone in it. They can restore their copy from Recently deleted lists for 30 days. Undo can’t take this back.",
-                    "Cancel", "Move out", true, () -> {
+                    into ? "Move “" + name + "” from “" + from.optString("name") + "” to “" + to.optString("name") + "”?"
+                            : "Move “" + name + "” out of “" + from.optString("name") + "”?",
+                    into ? "Everyone in “" + to.optString("name") + "” will be able to see and change it. It is deleted in “"
+                                    + from.optString("name") + "” for everyone in it, who can restore their copy from Recently deleted lists for 30 days. Undo can’t take this back."
+                            : "It becomes a list of your own in “" + to.optString("name") + "”, and is deleted in “"
+                                    + from.optString("name") + "” for everyone in it. They can restore their copy from Recently deleted lists for 30 days. Undo can’t take this back.",
+                    "Cancel", into ? "Move and share" : "Move out", true, () -> {
                         if (listSharedId.isEmpty()) {
                             move.run();
                             return;

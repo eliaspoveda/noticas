@@ -292,6 +292,56 @@ test('a list of one\'s own moves into a shared category as a copy, and one movin
   assert.deepEqual((await his.shared.deletedCategoryLists(categoryId)).map(list => list.name), ['Chores']);
 });
 
+test('a list moves from one shared category into another: everyone there gets it, and it is deleted where it was', async t => {
+  const taken = [], copied = [];
+  const ids = items => items.flatMap(item => (item.images ?? []).map(image => image.id));
+  const images = {
+    take: async (items, sharedId) => { taken.push([sharedId, ids(items)]); }, copy: async (items, sharedId) => { copied.push([sharedId, ids(items)]); },
+    queue() {}, empty: async () => {}, ready: () => true,
+  };
+  const { server, accounts, hers, his, categoryId } = await shared(t, { images: () => images, extra: ['alex@example.com'] });
+  hers.act({ type: 'category.add', name: 'Office', id: 'office' });
+  for (const name of ['Plans', 'Bills']) hers.act({ type: 'list.add', categoryId: 'office', name, id: name.toLowerCase() });
+  const officeId = await hers.shared.shareCategory('office', { email: 'alex@example.com' });
+  await hers.round();
+  const picture = newImage(800, 600);
+  const chores = hers.category('Home').lists.find(list => list.name === 'Chores');
+  await his.round();
+  his.act({ type: 'task.add', categoryId: his.category('Home').id, listId: his.list('Chores').id, id: 'sweep', title: 'Sweep', images: [picture] });
+  await his.round();
+
+  // A delete the server refuses leaves the list where it was, and the other category never hears of it.
+  server.failure = call => call.rpc === 'noticas_delete_category_list' ? { message: 'refused', code: 'P0001' } : null;
+  await assert.rejects(hers.shared.moveOutOfCategory(categoryId, chores.sharedId, 'office', 1));
+  server.failure = null;
+  for (let i = 0; i < 2; i++) await hers.round();
+  assert.deepEqual(names(hers.category('Office')), ['Plans', 'Bills']);
+  assert.deepEqual(names(hers.category('Home')), ['Groceries', 'Chores']);
+  assert.equal(server.tables.noticas_shared_lists.filter(row => row.category_id === officeId).length, 2);
+
+  await hers.shared.moveOutOfCategory(categoryId, chores.sharedId, 'office', 1);
+  for (let i = 0; i < 3; i++) await hers.round();
+  assert.deepEqual(names(hers.category('Office')), ['Plans', 'Chores', 'Bills']);
+  const moved = hers.category('Office').lists[1];
+  assert.equal(moved.shared.category, officeId);
+  assert.notEqual(moved.sharedId, chores.sharedId);
+  assert.deepEqual(hers.titles('Chores'), ['Sweep', 'Dishes']);
+  assert.deepEqual(names(hers.category('Home')), ['Groceries']);
+  assert.ok(taken.some(([from, pictures]) => from === chores.sharedId && pictures.includes(picture.id)));
+  assert.ok(copied.some(([to, pictures]) => to === moved.sharedId && pictures.includes(picture.id)));
+  // Sam isn't in Office: he loses it from Home, where he can restore it.
+  for (let i = 0; i < 2; i++) await his.round();
+  assert.deepEqual(names(his.category('Home')), ['Groceries']);
+  assert.deepEqual((await his.shared.deletedCategoryLists(categoryId)).map(list => list.name), ['Chores']);
+  // Alex is, and opens it there with everything in it.
+  const alex = await device(t, server, accounts[2]);
+  const [offer] = await alex.shared.categoryOffers();
+  assert.equal(await alex.shared.acceptCategory(offer), 'added');
+  for (let i = 0; i < 2; i++) await alex.round();
+  assert.deepEqual(names(alex.category('Office')), ['Plans', 'Chores', 'Bills']);
+  assert.deepEqual(alex.titles('Chores'), ['Sweep', 'Dishes']);
+});
+
 test('lists of one\'s own go into a shared category where they were put, for everyone in it', async t => {
   const { hers, his } = await shared(t);
   his.act({ type: 'category.add', name: 'Mine', id: 'mine' });

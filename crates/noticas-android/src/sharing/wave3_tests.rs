@@ -825,7 +825,7 @@ fn bug21_shared_category_cas_conflict_retry_create_and_30_list_cap_set_aside() {
             return (200, grant_json.to_string());
         }
         if method == "GET" && path.starts_with("/rest/v1/noticas_shared_lists") {
-            if let Some(q_id) = path.split("id=eq.").nth(1).and_then(|s| s.split('&').next()) {
+            if let Some(q_id) = path.split("?id=eq.").nth(1).and_then(|s| s.split('&').next()) {
                 let found: Vec<Value> = st.list_rows.iter().filter(|r| r["id"] == q_id).cloned().collect();
                 return (200, Value::Array(found).to_string());
             }
@@ -1016,5 +1016,184 @@ fn bug21_shared_category_cas_conflict_retry_create_and_30_list_cap_set_aside() {
     assert!(moved_to_personal, "Bug 21: overflow local list at 30-list cap must be set aside into personal category, not dropped");
     assert!(!take_gone_notices().is_empty(), "Bug 21: user should receive a notice when list is set aside");
 
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_list_moves_from_one_shared_category_into_another() {
+    let _serial = crate::hold_test_serial();
+    let alice_id = "11111111-1111-4111-8111-111111111111";
+    let home_id = "66666666-6666-4666-8666-666666666661";
+    let work_id = "66666666-6666-4666-8666-666666666662";
+    let sid = "77777777-7777-4777-8777-777777777771";
+    let alice = make_account(alice_id, "alice@test.local");
+    let now = 1_800_000_000_000i64;
+    let (lkey, _) = new_list_key(1).unwrap();
+    let chores = json!({ "name": "Chores", "tasks": [], "trash": [] });
+    let rev = "88888888-8888-4888-8888-888888888881";
+    let pin = json!({ "owner": alice_id, "signingKey": alice.keys.signing_public_key, "epoch": 1, "members": [] });
+
+    // Home holds Chores, and Work is empty.
+    let mut cats = Vec::new();
+    let mut grants = Vec::new();
+    let mut contents = HashMap::new();
+    for (id, name, lists) in [
+        (home_id, "Home", json!([{ "id": sid, "at": now, "keys": { "1": export_list_key(&lkey) } }])),
+        (work_id, "Work", json!([])),
+    ] {
+        let (ckey, epoch) = new_list_key(1).unwrap();
+        let grant = make_list_grant(
+            &ckey,
+            &alice.keys.signing_key,
+            &GrantSubject {
+                list_id: id,
+                epoch,
+                owner_id: alice_id,
+                recipient_id: alice_id,
+                recipient_public_key: &alice.keys.public_key,
+                role: "owner",
+                kind: GrantKind::Category,
+            },
+        )
+        .unwrap();
+        let content = json!({
+            "version": SHARED_CATEGORY_VERSION, "name": name, "icon": "home",
+            "at": { "name": now, "icon": now }, "lists": lists, "deleted": []
+        });
+        let revision = random_uuid();
+        cats.push(json!({
+            "id": id, "owner_id": alice_id, "epoch": 1, "revision": revision, "generation": 1,
+            "ciphertext": encrypt_shared_category(&ckey, id, &revision, 1, epoch, &content).unwrap(),
+            "rotation_due": false
+        }));
+        grants.push(json!({
+            "category_id": id, "user_id": alice_id, "epoch": 1, "role": "owner",
+            "wrapped_key": grant.wrapped_key, "signature": grant.signature, "accepted_at": "2026-01-01T00:00:00Z"
+        }));
+        contents.insert(id.to_string(), content);
+    }
+    let rows = vec![json!({
+        "id": sid, "category_id": home_id, "owner_id": alice_id, "epoch": 1, "revision": rev, "generation": 1,
+        "ciphertext": encrypt_shared_list(&lkey, sid, rev, 1, 1, &chores).unwrap(),
+        "rotation_due": false, "deleted_at": Value::Null
+    })];
+    struct Srv {
+        cats: Vec<Value>,
+        rows: Vec<Value>,
+        refuse: bool,
+    }
+    let srv = Arc::new(Mutex::new(Srv { cats, rows, refuse: true }));
+    let srv_h = Arc::clone(&srv);
+    let base_url = spawn_mock(move |method, path, body| {
+        let mut st = srv_h.lock().unwrap();
+        let named = |row: &Value, field: &str| row[field].as_str().is_some_and(|id| path.contains(id));
+        let found = |rows: &[Value], fields: &[&str]| {
+            let found: Vec<&Value> = rows.iter().filter(|row| fields.iter().any(|f| named(row, f))).collect();
+            (200, json!(found).to_string())
+        };
+        if method == "GET" && path.starts_with("/rest/v1/noticas_shared_categories") {
+            return found(&st.cats, &["id"]);
+        }
+        if method == "GET" && path.starts_with("/rest/v1/noticas_category_members") {
+            return found(&grants, &["category_id"]);
+        }
+        if method == "GET" && path.starts_with("/rest/v1/noticas_shared_lists") {
+            return found(&st.rows, &["id", "category_id"]);
+        }
+        let p: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+        if path == "/rest/v1/rpc/noticas_save_shared_category" {
+            let cat = st.cats.iter_mut().find(|c| c["id"] == p["p_id"]).unwrap();
+            if cat["revision"] != p["p_expected_revision"] {
+                return (200, json!([cat]).to_string());
+            }
+            cat["revision"] = p["p_new_revision"].clone();
+            cat["generation"] = json!(cat["generation"].as_u64().unwrap() + 1);
+            cat["ciphertext"] = p["p_ciphertext"].clone();
+        }
+        if path == "/rest/v1/rpc/noticas_create_category_list" {
+            st.rows.push(json!({
+                "id": p["p_list_id"], "category_id": p["p_category_id"], "owner_id": alice_id, "epoch": p["p_epoch"],
+                "revision": p["p_revision"], "generation": 1, "ciphertext": p["p_ciphertext"],
+                "rotation_due": false, "deleted_at": Value::Null
+            }));
+            return (200, "null".to_string());
+        }
+        if path == "/rest/v1/rpc/noticas_delete_category_list" {
+            if st.refuse {
+                return (400, json!({ "code": "P0001", "message": "refused" }).to_string());
+            }
+            let row = st.rows.iter_mut().find(|r| r["id"] == p["p_list_id"]).unwrap();
+            row["deleted_at"] = json!("2027-01-15T00:00:00Z");
+            return (200, "null".to_string());
+        }
+        (200, "[]".to_string())
+    });
+
+    let dir = std::env::temp_dir().join(format!("noticas-between-{}", random_uuid()));
+    fs::create_dir_all(&dir).unwrap();
+    let client = SupabaseClient::new(&base_url, "key");
+    let mut ws = initial_state(Some(alice_id));
+    for (id, sc_id, name, lists) in [
+        ("home", home_id, "Home", vec![List {
+            id: "chores".into(),
+            name: "Chores".into(),
+            tasks: vec![make_item("dishes", "Dishes")],
+            shared_id: Some(sid.into()),
+            shared: Some(json!({
+                "owner": alice_id, "signingKey": alice.keys.signing_public_key, "epoch": 1, "category": home_id
+            })),
+            ..Default::default()
+        }]),
+        ("work", work_id, "Work", vec![]),
+    ] {
+        ws.categories.push(Category {
+            id: id.into(),
+            name: name.into(),
+            icon: Some("home".into()),
+            lists,
+            shared_category_id: Some(sc_id.into()),
+            shared_category: Some(pin.clone()),
+            ..Default::default()
+        });
+    }
+    let mut store = LocalStore {
+        workspace: ws,
+        revision: Some("ws-1".into()),
+        generation: 1,
+        pending: false,
+        base: None,
+        shared_lists: HashMap::new(),
+        shared_categories: contents,
+        stamp: Default::default(),
+    };
+    let session = ShareSession { dir: &dir, acc: &alice.acc, ws_key: &alice.ws_key, client: &client, token: "tok" };
+    let lists_of = |store: &LocalStore, id: &str| {
+        store.workspace.categories.iter().find(|c| c.id == id).unwrap().lists.clone()
+    };
+    let go = |store: &mut LocalStore, to: &str| {
+        super::actions::handle_move_out_category_list(&session, store, home_id, sid, to, None)
+    };
+
+    // To where it already is, and with the delete refused, nothing moves.
+    assert!(go(&mut store, "home").contains("already in that category"));
+    assert!(go(&mut store, "work").contains("\"ok\":false"));
+    assert_eq!(lists_of(&store, "home").len(), 1);
+    assert!(lists_of(&store, "work").is_empty());
+    assert_eq!(srv.lock().unwrap().rows.len(), 1);
+
+    srv.lock().unwrap().refuse = false;
+    let answer = go(&mut store, "work");
+    assert!(answer.contains("\"ok\":true"), "{answer}");
+    assert!(lists_of(&store, "home").is_empty());
+    let moved = lists_of(&store, "work");
+    assert_eq!(moved.len(), 1);
+    assert_eq!(moved[0].name, "Chores");
+    assert_eq!(moved[0].tasks[0].title, "Dishes");
+    let moved_sid = moved[0].shared_id.as_deref().expect("the copy is shared with everyone in Work");
+    assert_ne!(moved_sid, sid);
+    let st = srv.lock().unwrap();
+    assert!(!st.rows[0]["deleted_at"].is_null(), "Chores is deleted in Home");
+    assert_eq!(st.rows[1]["id"], moved_sid);
+    assert_eq!(st.rows[1]["category_id"], work_id);
     let _ = fs::remove_dir_all(&dir);
 }

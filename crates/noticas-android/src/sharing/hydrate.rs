@@ -947,7 +947,8 @@ fn reconcile_category_pointers(
                         }
                         state.cat_list_keys.insert(lid.to_string(), km);
                     }
-                    if !live_cat_rows.is_empty() && !live_cat_rows.contains(lid) {
+                    // When the rows could be read, a list without a live one is gone, the category's last list too.
+                    if row.cat_rows_ok && !live_cat_rows.contains(lid) {
                         continue;
                     }
                     let ptr = existing.remove(lid).unwrap_or_else(|| {

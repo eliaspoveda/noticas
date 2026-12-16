@@ -118,6 +118,8 @@
  *   decline: (offer: any) => Promise<void>,
  *   finishDeleting: (sharedId: string) => Promise<boolean>,
  *   deleteForEveryone: (sharedId: string) => Promise<boolean>,
+ *   leftOut: (sharedId: string, categoryId: string) => Promise<{ people: any[], sure: boolean }>,
+ *   moveIntoCategory: (sharedId: string, categoryId: string, index?: number) => Promise<string>,
  * }} SharedListsInviteMethods
  *
  * @typedef {{

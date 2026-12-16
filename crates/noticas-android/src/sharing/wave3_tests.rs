@@ -1197,3 +1197,241 @@ fn a_list_moves_from_one_shared_category_into_another() {
     assert_eq!(st.rows[1]["category_id"], work_id);
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// Alice shares Books on its own with Bob, who is in Home, and Carol, who isn't.
+#[test]
+fn a_list_shared_on_its_own_moves_into_a_shared_category() {
+    let _serial = crate::hold_test_serial();
+    let alice_id = "11111111-1111-4111-8111-111111111111";
+    let bob_id = "22222222-2222-4222-8222-222222222222";
+    let carol_id = "33333333-3333-4333-8333-333333333333";
+    let home_id = "66666666-6666-4666-8666-666666666661";
+    let sid = "77777777-7777-4777-8777-777777777771";
+    let alice = make_account(alice_id, "alice@test.local");
+    let now = 1_800_000_000_000i64;
+    let (lkey, _) = new_list_key(1).unwrap();
+    let (ckey, _) = new_list_key(1).unwrap();
+    let rev = "88888888-8888-4888-8888-888888888881";
+    let books = List { id: "books".into(), name: "Books".into(), tasks: vec![make_item("dune", "Dune")], ..Default::default() };
+    let content = stamp_shared_list(None, &books, &[], now);
+    let cat = json!({
+        "version": SHARED_CATEGORY_VERSION, "name": "Home", "icon": "home",
+        "at": { "name": now, "icon": now }, "lists": [], "deleted": []
+    });
+    let grant = |key: &[u8; 32], id: &str, kind: GrantKind| {
+        make_list_grant(
+            key,
+            &alice.keys.signing_key,
+            &GrantSubject {
+                list_id: id,
+                epoch: 1,
+                owner_id: alice_id,
+                recipient_id: alice_id,
+                recipient_public_key: &alice.keys.public_key,
+                role: "owner",
+                kind,
+            },
+        )
+        .unwrap()
+    };
+    let (lg, cg) = (grant(&lkey, sid, GrantKind::List), grant(&ckey, home_id, GrantKind::Category));
+    let at = "2026-01-01T00:00:00Z";
+    let list_grants = vec![
+        json!({ "list_id": sid, "user_id": alice_id, "epoch": 1, "role": "owner", "wrapped_key": lg.wrapped_key, "signature": lg.signature, "accepted_at": at }),
+        json!({ "list_id": sid, "user_id": bob_id, "epoch": 1, "role": "editor", "accepted_at": at }),
+        json!({ "list_id": sid, "user_id": carol_id, "epoch": 1, "role": "editor", "accepted_at": at }),
+    ];
+    let cat_grants = vec![
+        json!({ "category_id": home_id, "user_id": alice_id, "epoch": 1, "role": "owner", "wrapped_key": cg.wrapped_key, "signature": cg.signature, "accepted_at": at }),
+        json!({ "category_id": home_id, "user_id": bob_id, "epoch": 1, "role": "editor", "accepted_at": at }),
+    ];
+    #[derive(Default)]
+    struct Srv {
+        cat: Value,
+        workspace: Option<Value>,
+        rows: Vec<Value>,
+        calls: Vec<String>,
+        refuse: &'static str,
+        members_down: bool,
+    }
+    let srv = Arc::new(Mutex::new(Srv {
+        cat: json!({
+            "id": home_id, "owner_id": alice_id, "epoch": 1, "revision": rev, "generation": 1,
+            "ciphertext": encrypt_shared_category(&ckey, home_id, rev, 1, 1, &cat).unwrap(), "rotation_due": false
+        }),
+        rows: vec![json!({
+            "id": sid, "category_id": Value::Null, "owner_id": alice_id, "epoch": 1, "revision": rev, "generation": 1,
+            "ciphertext": encrypt_shared_list(&lkey, sid, rev, 1, 1, &content).unwrap(),
+            "rotation_due": false, "deleted_at": Value::Null
+        })],
+        ..Default::default()
+    }));
+    let srv_h = Arc::clone(&srv);
+    let base_url = spawn_mock(move |method, path, body| {
+        let mut st = srv_h.lock().unwrap();
+        let found = |rows: &[Value], fields: &[&str]| {
+            // A query that names no ID asks for every row.
+            let named = [sid, home_id].iter().any(|id| path.contains(id)) || path.contains("=eq.");
+            let found: Vec<&Value> = rows
+                .iter()
+                .filter(|row| !named || fields.iter().any(|f| row[*f].as_str().is_some_and(|id| path.contains(id))))
+                .filter(|row| !path.contains("user_id=eq.") || row["user_id"].as_str().is_some_and(|id| path.contains(id)))
+                .collect();
+            (200, json!(found).to_string())
+        };
+        if method == "GET" && path.starts_with("/rest/v1/noticas_shared_categories") {
+            return found(std::slice::from_ref(&st.cat), &["id"]);
+        }
+        if method == "GET" && path.starts_with("/rest/v1/noticas_category_members") {
+            return if st.members_down { (503, String::new()) } else { found(&cat_grants, &["category_id"]) };
+        }
+        if method == "GET" && path.starts_with("/rest/v1/noticas_list_members") {
+            return found(&list_grants, &["list_id"]);
+        }
+        if method == "GET" && path.starts_with("/rest/v1/noticas_shared_lists") {
+            return found(&st.rows, &["id", "category_id"]);
+        }
+        let p: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+        if path.starts_with("/rest/v1/noticas_workspaces") {
+            if method != "GET" {
+                st.workspace = Some(json!({ "revision": p["revision"], "ciphertext": p["ciphertext"] }));
+            }
+            return (200, json!(st.workspace.iter().collect::<Vec<_>>()).to_string());
+        }
+        let Some(rpc) = path.strip_prefix("/rest/v1/rpc/") else {
+            return (200, "[]".to_string());
+        };
+        st.calls.push(rpc.to_string());
+        if st.refuse == rpc {
+            return (400, json!({ "code": "P0001", "message": "refused" }).to_string());
+        }
+        match rpc {
+            "noticas_save_shared_category" => {
+                if st.cat["revision"] != p["p_expected_revision"] {
+                    return (200, json!([st.cat]).to_string());
+                }
+                st.cat["revision"] = p["p_new_revision"].clone();
+                st.cat["generation"] = json!(st.cat["generation"].as_u64().unwrap() + 1);
+                st.cat["ciphertext"] = p["p_ciphertext"].clone();
+            }
+            "noticas_create_category_list" => st.rows.push(json!({
+                "id": p["p_list_id"], "category_id": p["p_category_id"], "owner_id": alice_id, "epoch": p["p_epoch"],
+                "revision": p["p_revision"], "generation": 1, "ciphertext": p["p_ciphertext"],
+                "rotation_due": false, "deleted_at": Value::Null
+            })),
+            "noticas_delete_category_list" => {
+                let row = st.rows.iter_mut().find(|r| r["id"] == p["p_list_id"]).unwrap();
+                row["deleted_at"] = json!("2027-01-15T00:00:00Z");
+            }
+            "noticas_delete_shared_list" => st.rows.retain(|r| r["id"] != p["p_id"]),
+            _ => {}
+        }
+        (200, "[]".to_string())
+    });
+
+    let dir = std::env::temp_dir().join(format!("noticas-into-{}", random_uuid()));
+    fs::create_dir_all(&dir).unwrap();
+    let client = SupabaseClient::new(&base_url, "key");
+    let signing = &alice.keys.signing_public_key;
+    let mut ws = initial_state(Some(alice_id));
+    ws.categories.push(Category {
+        id: "own".into(),
+        name: "Own".into(),
+        icon: Some("home".into()),
+        lists: vec![List {
+            id: "books".into(),
+            name: "Books".into(),
+            tasks: vec![make_item("dune", "Dune")],
+            shared_id: Some(sid.into()),
+            shared: Some(json!({ "owner": alice_id, "signingKey": signing, "epoch": 1, "members": [
+                { "id": bob_id, "email": "bob@test.local", "role": "editor" },
+                { "id": carol_id, "email": "carol@test.local", "role": "editor" }
+            ] })),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    ws.categories.push(Category {
+        id: "home".into(),
+        name: "Home".into(),
+        icon: Some("home".into()),
+        shared_category_id: Some(home_id.into()),
+        shared_category: Some(json!({ "owner": alice_id, "signingKey": signing, "epoch": 1, "members": [] })),
+        ..Default::default()
+    });
+    let mut store = LocalStore {
+        workspace: ws,
+        revision: None,
+        generation: 0,
+        pending: false,
+        base: None,
+        shared_lists: HashMap::new(),
+        shared_categories: HashMap::from([(home_id.to_string(), cat)]),
+        stamp: Default::default(),
+    };
+    let act = |store: &mut LocalStore, kind: &str| -> Value {
+        let action = json!({ "type": kind, "sharedId": sid, "sharedCategoryId": home_id });
+        let answer = super::actions::execute_share_action(
+            &dir, &alice.acc, &alice.ws_key, &client, "tok", store, &action,
+        );
+        serde_json::from_str(&answer).unwrap()
+    };
+    let lists_of = |store: &LocalStore, id: &str| {
+        store.workspace.categories.iter().find(|c| c.id == id).unwrap().lists.clone()
+    };
+
+    // Carol isn't in Home. Without an answer from the server nobody is said to be safe.
+    let left = act(&mut store, "list_left_out");
+    assert_eq!(left["sure"], true, "{left}");
+    assert_eq!(left["people"].as_array().unwrap().len(), 1, "{left}");
+    assert_eq!(left["people"][0]["email"], "carol@test.local");
+    srv.lock().unwrap().members_down = true;
+    assert_eq!(act(&mut store, "list_left_out")["ok"], false);
+    srv.lock().unwrap().members_down = false;
+
+    // Refused at either step, the list stays where it is, with everyone on it.
+    for refuse in ["noticas_create_category_list", "noticas_delete_shared_list"] {
+        srv.lock().unwrap().refuse = refuse;
+        let answer = act(&mut store, "move_list_into_category");
+        assert_eq!(answer["ok"], false, "{refuse}: {answer}");
+        let own = lists_of(&store, "own");
+        assert_eq!(own.len(), 1, "{refuse}");
+        assert_eq!(own[0].shared_id.as_deref(), Some(sid), "{refuse}");
+        assert_eq!(own[0].tasks.len(), 1, "{refuse}");
+        assert_eq!(own[0].unavailable, None, "{refuse}");
+        assert!(lists_of(&store, "home").is_empty(), "{refuse}");
+        let mut st = srv.lock().unwrap();
+        let calls = std::mem::take(&mut st.calls);
+        assert!(calls.iter().any(|c| c == refuse), "{refuse} was never asked for: {calls:?} {answer}");
+        assert!(st.rows.iter().any(|r| r["id"] == sid), "{refuse}");
+        assert!(st.rows.iter().all(|r| r["id"] == sid || !r["deleted_at"].is_null()), "{refuse}");
+    }
+
+    srv.lock().unwrap().refuse = "";
+    srv.lock().unwrap().calls.clear();
+    let answer = act(&mut store, "move_list_into_category");
+    assert_eq!(answer["ok"], true, "{answer}");
+    assert!(lists_of(&store, "own").is_empty());
+    let moved = lists_of(&store, "home");
+    assert_eq!(moved.len(), 1);
+    assert_eq!(moved[0].name, "Books");
+    assert_eq!(moved[0].tasks[0].title, "Dune");
+    let new_sid = moved[0].shared_id.clone().expect("the list is shared through Home");
+    // Both lists can be on one board for a while, so the tasks don't keep their IDs.
+    assert_ne!(moved[0].tasks[0].id, "dune");
+    // What someone else on the old list is told once it is gone.
+    let into = |name: &str, titles: &[&str]| {
+        let titles: Vec<String> = titles.iter().map(|t| t.to_string()).collect();
+        super::hydrate::moved_into(&store.workspace, name, &titles)
+    };
+    assert_eq!(into("Books", &["Dune", "Emma"]).as_deref(), Some("Home"));
+    assert_eq!(into("Books", &["Emma", "Ulysses", "Dubliners"]), None);
+    assert_eq!(into("Films", &["Dune"]), None);
+    assert_ne!(new_sid, sid);
+    let st = srv.lock().unwrap();
+    assert!(st.rows.iter().all(|r| r["id"] != sid));
+    assert!(st.rows.iter().any(|r| r["id"] == new_sid && r["deleted_at"].is_null()));
+    let nth = |name: &str| st.calls.iter().position(|c| c == name).unwrap();
+    assert!(nth("noticas_create_category_list") < nth("noticas_delete_shared_list"));
+    let _ = fs::remove_dir_all(&dir);
+}

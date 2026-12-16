@@ -628,7 +628,18 @@ export const phrases = {
   moveBetweenSharedCategoriesTitle: (names, from, to) => names.length === 1 ? `Move “${names[0]}” from “${from}” to “${to}”?` : `Move ${names.length} lists from “${from}” to “${to}”?`,
   moveBetweenSharedCategoriesBody: (count, from, to) => `Everyone in “${to}” will be able to see and change ${count === 1 ? 'it' : 'them'}. ${count === 1 ? 'It is' : 'They are'} deleted in “${from}” for everyone in it, who can restore their copy from Recently deleted lists for 30 days. Undo can’t take this back.`,
   movedBetweenSharedCategories: (list, from, to) => `“${list}” is now in “${to}”, where everyone it is shared with can see and change it. It was deleted in “${from}”, where the others can restore their copy from Recently deleted lists for 30 days.`,
-  sharedListIntoSharedCategory: (list, to) => `“${list}” is already shared on its own, so it can’t go into “${to}”, which shares its lists with everyone in it.`,
+  sharedListNotYours: (list, to) => `“${list}” is shared with you by someone else, so only they can move it into “${to}”.`,
+  // A list, or several, that this person shares on its own, going into a shared category: `people` are those on it
+  // who aren't in the category, and `sure` whether this person can see that they aren't.
+  moveOwnSharedBody: (count, category, people, sure) => {
+    const [it, is] = count === 1 ? ['it', 'It is'] : ['them', 'They are'];
+    const lost = count === 1 ? it : 'the ones shared with them now';
+    const who = people.length > 1 ? `${people.slice(0, -1).join(', ')} and ${people.at(-1)}` : people[0];
+    const gone = !people.length ? `Everyone ${it === 'it' ? 'it is' : 'they are'} shared with now is in “${category}” already, so nobody loses ${it}.`
+      : sure ? `${who} ${people.length === 1 ? 'isn’t' : 'aren’t'} in “${category}” and will lose ${lost}, with no way to restore ${it}.`
+        : `${who} will lose ${lost}, with no way to restore ${it}, unless they are in “${category}”. Only its owner can see everyone in it.`;
+    return `Everyone in “${category}” will be able to see and change ${it}. ${is} then shared only through “${category}”. ${gone} Undo can’t take this back.`;
+  },
   moveIntoSharedCategoryBody: (count, category) => `Everyone in “${category}” will be able to see and change ${count === 1 ? 'it' : 'them'}. Undo can’t take this back.`,
   moveOutOfSharedCategoryTitle: (names, category) => names.length === 1 ? `Move “${names[0]}” out of “${category}”?` : `Move ${names.length} lists out of “${category}”?`,
   moveOutOfSharedCategoryBody: (count, category, to) => `${count === 1 ? 'It becomes a list' : 'They become lists'} of your own in “${to}”, and ${count === 1 ? 'is' : 'are'} deleted in “${category}” for everyone in it. They can restore their copy from Recently deleted lists for 30 days. Undo can’t take this back.`,
@@ -644,6 +655,7 @@ export const phrases = {
     ? ' A copy with the changes this device had not sent is in Recovery copies.' : ' A copy is in Recovery copies.'}`,
   recoveryListAdded: list => `“${list}” is on your board again, as a list of your own.`,
   sharedDeletedByOwner: list => `“${list}” was deleted by the person who shared it.`,
+  sharedMovedInto: (list, category) => `“${list}” moved into “${category}”, which is shared with you too.`,
   sharedRemovedFrom: list => `“${list}” is no longer shared with you.`,
   sharedOwnerGone: list => `“${list}” is gone, because the person who shared it deleted their account.`,
   shareRemoveLabel: who => `Remove ${who}`,

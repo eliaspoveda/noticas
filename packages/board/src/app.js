@@ -1184,7 +1184,8 @@ function confirmAction({ id, title, body, confirmLabel, danger = true, returnTo,
 
 // A list moving into or out of a shared category is not a move Undo can take back: one of this person's own
 // becomes a copy everyone in the category has, and one leaving is copied to them and deleted there for everyone.
-// From one shared category to another it is both. A list shared on its own has people of its own, and stays out.
+// From one shared category to another it is both. One this person shares on its own stops being shared so, which the
+// people on it who aren't in the category are named for; one someone else shares isn't theirs to move there.
 // So it is asked first, and carried out on a yes. Says whether it was such a move.
 function sharedCategoryMove(listIds, source, destination, index = undefined) {
   if (!shared || source.id === destination.id || (!isSharedCategory(source) && !isSharedCategory(destination))) return false;
@@ -1192,15 +1193,17 @@ function sharedCategoryMove(listIds, source, destination, index = undefined) {
   const lists = listIds.map(id => source.lists.find(list => list.id === id)).filter(Boolean);
   if (!lists.length) return true;
   const into = isSharedCategory(destination), outOf = isSharedCategory(source);
-  const alone = into && !outOf && lists.find(isSharedList);
-  if (alone) return void showActionError(p.sharedListIntoSharedCategory(alone.name, destination.name)), true;
+  const alone = into && !outOf ? lists.filter(isSharedList) : [];
+  const theirs = alone.find(list => list.shared.owner !== account.id);
+  if (theirs) return void showActionError(p.sharedListNotYours(theirs.name, destination.name)), true;
   const names = lists.map(list => list.name);
   const returnTo = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
-  confirmAction({
-    id: 'shared-category-move', returnTo, danger: outOf,
+  const ask = leftOut => confirmAction({
+    id: 'shared-category-move', returnTo, danger: outOf || Boolean(leftOut?.people.length),
     title: into && outOf ? p.moveBetweenSharedCategoriesTitle(names, source.name, destination.name)
       : into ? p.moveIntoSharedCategoryTitle(names, destination.name) : p.moveOutOfSharedCategoryTitle(names, source.name),
     body: into && outOf ? p.moveBetweenSharedCategoriesBody(lists.length, source.name, destination.name)
+      : leftOut ? p.moveOwnSharedBody(lists.length, destination.name, leftOut.people, leftOut.sure)
       : into ? p.moveIntoSharedCategoryBody(lists.length, destination.name)
       : p.moveOutOfSharedCategoryBody(lists.length, source.name, destination.name),
     confirmLabel: into ? t.moveAndShare : t.moveOut,
@@ -1212,11 +1215,26 @@ function sharedCategoryMove(listIds, source, destination, index = undefined) {
       if (still.length) moveAcrossSharedCategory(still, from, to, index);
     },
   });
+  if (!alone.length) {
+    ask();
+    return true;
+  }
+  void (async () => {
+    try {
+      const found = await Promise.all(alone.map(list => shared.leftOut(list.sharedId, destination.sharedCategoryId)));
+      // Something else was opened while the server was asked: the question doesn't come up over it.
+      if (dialog.open) return;
+      const people = new Map(found.flatMap(each => each.people).map(person => [person.id, p.person(person.name, person.email)]));
+      ask({ people: [...people.values()], sure: found.every(each => each.sure) });
+    } catch (error) {
+      showActionError(sharingError(error));
+    }
+  })();
   return true;
 }
 function moveAcrossSharedCategory(lists, source, destination, index) {
   const into = isSharedCategory(destination);
-  if (into && !isSharedCategory(source)) {
+  if (into && !isSharedCategory(source) && !lists.some(isSharedList)) {
     let at = Math.min(index ?? destination.lists.length, destination.lists.length);
     for (const list of lists) dispatch({ type: 'list.move', listId: list.id, categoryId: source.id, toCategoryId: destination.id, index: at++ }, { render: false });
     renderApp();
@@ -1228,8 +1246,12 @@ function moveAcrossSharedCategory(lists, source, destination, index) {
   void (async () => {
     let at = index;
     for (const list of lists) {
+      const outOf = isSharedCategory(source);
       try {
-        await shared.moveOutOfCategory(source.sharedCategoryId, list.sharedId, destination.id, at);
+        if (outOf) await shared.moveOutOfCategory(source.sharedCategoryId, list.sharedId, destination.id, at);
+        else if (isSharedList(list)) await shared.moveIntoCategory(list.sharedId, destination.sharedCategoryId, at);
+        else if (!dispatch({ type: 'list.move', listId: list.id, categoryId: source.id, toCategoryId: destination.id,
+          index: at ?? state.categories.find(cat => cat.id === destination.id)?.lists.length ?? 0 }, { render: false })) break;
         if (at !== undefined) at++;
       } catch (error) {
         showActionError(sharingError(error));
@@ -1238,7 +1260,7 @@ function moveAcrossSharedCategory(lists, source, destination, index) {
       sharedBehind = true;
       takeSharedLists();
       renderApp();
-      const message = into ? p.movedBetweenSharedCategories(list.name, source.name, destination.name) : p.movedOutOfSharedCategory(list.name, source.name);
+      const message = !outOf ? p.movedIntoSharedCategory(list.name, destination.name) : into ? p.movedBetweenSharedCategories(list.name, source.name, destination.name) : p.movedOutOfSharedCategory(list.name, source.name);
       toasts.show({ message, wrap: true, timed: true });
       announce(message);
     }
@@ -6739,7 +6761,7 @@ function sharedListNotice(notice) {
     return;
   }
   // Why a list that was shared with this person went: the server's note of it, when there is one.
-  const went = { list_deleted: p.sharedDeletedByOwner, removed: p.sharedRemovedFrom, owner_deleted: p.sharedOwnerGone }[notice.reason];
+  const went = { moved: name => p.sharedMovedInto(name, notice.into), list_deleted: p.sharedDeletedByOwner, removed: p.sharedRemovedFrom, owner_deleted: p.sharedOwnerGone }[notice.reason];
   const message = notice.kind === 'gone' ? (went ? went(notice.name) : notice.stays ? p.sharedGoneNoRoom(notice.name) : p.sharedGone(notice.name, notice.kept, notice.unsent))
     // Which of the two is in the list now is for Review to show.
     : notice.kind === 'clash' ? p.sharedClashed(notice.name)

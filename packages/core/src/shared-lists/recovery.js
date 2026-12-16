@@ -1,4 +1,4 @@
-import { inSharedCategory, isSharedList, uid } from '../model.js';
+import { inSharedCategory, isSharedCategory, isSharedList, uid } from '../model.js';
 import { isCategoryRecord } from '../shared-categories.js';
 import { serializeBackup } from '../workspace-backup.js';
 import { changeList, COPY, holderOf, listAsWorkspace, pointerOf, SETTLE_WAIT } from './helpers.js';
@@ -191,7 +191,10 @@ export function createSharedListsRecovery(ctx) {
       const asked = remembered.get(sharedId)?.to_user;
       if (!ctx.edit(workspace => changeList(workspace, sharedId, () => null))) return;
       const notice = await noticeGone(sharedId);
-      if (!own) ctx.say({ kind: 'gone', sharedId, name, kept: false, reason: notice.reason });
+      if (!own) {
+        const into = notice.reason === 'list_deleted' && content ? await movedInto(content) : null;
+        ctx.say({ kind: 'gone', sharedId, name, kept: false, reason: into ? 'moved' : notice.reason, ...(into ? { into } : {}) });
+      }
       else if (notice.reason === 'handed_over') {
         const to = members.find(member => member.id === (notice.other ?? asked))?.email ?? '';
         ctx.say({ kind: 'taken', sharedId, name, to, kept: unsent });
@@ -207,6 +210,25 @@ export function createSharedListsRecovery(ctx) {
         }
       }
     }
+  }
+
+  // The name of the shared category on this person's board that a list deleted for everyone was moved into, or null.
+  // The copy there has the list's name and, where it had any, at least half of its items.
+  async function movedInto(content) {
+    if (!sync.workspace.categories.some(isSharedCategory)) return null;
+    await ctx.categories.check({ round: {} }).catch(() => {});
+    const titles = content.tasks.map(item => item.title);
+    for (const category of sync.workspace.categories.filter(isSharedCategory)) {
+      for (const list of category.lists.filter(isSharedList)) {
+        const { container } = ctx.open(list.sharedId);
+        if (!container.content) await container.check({ round: {} }).catch(() => {});
+        const found = container.content;
+        if (found?.name !== content.name) continue;
+        const there = new Set(found.tasks.map(item => item.title));
+        if (titles.length ? titles.filter(title => there.has(title)).length * 2 >= titles.length : !there.size) return category.name;
+      }
+    }
+    return null;
   }
 
   // Why a list went away from this account, as the server noted it for the person's app to say: 'removed' when

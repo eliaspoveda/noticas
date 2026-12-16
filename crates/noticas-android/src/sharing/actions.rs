@@ -1,9 +1,9 @@
 use super::handover::{handle_request_handover, handle_withdraw_handover};
 use super::hydrate::hydrate_and_sync_shared;
 use super::invites::{
-    handle_category_members, handle_invite_category, handle_invite_list, handle_list_members,
-    handle_remove_category_member, handle_remove_list_member, handle_share_category,
-    handle_share_list,
+    handle_category_members, handle_invite_category, handle_invite_list, handle_list_left_out,
+    handle_list_members, handle_remove_category_member, handle_remove_list_member,
+    handle_share_category, handle_share_list,
 };
 use super::offers::{handle_accept_offer, handle_decline_offer, handle_offers, AcceptOfferReq};
 use super::{
@@ -11,13 +11,14 @@ use super::{
     empty_image_folder, find_cat_by_shared_id, find_cat_by_shared_id_mut, find_list_by_shared_id,
     format_share_http_error, format_sync_row_error, list_pin, open_account_key_bundle,
     open_category_grant_for_acc, own_reminders_map, strip_at_and_apply_reminders,
-    sync_and_return_board, sync_and_return_board_from, timestamp_ms, ShareCtx, ShareSession,
+    sync_and_return_board, sync_and_return_board_from, timestamp_ms, LocalSharedSnapshot, ShareCtx,
+    ShareSession,
     MAX_CAS_RETRIES, MAX_LISTS_PER_CATEGORY,
 };
 use crate::http::SupabaseClient;
 use crate::{err_json, sync_workspace_row, AccountState, LocalStore};
 use noticas_core::crypto::trusted_stamp;
-use noticas_core::model::{in_shared_category, Category, List, TrashEntry};
+use noticas_core::model::{in_shared_category, Category, Item, List, TrashEntry};
 use noticas_core::reminders::now_unix_ms;
 use noticas_core::seeded::random_uuid;
 use noticas_core::shared_crypto::{decrypt_shared_list, import_list_key};
@@ -26,7 +27,7 @@ use noticas_remote::{
     CategoryGrantOpen, ShareAction, SharedCategoryRow, SharedListRow,
 };
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 fn is_known_share_action_type(kind: &str) -> bool {
@@ -53,6 +54,8 @@ fn is_known_share_action_type(kind: &str) -> bool {
             | "delete_shared_category"
             | "delete_category_list"
             | "move_out_category_list"
+            | "list_left_out"
+            | "move_list_into_category"
             | "category_deleted_lists"
             | "restore_category_list"
             | "purge_category_list"
@@ -256,6 +259,24 @@ pub fn execute_share_action(
             &shared_id,
             &to_category_id,
             index,
+        ),
+
+        ShareAction::ListLeftOut {
+            shared_id,
+            shared_category_id,
+        } => handle_list_left_out(&remote, store, &shared_id, &shared_category_id),
+
+        ShareAction::MoveListIntoCategory {
+            shared_id,
+            shared_category_id,
+            index,
+        } => handle_move_list_into_category(
+            &session,
+            store,
+            &shared_id,
+            &shared_category_id,
+            index,
+            now,
         ),
 
         ShareAction::CategoryDeletedLists { shared_category_id } => {
@@ -786,6 +807,213 @@ pub(super) fn handle_move_out_category_list(
     store.shared_lists.remove(sid);
     store.pending = true;
     sync_and_return_board(session, store, &[("listId", Value::String(own_id))])
+}
+
+/// The new ID `id` goes by, the same each time it is asked for.
+fn fresh_id(given: &mut HashMap<String, String>, id: &str) -> String {
+    given.entry(id.to_string()).or_insert_with(random_uuid).clone()
+}
+
+/// A shared list's tasks as this person's own, with their reminders, under new IDs.
+fn with_fresh_ids(list: &List, given: &mut HashMap<String, String>) -> Vec<Item> {
+    let mut tasks =
+        strip_at_and_apply_reminders(&list.tasks, list.reminders.as_ref(), &HashSet::new());
+    for t in &mut tasks {
+        t.id = fresh_id(given, &t.id);
+        t.parent_id = t.parent_id.as_ref().map(|id| fresh_id(given, id));
+    }
+    tasks
+}
+
+/// What changed in a list's tasks between `before` and `after`, applied to `tasks`, the copy made of `before`.
+fn carry_changes(tasks: &mut Vec<Item>, before: &[Item], after: &[Item]) {
+    tasks.retain(|t| after.iter().any(|a| a.id == t.id) || !before.iter().any(|b| b.id == t.id));
+    for (i, item) in after.iter().enumerate() {
+        if before.iter().any(|b| b == item) {
+            continue;
+        }
+        match tasks.iter_mut().find(|t| t.id == item.id) {
+            Some(slot) => *slot = item.clone(),
+            None => tasks.insert(i.min(tasks.len()), item.clone()),
+        }
+    }
+}
+
+/// Moves a list this account owns, and shares on its own, into the shared category `sc_id`, at `index` or at the
+/// end (shared-lists/invites.js moveIntoCategory). It goes into the category as a copy first, and only once the
+/// server has that is the list itself deleted for everyone on it, so a move that stops in between leaves the list
+/// in both places and never in none.
+pub(super) fn handle_move_list_into_category(
+    session: &ShareSession<'_>,
+    store: &mut LocalStore,
+    sid: &str,
+    sc_id: &str,
+    index: Option<usize>,
+    now: i64,
+) -> String {
+    let (dir, acc, client, token) = (session.dir, session.acc, session.client, session.token);
+    let owned = |store: &LocalStore| -> Result<List, String> {
+        let list = find_list_by_shared_id(&store.workspace, sid).ok_or("Shared list not found.")?;
+        if in_shared_category(list) {
+            return Err("This list is already in a shared category.".to_string());
+        }
+        if list_pin(list).is_none_or(|p| p.owner != acc.id) {
+            return Err("Only the owner can perform this action.".to_string());
+        }
+        Ok(list.clone())
+    };
+    if let Err(e) = owned(store) {
+        return err_json(&e);
+    }
+    let snap = capture_local_shared_snapshot(&store.workspace);
+    let _ = hydrate_and_sync_shared(session, store, &snap, now);
+    let list = match owned(store) {
+        Ok(l) if l.unavailable.is_none() => l,
+        Ok(_) => return err_json("This list isn’t ready to move yet."),
+        Err(e) => return err_json(&e),
+    };
+    match find_cat_by_shared_id(&store.workspace, sc_id) {
+        None => return err_json("Destination category not found."),
+        Some(c) if c.lists.len() >= MAX_LISTS_PER_CATEGORY => {
+            return err_json("That category already has 30 lists.")
+        }
+        Some(_) => {}
+    }
+    if let Err(e) = copy_task_images(dir, client, token, &list.tasks, sid, &acc.id, true) {
+        return err_json(&e);
+    }
+
+    // The copy's items get IDs of their own: for a while, or for longer if this stops in between, both lists are on
+    // the boards of the people in both, and a board where one ID is two things can't be changed.
+    let mut given = HashMap::new();
+    let own_id = random_uuid();
+    let own = List {
+        id: own_id.clone(),
+        name: list.name.clone(),
+        tasks: with_fresh_ids(&list, &mut given),
+        sort_order: list.sort_order.clone(),
+        ..Default::default()
+    };
+    let copied = own.tasks.clone();
+
+    // Placing the copy is taken back by removing it, so nothing else that was synced meanwhile is undone.
+    let take_copy_back = |store: &mut LocalStore| {
+        for cat in &mut store.workspace.categories {
+            cat.lists.retain(|l| l.id != own_id);
+        }
+        store.pending = true;
+    };
+    if let Some(cat) = find_cat_by_shared_id_mut(&mut store.workspace, sc_id) {
+        let at = index.unwrap_or(cat.lists.len()).min(cat.lists.len());
+        cat.lists.insert(at, own);
+    }
+    store.pending = true;
+    let snap = capture_local_shared_snapshot(&store.workspace);
+    if let Err(e) = sync_workspace_row(acc, session.ws_key, client, token, store, now) {
+        take_copy_back(store);
+        // Uploading may have left shared lists without their tasks: they come back from before it.
+        let snap = LocalSharedSnapshot {
+            categories: capture_local_shared_snapshot(&store.workspace).categories,
+            ..snap
+        };
+        let _ = hydrate_and_sync_shared(session, store, &snap, now);
+        let _ = crate::commit_store(dir, store);
+        return err_json(&format_sync_row_error(&e));
+    }
+    // The category takes the copy in as it does any list of this person's own.
+    let _ = hydrate_and_sync_shared(session, store, &snap, now);
+    let copy_sid = find_cat_by_shared_id(&store.workspace, sc_id)
+        .and_then(|c| c.lists.iter().find(|l| l.id == own_id))
+        .and_then(|l| l.shared_id.clone());
+
+    // Takes the copy out again, for everyone in the category too when it had reached them.
+    let undo = |store: &mut LocalStore, message: &str| {
+        if let Some(copy) = &copy_sid {
+            let _ = client.rpc(
+                token,
+                "noticas_delete_category_list",
+                &json!({ "p_list_id": copy }),
+            );
+            store.shared_lists.remove(copy);
+        }
+        take_copy_back(store);
+        let _ = sync_and_return_board(session, store, &[]);
+        err_json(message)
+    };
+    let Some(new_sid) = copy_sid.clone() else {
+        return undo(
+            store,
+            "The list couldn’t be added to the shared category. Check your connection and try again.",
+        );
+    };
+    let latest = match owned(store) {
+        Ok(l) if l.unavailable.is_none() => l,
+        Ok(_) => return undo(store, "This list isn’t ready to move yet."),
+        Err(e) => return undo(store, &e),
+    };
+    // The list's folder goes with the list, so the category's has every picture before that.
+    if let Err(e) = copy_task_images(dir, client, token, &latest.tasks, sid, &new_sid, false) {
+        return undo(store, &e);
+    }
+
+    if let Err(e) = client.rpc(token, "noticas_delete_shared_list", &json!({ "p_id": sid })) {
+        // An answer that was lost may hide a delete that went through, and then the copy is all there is.
+        let row = client.rest_get(
+            token,
+            &format!("/rest/v1/noticas_shared_lists?id=eq.{sid}&select=id"),
+        );
+        match row
+            .ok()
+            .and_then(|v| v.as_array().map(|rows| rows.is_empty()))
+        {
+            Some(true) => {}
+            Some(false) => return undo(store, &format_share_http_error(&e)),
+            None => {
+                let _ = sync_and_return_board(session, store, &[]);
+                return err_json(
+                    "The list is in the shared category, but couldn’t be removed from where it was. Check your connection, then delete the old one.",
+                );
+            }
+        }
+    }
+    empty_image_folder(client, token, sid);
+
+    // What someone changed in the list while it was moving goes into it where it is now.
+    let after = with_fresh_ids(&latest, &mut given);
+    let mut dest_id = None;
+    if let Some(cat) = find_cat_by_shared_id_mut(&mut store.workspace, sc_id) {
+        dest_id = Some(cat.id.clone());
+        if let Some(copy) = cat.lists.iter_mut().find(|l| l.id == own_id) {
+            if after != copied {
+                carry_changes(&mut copy.tasks, &copied, &after);
+            }
+        }
+    }
+    for cat in &mut store.workspace.categories {
+        cat.lists.retain(|l| l.shared_id.as_deref() != Some(sid));
+    }
+    // What was deleted inside the list can still be restored, into the list where it is now.
+    for e in &mut store.workspace.trash {
+        if e.shared.as_deref() == Some(sid) {
+            e.shared = None;
+            e.list_id = Some(own_id.clone());
+            e.category_id = dest_id.clone();
+            if let Some(entity) = e.entity.as_object_mut() {
+                for field in ["id", "parentId"] {
+                    if let Some(Value::String(id)) = entity.get_mut(field) {
+                        *id = fresh_id(&mut given, id);
+                    }
+                }
+            }
+            for child in e.children.iter_mut().flatten() {
+                child.id = fresh_id(&mut given, &child.id);
+                child.parent_id = child.parent_id.as_ref().map(|id| fresh_id(&mut given, id));
+            }
+        }
+    }
+    store.shared_lists.remove(sid);
+    store.pending = true;
+    sync_and_return_board(session, store, &[("listId", Value::String(own_id.clone()))])
 }
 
 fn handle_category_deleted_lists(

@@ -280,17 +280,26 @@ final class UiStyle {
         collectParts(card, pendingParts);
     }
 
-    private static void setCardContentVisibility(View card, int visibility) {
+    // Parts the card doesn't use are GONE and stay so: shown, a note's empty title would take up space, and show the
+    // text of the note the recycled card drew before.
+    private static void setCardContentHidden(View card, boolean hidden) {
         if (!(card instanceof ViewGroup)) return;
         ViewGroup g = (ViewGroup) card;
-        for (int i = 0; i < g.getChildCount(); i++) g.getChildAt(i).setVisibility(visibility);
+        int from = hidden ? View.VISIBLE : View.INVISIBLE, to = hidden ? View.INVISIBLE : View.VISIBLE;
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View part = g.getChildAt(i);
+            if (part.getVisibility() == from) part.setVisibility(to);
+        }
     }
 
     /** Hides a newly bound card's contents while its full-screen page is open or closing back into it. */
     static void applyCardHiddenState(String taskId, View card) {
         if (taskId != null && taskId.equals(hiddenCardTaskId)) {
             hiddenCardView = new java.lang.ref.WeakReference<>(card);
-            setCardContentVisibility(card, View.INVISIBLE);
+            setCardContentHidden(card, true);
+        } else {
+            // A card hidden for one item may be recycled to draw another.
+            setCardContentHidden(card, false);
         }
     }
 
@@ -299,7 +308,7 @@ final class UiStyle {
         hiddenCardTaskId = taskId;
         if (card != null) {
             hiddenCardView = new java.lang.ref.WeakReference<>(card);
-            setCardContentVisibility(card, View.INVISIBLE);
+            setCardContentHidden(card, true);
         }
     }
 
@@ -308,7 +317,7 @@ final class UiStyle {
         if (hiddenCardView != null) {
             View v = hiddenCardView.get();
             hiddenCardView = null;
-            if (v != null) setCardContentVisibility(v, View.VISIBLE);
+            if (v != null) setCardContentHidden(v, false);
         }
     }
 

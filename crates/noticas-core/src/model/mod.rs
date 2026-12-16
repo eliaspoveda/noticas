@@ -409,6 +409,33 @@ mod wave4_core_tests {
     }
 
     #[test]
+    fn a_subtask_moved_under_its_own_parent_stays_its_subtask() {
+        let now = 1_800_000_000_000i64;
+        let ws = initial_state(Some("me"));
+        let list_id = ws.categories[0].lists[0].id.clone();
+        let mut ws = transition(&ws, &json!({ "type": "task.add", "listId": list_id, "id": "p", "title": "Parent", "first": true }), now).unwrap();
+        for action in [
+            json!({ "type": "task.subtask.add", "listId": list_id, "parentId": "p", "id": "ticked", "title": "Ticked" }),
+            json!({ "type": "task.toggle", "id": "ticked" }),
+            json!({ "type": "task.subtask.add", "listId": list_id, "parentId": "p", "id": "new", "title": "New" }),
+        ] {
+            ws = transition(&ws, &action, now).unwrap();
+        }
+        // A completed subtask put below an open one (the task page's drag).
+        let moved = transition(&ws, &json!({ "type": "task.move", "id": "ticked", "listId": list_id, "parentId": "p", "after": "new" }), now).unwrap();
+        let children: Vec<&str> = moved.categories[0].lists[0]
+            .tasks
+            .iter()
+            .filter(|t| t.parent_id.as_deref() == Some("p"))
+            .map(|t| t.id.as_str())
+            .collect();
+        assert_eq!(children, ["new", "ticked"]);
+        // Taken out from under it, it is a task of its own.
+        let out = transition(&moved, &json!({ "type": "task.move", "id": "new", "listId": list_id, "last": true }), now).unwrap();
+        assert_eq!(out.categories[0].lists[0].tasks.iter().find(|t| t.id == "new").unwrap().parent_id, None);
+    }
+
+    #[test]
     fn old_notes_lists_are_converted_on_load() {
         let ws = initial_state(Some("me"));
         let mut raw = serde_json::to_value(&ws).unwrap();

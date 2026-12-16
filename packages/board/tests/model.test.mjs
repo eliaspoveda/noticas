@@ -770,6 +770,28 @@ test('reordering a parent moves its active children as a block and keeps complet
   assert.equal(tasks.find(task => task.id === 'done-child').parentId, 'draft');
 });
 
+test('a subtask put in another place under its own parent stays its subtask, whichever of them is completed', () => {
+  const move = (parentDone, index) => {
+    const workspace = exampleWorkspace();
+    const list = workspace.categories[0].lists[0];
+    list.tasks = [
+      { id: 'parent', title: 'Parent', details: '', done: parentDone, ...(parentDone && { completedOrder: 5 }) },
+      { id: 'ticked', title: 'Completed child', details: '', done: true, completedOrder: 1, parentId: 'parent' },
+      { id: 'new', title: 'New child', details: '', done: false, parentId: 'parent' },
+      { id: 'between', title: 'Completed since', details: '', done: true, completedOrder: 3 },
+    ];
+    const taskId = list.tasks[index === 2 ? 1 : 2].id;
+    return act(workspace, { type: 'task.move', listId: 'today', taskId, toListId: 'today', index, parentId: 'parent' })
+      .categories[0].lists[0].tasks;
+  };
+  for (const parentDone of [false, true]) {
+    for (const index of [1, 2]) {
+      const tasks = move(parentDone, index);
+      assert.deepEqual(tasks.filter(task => task.parentId === 'parent').map(task => task.id), ['new', 'ticked']);
+    }
+  }
+});
+
 test('dropping a parent into Completed completes its children and keeps the group at the drop slot', () => {
   const workspace = exampleWorkspace();
   const [source, destination] = workspace.categories[0].lists;

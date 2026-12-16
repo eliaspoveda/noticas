@@ -816,6 +816,101 @@ public final class NoticasCoreJniTest {
         }
     }
 
+    @Test
+    public void keystoreWrappingRetainsDeviceKeyAcrossSignOutAndClearsOnAccountDeleteOverJni() throws Exception {
+        try (MockSupabaseServer cloud = new MockSupabaseServer()) {
+            String url = cloud.baseUrl();
+            String pk = "sb_publishable_test";
+            File dir = tempDir();
+            String path = dir.getAbsolutePath();
+
+            JSONObject signedUp = new JSONObject(NoticasCore.nativeSignUp(path, url, pk, "ks@noticas.test", "keystore-strong-pw-123"));
+            assertTrue(signedUp.getBoolean("ok"));
+            assertTrue(signedUp.getBoolean("signedIn"));
+
+            // account.json must store Keystore-wrapped key ("ks1.…") and never plaintext workspace_key_b64.
+            File accountFile = new File(dir, "account.json");
+            assertTrue(accountFile.exists());
+            String accountRaw = new String(Files.readAllBytes(accountFile.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+            JSONObject accountJson = new JSONObject(accountRaw);
+            String uid = accountJson.getString("id");
+            assertFalse("account.json must not contain plaintext workspace_key_b64", accountJson.has("workspace_key_b64"));
+            assertTrue("account.json must contain ks1.-wrapped key", accountJson.optString("workspace_key_wrapped").startsWith("ks1."));
+
+            File deviceKeyFile = new File(dir, "device-key-" + uid + ".key");
+            assertTrue("per-account device key must be saved", deviceKeyFile.exists());
+            assertTrue(new String(Files.readAllBytes(deviceKeyFile.toPath()), java.nio.charset.StandardCharsets.UTF_8).startsWith("ks1."));
+
+            // Sign-out removes account.json but retains the per-account wrapped device key.
+            assertTrue(new JSONObject(NoticasCore.nativeSignOut(path, url, pk)).getBoolean("ok"));
+            assertFalse(accountFile.exists());
+            assertTrue("device key must survive sign-out", deviceKeyFile.exists());
+
+            // Sign back in and delete account -> per-account device key must be removed.
+            assertTrue(new JSONObject(NoticasCore.nativeSignIn(path, url, pk, "ks@noticas.test", "keystore-strong-pw-123")).getBoolean("ok"));
+            JSONObject deleted = new JSONObject(NoticasCore.nativeShareAction(
+                    path, url, pk,
+                    new JSONObject().put("type", "account_delete").put("password", "keystore-strong-pw-123").toString()));
+            assertTrue(deleted.getBoolean("ok"));
+            assertFalse("device key must be deleted on account deletion", deviceKeyFile.exists());
+        }
+    }
+
+    @Test
+    public void markdownZipExportAndGoogleTasksZipPlanAndImportWorkOverJni() throws Exception {
+        File dir = tempDir();
+        String path = dir.getAbsolutePath();
+        JSONObject opened = new JSONObject(NoticasCore.nativeOpenLocal(path, true));
+        assertTrue(opened.getBoolean("ok"));
+        int initialCategories = opened.getJSONObject("board").getJSONArray("categories").length();
+
+        // Markdown export produces a valid .zip containing .md files
+        byte[] mdZip = NoticasCore.nativeExportBackup(path, "", "", "markdown");
+        assertTrue("Markdown export must be a ZIP archive", mdZip.length > 4 && mdZip[0] == 'P' && mdZip[1] == 'K');
+        boolean sawMarkdown = false;
+        try (java.util.zip.ZipInputStream zis = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(mdZip))) {
+            java.util.zip.ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                if (entry.getName().endsWith(".md")) sawMarkdown = true;
+            }
+        }
+        assertTrue("Markdown ZIP must contain .md files", sawMarkdown);
+
+        // Google Tasks Takeout .zip: plan without mutating, then import with timezone offset
+        String tasksJson = new JSONObject()
+                .put("kind", "tasks#taskLists")
+                .put("items", new JSONArray().put(new JSONObject()
+                        .put("title", "From Takeout")
+                        .put("items", new JSONArray()
+                                .put(new JSONObject().put("id", "t1").put("title", "Pack bag").put("status", "needsAction").put("position", "1"))
+                                .put(new JSONObject().put("id", "t2").put("title", "Passport").put("status", "needsAction").put("parent", "t1").put("position", "1"))
+                                .put(new JSONObject().put("id", "t3").put("title", "Booked").put("status", "completed").put("completed", "2026-11-01T10:00:00Z").put("position", "2")))))
+                .toString();
+        java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(baos)) {
+            zos.putNextEntry(new java.util.zip.ZipEntry("Takeout/Tasks/Tasks.json"));
+            zos.write(tasksJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+        byte[] takeoutZip = baos.toByteArray();
+
+        JSONObject plan = new JSONObject(NoticasCore.nativePlanGoogleTasks(path, takeoutZip, 0));
+        assertTrue(plan.getBoolean("ok"));
+        assertEquals(1, plan.getInt("lists"));
+        assertEquals(3, plan.getInt("tasks"));
+        assertEquals(1, plan.getInt("completed"));
+        assertEquals(0, plan.getInt("leftOut"));
+
+        // Plan must not have mutated the workspace
+        JSONObject stillBefore = new JSONObject(NoticasCore.nativeOpenLocal(path, true));
+        assertEquals(initialCategories, stillBefore.getJSONObject("board").getJSONArray("categories").length());
+
+        // Import adds the Google Tasks category
+        JSONObject imported = new JSONObject(NoticasCore.nativeImportGoogleTasksWithTz(path, takeoutZip, 0));
+        assertTrue(imported.getBoolean("ok"));
+        assertEquals(initialCategories + 1, imported.getJSONObject("board").getJSONArray("categories").length());
+    }
+
     private static JSONObject findTaskByTitle(JSONObject list, String title) throws Exception {
         JSONArray tasks = list.getJSONArray("tasks");
         for (int i = 0; i < tasks.length(); i++) {

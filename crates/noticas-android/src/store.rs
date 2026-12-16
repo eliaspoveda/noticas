@@ -10,7 +10,7 @@ use noticas_core::crypto::{
     base64url, decrypt_image, encrypt_image, from_base64url, new_workspace_key, trusted_stamp,
 };
 use noticas_core::model::{
-    assert_workspace_limits, initial_state, is_note, is_shared_category, normalize_workspace,
+    assert_workspace_limits, initial_state, is_note, is_shared_category,
     search_tasks, split_board, stamp_version, transition, validate_state, List, Workspace,
 };
 use noticas_core::reminders::{date_from_day, day_number, epoch_ms_to_ymd_hm, now_unix_ms};
@@ -66,7 +66,12 @@ impl Default for ThemePrefs {
 pub(crate) struct AccountState {
     pub(crate) id: String,
     pub(crate) email: String,
+    /// Legacy plaintext field accepted on read for one-time migration to Android Keystore; never serialized.
+    #[serde(default, skip_serializing)]
     pub(crate) workspace_key_b64: String,
+    /// Android Keystore AES-256-GCM wrapped workspace key ("ks1.<b64url>").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) workspace_key_wrapped: Option<String>,
     pub(crate) session: Value,
 }
 
@@ -182,10 +187,27 @@ fn write_theme(dir: &Path, theme: &ThemePrefs) -> Result<(), String> {
     Ok(())
 }
 
+fn ensure_wrapped_account(dir: &Path, acc: &mut AccountState) -> Result<bool, String> {
+    if acc.workspace_key_wrapped.is_none() && !acc.workspace_key_b64.is_empty() {
+        let raw = from_base64url(&acc.workspace_key_b64).map_err(|_| "Invalid workspace key.".to_string())?;
+        let arr: [u8; 32] = raw.try_into().map_err(|_| "Invalid workspace key length.".to_string())?;
+        let wrapped = crate::keystore::remember_device_key(dir, &acc.id, &arr)?;
+        acc.workspace_key_wrapped = Some(wrapped);
+        acc.workspace_key_b64.clear();
+        return Ok(true);
+    }
+    if let Some(ref wrapped) = acc.workspace_key_wrapped {
+        if crate::keystore::device_key_path(dir, &acc.id).is_some_and(|p| !p.exists()) {
+            let _ = crate::keystore::remember_wrapped_device_key(dir, &acc.id, wrapped);
+        }
+    }
+    Ok(false)
+}
+
 pub(crate) fn read_account(dir: &Path) -> Option<AccountState> {
     let _guard = hold_account_lock();
     let p = dir.join("account.json");
-    let stamp = file_stamp_opt(&p);
+    let mut stamp = file_stamp_opt(&p);
     {
         let cguard = hold(&runtime().account_cache);
         if let Some((cached_stamp, acc)) = cguard.as_ref().and_then(|m| m.get(dir)) {
@@ -194,14 +216,21 @@ pub(crate) fn read_account(dir: &Path) -> Option<AccountState> {
             }
         }
     }
-    let acc: Option<AccountState> = if stamp.is_some() {
+    let mut acc: Option<AccountState> = if stamp.is_some() {
         fs::read_to_string(&p)
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
     } else {
         None
     };
-    if let Some(ref a) = acc {
+    if let Some(ref mut a) = acc {
+        if let Ok(true) = ensure_wrapped_account(dir, a) {
+            if let Ok(text) = serde_json::to_string(a) {
+                if write_atomic(&p, text.as_bytes()).is_ok() {
+                    stamp = file_stamp_opt(&p);
+                }
+            }
+        }
         if let Some(tok) = a.session.get("access_token").and_then(|v| v.as_str()) {
             noticas_core::crypto::trust_session_token(tok);
         }
@@ -219,13 +248,18 @@ pub(crate) fn read_account(dir: &Path) -> Option<AccountState> {
 
 pub(crate) fn write_account(dir: &Path, acc: &AccountState) -> Result<(), String> {
     let _guard = hold_account_lock();
-    let text = serde_json::to_string(acc).map_err(|e| e.to_string())?;
+    let mut disk_acc = acc.clone();
+    let _ = ensure_wrapped_account(dir, &mut disk_acc)?;
+    if let Some(ref wrapped) = disk_acc.workspace_key_wrapped {
+        let _ = crate::keystore::remember_wrapped_device_key(dir, &disk_acc.id, wrapped);
+    }
+    let text = serde_json::to_string(&disk_acc).map_err(|e| e.to_string())?;
     let p = dir.join("account.json");
     write_atomic(&p, text.as_bytes())?;
     let stamp = file_stamp_opt(&p);
     let mut cguard = hold(&runtime().account_cache);
     let map = cguard.get_or_insert_with(HashMap::new);
-    map.insert(dir.to_path_buf(), (stamp, Some(acc.clone())));
+    map.insert(dir.to_path_buf(), (stamp, Some(disk_acc)));
     Ok(())
 }
 
@@ -240,6 +274,7 @@ where
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_else(|| fallback.clone());
     mutate(&mut latest);
+    let _ = ensure_wrapped_account(dir, &mut latest)?;
     *fallback = latest.clone();
     let text = serde_json::to_string(&latest).map_err(|e| e.to_string())?;
     write_atomic(&p, text.as_bytes())?;
@@ -781,6 +816,9 @@ fn write_local_store_owned(dir: &Path, store: LocalStore, fsync_file: bool) -> R
 }
 
 pub(crate) fn workspace_key_of(acc: &AccountState) -> Result<Zeroizing<[u8; 32]>, String> {
+    if let Some(ref wrapped) = acc.workspace_key_wrapped {
+        return crate::keystore::unwrap_workspace_key(&acc.id, wrapped);
+    }
     let raw = from_base64url(&acc.workspace_key_b64).map_err(|_| "Invalid workspace key.".to_string())?;
     let arr: [u8; 32] = raw.try_into().map_err(|_| "Invalid workspace key length.".to_string())?;
     Ok(Zeroizing::new(arr))
@@ -1627,13 +1665,46 @@ pub(crate) fn load_image_impl(
 /// Restores a Noticas backup, replacing the workspace. Nothing else is read as one: a Google Tasks export goes
 /// through `import_google_tasks_impl`, which adds its lists beside the person's own.
 pub(crate) fn import_backup_impl(storage_dir: &str, bytes: &[u8]) -> String {
-    import_impl(storage_dir, bytes, false)
+    import_impl(storage_dir, bytes, false, 0)
 }
 
-/// Adds the lists of a Google Tasks export (Takeout's Tasks.json) in a new category, beside the person's own. A
-/// Noticas backup chosen here is refused rather than restored, since restoring replaces the workspace.
+/// Adds the lists of a Google Tasks export (Takeout .zip or Tasks.json) in a new category, beside the person's own.
+/// A Noticas backup chosen here is refused rather than restored, since restoring replaces the workspace.
 pub(crate) fn import_google_tasks_impl(storage_dir: &str, bytes: &[u8]) -> String {
-    import_impl(storage_dir, bytes, true)
+    import_google_tasks_with_tz_impl(storage_dir, bytes, 0)
+}
+
+pub(crate) fn import_google_tasks_with_tz_impl(storage_dir: &str, bytes: &[u8], tz_offset_minutes: i32) -> String {
+    import_impl(storage_dir, bytes, true, tz_offset_minutes)
+}
+
+/// Previews a Google Tasks import (.zip or Tasks.json) against the current workspace without saving anything:
+/// returns `{ ok, lists, tasks, completed, leftOut }` or `{ ok: false, error }`.
+pub(crate) fn plan_google_tasks_impl(storage_dir: &str, bytes: &[u8], tz_offset_minutes: i32) -> String {
+    let dir = dir_path(storage_dir);
+    let acc = read_account(&dir);
+    let ws = read_local_store_locked(&dir)
+        .map(|s| s.workspace)
+        .unwrap_or_else(|| initial_state(acc.as_ref().map(|a| a.id.as_str())));
+    let text = match noticas_core::google_tasks::read_google_tasks_file(bytes) {
+        Ok(t) => t,
+        Err(e) => return err_json(&e.to_string()),
+    };
+    let lists = match noticas_core::google_tasks::parse_google_tasks(&text, tz_offset_minutes) {
+        Ok(l) => l,
+        Err(e) => return err_json(&e.to_string()),
+    };
+    match noticas_core::google_tasks::import_google_tasks(&ws, &lists) {
+        Ok(plan) => json!({
+            "ok": true,
+            "lists": plan.lists,
+            "tasks": plan.tasks,
+            "completed": plan.completed,
+            "leftOut": plan.left_out,
+        })
+        .to_string(),
+        Err(e) => err_json(&e.to_string()),
+    }
 }
 
 /// What a Noticas backup holds, for the person to see before restoring it replaces their workspace: its lists,
@@ -1667,7 +1738,7 @@ pub(crate) fn backup_summary_impl(bytes: &[u8]) -> String {
     }
 }
 
-fn import_impl(storage_dir: &str, bytes: &[u8], google_tasks: bool) -> String {
+fn import_impl(storage_dir: &str, bytes: &[u8], google_tasks: bool, tz_offset_minutes: i32) -> String {
     let dir = dir_path(storage_dir);
     let _round = begin_long();
     let _store = hold(&runtime().store_lock);
@@ -1691,12 +1762,25 @@ fn import_impl(storage_dir: &str, bytes: &[u8], google_tasks: bool) -> String {
         };
     }
 
-    if let Ok(text) = std::str::from_utf8(bytes) {
-        if let Some(response) = import_google_tasks(&dir, &mut store, acc.as_ref(), text) {
-            return response;
-        }
+    let text = match noticas_core::google_tasks::read_google_tasks_file(bytes) {
+        Ok(t) => t,
+        Err(e) => return err_json(&e.to_string()),
+    };
+    let parsed = match noticas_core::google_tasks::parse_google_tasks(&text, tz_offset_minutes) {
+        Ok(l) => l,
+        Err(e) => return err_json(&e.to_string()),
+    };
+    let result = match noticas_core::google_tasks::import_google_tasks(&store.workspace, &parsed) {
+        Ok(r) => r,
+        Err(e) => return err_json(&e.to_string()),
+    };
+    crate::images::note_change(&dir, &store.workspace, &result.workspace);
+    store.workspace = result.workspace;
+    store.pending = true;
+    if let Err(e) = write_local_store(&dir, &store) {
+        return err_json(&e);
     }
-    err_json("Choose the Tasks.json file from a Google Takeout export.")
+    ok_board_response(&dir, &store, acc.as_ref(), "pending")
 }
 
 fn restore_backup(dir: &Path, store: &mut LocalStore, acc: Option<&AccountState>, restored: RestoredBackupFile) -> String {
@@ -1723,81 +1807,5 @@ fn restore_backup(dir: &Path, store: &mut LocalStore, acc: Option<&AccountState>
         return err_json(&e);
     }
     ok_board_response(dir, store, acc, "pending")
-}
-
-fn import_google_tasks(dir: &Path, store: &mut LocalStore, acc: Option<&AccountState>, text: &str) -> Option<String> {
-        if let Ok(gt) = serde_json::from_str::<Value>(text) {
-            if let Some(items) = gt.get("items").and_then(|v| v.as_array()) {
-                let mut ws = store.workspace.clone();
-                let cat_id = random_uuid();
-                let mut lists = Vec::new();
-                for list_val in items {
-                    let lname = list_val
-                        .get("title")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("Imported")
-                        .to_string();
-                    let mut tasks = Vec::new();
-                    if let Some(tarr) = list_val.get("items").and_then(|v| v.as_array()) {
-                        for tv in tarr {
-                            let title = tv.get("title").and_then(|v| v.as_str()).unwrap_or("").trim();
-                            if title.is_empty() {
-                                continue;
-                            }
-                            let details = tv.get("notes").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                            let done = tv.get("status").and_then(|v| v.as_str()) == Some("completed");
-                            tasks.push(noticas_core::model::Item {
-                                id: random_uuid(),
-                                title: title.to_string(),
-                                details,
-                                done,
-                                created: None,
-                                edited: None,
-                                completed_order: None,
-                                parent_id: None,
-                                reminder: None,
-                                images: None,
-                                at: None,
-                                ..Default::default()
-                            });
-                        }
-                    }
-                    lists.push(List {
-                        id: random_uuid(),
-                        name: lname,
-                        sort_order: None,
-                        tasks,
-                        shared_id: None,
-                        shared: None,
-                        reminders: None,
-                        sharing: None,
-                        unavailable: None,
-                        ..Default::default()
-                    });
-                }
-                if !lists.is_empty() {
-                    ws.categories.push(noticas_core::model::Category {
-                        id: cat_id,
-                        name: "Google Tasks".to_string(),
-                        icon: Some("inbox".to_string()),
-                        lists,
-                        shared_category_id: None,
-                        shared_category: None,
-                        sharing: None,
-                        ..Default::default()
-                    });
-                    if let Ok(norm) = normalize_workspace(ws) {
-                        crate::images::note_change(dir, &store.workspace, &norm);
-                        store.workspace = norm;
-                        store.pending = true;
-                        if let Err(e) = write_local_store(dir, store) {
-                            return Some(err_json(&e));
-                        }
-                        return Some(ok_board_response(dir, store, acc, "pending"));
-                    }
-                }
-            }
-        }
-    None
 }
 

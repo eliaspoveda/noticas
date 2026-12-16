@@ -809,6 +809,7 @@ mod tests {
             id: "acc-1".into(),
             email: "a@test.local".into(),
             workspace_key_b64: String::new(),
+            workspace_key_wrapped: None,
             session: json!({}),
         };
         let img = ImageRef { id: id.into(), key: "k".into(), width: 1, height: 1 };

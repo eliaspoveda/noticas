@@ -203,6 +203,7 @@ fn attaching_a_picture_during_a_sync_keeps_upload_queued_and_preserves_cloud_pic
         id: "22222222-2222-4222-8222-222222222222".to_string(),
         email: "me@noticas.test".to_string(),
         workspace_key_b64: base64url(&[7u8; 32]),
+        workspace_key_wrapped: None,
         session: json!({}),
     };
     let offline_client = SupabaseClient::new("http://127.0.0.1:1", "k");
@@ -337,6 +338,7 @@ fn make_test_account(id: &str, email: &str, password: &str, now_ms: i64) -> (Acc
         id: id.to_string(),
         email: email.to_string(),
         workspace_key_b64: base64url(&*ws_key),
+        workspace_key_wrapped: None,
         session,
     };
     (acc, ws_key)
@@ -864,6 +866,7 @@ fn wave4_recovery_add_excludes_shared_categories_and_resolves_conflict_with_fres
         id: owner.into(),
         email: "a@test.local".into(),
         workspace_key_b64: base64url(&*new_workspace_key()),
+        workspace_key_wrapped: None,
         session: json!({ "access_token": "tok" }),
     };
     write_account(&dir, &acc).unwrap();
@@ -1044,6 +1047,171 @@ fn google_tasks_import_never_restores_a_backup_and_restore_never_takes_google_ta
     assert_eq!(categories(), after);
     let not_a_backup: Value = serde_json::from_str(&backup_summary_impl(gt.as_bytes())).unwrap();
     assert_eq!(not_a_backup["ok"], json!(false));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn keystore_wraps_account_key_migrates_legacy_retains_across_signout_and_clears_on_delete() {
+    let _serial = hold(&TEST_SERIAL);
+    let dir = std::env::temp_dir().join(format!("noticas-keystore-test-{}", random_uuid()));
+    fs::create_dir_all(&dir).unwrap();
+    let dir_str = dir.to_string_lossy().to_string();
+    let uid = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    let ws_key = *new_workspace_key();
+    let ws_key_b64 = base64url(&ws_key);
+
+    // 1. Legacy plaintext account.json is migrated in-place to Keystore-wrapped on read.
+    let legacy = json!({
+        "id": uid,
+        "email": "ks@noticas.test",
+        "workspace_key_b64": ws_key_b64,
+        "session": { "access_token": "tok-1" }
+    });
+    fs::write(dir.join("account.json"), legacy.to_string()).unwrap();
+    clear_store_cache();
+
+    let loaded = read_account(&dir).unwrap();
+    assert!(loaded.workspace_key_wrapped.as_deref().is_some_and(|s| s.starts_with("ks1.")));
+    assert_eq!(*workspace_key_of(&loaded).unwrap(), ws_key);
+    let raw_disk = fs::read_to_string(dir.join("account.json")).unwrap();
+    assert!(!raw_disk.contains(&ws_key_b64), "account.json must not contain plaintext workspace_key_b64");
+    assert!(raw_disk.contains("workspace_key_wrapped"));
+
+    // 2. Sign-out removes account.json but RETAINS the per-account Keystore-wrapped device key.
+    let out: Value = serde_json::from_str(&crate::auth::sign_out_impl(&dir_str, "", "")).unwrap();
+    assert_eq!(out["ok"], json!(true));
+    assert!(!dir.join("account.json").exists());
+    let retained = crate::keystore::read_trusted_device_key(&dir, uid).unwrap();
+    assert_eq!(*retained, ws_key);
+
+    // 3. Trusted-device password reset (verify_recovery + reset_password) recovers the workspace key without a recovery code.
+    let updated_payload = std::sync::Arc::new(std::sync::Mutex::new(Value::Null));
+    let updated_payload_srv = std::sync::Arc::clone(&updated_payload);
+    let mock_url = spawn_bin_mock(move |method, path, body| {
+        let body_str = std::str::from_utf8(body).unwrap_or("");
+        if method == "POST" && path == "/auth/v1/verify" {
+            return (200, "application/json", json!({
+                "access_token": "rec-tok",
+                "user": { "id": uid, "email": "ks@noticas.test" }
+            }).to_string().into_bytes());
+        }
+        if method == "GET" && path == "/auth/v1/user" {
+            return (200, "application/json", json!({
+                "id": uid,
+                "email": "ks@noticas.test",
+                "user_metadata": { "noticas_password_key": "v1.old.envelope" }
+            }).to_string().into_bytes());
+        }
+        if method == "PUT" && path == "/auth/v1/user" {
+            if let Ok(v) = serde_json::from_str::<Value>(body_str) {
+                *updated_payload_srv.lock().unwrap() = v;
+            }
+            return (200, "application/json", json!({ "id": uid, "email": "ks@noticas.test" }).to_string().into_bytes());
+        }
+        if method == "POST" && path == "/functions/v1/delete-account" {
+            return (200, "application/json", json!({ "deleted": true }).to_string().into_bytes());
+        }
+        (200, "application/json", json!({}).to_string().into_bytes())
+    });
+
+    let verified: Value = serde_json::from_str(&crate::auth::auth_step_impl(
+        &dir_str,
+        &mock_url,
+        "k",
+        &json!({ "type": "verify_recovery", "email": "ks@noticas.test", "code": "123456" }).to_string(),
+    ))
+    .unwrap();
+    assert_eq!(verified["ok"], json!(true));
+    assert_eq!(verified["hasPasswordKey"], json!(true));
+    assert_eq!(verified["trustedDevice"], json!(true));
+
+    let new_pw = "brand-new-strong-password-123";
+    let reset: Value = serde_json::from_str(&crate::auth::auth_step_impl(
+        &dir_str,
+        &mock_url,
+        "k",
+        &json!({
+            "type": "reset_password",
+            "email": "ks@noticas.test",
+            "password": new_pw,
+            "session": verified["session"],
+            "recoveryCode": "",
+            "accountOnly": false
+        })
+        .to_string(),
+    ))
+    .unwrap();
+    assert_eq!(reset["ok"], json!(true));
+    let put = updated_payload.lock().unwrap().clone();
+    let new_env = put["data"]["noticas_password_key"].as_str().unwrap();
+    let derived = noticas_core::crypto::derive_account_keys("ks@noticas.test", new_pw);
+    let reopened = noticas_core::crypto::open_workspace_key(
+        new_env,
+        &derived.wrapping_key,
+        "noticas.password.v1:ks@noticas.test",
+    )
+    .unwrap();
+    assert_eq!(*reopened, ws_key, "reset_password must re-wrap the retained trusted device key");
+
+    // 4. Account deletion (start_over) clears the per-account device key.
+    let deleted: Value = serde_json::from_str(&crate::auth::auth_step_impl(
+        &dir_str,
+        &mock_url,
+        "k",
+        &json!({ "type": "start_over", "email": "ks@noticas.test", "session": verified["session"] }).to_string(),
+    ))
+    .unwrap();
+    assert_eq!(deleted["ok"], json!(true));
+    assert!(crate::keystore::read_trusted_device_key(&dir, uid).is_none());
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn markdown_export_produces_zip_with_folders_and_images_and_google_tasks_plans_zip() {
+    let _serial = hold(&TEST_SERIAL);
+    let dir = std::env::temp_dir().join(format!("noticas-md-gt-test-{}", random_uuid()));
+    fs::create_dir_all(&dir).unwrap();
+    let dir_str = dir.to_string_lossy().to_string();
+
+    let opened: Value = serde_json::from_str(&crate::store::open_local_impl(&dir_str, true)).unwrap();
+    assert_eq!(opened["ok"], json!(true));
+    let zip_bytes = crate::sync::export_backup_impl(&dir_str, "", "", "markdown");
+    assert!(noticas_core::backup::is_zip(&zip_bytes), "markdown export must be a .zip");
+    let entries = noticas_core::backup::list_zip_entries(&zip_bytes).unwrap();
+    assert!(entries.iter().any(|e| e.name.ends_with(".md")));
+
+    // Google Tasks .zip preview (plan) does not mutate workspace; import does.
+    let gt_json = json!({
+        "items": [{
+            "title": "Takeout List",
+            "items": [
+                { "id": "p1", "title": "Parent", "status": "needsAction", "position": "1" },
+                { "id": "c1", "title": "Subtask", "status": "needsAction", "parent": "p1", "position": "1" },
+                { "id": "d1", "title": "Done item", "status": "completed", "completed": "2026-11-01T10:00:00Z", "position": "2" }
+            ]
+        }]
+    })
+    .to_string();
+    let gt_zip = noticas_core::backup::zip_files(
+        &[("Takeout/Tasks/Tasks.json", gt_json.as_bytes())],
+        1_700_000_000_000,
+    )
+    .unwrap();
+
+    let before_cats = read_local_store(&dir).unwrap().workspace.categories.len();
+    let plan: Value = serde_json::from_str(&crate::store::plan_google_tasks_impl(&dir_str, &gt_zip, 0)).unwrap();
+    assert_eq!(plan["ok"], json!(true));
+    assert_eq!(plan["lists"], json!(1));
+    assert_eq!(plan["tasks"], json!(3));
+    assert_eq!(plan["completed"], json!(1));
+    assert_eq!(plan["leftOut"], json!(0));
+    assert_eq!(read_local_store(&dir).unwrap().workspace.categories.len(), before_cats);
+
+    let imported: Value = serde_json::from_str(&import_google_tasks_impl(&dir_str, &gt_zip)).unwrap();
+    assert_eq!(imported["ok"], json!(true));
+    assert_eq!(read_local_store(&dir).unwrap().workspace.categories.len(), before_cats + 1);
 
     let _ = fs::remove_dir_all(&dir);
 }

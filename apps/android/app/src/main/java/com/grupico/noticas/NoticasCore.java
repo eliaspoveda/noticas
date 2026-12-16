@@ -63,8 +63,12 @@ public final class NoticasCore {
             String storageDir, String supabaseUrl, String publishableKey, String format);
 
     public static native String nativeImportBackup(String storageDir, byte[] backupBytes);
-    /** Adds a Google Tasks export's lists in a new category; a Noticas backup chosen here is refused. */
+    /** Adds a Google Tasks export's lists (.zip or Tasks.json) in a new category; a Noticas backup chosen here is refused. */
     public static native String nativeImportGoogleTasks(String storageDir, byte[] fileBytes);
+    /** Adds a Google Tasks export's lists using the device's timezone offset (minutes) for scheduled_time reminders. */
+    public static native String nativeImportGoogleTasksWithTz(String storageDir, byte[] fileBytes, int tzOffsetMinutes);
+    /** Previews a Google Tasks import (.zip or Tasks.json) without saving anything: lists, tasks, completed, leftOut. */
+    public static native String nativePlanGoogleTasks(String storageDir, byte[] fileBytes, int tzOffsetMinutes);
     /** What a Noticas backup holds, read without saving anything: lists, tasks, notes, shared lists and pictures. */
     public static native String nativeBackupSummary(byte[] backupBytes);
 }

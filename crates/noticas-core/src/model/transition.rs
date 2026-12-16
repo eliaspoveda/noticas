@@ -60,6 +60,24 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             });
             next.selected_id = Some(id);
         }
+        "category.import" => {
+            let Some(arr) = action.get("categories").and_then(|v| v.as_array()) else {
+                return Err(CoreError::InvalidInput("These lists could not be imported.".to_string()));
+            };
+            let mut imported: Vec<Category> = Vec::with_capacity(arr.len());
+            for val in arr {
+                let cat: Category = serde_json::from_value(val.clone())
+                    .map_err(|_| CoreError::InvalidInput("These lists could not be imported.".to_string()))?;
+                imported.push(cat);
+            }
+            if let Some(first) = imported.first() {
+                next.selected_id = Some(first.id.clone());
+            }
+            next.categories.extend(imported);
+            if !validate_state(&next) {
+                return Err(CoreError::InvalidInput("These lists could not be imported.".to_string()));
+            }
+        }
         "category.rename" => {
             let id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
             let cat = next

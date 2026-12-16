@@ -1,6 +1,8 @@
 pub mod backup;
 pub mod crypto;
 pub mod error;
+pub mod google_tasks;
+pub mod markdown_export;
 pub mod model;
 pub mod reminders;
 pub mod seeded;

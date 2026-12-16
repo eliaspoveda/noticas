@@ -3371,8 +3371,8 @@ public final class MainActivity extends Activity
     @Override
     public void requestExportBackup(String format) {
         pendingExportFormat = format;
-        String mime = "markdown".equals(format) ? "text/markdown" : "application/zip";
-        String name = "markdown".equals(format) ? "noticas-notes.md"
+        String mime = "application/zip";
+        String name = "markdown".equals(format) ? "noticas-markdown.zip"
                 : format.startsWith("recovery:") ? "noticas-recovery.zip"
                 : format.equals("conflict:device") ? "noticas-device-copy.zip"
                 : format.equals("conflict:cloud") ? "noticas-cloud-copy.zip" : "noticas-backup.zip";
@@ -3445,6 +3445,40 @@ public final class MainActivity extends Activity
                     + ", including its undo history, will be replaced. Export a backup first if you want to keep a copy.";
             UiStyle.showConfirmDialog(this, palette, fonts, "Replace your workspace?", body, "Cancel", "Restore backup", true,
                     () -> ioPool.execute(() -> applyImport(NoticasCore.nativeImportBackup(storageDir, bytes))));
+        });
+    }
+
+    /**
+     * Previews a Google Tasks export (.zip or Tasks.json) before importing so the person sees how many lists,
+     * tasks, and completed items will be added (and whether any oldest completed tasks will be left out to fit).
+     */
+    private void confirmGoogleTasksImport(byte[] bytes) {
+        int tzOffsetMinutes = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000;
+        JSONObject plan = parseCoreJson(NoticasCore.nativePlanGoogleTasks(storageDir, bytes, tzOffsetMinutes));
+        mainHandler.post(() -> {
+            if (!plan.optBoolean("ok")) {
+                applyCoreResponse(plan);
+                return;
+            }
+            int lists = plan.optInt("lists");
+            int tasks = plan.optInt("tasks");
+            int completed = plan.optInt("completed");
+            int leftOut = plan.optInt("leftOut");
+            String summary = lists + (lists == 1 ? " list" : " lists")
+                    + " · " + tasks + (tasks == 1 ? " task" : " tasks")
+                    + " · " + completed + " completed";
+            StringBuilder body = new StringBuilder();
+            body.append(summary).append(". They will be added in a new Google Tasks category beside yours.");
+            if (leftOut > 0) {
+                body.append("\n\n").append(leftOut)
+                        .append(leftOut == 1
+                                ? " oldest completed task will be left out so everything fits."
+                                : " oldest completed tasks will be left out so everything fits.");
+            }
+            UiStyle.showConfirmDialog(this, palette, fonts, "Import from Google Tasks?", body.toString(),
+                    "Cancel", "Import", false,
+                    () -> ioPool.execute(() -> applyImport(
+                            NoticasCore.nativeImportGoogleTasksWithTz(storageDir, bytes, tzOffsetMinutes))));
         });
     }
 
@@ -3907,7 +3941,8 @@ public final class MainActivity extends Activity
                 try (OutputStream out = getContentResolver().openOutputStream(uri)) {
                     if (out != null && bytes != null) out.write(bytes);
                     if (!"markdown".equals(fmt) && !fmt.startsWith("recovery:") && !fmt.startsWith("conflict:")) uiPrefs.edit().putLong("last_export_ms", System.currentTimeMillis()).apply();
-                    mainHandler.post(() -> Toast.makeText(this, "Backup exported", Toast.LENGTH_SHORT).show());
+                    String toast = "markdown".equals(fmt) ? "Markdown exported" : "Backup exported";
+                    mainHandler.post(() -> Toast.makeText(this, toast, Toast.LENGTH_SHORT).show());
                 } catch (IOException e) {
                     mainHandler.post(() -> Toast.makeText(this, "Export failed", Toast.LENGTH_SHORT).show());
                 }
@@ -3923,7 +3958,7 @@ public final class MainActivity extends Activity
                 } else if (restore) {
                     confirmRestore(bytes);
                 } else {
-                    applyImport(NoticasCore.nativeImportGoogleTasks(storageDir, bytes));
+                    confirmGoogleTasksImport(bytes);
                 }
             });
         }

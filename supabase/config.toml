@@ -46,7 +46,7 @@ sender_name = "Noticas"
 admin_email = "accounts@noticas.test"
 
 [realtime]
-enabled = false
+enabled = true
 
 [studio]
 enabled = false

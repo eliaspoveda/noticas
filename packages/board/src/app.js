@@ -1,5 +1,5 @@
 import {
-  transition, completedTasks, groupTasks, isSortedList, sortOrderOf, sortedTaskGroups, taskChildren, previewTaskGroupMove, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync,
+  transition, completedTasks, groupTasks, isSortedList, sortOrderOf, sortedTaskGroups, taskChildren, previewTaskGroupMove, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync, createRealtimeWake,
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, WorkspaceLimitError, hasListTitleText, importGoogleTasks, isNote, itemCounts, itemName, listTabLabel, newTaskTitle,
   createImageFiles, hasImages, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, MAX_IMAGES_PER_ITEM, workspaceFill, workspaceSpace, WORKSPACE_NEARLY_FULL,
   archivedCategories, isArchivedCategory, shownCategories,
@@ -7793,10 +7793,36 @@ if (sync) {
     if (!shared.saved(state)) persist();
     return shared.saved(state);
   };
+  let pollTimer = null;
+  const schedulePoll = () => {
+    clearInterval(pollTimer);
+    // Keep a 60 s safety-net poll while Realtime is live, falling back to 20 s whenever it is not.
+    const interval = realtime?.connected ? 60_000 : 20_000;
+    pollTimer = setInterval(() => { if (!document.hidden) sync.wake(); }, interval);
+  };
+  const realtime = createRealtimeWake({
+    client: account.client,
+    owner: account.id,
+    wake: delay => sync.wake(delay),
+    syncedRevision: () => sync.syncedRevision,
+    isHidden: () => document.hidden,
+    onConnectedChange: schedulePoll,
+  });
   // Reminders belong to the account, so a signed-out device stops showing them.
-  account.closeWorkspace = () => { saveOpenEdits(); sync.stop(); shared.stop(); android?.scheduleReminders([]); android?.setShareTargets([]); void reminderPush?.stop(); };
+  account.closeWorkspace = () => {
+    saveOpenEdits();
+    clearInterval(pollTimer);
+    realtime.stop();
+    sync.stop();
+    shared.stop();
+    android?.scheduleReminders([]);
+    android?.setShareTargets([]);
+    void reminderPush?.stop();
+  };
   account.beforeSignOut = () => reminderPush?.stop();
   sync.start();
+  realtime.start();
+  schedulePoll();
   appStarted = true;
   if (shared.behind || state !== shared.board()) sharedListsChanged();
   startSharing();
@@ -7818,6 +7844,7 @@ if (sync) {
   void images.upload();
   for (const modal of [dialog, categoryManager]) modal.addEventListener('close', () => sync.wake());
   document.addEventListener('visibilitychange', () => {
+    realtime.setVisible(!document.hidden);
     if (document.hidden) return;
     if (!sync.hasPendingChanges && sync.lastCheckedAt && Date.now() - sync.lastCheckedAt < RESUME_SYNC_COOLDOWN_MS) return;
     sync.wake();
@@ -7825,7 +7852,6 @@ if (sync) {
   for (const type of ['pointerdown', 'wheel', 'touchmove', 'keydown']) {
     window.addEventListener(type, () => { lastInteraction = performance.now(); }, { capture: true, passive: true });
   }
-  setInterval(() => { if (!document.hidden) sync.wake(); }, 20000);
   void checkRecoveryReminder({ client: account.client, owner: account.id }).then(due => {
     showingRecoveryReminder = due;
     recoveryReminderChecked = true;

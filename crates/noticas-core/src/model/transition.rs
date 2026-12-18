@@ -658,6 +658,10 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 return Err(CoreError::InvalidInput("Notes cannot be completed.".to_string()));
             }
             let completing = !list.tasks[tidx].done;
+            let local_now_ms = action
+                .get("localNowMs")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(now_ms);
             let tid = list.tasks[tidx].id.clone();
             if completing {
                 let mut group_ids = vec![tid.clone()];
@@ -671,10 +675,6 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 for &ci in &child_indices {
                     group_ids.push(list.tasks[ci].id.clone());
                 }
-                let local_now_ms = action
-                    .get("localNowMs")
-                    .and_then(|v| v.as_i64())
-                    .unwrap_or(now_ms);
                 let spawned_rem = list.tasks[tidx]
                     .reminder
                     .as_ref()
@@ -739,12 +739,12 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 list.tasks[tidx].done = false;
                 list.tasks[tidx].completed_order = None;
                 let parent_id = list.tasks[tidx].parent_id.clone();
-                withdraw_next_occurrence(&mut list.tasks, tidx, now_ms);
+                withdraw_next_occurrence(&mut list.tasks, tidx, local_now_ms);
                 if let Some(pid) = parent_id {
                     if let Some(pidx) = list.tasks.iter().position(|t| t.id == pid && t.done) {
                         list.tasks[pidx].done = false;
                         list.tasks[pidx].completed_order = None;
-                        withdraw_next_occurrence(&mut list.tasks, pidx, now_ms);
+                        withdraw_next_occurrence(&mut list.tasks, pidx, local_now_ms);
                     }
                 }
                 for t in list.tasks.iter_mut() {
@@ -1201,7 +1201,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
     Ok(next)
 }
 
-fn withdraw_next_occurrence(tasks: &mut Vec<Item>, tidx: usize, now_ms: i64) {
+fn withdraw_next_occurrence(tasks: &mut Vec<Item>, tidx: usize, local_now_ms: i64) {
     let next_id = match tasks[tidx].reminder.as_ref().and_then(|r| r.next.clone()) {
         Some(id) => id,
         None => return,
@@ -1227,7 +1227,7 @@ fn withdraw_next_occurrence(tasks: &mut Vec<Item>, tidx: usize, now_ms: i64) {
             cr.next.is_none()
                 && cr.occurrence.is_none()
                 && series_rem.repeat.is_some()
-                && (next_reminder(&series_rem, now_ms).as_ref() == Some(cr)
+                && (next_reminder(&series_rem, local_now_ms).as_ref() == Some(cr)
                     || next_reminder(&series_rem, 0).as_ref() == Some(cr))
         });
         let subtasks_untouched = copies.len() == orig_children.len()

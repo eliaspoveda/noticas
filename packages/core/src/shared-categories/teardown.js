@@ -59,6 +59,8 @@ export function createCategoryTeardown(ctx) {
   // is left out of both.
   async function gather(categoryId) {
     if (!categoryOf(sync.workspace, categoryId)) throw makeError('missing');
+    if (state.adding.size) await Promise.allSettled([...state.adding.values()]);
+    await committing.get(categoryId)?.catch(() => {});
     const context = { round: {} };
     // Without the server, the category is taken as this device has it.
     await ctx.refresh(categoryId, context, { show: false }).catch(() => {});

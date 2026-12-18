@@ -1,7 +1,7 @@
 // A note's card shows its blank lines as small gaps between paragraphs, while its text field, as it is edited in
 // place, shows them as written. As one becomes the other the paragraphs glide apart or together and the text
 // grows or shrinks to its new height, so the lines are followed rather than jumping.
-import { inlineEditTiming, reduce } from './board-motion.js';
+import { inlineEditCloseTiming, inlineEditTiming, reduce } from './board-motion.js';
 
 const BLANK_LINES = /(\n(?:[ \t]*\n)+)/;
 
@@ -61,26 +61,26 @@ function spaceBelowImages(card) {
 }
 
 // A moment's space that closes up, put before `next` in the note's text, or at its end.
-function shrinkSpace(text, gap, next = null) {
+function shrinkSpace(text, gap, next = null, timing = inlineEditTiming) {
   const spacer = document.createElement('div');
   spacer.setAttribute('aria-hidden', 'true');
   text.insertBefore(spacer, next);
   const remove = () => spacer.remove();
-  spacer.animate({ blockSize: [`${gap}px`, '0px'] }, inlineEditTiming).finished.then(remove, remove);
+  spacer.animate({ blockSize: [`${gap}px`, '0px'] }, timing).finished.then(remove, remove);
 }
 
 // Space that went at once, such as a field left empty, stays for a moment above the images and closes up, so they
 // and the card's edge move instead of jumping. Measured after the other animations have started.
-function closeGap(card, before) {
+function closeGap(card, before, timing = inlineEditTiming) {
   const gap = before - contentEnd(card);
   const text = card.querySelector('.task-text');
-  if (gap >= .5) shrinkSpace(text, gap, text.querySelector(':scope>.task-images'));
+  if (gap >= .5) shrinkSpace(text, gap, text.querySelector(':scope>.task-images'), timing);
 }
 
 // The same for space that went from under the images, as the tools do as an edit closes.
-function closeGapBelow(card, before) {
+function closeGapBelow(card, before, timing = inlineEditTiming) {
   const gap = before - spaceBelowImages(card);
-  if (gap >= .5) shrinkSpace(card.querySelector('.task-text'), gap);
+  if (gap >= .5) shrinkSpace(card.querySelector('.task-text'), gap, null, timing);
 }
 
 // Where a note's card shows its title and paragraphs, before it becomes fields.
@@ -188,18 +188,18 @@ export function glideNoteIntoCard(card, before) {
     const paragraphs = [...text.querySelectorAll('.note-paragraph')];
     const moves = shifts(before.text.tops, topsFrom(paragraphs, text.getBoundingClientRect().top));
     paragraphs.forEach((paragraph, index) => {
-      if (moves[index]) paragraph.animate({ translate: [`0 ${moves[index]}px`, '0 0'] }, inlineEditTiming);
+      if (moves[index]) paragraph.animate({ translate: [`0 ${moves[index]}px`, '0 0'] }, inlineEditCloseTiming);
     });
     // Text that loses the title above it starts where it was and moves up into the title's place.
     const margin = parseFloat(getComputedStyle(text).marginBlockStart);
     const drop = before.text.top - offset(text, card);
-    if (Math.abs(drop) >= .5) text.animate({ marginBlockStart: [`${margin + drop}px`, `${margin}px`] }, inlineEditTiming);
+    if (Math.abs(drop) >= .5) text.animate({ marginBlockStart: [`${margin + drop}px`, `${margin}px`] }, inlineEditCloseTiming);
     // The lines past the card's last one stay in view until the text has shrunk past them.
     const lines = text.querySelector('.note-text-lines');
-    if (growField(text, before.text.height, inlineEditTiming) && lines) {
-      lines.animate({ overflow: ['visible', 'visible'] }, inlineEditTiming);
+    if (growField(text, before.text.height, inlineEditCloseTiming) && lines) {
+      lines.animate({ overflow: ['visible', 'visible'] }, inlineEditCloseTiming);
     }
   }
-  closeGap(card, before.end);
-  closeGapBelow(card, before.below);
+  closeGap(card, before.end, inlineEditCloseTiming);
+  closeGapBelow(card, before.below, inlineEditCloseTiming);
 }

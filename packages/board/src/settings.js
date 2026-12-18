@@ -194,7 +194,7 @@ export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, 
       </button>` : button('settings.about', t.about, null, '', 'aria-haspopup="dialog"')}
     </footer>
   </div>`;
-  return compactDialogHTML(t.settings, content, null, { headerClose: true });
+  return compactDialogHTML(t.settings, content, null, { headerClose: true, headerBladeClose: true });
 }
 
 // A settings row led by an icon: what goes out of Noticas shows a download, what comes in an upload.
@@ -243,7 +243,7 @@ export function storagePageHTML({ space, imageUsage = undefined, completed = 0, 
   return compactDialogHTML(t.storage, content, null, { headerBack: true });
 }
 
-/** The desktop sidebar `trigger` sits in, when the account panel opens beside it. */
+/** The desktop sidebar `trigger` sits in, when the account panel opens over it from the left edge. */
 export function sidebarOf(trigger) {
   return trigger && getComputedStyle(trigger).getPropertyValue('--tooltip-side').trim() === 'end'
     ? trigger.closest('.topbar') : null;
@@ -251,10 +251,8 @@ export function sidebarOf(trigger) {
 
 export function positionAccountPanel(dialog, trigger) {
   if (trigger) {
-    // In the desktop sidebar the account sits at the bottom left, so the blade opens from the sidebar's edge.
-    const sidebar = sidebarOf(trigger);
-    dialog.classList.toggle('beside', Boolean(sidebar));
-    if (sidebar) dialog.style.setProperty('--account-panel-left', `${sidebar.getBoundingClientRect().right}px`);
+    // In the desktop sidebar the account sits at the bottom left, so the blade opens from the left edge covering it.
+    dialog.classList.toggle('beside', Boolean(sidebarOf(trigger)));
   }
   const viewport = window.visualViewport;
   if (viewport?.scale === 1) {

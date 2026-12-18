@@ -7259,11 +7259,17 @@ async function checkShareInvites(force = false) {
   refreshShareInvite();
 }
 // The categories chosen on this device for lists accepted before they could be named, which come to the board later.
-const shareInviteCategoriesKey = () => `noticas.share-invite-categories.${account.id}`;
+const shareInviteCategoriesKey = () => `noticas.account.${account.id}.share-invite-categories`;
+const legacyShareInviteCategoriesKey = () => `noticas.share-invite-categories.${account.id}`;
 /** @returns {Record<string, { categoryId: string, at: number }>} */
 function shareInviteCategories() {
   try {
-    const found = JSON.parse(storage.getItem(shareInviteCategoriesKey()) ?? '{}');
+    const raw = storage.getItem(shareInviteCategoriesKey()) ?? storage.getItem(legacyShareInviteCategoriesKey());
+    if (storage.getItem(legacyShareInviteCategoriesKey()) !== null) {
+      if (raw !== null && storage.getItem(shareInviteCategoriesKey()) === null) storage.setItem(shareInviteCategoriesKey(), raw);
+      storage.removeItem(legacyShareInviteCategoriesKey());
+    }
+    const found = JSON.parse(raw ?? '{}');
     return found && typeof found === 'object' && !Array.isArray(found) ? found : {};
   } catch { return {}; }
 }

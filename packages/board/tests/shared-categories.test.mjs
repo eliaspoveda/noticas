@@ -899,17 +899,17 @@ test('someone the record lost is never taken out because their key can’t be as
 
 test('a category that two devices of one account each put on the board is there once', async t => {
   const { server, sam, hers, his } = await people(t);
-  let clock = Date.now();
+  const clock = Date.now();
   const second = await device(t, server, sam, { now: () => clock });
   const categoryId = await hers.shared.shareCategory('home', { email: 'sam@example.com' });
   await hers.round();
   const [offer] = await his.shared.categoryOffers();
   assert.equal(await his.shared.acceptCategory(offer), 'added');
-  // Sam's other device looks at the server before the first one's workspace has arrived there.
-  clock += 61_000;
-  await second.round(1);
+  // Sam's other device sees the invite offer before the first one's workspace has arrived and accepts it explicitly.
+  const [offer2] = await second.shared.categoryOffers();
+  assert.ok(offer2, 'the second device sees the offer explicitly instead of silently auto-adopting');
+  assert.equal(await second.shared.acceptCategory(offer2), 'added');
   const holds = () => second.sync.workspace.categories.some(category => category.sharedCategoryId === categoryId);
-  for (let tick = 0; tick < 100 && !holds(); tick++) await new Promise(resolve => setTimeout(resolve, 2));
   assert.ok(holds(), 'the second device put it on its board too');
   // On it, Sam puts a list of his own into the category he sees.
   const mine = second.sync.workspace.categories.find(category => category.sharedCategoryId === categoryId).id;

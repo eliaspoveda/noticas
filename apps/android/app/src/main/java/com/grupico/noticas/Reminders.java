@@ -85,6 +85,18 @@ final class Reminders {
         if (input != null && isNews(input.toString(), response.optLong("stamp", -1))) replace(context, input);
     }
 
+    /** Clears all stored reminders, cancels scheduled alarms and active notifications (e.g. on sign-out). */
+    static synchronized void clear(Context context) {
+        lastSet = null;
+        lastStamp = -1;
+        SharedPreferences prefs = prefs(context);
+        prefs.edit().putString(ITEMS, "[]").putString(SNOOZED, "{}").putString(ACTIONS, "[]").apply();
+        schedule(context);
+        prefs.edit().clear().apply();
+        NotificationManager nm = context.getSystemService(NotificationManager.class);
+        if (nm != null) nm.cancelAll();
+    }
+
     private static void replace(Context context, JSONArray input) {
         JSONArray items = new JSONArray();
         for (int i = 0; i < input.length() && i < 2000; i++) {

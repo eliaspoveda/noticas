@@ -8,7 +8,7 @@ license = "AGPL-3.0-only"
 crate-type = ["rlib"]
 
 [dependencies]
-aes-gcm = "0.10"
+aes-gcm = { version = "0.10", features = ["zeroize"] }
 base64 = "0.22"
 crc32fast = "1.4"
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }

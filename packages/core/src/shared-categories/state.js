@@ -49,6 +49,7 @@
  *   saveAgain: (categoryId: string, listId: string) => void,
  *   listKey: (categoryId: string, listId: string, epoch: number) => Promise<any>,
  *   otherKey: (categoryId: string, listId: string, epoch: number) => Promise<any>,
+ *   listFloor: (categoryId: string, listId: string) => number,
  *   keyOpened: (categoryId: string, listId: string, epoch: number, key: CryptoKey, revision: string) => void,
  *   keysSettled: (content: any, entry: any) => boolean,
  * }} SharedCategorySyncMethods

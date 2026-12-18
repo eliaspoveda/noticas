@@ -303,13 +303,30 @@ export function createCategorySync(ctx) {
    * that epoch, and otherwise the one the content gives. `otherKey` is the content's when the two differ, which the
    * list's container tries when the first doesn't open the list. `keyOpened` is told which key opened or saved it.
    */
-  const contentKey = (entry, listId, epoch) => entry?.content && [...entry.content.lists, ...entry.content.deleted].find(each => each.id === listId)?.keys[epoch];
+  const contentEntry = (entry, listId) => entry?.content && [...entry.content.lists, ...entry.content.deleted].find(each => each.id === listId);
+  const contentKey = (entry, listId, epoch) => contentEntry(entry, listId)?.keys[epoch];
+  const minKeyEpoch = (keys, fallback) => {
+    const epochs = Object.keys(keys ?? {}).map(Number).filter(n => Number.isSafeInteger(n) && n >= 1);
+    return epochs.length ? Math.min(...epochs) : (fallback || 1);
+  };
+  const listFloor = (categoryId, listId) => {
+    const entry = entries.get(categoryId);
+    const each = contentEntry(entry, listId);
+    return each ? minKeyEpoch(each.keys, entry?.epoch) : (entry?.epoch || 1);
+  };
 
   async function listKey(categoryId, listId, epoch) {
     const entry = entries.get(categoryId);
     await entry?.loaded;
+    const floor = listFloor(categoryId, listId);
+    if (epoch < floor) return null;
     const kept = entry?.kept.get(listId);
-    const text = kept?.epoch === epoch ? kept.key : contentKey(entry, listId, epoch);
+    if (kept && kept.epoch < floor) {
+      entry.kept.delete(listId);
+      persist(categoryId);
+    }
+    const activeKept = entry?.kept.get(listId);
+    const text = activeKept?.epoch === epoch ? activeKept.key : contentKey(entry, listId, epoch);
     const key = text && await imported(listId, epoch, text);
     return key ? { key, role: entry.role === 'owner' ? 'owner' : 'editor' } : null;
   }
@@ -317,6 +334,7 @@ export function createCategorySync(ctx) {
   async function otherKey(categoryId, listId, epoch) {
     const entry = entries.get(categoryId);
     await entry?.loaded;
+    if (epoch < listFloor(categoryId, listId)) return null;
     const kept = entry?.kept.get(listId);
     const text = contentKey(entry, listId, epoch);
     if (!text || kept?.epoch !== epoch || kept.key === text) return null;
@@ -343,7 +361,10 @@ export function createCategorySync(ctx) {
       if (!row) return each;
       let keys = each.keys;
       const kept = entry.kept.get(each.id);
-      if (kept && kept.epoch === row.epoch && kept.revision === row.revision && keys[kept.epoch] !== kept.key) keys = { ...keys, [kept.epoch]: kept.key };
+      const minEpoch = minKeyEpoch(each.keys, entry.epoch);
+      if (kept && kept.epoch >= minEpoch && kept.epoch === row.epoch && kept.revision === row.revision && keys[kept.epoch] !== kept.key) {
+        keys = { ...keys, [kept.epoch]: kept.key };
+      }
       if (row.epoch === entry.epoch && keys[entry.epoch] && Object.keys(keys).some(epoch => Number(epoch) < entry.epoch)) {
         keys = Object.fromEntries(Object.entries(keys).filter(([epoch]) => Number(epoch) >= entry.epoch));
       }
@@ -356,6 +377,6 @@ export function createCategorySync(ctx) {
 
   return {
     pinsOf, owned, keepMembers, ask, entryOf, persist, fetchRow, fetchRows, openGrant, refresh, commit,
-    saveAgain, listKey, otherKey, keyOpened, keysSettled,
+    saveAgain, listKey, otherKey, listFloor, keyOpened, keysSettled,
   };
 }

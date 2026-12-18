@@ -338,7 +338,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
       return tables.noticas_list_members.filter(row => row.list_id === p_list_id && row.user_id !== caller)
         .map(row => ({ user_id: row.user_id, email: emailOf(row.user_id) ?? null, public_key: users.get(row.user_id)?.publicKey ?? null }));
     },
-    noticas_ask_to_take_list(caller, { p_list_id, p_to, p_epoch, p_payload, p_signature, p_renew }) {
+    noticas_ask_to_take_list(caller, { p_list_id, p_to, p_epoch, p_payload, p_signature, p_renew, p_wrapped_challenge = null }) {
       const saved = list(p_list_id);
       if (!saved || saved.owner_id !== caller) throw NOT_ALLOWED;
       if (saved.category_id) throw THROUGH_CATEGORY;
@@ -349,13 +349,14 @@ export function sharedListsServer({ now = Date.now } = {}) {
       if (problem) throw refusal('NS001', 'The list is not at rest');
       const existing = request(p_list_id);
       if (existing && existing.from_owner === caller && existing.to_user === p_to && !existing.declined_at && existing.expires_at > now()) {
-        Object.assign(existing, { epoch: p_epoch, payload: p_payload, signature: p_signature });
+        Object.assign(existing, { epoch: p_epoch, payload: p_payload, signature: p_signature, wrapped_challenge: p_wrapped_challenge });
         return null;
       }
       if (p_renew) throw refusal('NS005', 'That request is no longer open');
       tables.noticas_list_handover_requests = tables.noticas_list_handover_requests.filter(row => row.list_id !== p_list_id);
       tables.noticas_list_handover_requests.push({
         list_id: p_list_id, from_owner: caller, to_user: p_to, epoch: p_epoch, payload: p_payload, signature: p_signature,
+        wrapped_challenge: p_wrapped_challenge,
         created_at: now(), expires_at: now() + server.limits.handoverDays * DAY, accepted_at: null, declined_at: null, told_at: null,
       });
       return null;
@@ -366,7 +367,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
       tables.noticas_list_handover_requests = tables.noticas_list_handover_requests.filter(row => !ends(row));
       return tables.noticas_list_handover_requests.length < before;
     },
-    noticas_answer_list_handover(caller, { p_list_id, p_accept, p_signature, p_payload }) {
+    noticas_answer_list_handover(caller, { p_list_id, p_accept, p_signature, p_payload, p_to_signature = null, p_challenge = null }) {
       if (typeof p_accept !== 'boolean') throw refusal('22023', 'Invalid answer');
       const saved = list(p_list_id);
       const asked = request(p_list_id);
@@ -383,8 +384,12 @@ export function sharedListsServer({ now = Date.now } = {}) {
       }
       asked.accepted_at ??= now();
       if (p_signature !== asked.signature || p_payload !== asked.payload || handoverProblem(p_list_id, asked.from_owner, caller, asked.epoch, asked.payload)) return 'waiting';
+      if (asked.wrapped_challenge && (!/^v1\.[\w-]{86}$/.test(p_to_signature ?? '') || !/^[\w-]{43}$/.test(p_challenge ?? ''))) {
+        throw refusal('22023', 'Invalid handover acceptance');
+      }
       tables.noticas_list_handovers.push({
-        list_id: p_list_id, epoch: asked.epoch, from_owner: asked.from_owner, to_owner: caller, payload: asked.payload, signature: asked.signature, created_at: now(),
+        list_id: p_list_id, epoch: asked.epoch, from_owner: asked.from_owner, to_owner: caller,
+        payload: asked.payload, signature: asked.signature, to_signature: p_to_signature, challenge: p_challenge, created_at: now(),
       });
       saved.owner_id = caller;
       tables.noticas_list_handover_requests = tables.noticas_list_handover_requests.filter(row => row.list_id !== p_list_id);

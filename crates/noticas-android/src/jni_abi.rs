@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::ffi::{c_char, c_void};
 use std::sync::atomic::{AtomicPtr, Ordering};
+use zeroize::Zeroize;
 
 thread_local! {
     static UTF16_SCRATCH: RefCell<Vec<u16>> = const { RefCell::new(Vec::new()) };
@@ -39,6 +40,7 @@ const VM_SLOT_GET_ENV: usize = 6;
 const SLOT_FIND_CLASS: usize = 6;
 const SLOT_EXCEPTION_CLEAR: usize = 17;
 const SLOT_NEW_GLOBAL_REF: usize = 21;
+const SLOT_DELETE_GLOBAL_REF: usize = 22;
 const SLOT_DELETE_LOCAL_REF: usize = 23;
 const SLOT_GET_STATIC_METHOD_ID: usize = 113;
 const SLOT_CALL_STATIC_OBJECT_METHOD_A: usize = 116;
@@ -77,6 +79,8 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVm, _reserved: *mut c_void) -> 
         std::mem::transmute(*vtable.add(SLOT_FIND_CLASS));
     let new_global_ref: extern "system" fn(JniEnv, JObject) -> JObject =
         std::mem::transmute(*vtable.add(SLOT_NEW_GLOBAL_REF));
+    let delete_global_ref: extern "system" fn(JniEnv, JObject) =
+        std::mem::transmute(*vtable.add(SLOT_DELETE_GLOBAL_REF));
     let delete_local_ref: extern "system" fn(JniEnv, JObject) =
         std::mem::transmute(*vtable.add(SLOT_DELETE_LOCAL_REF));
     let get_static_method: extern "system" fn(JniEnv, JClass, *const c_char, *const c_char) -> JMethodId =
@@ -93,14 +97,21 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: JavaVm, _reserved: *mut c_void) -> 
     }
     let global_cls = new_global_ref(env, local_cls);
     delete_local_ref(env, local_cls);
-    if global_cls.is_null() {
+    if exc_check(env) != 0 || global_cls.is_null() {
+        exc_clear(env);
         return JNI_VERSION_1_6;
     }
 
     let wrap_id = get_static_method(env, global_cls, c"wrapKey".as_ptr(), c"([B[B)[B".as_ptr());
-    let unwrap_id = get_static_method(env, global_cls, c"unwrapKey".as_ptr(), c"([B[B)[B".as_ptr());
-    if exc_check(env) != 0 || wrap_id.is_null() || unwrap_id.is_null() {
+    if exc_check(env) != 0 || wrap_id.is_null() {
         exc_clear(env);
+        delete_global_ref(env, global_cls);
+        return JNI_VERSION_1_6;
+    }
+    let unwrap_id = get_static_method(env, global_cls, c"unwrapKey".as_ptr(), c"([B[B)[B".as_ptr());
+    if exc_check(env) != 0 || unwrap_id.is_null() {
+        exc_clear(env);
+        delete_global_ref(env, global_cls);
         return JNI_VERSION_1_6;
     }
 
@@ -148,27 +159,40 @@ unsafe fn call_keystore_method(method_ptr: *mut c_void, input: &[u8], aad: &[u8]
         std::mem::transmute(*vtable.add(SLOT_EXCEPTION_CLEAR));
 
     let j_input = make_jbytes(env, input);
-    let j_aad = make_jbytes(env, aad);
-    let args = [JValue { l: j_input }, JValue { l: j_aad }];
-    let result_obj = call_static(env, cls, method_ptr as JMethodId, args.as_ptr());
-    if !j_input.is_null() {
-        delete_local_ref(env, j_input);
-    }
-    if !j_aad.is_null() {
-        delete_local_ref(env, j_aad);
-    }
-    let out = if exc_check(env) != 0 {
+    let out = if exc_check(env) != 0 || j_input.is_null() {
         exc_clear(env);
-        if !result_obj.is_null() {
-            delete_local_ref(env, result_obj);
+        if !j_input.is_null() {
+            delete_local_ref(env, j_input);
         }
         None
-    } else if result_obj.is_null() {
-        None
     } else {
-        let bytes = read_jbytes(env, result_obj as JByteArray);
-        delete_local_ref(env, result_obj);
-        Some(bytes)
+        let j_aad = make_jbytes(env, aad);
+        if exc_check(env) != 0 || j_aad.is_null() {
+            exc_clear(env);
+            delete_local_ref(env, j_input);
+            if !j_aad.is_null() {
+                delete_local_ref(env, j_aad);
+            }
+            None
+        } else {
+            let args = [JValue { l: j_input }, JValue { l: j_aad }];
+            let result_obj = call_static(env, cls, method_ptr as JMethodId, args.as_ptr());
+            delete_local_ref(env, j_input);
+            delete_local_ref(env, j_aad);
+            if exc_check(env) != 0 {
+                exc_clear(env);
+                if !result_obj.is_null() {
+                    delete_local_ref(env, result_obj);
+                }
+                None
+            } else if result_obj.is_null() {
+                None
+            } else {
+                let bytes = read_jbytes(env, result_obj as JByteArray);
+                delete_local_ref(env, result_obj);
+                Some(bytes)
+            }
+        }
     };
 
     if attached {
@@ -228,10 +252,14 @@ pub unsafe fn make_jstring(env: JniEnv, s: &str) -> JString {
             buf.reserve(s.len());
         }
         buf.extend(s.encode_utf16());
-        let out = new_str(env, buf.as_ptr(), buf.len() as JSize);
+        let out = match JSize::try_from(buf.len()) {
+            Ok(len) => new_str(env, buf.as_ptr(), len),
+            Err(_) => std::ptr::null_mut(),
+        };
+        // Wipe UTF-16 scratch buffer so recovery codes, tokens, and secrets do not linger in heap memory.
+        buf.zeroize();
         // Shrink if an unusually huge payload inflated the scratch buffer (> 1 MiB).
         if buf.capacity() > 512 * 1024 {
-            buf.clear();
             buf.shrink_to(64 * 1024);
         }
         out
@@ -269,7 +297,9 @@ pub unsafe fn make_jbytes(env: JniEnv, bytes: &[u8]) -> JByteArray {
     let set_region: extern "system" fn(JniEnv, JByteArray, JSize, JSize, *const i8) =
         std::mem::transmute(*vtable.add(SLOT_SET_BYTE_ARRAY_REGION));
 
-    let len = bytes.len() as JSize;
+    let Ok(len) = JSize::try_from(bytes.len()) else {
+        return std::ptr::null_mut();
+    };
     let arr = new_arr(env, len);
     if !arr.is_null() && len > 0 {
         set_region(env, arr, 0, len, bytes.as_ptr() as *const i8);

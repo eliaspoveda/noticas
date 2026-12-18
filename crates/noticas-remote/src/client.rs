@@ -5,6 +5,13 @@ use std::time::Duration;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use ureq::Agent;
 
+fn is_safe_segment(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 80
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 static AGENT_POOL: OnceLock<Mutex<HashMap<(u128, bool), Agent>>> = OnceLock::new();
 
 fn shared_agent(timeout: Duration, is_https: bool) -> Agent {
@@ -17,6 +24,7 @@ fn shared_agent(timeout: Duration, is_https: bool) -> Agent {
     }
     let mut builder = Agent::config_builder()
         .timeout_global(Some(timeout))
+        .max_redirects(0)
         .http_status_as_error(false);
     if is_https {
         let _ = rustls::crypto::CryptoProvider::install_default(
@@ -26,7 +34,7 @@ fn shared_agent(timeout: Duration, is_https: bool) -> Agent {
             .provider(TlsProvider::Rustls)
             .root_certs(RootCerts::WebPki)
             .build();
-        builder = builder.tls_config(tls);
+        builder = builder.tls_config(tls).https_only(true);
     }
     let agent = Agent::new_with_config(builder.build());
     if let Ok(mut guard) = pool.lock() {
@@ -246,6 +254,9 @@ impl SupabaseClient {
     }
 
     pub fn get_workspace_row(&self, token: &str, user_id: &str) -> Result<Option<Value>, HttpError> {
+        if !is_safe_segment(user_id) {
+            return Err(HttpError::Unreachable("Invalid user ID.".to_string()));
+        }
         let path = format!(
             "/rest/v1/noticas_workspaces?user_id=eq.{user_id}&select=user_id,revision,ciphertext"
         );
@@ -261,6 +272,9 @@ impl SupabaseClient {
         token: &str,
         user_id: &str,
     ) -> Result<Option<String>, HttpError> {
+        if !is_safe_segment(user_id) {
+            return Err(HttpError::Unreachable("Invalid user ID.".to_string()));
+        }
         let path = format!("/rest/v1/noticas_workspaces?user_id=eq.{user_id}&select=revision");
         let (_, text) = self.send_json("GET", &path, Some(token), None, &[])?;
         let arr: Vec<Value> = serde_json::from_str(&text).unwrap_or_default();
@@ -295,6 +309,9 @@ impl SupabaseClient {
         new_revision: &str,
         ciphertext: &str,
     ) -> Result<bool, HttpError> {
+        if !is_safe_segment(user_id) || !is_safe_segment(expected_revision) {
+            return Err(HttpError::Unreachable("Invalid workspace identifier.".to_string()));
+        }
         let path = format!(
             "/rest/v1/noticas_workspaces?user_id=eq.{user_id}&revision=eq.{expected_revision}&select=revision"
         );
@@ -319,6 +336,9 @@ impl SupabaseClient {
         token: &str,
         user_id: &str,
     ) -> Result<Option<String>, HttpError> {
+        if !is_safe_segment(user_id) {
+            return Err(HttpError::Unreachable("Invalid user ID.".to_string()));
+        }
         let path =
             format!("/rest/v1/noticas_recovery_codes?user_id=eq.{user_id}&select=wrapped_key");
         let (_, text) = self.send_json("GET", &path, Some(token), None, &[])?;
@@ -406,6 +426,9 @@ impl SupabaseClient {
         folder: &str,
         image_id: &str,
     ) -> Result<Option<Vec<u8>>, HttpError> {
+        if !is_safe_segment(folder) || !is_safe_segment(image_id) {
+            return Err(HttpError::Unreachable("Invalid image storage path.".to_string()));
+        }
         let url = format!("{}/storage/v1/object/noticas-images/{folder}/{image_id}", self.base_url);
         let auth = format!("Bearer {token}");
         let mut resp = self
@@ -437,6 +460,9 @@ impl SupabaseClient {
         image_id: &str,
         encrypted_bytes: &[u8],
     ) -> Result<(), HttpError> {
+        if !is_safe_segment(folder) || !is_safe_segment(image_id) {
+            return Err(HttpError::Unreachable("Invalid image storage path.".to_string()));
+        }
         let url = format!("{}/storage/v1/object/noticas-images/{folder}/{image_id}", self.base_url);
         let auth = format!("Bearer {token}");
         let mut resp = self
@@ -561,5 +587,40 @@ impl SupabaseClient {
             )?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod security_tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    #[test]
+    fn rejects_path_traversal_and_query_injection() {
+        let client = SupabaseClient::new("http://127.0.0.1:1", "anon");
+        assert!(client.download_image("tok", "../other", "img-1").is_err());
+        assert!(client.download_image("tok", "folder", "../secret").is_err());
+        assert!(client.upload_image("tok", "folder/sub", "img-1", b"x").is_err());
+        assert!(client.get_workspace_row("tok", "123&or=(user_id.neq.0)").is_err());
+        assert!(client.update_workspace_row("tok", "user-1", "rev&eq=1", "rev-2", "ct").is_err());
+    }
+
+    #[test]
+    fn does_not_follow_http_redirects() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0u8; 1024];
+                let _ = stream.read(&mut buf);
+                let resp = "HTTP/1.1 307 Temporary Redirect\r\nLocation: http://127.0.0.1:1/steal\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        });
+        let client = SupabaseClient::new(&format!("http://{addr}"), "anon");
+        let res = client.get_workspace_row("tok", "11111111-1111-4111-8111-111111111111");
+        let _ = handle.join();
+        assert!(res.is_ok() || matches!(res, Err(HttpError::Status { status: 307, .. })));
     }
 }

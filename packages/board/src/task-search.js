@@ -108,10 +108,10 @@ export function createTaskSearch({
     /** @type {HTMLElement} */ (next ?? inputOf(form)).focus({ preventScroll: true });
     next?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
-  // In the desktop sidebar Search is a row below the categories, and the field opens beside it, level with it. The
-  // results open below the field, up to styles.css's min(55dvh, 480px), or above it when the row is low in the
-  // sidebar and there is more room there; either way they take no more than the room they have. Elsewhere
-  // --search-field-height is unset and the field keeps its place.
+  // In the desktop sidebar Search is a row near the bottom, and the field opens beside it, level with it. The results
+  // open above the field, or below it where they fit or have more room there, up to styles.css's min(55dvh, 480px);
+  // either way they take no more than the room they have. Elsewhere --search-field-height is unset and the field keeps
+  // its place.
   /** @param {HTMLFormElement} form @param {HTMLElement} trigger */
   function placeBesideTrigger(form, trigger) {
     const fieldHeight = parseFloat(getComputedStyle(form).getPropertyValue('--search-field-height'));

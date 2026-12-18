@@ -180,6 +180,12 @@ export function createCategorySync(ctx) {
         return true;
       }
     }
+    // Falling through to a full category fetch means the category changed or writes are in flight;
+    // invalidate any prefetched round heads so list containers read fresh state afterwards.
+    if (context?.round) {
+      delete context.round.syncHeads;
+      delete context.round.listHeads;
+    }
     const row = await fetchRow(categoryId);
     if (!row) return false;
     if (!pin) return true;

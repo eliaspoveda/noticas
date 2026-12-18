@@ -165,7 +165,7 @@ export function stripRunsDown(element) {
 }
 
 export function categoryPreviewTransform({ x, y, offsetX, offsetY, width, strip, beside, target }) {
-  const overStrip = x >= strip.left && x <= strip.right && y >= strip.top && y <= strip.bottom;
+  const overStrip = Boolean(target) || (x >= strip.left && x <= strip.right && y >= strip.top && y <= strip.bottom);
   const progress = 'var(--list-preview-progress)';
   const compactScale = .72;
   const maxLeft = document.documentElement.clientWidth - width * compactScale - 8;

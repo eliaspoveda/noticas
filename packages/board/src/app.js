@@ -38,7 +38,7 @@ import { attachSidebarResize, syncSidebarResize } from './sidebar-resize.js';
 import { createCategoryDialogPosition, syncCategoryManagerActions } from './category-dialog-position.js';
 import { attachTooltips } from './tooltips.js';
 import { focusQuietly, focusSubtaskInput, keyboardFocus, syncPromptValue } from './focus.js';
-import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachListTabDrag, attachTabDrag } from './drag.js';
+import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachListTabDrag, attachTabDrag, prepareListFlight } from './drag.js';
 import { blinkCategory } from './category-carry.js';
 import { attachTaskDrag } from './task-drag.js';
 import { CLEARED_LENGTH, CLEARED_PAUSE, SHARE_INVITE_DELAY_MS, playSound, primeSounds, setSoundsEnabled, soundPromptDue } from './sounds.js';
@@ -498,7 +498,8 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
   const addingList = action.type === 'list.add';
   const deletingList = action.type === 'list.delete' || action.type === 'list.discard';
   const compact = compactCategories();
-  const transferringList = action.type === 'list.move' && action.toCategoryId && !action.selectDestination;
+  const transferringList = (action.type === 'list.move' && action.toCategoryId && !action.selectDestination)
+    || action.type === 'list.archive';
   const layoutSelector = action.type === 'list.sort' ? `[data-list="${CSS.escape(action.listId)}"] [data-task]`
     // The tasks below a deleted one, and the Completed card (not only its contents), slide up into its place.
     : action.type === 'task.delete' ? `[data-list="${CSS.escape(action.listId)}"] :is([data-task],.completed-section-container)`
@@ -1169,21 +1170,93 @@ function undoArchive(banner) {
   if (!undo) return;
   unarchiveCategory(undo.categoryId, { select: undo.selected, banner });
 }
-function archiveList(id) {
+const ARCHIVED_ARRIVAL_KEY = '__archived__';
+function trackListArrival(arrival, destination) {
+  if (!arrival) return;
+  listArrivals.set(arrival, destination);
+  updateListArrivalHighlights();
+  arrival.then(() => {
+    listArrivals.delete(arrival);
+    updateListArrivalHighlights();
+  });
+}
+function archiveList(id, { arrival } = {}) {
   const cat = state.categories.find(c => c.lists.some(l => l.id === id));
   const list = cat?.lists.find(l => l.id === id);
   if (!cat || !list || isArchivedCategory(cat) || isArchivedList(list)) return;
   closeMenu(false);
   if (openArchivedListId === id) openArchivedListId = null;
+  const listEl = !arrival && !compactCategories() && !reduce.matches && !categoryManager.open
+    ? app.querySelector(`#board > [data-list="${CSS.escape(id)}"]`) : null;
+  const flight = listEl ? prepareListFlight(listEl) : null;
+  let resolveFlight;
+  const flightArrival = arrival ?? (flight ? new Promise(resolve => { resolveFlight = resolve; }) : undefined);
   const reminders = list.tasks.filter(task => !task.done && task.reminder).length;
   const message = p.archived(list.name, reminders);
   const banner = {
     message, undoAction: 'list.undo-archive', archiveListUndo: { categoryId: cat.id, listId: id }, wrap: true,
     inCategoryManager: categoryManager.open,
   };
-  if (!dispatch({ type: 'list.archive', categoryId: cat.id, listId: id }, { message, banner })) return;
-  pulse();
+  if (!dispatch({ type: 'list.archive', categoryId: cat.id, listId: id }, {
+    message, banner, arrival: flightArrival,
+    ...(arrival && { afterRender: () => app.querySelector('#board').focus({ preventScroll: true }) }),
+  })) {
+    flight?.cancel();
+    resolveFlight?.();
+    return;
+  }
+  if (flight) {
+    const archivedTab = document.getElementById('desktop-category-archived');
+    if (archivedTab && archivedTab.getBoundingClientRect().width > 0) {
+      flight.flyTo(archivedTab).then(resolveFlight, resolveFlight);
+    } else {
+      flight.cancel();
+      resolveFlight();
+    }
+  }
+  trackListArrival(flightArrival, ARCHIVED_ARRIVAL_KEY);
+  if (!arrival) pulse('confirm', 'move');
   if (categoryManager.open) renderCategoryManager(id, 'list.unarchive');
+}
+function archiveLists(listId, arrival, batch = [], fromCategoryId = state.selectedId) {
+  const source = state.categories.find(c => c.id === fromCategoryId);
+  if (!source || isArchivedCategory(source)) return;
+  const ids = (batch.length ? pendingListBatch?.primaryId === listId ? pendingListBatch.order : [listId, ...batch] : [listId])
+    .filter(id => {
+      const list = source.lists.find(l => l.id === id);
+      return list && !isArchivedList(list);
+    });
+  pendingListBatch = null;
+  if (!ids.length) return;
+  if (ids.length === 1) {
+    archiveList(ids[0], { arrival });
+    return;
+  }
+  closeMenu(false);
+  const reminders = ids.reduce((sum, id) => {
+    const list = source.lists.find(l => l.id === id);
+    return sum + (list ? list.tasks.filter(task => !task.done && task.reminder).length : 0);
+  }, 0);
+  const message = `${ids.length} lists archived.${reminders ? ` ${reminders === 1 ? '1 reminder' : `${reminders} reminders`} paused.` : ''}`;
+  const banner = {
+    message, undoAction: 'list.undo-archive', archiveListUndo: { categoryId: source.id, listIds: ids }, wrap: true,
+    inCategoryManager: categoryManager.open,
+  };
+  for (const id of ids.slice(0, -1)) {
+    if (openArchivedListId === id) openArchivedListId = null;
+    dispatch({ type: 'list.archive', categoryId: source.id, listId: id }, { render: false });
+  }
+  const lastId = ids.at(-1);
+  if (openArchivedListId === lastId) openArchivedListId = null;
+  const archived = dispatch({ type: 'list.archive', categoryId: source.id, listId: lastId }, {
+    message, banner, arrival,
+    afterRender: () => app.querySelector('#board').focus({ preventScroll: true }),
+  });
+  if (!archived) {
+    renderApp();
+    return;
+  }
+  trackListArrival(arrival, ARCHIVED_ARRIVAL_KEY);
 }
 function unarchiveList(id, { banner: undoing } = {}) {
   const cat = state.categories.find(c => c.lists.some(l => l.id === id));
@@ -1200,27 +1273,32 @@ function unarchiveList(id, { banner: undoing } = {}) {
 function undoArchiveList(banner) {
   const undo = banner?.archiveListUndo;
   if (!undo) return;
-  unarchiveList(undo.listId, { banner });
-}
-function openArchivedList(categoryId, listId) {
-  const cat = state.categories.find(c => c.id === categoryId);
-  const list = cat?.lists.find(l => l.id === listId && isArchivedList(l));
-  if (!cat || !list) return;
-  openArchivedListId = listId;
-  rememberList(categoryId, listId);
-  const focusOpened = () => {
-    const el = app.querySelector(`[data-list="${CSS.escape(listId)}"]`);
-    if (el) {
-      showList(listId, { animate: false, reveal: true, remember: false });
-      boardNavigation?.reveal(el);
-    }
-  };
-  if (state.selectedId === categoryId) {
-    renderApp();
-    focusOpened();
-  } else {
-    selectCategory(categoryId, focusOpened, { keepArchivedList: true });
+  const ids = undo.listIds ?? (undo.listId ? [undo.listId] : []);
+  if (ids.length <= 1) {
+    if (ids[0]) unarchiveList(ids[0], { banner });
+    return;
   }
+  const cat = state.categories.find(c => c.id === undo.categoryId);
+  const toRestore = cat ? ids.filter(id => {
+    const list = cat.lists.find(l => l.id === id);
+    return list && isArchivedList(list);
+  }) : [];
+  if (!toRestore.length) {
+    toasts.dismiss(banner);
+    return;
+  }
+  for (const id of toRestore.slice(0, -1)) {
+    if (openArchivedListId === id) openArchivedListId = null;
+    dispatch({ type: 'list.unarchive', categoryId: cat.id, listId: id }, { render: false });
+  }
+  const lastId = toRestore.at(-1);
+  if (openArchivedListId === lastId) openArchivedListId = null;
+  const message = `${toRestore.length} lists unarchived.`;
+  if (!dispatch({ type: 'list.unarchive', categoryId: cat.id, listId: lastId }, { message, dismissBanner: banner })) {
+    renderApp();
+    return;
+  }
+  if (categoryManager.open) renderCategoryManager();
 }
 const { editTaskField, editedTaskField } = createInlineEditing({
   state: () => state, activeEdit: () => activeInlineEdit, setActiveEdit: finish => { activeInlineEdit = finish; },
@@ -1267,6 +1345,8 @@ function updateListArrivalHighlights() {
   for (const tab of app.querySelectorAll('.category-tab')) {
     tab.classList.toggle('list-drop-arrival', destinations.has(tab.dataset.category));
   }
+  document.getElementById('desktop-category-archived')
+    ?.classList.toggle('list-drop-arrival', destinations.has(ARCHIVED_ARRIVAL_KEY));
 }
 
 // Asks before something Undo can't take back: over the open dialog when there is one, else in a dialog of its own.
@@ -1408,13 +1488,7 @@ function moveListToCategory(listId, toCategoryId, arrival, batch = [], fromCateg
     if (ids.length > 1) renderApp();
     return;
   }
-  if (!arrival) return;
-  listArrivals.set(arrival, toCategoryId);
-  updateListArrivalHighlights();
-  arrival.then(() => {
-    listArrivals.delete(arrival);
-    updateListArrivalHighlights();
-  });
+  trackListArrival(arrival, toCategoryId);
 }
 
 // Holding a dragged list over another category's tab opens it and hands the floating cards to the new board.
@@ -2209,6 +2283,8 @@ function attachBoardDrags(board, tabs, listTabs, keepNavigation) {
   let listDrag;
   const drags = [
     listDrag = attachListDrag({ ...options, board, onDrop: moveList, categoryStrip: tabs, onCategoryDrop: moveListToCategory,
+      archiveTarget: isArchivedCategory(current()) ? null : document.getElementById('desktop-category-archived'),
+      onArchiveDrop: archiveLists,
       onCategoryOpen: carryListToCategory, onCarriedDrop: dropListFromCategory,
       getBatch: id => selectionBatch('list', id), onBatchDrop: dropListBatch,
       onPreview: (id, index) => listNavigation?.previewOrder(id, index), onFinish }),
@@ -2766,9 +2842,9 @@ function renderCategoryManager(focusId, action) {
         const attrs = `data-id="${id}" data-category-id="${category.id}"`;
         const sharedList = isSharedList(list) && !inSharedCategory(list);
         return `<li data-managed-list="${id}">
-          <button type="button" class="managed-category-edit" data-action="list.open-archived" ${attrs} aria-label="${e(p.openName(name))}">
+          <div class="archived-list-info">
             ${categoryIconHTML(category)}<span class="archived-list-label"><span class="managed-category-name">${e(name)}</span><span class="archived-list-category">${e(category.name)}</span></span>
-          </button>
+          </div>
           ${iconButton('list.unarchive', p.unarchiveName(name), 'unarchive', attrs, t.unarchive)}
           ${!sharedList ? iconButton('list.delete', `Delete ${name}`, 'trash', attrs, t.delete) : ''}</li>`;
       }).join('')}</ol>` : '';
@@ -6332,7 +6408,6 @@ document.addEventListener('click', event => {
     case 'list.archive': archiveList(id); break;
     case 'list.unarchive': closeMenu(false); unarchiveList(id); break;
     case 'list.undo-archive': undoArchiveList(toasts.forTarget(target)); break;
-    case 'list.open-archived': closeCategoryManager(); openArchivedList(target.dataset.categoryId, id); break;
     case 'category.manage-close': closeCategoryManager(); break;
     case 'category.rename': categoryNameDialog(id, target); break;
     case 'board.scroll': boardNavigation?.handleClick(event, target); break;

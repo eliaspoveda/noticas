@@ -4245,20 +4245,6 @@ public final class MainActivity extends Activity
     }
 
     @Override
-    public void openArchivedList(String categoryId, String listId) {
-        if (categoryId == null || categoryId.isEmpty() || listId == null || listId.isEmpty()) return;
-        pendingOpenArchivedListId = listId;
-        pendingShowListId = listId;
-        activeListByCategory.put(categoryId, listId);
-        uiPrefs.edit().putString("active_list_" + categoryId, listId).apply();
-        if (board != null && categoryId.equals(board.optString("selectedId"))) {
-            renderBoard();
-        } else {
-            onSelectCategory(categoryId);
-        }
-    }
-
-    @Override
     public void confirmDeleteList(JSONObject list, JSONObject category, Runnable onDone) {
         if (list == null) return;
         String listId = list.optString("id");

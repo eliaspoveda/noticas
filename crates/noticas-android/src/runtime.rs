@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use zeroize::Zeroizing;
 
 /// Consolidated process-global synchronization and runtime state for the Android JNI bridge.
 ///
@@ -30,6 +31,8 @@ pub struct RuntimeState {
     pub(crate) theme_cache: Mutex<Option<HashMap<PathBuf, (Option<FileStamp>, ThemePrefs)>>>,
     pub(crate) account_cache: Mutex<Option<HashMap<PathBuf, (Option<FileStamp>, Option<AccountState>)>>>,
     pub(crate) synced_base_rev: Mutex<Option<HashMap<PathBuf, String>>>,
+    pub(crate) workspace_key_cache: Mutex<Option<(String, String, Zeroizing<[u8; 32]>)>>,
+    pub(crate) last_maintenance_rev: Mutex<Option<HashMap<PathBuf, String>>>,
 
     // From sharing/ (board notices & background job throttling)
     gone_notices: Mutex<Vec<Value>>,
@@ -58,6 +61,8 @@ impl RuntimeState {
             theme_cache: Mutex::new(None),
             account_cache: Mutex::new(None),
             synced_base_rev: Mutex::new(None),
+            workspace_key_cache: Mutex::new(None),
+            last_maintenance_rev: Mutex::new(None),
             gone_notices: Mutex::new(Vec::new()),
             last_rotation: Mutex::new(None),
             told_full: AtomicBool::new(false),
@@ -106,6 +111,26 @@ impl RuntimeState {
         std::mem::take(&mut *hold(&self.gone_notices))
     }
 
+    pub(crate) fn has_gone_notices(&self) -> bool {
+        !hold(&self.gone_notices).is_empty()
+    }
+
+    pub(crate) fn last_maintenance_matches(&self, dir: &std::path::Path, rev: Option<&str>) -> bool {
+        let Some(rev) = rev else { return false };
+        hold(&self.last_maintenance_rev)
+            .as_ref()
+            .and_then(|m| m.get(dir))
+            .is_some_and(|r| r == rev)
+    }
+
+    pub(crate) fn note_maintenance_rev(&self, dir: &std::path::Path, rev: Option<&str>) {
+        let Some(rev) = rev else { return };
+        let mut guard = hold(&self.last_maintenance_rev);
+        guard
+            .get_or_insert_with(HashMap::new)
+            .insert(dir.to_path_buf(), rev.to_string());
+    }
+
     /// Whether the background job `key` may run now, at most once every `every` ms, noting the run.
     pub(crate) fn may_run(&self, key: &str, every: i64, now: i64) -> bool {
         let mut guard = hold(&self.last_rotation);
@@ -129,6 +154,10 @@ impl RuntimeState {
         if let Some(map) = hold(&self.account_cache).as_mut() {
             map.remove(dir);
         }
+        if let Some(map) = hold(&self.last_maintenance_rev).as_mut() {
+            map.remove(dir);
+        }
+        *hold(&self.workspace_key_cache) = None;
         noticas_core::crypto::reset_trusted_time();
     }
 
@@ -200,5 +229,20 @@ mod tests {
         rt_a.reset_image_full_flags();
         assert!(!rt_a.told_full_flag(false).load(Ordering::Relaxed));
         assert!(!rt_a.told_full_flag(true).load(Ordering::Relaxed));
+
+        // Maintenance revision tracking & workspace key cache clear on account exit.
+        let dir = PathBuf::from("/tmp/noticas-rt-test");
+        assert!(!rt_a.last_maintenance_matches(&dir, Some("rev-1")));
+        rt_a.note_maintenance_rev(&dir, Some("rev-1"));
+        assert!(rt_a.last_maintenance_matches(&dir, Some("rev-1")));
+        assert!(!rt_a.last_maintenance_matches(&dir, Some("rev-2")));
+        *hold(&rt_a.workspace_key_cache) = Some((
+            "acc-1".to_string(),
+            "wrapped-1".to_string(),
+            Zeroizing::new([7u8; 32]),
+        ));
+        rt_a.reset_for_account_exit(&dir);
+        assert!(!rt_a.last_maintenance_matches(&dir, Some("rev-1")));
+        assert!(hold(&rt_a.workspace_key_cache).is_none());
     }
 }

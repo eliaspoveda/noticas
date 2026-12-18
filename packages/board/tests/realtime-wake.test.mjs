@@ -4,10 +4,17 @@ import { createRealtimeWake } from '../src/core.js';
 
 function fakeClient() {
   const channels = [];
+  const active = [];
   const removed = [];
+  let disconnects = 0;
   return {
     channels,
     removed,
+    get disconnects() { return disconnects; },
+    realtime: {
+      disconnect() { disconnects++; },
+    },
+    getChannels() { return active; },
     channel(name) {
       const listeners = [];
       let statusHandler = null;
@@ -32,10 +39,13 @@ function fakeClient() {
         },
       };
       channels.push(ch);
+      active.push(ch);
       return ch;
     },
     removeChannel(ch) {
       removed.push(ch);
+      const idx = active.indexOf(ch);
+      if (idx >= 0) active.splice(idx, 1);
     },
   };
 }
@@ -84,11 +94,12 @@ test('realtime wake triggers sync on remote changes and ignores echoes of the lo
   ch.emitTable('noticas_shared_lists', { new: { revision: 'list-2' } });
   assert.deepEqual(wakes, [120, 120, 120]);
 
-  // Hiding the tab disconnects the channel and clears connected state.
+  // Hiding the tab disconnects the channel, closes the underlying socket, and clears connected state.
   hidden = true;
   wake.setVisible(false);
   assert.equal(wake.connected, false);
   assert.equal(client.removed.length, 1);
+  assert.equal(client.disconnects, 1);
   assert.deepEqual(states, [true, false]);
 
   // Becoming visible again reconnects cleanly.
@@ -102,6 +113,7 @@ test('realtime wake triggers sync on remote changes and ignores echoes of the lo
   wake.stop();
   assert.equal(wake.connected, false);
   assert.equal(client.removed.length, 2);
+  assert.equal(client.disconnects, 2);
   wake.setVisible(true);
   assert.equal(client.channels.length, 2);
 });

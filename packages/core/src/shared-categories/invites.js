@@ -318,14 +318,30 @@ export function createCategoryInvites(ctx) {
     return { name: read.name.slice(0, 100), lists: read.lists.length };
   }
 
+  function fetchOwnMembers(allowCached = false) {
+    const cached = state.membersCache;
+    if (allowCached && cached && now() - cached.at < 5_000) return cached.promise;
+    const promise = ctx.ask(
+      client.from('noticas_category_members')
+        .select('category_id,epoch,role,wrapped_key,signature,accepted_at,expires_at')
+        .eq('user_id', owner),
+    ).catch(error => {
+      if (state.membersCache?.promise === promise) state.membersCache = null;
+      throw error;
+    });
+    state.membersCache = { at: now(), promise };
+    return promise;
+  }
+
   /**
    * The categories this account is invited to: each with who invited them and, once they hold its key, its name
    * and how many lists it holds (`name`, `lists`).
    * `waiting` says the person said yes and waits for the owner's device to give them the key.
+   * @param {{ allowCached?: boolean }} [options]
    */
-  async function offers() {
+  async function offers({ allowCached = false } = {}) {
     const [grants, invites] = await Promise.all([
-      ctx.ask(client.from('noticas_category_members').select('category_id,role,accepted_at,expires_at').eq('user_id', owner)),
+      fetchOwnMembers(allowCached),
       ctx.ask(client.from('noticas_category_invites').select('category_id,invited_by,accepted_by,expires_at')),
     ]);
     const found = [];

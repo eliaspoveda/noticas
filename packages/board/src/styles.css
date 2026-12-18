@@ -2914,11 +2914,11 @@ dialog.account-panel-dialog[open].dialog-closing {
   overflow:hidden; pointer-events:none; opacity:0; transition:opacity var(--duration-medium) ease
 }
 #sync-progress.active { opacity:1 }
-#sync-progress::before { content:''; position:absolute; inset-block:0; width:30%; background:var(--accent) }
+#sync-progress::before { content:''; position:absolute; inset-block:0; inset-inline-start:0; width:30%; background:var(--accent); transform:translateX(-100%) }
 #sync-progress.active::before { animation:sync-progress 1.2s var(--ease-move) infinite }
-@keyframes sync-progress { from { inset-inline-start:-30% } to { inset-inline-start:100% } }
+@keyframes sync-progress { from { transform:translateX(-100%) } to { transform:translateX(333.333%) } }
 @media (prefers-reduced-motion:reduce) {
-  #sync-progress::before,#sync-progress.active::before { width:100%; animation:none; opacity:.5 }
+  #sync-progress::before,#sync-progress.active::before { width:100%; transform:none; animation:none; opacity:.5 }
 }
 .backup-restore-error:empty { position:absolute }
 #category-manager-title { margin:0; outline:none }

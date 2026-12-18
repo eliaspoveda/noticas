@@ -110,7 +110,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
 
   // `leave` replaces Back to sign in when the form was opened from somewhere other than the sign-in form.
   // `switchTo` instead shows the way back as a line under the button, such as "Already have an account? Sign in".
-  function render({ title, description = '', fields, submit, danger = false, action, email, resend, back, leave, switchTo }) {
+  function render({ title, description = '', fields, submit, danger = false, action, email, resend, resendCooldown = false, back, leave, switchTo }) {
     const body = `
       ${description ? `<p class="signin-hint">${e(description)}</p>` : ''}
       <div class="signin-fields">
@@ -137,10 +137,45 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
     const status = form.querySelector('[role="status"]');
     const buttons = form.querySelectorAll('button');
     const submitButton = form.querySelector('[type="submit"]');
+    const resendButton = form.querySelector('[data-auth-resend]');
     const isCurrent = () => form.isConnected;
+    let busy = false;
+    let resendCooldownUntil = 0;
+    let cooldownTimer = null;
+
+    function updateResendCooldown() {
+      if (!resendButton) return;
+      if (!isCurrent()) {
+        clearInterval(cooldownTimer);
+        cooldownTimer = null;
+        return;
+      }
+      const remaining = Math.ceil((resendCooldownUntil - Date.now()) / 1000);
+      if (remaining > 0) {
+        resendButton.disabled = true;
+        if (!busy) resendButton.textContent = phrases.resendCodeWait(remaining);
+      } else {
+        clearInterval(cooldownTimer);
+        cooldownTimer = null;
+        resendCooldownUntil = 0;
+        if (!busy) {
+          resendButton.disabled = false;
+          resendButton.textContent = t.resendCode;
+        }
+      }
+    }
+
+    function startResendCooldown(seconds = 30) {
+      if (!resendButton) return;
+      resendCooldownUntil = Date.now() + seconds * 1000;
+      clearInterval(cooldownTimer);
+      updateResendCooldown();
+      cooldownTimer = setInterval(updateResendCooldown, 1000);
+    }
 
     async function run(button, operation) {
-      if (button.disabled || !isCurrent()) return;
+      if (button.disabled || busy || !isCurrent()) return;
+      busy = true;
       const label = button.textContent;
       for (const control of buttons) control.disabled = true;
       button.textContent = t.accountWorking;
@@ -148,31 +183,36 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
       try { alert.textContent = await operation(form.elements, isCurrent) || ''; }
       catch (error) { alert.textContent = errorMessage(error); }
       finally {
+        busy = false;
         for (const control of buttons) control.disabled = false;
         button.textContent = label;
+        updateResendCooldown();
       }
     }
 
     form.onsubmit = event => {
       event.preventDefault();
-      if (submitButton.disabled) return;
+      if (submitButton.disabled || busy) return;
       const problem = fieldProblem(form);
       status.textContent = '';
       alert.textContent = problem;
       if (!problem) void run(submitButton, action);
     };
     form.querySelector('[data-auth-back]').onclick = () => {
+      clearInterval(cooldownTimer);
+      cooldownTimer = null;
       const address = form.elements.email?.value.trim() || email;
       back?.();
       if (leave) leave.go();
       else showSignIn({ email: address });
     };
-    if (resend) {
-      const button = form.querySelector('[data-auth-resend]');
-      button.onclick = () => run(button, async () => {
+    if (resend && resendButton) {
+      if (resendCooldown) startResendCooldown();
+      resendButton.onclick = () => run(resendButton, async () => {
         const error = await resend();
         if (error) return errorMessage(error);
         status.textContent = t.codeResent;
+        startResendCooldown();
       });
     }
     form.querySelector('h1').focus();
@@ -224,8 +264,8 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
   // Whoever enters the code owns the account, so their password and keys are saved once it is accepted, replacing
   // what an earlier sign-up with the same address may have left. The password just entered stays in memory only
   // while this form is open; without it the person is asked to choose one after the code.
-  function verifyEmail(email, password) {
-    enterCode(email, 'signup', password);
+  function verifyEmail(email, password, options) {
+    enterCode(email, 'signup', password, options);
   }
 
   // Saves the person's password and keys on the account their code just proved, then opens it on this device.
@@ -269,17 +309,21 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
     form.querySelector('[role="alert"]').textContent = error;
   }
 
-  function enterCode(email, type, password, { resumed = false } = {}) {
+  function enterCode(email, type, password, { resumed = false, fromSignIn = false } = {}) {
     const recovering = type === 'recovery';
     // A resumed screen keeps the time its code was sent, so it still expires when the code does.
-    if (!resumed) rememberPendingCode(email, type);
+    // A redirect from sign-in (email_not_confirmed) didn't just send a fresh code.
+    if (!resumed && !fromSignIn) rememberPendingCode(email, type);
     const resend = recovering ? () => sendResetCode(email) : () => request(async auth => {
       const { error } = await auth.resend({ type: 'signup', email });
       return error?.code === 'user_not_found' ? null : error;
     });
     render({ title: recovering ? t.resetPassword : t.verifyEmail,
-      description: recovering ? phrases.resetCodeSent(email) : phrases.verificationCodeSent(email),
+      description: recovering
+        ? phrases.resetCodeSent(email)
+        : fromSignIn ? phrases.verificationCodeFromSignIn(email) : phrases.verificationCodeSent(email),
       fields: codeField, submit: t.verifyCode, email,
+      resendCooldown: !resumed && !fromSignIn,
       back: forgetPendingCode,
       async resend() {
         const error = await resend();
@@ -292,7 +336,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
         let keepSession = false;
         let saved = false;
         try {
-          const { data, error } = await auth.verifyOtp({ email, token: fields.code.value.trim(), type });
+          const { data, error } = await auth.verifyOtp({ email, token: fields.code.value.replace(/\s+/g, ''), type });
           if (error || !data.session) return errorMessage(error, t.codeRejected);
           // The code is used up either way, so a reload can't return to this screen.
           forgetPendingCode();
@@ -352,7 +396,8 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
       description: trusted
         ? 'This device can recover your notes when you reset your password.'
         : 'Use your recovery code to keep access to your notes. You can also reset from a device that can still open them.',
-      fields: newPasswordFields({ id: 'auth-password', label: t.newPassword }) + recoveryFields,
+      fields: `<input type="email" name="email" autocomplete="username" value="${e(user.email || '')}" hidden readonly>`
+        + newPasswordFields({ id: 'auth-password', label: t.newPassword }) + recoveryFields,
       submit: t.savePassword, email: user.email,
       back: finish,
       async action(fields, isCurrent) {

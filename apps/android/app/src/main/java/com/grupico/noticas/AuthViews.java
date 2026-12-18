@@ -282,6 +282,9 @@ final class AuthViews {
         TextView status;
         final java.util.List<TextView> buttons = new java.util.ArrayList<>();
         final java.util.List<Object[]> checked = new java.util.ArrayList<>(); // {EditText, kind}
+        final java.util.List<Runnable> hidePasswords = new java.util.ArrayList<>();
+        TextView resendButton;
+        long resendCooldownUntil;
         boolean afterEmail;
         boolean emailGroupDone;
         View lastField;
@@ -300,6 +303,9 @@ final class AuthViews {
             back[0] = onBack;
             buttons.clear();
             checked.clear();
+            hidePasswords.clear();
+            resendButton = null;
+            resendCooldownUntil = 0L;
             afterEmail = false;
             emailGroupDone = false;
             lastField = null;
@@ -501,21 +507,32 @@ final class AuthViews {
             FrameLayout box = new FrameLayout(ctx);
             EditText et = input(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
             et.setAutofillHints("newPassword".equals(kind) || "confirm".equals(kind)
-                    ? View.AUTOFILL_HINT_PASSWORD : View.AUTOFILL_HINT_PASSWORD);
+                    ? "newPassword" : View.AUTOFILL_HINT_PASSWORD);
             et.setPadding(dp(12), dp(10), dp(48), dp(10));
             box.addView(et, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
             final boolean[] visible = {false};
             NoticasIcons.IconView eye = new NoticasIcons.IconView(ctx, "eye", 20f, p.muted);
             eye.setContentDescription("Show password");
-            eye.setOnClickListener(v -> {
-                visible[0] = !visible[0];
+            Runnable setHidden = () -> {
+                if (!visible[0]) return;
+                visible[0] = false;
                 int sel = et.getSelectionEnd();
-                et.setInputType(InputType.TYPE_CLASS_TEXT | (visible[0]
-                        ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD : InputType.TYPE_TEXT_VARIATION_PASSWORD));
+                et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
                 et.setTypeface(fonts.regular);
                 if (sel >= 0) et.setSelection(Math.min(sel, et.length()));
-                eye.setIcon(visible[0] ? "eye-off" : "eye");
-                eye.setContentDescription(visible[0] ? "Hide password" : "Show password");
+                eye.setIcon("eye");
+                eye.setContentDescription("Show password");
+            };
+            hidePasswords.add(setHidden);
+            eye.setOnClickListener(v -> {
+                if (visible[0]) { setHidden.run(); return; }
+                visible[0] = true;
+                int sel = et.getSelectionEnd();
+                et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+                et.setTypeface(fonts.regular);
+                if (sel >= 0) et.setSelection(Math.min(sel, et.length()));
+                eye.setIcon("eye-off");
+                eye.setContentDescription("Hide password");
             });
             FrameLayout.LayoutParams elp = new FrameLayout.LayoutParams(dp(44), dp(44));
             elp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
@@ -571,7 +588,23 @@ final class AuthViews {
             addLabel("Code from the email");
             EditText et = input(InputType.TYPE_CLASS_NUMBER);
             et.setAutofillHints("smsOTPCode");
-            et.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(8)});
+            // Strip whitespace before enforcing the 8-character cap so pasted codes with spaces aren't truncated.
+            android.text.InputFilter stripSpaces = (source, start, end, dest, dstart, dend) -> {
+                StringBuilder cleaned = null;
+                for (int i = start; i < end; i++) {
+                    char ch = source.charAt(i);
+                    if (Character.isWhitespace(ch)) {
+                        if (cleaned == null) {
+                            cleaned = new StringBuilder(end - start);
+                            cleaned.append(source, start, i);
+                        }
+                    } else if (cleaned != null) {
+                        cleaned.append(ch);
+                    }
+                }
+                return cleaned;
+            };
+            et.setFilters(new android.text.InputFilter[]{stripSpaces, new android.text.InputFilter.LengthFilter(8)});
             fields().addView(et, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
             checked.add(new Object[]{et, "code"});
             lastField = et;
@@ -689,7 +722,8 @@ final class AuthViews {
                 EditText et = (EditText) c[0];
                 String kind = (String) c[1];
                 boolean isPassword = !"email".equals(kind) && !"code".equals(kind);
-                String value = isPassword ? et.getText().toString() : et.getText().toString().trim();
+                String raw = et.getText().toString();
+                String value = isPassword ? raw : "code".equals(kind) ? raw.replaceAll("\\s+", "") : raw.trim();
                 String problem = null;
                 if (value.isEmpty()) {
                     problem = "email".equals(kind) ? "Enter your email address."
@@ -699,7 +733,7 @@ final class AuthViews {
                     problem = "Enter a valid email address, like name@example.com.";
                 } else if ("code".equals(kind) && !value.matches("[0-9]{6}([0-9]{2})?")) {
                     problem = "Enter the whole code from the email, digits only.";
-                } else if ("newPassword".equals(kind) || "confirm".equals(kind)) {
+                } else if ("newPassword".equals(kind)) {
                     problem = UiStyle.passwordProblem(value);
                 }
                 if (problem != null) {
@@ -719,10 +753,38 @@ final class AuthViews {
             return differ ? "The passwords don’t match." : null;
         }
 
+        void startResendCooldown(TextView button) {
+            resendButton = button;
+            resendCooldownUntil = System.currentTimeMillis() + 30_000L;
+            updateResendCooldown(button);
+        }
+
+        void updateResendCooldown(TextView button) {
+            if (button == null || button != resendButton) return;
+            long remainingMs = resendCooldownUntil - System.currentTimeMillis();
+            if (remainingMs > 0) {
+                long seconds = (remainingMs + 999L) / 1000L;
+                button.setEnabled(false);
+                button.setAlpha(.4f);
+                if (!busy) button.setText("Resend code (" + seconds + "s)");
+                button.postDelayed(() -> {
+                    if (button.isAttachedToWindow()) updateResendCooldown(button);
+                }, 1000L);
+            } else {
+                resendCooldownUntil = 0L;
+                if (!busy) {
+                    button.setEnabled(true);
+                    button.setAlpha(1f);
+                    button.setText("Resend code");
+                }
+            }
+        }
+
         /** run: every button off and the pressed one saying it is working, until the answer comes back. */
         void run(TextView button, String working, String kind, org.json.JSONObject args,
                 java.util.function.Consumer<org.json.JSONObject> then) {
             if (busy) return;
+            for (Runnable hide : hidePasswords) hide.run();
             busy = true;
             CharSequence label = button.getText();
             for (TextView b : buttons) { b.setEnabled(false); b.setAlpha(.4f); }
@@ -736,6 +798,7 @@ final class AuthViews {
                 busy = false;
                 for (TextView b : buttons) { b.setEnabled(true); b.setAlpha(1f); }
                 button.setText(label);
+                updateResendCooldown(resendButton);
                 then.accept(result);
             });
         }
@@ -792,8 +855,8 @@ final class AuthViews {
                 String address = em.getText().toString().trim();
                 String password = pw.getText().toString();
                 run(submit[0], "Signing in…", "signIn", json("email", address, "password", password), r -> {
-                    pw.setText("");
-                    if (r.optBoolean("confirmEmail")) { enterCode(address, false, password); return; }
+                    if (!r.optBoolean("keepPassword")) pw.setText("");
+                    if (r.optBoolean("confirmEmail")) { enterCode(address, false, password, false, true); return; }
                     if (!r.optBoolean("ok")) setAlert(r.optString("error", "Sign-in failed. Check your email and password."));
                 });
             };
@@ -853,16 +916,24 @@ final class AuthViews {
 
         /** enterCode: the code a sign-up or a reset sent, and a way to send another. */
         void enterCode(String email, boolean recovering, String password) {
-            enterCode(email, recovering, password, false);
+            enterCode(email, recovering, password, false, false);
         }
 
         void enterCode(String email, boolean recovering, String password, boolean resumed) {
+            enterCode(email, recovering, password, resumed, false);
+        }
+
+        void enterCode(String email, boolean recovering, String password, boolean resumed, boolean fromSignIn) {
             // A resumed screen keeps the time its code was sent, so it still expires when the code does.
-            if (!resumed) rememberPendingCode(ctx, email, recovering);
+            // A redirect from sign-in (email_not_confirmed) didn't just send a fresh code.
+            if (!resumed && !fromSignIn) rememberPendingCode(ctx, email, recovering);
             begin(() -> { forgetPendingCode(ctx); signIn(email, null); return true; });
             heading(recovering ? "Reset your password" : "Verify your email");
-            description(recovering ? "If an account exists for " + email + ", you’ll receive a password reset code."
-                    : "Enter the verification code sent to " + email + ".");
+            description(recovering
+                    ? "If an account exists for " + email + ", you’ll receive a password reset code."
+                    : fromSignIn
+                            ? "Your email isn’t verified yet. Enter the code sent to " + email + ", or resend a new one."
+                            : "Enter the verification code sent to " + email + ". If you already have an account, no code is sent — go back to sign in or reset your password.");
             EditText code = code();
             messages();
             TextView[] submit = new TextView[1];
@@ -871,12 +942,22 @@ final class AuthViews {
                 setAlert(problem);
                 if (problem != null) return;
                 org.json.JSONObject step = json("type", recovering ? "verify_recovery" : "verify_signup",
-                        "email", email, "code", code.getText().toString().trim());
+                        "email", email, "code", code.getText().toString().replaceAll("\\s+", ""));
                 if (password != null) {
                     try { step.put("password", password); } catch (org.json.JSONException ignored) { /* A string. */ }
                 }
                 run(submit[0], "Please wait…", "step", step, r -> {
-                    if (!r.optBoolean("ok")) { setAlert(r.optString("error")); return; }
+                    if (!r.optBoolean("ok")) {
+                        org.json.JSONObject session = r.optJSONObject("session");
+                        if (!recovering && session != null) {
+                            // The OTP was already consumed; keep the live session and let the user finish on firstPassword.
+                            forgetPendingCode(ctx);
+                            firstPassword(session, email, r.optString("error", "Couldn’t finish creating your account. Check your connection and try again."));
+                            return;
+                        }
+                        setAlert(r.optString("error"));
+                        return;
+                    }
                     // The code is used up either way, so coming back can't return to this screen.
                     forgetPendingCode(ctx);
                     if (r.optBoolean("signedIn")) return;
@@ -890,12 +971,19 @@ final class AuthViews {
             submit[0] = primary("Verify code", go);
             submitOnDone(code, go);
             TextView[] resend = new TextView[1];
-            resend[0] = actions("Back to sign in", () -> { forgetPendingCode(ctx); signIn(email, null); }, () ->
-                    run(resend[0], "Please wait…", "step",
-                            json("type", recovering ? "send_reset" : "resend_signup", "email", email), r -> {
-                                if (!r.optBoolean("ok")) setAlert(r.optString("error"));
-                                else { setStatus(CODE_RESENT); rememberPendingCode(ctx, email, recovering); }
-                            }));
+            resend[0] = actions("Back to sign in", () -> { forgetPendingCode(ctx); signIn(email, null); }, () -> {
+                if (resendCooldownUntil > System.currentTimeMillis()) return;
+                run(resend[0], "Please wait…", "step",
+                        json("type", recovering ? "send_reset" : "resend_signup", "email", email), r -> {
+                            if (!r.optBoolean("ok")) setAlert(r.optString("error"));
+                            else {
+                                setStatus(CODE_RESENT);
+                                rememberPendingCode(ctx, email, recovering);
+                                startResendCooldown(resend[0]);
+                            }
+                        });
+            });
+            if (!resumed && !fromSignIn) startResendCooldown(resend[0]);
             finish();
         }
 

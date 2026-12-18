@@ -403,7 +403,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             boolean unavailable = !list.optString("unavailable").isEmpty();
             bindTabletHeader(ctx, h.tabletHead, listId, listName, isShared, inSharedCategory, unavailable);
             UiStyle.applyExactText(h.tabletHead);
-            h.rv.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 24));
+            h.rv.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 64));
         } else if (listId.equals(renamingListId)) {
             h.tabletHead.setVisibility(View.VISIBLE);
             if (!inPlacePayload || renameField == null || !renameField.isAttachedToWindow()) {
@@ -2152,12 +2152,11 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 public void onSelectedChanged(RecyclerView.ViewHolder viewHolder, int actionState) {
                     super.onSelectedChanged(viewHolder, actionState);
                     if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && viewHolder != null) {
-                        // The held row lifts like the web's drag ghost: 1.04, a 2px accent outline, over the others.
+                        // The held row lifts like the web's drag ghost: a 2px accent outline at its own size, over the others.
                         View v = viewHolder.itemView;
                         if (hapticsEnabled) v.performHapticFeedback(UiStyle.haptic("pickup"));
                         outline = new CardOutline(UiStyle.dp(v.getContext(), 2), palette.accent);
                         v.setForeground(outline);
-                        v.animate().scaleX(1.04f).scaleY(1.04f).setDuration(160).setInterpolator(EASE_MOVE).start();
                         int pos = viewHolder.getAdapterPosition();
                         dragRow = pos >= 0 && pos < rows.size() ? rows.get(pos) : null;
                         draggedView = v;

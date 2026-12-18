@@ -167,7 +167,7 @@ const deleteSlide = { duration: 320, easing: ease, fill: /** @type {const} */ ('
 // A tab opens when a dragged task is held over it for about half a second, and blinks as it opens.
 const tabHold = 550;
 const tabBlink = 480;
-const lift = 'scale(1.04)';
+const lift = 'scale(1)';
 // Each task stacked behind the carried one sits this much further down and to the side.
 const stackStep = 12;
 // Tasks completed in a quick run stay ticked in place until the run has paused this long.

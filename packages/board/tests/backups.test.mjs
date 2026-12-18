@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { exampleWorkspace } from './fixtures.mjs';
 import { createBackups, exportedWhen } from '../src/backups.js';
 import { createSync, emptyState, parseBackup, workspaceStorageKey } from '../src/core.js';
-import { copy } from '../src/text.js';
+import { copy, phrases } from '../src/text.js';
 
 const owner = 'backup-test';
 const storageKey = workspaceStorageKey(owner);
@@ -91,4 +91,17 @@ test('the last export is recorded only once the backup is saved', () => {
   assert.equal(Number.isFinite(Date.parse(saved.get('last-export'))), true);
   assert.equal(status.textContent, copy.lastExport('today'));
   assert.equal(backups.lastExport(), copy.lastExport('today'));
+});
+
+test('missing-image backup copy distinguishes offline from online exports', () => {
+  const offline = phrases.backupImagesMissing(1, { offline: true });
+  const online = phrases.backupImagesMissing(1, { offline: false });
+  assert.match(offline, /offline/i);
+  assert.match(offline, /Connect and export again/);
+  assert.doesNotMatch(online, /Connect and export again/);
+  assert.match(online, /uploaded from the device/i);
+
+  const onlineMany = phrases.markdownImagesMissing(3, { offline: false });
+  assert.match(onlineMany, /^3 images aren’t in this export:/);
+  assert.match(onlineMany, /they were added on/i);
 });

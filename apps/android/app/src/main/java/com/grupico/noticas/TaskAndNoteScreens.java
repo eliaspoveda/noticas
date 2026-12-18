@@ -689,9 +689,8 @@ final class TaskAndNoteScreens {
                     && closeRequest[0] != null) closeRequest[0].run();
             return true;
         });
-        final boolean[] waiting = {true};
         final int[] imeShown = {0};
-        final boolean[] imeOpened = {false};
+        final boolean[] imeVisible = {false};
         final int[] navBottom = {0};
         final boolean[] imeAnimating = {false};
         // The sheet has started coming in. A keyboard slide that was prepared but never ran doesn't count.
@@ -703,11 +702,11 @@ final class TaskAndNoteScreens {
             v.setPadding(0, bars.top, 0, bars.bottom);
             int ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
             imeShown[0] = ime;
-            if (ime > 0) imeOpened[0] = true;
             // Visibility, not height: a keyboard still open can report no height, as a floating or resizing one may.
-            boolean hidden = imeOpened[0] && ime == 0 && !insets.isVisible(android.view.WindowInsets.Type.ime());
-            if (hidden) imeOpened[0] = false;
-            if (!imeAnimating[0] && !waiting[0]) place.accept(ime);
+            boolean visible = insets.isVisible(android.view.WindowInsets.Type.ime());
+            boolean hidden = imeVisible[0] && !visible;
+            imeVisible[0] = visible;
+            if (!imeAnimating[0] && entered[0]) place.accept(ime);
             if (hidden && !leaving[0] && dialog.getWindow() != null && dialog.getWindow().getDecorView().hasWindowFocus()
                     && dialog.getCurrentFocus() instanceof EditText && closeRequest[0] != null) {
                 closeRequest[0].run();
@@ -717,13 +716,36 @@ final class TaskAndNoteScreens {
         container.setWindowInsetsAnimationCallback(new android.view.WindowInsetsAnimation.Callback(
                 android.view.WindowInsetsAnimation.Callback.DISPATCH_MODE_STOP) {
             private boolean entering;
+            private boolean started;
+            private int prepareSeq;
 
             @Override
             public void onPrepare(android.view.WindowInsetsAnimation a) {
                 if ((a.getTypeMask() & android.view.WindowInsets.Type.ime()) == 0) return;
                 imeAnimating[0] = true;
-                entering = waiting[0];
-                waiting[0] = false;
+                started = false;
+                entering = !entered[0];
+                int seq = ++prepareSeq;
+                // onPrepare is not guaranteed to be followed by onStart/onEnd if the inset bounds don't change.
+                container.postDelayed(() -> {
+                    if (prepareSeq == seq && !started && imeAnimating[0]) {
+                        imeAnimating[0] = false;
+                        entering = false;
+                        if (entered[0]) place.accept(imeShown[0]);
+                    }
+                }, 50);
+            }
+
+            @Override
+            public android.view.WindowInsetsAnimation.Bounds onStart(
+                    android.view.WindowInsetsAnimation a,
+                    android.view.WindowInsetsAnimation.Bounds bounds) {
+                if ((a.getTypeMask() & android.view.WindowInsets.Type.ime()) != 0) {
+                    started = true;
+                    imeAnimating[0] = true;
+                    if (!entered[0]) entering = true;
+                }
+                return bounds;
             }
 
             @Override
@@ -751,6 +773,7 @@ final class TaskAndNoteScreens {
             @Override
             public void onEnd(android.view.WindowInsetsAnimation a) {
                 if ((a.getTypeMask() & android.view.WindowInsets.Type.ime()) == 0) return;
+                started = false;
                 imeAnimating[0] = false;
                 entering = false;
                 entered[0] = true;
@@ -771,9 +794,8 @@ final class TaskAndNoteScreens {
         }
         lift.setTranslationY(ctx.getResources().getDisplayMetrics().heightPixels);
         lift.postDelayed(() -> {
-            if (entered[0]) return;
+            if (entered[0] || leaving[0]) return;
             entered[0] = true;
-            waiting[0] = false;
             imeAnimating[0] = false;
             lift.setTranslationY(lift.getHeight() + navBottom[0]);
             lift.animate().translationY(-Math.max(0, imeShown[0] - navBottom[0])).setDuration(200)

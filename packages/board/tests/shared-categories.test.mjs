@@ -2117,3 +2117,12 @@ test('takeBack and deleteForEveryone preserve per-list content.trash and copy im
   setup2.hers.act({ type: 'undo', deletedId: 'del-pic' });
   assert.ok(setup2.hers.titles('Groceries').includes('Deleted photo task'));
 });
+
+test('an unchanged sync round with a shared category and shared lists finishes in a single noticas_sync_heads RPC', async t => {
+  const { server, his } = await shared(t);
+  await his.round();
+  server.calls.length = 0;
+  await his.round(1);
+  assert.equal(server.calls.length, 1);
+  assert.equal(server.calls[0].rpc, 'noticas_sync_heads');
+});

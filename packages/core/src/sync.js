@@ -91,6 +91,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
   let keyFailures = 0, keyFailingSince = 0, keyError = '';
   // The cloud revision a newer version of Noticas saved, which this one can't read. It is not fetched again.
   let newerCloud = null;
+  let syncHeadsUnsupported = false;
   let status = error ? { label: outdated ? update : attention, mode: outdated ? 'update' : 'error', detail: error }
     : { label: 'Saved on this device', mode: 'waiting' };
   const table = () => client.from('noticas_workspaces');
@@ -223,8 +224,28 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     }
   }
 
-  async function remoteRevision() {
+  /** @param {Record<string, any> | null} [round] */
+  async function remoteRevision(round = null) {
     if (verifySession && !await verifySession()) throw new Error(unavailable);
+    if (round && !syncHeadsUnsupported && typeof client.rpc === 'function') {
+      const { data, error } = await client.rpc('noticas_sync_heads');
+      if (!error && data && typeof data === 'object' && 'workspace_revision' in data) {
+        round.syncHeads = {
+          sharedCategories: new Map((data.shared_categories ?? []).map(row => [row.id, row])),
+          sharedLists: new Map((data.shared_lists ?? []).map(row => [row.id, row])),
+        };
+        return data.workspace_revision ?? null;
+      }
+      if (error) {
+        if (error.code === '42883' || error.code === 'PGRST202' || error.status === 404) {
+          syncHeadsUnsupported = true;
+        } else {
+          throw error;
+        }
+      } else {
+        syncHeadsUnsupported = true;
+      }
+    }
     const { data, error } = await table().select('revision').eq('user_id', owner).maybeSingle();
     if (error) throw error;
     return data?.revision ?? null;
@@ -387,12 +408,12 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
 
   // The other containers take their turn after the workspace. They open with keys the workspace key unlocks, so
   // they wait for it, and for a connection and a session, which the workspace's own check has confirmed when it ran.
-  async function checkContainers(sessionChecked) {
+  async function checkContainers(sessionChecked, round = {}) {
     if (!containers.size || stopped || !key || !online()) return;
     try {
       if (!sessionChecked && verifySession && !await verifySession()) return;
     } catch { return; }
-    const context = { key, round: {} };
+    const context = { key, round };
     for (const container of [...containers.values()]) {
       if (stopped) return;
       if (!containers.has(container.id)) continue;
@@ -406,6 +427,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     refreshRequest = null;
     busy = true;
     const started = epoch;
+    const round = {};
     let checked = false;
     try {
       if (!active(started) || conflict) return;
@@ -417,7 +439,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
       // The board can show that it is checking when the cloud is slow to answer.
       checking(true);
       reached = false;
-      const seenCloud = await remoteRevision();
+      const seenCloud = await remoteRevision(round);
       if (!active(started)) return;
       cloud = seenCloud;
       reached = true;
@@ -487,7 +509,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
         && status.mode === 'synced') {
         try { settled(record.workspace); } catch { /* The workspace is synced either way. */ }
       }
-      try { if (started === epoch) await checkContainers(checked); }
+      try { if (started === epoch) await checkContainers(checked, round); }
       finally {
         releaseSync();
         request?.finish();

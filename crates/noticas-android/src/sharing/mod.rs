@@ -28,7 +28,7 @@ use zeroize::Zeroizing;
 
 pub use actions::execute_share_action;
 pub use hydrate::hydrate_and_sync_shared;
-pub(crate) use hydrate::hydrate_and_sync_shared_with_confirmed;
+pub(crate) use hydrate::hydrate_and_sync_shared_with_heads;
 pub(crate) use noticas_remote::timestamp_ms;
 pub use noticas_remote::{format_share_http_error, AccountKeyBundle};
 pub(crate) use rotation::owner_upkeep;

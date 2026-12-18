@@ -101,9 +101,9 @@ export function createSharedListsProjection(ctx) {
 
   // Every list this account can read, without its contents, once for each round of checks.
   async function fetchHeads(round, fresh = false) {
+    if (!fresh && round?.syncHeads?.sharedLists) return { at: 0, rows: round.syncHeads.sharedLists };
     const at = ++state.fetches;
-    if (!fresh && round?.syncHeads?.sharedLists) return { at, rows: round.syncHeads.sharedLists };
-    if (!fresh && round?.listHeads) return { at, rows: await round.listHeads };
+    if (!fresh && round?.listHeads) return { at: 0, rows: await round.listHeads };
     const { data, error } = await client.from('noticas_shared_lists')
       .select('id,owner_id,epoch,revision,rotation_due,category_id,deleted_at');
     if (error) throw error;

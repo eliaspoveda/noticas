@@ -16,7 +16,7 @@ const password = 'a long enough password';
 function device(t, cloud) {
   const folder = mkdtempSync(join(tmpdir(), 'noticas-cli-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
-  const run = (argv, input = '') => execCli(argv, { folder, url: cloud.url, input });
+  const run = (argv, input = '', env = {}) => execCli(argv, { folder, url: cloud.url, input, env });
   return { folder, run, login: () => run(['login', '--email', email], `${password}\n`) };
 }
 
@@ -191,6 +191,52 @@ test('the server is told when reminders are due after a change to them', async t
   assert.equal(schedule.p_reminders.length, 1);
   assert.equal(schedule.p_reminders[0].due, new Date(2999, 0, 1, 9).getTime());
   assert.doesNotMatch(JSON.stringify(schedule.p_reminders), /No reminder/);
+});
+
+test('reminders are due at the local time of the computer, across clock changes', async t => {
+  const cloud = await startSimpleServer(t, email, password);
+  const computer = device(t, cloud);
+  await computer.login();
+  const list = (await computer.run(['show'])).json.categories[0].lists[1].id;
+  const task = (await computer.run(['task', 'add', list, 'Somewhere'])).json.id;
+  for (const [TZ, date, time, due] of [
+    ['UTC', '2035-07-16', '09:00', '2035-07-16T09:00Z'],
+    ['Europe/Madrid', '2035-01-15', '09:00', '2035-01-15T08:00Z'],
+    ['Europe/Madrid', '2035-07-16', '09:00', '2035-07-16T07:00Z'],
+    ['Europe/Madrid', '2035-03-25', '01:59', '2035-03-25T00:59Z'],
+    // 02:30 does not exist that night: the clocks go from 02:00 to 03:00.
+    ['Europe/Madrid', '2035-03-25', '02:30', '2035-03-25T01:30Z'],
+    ['Europe/Madrid', '2035-03-25', '03:00', '2035-03-25T01:00Z'],
+    // 02:30 happens twice that night: the first one counts.
+    ['Europe/Madrid', '2035-10-28', '02:30', '2035-10-28T00:30Z'],
+    ['Europe/Madrid', '2035-10-28', '03:00', '2035-10-28T02:00Z'],
+    ['America/New_York', '2035-03-11', '02:30', '2035-03-11T07:30Z'],
+    ['America/New_York', '2035-11-04', '01:30', '2035-11-04T05:30Z'],
+    ['America/New_York', '2035-11-04', '09:00', '2035-11-04T14:00Z'],
+    ['Asia/Kolkata', '2035-07-16', '09:00', '2035-07-16T03:30Z'],
+  ]) {
+    assert.equal((await computer.run(['task', 'remind', task, date, time], '', { TZ })).code, 0);
+    assert.equal(new Date(cloud.schedules.at(-1).p_reminders[0].due).toISOString(), new Date(due).toISOString(), `${TZ} ${date} ${time}`);
+  }
+});
+
+test('completing a repeating task skips a time that has passed on the local clock', async t => {
+  const cloud = await startSimpleServer(t, email, password);
+  const computer = device(t, cloud);
+  await computer.login();
+  const list = (await computer.run(['show'])).json.categories[0].lists[1].id;
+  const task = (await computer.run(['task', 'add', list, 'Every day'])).json.id;
+  const env = { TZ: 'Etc/GMT-14' }; // 14 hours ahead of UTC
+  const hour = 3_600_000;
+  const passed = Date.now() + 13 * hour; // an hour ago on that clock
+  const day = offset => new Date(passed + offset * 24 * hour).toISOString().slice(0, 10);
+  const time = new Date(passed).toISOString().slice(11, 16);
+  await computer.run(['task', 'remind', task, day(-1), time, '--every', '1', '--unit', 'day'], '', env);
+  assert.equal((await computer.run(['task', 'done', task], '', env)).code, 0);
+  const open = async () => withoutLessons((await computer.run(['show', list])).json.tasks);
+  assert.deepEqual((await open()).map(({ reminder }) => [reminder.date, reminder.time]), [[day(1), time]]);
+  assert.equal((await computer.run(['task', 'reopen', task], '', env)).code, 0);
+  assert.deepEqual((await open()).map(({ reminder }) => reminder.date), [day(-1)]);
 });
 
 test('limiting the CLI to a category hides the others until it is lifted', async t => {

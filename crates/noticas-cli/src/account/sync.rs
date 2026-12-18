@@ -10,6 +10,7 @@ use crate::files::{
     write_workspace_kv, FileRecordStore,
 };
 use crate::format::{short_ids, short_of, FormatAbout};
+use crate::local_time::reminder_due_ms;
 use crate::supabase::{HttpError, ServerConfig, SupabaseClient};
 use noticas_core::backup::{
     own_workspace, restored_workspace, serialize_backup, serialize_backup_with_shared,
@@ -24,7 +25,7 @@ use noticas_core::model::{
     assert_workspace_limits, initial_state, is_shared_list, split_board, stamp_version,
     validate_state, Workspace,
 };
-use noticas_core::reminders::{now_unix_ms, reminder_moment_ms};
+use noticas_core::reminders::now_unix_ms;
 use noticas_core::seeded::{is_starter_image, random_uuid, ImageRef, STARTER_IMAGE_BYTES};
 use noticas_core::shared_list::stamp_shared_list;
 use noticas_core::workspace_merge::{merge_workspace, MergeOutcome};
@@ -47,7 +48,7 @@ fn pending_reminder_signature(ws: &Workspace) -> Vec<(String, String, String, St
                     continue;
                 }
                 let Some(ref rem) = task.reminder else { continue };
-                let Some(due) = reminder_moment_ms(&rem.date, rem.time.as_deref()) else {
+                let Some(due) = reminder_due_ms(&rem.date, rem.time.as_deref()) else {
                     continue;
                 };
                 if due <= now {
@@ -1496,7 +1497,7 @@ impl OpenWorkspace {
                         continue;
                     }
                     let Some(ref rem) = task.reminder else { continue };
-                    let Some(due) = reminder_moment_ms(&rem.date, rem.time.as_deref()) else {
+                    let Some(due) = reminder_due_ms(&rem.date, rem.time.as_deref()) else {
                         continue;
                     };
                     if due <= now {

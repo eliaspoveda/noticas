@@ -7239,9 +7239,9 @@ async function addRecoveredList(recovery) {
 function ownLists(board) {
   return ownWorkspace(board);
 }
-// Asks which lists others have shared with this account, at most once a minute unless something just changed.
+// Asks which lists others have shared with this account, at most once every 5 minutes unless something just changed.
 async function checkShareInvites(force = false) {
-  if (!shared || !navigator.onLine || (!force && performance.now() - shareOffersChecked < 60000)) return;
+  if (!shared || !navigator.onLine || (!force && performance.now() - shareOffersChecked < 300_000)) return;
   shareOffersChecked = performance.now();
   // An invite already answered, which waits for the list's owner, asks nothing more of this person. A list that
   // was waiting like that and can be read now goes into the open category.
@@ -7249,7 +7249,7 @@ async function checkShareInvites(force = false) {
   try { shareOffers = (await shared.invites(state.selectedId, sharedId => chosen[sharedId]?.categoryId)).filter(offer => !offer.waiting); } catch { return; }
   // Invites to shared categories wait in the same banner, after the lists'.
   try {
-    const categories = (await shared.categoryOffers()).filter(offer => !offer.waiting);
+    const categories = (await shared.categoryOffers({ allowCached: !force })).filter(offer => !offer.waiting);
     shareOffers = [...shareOffers, ...categories.map(offer => ({ sharedId: `category:${offer.categoryId}`, category: offer, from: offer.from, name: '' }))];
   } catch { /* Asked again with the next look. */ }
   // A choice is kept until its list is on the board, or for two months for a list that never comes.
@@ -8106,12 +8106,37 @@ if (sync) {
     if (!shared.saved(state)) persist();
     return shared.saved(state);
   };
+  const POLL_CONNECTED_MS = 180_000;
+  const POLL_DISCONNECTED_BACKOFF_MS = [20_000, 40_000, 60_000, 120_000];
   let pollTimer = null;
+  let disconnectedPollStep = 0;
+  let workspaceClosed = false;
+  const syncAuthRefresh = () => {
+    const auth = account.client?.auth;
+    if (!auth) return;
+    if (workspaceClosed || document.hidden || !navigator.onLine) {
+      if (typeof auth.stopAutoRefresh === 'function') void auth.stopAutoRefresh();
+    } else if (typeof auth.startAutoRefresh === 'function') {
+      void auth.startAutoRefresh();
+    }
+  };
   const schedulePoll = () => {
-    clearInterval(pollTimer);
-    // Keep a 60 s safety-net poll while Realtime is live, falling back to 20 s whenever it is not.
-    const interval = realtime?.connected ? 60_000 : 20_000;
-    pollTimer = setInterval(() => { if (!document.hidden) sync.wake(); }, interval);
+    clearTimeout(pollTimer);
+    pollTimer = null;
+    if (workspaceClosed || document.hidden || !navigator.onLine) return;
+    // Keep a relaxed 3 min safety-net poll while Realtime is live, backing off 20s -> 120s when it is not.
+    const interval = realtime?.connected
+      ? POLL_CONNECTED_MS
+      : POLL_DISCONNECTED_BACKOFF_MS[Math.min(disconnectedPollStep, POLL_DISCONNECTED_BACKOFF_MS.length - 1)];
+    pollTimer = setTimeout(() => {
+      pollTimer = null;
+      if (workspaceClosed || document.hidden || !navigator.onLine) return;
+      if (!realtime?.connected && disconnectedPollStep < POLL_DISCONNECTED_BACKOFF_MS.length - 1) {
+        disconnectedPollStep++;
+      }
+      sync.wake();
+      schedulePoll();
+    }, interval);
   };
   const realtime = createRealtimeWake({
     client: account.client,
@@ -8119,12 +8144,18 @@ if (sync) {
     wake: delay => sync.wake(delay),
     syncedRevision: () => sync.syncedRevision,
     isHidden: () => document.hidden,
-    onConnectedChange: schedulePoll,
+    onConnectedChange: connected => {
+      if (connected) disconnectedPollStep = 0;
+      schedulePoll();
+    },
   });
   // Reminders belong to the account, so a signed-out device stops showing them.
   account.closeWorkspace = () => {
+    workspaceClosed = true;
     saveOpenEdits();
-    clearInterval(pollTimer);
+    clearTimeout(pollTimer);
+    pollTimer = null;
+    syncAuthRefresh();
     realtime.stop();
     sync.stop();
     shared.stop();
@@ -8135,6 +8166,7 @@ if (sync) {
   account.beforeSignOut = () => reminderPush?.stop();
   sync.start();
   realtime.start();
+  syncAuthRefresh();
   schedulePoll();
   appStarted = true;
   if (shared.behind || state !== shared.board()) sharedListsChanged();
@@ -8147,7 +8179,12 @@ if (sync) {
   }, refreshAndroidWorkspace);
   for (const event of ['online', 'offline']) window.addEventListener(event, () => {
     refreshSyncStatus();
-    sync.wake();
+    syncAuthRefresh();
+    if (navigator.onLine) {
+      disconnectedPollStep = 0;
+      sync.wake();
+    }
+    schedulePoll();
   });
   // Back online, images added here go up and those not yet on this device come down.
   window.addEventListener('online', () => {
@@ -8158,7 +8195,13 @@ if (sync) {
   for (const modal of [dialog, categoryManager]) modal.addEventListener('close', () => sync.wake());
   document.addEventListener('visibilitychange', () => {
     realtime.setVisible(!document.hidden);
-    if (document.hidden) return;
+    syncAuthRefresh();
+    if (document.hidden) {
+      schedulePoll();
+      return;
+    }
+    disconnectedPollStep = 0;
+    schedulePoll();
     if (!sync.hasPendingChanges && sync.lastCheckedAt && Date.now() - sync.lastCheckedAt < RESUME_SYNC_COOLDOWN_MS) return;
     sync.wake();
   });

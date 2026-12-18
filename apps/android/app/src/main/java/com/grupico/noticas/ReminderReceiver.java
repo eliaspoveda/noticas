@@ -24,7 +24,7 @@ public final class ReminderReceiver extends BroadcastReceiver {
                 Reminders.act(context, action, id, Reminders.dateOf(intent), Reminders.timeOf(intent));
             }
         } else {
-            Reminders.schedule(context);
+            Reminders.rescheduleAll(context);
         }
     }
 }

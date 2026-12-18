@@ -5,7 +5,7 @@ use crate::auth::{
 use crate::http::{HttpError, SupabaseClient};
 use crate::runtime::{hold, runtime};
 use crate::store::{
-    begin_long, commit_store, dir_path, err_json, invalidate_store_cache, load_image_impl,
+    begin_long, commit_store, commit_store_if_changed, dir_path, err_json, invalidate_store_cache, load_image_impl,
     local_unreadable, ok_board_response, open_local_impl, read_account, read_for_long,
     read_local_store_locked, set_sync_trouble, update_account,
     workspace_key_of, write_atomic, write_local_store, AccountState, LocalStore, SyncBase,
@@ -336,6 +336,7 @@ pub(crate) fn sync_maintenance_impl(storage_dir: &str, supabase_url: &str, pub_k
         .lock()
         .map(|s| s.clone())
         .unwrap_or_default();
+    let before_maint = store.clone();
     let mut follow_up_conflict = false;
     run_sync_maintenance(
         &dir,
@@ -347,6 +348,7 @@ pub(crate) fn sync_maintenance_impl(storage_dir: &str, supabase_url: &str, pub_k
         &confirmed_lists,
         now,
         &mut follow_up_conflict,
+        Some(&before_maint),
     );
     if hold(&runtime().journal).as_ref().is_some_and(|j| !j.is_empty()) {
         let _ = commit_store(&dir, &mut store);
@@ -420,6 +422,7 @@ fn sync_core(
         };
         return ok_board_response(&dir, &blank, Some(&acc), "error");
     }
+    let had_disk_store = read.is_some();
     let mut store = read.unwrap_or_else(|| LocalStore {
         workspace: initial_state(Some(&acc.id)),
         revision: None,
@@ -430,6 +433,7 @@ fn sync_core(
         shared_categories: HashMap::new(),
         stamp: Default::default(),
     });
+    let before_sync = had_disk_store.then(|| store.clone());
 
     // Short-circuit while a conflict is waiting for the person, as on the web (sync.js run).
     if crate::conflict::read(&dir, &acc.id).is_some() {
@@ -571,6 +575,7 @@ fn sync_core(
         *guard = confirmed_lists.clone();
     }
 
+    let mut committed = true;
     if run_maintenance {
         run_sync_maintenance(
             &dir,
@@ -582,16 +587,39 @@ fn sync_core(
             &confirmed_lists,
             now,
             &mut follow_up_conflict,
+            before_sync.as_ref(),
         );
         // Fold in any edits made while pictures were uploading or tidying.
         if hold(&runtime().journal).as_ref().is_some_and(|j| !j.is_empty()) {
             let _ = commit_store(&dir, &mut store);
         }
+    } else if let Some(ref before) = before_sync {
+        committed = commit_store_if_changed(&dir, &mut store, before).unwrap_or(true);
     } else {
         let _ = commit_store(&dir, &mut store);
     }
     if follow_up_conflict {
         return ok_board_response(&dir, &store, Some(&acc), "conflict");
+    }
+    if !run_maintenance
+        && !committed
+        && !store.pending
+        && !runtime().has_gone_notices()
+        && crate::conflict::read(&dir, &acc.id).is_none()
+    {
+        let needs_maintenance = !runtime().last_maintenance_matches(&dir, store.revision.as_deref())
+            || crate::images::waiting(&dir) > 0;
+        return json!({
+            "ok": true,
+            "signedIn": true,
+            "unchanged": true,
+            "needsMaintenance": needs_maintenance,
+            "syncStatus": "synced",
+            "hasPendingSync": false,
+            "syncError": "",
+            "sessionEnded": false,
+        })
+        .to_string();
     }
     // "Synced" only once this device's changes are in the cloud.
     ok_board_response(&dir, &store, Some(&acc), if store.pending { "pending" } else { "synced" })
@@ -608,6 +636,7 @@ fn run_sync_maintenance(
     confirmed_lists: &HashSet<String>,
     now: i64,
     follow_up_conflict: &mut bool,
+    before_commit: Option<&LocalStore>,
 ) {
     // 2b. The owner's upkeep of the lists it shares.
     if !*follow_up_conflict
@@ -696,13 +725,20 @@ fn run_sync_maintenance(
 
     // Commit before uploading/tidying pictures so any picture added during this sync is already on `store.workspace`
     // and stays queued instead of being treated as removed.
-    let _ = commit_store(dir, store);
+    if let Some(before) = before_commit {
+        let _ = commit_store_if_changed(dir, store, before);
+    } else {
+        let _ = commit_store(dir, store);
+    }
 
     // 4. Pictures still owed to the server.
     crate::images::upload_pending(dir, acc, client, token, &store.workspace);
     // 5. Once a day, the picture folders are tidied against the board — only once the workspace is settled.
     if !store.pending && !*follow_up_conflict {
         crate::images::collect(dir, acc, client, token, store, confirmed_lists, now);
+    }
+    if !store.pending && !*follow_up_conflict {
+        runtime().note_maintenance_rev(dir, store.revision.as_deref());
     }
 }
 

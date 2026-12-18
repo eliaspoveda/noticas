@@ -57,6 +57,8 @@ final class Reminders {
     private static final String SNOOZED = "snoozed";
     private static final long SNOOZE_MILLIS = 15 * 60_000;
     private static final String SCHEDULED = "scheduled";
+    private static final String SCHEDULED_TIMES = "scheduled_times";
+    private static final String SCHEDULED_EXACT = "scheduled_exact";
     // Android limits how many alarms an app can hold, so only the soonest are scheduled.
     private static final int MAX_SCHEDULED = 100;
     private static final String DEFAULT_TIME = "09:00";
@@ -263,17 +265,14 @@ final class Reminders {
         }
     }
 
+    static void rescheduleAll(Context context) {
+        prefs(context).edit().remove(SCHEDULED_TIMES).apply();
+        schedule(context);
+    }
+
     static void schedule(Context context) {
         SharedPreferences prefs = prefs(context);
         AlarmManager alarms = context.getSystemService(AlarmManager.class);
-        for (String id : prefs.getStringSet(SCHEDULED, Collections.emptySet())) {
-            PendingIntent previous = alarm(context, id, PendingIntent.FLAG_NO_CREATE);
-            if (previous != null) {
-                alarms.cancel(previous);
-                previous.cancel();
-            }
-        }
-
         long now = System.currentTimeMillis();
         List<long[]> upcoming = new ArrayList<>();
         JSONArray items = items(prefs);
@@ -286,15 +285,55 @@ final class Reminders {
         upcoming.sort((a, b) -> Long.compare(a[0], b[0]));
 
         boolean exact = Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms();
-        Set<String> scheduled = new HashSet<>();
+        boolean prevExact = prefs.getBoolean(SCHEDULED_EXACT, !exact);
+        JSONObject prevTimes;
+        try {
+            prevTimes = new JSONObject(prefs.getString(SCHEDULED_TIMES, "{}"));
+        } catch (JSONException ignored) {
+            prevTimes = new JSONObject();
+        }
+
+        java.util.LinkedHashMap<String, Long> desired = new java.util.LinkedHashMap<>();
         for (long[] entry : upcoming.subList(0, Math.min(upcoming.size(), MAX_SCHEDULED))) {
             String id = items.optJSONObject((int) entry[1]).optString("id");
-            PendingIntent intent = alarm(context, id, PendingIntent.FLAG_UPDATE_CURRENT);
-            if (exact) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, entry[0], intent);
-            else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, entry[0], intent);
-            scheduled.add(id);
+            desired.put(id, entry[0]);
         }
-        prefs.edit().putStringSet(SCHEDULED, scheduled).apply();
+
+        // Cancel alarms that were removed, moved to a different time, or whose exact-alarm mode changed.
+        for (String id : prefs.getStringSet(SCHEDULED, Collections.emptySet())) {
+            Long nextAt = desired.get(id);
+            long prevAt = prevTimes.optLong(id, -1L);
+            if (nextAt == null || prevAt != nextAt || prevExact != exact) {
+                PendingIntent previous = alarm(context, id, PendingIntent.FLAG_NO_CREATE);
+                if (previous != null) {
+                    alarms.cancel(previous);
+                    previous.cancel();
+                }
+            }
+        }
+
+        // Register only added or changed alarms (or ones missing from AlarmManager, e.g. after reboot).
+        Set<String> scheduled = new HashSet<>();
+        JSONObject nextTimes = new JSONObject();
+        for (java.util.Map.Entry<String, Long> entry : desired.entrySet()) {
+            String id = entry.getKey();
+            long at = entry.getValue();
+            long prevAt = prevTimes.optLong(id, -1L);
+            boolean unchanged = prevExact == exact && prevAt == at
+                    && alarm(context, id, PendingIntent.FLAG_NO_CREATE) != null;
+            if (!unchanged) {
+                PendingIntent intent = alarm(context, id, PendingIntent.FLAG_UPDATE_CURRENT);
+                if (exact) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent);
+                else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent);
+            }
+            scheduled.add(id);
+            try { nextTimes.put(id, at); } catch (JSONException ignored) {}
+        }
+        prefs.edit()
+                .putStringSet(SCHEDULED, scheduled)
+                .putString(SCHEDULED_TIMES, nextTimes.toString())
+                .putBoolean(SCHEDULED_EXACT, exact)
+                .apply();
     }
 
     static void show(Context context, String id) {

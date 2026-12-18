@@ -75,7 +75,7 @@ pub(crate) struct AccountState {
     pub(crate) session: Value,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct SyncBase {
     pub(crate) revision: String,
     pub(crate) workspace: Workspace,
@@ -549,10 +549,45 @@ fn preserve_failed_replay_edits(dir: &Path, disk_ws: Option<&Workspace>, failed:
     Ok(())
 }
 
+pub(crate) fn store_content_eq(a: &LocalStore, b: &LocalStore) -> bool {
+    a.revision == b.revision
+        && a.generation == b.generation
+        && a.pending == b.pending
+        && a.base == b.base
+        && a.shared_lists == b.shared_lists
+        && a.shared_categories == b.shared_categories
+        && a.workspace == b.workspace
+}
+
 /// Saves a network round's copy, with the edits made since it read this device's copy made again on top.
 pub(crate) fn commit_store(dir: &Path, store: &mut LocalStore) -> Result<(), String> {
+    commit_store_inner(dir, store, None).map(|_| ())
+}
+
+/// Saves only when `store` differs from `before` or the edit journal received edits during the round.
+/// Returns `Ok(true)` if `workspace.json` was written, `Ok(false)` if unchanged.
+pub(crate) fn commit_store_if_changed(
+    dir: &Path,
+    store: &mut LocalStore,
+    before: &LocalStore,
+) -> Result<bool, String> {
+    commit_store_inner(dir, store, Some(before))
+}
+
+fn commit_store_inner(
+    dir: &Path,
+    store: &mut LocalStore,
+    before_opt: Option<&LocalStore>,
+) -> Result<bool, String> {
     let _l = hold(&runtime().store_lock);
     let edits: Vec<(Value, i64)> = hold(&runtime().journal).as_mut().map(std::mem::take).unwrap_or_default();
+    if edits.is_empty() {
+        if let Some(before) = before_opt {
+            if store_content_eq(store, before) {
+                return Ok(false);
+            }
+        }
+    }
     if !edits.is_empty() {
         let disk_before = read_local_store(dir);
         let before = store.workspace.clone();
@@ -593,7 +628,8 @@ pub(crate) fn commit_store(dir: &Path, store: &mut LocalStore) -> Result<(), Str
         }
         store.workspace = ws;
     }
-    write_local_store(dir, store)
+    write_local_store(dir, store)?;
+    Ok(true)
 }
 
 /// Gives an action that makes new items its IDs up front, so making it again on top of a sync's result gives the
@@ -817,7 +853,17 @@ fn write_local_store_owned(dir: &Path, store: LocalStore, fsync_file: bool) -> R
 
 pub(crate) fn workspace_key_of(acc: &AccountState) -> Result<Zeroizing<[u8; 32]>, String> {
     if let Some(ref wrapped) = acc.workspace_key_wrapped {
-        return crate::keystore::unwrap_workspace_key(&acc.id, wrapped);
+        {
+            let guard = hold(&runtime().workspace_key_cache);
+            if let Some((cached_id, cached_wrapped, cached_key)) = guard.as_ref() {
+                if cached_id == &acc.id && cached_wrapped == wrapped {
+                    return Ok(Zeroizing::new(**cached_key));
+                }
+            }
+        }
+        let key = crate::keystore::unwrap_workspace_key(&acc.id, wrapped)?;
+        *hold(&runtime().workspace_key_cache) = Some((acc.id.clone(), wrapped.clone(), Zeroizing::new(*key)));
+        return Ok(key);
     }
     let raw = from_base64url(&acc.workspace_key_b64).map_err(|_| "Invalid workspace key.".to_string())?;
     let arr: [u8; 32] = raw.try_into().map_err(|_| "Invalid workspace key length.".to_string())?;

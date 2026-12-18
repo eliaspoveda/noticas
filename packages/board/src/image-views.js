@@ -119,7 +119,19 @@ export function showImages(library, root = document.body) {
     scheduled = true;
     queueMicrotask(fill);
   };
-  new MutationObserver(schedule).observe(root, { childList: true, subtree: true });
+  new MutationObserver(records => {
+    if (scheduled) return;
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (node.nodeType !== 1) continue;
+        const el = /** @type {Element} */ (node);
+        if ((el.tagName === 'IMG' && el.hasAttribute('data-image')) || el.querySelector?.('img[data-image]')) {
+          schedule();
+          return;
+        }
+      }
+    }
+  }).observe(root, { childList: true, subtree: true });
   schedule();
   return {
     /** Tries again the images that could not be shown, as when the connection returns. */

@@ -218,7 +218,7 @@ export function createCategoryReconcile(ctx) {
       const categoryId = category.sharedCategoryId;
       if (busy.has(categoryId)) continue;
       try {
-        if (!await ctx.refresh(categoryId, context)) await lost(categoryId);
+        if (!await ctx.refresh(categoryId, context, { useHead: true })) await lost(categoryId);
         else afterRefresh(categoryId);
       } catch (/** @type {any} */ error) {
         const entry = entries.get(categoryId);

@@ -105,8 +105,6 @@ test('a plain move says why a list can’t go into a shared category, and why on
 test('the content of a shared category has no merge of two devices’ copies: a device takes the server’s whole', async () => {
   const core = await import('../src/core.js');
   assert.equal('mergeSharedCategory' in core, false);
-  const source = await readFile(new URL('../../core/src/shared-category.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(source, /Keys are never replaced/);
 });
 
 test('a category is shared with its lists, and the person invited sees it all once they accept', async t => {

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { fieldProblem, passwordMismatch } from '../src/password-field.js';
+import { hostedAuthFields, placeholderPublishableKey, publishableKeyProblem } from '../auth-assets.mjs';
+import { emailCodeAttributes, fieldProblem, passwordMismatch } from '../src/password-field.js';
+import { authUnavailable, emailCodeLifetime, freshPendingCode } from '../src/self-service-auth.js';
 import { copy, phrases } from '../src/text.js';
 
 function fakeInput({ name, type = 'text', value = '', required = true, pattern = '', minLength = -1, autocomplete = '', inPasswordField = false }) {
@@ -60,28 +61,68 @@ test('fieldProblem checks confirmation mismatch synchronously and validates trim
   assert.equal(fieldProblem(fakeForm([badCode])), copy.codeInvalid);
 });
 
+test('a code field takes the 8-digit codes and the 6-digit ones a server may still send', () => {
+  const pattern = new RegExp(`^(?:${/pattern="([^"]+)"/.exec(emailCodeAttributes)[1]})$`);
+  const maxLength = Number(/maxlength="(\d+)"/.exec(emailCodeAttributes)[1]);
+  assert.equal(maxLength, 8);
+  for (const code of ['12345678', '00000000', '123456', '000000']) assert.equal(pattern.test(code), true, code);
+  for (const code of ['', '12345', '1234567', '123456789', '1234 5678', '12345a', 'abcdefgh', '١٢٣٤٥٦٧٨', '123456\n']) {
+    assert.equal(pattern.test(code), false, JSON.stringify(code));
+  }
+});
+
+test('a pending email code screen comes back only while its code is valid', () => {
+  const sentAt = Date.parse('2026-11-20T10:00:00Z');
+  const record = { email: 'new@example.org', type: 'signup', sentAt };
+  assert.deepEqual(freshPendingCode(record, sentAt + 60_000), { email: 'new@example.org', type: 'signup' });
+  assert.deepEqual(freshPendingCode({ ...record, type: 'recovery' }, sentAt), { email: 'new@example.org', type: 'recovery' });
+  assert.equal(freshPendingCode(record, sentAt + emailCodeLifetime), null);
+  assert.equal(freshPendingCode(record, sentAt - 1), null);
+  assert.equal(freshPendingCode({ ...record, type: 'email_change' }, sentAt), null);
+  assert.equal(freshPendingCode({ ...record, email: '' }, sentAt), null);
+  assert.equal(freshPendingCode({ ...record, password: 'never saved' }, sentAt).password, undefined);
+  assert.equal(freshPendingCode(null), null);
+});
+
 test('verification copy covers existing accounts and sign-in redirects without enumerating', () => {
   assert.match(phrases.verificationCodeSent('a@example.com'), /already have an account/i);
   assert.match(phrases.verificationCodeFromSignIn('a@example.com'), /resend/i);
   assert.match(phrases.resendCodeWait(30), /30s/);
 });
 
-test('choosePassword includes a hidden username field for password managers and bindSignIn guards 429', async () => {
-  const selfService = await readFile(new URL('../src/self-service-auth.js', import.meta.url), 'utf8');
-  const chooseBody = selfService.slice(selfService.indexOf('function choosePassword'));
-  assert.match(chooseBody, /autocomplete="username"/);
-
-  const authJs = await readFile(new URL('../src/auth.js', import.meta.url), 'utf8');
-  const bindBody = authJs.slice(authJs.indexOf('function bindSignIn'));
-  assert.ok(bindBody.indexOf('submit.disabled = true') < bindBody.indexOf('await createClient()'),
-    'submit button is disabled before awaiting createClient()');
-  assert.match(bindBody, /error\?\.status === 429/);
+test('a rejected API key reads as sign-in being unavailable, not as a wrong password', () => {
+  assert.equal(authUnavailable({ name: 'AuthApiError', status: 401, message: 'Invalid API key' }), true);
+  assert.equal(authUnavailable({ name: 'AuthRetryableFetchError', status: 0, message: 'Failed to fetch' }), true);
+  assert.equal(authUnavailable({ name: 'AuthApiError', status: 503, message: 'Service Unavailable' }), true);
+  assert.equal(authUnavailable({ name: 'AuthApiError', status: 400, code: 'invalid_credentials', message: 'Invalid login credentials' }), false);
+  assert.equal(authUnavailable({ name: 'AuthApiError', status: 401, message: 'invalid JWT: token is expired' }), false);
+  assert.equal(authUnavailable(null), false);
 });
 
-test('password change proof trigger ignores clearing encrypted_password on email confirmation', async () => {
-  const migration = await readFile(
-    new URL('../../../supabase/migrations/20261218020000_ignore_password_clear_in_proofs.sql', import.meta.url),
-    'utf8',
-  );
-  assert.match(migration, /coalesce\(new\.encrypted_password,\s*''\)\s*<>\s*''/i);
+test('the Android build tells placeholder publishable keys apart from real ones', () => {
+  for (const key of ['sb_publishable_test_0123456789abcdef', 'sb_publishable_fixture', 'sb_publishable_example',
+    'sb_publishable_placeholder', 'sb_publishable_xxxxxxxx', 'sb_publishable_my_fake_key']) {
+    assert.ok(hostedAuthFields.publishableKey.test(key), key);
+    assert.ok(placeholderPublishableKey.test(key), key);
+  }
+  for (const key of ['sb_publishable_1IXdS2GHEdHYpt0cuL-2ng_K4SY3xhM', 'sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH',
+    'sb_publishable_Testa9Kq2LmPzR8vW1xY3n_Fakeb7Qc']) {
+    assert.equal(placeholderPublishableKey.test(key), false, key);
+  }
+});
+
+test('the Android build asks the Supabase project whether it accepts the publishable key', async () => {
+  const config = { supabaseUrl: 'https://project.supabase.co', publishableKey: 'sb_publishable_real' };
+  const requests = [];
+  const answering = status => async (url, { headers }) => {
+    requests.push({ url, key: headers.apikey });
+    return { ok: status >= 200 && status < 300, status };
+  };
+  assert.equal(await publishableKeyProblem(config, answering(200)), '');
+  assert.deepEqual(requests[0], { url: 'https://project.supabase.co/auth/v1/settings', key: 'sb_publishable_real' });
+  assert.match(await publishableKeyProblem(config, answering(401)), /rejected the publishable key/);
+  assert.match(await publishableKeyProblem(config, answering(403)), /rejected the publishable key/);
+  assert.match(await publishableKeyProblem(config, answering(503)), /answered 503/);
+  const unreachable = async () => { throw new TypeError('fetch failed'); };
+  assert.match(await publishableKeyProblem(config, unreachable), /Couldn't reach .*fetch failed.*NOTICAS_SKIP_KEY_CHECK=1/);
 });

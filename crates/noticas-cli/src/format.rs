@@ -1,5 +1,5 @@
 use noticas_core::model::{
-    in_shared_category, is_archived_category, is_note, is_shared_category, is_shared_list, item_name,
+    in_shared_category, is_archived_category, is_archived_list, is_note, is_shared_category, is_shared_list, item_name,
     sort_order_of, sorted_task_groups, Category, Item, List, Workspace,
 };
 use noticas_core::reminders::epoch_ms_to_ymd_hm;
@@ -34,6 +34,8 @@ pub const USAGES: &[&str] = &[
     "list add <category> <name>",
     "list edit <id> [--name <name>] [--sort manual|name|reminder]",
     "list move <id> [--category <id>] [--before <id> | --after <id> | --first | --last]",
+    "list archive <id>",
+    "list unarchive <id>",
     "list delete <id>",
     "list clear-completed <id>",
     "task add (<list> | --subtask-of <task>) [<title>] [--details <text>] [--date <YYYY-MM-DD> [--time <HH:MM>] [--every <n>] [--unit day|week|month|year] [--weekdays mon,wed] [--until <date>] [--count <n>]] [--before <id> | --after <id> | --first | --last]",
@@ -484,6 +486,9 @@ pub fn describe_list(
     let sort = sort_order_of(list);
     if sort != "manual" {
         obj.insert("sort".to_string(), Value::String(sort.to_string()));
+    }
+    if is_archived_list(list) {
+        obj.insert("archived".to_string(), Value::Bool(true));
     }
     if let Some(sh) = describe_shared_list(list, about) {
         obj.insert("shared".to_string(), sh);

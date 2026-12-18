@@ -209,6 +209,8 @@ public final class MainActivity extends Activity
     private JSONObject syncConflict;
     private int currentListIndex = 0;
     private String lastRenderedCategoryId = "";
+    private String openArchivedListId;
+    private String pendingOpenArchivedListId;
     private Consumer<List<ImageShrinker.Shrunk>> pendingEditorImageCallback;
     private java.util.function.IntConsumer pendingEditorImagePreparing;
     private int pendingEditorImageMaxCount = 4;
@@ -1054,11 +1056,30 @@ public final class MainActivity extends Activity
         }
         lastTabletMode = tabletMode;
 
-        JSONArray lists = activeCat != null ? activeCat.optJSONArray("lists") : null;
-        int listCount = lists != null ? lists.length() : 0;
-
         boolean categoryChanged = !activeCatId.equals(lastRenderedCategoryId);
         lastRenderedCategoryId = activeCatId;
+
+        if (pendingOpenArchivedListId != null) {
+            openArchivedListId = pendingOpenArchivedListId;
+            pendingOpenArchivedListId = null;
+        } else if (categoryChanged) {
+            openArchivedListId = null;
+        }
+        if (openArchivedListId != null && activeCat != null) {
+            boolean stillArchived = false;
+            JSONArray rawLists = activeCat.optJSONArray("lists");
+            for (int i = 0; rawLists != null && i < rawLists.length(); i++) {
+                JSONObject l = rawLists.optJSONObject(i);
+                if (l != null && openArchivedListId.equals(l.optString("id")) && ArchivedCategories.isArchivedList(l)) {
+                    stillArchived = true;
+                    break;
+                }
+            }
+            if (!stillArchived) openArchivedListId = null;
+        }
+
+        JSONArray lists = ArchivedCategories.shownLists(activeCat, openArchivedListId);
+        int listCount = lists.length();
 
         boolean showingNewList = false;
         boolean listMoved = false;
@@ -1159,7 +1180,7 @@ public final class MainActivity extends Activity
 
     private void buildTopBar(boolean tabletMode, JSONArray cats, String activeCatId, String activeCatName) {
         long nowMs = System.currentTimeMillis();
-        int archivedCount = ArchivedCategories.count(cats);
+        int archivedCount = ArchivedCategories.totalCount(cats);
         StringBuilder sig = new StringBuilder();
         boolean sharedCat = currentCategory != null && !currentCategory.optString("sharedCategoryId").isEmpty();
         sig.append(tabletMode).append('|').append(palette.id).append('|').append(activeCatId).append('|').append(activeCatName)
@@ -1476,6 +1497,21 @@ public final class MainActivity extends Activity
                             dispatch(new JSONObject().put("type", "category.unarchive").put("id", id));
                         } catch (JSONException ignored) {}
                     }}, null);
+        } else if (openArchivedListId != null && currentCategory != null && !ArchivedCategories.isArchived(currentCategory)) {
+            JSONObject archivedList = findListObj(openArchivedListId);
+            if (archivedList != null && ArchivedCategories.isArchivedList(archivedList)) {
+                String lid = archivedList.optString("id");
+                String lname = archivedList.optString("name");
+                bindNotice("archived-list", "archive", lname + " · Archived", "Reminders here won’t go off until you unarchive it.", null,
+                        new String[]{"Unarchive"}, new Runnable[]{() -> {
+                            openArchivedListId = null;
+                            try {
+                                dispatch(new JSONObject().put("type", "list.unarchive").put("id", lid));
+                            } catch (JSONException ignored) {}
+                        }}, null);
+            } else {
+                hideNotice();
+            }
         } else {
             hideNotice();
         }
@@ -1754,14 +1790,14 @@ public final class MainActivity extends Activity
 
     private android.animation.ValueAnimator boardGlide;
 
-    /** Scrolls the board by dx over duration ms with an ease-out cubic; a touch on the board stops it. */
+    /** Scrolls the board by dx over duration ms with an ease-out quintic; a touch on the board stops it. */
     private void glideBoardBy(int dx, int duration) {
         if (boardGlide != null) boardGlide.cancel();
         boardRecycler.stopScroll();
         final int[] done = {0};
         boardGlide = android.animation.ValueAnimator.ofFloat(0f, 1f);
         boardGlide.setDuration(duration);
-        boardGlide.setInterpolator(ListSnapHelper.EASE_OUT_CUBIC);
+        boardGlide.setInterpolator(ListSnapHelper.EASE_OUT_QUINT);
         boardGlide.addUpdateListener(a -> {
             int to = Math.round(dx * (float) a.getAnimatedValue());
             boardRecycler.scrollBy(to - done[0], 0);
@@ -1781,7 +1817,7 @@ public final class MainActivity extends Activity
         currentListIndex = index;
         saveActiveListForCurrentCategory();
         if (!isTabletMode()) {
-            // The board glides straight to the tapped tab's list, 190ms plus 45ms a list up to 310ms, easing out
+            // The board glides straight to the tapped tab's list, 300ms plus 45ms a list up to 440ms, easing out
             // (list-navigation.js show), instead of passing each list between.
             snapHelper.clearDrag();
             int first = boardLayoutManager.findFirstVisibleItemPosition();
@@ -1793,12 +1829,12 @@ public final class MainActivity extends Activity
             }
             int dx = (index - first) * width + firstView.getLeft();
             int pages = Math.round(Math.abs(dx) / (float) width);
-            int duration = Math.min(310, 190 + 45 * Math.abs(dx) / width);
+            int duration = Math.min(440, 300 + 45 * Math.abs(dx) / width);
             if (pages > 3) {
                 // Far lists: start a page short of the target so the glide stays quick.
                 int from = index > first ? index - 1 : index + 1;
                 boardLayoutManager.scrollToPositionWithOffset(from, 0);
-                boardRecycler.post(() -> glideBoardBy((index - from) * width, 310));
+                boardRecycler.post(() -> glideBoardBy((index - from) * width, 440));
                 return;
             }
             glideBoardBy(dx, duration);
@@ -2210,7 +2246,7 @@ public final class MainActivity extends Activity
 
     @Override
     public void onMoreCategories(View anchor, List<JSONObject> overflowCategories) {
-        int archived = ArchivedCategories.count(board != null ? board.optJSONArray("categories") : null);
+        int archived = ArchivedCategories.totalCount(board != null ? board.optJSONArray("categories") : null);
         PopoverMenus.showCategoryOverflowMenu(
                 anchor, overflowCategories, palette, fonts, System.currentTimeMillis(),
                 this::onSelectCategory, this::onManageCategories, archived,
@@ -2454,7 +2490,7 @@ public final class MainActivity extends Activity
             if (lists == null) continue;
             for (int j = 0; j < lists.length(); j++) {
                 JSONObject l = lists.optJSONObject(j);
-                if (l == null || l.has("unavailable") && !l.isNull("unavailable")) continue;
+                if (l == null || ArchivedCategories.isArchivedList(l) || (l.has("unavailable") && !l.isNull("unavailable"))) continue;
                 String name = l.optString("name");
                 byId.put(l.optString("id"), new String[]{name, c.optString("name")});
                 nameCount.merge(name, 1, Integer::sum);
@@ -2728,7 +2764,18 @@ public final class MainActivity extends Activity
                     boolean own = sh != null && accountId.equals(sh.optString("owner"));
                     if (own) SharedListDelete.owned(this, this, listName, sid);
                     else SharedListDelete.leave(this, this, listName, sid);
-                });
+                },
+                currentCategory != null && !ArchivedCategories.isArchived(currentCategory) ? () -> {
+                    try {
+                        if (ArchivedCategories.isArchivedList(l)) {
+                            if (listId.equals(openArchivedListId)) openArchivedListId = null;
+                            dispatch(new JSONObject().put("type", "list.unarchive").put("id", listId));
+                        } else {
+                            if (listId.equals(openArchivedListId)) openArchivedListId = null;
+                            dispatch(new JSONObject().put("type", "list.archive").put("id", listId));
+                        }
+                    } catch (JSONException ignored) {}
+                } : null);
     }
 
     private Object renameBack;
@@ -3221,6 +3268,13 @@ public final class MainActivity extends Activity
                         restore.add(new JSONObject().put("type", "category.select").put("id", id));
                     }
                     return () -> toasts.showUndoWrapped(message, () -> undoWithAll(restore));
+                }
+                case "list.archive": {
+                    JSONObject list = findListObj(id);
+                    if (list == null || ArchivedCategories.isArchivedList(list)) return null;
+                    String message = ArchivedCategories.archivedMessage(list.optString("name"), ArchivedCategories.listReminders(list));
+                    JSONObject restore = new JSONObject().put("type", "list.unarchive").put("id", id);
+                    return () -> toasts.showUndoWrapped(message, () -> undoWith(restore));
                 }
                 case "task.reminder": {
                     JSONObject task = findTaskObj(id, null);
@@ -4172,6 +4226,11 @@ public final class MainActivity extends Activity
     @Override
     public void jumpToItem(String categoryId, String listId, String taskId, boolean isNote) {
         if (categoryId != null && !categoryId.isEmpty() && listId != null && !listId.isEmpty()) {
+            JSONObject l = findListObj(listId);
+            if (ArchivedCategories.isArchivedList(l)) {
+                pendingOpenArchivedListId = listId;
+                pendingShowListId = listId;
+            }
             activeListByCategory.put(categoryId, listId);
             uiPrefs.edit().putString("active_list_" + categoryId, listId).apply();
         }
@@ -4183,6 +4242,57 @@ public final class MainActivity extends Activity
             }
         }
         openTaskById(taskId);
+    }
+
+    @Override
+    public void openArchivedList(String categoryId, String listId) {
+        if (categoryId == null || categoryId.isEmpty() || listId == null || listId.isEmpty()) return;
+        pendingOpenArchivedListId = listId;
+        pendingShowListId = listId;
+        activeListByCategory.put(categoryId, listId);
+        uiPrefs.edit().putString("active_list_" + categoryId, listId).apply();
+        if (board != null && categoryId.equals(board.optString("selectedId"))) {
+            renderBoard();
+        } else {
+            onSelectCategory(categoryId);
+        }
+    }
+
+    @Override
+    public void confirmDeleteList(JSONObject list, JSONObject category, Runnable onDone) {
+        if (list == null) return;
+        String listId = list.optString("id");
+        String listName = list.optString("name");
+        JSONObject sh = list.optJSONObject("shared");
+        String inCat = sh != null ? sh.optString("category", "") : "";
+        String sid = list.optString("sharedId", "");
+        if (!inCat.isEmpty() && !sid.isEmpty()) {
+            String catLabel = category != null ? category.optString("name", "this category") : "this category";
+            UiStyle.showConfirmDialog(
+                    this, palette, fonts,
+                    "Delete “" + listName + "”?",
+                    "“" + listName + "” will be deleted for everyone in “" + catLabel + "”. Anyone in it can restore it from Recently deleted lists for 30 days.",
+                    "Cancel", "Delete", true, () -> {
+                        deleteListInSharedCategory(inCat, sid);
+                        if (onDone != null) onDone.run();
+                    });
+            return;
+        }
+        Runnable remove = () -> {
+            try {
+                if (listId.equals(openArchivedListId)) openArchivedListId = null;
+                dispatch(new JSONObject().put("type", "list.delete").put("id", listId));
+                if (onDone != null) onDone.run();
+            } catch (JSONException ignored) {}
+        };
+        int[] counts = new int[2];
+        TaskOrder.addItemCounts(list, counts);
+        if (counts[0] + counts[1] == 0) { remove.run(); return; }
+        UiStyle.showConfirmDialog(
+                this, palette, fonts,
+                "Delete list “" + listName + "”?",
+                "This will remove the list and " + TaskOrder.countWords(counts[0], counts[1]) + " inside it. You can undo this deletion.",
+                "Cancel", "Delete", true, remove);
     }
 
     @Override

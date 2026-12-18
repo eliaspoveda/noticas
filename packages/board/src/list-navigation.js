@@ -483,13 +483,13 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     markCurrent(tab, remember);
     const indicator = indicatorFor(tab);
     const to = indicator.getBoundingClientRect();
-    const duration = Math.min(310, 190 + 45 * Math.abs(boardEnd - boardStart) / board.clientWidth);
+    const duration = Math.min(440, 300 + 45 * Math.abs(boardEnd - boardStart) / board.clientWidth);
     const started = performance.now();
     motion = {};
 
     function move(now) {
       const time = reducedMotion() ? 1 : Math.min(1, Math.max(0, (now - started) / duration));
-      const progress = 1 - (1 - time) ** 3;
+      const progress = 1 - (1 - time) ** 5;
       board.scrollLeft = mix(boardStart, boardEnd, progress);
       if (center) strip.scrollLeft = mix(stripStart, stripEnd, progress);
       const shift = mix(from.left - to.left, 0, progress);
@@ -602,9 +602,10 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
       board.scrollLeft = end;
       return land(order, from, target);
     }
-    // Carry on at the release speed when it heads the same way: an ease-out cubic starts at 3 × distance / duration.
+    // Carry on at the release speed when it heads the same way: an ease-out quintic starts at 5 × distance / duration,
+    // matching Android ViewPager / Google Tasks's smooth decelerating settle.
     const speed = Math.sign(velocity) === Math.sign(distance) ? Math.abs(velocity) : 0;
-    const duration = Math.max(90, Math.min(180, speed ? 3 * Math.abs(distance) / speed : 180));
+    const duration = Math.max(220, Math.min(360, speed ? 5 * Math.abs(distance) / speed : 360));
     const started = performance.now();
     swipeFrom = from;
     board.classList.add('list-switching');
@@ -612,7 +613,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     motion = {};
     function step(now) {
       const time = Math.min(1, Math.max(0, (now - started) / duration));
-      board.scrollLeft = mix(start, end, 1 - (1 - time) ** 3);
+      board.scrollLeft = mix(start, end, 1 - (1 - time) ** 5);
       if (time === 1) return land(order, from, target);
       syncPosition(board.scrollLeft, scrollLimit());
       motion.frame = requestAnimationFrame(step);

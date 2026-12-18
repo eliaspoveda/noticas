@@ -336,9 +336,9 @@ let viewer = null;
 export function imageViewerOpen() { return Boolean(viewer); }
 
 /** Closes the image viewer if it is open, and says whether it was. */
-export function closeImageViewer() {
+export function closeImageViewer(options) {
   if (!viewer) return false;
-  viewer.close();
+  viewer.close(options);
   return true;
 }
 
@@ -355,7 +355,7 @@ export function closeImageViewer() {
  * can't be edited.
  */
 export function showImageViewer({ library, images, index = 0, remove = null, replace = null, returnTo = null }) {
-  closeImageViewer();
+  closeImageViewer({ popHistory: false });
   images = [...images];
   const dialog = document.createElement('dialog');
   dialog.className = 'image-viewer';
@@ -456,11 +456,20 @@ export function showImageViewer({ library, images, index = 0, remove = null, rep
     });
   }
 
-  function close() {
+  let pushedHistory = false;
+  const onPopState = () => {
+    if (!window.history?.state?.noticasImageViewer) close({ fromHistory: true });
+  };
+
+  function close({ fromHistory = false, popHistory = true } = {}) {
     if (viewer !== handle) return;
     viewer = null;
+    window.removeEventListener('popstate', onPopState);
     dialog.close();
     dialog.remove();
+    if (!fromHistory && popHistory && pushedHistory && window.history?.state?.noticasImageViewer) {
+      window.history.back();
+    }
     const target = typeof returnTo === 'function' ? returnTo() : returnTo;
     if (target && target.isConnected !== false) target.focus({ preventScroll: true });
   }
@@ -606,6 +615,13 @@ export function showImageViewer({ library, images, index = 0, remove = null, rep
   });
   document.body.append(dialog);
   viewer = handle;
+  if (!isAndroid && window.history && window.navigator?.userActivation?.hasBeenActive !== false) {
+    if (!window.history.state?.noticasImageViewer) {
+      window.history.pushState({ ...window.history.state, noticasImageViewer: true }, '');
+    }
+    pushedHistory = true;
+    window.addEventListener('popstate', onPopState);
+  }
   dialog.showModal();
   show(index);
   return handle;

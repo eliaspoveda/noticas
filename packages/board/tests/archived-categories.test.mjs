@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  archivedCategories, emptyState, isArchivedCategory, pendingReminders, shownCategories, transition as act, validateState,
-  WORKSPACE_VERSION, markdownFiles,
+  archivedCategories, archivedLists, emptyState, isArchivedCategory, isArchivedList, pendingReminders,
+  shownCategories, shownLists, transition as act, validateState, WORKSPACE_VERSION, markdownFiles,
 } from '../src/core.js';
 import { mergeWorkspace } from '../../core/src/workspace-merge.js';
 import { limitMessage } from '../src/limit-messages.js';
@@ -27,7 +27,7 @@ test('archiving keeps a category whole, in its place, and asks for version 9 whi
   assert.deepEqual(s.categories.map(c => c.id), ['home', 'trip', 'work']);
   assert.equal(s.categories[1].lists[0].tasks[0].title, 'passport');
   assert.equal(s.version, 9);
-  assert.equal(WORKSPACE_VERSION, 9);
+  assert.equal(WORKSPACE_VERSION, 10);
   assert.ok(validateState(s));
   assert.ok(isArchivedCategory(s.categories[1]));
   assert.deepEqual(archivedCategories(s).map(c => c.id), ['trip']);
@@ -126,4 +126,62 @@ test('the Markdown export marks an archived category’s folder', () => {
   const paths = JSON.stringify(markdownFiles(s));
   assert.match(paths, /Trip \(archived\)\//);
   assert.match(paths, /Home\//);
+});
+
+test('archiving a list keeps it whole, hides it from shownLists, pauses reminders, and asks for version 10', () => {
+  const s = act(board(), { type: 'list.archive', categoryId: 'trip', listId: 'packing', now: NOW });
+  assert.equal(s.categories[1].lists[0].archivedAt, NOW);
+  assert.equal(s.version, 10);
+  assert.ok(validateState(s));
+  assert.ok(isArchivedList(s.categories[1].lists[0]));
+  assert.deepEqual(shownLists(s.categories[1]).map(l => l.id), []);
+  assert.deepEqual(shownLists(s.categories[1], 'packing').map(l => l.id), ['packing']);
+  assert.deepEqual(archivedLists(s).map(({ category, list }) => [category.id, list.id]), [['trip', 'packing']]);
+  assert.deepEqual(pendingReminders(s).map(r => r.id), ['sweep']);
+
+  const back = act(s, { type: 'list.unarchive', categoryId: 'trip', listId: 'packing' });
+  assert.equal(back.categories[1].lists[0].archivedAt, undefined);
+  assert.ok(back.version < 10);
+  assert.deepEqual(pendingReminders(back).map(r => r.id).sort(), ['passport', 'sweep']);
+});
+
+test('archiving a category absorbs its archived lists and unarchiving brings all lists back', () => {
+  let s = act(board(), { type: 'list.archive', categoryId: 'trip', listId: 'packing', now: NOW });
+  assert.equal(s.version, 10);
+  s = act(s, { type: 'category.archive', categoryId: 'trip', now: NOW + 1 });
+  assert.ok(isArchivedCategory(s.categories[1]));
+  assert.equal(s.categories[1].lists[0].archivedAt, undefined);
+  assert.equal(s.version, 9);
+  assert.deepEqual(archivedLists(s), []);
+
+  s = act(s, { type: 'category.unarchive', categoryId: 'trip' });
+  assert.equal(s.categories[1].archivedAt, undefined);
+  assert.equal(s.categories[1].lists[0].archivedAt, undefined);
+  assert.deepEqual(shownLists(s.categories[1]).map(l => l.id), ['packing']);
+});
+
+test('a deleted archived list comes back from trash in use and Markdown export marks archived lists', () => {
+  let s = act(board(), { type: 'list.archive', categoryId: 'trip', listId: 'packing', now: NOW });
+  assert.match(JSON.stringify(markdownFiles(s)), /Trip\/Packing \(archived\)\.md/);
+  s = act(s, { type: 'list.delete', categoryId: 'trip', listId: 'packing' });
+  assert.equal(s.trash.at(-1).entity.archivedAt, undefined);
+  assert.ok(s.version < 10);
+  s = act(s, { type: 'undo' });
+  assert.equal(s.categories[1].lists[0].archivedAt, undefined);
+});
+
+test('list archivedAt validates as a timestamp and merges across devices', () => {
+  const bad = board();
+  bad.version = 10;
+  bad.categories[1].lists[0].archivedAt = 'nope';
+  assert.equal(validateState(bad), false);
+
+  const base = board();
+  const device = act(base, { type: 'list.archive', categoryId: 'trip', listId: 'packing', now: NOW });
+  const cloud = act(base, { type: 'list.rename', categoryId: 'trip', listId: 'packing', name: 'Luggage' });
+  const { workspace, issues } = mergeWorkspace(base, device, cloud);
+  assert.equal(issues, undefined);
+  assert.equal(workspace.categories[1].lists[0].name, 'Luggage');
+  assert.equal(workspace.categories[1].lists[0].archivedAt, NOW);
+  assert.equal(workspace.version, 10);
 });

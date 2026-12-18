@@ -18,8 +18,9 @@ export const copy = {
   clearRecentSearches: 'Clear all', clearRecentSearchesLabel: 'Clear all recent searches', removeRecentSearch: 'Remove recent search',
   categories: 'Categories', resizeSidebar: 'Sidebar width', moveToCategory: 'Move to category',
   manageCategories: 'Manage categories', categoryOptions: 'Category options', categoryIcon: 'Icon',
-  archiveCategory: 'Archive category', unarchive: 'Unarchive', archivedCategories: 'Archived',
-  archivedCategoriesTitle: 'Archived categories', noArchivedCategories: 'No archived categories.',
+  archiveCategory: 'Archive category', archiveList: 'Archive list', unarchive: 'Unarchive', archivedCategories: 'Archived',
+  archivedCategoriesTitle: 'Archived', archivedCategoriesHeading: 'Categories', archivedListsHeading: 'Lists',
+  noArchivedCategories: 'Nothing archived.',
   categoryArchivedTitle: 'Archived', categoryArchivedBanner: 'Reminders here won’t go off until you unarchive it.',
   categoryIcons: {
     home: 'Home', briefcase: 'Briefcase', cart: 'Shopping cart', book: 'Book', idea: 'Light bulb', star: 'Star',

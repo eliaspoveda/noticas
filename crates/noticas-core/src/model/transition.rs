@@ -113,6 +113,10 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                     ));
                 }
                 next.categories[idx].archived_at = Some(now_ms);
+                // Archiving a category absorbs any lists archived inside it so unarchiving brings them all back.
+                for list in &mut next.categories[idx].lists {
+                    list.archived_at = None;
+                }
                 // The open category, archived, gives way to the one beside it among those still shown.
                 if next.selected_id.as_deref() == Some(id) {
                     let after = next.categories[idx + 1..].iter().find(|c| !is_archived_category(c));
@@ -129,6 +133,9 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 .find(|c| c.id == id)
                 .ok_or_else(|| CoreError::NotFound("Category not found.".to_string()))?;
             cat.archived_at = None;
+            for list in &mut cat.lists {
+                list.archived_at = None;
+            }
         }
         "category.move" => {
             let id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
@@ -175,6 +182,9 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             let mut removed = next.categories.remove(idx);
             // A deleted category comes back from the trash as one in use.
             removed.archived_at = None;
+            for list in &mut removed.lists {
+                list.archived_at = None;
+            }
             let entity = serde_json::to_value(&removed)
                 .map_err(|_| CoreError::InvalidInput("Serialize failed.".to_string()))?;
             next.trash.push(TrashEntry {
@@ -260,6 +270,25 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 _ => None,
             };
         }
+        "list.archive" => {
+            let id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let mut found = None;
+            for (ci, cat) in next.categories.iter().enumerate() {
+                if let Some(li) = cat.lists.iter().position(|l| l.id == id) {
+                    found = Some((ci, li));
+                    break;
+                }
+            }
+            let (ci, li) = found.ok_or_else(|| CoreError::NotFound("List not found.".to_string()))?;
+            if !is_archived_category(&next.categories[ci]) && !is_archived_list(&next.categories[ci].lists[li]) {
+                next.categories[ci].lists[li].archived_at = Some(now_ms);
+            }
+        }
+        "list.unarchive" => {
+            let id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let list = find_list_mut(&mut next, id)?;
+            list.archived_at = None;
+        }
         "list.delete" => {
             let id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
             let mut found = None;
@@ -276,7 +305,8 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                     "Cannot delete a shared list here.".to_string(),
                 ));
             }
-            let removed = next.categories[ci].lists.remove(li);
+            let mut removed = next.categories[ci].lists.remove(li);
+            removed.archived_at = None;
             let entity = serde_json::to_value(&removed)
                 .map_err(|_| CoreError::InvalidInput("Serialize failed.".to_string()))?;
             next.trash.push(TrashEntry {
@@ -369,7 +399,10 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                     ));
                 }
             }
-            let list = next.categories[ci].lists.remove(li);
+            let mut list = next.categories[ci].lists.remove(li);
+            if is_archived_category(&next.categories[target_ci]) {
+                list.archived_at = None;
+            }
             let lists = &mut next.categories[target_ci].lists;
             let pos = if let Some(before) = action.get("before").and_then(|v| v.as_str()) {
                 lists.iter().position(|l| l.id == before).unwrap_or(lists.len())
@@ -1018,6 +1051,9 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                     let mut cat: Category = serde_json::from_value(entry.entity)
                         .map_err(|_| CoreError::InvalidInput("Invalid trash category.".to_string()))?;
                     cat.archived_at = None;
+                    for list in &mut cat.lists {
+                        list.archived_at = None;
+                    }
                     let mut index = entry.index as isize;
                     for later in &mut next.trash[entry_idx..] {
                         if later.kind == "category" {
@@ -1032,8 +1068,9 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                     next.categories.insert(pos, cat);
                 }
                 "list" => {
-                    let list: List = serde_json::from_value(entry.entity)
+                    let mut list: List = serde_json::from_value(entry.entity)
                         .map_err(|_| CoreError::InvalidInput("Invalid trash list.".to_string()))?;
+                    list.archived_at = None;
                     let cat_id = entry.category_id.as_deref().unwrap_or("");
                     let cat_idx = next
                         .categories

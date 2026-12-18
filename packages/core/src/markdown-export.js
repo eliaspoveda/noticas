@@ -134,7 +134,8 @@ export function markdownFiles({ categories }, { describeReminder = plainReminder
       const notes = list.tasks.filter(isNote);
       const tasks = list.tasks.filter(item => !isNote(item));
       // The file and the folder of one list share its name, which no other list's file or folder may take.
-      const base = listName(fileName(list.name, 'List'), ['.md', '']);
+      const listArchived = !archived && Number.isSafeInteger(list.archivedAt);
+      const base = listName(fileName(listArchived ? `${list.name} (archived)` : list.name, 'List'), ['.md', '']);
       if (tasks.length || !notes.length) files.push({ name: `${folder}/${base}.md`, text: tasksFile({ ...list, tasks }, describeReminder) });
       if (!notes.length) continue;
       const notesFolder = base;

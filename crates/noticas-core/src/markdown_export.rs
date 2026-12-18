@@ -532,7 +532,12 @@ where
             }
             let notes: Vec<Item> = list.tasks.iter().filter(|i| is_note(i)).cloned().collect();
             let tasks: Vec<Item> = list.tasks.iter().filter(|i| !is_note(i)).cloned().collect();
-            let base = list_namer.next(&file_name(&list.name, "List"), &[".md", ""]);
+            let raw_list = if category.archived_at.is_none() && list.archived_at.is_some() {
+                format!("{} (archived)", list.name)
+            } else {
+                list.name.clone()
+            };
+            let base = list_namer.next(&file_name(&raw_list, "List"), &[".md", ""]);
             if !tasks.is_empty() || notes.is_empty() {
                 files.push(MarkdownFile {
                     name: format!("{folder}/{base}.md"),

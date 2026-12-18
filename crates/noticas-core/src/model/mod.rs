@@ -664,4 +664,33 @@ mod archived_category_tests {
         let restored = ws.categories.iter().find(|c| c.id == ids[1]).unwrap();
         assert_eq!(restored.archived_at, None);
     }
+
+    #[test]
+    fn archiving_a_list_asks_for_version_10_and_category_archive_absorbs_it() {
+        let now = 1_800_000_000_000i64;
+        let ws = initial_state(Some("me"));
+        let cat_id = ws.categories[1].id.clone();
+        let list_id = ws.categories[1].lists[0].id.clone();
+
+        let archived = transition(&ws, &json!({ "type": "list.archive", "id": list_id }), now).unwrap();
+        assert_eq!(archived.categories[1].lists[0].archived_at, Some(now));
+        assert_eq!(archived.version, 10);
+        assert!(validate_state(&archived));
+
+        // Archiving the category absorbs the archived list, and unarchiving brings all lists back.
+        let cat_archived = transition(&archived, &json!({ "type": "category.archive", "id": cat_id }), now + 1).unwrap();
+        assert_eq!(cat_archived.categories[1].archived_at, Some(now + 1));
+        assert_eq!(cat_archived.categories[1].lists[0].archived_at, None);
+        assert_eq!(cat_archived.version, 9);
+
+        let cat_back = transition(&cat_archived, &json!({ "type": "category.unarchive", "id": cat_id }), now + 2).unwrap();
+        assert_eq!(cat_back.categories[1].archived_at, None);
+        assert_eq!(cat_back.categories[1].lists[0].archived_at, None);
+        assert!(cat_back.version < 9);
+
+        // Deleting an archived list clears archivedAt in trash.
+        let deleted = transition(&archived, &json!({ "type": "list.delete", "id": list_id }), now + 3).unwrap();
+        assert!(deleted.trash.last().unwrap().entity.get("archivedAt").is_none());
+        assert!(deleted.version < 10);
+    }
 }

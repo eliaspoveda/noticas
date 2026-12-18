@@ -102,7 +102,7 @@ public final class ReminderFormatter {
     }
 
     public static boolean listHasOverdue(JSONObject list, long nowMs) {
-        if (list == null) return false;
+        if (list == null || ArchivedCategories.isArchivedList(list)) return false;
         JSONArray tasks = list.optJSONArray("tasks");
         if (tasks == null) return false;
         for (int i = 0; i < tasks.length(); i++) {

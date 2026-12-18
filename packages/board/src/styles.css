@@ -4823,7 +4823,7 @@ body.picture-dragging, body.picture-dragging * { cursor:grabbing !important }
 /* Archived categories. One shows in the sidebar or the bar only while it is open, at the end, quieter than the rest.
    Its board carries a floating notice that says so, with Unarchive, the last of the notices that take turns. The
    archived categories have a panel of their own, reached from the sidebar's Archived row and from Manage categories. */
-.category-tab-archived .category-name,.category-tab-archived .category-icon { opacity:.7 }
+.category-tab-archived .category-name,.category-tab-archived .category-icon,.list-tab-archived .list-tab-name { opacity:.7 }
 .category-bar-tab-archived .category-icon { opacity:.6 }
 /* The sidebar's Archived row lives only in the desktop sidebar, above Settings. */
 .category-archived-row { display:none }
@@ -4835,12 +4835,21 @@ body.picture-dragging, body.picture-dragging * { cursor:grabbing !important }
 .archived-categories-link>span { flex:1 }
 .archived-categories-link>svg { flex:none; width:18px; height:18px }
 .mouse-hover .archived-categories-link:hover,.archived-categories-link:active { --hover-highlight-opacity:1; color:var(--ink) }
+.archived-section-heading {
+  margin:var(--space-3) 0 var(--space-1); color:var(--muted); font-size:var(--text-xs); font-weight:600;
+  letter-spacing:.04em; text-transform:uppercase
+}
+.archived-section-heading:first-child { margin-top:0 }
 .archived-category-rows { margin:0; padding:0; list-style:none }
 .archived-category-rows li {
   display:flex; align-items:center; gap:var(--space-2); min-height:52px; padding:var(--space-1-5) 0; border-top:1px solid var(--line)
 }
 .archived-category-rows li:first-child { border-top:0 }
 .archived-category-rows .category-icon { flex:none; color:var(--muted) }
+.archived-list-label { display:flex; flex-direction:column; align-items:flex-start; min-width:0; flex:1 }
+.archived-list-category { color:var(--muted); font-size:var(--text-xs); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100% }
 .archived-category-rows>li>.icon-button,.managed-categories li>[data-action="category.archive"] { flex:none; color:var(--muted) }
 .mouse-hover .archived-category-rows [data-action="category.delete"]:hover,
-.archived-category-rows [data-action="category.delete"]:active { color:var(--danger) }
+.archived-category-rows [data-action="category.delete"]:active,
+.mouse-hover .archived-category-rows [data-action="list.delete"]:hover,
+.archived-category-rows [data-action="list.delete"]:active { color:var(--danger) }

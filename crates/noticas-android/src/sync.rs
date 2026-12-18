@@ -637,6 +637,9 @@ fn run_sync_maintenance(
                 continue;
             }
             for list in &cat.lists {
+                if list.archived_at.is_some() {
+                    continue;
+                }
                 for task in &list.tasks {
                     if task.done {
                         continue;

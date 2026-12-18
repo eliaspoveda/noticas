@@ -1,7 +1,7 @@
 import { copy as t, phrases as p, escapeHTML as e, linkify } from './text.js';
 import { icon } from './icons.js';
 import { account } from './account.js';
-import { TITLE_LIMIT, archivedCategories, isArchivedCategory, isNote, isSharedCategory, itemName, shownCategories, listTabLabel, sortOrderOf, sortedTaskGroups, taskCount } from './core.js';
+import { TITLE_LIMIT, archivedCategories, archivedLists, isArchivedCategory, isArchivedList, isNote, isSharedCategory, itemName, shownCategories, shownLists, listTabLabel, sortOrderOf, sortedTaskGroups, taskCount } from './core.js';
 import { reminderChipHTML } from './reminder-format.js';
 import { categoryIcon } from './category-icons.js';
 import { showBullets } from './bullets.js';
@@ -64,9 +64,10 @@ function categoryNavigationHTML(state, cat, loading = false) {
         ${categoryIconHTML(category)}<span class="category-name" data-label="${label}">${label}</span>${archived ? `<span class="sr-only">, ${t.searchArchived}</span>` : ''}
       </span></button>`;
   }).join('');
-  // A row between Search and Settings opens the archived categories, when there are any. It is as quiet as they are, and
-  // always shows its name too.
-  const archivedRow = archivedCategories(state).length ? `<button type="button" id="desktop-category-archived" class="category-add-row category-archived-row" data-action="category.archived"
+  // A row between Search and Settings opens the archived categories and lists, when there are any. It is as quiet as
+  // they are, and always shows its name too.
+  const hasArchived = archivedCategories(state).length || archivedLists(state).length;
+  const archivedRow = hasArchived ? `<button type="button" id="desktop-category-archived" class="category-add-row category-archived-row" data-action="category.archived"
       aria-label="${t.archivedCategoriesTitle}" aria-haspopup="dialog"><span class="category-tab-content">${icon('archive')}<span class="category-name" aria-hidden="true">${t.archivedCategories}</span></span></button>` : '';
   const dialogAttrs = 'aria-haspopup="dialog" aria-controls="editor"';
   const pickerAttrs = 'class="category-picker-control" data-action="category.picker" aria-haspopup="menu" aria-expanded="false"';
@@ -132,10 +133,12 @@ function categoryBarHTML(state, cat, loading = false) {
 }
 
 function listNavigationHTML(lists) {
-  const tabs = lists.map(({ id, name }) =>
-    `<button type="button" class="list-tab" data-action="list.select" data-id="${id}"
-      aria-controls="board-list-${id}"${lists.length > 1 ? ' aria-keyshortcuts="Shift+Space"' : ''}><span class="list-tab-name">${e(listTabLabel(name))}</span><span class="list-tab-indicator" aria-hidden="true"></span></button>`
-  ).join('');
+  const tabs = lists.map(list => {
+    const { id, name } = list;
+    const archived = isArchivedList(list);
+    return `<button type="button" class="list-tab${archived ? ' list-tab-archived' : ''}" data-action="list.select" data-id="${id}"
+      aria-controls="board-list-${id}"${lists.length > 1 ? ' aria-keyshortcuts="Shift+Space"' : ''}><span class="list-tab-name">${e(listTabLabel(name))}</span>${archived ? `<span class="sr-only">, ${t.searchArchived}</span>` : ''}<span class="list-tab-indicator" aria-hidden="true"></span></button>`;
+  }).join('');
   return `<nav class="list-navigation" aria-label="Lists">
     <div class="list-tabs">${tabs}${iconButton('list.add', t.addList, 'plus')}</div>
     ${iconButton('list.menu', 'List options', 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
@@ -376,7 +379,7 @@ export function listHTML(list, expanded, emptyHint = '') {
   const sharedLabel = inCategory ? t.sharedCategory : t.sharedList;
   const sharedButton = list.sharedId ? button(inCategory ? 'category.share' : 'list.share', sharedLabel, 'people', 'icon-button list-share-button',
     `aria-label="${sharedLabel}" data-tooltip="${sharedLabel}" ${inCategory ? '' : attrs} aria-haspopup="dialog"${unavailable ? ' disabled' : ''}`) : '';
-  return `<section id="board-list-${list.id}" class="list" data-list="${list.id}" data-sort-order="${sortOrderOf(list)}"${list.sharedId ? ' data-shared' : ''}${unavailable ? ' data-unavailable' : ''} aria-label="${e(list.name)}">
+  return `<section id="board-list-${list.id}" class="list${isArchivedList(list) ? ' list-archived' : ''}" data-list="${list.id}" data-sort-order="${sortOrderOf(list)}"${list.sharedId ? ' data-shared' : ''}${isArchivedList(list) ? ' data-archived' : ''}${unavailable ? ' data-unavailable' : ''} aria-label="${e(list.name)}">
     <header class="list-head">
       <h2><button type="button" class="list-title-drag" data-drag
         aria-label="${e(p.drag(list.name))}" aria-describedby="list-move-help">${e(list.name)}</button></h2>
@@ -407,8 +410,11 @@ export function listHTML(list, expanded, emptyHint = '') {
 
 // `loading` is the status shown instead of an empty board until the first sync brings the lists. `expandedCompleted`
 // maps each list whose Completed section is open to how many of its completed tasks to draw.
-export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHint = '') {
-  const hasLists = Boolean(cat?.lists.length);
+export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHint = '', openArchivedListId = null) {
+  const lists = shownLists(cat, openArchivedListId);
+  const openArchivedList = !isArchivedCategory(cat) && openArchivedListId
+    ? lists.find(list => list.id === openArchivedListId && isArchivedList(list)) ?? null : null;
+  const hasLists = Boolean(lists.length);
   const sharedCategoryButton = cat && account.id && isSharedCategory(cat)
     ? button('category.share', t.sharedCategory, 'people', 'board-shared-category', `data-id="${cat.id}" aria-haspopup="dialog"`)
     : '';
@@ -416,7 +422,7 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
   if (loading) {
     contents = `<p class="board-loading" role="status">${e(loading)}</p>`;
   } else if (hasLists) {
-    contents = cat.lists.map(list => listHTML(list, expandedCompleted.get(list.id) ?? 0, emptyHint)).join('')
+    contents = lists.map(list => listHTML(list, expandedCompleted.get(list.id) ?? 0, emptyHint)).join('')
       + `<div class="board-end-actions">${button('list.add', t.addList, 'plus', 'board-add-list')}${sharedCategoryButton}</div>`;
   } else if (cat) {
     // Sits where the first list will appear, so the new list lands under the pointer.
@@ -461,6 +467,9 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
         ${isArchivedCategory(cat) && !loading ? `<div id="archived-banner" class="banner banner-question" role="note">
           <span id="archived-banner-text"><strong>${icon('archive')}${t.categoryArchivedTitle}</strong> ${t.categoryArchivedBanner}</span>
           ${button('category.unarchive', t.unarchive, null, 'banner-action', `data-id="${cat.id}" aria-describedby="archived-banner-text"`)}
+        </div>` : openArchivedList && !loading ? `<div id="archived-banner" class="banner banner-question" role="note">
+          <span id="archived-banner-text"><strong>${icon('archive')}${e(openArchivedList.name)} · ${t.categoryArchivedTitle}</strong> ${t.categoryArchivedBanner}</span>
+          ${button('list.unarchive', t.unarchive, null, 'banner-action', `data-id="${openArchivedList.id}" aria-describedby="archived-banner-text"`)}
         </div>` : ''}
       </div>
       <div id="share-invite" class="banner banner-question banner-raised" role="note" tabindex="-1" hidden>
@@ -469,7 +478,7 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
         ${button('shareInvite.decline', t.inviteDecline, null, 'banner-action', 'aria-describedby="share-invite-text"')}
         ${button('shareInvite.show', t.inviteShow, null, 'banner-action', 'aria-describedby="share-invite-text" hidden')}
       </div>
-      ${hasLists ? listNavigationHTML(cat.lists) : ''}
+      ${hasLists ? listNavigationHTML(lists) : ''}
       <div id="board" class="board ${!hasLists && (loading || !cat) ? 'board-empty' : ''}" role="region" aria-label="${e(cat?.name || 'Your')} lists"
         tabindex="0"${loading ? ' aria-busy="true"' : ''}>
         ${contents}
@@ -478,7 +487,7 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
         <button type="button" data-action="task.add" data-kind="note" class="add-task-fab add-note-fab" aria-label="${t.addNote}">${icon('plus')}<span>${t.kindNote}</span></button>
         <button type="button" data-action="task.add" class="add-task-fab" aria-label="${t.addTask}">${icon('plus')}<span>${t.kindTask}</span></button>
       </div>` : ''}
-      ${cat?.lists.length > 1 ? `<div class="board-navigation" role="group" aria-label="${t.scrollLists}" hidden>
+      ${lists.length > 1 ? `<div class="board-navigation" role="group" aria-label="${t.scrollLists}" hidden>
         ${iconButton('board.scroll', t.previousList, 'chevron-left', 'aria-controls="board" aria-describedby="board-navigation-help" aria-keyshortcuts="ArrowLeft" data-direction="-1"', p.listShortcut(t.previousList, '←'))}
         ${iconButton('board.scroll', t.nextList, 'chevron-right', 'aria-controls="board" aria-describedby="board-navigation-help" aria-keyshortcuts="ArrowRight" data-direction="1"', p.listShortcut(t.nextList, '→'))}
         <span id="board-navigation-help" class="sr-only">${t.listArrowKeys}</span>
@@ -486,12 +495,12 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
     </div>`;
 }
 
-export function workspaceHTML(state, cat, expandedCompleted, loading = '') {
+export function workspaceHTML(state, cat, expandedCompleted, loading = '', openArchivedListId = null) {
   return `<main id="main" tabindex="-1" aria-label="Noticas, tasks and ideas"${loading ? ' class="workspace-loading"' : ''}>
     <header class="topbar">${categoryNavigationHTML(state, cat, Boolean(loading))}
       <div class="sidebar-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="${t.resizeSidebar}"
         aria-controls="category-tabs" aria-valuemin="${sidebarWidths.collapsed}"></div></header>
-    ${categoryPanelHTML(cat, expandedCompleted, loading, firstTaskHint(state))}
+    ${categoryPanelHTML(cat, expandedCompleted, loading, firstTaskHint(state), openArchivedListId)}
     ${categoryBarHTML(state, cat, Boolean(loading))}
   </main>`;
 }
@@ -510,7 +519,7 @@ export function searchResultsHTML(results) {
     <button type="button" class="search-result" data-action="search.open" data-id="${task.id}" data-category-id="${category.id}">
       <span class="search-result-title">${task.title ? searchHighlightHTML(task.title.normalize(), titleMatches) : e(itemName(task))}</span>
       ${excerpt ? `<span class="search-result-excerpt">${searchHighlightHTML(excerpt, excerptMatches)}</span>` : ''}
-      <span class="search-result-meta">${isArchivedCategory(category) ? `<span class="search-result-archived" title="${e(t.searchArchived)}">${icon('archive')}<span class="sr-only">${e(t.searchArchived)}</span></span>` : ''}${e(category.name)} <span aria-hidden="true">›</span> ${e(list.name)}${task.done ? ` · ${t.searchCompleted}` : ''}</span>
+      <span class="search-result-meta">${isArchivedCategory(category) || isArchivedList(list) ? `<span class="search-result-archived" title="${e(t.searchArchived)}">${icon('archive')}<span class="sr-only">${e(t.searchArchived)}</span></span>` : ''}${e(category.name)} <span aria-hidden="true">›</span> ${e(list.name)}${task.done ? ` · ${t.searchCompleted}` : ''}</span>
     </button>
   </li>`).join('');
 }

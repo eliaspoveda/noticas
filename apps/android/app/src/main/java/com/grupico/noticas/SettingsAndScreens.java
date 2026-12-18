@@ -102,7 +102,6 @@ final class SettingsAndScreens {
         void openCategorySharing(JSONObject category);
         void openCategoryDeletedLists(JSONObject category);
         void confirmDeleteCategory(JSONObject category, Runnable onDone);
-        void openArchivedList(String categoryId, String listId);
         void confirmDeleteList(JSONObject list, JSONObject category, Runnable onDone);
         void requestExportBackup(String format);
         JSONArray recoveryCopies();
@@ -3438,7 +3437,6 @@ final class SettingsAndScreens {
             boolean first, Runnable closeParent, Runnable refreshSelf) {
         ThemePalette p = host.palette();
         UiStyle.Fonts fonts = host.fonts();
-        String catId = cat.optString("id");
         String listId = list.optString("id");
         String name = list.optString("name");
         String catName = cat.optString("name");
@@ -3453,17 +3451,15 @@ final class SettingsAndScreens {
             row.setBackground(null);
         }
 
-        LinearLayout open = new LinearLayout(ctx);
-        open.setOrientation(LinearLayout.HORIZONTAL);
-        open.setGravity(Gravity.CENTER_VERTICAL);
-        open.setMinimumHeight(UiStyle.dp(ctx, 44));
-        open.setPadding(UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4));
-        open.setBackground(pressedBackground(p));
-        open.setContentDescription("Open " + name);
+        LinearLayout info = new LinearLayout(ctx);
+        info.setOrientation(LinearLayout.HORIZONTAL);
+        info.setGravity(Gravity.CENTER_VERTICAL);
+        info.setMinimumHeight(UiStyle.dp(ctx, 44));
+        info.setPadding(UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4));
         NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, NoticasIcons.resolveCategoryIcon(cat), 20f, p.muted);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
         ilp.rightMargin = UiStyle.dp(ctx, 8);
-        open.addView(ic, ilp);
+        info.addView(ic, ilp);
 
         LinearLayout labels = new LinearLayout(ctx);
         labels.setOrientation(LinearLayout.VERTICAL);
@@ -3479,14 +3475,10 @@ final class SettingsAndScreens {
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         sub.setTextColor(p.muted);
         labels.addView(sub);
-        open.addView(labels, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        open.setOnClickListener(v -> {
-            host.openArchivedList(catId, listId);
-            closeParent.run();
-        });
+        info.addView(labels, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         olp.rightMargin = UiStyle.dp(ctx, 8);
-        row.addView(open, olp);
+        row.addView(info, olp);
 
         NoticasIcons.IconView unarchive = new NoticasIcons.IconView(ctx, "unarchive", 20f, p.muted);
         unarchive.setContentDescription("Unarchive " + name);

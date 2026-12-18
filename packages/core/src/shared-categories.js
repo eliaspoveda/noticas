@@ -57,8 +57,8 @@ export function createSharedCategories(env) {
     addList: ctx.addList, deleteList: ctx.deleteList, holdList: ctx.holdList, nameList: ctx.nameList,
     moveOut: ctx.moveOut, restoreList: ctx.restoreList, purgeList: ctx.purgeList, deletedLists: ctx.deletedLists,
     refresh: ctx.refresh,
-    /** The list key of a list in a shared category, for its container; the other one to try; and which one opened it. */
-    listKey: ctx.listKey, otherKey: ctx.otherKey, opened: ctx.keyOpened,
+    /** The list key of a list in a shared category, for its container; the other one to try; its floor; and which one opened it. */
+    listKey: ctx.listKey, otherKey: ctx.otherKey, listFloor: ctx.listFloor, opened: ctx.keyOpened,
     /** The category's epoch now, which a list in it is saved under. */
     epoch: categoryId => entries.get(categoryId)?.epoch || null,
     /** This account's role in a shared category, once its grant has been read. */

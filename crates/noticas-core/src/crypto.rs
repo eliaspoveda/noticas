@@ -167,6 +167,13 @@ pub struct DerivedAccountKeys {
     pub wrapping_key: Zeroizing<[u8; 32]>,
 }
 
+impl Drop for DerivedAccountKeys {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.credential.zeroize();
+    }
+}
+
 pub fn derive_account_keys(email: &str, password: &str) -> DerivedAccountKeys {
     let address = normalize_account_email(email);
     let salt = format!("noticas.account.v1:{address}");
@@ -447,7 +454,7 @@ pub fn import_recovery_code(code: &str) -> CoreResult<Zeroizing<[u8; 32]>> {
             "Enter the full Noticas recovery code.".to_string(),
         ));
     }
-    let bytes = from_base64url(rest)?;
+    let bytes = Zeroizing::new(from_base64url(rest)?);
     if bytes.len() != 32 || base64url(&bytes) != rest {
         return Err(CoreError::InvalidInput(
             "Enter the full Noticas recovery code.".to_string(),
@@ -490,7 +497,7 @@ pub fn open_workspace_key(
         .try_into()
         .map_err(|_| CoreError::InvalidInput("Invalid encrypted workspace key.".to_string()))?;
     let wrapped = from_base64url(parts[2])?;
-    let raw = aes_gcm_decrypt(wrapping_key, &iv, context.as_bytes(), &wrapped)?;
+    let raw = Zeroizing::new(aes_gcm_decrypt(wrapping_key, &iv, context.as_bytes(), &wrapped)?);
     if raw.len() != 32 {
         return Err(CoreError::InvalidInput(
             "Invalid encrypted workspace key.".to_string(),
@@ -502,10 +509,12 @@ pub fn open_workspace_key(
 }
 
 pub fn encrypt_image(image: &ImageRef, plaintext: &[u8]) -> CoreResult<Vec<u8>> {
-    let key_vec = from_base64url(&image.key)?;
-    let key: [u8; 32] = key_vec
-        .try_into()
-        .map_err(|_| CoreError::InvalidInput("Invalid image key.".to_string()))?;
+    let key_vec = Zeroizing::new(from_base64url(&image.key)?);
+    if key_vec.len() != 32 {
+        return Err(CoreError::InvalidInput("Invalid image key.".to_string()));
+    }
+    let mut key = Zeroizing::new([0u8; 32]);
+    key.copy_from_slice(&key_vec);
     let iv = random_iv();
     let aad = format!("noticas.image.v1:{}", image.id);
     let ct = aes_gcm_encrypt(&key, &iv, aad.as_bytes(), plaintext)?;
@@ -521,10 +530,12 @@ pub fn decrypt_image(image: &ImageRef, encrypted: &[u8]) -> CoreResult<Vec<u8>> 
             "Unrecognized encrypted image.".to_string(),
         ));
     }
-    let key_vec = from_base64url(&image.key)?;
-    let key: [u8; 32] = key_vec
-        .try_into()
-        .map_err(|_| CoreError::InvalidInput("Invalid image key.".to_string()))?;
+    let key_vec = Zeroizing::new(from_base64url(&image.key)?);
+    if key_vec.len() != 32 {
+        return Err(CoreError::InvalidInput("Invalid image key.".to_string()));
+    }
+    let mut key = Zeroizing::new([0u8; 32]);
+    key.copy_from_slice(&key_vec);
     let iv: [u8; 12] = encrypted[0..12].try_into().unwrap();
     let aad = format!("noticas.image.v1:{}", image.id);
     aes_gcm_decrypt(&key, &iv, aad.as_bytes(), &encrypted[12..])

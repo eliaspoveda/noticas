@@ -255,7 +255,7 @@ fn new_account_metadata(address: &str, password: &str) -> Result<(String, Value)
     let acc_pair = new_account_key_pair(&ws_key).map_err(|e| e.to_string())?;
     let sign_pair = new_signing_key_pair(&ws_key).map_err(|e| e.to_string())?;
     Ok((
-        derived.credential,
+        derived.credential.clone(),
         json!({
             "noticas_password_key": sealed_pw,
             "noticas_password_email": address,

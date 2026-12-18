@@ -238,51 +238,133 @@ export async function openListGrant({ privateKey, ...grant }) {
 // addresses and keys many times over; the database keeps the same limit.
 const MAX_HANDOVER_BYTES = 32768;
 const MAX_HANDOVER_MEMBERS = 20;
+const HANDOVER_LIFETIME_MS = 7 * 86_400_000;
+const challengePattern = /^[\w-]{43}$/;
 // The first line names the format and its version, as a grant's does.
 const signedHandover = payload => encoder.encode(`noticas.list-handover.signature.v1\n${payload}`);
+const signedHandoverAcceptance = (payload, challenge) => encoder.encode(`noticas.list-handover.accept.v1\n${payload}\n${challenge}`);
+const handoverChallengeContext = ({ listId, epoch, fromOwner, toOwner, toPublicKey }, ephemeralKey) =>
+  `noticas.handover-challenge.v1:${listId}:${epoch}:${fromOwner}:${toOwner}:${toPublicKey}:v1.${ephemeralKey}`;
 const isHandoverMember = member => !!member && typeof member === 'object' && typeof member.id === 'string' && member.id.length <= 400
   && typeof member.email === 'string' && member.email.length <= 320 && ['editor', 'viewer'].includes(member.role)
   && (member.pending === undefined ? isId(member.id) && isAccountPublicKey(member.publicKey) : Number.isFinite(member.pending));
 function isHandover(handover) {
-  return !!handover && typeof handover === 'object' && handover.v === 1 && isId(handover.list) && isEpoch(handover.epoch)
+  const version = handover?.v;
+  const v2Ok = version === 1 || (version === 2 && Number.isSafeInteger(handover.expiresAt) && handover.expiresAt > 0
+    && typeof handover.challengeHash === 'string' && challengePattern.test(handover.challengeHash));
+  return !!handover && typeof handover === 'object' && v2Ok && isId(handover.list) && isEpoch(handover.epoch)
     && isId(handover.from) && isId(handover.to) && handover.from !== handover.to && isAccountPublicKey(handover.signingKey)
     && Array.isArray(handover.members) && handover.members.length <= MAX_HANDOVER_MEMBERS && handover.members.every(isHandoverMember)
     // The new owner is one of the people the list was shared with, and can edit it.
     && handover.members.some(member => member.id === handover.to && member.pending === undefined && member.role === 'editor');
 }
 
+async function wrapHandoverChallenge(challengeBytes, subject) {
+  const recipientKey = await importAccountPublicKey(subject.toPublicKey);
+  const ephemeral = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+  const ephemeralKey = base64url(new Uint8Array(await crypto.subtle.exportKey('raw', ephemeral.publicKey)));
+  const context = handoverChallengeContext(subject, ephemeralKey);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await wrappingKey(ephemeral.privateKey, recipientKey, context, 'encrypt');
+  const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: encoder.encode(context) }, key, challengeBytes);
+  return `v1.${ephemeralKey}.${base64url(iv)}.${base64url(new Uint8Array(encrypted))}`;
+}
+
+async function unwrapHandoverChallenge(wrappedChallenge, privateKey, subject) {
+  const parts = typeof wrappedChallenge === 'string' && wrappedKeyPattern.exec(wrappedChallenge);
+  if (!parts) throw new ListGrantError();
+  const [, ephemeralKey, iv, encrypted] = parts;
+  const context = handoverChallengeContext(subject, ephemeralKey);
+  try {
+    const ephemeral = await crypto.subtle.importKey('raw', fromBase64url(ephemeralKey), { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+    const key = await wrappingKey(privateKey, ephemeral, context, 'decrypt');
+    const plain = new Uint8Array(await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: fromBase64url(iv), additionalData: encoder.encode(context) }, key, fromBase64url(encrypted)));
+    if (plain.byteLength !== 32) throw new ListGrantError();
+    return plain;
+  } catch {
+    throw new ListGrantError();
+  }
+}
+
 /**
- * Passes a list on: its owner signs who owns it from now on, the key that person signs with, and the people on
- * the list as the owner's record has them, which is what the new owner's device gives the next key by. The
- * list's key doesn't change hands here: the new owner holds it already, and changes it.
+ * Passes a list on: its owner signs who owns it from now on, the key that person signs with, an expiry,
+ * a challenge hash (wrapped to the heir's pinned ECDH public key), and the people on the list as the owner's
+ * record has them. The heir must decrypt the challenge and co-sign before any device accepts the handover.
  * @param {{
  *   signingKey: CryptoKey, listId: string, epoch: number, fromOwner: string, toOwner: string, toSigningKey: string,
+ *   toPublicKey?: string, expiresAt?: number,
  *   members: { id: string, email: string, role: string, publicKey?: string, pending?: number, emailed?: boolean }[],
- * }} handover `signingKey` is the owner's private signing key, `epoch` the list's key epoch now, and
- *   `toSigningKey` the new owner's public signing key as their account stores it
- * @returns {Promise<{ payload: string, signature: string }>} what the database keeps, as it is
+ * }} handover
+ * @returns {Promise<{ payload: string, signature: string, wrappedChallenge: string }>}
  */
-export async function makeListHandover({ signingKey, listId, epoch, fromOwner, toOwner, toSigningKey, members }) {
+export async function makeListHandover({
+  signingKey, listId, epoch, fromOwner, toOwner, toSigningKey, toPublicKey, expiresAt = Date.now() + HANDOVER_LIFETIME_MS, members,
+}) {
+  const normalizedMembers = members.map(({ id, email, role, publicKey, pending, emailed }) => pending === undefined
+    ? { id, email, role, publicKey } : { id, email, role, pending, ...(emailed === undefined ? {} : { emailed }) });
+  const recipientPublicKey = toPublicKey ?? members.find(member => member.id === toOwner && member.pending === undefined)?.publicKey;
+  if (!isAccountPublicKey(recipientPublicKey)) throw new Error('Invalid shared list handover.');
+  const challengeBytes = crypto.getRandomValues(new Uint8Array(32));
+  const challengeHash = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', challengeBytes)));
   const handover = {
-    v: 1, list: listId, epoch, from: fromOwner, to: toOwner, signingKey: toSigningKey,
-    members: members.map(({ id, email, role, publicKey, pending, emailed }) => pending === undefined
-      ? { id, email, role, publicKey } : { id, email, role, pending, ...(emailed === undefined ? {} : { emailed }) }),
+    v: 2, list: listId, epoch, from: fromOwner, to: toOwner, signingKey: toSigningKey,
+    expiresAt: Math.floor(expiresAt), challengeHash, members: normalizedMembers,
   };
   const payload = JSON.stringify(handover);
   if (!isHandover(handover) || encoder.encode(payload).byteLength > MAX_HANDOVER_BYTES) throw new Error('Invalid shared list handover.');
+  const wrappedChallenge = await wrapHandoverChallenge(challengeBytes, { listId, epoch, fromOwner, toOwner, toPublicKey: recipientPublicKey });
+  challengeBytes.fill(0);
   const signature = await crypto.subtle.sign(signing, signingKey, signedHandover(payload));
-  return { payload, signature: `v1.${base64url(new Uint8Array(signature))}` };
+  return { payload, signature: `v1.${base64url(new Uint8Array(signature))}`, wrappedChallenge };
+}
+
+/**
+ * Verifies a handover request and produces the heir's co-signature and decrypted challenge.
+ * @param {{
+ *   payload: string, signature: string, wrappedChallenge?: string | null,
+ *   listId: string, fromOwner: string, fromSigningKey: string,
+ *   toOwner: string, toPublicKey: string, toSigningPublicKey: string,
+ *   privateKey: CryptoKey, signingKey: CryptoKey, now?: number,
+ * }} request
+ * @returns {Promise<{ handover: any, toSignature: string | null, challenge: string | null }>}
+ */
+export async function acceptListHandover({
+  payload, signature, wrappedChallenge, listId, fromOwner, fromSigningKey,
+  toOwner, toPublicKey, toSigningPublicKey, privateKey, signingKey, now = Date.now(),
+}) {
+  const handover = await openListHandover({
+    payload, signature, listId, fromOwner, fromSigningKey, requireAcceptance: false,
+  });
+  if (handover.to !== toOwner || handover.signingKey !== toSigningPublicKey) throw new ListGrantError();
+  if (handover.v !== 2) return { handover, toSignature: null, challenge: null };
+  if ((handover.expiresAt ?? 0) <= now) throw new ListGrantError();
+  const challengeBytes = await unwrapHandoverChallenge(wrappedChallenge, privateKey, {
+    listId, epoch: handover.epoch, fromOwner, toOwner, toPublicKey,
+  });
+  const hash = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', challengeBytes)));
+  if (hash !== handover.challengeHash) {
+    challengeBytes.fill(0);
+    throw new ListGrantError();
+  }
+  const challenge = base64url(challengeBytes);
+  challengeBytes.fill(0);
+  const rawSig = await crypto.subtle.sign(signing, signingKey, signedHandoverAcceptance(payload, challenge));
+  return { handover, toSignature: `v1.${base64url(new Uint8Array(rawSig))}`, challenge };
 }
 
 /**
  * Checks that the owner pinned for a list signed a handover exactly as it stands, for this list and from
- * themself, and returns what it says. Throws ListGrantError for anything else: the server alone can't give a
- * list a new owner.
- * @param {{ payload: string, signature: string, listId: string, fromOwner: string, fromSigningKey: string }} handover
- *   `fromOwner` and `fromSigningKey` are the ones pinned for the list, not ones the server names now
- * @returns {Promise<{ epoch: number, to: string, signingKey: string, members: any[] }>}
+ * themself, and for v2 handovers that the heir decrypted the pinned-key challenge and co-signed it.
+ * @param {{
+ *   payload: string, signature: string, toSignature?: string | null, challenge?: string | null,
+ *   listId: string, fromOwner: string, fromSigningKey: string, requireAcceptance?: boolean,
+ * }} handover
+ * @returns {Promise<{ v: number, epoch: number, to: string, signingKey: string, members: any[], expiresAt?: number, challengeHash?: string }>}
  */
-export async function openListHandover({ payload, signature, listId, fromOwner, fromSigningKey }) {
+export async function openListHandover({
+  payload, signature, toSignature = null, challenge = null, listId, fromOwner, fromSigningKey, requireAcceptance = true,
+}) {
   const signed = typeof signature === 'string' && signaturePattern.exec(signature);
   if (!signed || typeof payload !== 'string' || payload.length > MAX_HANDOVER_BYTES) throw new ListGrantError();
   const key = await importSigningPublicKey(fromSigningKey);
@@ -290,7 +372,22 @@ export async function openListHandover({ payload, signature, listId, fromOwner, 
   let handover;
   try { handover = JSON.parse(payload); } catch { throw new ListGrantError(); }
   if (!isHandover(handover) || handover.list !== listId || handover.from !== fromOwner) throw new ListGrantError();
-  return { epoch: handover.epoch, to: handover.to, signingKey: handover.signingKey, members: handover.members };
+  if (handover.v === 2 && requireAcceptance) {
+    const accepted = typeof toSignature === 'string' && signaturePattern.exec(toSignature);
+    if (!accepted || typeof challenge !== 'string' || !challengePattern.test(challenge)) throw new ListGrantError();
+    const challengeBytes = fromBase64url(challenge);
+    if (challengeBytes.byteLength !== 32) throw new ListGrantError();
+    const hash = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', challengeBytes)));
+    if (hash !== handover.challengeHash) throw new ListGrantError();
+    const heirKey = await importSigningPublicKey(handover.signingKey);
+    if (!await crypto.subtle.verify(signing, heirKey, fromBase64url(accepted[1]), signedHandoverAcceptance(payload, challenge))) {
+      throw new ListGrantError();
+    }
+  }
+  return {
+    v: handover.v, epoch: handover.epoch, to: handover.to, signingKey: handover.signingKey, members: handover.members,
+    ...(handover.v === 2 ? { expiresAt: handover.expiresAt, challengeHash: handover.challengeHash } : {}),
+  };
 }
 
 // A shared category's content is small: its name, icon, the order of its lists and their keys.

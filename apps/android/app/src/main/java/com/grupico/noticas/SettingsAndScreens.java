@@ -324,6 +324,14 @@ final class SettingsAndScreens {
         }
 
         String page = stack.get(stack.size() - 1);
+        Window dlgWindow = dlg.getWindow();
+        if (dlgWindow != null) {
+            if ("account.recovery".equals(page)) {
+                dlgWindow.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            } else {
+                dlgWindow.clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            }
+        }
         View view;
         buildingModal = modal;
         try {
@@ -1700,7 +1708,13 @@ final class SettingsAndScreens {
         copyCode.setOnClickListener(v -> {
             ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm != null) {
-                cm.setPrimaryClip(ClipData.newPlainText("Noticas recovery code", code.getText().toString()));
+                ClipData clip = ClipData.newPlainText("Noticas recovery code", code.getText().toString());
+                if (android.os.Build.VERSION.SDK_INT >= 33) {
+                    android.os.PersistableBundle extras = new android.os.PersistableBundle();
+                    extras.putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true);
+                    clip.getDescription().setExtras(extras);
+                }
+                cm.setPrimaryClip(clip);
                 copyCode.setText("Code copied");
             }
         });

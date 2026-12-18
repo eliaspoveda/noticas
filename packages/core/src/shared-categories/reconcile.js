@@ -202,12 +202,13 @@ export function createCategoryReconcile(ctx) {
       entry.recorded = now();
       void ctx.completeRecord(categoryId).catch(() => {});
     }
-    // Someone went: the category is taken back when nobody else is left in it, and gets a new key otherwise.
-    const due = entry.due && now() - (entry.rotated ?? -Infinity) > RETRY;
+    // Someone went or was marked for removal: the category is taken back when nobody else is left in it, and gets a new key otherwise.
+    const removing = (category.sharedCategory?.members ?? []).filter(member => member.removing).map(member => member.id);
+    const due = (entry.due || removing.length > 0) && now() - (entry.rotated ?? -Infinity) > RETRY;
     if (!due && now() - (entry.asked ?? -Infinity) <= ASK_AGAIN) return;
     entry.asked = now();
     if (due) entry.rotated = now();
-    void ctx.settle(categoryId).then(taken => { if (!taken && due) return ctx.rotate(categoryId); }).catch(() => {});
+    void ctx.settle(categoryId).then(taken => { if (!taken && due) return ctx.rotate(categoryId, removing); }).catch(() => {});
   }
 
   // ---- Checks, once a round, before the lists' ----
@@ -276,7 +277,9 @@ export function createCategoryReconcile(ctx) {
     for (const row of data ?? []) {
       if (!row.accepted_at || busy.has(row.category_id) || categoryOf(sync.workspace, row.category_id)) continue;
       if (row.role === 'owner') await rebuildPointer(row).catch(() => {});
-      else await ctx.putOnBoard(row.category_id).catch(() => {});
+      else if (await store?.get(`accepted-category:${row.category_id}`).catch(() => null)) {
+        await ctx.putOnBoard(row.category_id).then(() => store?.remove(`accepted-category:${row.category_id}`)).catch(() => {});
+      }
     }
   }
 

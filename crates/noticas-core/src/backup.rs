@@ -16,7 +16,8 @@ pub const BACKUP_VERSION: u64 = 1;
 pub const MAX_IMAGE_BYTES: usize = 1_000_000;
 pub const BASE_BACKUP_JSON_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_SHARED_BACKUP_ENTRY_BYTES: usize = 512 * 1024;
-pub const MAX_BACKUP_JSON_INFLATE: usize = 128 * 1024 * 1024;
+pub const MAX_BACKUP_JSON_INFLATE: usize = 64 * 1024 * 1024;
+pub const MAX_BACKUP_IMAGES_TOTAL_BYTES: usize = 100 * 1024 * 1024;
 
 /// Maximum UTF-8 JSON bytes allowed for a backup carrying `shared_count` shared lists.
 pub fn backup_json_limit(shared_count: usize) -> usize {
@@ -740,11 +741,18 @@ pub fn extract_zip_entry(bytes: &[u8], entry: &ZipEntryInfo, max_bytes: usize) -
     if read_u32_le(bytes, off)? != 0x0403_4b50 {
         return Err(CoreError::Zip("Invalid ZIP local file header.".to_string()));
     }
-    let nlen = read_u16_le(bytes, off + 26)? as usize;
-    let extra_len = read_u16_le(bytes, off + 28)? as usize;
-    let data_start = off + 30 + nlen + extra_len;
+    let nlen = read_u16_le(bytes, off.checked_add(26).ok_or_else(|| CoreError::Zip("ZIP offset overflow.".to_string()))?)? as usize;
+    let extra_len = read_u16_le(bytes, off.checked_add(28).ok_or_else(|| CoreError::Zip("ZIP offset overflow.".to_string()))?)? as usize;
+    let data_start = off
+        .checked_add(30)
+        .and_then(|v| v.checked_add(nlen))
+        .and_then(|v| v.checked_add(extra_len))
+        .ok_or_else(|| CoreError::Zip("ZIP offset overflow.".to_string()))?;
+    let data_end = data_start
+        .checked_add(entry.compressed_size)
+        .ok_or_else(|| CoreError::Zip("ZIP offset overflow.".to_string()))?;
     let comp = bytes
-        .get(data_start..data_start + entry.compressed_size)
+        .get(data_start..data_end)
         .ok_or_else(|| CoreError::Zip("Truncated ZIP entry data.".to_string()))?;
 
     let plain = match entry.method {
@@ -873,6 +881,7 @@ pub fn read_backup_file(bytes: &[u8]) -> CoreResult<RestoredBackupFile> {
     let folder = &json_entry.name[..json_entry.name.len() - "noticas-backup.json".len()];
     let refs = backup_images(&workspace, &shared);
     let mut pictures = HashMap::new();
+    let mut total_image_bytes: usize = 0;
     for entry in &entries {
         if !entry.name.starts_with(folder) {
             continue;
@@ -887,14 +896,20 @@ pub fn read_backup_file(bytes: &[u8]) -> CoreResult<RestoredBackupFile> {
         let Some(id) = fname.strip_suffix(".jpg") else {
             continue;
         };
-        if !is_uuid_lower(id) || !refs.contains_key(id) {
+        if !is_uuid_lower(id) || !refs.contains_key(id) || pictures.contains_key(id) {
             continue;
         }
         if entry.uncompressed_size == 0 || entry.uncompressed_size > MAX_IMAGE_BYTES {
             continue;
         }
-        if let Ok(data) = extract_zip_entry(bytes, entry, MAX_IMAGE_BYTES) {
-            if !data.is_empty() && data.len() <= MAX_IMAGE_BYTES {
+        let remaining = MAX_BACKUP_IMAGES_TOTAL_BYTES.saturating_sub(total_image_bytes);
+        if remaining == 0 {
+            break;
+        }
+        let cap = MAX_IMAGE_BYTES.min(remaining);
+        if let Ok(data) = extract_zip_entry(bytes, entry, cap) {
+            if !data.is_empty() && data.len() <= cap {
+                total_image_bytes = total_image_bytes.saturating_add(data.len());
                 pictures.insert(id.to_string(), data);
             }
         }

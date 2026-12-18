@@ -748,6 +748,7 @@ final class MockSupabaseServer implements AutoCloseable {
                         .put("epoch", p.getInt("p_epoch"))
                         .put("payload", p.getString("p_payload"))
                         .put("signature", p.getString("p_signature"))
+                        .put("wrapped_challenge", p.isNull("p_wrapped_challenge") ? JSONObject.NULL : p.optString("p_wrapped_challenge", null))
                         .put("expires_at", Instant.now().plusSeconds(86400 * 7).toString())
                         .put("accepted_at", JSONObject.NULL)
                         .put("declined_at", JSONObject.NULL));
@@ -785,7 +786,9 @@ final class MockSupabaseServer implements AutoCloseable {
                         .put("from_owner", oldOwner)
                         .put("to_owner", newOwner)
                         .put("payload", p.getString("p_payload"))
-                        .put("signature", p.getString("p_signature")));
+                        .put("signature", p.getString("p_signature"))
+                        .put("to_signature", p.isNull("p_to_signature") ? JSONObject.NULL : p.optString("p_to_signature", null))
+                        .put("challenge", p.isNull("p_challenge") ? JSONObject.NULL : p.optString("p_challenge", null)));
                 handoverRequests.remove(lid);
                 // As the migration: the owner before is no longer on the list.
                 listMembers.removeIf(m -> lid.equals(m.optString("list_id")) && oldOwner.equals(m.optString("user_id")));

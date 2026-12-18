@@ -41,7 +41,7 @@ test('the server sends the page’s own policy, which allows only its own script
   const directives = Object.fromEntries(policy.split('; ').map(part => [part.split(' ')[0], part.split(' ').slice(1).join(' ')]));
   assert.equal(directives['default-src'], "'self'");
   assert.equal(directives['script-src'], "'self'");
-  assert.equal(directives['connect-src'], "'self' https://example.supabase.co");
+  assert.equal(directives['connect-src'], "'self' https://example.supabase.co wss://example.supabase.co");
   assert.equal(directives['img-src'], "'self' data: blob:");
   for (const none of ['frame-src', 'object-src', 'base-uri', 'form-action', 'frame-ancestors']) assert.equal(directives[none], "'none'", none);
   assert.ok(html.includes(`content="${policy.replace("; frame-ancestors 'none'", '')}"`));

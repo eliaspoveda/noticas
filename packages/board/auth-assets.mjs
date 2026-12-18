@@ -33,8 +33,9 @@ export const authLibraries = {
 };
 
 export function authenticatedIndex(html, supabaseUrl) {
+  const realtimeUrl = supabaseUrl.replace(/^http(s?):/, 'ws$1:');
   return html
-    .replace("connect-src 'self';", `connect-src 'self' ${supabaseUrl};`)
+    .replace("connect-src 'self';", `connect-src 'self' ${supabaseUrl} ${realtimeUrl};`)
     .replace('<script type="module" src="./src/startup.js"></script>',
       '<script type="module" src="./src/startup.js" data-authenticated></script>');
 }

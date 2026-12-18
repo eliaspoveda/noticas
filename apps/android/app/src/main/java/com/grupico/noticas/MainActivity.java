@@ -2032,8 +2032,8 @@ public final class MainActivity extends Activity
 
     private void placeGhost(float x, float y) {
         if (carryGhost == null || carry == null) return;
-        // Lifted as the held row was: 1.04 about the finger.
-        float k = 1.04f;
+        // Lifted as the held row was: at its own size about the finger.
+        float k = 1f;
         int w = carry.shot.getWidth(), h = carry.shot.getHeight();
         int left = Math.round(x - carry.offX * k), top = Math.round(y - carry.offY * k);
         carryGhost.setBounds(left, top, left + Math.round(w * k), top + Math.round(h * k));

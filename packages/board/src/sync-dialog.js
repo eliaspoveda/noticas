@@ -350,7 +350,7 @@ export function showSyncDialog(options) {
 async function downloadCopy(download, backup, suffix, say) {
   try {
     const missing = await download(backup, suffix);
-    if (missing) say(p.backupImagesMissing(missing));
+    if (missing) say(p.backupImagesMissing(missing, { offline: globalThis.navigator?.onLine === false }));
   } catch { say(t.backupExportFailed); }
 }
 

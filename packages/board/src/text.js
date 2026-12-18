@@ -516,9 +516,13 @@ const megabytes = bytes => {
 export const phrases = {
   androidUpdate: version => `Download Noticas ${version}`,
   backupGathering: (done, total) => `Gathering images: ${done} of ${total}`,
-  backupImagesMissing: count => `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this backup: Noticas couldn’t download ${count === 1 ? 'it' : 'them'}. Connect and export again.`,
+  backupImagesMissing: (count, { offline = false } = {}) => offline
+    ? `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this backup because you’re offline. Connect and export again.`
+    : `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this backup: ${count === 1 ? 'it couldn’t be downloaded, or hasn’t' : 'they couldn’t be downloaded, or haven’t'} uploaded from the device ${count === 1 ? 'it was' : 'they were'} added on yet. Open Noticas there to finish uploading, then export again.`,
   markdownSharedMissing: count => `${count === 1 ? '1 shared list isn’t' : `${count} shared lists aren’t`} in this export: ${count === 1 ? 'it hasn’t' : 'they haven’t'} loaded. Connect and export again.`,
-  markdownImagesMissing: count => `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this export: Noticas couldn’t download ${count === 1 ? 'it' : 'them'}. Connect and export again.`,
+  markdownImagesMissing: (count, { offline = false } = {}) => offline
+    ? `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this export because you’re offline. Connect and export again.`
+    : `${count === 1 ? '1 image isn’t' : `${count} images aren’t`} in this export: ${count === 1 ? 'it couldn’t be downloaded, or hasn’t' : 'they couldn’t be downloaded, or haven’t'} uploaded from the device ${count === 1 ? 'it was' : 'they were'} added on yet. Open Noticas there to finish uploading, then export again.`,
   backupRestoredShared: (added, skipped) => [
     'Workspace restored.',
     added ? `${added === 1 ? '1 shared list is' : `${added} shared lists are`} back as ${added === 1 ? 'a list' : 'lists'} of your own, marked “from backup”.` : '',

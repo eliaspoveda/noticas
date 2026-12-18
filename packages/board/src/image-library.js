@@ -193,10 +193,15 @@ export function createImageLibrary({
     return url;
   };
 
-  // The file as the server keeps it, from whichever folder the board says holds it.
+  // The file as the server keeps it, from whichever folder the board says holds it
+  // (plus any source folder a pending copy hasn't finished moving from yet).
   async function download(image) {
     if (!online()) return null;
-    for (const folder of onBoard().get(image.id)?.folders ?? ['']) {
+    const sources = [...(onBoard().get(image.id)?.folders ?? [''])];
+    for (const copy of readCopies()) {
+      if (copy.id === image.id && !sources.includes(copy.from)) sources.push(copy.from);
+    }
+    for (const folder of sources) {
       const file = await filesOf(folder)?.download(image.id);
       if (file) return file;
     }
@@ -562,7 +567,10 @@ export function createImageLibrary({
     const kept = await store.get(image.id).catch(() => undefined);
     if (kept) return new Uint8Array(kept.bytes);
     const file = await download(image);
-    return file ? decryptImage(image, file) : null;
+    if (!file) return null;
+    const bytes = await decryptImage(image, file);
+    await store.put(image.id, bytes.buffer, false).catch(() => {});
+    return bytes;
   }
 
   /**

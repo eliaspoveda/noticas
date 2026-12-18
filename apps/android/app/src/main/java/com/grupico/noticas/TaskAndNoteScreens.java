@@ -115,14 +115,14 @@ final class TaskAndNoteScreens {
 
     /**
      * The sheet filled in, as for something shared to Noticas (app.js showSharedTask: openTaskScreen with a prefill).
-     * {@code onClosed} gets the list the item was saved to, or null when it was discarded.
+     * {@code onClosed} gets the list the item was saved to and whether it was saved as a note, or null when discarded.
      */
     static void showNewItemSheet(
             Context ctx, String initialCategoryName, JSONObject initialList, boolean note, Host host,
             SharedTask.Prefill prefill, List<ImageShrinker.Shrunk> prefillImages,
-            java.util.function.Consumer<String> onClosed) {
+            java.util.function.BiConsumer<String, Boolean> onClosed) {
         if (initialList == null) {
-            if (onClosed != null) onClosed.accept(null);
+            if (onClosed != null) onClosed.accept(null, false);
             return;
         }
         ThemePalette p = host.palette();
@@ -364,7 +364,7 @@ final class TaskAndNoteScreens {
         surface.addView(topRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Title row: decorative checkbox + 22sp borderless title
+        // Title row: decorative checkbox + 17sp borderless title
         LinearLayout titleRow = new LinearLayout(ctx);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.TOP);
@@ -375,15 +375,15 @@ final class TaskAndNoteScreens {
         View decoCheck = new View(ctx);
         decoCheck.setBackground(UiStyle.sharpBox(0x00000000, p.foreground, UiStyle.dp(ctx, 1.6f)));
         LinearLayout.LayoutParams dclp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 17), UiStyle.dp(ctx, 17));
-        dclp.topMargin = UiStyle.dp(ctx, 8);
+        dclp.topMargin = UiStyle.dp(ctx, 3);
         dclp.leftMargin = UiStyle.dp(ctx, 2);
         dclp.rightMargin = UiStyle.dp(ctx, 19);
         titleRow.addView(decoCheck, dclp);
 
-        EditText titleInput = borderlessInput(ctx, p, fonts, "Title", 22, true);
+        EditText titleInput = borderlessInput(ctx, p, fonts, "Title", 17, true);
         // #task-screen textarea[name="title"]::placeholder: --muted, darker than the prompts below it.
         titleInput.setHintTextColor(p.muted);
-        fieldLines(ctx, titleInput, 28.6f, 0, 0, 44);
+        fieldLines(ctx, titleInput, 22.1f, 0, 0, 44);
         titleInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
         titleRow.addView(titleInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         panel.addView(titleRow, trlp);
@@ -883,7 +883,7 @@ final class TaskAndNoteScreens {
         dialog.setOnDismissListener(d -> {
             host.unregisterOpenDialog(dialog);
             host.setKeyboardOverlay(false);
-            if (onClosed != null) onClosed.accept(saved[0] ? destList[0].optString("id") : null);
+            if (onClosed != null) onClosed.accept(saved[0] ? destList[0].optString("id") : null, noteDraft[0]);
         });
         UiStyle.show(dialog);
         if (noteDraft[0]) detailsInput.requestFocus();
@@ -1000,18 +1000,18 @@ final class TaskAndNoteScreens {
         LinearLayout.LayoutParams cblp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cblp.leftMargin = -UiStyle.dp(ctx, 10);
-        cblp.topMargin = -UiStyle.dp(ctx, 5.5f);
+        cblp.topMargin = -UiStyle.dp(ctx, 9f);
         cblp.rightMargin = UiStyle.dp(ctx, 8);
         titleRow.addView(cb, cblp);
 
-        EditText titleInput = borderlessInput(ctx, p, fonts, "Title", 22, true);
+        EditText titleInput = borderlessInput(ctx, p, fonts, "Title", 17, true);
         // #task-screen textarea[name="title"]::placeholder: --muted, darker than the prompts below it.
         titleInput.setHintTextColor(p.muted);
         titleInput.setText(savedTitle[0]);
-        // The title: 22px on 28.6px lines, no padding, at least 44px tall; it wraps with no line cap.
+        // The title: 17px on 22.1px lines, no padding, at least 44px tall; it wraps with no line cap.
         titleInput.setPadding(0, 0, 0, 0);
         titleInput.setMinHeight(UiStyle.dp(ctx, 44));
-        if (android.os.Build.VERSION.SDK_INT >= 28) titleInput.setLineHeight(Math.round(UiStyle.dp(ctx, 1) * 28.6f));
+        if (android.os.Build.VERSION.SDK_INT >= 28) titleInput.setLineHeight(Math.round(UiStyle.dp(ctx, 1) * 22.1f));
         titleRow.addView(titleInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         panel.addView(titleRow, trlp);
 

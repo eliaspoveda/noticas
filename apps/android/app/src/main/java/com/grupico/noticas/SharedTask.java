@@ -135,6 +135,14 @@ final class SharedTask {
         prefs(context).edit().putString("lists", a.toString()).apply();
     }
 
+    static boolean lastKindIsNote(Context context) {
+        return "note".equals(prefs(context).getString("kind", "task"));
+    }
+
+    static void rememberKind(Context context, boolean note) {
+        prefs(context).edit().putString("kind", note ? "note" : "task").apply();
+    }
+
     static void forget(Context context) {
         prefs(context).edit().clear().apply();
     }

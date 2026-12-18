@@ -14,14 +14,13 @@ import androidx.recyclerview.widget.RecyclerView;
 /**
  * Paging between lists as the web board's phone swipe does (list-navigation.js attachListNavigation): one swipe
  * moves at most one list; it moves once dragged past 30% of the width, or flicked faster than 0.3px/ms the way
- * it was dragged; the board then glides there in 220-360ms with an ease-out quintic (Google Tasks / ViewPager feel),
- * carrying on at the release speed.
+ * it was dragged; the board then glides there in 320-460ms with an ease-out cubic, carrying on at the release speed.
  */
 final class ListSnapHelper extends PagerSnapHelper {
-    /** Ease-out quintic: 1 - (1 - t)^5. */
-    static final Interpolator EASE_OUT_QUINT = t -> {
+    /** Ease-out cubic: 1 - (1 - t)^3. */
+    static final Interpolator EASE_OUT_CUBIC = t -> {
         float f = 1f - t;
-        return 1f - f * f * f * f * f;
+        return 1f - f * f * f;
     };
 
     private final float flickPxPerSecond;
@@ -98,10 +97,10 @@ final class ListSnapHelper extends PagerSnapHelper {
                 int[] d = calculateDistanceToFinalSnap(lm, targetView);
                 if (d == null) return;
                 int dx = d[0];
-                int duration = 360;
-                if (releaseSpeed > 0f && dx != 0) duration = Math.round(5f * Math.abs(dx) / releaseSpeed);
-                duration = Math.max(220, Math.min(360, duration));
-                if (dx != 0) action.update(dx, d[1], duration, EASE_OUT_QUINT);
+                int duration = 460;
+                if (releaseSpeed > 0f && dx != 0) duration = Math.round(3f * Math.abs(dx) / releaseSpeed);
+                duration = Math.max(320, Math.min(460, duration));
+                if (dx != 0) action.update(dx, d[1], duration, EASE_OUT_CUBIC);
             }
 
             @Override

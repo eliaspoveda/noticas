@@ -1450,7 +1450,7 @@ dialog.pointer-over-sidebar { cursor:pointer }
      as it does while a scrollbar could still appear or disappear. That kept dragging choppy. */
   scrollbar-gutter:stable;
   scrollbar-width:thin; scrollbar-color:var(--list-scrollbar-thumb) transparent;
-  --list-body-end:calc(max(calc(var(--space-3) + var(--safe-area-bottom)),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px));
+  --list-body-end:calc(max(calc(var(--space-16) + var(--safe-area-bottom)),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px));
   padding-bottom:var(--list-body-end);
   scroll-padding-bottom:calc(max(var(--safe-area-bottom),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px));
   /* The list itself is clear: its cards sit below its header with the page showing between them. */
@@ -1725,11 +1725,6 @@ body.category-manager-open #desktop-category-manage,
 /* Switch mouse hover highlights at once in both directions, so moving between rows never fades the new row in after the old one is gone. */
 :where(.mouse-hover) .task:not(.task-editing,.task-menu-open,.task-delete-held) .task-highlight { transition:none }
 .task-highlight,.task-drag-ghost { border-radius:0 }
-.task[data-parent-task] .task-highlight {
-  inset-inline-start:calc(var(--list-inset) - 10px);
-  border-start-start-radius:0; border-end-start-radius:0;
-  color:var(--hover-highlight); background:currentColor
-}
 :where(body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost)) :is(.task-highlight,.completed-toggle),
 :where(body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
   :is(.completed-toggle,.list-head>.task-add-button,.list-reorder-row)::after {
@@ -1749,12 +1744,8 @@ body.category-manager-open #desktop-category-manage,
   ~.task[data-parent-task]:not(.task-editing,.task-menu-open,.task-delete-held) {
   --hover-highlight-opacity:0
 }
-/* Pointing at a task lights its subtasks with it, as one block: theirs reach back across the indent to its edge. As in
-   the edit panel, the block's highlights are opaque, so their overlaps where the rows meet don't show as lines. */
-:where(.mouse-hover) .task:not([data-parent-task]):hover
-  ~.task[data-parent-task]:not(.task:not([data-parent-task]):hover~.task:not([data-parent-task])~*)>.task-highlight {
-  inset-inline-start:calc(-1px - var(--task-indent,0px))
-}
+/* Pointing at a task lights its subtasks with it, as one block. As in the edit panel, the block's highlights are
+   opaque, so their overlaps where the rows meet don't show as lines. */
 :where(.mouse-hover) .task:not([data-parent-task]):hover:has(+.task[data-parent-task])>.task-highlight,
 :where(.mouse-hover) .task:not([data-parent-task]):hover
   ~.task[data-parent-task]:not(.task:not([data-parent-task]):hover~.task:not([data-parent-task])~*)>.task-highlight {
@@ -1861,11 +1852,11 @@ body.category-manager-open #desktop-category-manage,
 }
 .task[data-parent-task] {
   --task-indent:var(--task-child-indent);
-  margin-inline-start:var(--task-indent)
+  padding-inline-start:calc(var(--list-inset) + var(--task-indent))
 }
 .task-drop-nesting-arrow {
   position:absolute; inset-block-start:var(--task-row-padding);
-  inset-inline-start:calc(var(--list-inset) - var(--task-indent,0px));
+  inset-inline-start:var(--list-inset);
   width:22px; height:22px; color:var(--muted); opacity:0; visibility:hidden; pointer-events:none
 }
 .task-drop-nesting-arrow:is(.is-visible,.is-confirmed) { opacity:1; visibility:visible }
@@ -1889,19 +1880,13 @@ body.category-manager-open #desktop-category-manage,
    page instead, a gap where the card will be (.task-drop-alone, marked by task-drag.js), the slots of the subtasks
    carried with it included, and it takes in the card's padding and a subtask's indent too. */
 .list :is(.task-list,.completed-task-list)>.task.task-drop-placeholder.task-drop-alone:not(.note) {
-  --slot-above:0 0 transparent; --slot-below:0 0 transparent; --slot-indent:0 0 transparent; --slot-indent-below:0 0 transparent;
-  background:var(--paper); box-shadow:var(--slot-above),var(--slot-below),var(--slot-indent),var(--slot-indent-below)
+  --slot-above:0 0 transparent; --slot-below:0 0 transparent;
+  background:var(--paper); box-shadow:var(--slot-above),var(--slot-below)
 }
-/* A subtask's slot also takes in the indent beside it. */
-.list :is(.task-list,.completed-task-list)>.task.task-drop-placeholder.task-drop-alone[data-parent-task] { --slot-indent:calc(-1 * var(--task-indent)) 0 var(--paper) }
 .list .task-list>.task.task-drop-placeholder.task-drop-alone:not(.note):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*)),
 .list .completed-task-list>.task.task-drop-placeholder.task-drop-alone:nth-child(1 of :not([hidden])) { --slot-above:0 calc(-1 * var(--space-2)) var(--paper) }
 .list .task-list>.task.task-drop-placeholder.task-drop-alone:not(.note):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden]))),
 .list .completed-task-list>.task.task-drop-placeholder.task-drop-alone:nth-last-child(1 of :not([hidden])) { --slot-below:0 var(--space-2) var(--paper) }
-.list .task-list>.task.task-drop-placeholder.task-drop-alone[data-parent-task]:not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden]))),
-.list .completed-task-list>.task.task-drop-placeholder.task-drop-alone[data-parent-task]:nth-last-child(1 of :not([hidden])) {
-  --slot-indent-below:calc(-1 * var(--task-indent)) var(--space-2) var(--paper)
-}
 .task.task-drag-ghost {
   padding-inline:calc(var(--list-inset) + var(--task-indent,0px) + var(--task-drag-gutter-start))
     calc(var(--list-inset) + var(--task-drag-gutter-end));
@@ -1909,10 +1894,6 @@ body.category-manager-open #desktop-category-manage,
      in than the row's padding, whatever width the row's border rounds to on the screen. */
   border-block-width:0; padding-block:calc(var(--task-row-padding) + 1px);
   min-height:0
-}
-.task.task-drag-ghost[data-parent-task] {
-  padding-inline:var(--space-2-5) calc(var(--list-inset) + var(--task-drag-gutter-end));
-  border-start-start-radius:0; border-end-start-radius:0
 }
 .task-drag-ghost { background-color:var(--surface) }
 .task-drag-ghost.mouse-drag::before {
@@ -2239,7 +2220,7 @@ body.category-manager-open #desktop-category-manage,
 }
 .task.task-edit-panel>.task-highlight { inset-block-end:-1px }
 .task.task-edit-panel+.task.task-edit-panel>.task-highlight {
-  inset-block-start:-1px; inset-inline-start:calc(-1px - var(--task-indent,0px)); border-radius:0
+  inset-block-start:-1px; border-radius:0
 }
 .task-inline-subtasks:not([inert],.task-inline-subtasks-apart) .task-subtask-editor::before {
   content:''; position:absolute; z-index:-1; pointer-events:none; inset:0 -1px
@@ -2865,14 +2846,14 @@ dialog.account-panel-dialog[open].dialog-closing {
 .completed-section.holds-search-target::details-content { transition:none }
 .task.search-target:focus-visible { outline-offset:-2px }
 .search-target-cue {
-  position:absolute; z-index:-1; inset:-1px; inset-inline-start:calc(-1px - var(--task-indent,0px));
+  position:absolute; z-index:-1; inset:-1px;
   pointer-events:none; opacity:0;
   background:var(--search-target-cue-fill);
   border-inline-start:3px solid var(--search-match-fill)
 }
 /* Changes from another device: new and edited rows keep a brief tint, removed rows fade where they were. */
 .sync-change-cue {
-  position:absolute; z-index:-1; inset:-1px; inset-inline-start:calc(-1px - var(--task-indent,0px));
+  position:absolute; z-index:-1; inset:-1px;
   pointer-events:none; opacity:0;
   background:var(--sync-change-cue-fill);
   border-inline-start:3px solid var(--accent)
@@ -3396,7 +3377,7 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
   initial-value:1
 }
 :is(.task-drag-ghost,.list-drag-ghost) {
-  --drag-lift-scale:1.04;
+  --drag-lift-scale:1;
   --drag-shadow-color:#0005;
   --drag-shadow-transition:box-shadow var(--duration-fast) var(--ease);
   transform-origin:top left;

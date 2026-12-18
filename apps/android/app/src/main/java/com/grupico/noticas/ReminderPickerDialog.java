@@ -78,7 +78,7 @@ final class ReminderPickerDialog {
             }
             return !LocalDateTime.of(date, t).isAfter(LocalDateTime.now());
         };
-        LocalDate initialDate = isPastReminder.test(initialToday, "") ? initialToday.plusDays(1) : initialToday;
+        LocalDate initialDate = initialToday;
         String initialTime = "";
         JSONObject initialRepeat = null;
         if (initialReminder != null) {

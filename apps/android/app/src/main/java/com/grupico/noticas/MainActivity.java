@@ -1825,14 +1825,14 @@ public final class MainActivity extends Activity
 
     private android.animation.ValueAnimator boardGlide;
 
-    /** Scrolls the board by dx over duration ms with an ease-out quintic; a touch on the board stops it. */
+    /** Scrolls the board by dx over duration ms with an ease-out cubic; a touch on the board stops it. */
     private void glideBoardBy(int dx, int duration) {
         if (boardGlide != null) boardGlide.cancel();
         boardRecycler.stopScroll();
         final int[] done = {0};
         boardGlide = android.animation.ValueAnimator.ofFloat(0f, 1f);
         boardGlide.setDuration(duration);
-        boardGlide.setInterpolator(ListSnapHelper.EASE_OUT_QUINT);
+        boardGlide.setInterpolator(ListSnapHelper.EASE_OUT_CUBIC);
         boardGlide.addUpdateListener(a -> {
             int to = Math.round(dx * (float) a.getAnimatedValue());
             boardRecycler.scrollBy(to - done[0], 0);
@@ -1852,7 +1852,7 @@ public final class MainActivity extends Activity
         currentListIndex = index;
         saveActiveListForCurrentCategory();
         if (!isTabletMode()) {
-            // The board glides straight to the tapped tab's list, 300ms plus 45ms a list up to 440ms, easing out
+            // The board glides straight to the tapped tab's list, 360ms plus 50ms a list up to 500ms, easing out
             // (list-navigation.js show), instead of passing each list between.
             snapHelper.clearDrag();
             int first = boardLayoutManager.findFirstVisibleItemPosition();
@@ -1864,12 +1864,12 @@ public final class MainActivity extends Activity
             }
             int dx = (index - first) * width + firstView.getLeft();
             int pages = Math.round(Math.abs(dx) / (float) width);
-            int duration = Math.min(440, 300 + 45 * Math.abs(dx) / width);
+            int duration = Math.min(500, 360 + 50 * Math.abs(dx) / width);
             if (pages > 3) {
                 // Far lists: start a page short of the target so the glide stays quick.
                 int from = index > first ? index - 1 : index + 1;
                 boardLayoutManager.scrollToPositionWithOffset(from, 0);
-                boardRecycler.post(() -> glideBoardBy((index - from) * width, 440));
+                boardRecycler.post(() -> glideBoardBy((index - from) * width, 500));
                 return;
             }
             glideBoardBy(dx, duration);
@@ -2468,10 +2468,12 @@ public final class MainActivity extends Activity
         }
         String categoryId = categoryIdOfList(listId);
         if (categoryId != null && board != null && !categoryId.equals(board.optString("selectedId"))) onSelectCategory(categoryId);
-        TaskAndNoteScreens.showNewItemSheet(this, findCategoryNameForList(listId), list, false, this,
-                SharedTask.fromText(text), images, added -> {
+        TaskAndNoteScreens.showNewItemSheet(this, findCategoryNameForList(listId), list,
+                SharedTask.lastKindIsNote(this), this,
+                SharedTask.fromText(text), images, (added, asNote) -> {
                     if (added != null) {
                         SharedTask.rememberList(this, added);
+                        SharedTask.rememberKind(this, asNote);
                         if (board != null) {
                             ShareTargets.replace(this, orderedShareTargets(board, null));
                         }

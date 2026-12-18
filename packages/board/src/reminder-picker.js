@@ -40,8 +40,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
   const todayDate = () => localDate();
   const isPastReminder = (date, time = '') => reminderMoment(time ? { date, time } : { date }) <= new Date();
   const today = todayDate();
-  const defaultNewDate = isPastReminder(today) ? addDays(today, 1) : today;
-  const initialDate = reminder?.date ?? defaultNewDate;
+  const initialDate = reminder?.date ?? today;
   const draft = {
     date: initialDate,
     time: reminder?.time ?? '',

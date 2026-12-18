@@ -4974,7 +4974,7 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
   // With no list yet, a shared task offers a default one that is only created when the task is saved.
   let pendingList = null;
   // Add note opens the sheet for a new note. A saved note opens on its own page instead.
-  const noteDraft = addButton?.dataset.kind === 'note';
+  const noteDraft = addButton?.dataset.kind === 'note' || prefill?.kind === 'note';
   if (card && isNote(list?.tasks.find(item => item.id === card.dataset.task))) return false;
   if (!list && prefill) list = pendingList = { id: uid(), name: t.defaultList, tasks: [] };
   if (!list) return false;
@@ -5132,7 +5132,7 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
         // The move itself was announced when it happened.
         toasts.show({ message: p.taskMovedToCategory(movedList.name, state.categories.find(cat => cat.id === categoryId).name), timed: true, wrap: true });
       }
-      onClosed?.(addedTo ? { listId: addedTo.id, listName: addedTo.name } : null);
+      onClosed?.(addedTo ? { listId: addedTo.id, listName: addedTo.name, kind: addedNote ? 'note' : 'task' } : null);
     },
   });
   activeTaskScreen = { ...screen, taskId, trackHistoryAfterBack: historyBackPending && !fromHistory };
@@ -8324,11 +8324,14 @@ function showSharedTask(text, finishShare, { listId: pickedListId, images: files
   const destination = state.categories.find(category => category.lists.some(list => list.id === listId))
     ?? (current()?.lists.length ? current() : state.categories.find(category => category.lists.length));
   if (destination && destination.id !== state.selectedId) selectCategory(destination.id);
-  const prefill = { ...sharedTask(text), listId, images: files };
+  const prefill = { ...sharedTask(text), listId, images: files, kind: lastShareKind() };
   if (!openTaskScreen(null, {
     prefill,
     onClosed(added) {
-      if (added) rememberShareList(added.listId);
+      if (added) {
+        rememberShareList(added.listId);
+        rememberShareKind(added.kind);
+      }
       finishShare(added);
     },
   })) finishShare(null);
@@ -8346,6 +8349,14 @@ function rememberShareList(listId) {
   const recent = [listId, ...recentShareLists().filter(id => id !== listId)].slice(0, 8);
   try { storage.setItem('noticas.share-lists', JSON.stringify(recent)); } catch { /* Keep the previous order. */ }
   updateShareTargets(state);
+}
+function lastShareKind() {
+  try {
+    return storage.getItem('noticas.share-kind') === 'note' ? 'note' : 'task';
+  } catch { return 'task'; }
+}
+function rememberShareKind(kind) {
+  try { storage.setItem('noticas.share-kind', kind === 'note' ? 'note' : 'task'); } catch { /* Keep the previous kind. */ }
 }
 function updateShareTargets(workspace) {
   if (!android) return;

@@ -1740,11 +1740,11 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             if (!primary.isEmpty()) {
                 h.title.setVisibility(View.VISIBLE);
                 h.title.setTypeface(fonts.regular);
-                h.title.setTextSize(TypedValue.COMPLEX_UNIT_SP, row.isSubtask ? 14 : 15);
+                h.title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
                 h.title.setText(Links.linkify(ctx, primary, h.title.getTextSize(), palette.foreground));
                 android.graphics.Paint.FontMetrics fm = h.title.getPaint().getFontMetrics();
                 float content = fm.descent - fm.ascent;
-                float pitch = Math.max(UiStyle.dp(ctx, row.isSubtask ? 20 : 22), content);
+                float pitch = Math.max(UiStyle.dp(ctx, 22), content);
                 h.title.setLineSpacing(pitch - content, 1f);
                 int colTop = Math.max(0, Math.round(UiStyle.dp(ctx, row.isSubtask ? 19 : 22) - content / 2f));
                 int colBot = UiStyle.dp(ctx, row.isSubtask ? 6 : 10);

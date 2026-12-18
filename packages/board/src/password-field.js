@@ -34,8 +34,12 @@ export function newPasswordFields({ id, label = t.password, name = 'password' })
 export function passwordMismatch(fields, name = 'password') {
   const confirmation = fields[`${name}Confirm`];
   const mismatch = fields[name].value !== confirmation.value;
-  if (mismatch) confirmation.setAttribute('aria-invalid', 'true');
-  else confirmation.removeAttribute('aria-invalid');
+  if (mismatch) {
+    confirmation.setAttribute('aria-invalid', 'true');
+    confirmation.focus();
+  } else {
+    confirmation.removeAttribute('aria-invalid');
+  }
   return mismatch ? t.passwordMismatch : '';
 }
 
@@ -49,8 +53,27 @@ export function prepareAccountForm(form) {
   for (const toggle of form.querySelectorAll('.password-toggle')) bindToggle(form, toggle);
   for (const input of form.querySelectorAll('.password-field>input[minlength]')) bindLengthHint(form, input);
   for (const hint of form.querySelectorAll('.password-match')) bindMatchHint(form, hint);
+  for (const input of form.querySelectorAll('input[autocomplete="one-time-code"]')) bindCodePaste(input);
   form.addEventListener('input', event => {
     if (event.target instanceof HTMLInputElement) event.target.removeAttribute('aria-invalid');
+  });
+}
+
+// Strip whitespace when pasting an emailed code so surrounding spaces don't get truncated by maxlength.
+function bindCodePaste(input) {
+  input.addEventListener('paste', event => {
+    const pasted = event.clipboardData?.getData('text');
+    if (!pasted || !/\s/.test(pasted)) return;
+    event.preventDefault();
+    const cleaned = pasted.replace(/\s+/g, '');
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? input.value.length;
+    const limit = input.maxLength > 0 ? input.maxLength : Infinity;
+    const next = (input.value.slice(0, start) + cleaned + input.value.slice(end)).slice(0, limit);
+    input.value = next;
+    const cursor = Math.min(start + cleaned.length, next.length);
+    input.setSelectionRange(cursor, cursor);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
 
@@ -94,12 +117,22 @@ export function fieldProblem(form) {
     field.focus();
     return message;
   }
+  for (const field of form.querySelectorAll(checkedFields)) {
+    if (!field.name.endsWith('Confirm')) continue;
+    const primary = form.elements[field.name.slice(0, -'Confirm'.length)];
+    if (primary instanceof HTMLInputElement && primary.value !== field.value) {
+      field.setAttribute('aria-invalid', 'true');
+      field.focus();
+      return t.passwordMismatch;
+    }
+  }
   return '';
 }
 
 function problemWith(field) {
   const isPassword = Boolean(field.closest('.password-field'));
-  const value = isPassword ? field.value : field.value.trim();
+  const isCode = field.autocomplete === 'one-time-code';
+  const value = isPassword ? field.value : isCode ? field.value.replace(/\s+/g, '') : field.value.trim();
   if (!value) {
     if (!field.required) return '';
     if (field.type === 'email') return t.emailRequired;
@@ -107,7 +140,7 @@ function problemWith(field) {
     return field.name.endsWith('Confirm') ? t.confirmPasswordRequired : t.passwordRequired;
   }
   if (field.type === 'email' && field.validity.typeMismatch) return t.emailInvalid;
-  if (field.validity.patternMismatch) return t.codeInvalid;
+  if (field.pattern && !new RegExp(`^(?:${field.pattern})$`).test(value)) return t.codeInvalid;
   if (field.minLength > 0 && characters(value) < field.minLength) return p.passwordTooShort(characters(value), field.minLength);
   return '';
 }

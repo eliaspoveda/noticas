@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  accountPublicKey, claimAccountCredentials, hasPasswordKey, holdsCredentials, newAccountCredentials, unlockPasswordKey,
+  accountPublicKey, accountSigningPublicKey, claimAccountCredentials, hasPasswordKey, holdsCredentials, newAccountCredentials,
+  unlockAccountSigningKey, unlockPasswordKey,
 } from '../src/account-keys.js';
 import { newSigningKeyPair, newWorkspaceKey } from '../src/core.js';
 import { claimAccount } from '../src/sign-up-claim.js';
@@ -66,13 +67,16 @@ for (const clearing of [true, false]) {
     const auth = authServer(first, { clearing });
     const { user, wrappingKey } = await claimAccount(auth, { email, password: mine });
     assert.notEqual(auth.account.password, first.password);
-    assert.ok(await unlockPasswordKey(user, wrappingKey));
+    const workspaceKey = await unlockPasswordKey(user, wrappingKey);
+    assert.ok(workspaceKey);
     assert.ok(accountPublicKey(user));
     assert.notEqual(accountPublicKey(user), first.data.noticas_public_key);
     assert.notEqual(user.user_metadata.noticas_private_key, first.data.noticas_private_key);
-    for (const field of ['noticas_name', 'noticas_signing_public_key', 'noticas_signing_private_key']) {
-      assert.equal(field in auth.account.user_metadata, false, field);
-    }
+    assert.ok(accountSigningPublicKey(user));
+    assert.notEqual(accountSigningPublicKey(user), first.data.noticas_signing_public_key);
+    assert.notEqual(user.user_metadata.noticas_signing_private_key, first.data.noticas_signing_private_key);
+    assert.equal((await unlockAccountSigningKey(user, workspaceKey)).type, 'private');
+    assert.equal('noticas_name' in auth.account.user_metadata, false, 'noticas_name');
     // What isn't Noticas's stays.
     assert.equal(auth.account.user_metadata.email_verified, true);
     // The earlier wrapping key opens nothing on the account any more.

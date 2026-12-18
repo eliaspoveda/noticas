@@ -75,6 +75,10 @@ export function createRealtimeWake({
     try {
       if (typeof client?.removeChannel === 'function') void client.removeChannel(active);
       else if (typeof active.unsubscribe === 'function') void active.unsubscribe();
+      const remaining = typeof client?.getChannels === 'function' ? client.getChannels().length : 0;
+      if (remaining === 0 && typeof client?.realtime?.disconnect === 'function') {
+        void client.realtime.disconnect();
+      }
     } catch { /* Closing a channel is best-effort. */ }
   }
 

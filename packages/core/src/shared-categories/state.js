@@ -31,6 +31,7 @@
  * @property {Map<string, number>} unshareTried When each category unshare was last tried.
  * @property {number} offersAsked
  * @property {any} offerRound
+ * @property {{ at: number, promise: Promise<any> } | null} membersCache
  * @property {boolean} stopped
  *
  * @typedef {{
@@ -90,7 +91,7 @@
  *   settle: (categoryId: string) => Promise<boolean>,
  *   people: (categoryId: string) => Promise<any[]>,
  *   remove: (categoryId: string, memberId: string) => Promise<void>,
- *   offers: () => Promise<any[]>,
+ *   offers: (options?: { allowCached?: boolean }) => Promise<any[]>,
  *   accept: (offer: any) => Promise<string>,
  *   decline: (offer: any) => Promise<void>,
  *   putOnBoard: (categoryId: string, told?: boolean) => Promise<void>,
@@ -133,6 +134,7 @@ export function createSharedCategoriesState() {
     unshareTried: new Map(),
     offersAsked: -Infinity,
     offerRound: null,
+    membersCache: null,
     stopped: false,
   };
 }

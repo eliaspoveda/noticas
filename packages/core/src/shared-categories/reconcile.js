@@ -257,8 +257,22 @@ export function createCategoryReconcile(ctx) {
   // else's, after the person said yes before the owner's device gave them the key, and one of this account's own
   // whose pointer the workspace lost.
   async function rebuild() {
-    const { data, error } = await client.from('noticas_category_members').select('category_id,epoch,role,wrapped_key,signature,accepted_at').eq('user_id', owner);
-    if (error) return;
+    let data;
+    const cached = state.membersCache;
+    if (cached && now() - cached.at < 10_000) {
+      try { data = await cached.promise; } catch { return; }
+    } else {
+      const promise = ctx.ask(
+        client.from('noticas_category_members')
+          .select('category_id,epoch,role,wrapped_key,signature,accepted_at,expires_at')
+          .eq('user_id', owner),
+      ).catch(error => {
+        if (state.membersCache?.promise === promise) state.membersCache = null;
+        throw error;
+      });
+      state.membersCache = { at: now(), promise };
+      try { data = await promise; } catch { return; }
+    }
     for (const row of data ?? []) {
       if (!row.accepted_at || busy.has(row.category_id) || categoryOf(sync.workspace, row.category_id)) continue;
       if (row.role === 'owner') await rebuildPointer(row).catch(() => {});

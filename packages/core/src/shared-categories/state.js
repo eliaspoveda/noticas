@@ -43,7 +43,7 @@
  *   fetchRow: (categoryId: string) => Promise<any>,
  *   fetchRows: (categoryId: string) => Promise<Map<string, any>>,
  *   openGrant: (categoryId: string, epoch: number, pin: any, context: any) => Promise<any>,
- *   refresh: (categoryId: string, context?: any, options?: { show?: boolean }) => Promise<boolean>,
+ *   refresh: (categoryId: string, context?: any, options?: { show?: boolean, useHead?: boolean }) => Promise<boolean>,
  *   commit: (categoryId: string, change: (content: any) => any, context?: any) => Promise<any>,
  *   saveAgain: (categoryId: string, listId: string) => void,
  *   listKey: (categoryId: string, listId: string, epoch: number) => Promise<any>,

@@ -48,6 +48,9 @@ export function createCategorySync(ctx) {
         entry.content = readSharedCategory(saved.content);
         entry.rows = new Map(Object.entries(saved.rows ?? {}));
         entry.role = saved.role ?? null;
+        entry.revision = typeof saved.revision === 'string' ? saved.revision : null;
+        entry.epoch = Number.isSafeInteger(saved.epoch) ? saved.epoch : 0;
+        entry.generation = Number.isSafeInteger(saved.generation) ? saved.generation : 0;
         entry.status = 'stored';
         tell();
       }).catch(() => {});
@@ -64,6 +67,7 @@ export function createCategorySync(ctx) {
       const held = new Set([...entry.content.lists, ...entry.content.deleted].map(each => each.id));
       return {
         content: entry.content, rows: Object.fromEntries(entry.rows ?? []), role: entry.role,
+        revision: entry.revision, epoch: entry.epoch, generation: entry.generation,
         kept: Object.fromEntries([...entry.kept].filter(([listId]) => held.has(listId))),
       };
     };
@@ -77,6 +81,41 @@ export function createCategorySync(ctx) {
       }
       if (stamp) entry.stamp = stamp;
     }).catch(() => {});
+  }
+
+  async function fetchCategoryHeads() {
+    const { data, error } = await client.from('noticas_shared_categories')
+      .select('id,owner_id,epoch,revision,rotation_due');
+    if (error) throw error;
+    return new Map((data ?? []).map(row => [row.id, row]));
+  }
+
+  async function categoryHeads(context) {
+    const round = context?.round;
+    if (round?.syncHeads?.sharedCategories) return round.syncHeads.sharedCategories;
+    if (!round) return fetchCategoryHeads();
+    round.categoryHeads ??= fetchCategoryHeads();
+    return round.categoryHeads;
+  }
+
+  async function fetchListHeads() {
+    const { data, error } = await client.from('noticas_shared_lists')
+      .select('id,owner_id,epoch,revision,rotation_due,category_id,deleted_at');
+    if (error) throw error;
+    return new Map((data ?? []).map(row => [row.id, row]));
+  }
+
+  async function listRowsFromRound(categoryId, context) {
+    const round = context?.round;
+    if (!round) return fetchRows(categoryId);
+    const rows = round.syncHeads?.sharedLists ?? await (round.listHeads ??= fetchListHeads());
+    const result = new Map();
+    for (const [id, row] of rows) {
+      if (row.category_id === categoryId) {
+        result.set(id, { epoch: row.epoch, revision: row.revision, deleted_at: row.deleted_at ?? null });
+      }
+    }
+    return result;
   }
 
   async function fetchRow(categoryId) {
@@ -114,12 +153,34 @@ export function createCategorySync(ctx) {
   }
 
   // Reads a category's row and takes up what changed. Returns false when the category is gone for this account.
-  async function refresh(categoryId, context, { show = true } = {}) {
+  // When `useHead` is true (routine sync rounds), checks the lightweight head first and skips downloading
+  // ciphertext and the member grant when nothing moved.
+  async function refresh(categoryId, context, { show = true, useHead = false } = {}) {
     const entry = entryOf(categoryId);
     await entry.loaded;
+    const pin = pinsOf(categoryId);
+    if (useHead) {
+      const head = (await categoryHeads(context)).get(categoryId);
+      if (!head) return false;
+      if (!pin) return true;
+      if (head.owner_id !== pin.owner || head.epoch < pin.epoch) {
+        entry.status = 'unavailable';
+        tell();
+        return true;
+      }
+      if (entry.content && entry.revision === head.revision && entry.epoch === head.epoch && entry.role) {
+        const nextRows = await listRowsFromRound(categoryId, context);
+        const rowsChanged = !same(Object.fromEntries(entry.rows ?? []), Object.fromEntries(nextRows));
+        entry.rows = nextRows;
+        entry.due = Boolean(head.rotation_due);
+        entry.status = 'ready';
+        if (rowsChanged) persist(categoryId);
+        if (show) ctx.reconcile(categoryId);
+        return true;
+      }
+    }
     const row = await fetchRow(categoryId);
     if (!row) return false;
-    const pin = pinsOf(categoryId);
     if (!pin) return true;
     if (row.owner_id !== pin.owner || row.epoch < pin.epoch) {
       entry.status = 'unavailable';
@@ -137,7 +198,7 @@ export function createCategorySync(ctx) {
         { categoryId, revision: row.revision, epoch: row.epoch, ciphertext: row.ciphertext }, pin.epoch);
       Object.assign(entry, { content: readSharedCategory(content), revision: row.revision, generation });
     }
-    entry.rows = await fetchRows(categoryId);
+    entry.rows = useHead ? await listRowsFromRound(categoryId, context) : await fetchRows(categoryId);
     entry.due = Boolean(row.rotation_due);
     entry.status = 'ready';
     persist(categoryId);

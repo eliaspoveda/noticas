@@ -318,6 +318,19 @@ pub(crate) fn hydrate_and_sync_shared_with_confirmed(
     snapshot: &LocalSharedSnapshot,
     now: i64,
 ) -> (bool, HashSet<String>) {
+    hydrate_and_sync_shared_with_heads(session, store, snapshot, now, None)
+}
+
+pub(crate) fn hydrate_and_sync_shared_with_heads(
+    session: &ShareSession<'_>,
+    store: &mut LocalStore,
+    snapshot: &LocalSharedSnapshot,
+    now: i64,
+    prefetched: Option<(
+        HashMap<String, SharedCategoryRow>,
+        HashMap<String, SharedListRow>,
+    )>,
+) -> (bool, HashSet<String>) {
     let Ok(keys) = open_account_key_bundle(session.acc, session.ws_key) else {
         return (false, HashSet::new());
     };
@@ -331,11 +344,64 @@ pub(crate) fn hydrate_and_sync_shared_with_confirmed(
         now,
     };
 
+    let sc_ids: Vec<String> = store
+        .workspace
+        .categories
+        .iter()
+        .filter_map(|c| c.shared_category_id.clone())
+        .collect();
+    let has_shared_cats = !sc_ids.is_empty();
+    let has_shared_lists = store
+        .workspace
+        .categories
+        .iter()
+        .any(|c| c.lists.iter().any(|l| l.shared_id.is_some()));
+
+    let (cat_heads, list_heads) = match prefetched {
+        Some((ch, lh)) => (Some(ch), Some(lh)),
+        None => {
+            let ch = if has_shared_cats {
+                let q = format!(
+                    "/rest/v1/noticas_shared_categories?id=in.({})&select=id,owner_id,epoch,revision,rotation_due",
+                    sc_ids.join(",")
+                );
+                ctx.client
+                    .rest_get(ctx.token, &q)
+                    .ok()
+                    .and_then(SharedCategoryRow::vec_from_value)
+                    .map(|rows| {
+                        rows.into_iter()
+                            .filter_map(|r| Some((r.id.clone()?, r)))
+                            .collect::<HashMap<String, SharedCategoryRow>>()
+                    })
+            } else {
+                None
+            };
+            let lh = if has_shared_cats || has_shared_lists {
+                ctx.client
+                    .rest_get(
+                        ctx.token,
+                        "/rest/v1/noticas_shared_lists?select=id,owner_id,epoch,revision,rotation_due,category_id,deleted_at",
+                    )
+                    .ok()
+                    .and_then(SharedListRow::vec_from_value)
+                    .map(|rows| {
+                        rows.into_iter()
+                            .filter_map(|r| Some((r.id.clone()?, r)))
+                            .collect::<HashMap<String, SharedListRow>>()
+                    })
+            } else {
+                None
+            };
+            (ch, lh)
+        }
+    };
+
     // Pass 1: Hydrate and propagate edits for shared categories
-    let cat_state = hydrate_shared_categories(&ctx, store, snapshot);
+    let cat_state = hydrate_shared_categories(&ctx, store, snapshot, &cat_heads, &list_heads);
 
     // Pass 2: Fetch list directory & hydrate/3-way-merge all shared lists
-    let list_state = hydrate_shared_lists(&ctx, store, snapshot, &cat_state);
+    let list_state = hydrate_shared_lists(&ctx, store, snapshot, &cat_state, list_heads);
 
     // Pass 3: Reconcile trash, overflow/beside lists, gone lists/categories, and key rotations
     reconcile_hydration_outcomes(&ctx.remote(), store, cat_state, list_state)
@@ -367,10 +433,51 @@ struct CategoryRowState {
     clean: Value,
 }
 
+fn category_has_local_edits(
+    cached: &Value,
+    local: Option<&LocalCategorySnapshot>,
+) -> bool {
+    let Some((loc_name, loc_icon, loc_order, new_own_lists)) = local else {
+        return false;
+    };
+    if !new_own_lists.is_empty() {
+        return true;
+    }
+    let prev_name = cached.get("name").and_then(|v| v.as_str());
+    if prev_name.is_some() && prev_name != Some(loc_name.as_str()) {
+        return true;
+    }
+    let prev_icon = cached.get("icon").and_then(|v| v.as_str());
+    if prev_icon != loc_icon.as_deref() && (prev_icon.is_some() || loc_icon.is_some()) {
+        return true;
+    }
+    let prev_order: Vec<&str> = cached
+        .get("lists")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|e| e.get("id").and_then(|v| v.as_str()))
+                .collect()
+        })
+        .unwrap_or_default();
+    if !prev_order.is_empty() && loc_order.len() == prev_order.len() {
+        let same_order = loc_order
+            .iter()
+            .zip(prev_order.iter())
+            .all(|(a, b)| a.as_str() == *b);
+        if !same_order {
+            return true;
+        }
+    }
+    false
+}
+
 fn hydrate_shared_categories(
     ctx: &ShareCtx<'_>,
     store: &mut LocalStore,
     snapshot: &LocalSharedSnapshot,
+    cat_heads: &Option<HashMap<String, SharedCategoryRow>>,
+    list_heads: &Option<HashMap<String, SharedListRow>>,
 ) -> CategoryHydrationState {
     let mut state = CategoryHydrationState {
         cat_list_keys: HashMap::new(),
@@ -387,7 +494,15 @@ fn hydrate_shared_categories(
         .collect();
 
     for sc_id in sc_ids {
-        hydrate_single_shared_category(ctx, store, snapshot, &sc_id, &mut state);
+        hydrate_single_shared_category(
+            ctx,
+            store,
+            snapshot,
+            &sc_id,
+            cat_heads,
+            list_heads,
+            &mut state,
+        );
     }
     state
 }
@@ -397,6 +512,8 @@ fn hydrate_single_shared_category(
     store: &mut LocalStore,
     snapshot: &LocalSharedSnapshot,
     sc_id: &str,
+    cat_heads: &Option<HashMap<String, SharedCategoryRow>>,
+    list_heads: &Option<HashMap<String, SharedListRow>>,
     state: &mut CategoryHydrationState,
 ) {
     let acc = ctx.acc;
@@ -414,6 +531,68 @@ fn hydrate_single_shared_category(
     let Some(mut pin) = cat_pin(&store.workspace.categories[cat_idx]) else {
         return;
     };
+
+    // Fast path: when heads-only check says nothing moved on the server and there are no local category edits,
+    // reuse the cached decrypted category content without fetching ciphertext or member grants.
+    if let Some(heads) = cat_heads {
+        let Some(head) = heads.get(sc_id) else {
+            state.gone_categories.push(sc_id.to_string());
+            return;
+        };
+        let head_epoch = head.epoch.unwrap_or(1);
+        let head_rev = head.revision.as_deref().unwrap_or("");
+        if pin.owner == acc.id {
+            let removed = removing_ids(&pin);
+            let due = head.is_rotation_due() || !removed.is_empty();
+            if due && rotation_may_run(sc_id, now) {
+                state.category_rotations.push((sc_id.to_string(), removed));
+            }
+        }
+        if head.owner_id.as_deref() == Some(pin.owner.as_str())
+            && head_epoch >= pin.epoch
+            && !head_rev.is_empty()
+        {
+            if let (Some(cached), Some(lh)) = (store.shared_categories.get(sc_id).cloned(), list_heads)
+            {
+                let cached_rev = cached.get("_rev").and_then(|v| v.as_str()).unwrap_or("");
+                let cached_epoch = cached.get("_epoch").and_then(|v| v.as_i64()).unwrap_or(0);
+                if cached_rev == head_rev
+                    && cached_epoch == head_epoch
+                    && !category_has_local_edits(&cached, snapshot.categories.get(sc_id))
+                {
+                    let cat_rows: HashMap<String, bool> = lh
+                        .iter()
+                        .filter(|(_, r)| r.category_id.as_deref() == Some(sc_id))
+                        .map(|(id, r)| (id.clone(), r.is_deleted()))
+                        .collect();
+                    state.cat_epochs.insert(sc_id.to_string(), head_epoch);
+                    let meta = CategoryMeta {
+                        cat_idx,
+                        sc_id,
+                        owner: &pin.owner,
+                        skey: &pin.signing_key,
+                    };
+                    let row = CategoryRowState {
+                        cat_rows_ok: true,
+                        cat_rows,
+                        ckey: Zeroizing::new([0u8; 32]),
+                        epoch: head_epoch,
+                        floor: pin.epoch,
+                        rev: head_rev.to_string(),
+                        gen: 1,
+                        clean: cached,
+                    };
+                    let edit_res = CategoryEditResult {
+                        had_cat_edits: false,
+                        cat_save_failed: false,
+                        nl007_orig_ids: HashSet::new(),
+                    };
+                    reconcile_category_pointers(store, &meta, &row, &edit_res, now, state);
+                    return;
+                }
+            }
+        }
+    }
     let crow_q = format!(
         "/rest/v1/noticas_shared_categories?id=eq.{sc_id}&select=id,owner_id,epoch,revision,generation,ciphertext,rotation_due"
     );
@@ -906,7 +1085,12 @@ fn reconcile_category_pointers(
         .collect();
 
     if !cat_save_failed || !had_cat_edits {
-        store.shared_categories.insert(sc_id.to_string(), clean.clone());
+        let mut cached = clean.clone();
+        if let Some(obj) = cached.as_object_mut() {
+            obj.insert("_rev".to_string(), Value::String(row.rev.clone()));
+            obj.insert("_epoch".to_string(), json!(row.epoch));
+        }
+        store.shared_categories.insert(sc_id.to_string(), cached);
     }
     let mut aside_lists: Vec<List> = Vec::new();
     {
@@ -1056,6 +1240,7 @@ fn hydrate_shared_lists(
     store: &mut LocalStore,
     snapshot: &LocalSharedSnapshot,
     cat_state: &CategoryHydrationState,
+    heads: Option<HashMap<String, SharedListRow>>,
 ) -> ListHydrationState {
     let mut state = ListHydrationState {
         needs_rotation_after_handover: Vec::new(),
@@ -1067,23 +1252,6 @@ fn hydrate_shared_lists(
         confirmed_lists: HashSet::new(),
         workspace_dirty: false,
     };
-
-    // One look at every shared list this account can open: its owner, key epoch, revision and whether its key is
-    // due for a change, without contents (shared-lists.js fetchHeads). A list's contents are read only when its
-    // revision or epoch moved, or this device has changes to send. Unanswered, each list is read on its own.
-    let heads: Option<HashMap<String, SharedListRow>> = ctx
-        .client
-        .rest_get(
-            ctx.token,
-            "/rest/v1/noticas_shared_lists?select=id,owner_id,epoch,revision,rotation_due",
-        )
-        .ok()
-        .and_then(SharedListRow::vec_from_value)
-        .map(|rows| {
-            rows.into_iter()
-                .filter_map(|r| Some((r.id.clone()?, r)))
-                .collect()
-        });
 
     let env = ListHydrationEnv {
         snapshot,

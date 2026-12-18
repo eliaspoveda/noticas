@@ -100,20 +100,25 @@ export function createSharedListsProjection(ctx) {
   }
 
   // Every list this account can read, without its contents, once for each round of checks.
-  async function fetchHeads() {
+  async function fetchHeads(round, fresh = false) {
     const at = ++state.fetches;
-    const { data, error } = await client.from('noticas_shared_lists').select('id,owner_id,epoch,revision,rotation_due');
+    if (!fresh && round?.syncHeads?.sharedLists) return { at, rows: round.syncHeads.sharedLists };
+    if (!fresh && round?.listHeads) return { at, rows: await round.listHeads };
+    const { data, error } = await client.from('noticas_shared_lists')
+      .select('id,owner_id,epoch,revision,rotation_due,category_id,deleted_at');
     if (error) throw error;
-    return { at, rows: new Map(data.map(row => [row.id, row])) };
+    const rows = new Map(data.map(row => [row.id, row]));
+    if (round) round.listHeads = Promise.resolve(rows);
+    return { at, rows };
   }
 
   async function heads(context, entry, sharedId) {
     const round = context?.round ?? {};
-    if (!rounds.has(round)) rounds.set(round, fetchHeads());
+    if (!rounds.has(round)) rounds.set(round, fetchHeads(round));
     let fetched = await rounds.get(round);
     // A list set up after the rows were fetched is not taken for one that is gone.
     if (!fetched.rows.has(sharedId) && entry.opened >= fetched.at) {
-      rounds.set(round, fetchHeads());
+      rounds.set(round, fetchHeads(round, true));
       fetched = await rounds.get(round);
     }
     return fetched.rows;

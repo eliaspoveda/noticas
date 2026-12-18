@@ -29,6 +29,7 @@ import org.json.JSONObject;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
@@ -69,7 +70,15 @@ final class ReminderPickerDialog {
             boolean weekStartsMonday, boolean is24Hour, boolean haptics,
             ThemePalette palette, UiStyle.Fonts fonts, String hint,
             Consumer<JSONObject> onResult) {
-        LocalDate initialDate = LocalDate.now();
+        LocalDate initialToday = LocalDate.now();
+        java.util.function.BiPredicate<LocalDate, String> isPastReminder = (date, time) -> {
+            LocalTime t = LocalTime.of(9, 0);
+            if (time != null && !time.isEmpty()) {
+                try { t = LocalTime.parse(time); } catch (RuntimeException ignored) {}
+            }
+            return !LocalDateTime.of(date, t).isAfter(LocalDateTime.now());
+        };
+        LocalDate initialDate = isPastReminder.test(initialToday, "") ? initialToday.plusDays(1) : initialToday;
         String initialTime = "";
         JSONObject initialRepeat = null;
         if (initialReminder != null) {
@@ -80,7 +89,7 @@ final class ReminderPickerDialog {
         }
 
         final LocalDate[] selectedDate = {initialDate};
-        final YearMonth[] shownMonth = {YearMonth.from(initialDate)};
+        final YearMonth[] shownMonth = {YearMonth.from(initialDate.isBefore(initialToday) ? initialToday : initialDate)};
         final String[] selectedTime = {initialTime};
         final JSONObject[] selectedRepeat = {initialRepeat};
         final boolean hasInitial = initialReminder != null;
@@ -133,12 +142,21 @@ final class ReminderPickerDialog {
             monthTitle.setTextColor(palette.foreground);
             monthHdr.addView(monthTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-            NoticasIcons.IconView prevM = new NoticasIcons.IconView(ctx, "chevron-left", 20f, palette.muted);
+            LocalDate today = LocalDate.now();
+            YearMonth currentMonth = YearMonth.from(today);
+            if (shownMonth[0].isBefore(currentMonth)) shownMonth[0] = currentMonth;
+            boolean canPrevMonth = shownMonth[0].isAfter(currentMonth);
+
+            NoticasIcons.IconView prevM = new NoticasIcons.IconView(ctx, "chevron-left", 20f, canPrevMonth ? palette.muted : palette.subtle);
             prevM.setContentDescription("Previous month");
-            prevM.setOnClickListener(v -> {
-                shownMonth[0] = shownMonth[0].minusMonths(1);
-                showDateView[0].run();
-            });
+            prevM.setEnabled(canPrevMonth);
+            prevM.setAlpha(canPrevMonth ? 1f : 0.4f);
+            if (canPrevMonth) {
+                prevM.setOnClickListener(v -> {
+                    shownMonth[0] = shownMonth[0].minusMonths(1);
+                    showDateView[0].run();
+                });
+            }
             monthHdr.addView(prevM, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 40), UiStyle.dp(ctx, 40)));
 
             NoticasIcons.IconView nextM = new NoticasIcons.IconView(ctx, "chevron-right", 20f, palette.muted);
@@ -176,13 +194,13 @@ final class ReminderPickerDialog {
             int dow = firstOfMonth.getDayOfWeek().getValue(); // 1=Mon..7=Sun
             int lead = weekStartsMonday ? (dow - 1) : (dow % 7);
             LocalDate cursor = firstOfMonth.minusDays(lead);
-            LocalDate today = LocalDate.now();
             int totalCells = lead + shownMonth[0].lengthOfMonth();
             int rows = totalCells > 35 ? 6 : 5;
 
             for (int c = 0; c < rows * 7; c++) {
                 final LocalDate cellDate = cursor;
                 boolean inMonth = YearMonth.from(cellDate).equals(shownMonth[0]);
+                boolean isPast = cellDate.isBefore(today);
                 boolean isSel = cellDate.equals(selectedDate[0]);
                 boolean isToday = cellDate.equals(today);
 
@@ -197,19 +215,26 @@ final class ReminderPickerDialog {
                 if (isSel) {
                     dayTv.setBackgroundColor(palette.primaryFill);
                     dayTv.setTextColor(palette.primaryInk);
+                } else if (isPast) {
+                    dayTv.setTextColor(palette.subtle);
+                    dayTv.setAlpha(0.45f);
                 } else {
                     dayTv.setTextColor(inMonth ? palette.foreground : palette.subtle);
                 }
-                dayTv.setOnClickListener(v -> {
-                    if (haptics) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                    selectedDate[0] = cellDate;
-                    shownMonth[0] = YearMonth.from(cellDate);
-                    if (selectedRepeat[0] != null) {
-                        try { selectedRepeat[0].put("start", cellDate.toString()); }
-                        catch (JSONException ignored) {}
-                    }
-                    showDateView[0].run();
-                });
+                if (!isPast) {
+                    dayTv.setOnClickListener(v -> {
+                        if (haptics) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                        selectedDate[0] = cellDate;
+                        shownMonth[0] = YearMonth.from(cellDate);
+                        if (selectedRepeat[0] != null) {
+                            try { selectedRepeat[0].put("start", cellDate.toString()); }
+                            catch (JSONException ignored) {}
+                        }
+                        showDateView[0].run();
+                    });
+                } else {
+                    dayTv.setEnabled(false);
+                }
 
                 GridLayout.LayoutParams glp = new GridLayout.LayoutParams();
                 glp.width = 0;
@@ -256,6 +281,16 @@ final class ReminderPickerDialog {
                 root.addView(hintTv, hlp);
             }
 
+            TextView dateError = new TextView(ctx);
+            dateError.setTypeface(fonts.regular);
+            dateError.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            dateError.setTextColor(palette.danger);
+            dateError.setVisibility(View.GONE);
+            LinearLayout.LayoutParams delp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            delp.topMargin = UiStyle.dp(ctx, 10);
+            root.addView(dateError, delp);
+
             // Footer
             LinearLayout footer = new LinearLayout(ctx);
             footer.setOrientation(LinearLayout.HORIZONTAL);
@@ -287,7 +322,14 @@ final class ReminderPickerDialog {
             doneBtn.setText("Done");
             UiStyle.stylePrimaryButton(doneBtn, ctx, palette, fonts);
             doneBtn.setMinWidth(UiStyle.dp(ctx, 84));
-            doneBtn.setOnClickListener(v -> commitAndClose.run());
+            doneBtn.setOnClickListener(v -> {
+                if (isPastReminder.test(selectedDate[0], selectedTime[0])) {
+                    dateError.setText("Choose a later time or a future date.");
+                    dateError.setVisibility(View.VISIBLE);
+                    return;
+                }
+                commitAndClose.run();
+            });
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             dlp.leftMargin = UiStyle.dp(ctx, 8);
@@ -308,8 +350,14 @@ final class ReminderPickerDialog {
                     initM = lt.getMinute();
                 } catch (RuntimeException ignored) {}
             } else if (selectedDate[0].equals(LocalDate.now())) {
-                initH = Math.min(23, LocalTime.now().getHour() + 1);
-                initM = 0;
+                LocalTime nowTime = LocalTime.now();
+                if (nowTime.getHour() < 23) {
+                    initH = nowTime.getHour() + 1;
+                    initM = 0;
+                } else {
+                    initH = 23;
+                    initM = Math.min(59, ((nowTime.getMinute() + 5) / 5) * 5);
+                }
             }
             final int[] hour24 = {initH};
             final int[] minute = {initM};
@@ -563,7 +611,13 @@ final class ReminderPickerDialog {
                         return;
                     }
                 }
-                selectedTime[0] = String.format(Locale.US, "%02d:%02d", hour24[0], minute[0]);
+                String candidateTime = String.format(Locale.US, "%02d:%02d", hour24[0], minute[0]);
+                if (!selectedDate[0].isAfter(LocalDate.now()) && isPastReminder.test(selectedDate[0], candidateTime)) {
+                    errTv[0].setText("Choose a time in the future.");
+                    errTv[0].setVisibility(View.VISIBLE);
+                    return;
+                }
+                selectedTime[0] = candidateTime;
                 showDateView[0].run();
             });
 
@@ -787,6 +841,7 @@ final class ReminderPickerDialog {
                 JSONObject rep = new JSONObject();
                 try {
                     if (every < 1 || every > 999) problem = "Repeat every 1 to 999.";
+                    else if (start[0].isBefore(LocalDate.now())) problem = "Choose a start date from today onwards.";
                     else {
                         rep.put("every", every).put("unit", unit[0]).put("start", start[0].toString());
                         if ("week".equals(unit[0])) {
@@ -820,6 +875,11 @@ final class ReminderPickerDialog {
                         LocalDate d = start[0].plusDays(k);
                         if (weekdays.contains(d.getDayOfWeek().getValue() % 7)) { first = d; break; }
                     }
+                }
+                if (isPastReminder.test(first, selectedTime[0])) {
+                    error.setText("Choose a later time or a future date.");
+                    error.setVisibility(View.VISIBLE);
+                    return;
                 }
                 try { rep.put("start", first.toString()); } catch (JSONException ignored) {}
                 selectedDate[0] = first;

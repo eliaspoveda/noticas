@@ -367,6 +367,7 @@ export function showImageViewer({ library, images, index = 0, remove = null, rep
     <header>
       <button type="button" class="icon-button" data-viewer="close" aria-label="${t.close}">${icon('close')}</button>
       <span class="image-viewer-count" aria-live="polite"></span>
+      <button type="button" class="image-viewer-action" data-viewer="download" aria-label="${t.downloadImage}" disabled>${icon('download')}<span>${t.imageDownloadShort}</span></button>
       ${replace ? `<button type="button" class="image-viewer-action" data-viewer="edit" aria-label="${t.editImage}">${icon('edit')}<span>${t.imageEditShort}</span></button>` : ''}
       ${remove ? `<button type="button" class="image-viewer-action" data-viewer="remove" aria-label="${t.removeImage}">${icon('trash')}<span>${t.imageRemoveShort}</span></button>` : ''}
     </header>
@@ -381,6 +382,7 @@ export function showImageViewer({ library, images, index = 0, remove = null, rep
   const count = /** @type {HTMLElement} */ (dialog.querySelector('.image-viewer-count'));
   const previous = /** @type {HTMLButtonElement} */ (dialog.querySelector('[data-viewer="previous"]'));
   const next = /** @type {HTMLButtonElement} */ (dialog.querySelector('[data-viewer="next"]'));
+  const downloadButton = /** @type {HTMLButtonElement | null} */ (dialog.querySelector('[data-viewer="download"]'));
   const editButton = /** @type {HTMLButtonElement | null} */ (dialog.querySelector('[data-viewer="edit"]'));
   const stage = /** @type {HTMLElement} */ (img.parentElement);
   let editing = false;
@@ -447,12 +449,14 @@ export function showImageViewer({ library, images, index = 0, remove = null, rep
     img.removeAttribute('src');
     img.hidden = true;
     resetZoom();
+    if (downloadButton) downloadButton.disabled = true;
     if (editButton) editButton.disabled = true;
     status.textContent = t.imageLoading;
     void library.url(image).then(url => {
       if (images[index] !== image || !dialog.open) return;
       status.textContent = url ? '' : t.imageUnavailable;
       if (!url) return;
+      if (downloadButton) downloadButton.disabled = false;
       if (editButton) editButton.disabled = false;
       img.src = url;
       img.hidden = false;
@@ -477,6 +481,18 @@ export function showImageViewer({ library, images, index = 0, remove = null, rep
     if (target && target.isConnected !== false) target.focus({ preventScroll: true });
   }
   const handle = { close };
+
+  function download() {
+    const image = images[index];
+    const url = img.getAttribute('src');
+    if (!image || !url) return;
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `noticas-${image.id.slice(0, 8)}.jpg`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+  }
 
   // Edits the shown picture over the viewer; saved, the edited copy takes the picture's place.
   async function edit() {
@@ -597,6 +613,7 @@ export function showImageViewer({ library, images, index = 0, remove = null, rep
     if (action === 'close') close();
     else if (action === 'previous') show(index - 1);
     else if (action === 'next') show(index + 1);
+    else if (action === 'download') download();
     else if (action === 'edit') void edit();
     else if (action === 'remove' && remove?.(images[index])) {
       images.splice(index, 1);
@@ -730,7 +747,7 @@ export function attachImageField({ field, scope, addButton: given = null, librar
     const index = slots.findIndex(slot => 'image' in slot && slot.image.id === image.id);
     const next = current.filter(item => item.id !== image.id);
     if (index < 0 || !change(next)) return false;
-    playSound('imageRemove');
+    playSound('delete');
     /** @type {Removed} */
     const removed = { image };
     slots[index] = { undo: removed };

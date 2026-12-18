@@ -97,6 +97,34 @@ public final class TaskAndNoteScreensTest {
     }
 
     @Test
+    public void drainAndShutdownLeavesQueuedWritesToFinishAfterItsWait() throws Exception {
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        AtomicInteger completed = new AtomicInteger(0);
+        java.util.concurrent.CountDownLatch slow = new java.util.concurrent.CountDownLatch(1);
+        pool.execute(() -> {
+            try {
+                slow.await();
+                completed.incrementAndGet();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        pool.execute(completed::incrementAndGet);
+        assertFalse(MainActivity.drainAndShutdown(pool, 20L));
+        slow.countDown();
+        assertTrue(pool.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS));
+        assertEquals(2, completed.get());
+    }
+
+    @Test
+    public void remindersFromAnOlderSaveNeverReplaceNewerOnes() {
+        assertTrue(Reminders.isNews("[1]", 5));
+        assertFalse("the same list again", Reminders.isNews("[1]", 6));
+        assertFalse("a late result from an older save", Reminders.isNews("[0]", 5));
+        assertTrue(Reminders.isNews("[2]", 7));
+    }
+
+    @Test
     public void bug23_manifestHandlesUiModeAndKeyboardWithoutRecreatingActivity() throws Exception {
         Path manifest = Paths.get("src/main/AndroidManifest.xml");
         if (!Files.exists(manifest)) {

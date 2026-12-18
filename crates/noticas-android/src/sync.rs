@@ -23,10 +23,12 @@ use noticas_core::model::{initial_state, split_board, stamp_version, List, Works
 use noticas_core::reminders::{now_unix_ms, reminder_moment_ms};
 use noticas_core::seeded::random_uuid;
 use noticas_core::workspace_merge::{merge_workspace, MergeChoice, MergeOutcome};
+use noticas_remote::{SharedCategoryRow, SharedListRow};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
+use std::sync::{Mutex, OnceLock};
 
 /// The person's answer to a sync conflict (sync.js resolve and resolveMerge): the version not kept, or both
 /// originals when changes were chosen one by one, stay as recovery copies on this device.
@@ -228,6 +230,71 @@ fn same_workspace_contents(a: &Workspace, b: &Workspace) -> bool {
     a.categories == b.categories && a.trash == b.trash && a.haptics == b.haptics
 }
 
+type SyncHeads = (
+    Option<String>,
+    HashMap<String, SharedCategoryRow>,
+    HashMap<String, SharedListRow>,
+);
+
+static SYNC_HEADS_UNSUPPORTED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+
+fn fetch_sync_heads(client: &SupabaseClient, token: &str) -> Result<Option<SyncHeads>, HttpError> {
+    let unsupported = SYNC_HEADS_UNSUPPORTED.get_or_init(|| Mutex::new(HashSet::new()));
+    if unsupported
+        .lock()
+        .map(|s| s.contains(&client.base_url))
+        .unwrap_or(false)
+    {
+        return Ok(None);
+    }
+    match client.rpc(token, "noticas_sync_heads", &json!({})) {
+        Ok(Value::Object(obj)) if obj.contains_key("workspace_revision") => {
+            let ws_rev = obj
+                .get("workspace_revision")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+            let cat_heads = obj
+                .get("shared_categories")
+                .cloned()
+                .and_then(SharedCategoryRow::vec_from_value)
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|r| Some((r.id.clone()?, r)))
+                .collect();
+            let list_heads = obj
+                .get("shared_lists")
+                .cloned()
+                .and_then(SharedListRow::vec_from_value)
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|r| Some((r.id.clone()?, r)))
+                .collect();
+            Ok(Some((ws_rev, cat_heads, list_heads)))
+        }
+        Ok(_) => {
+            if let Ok(mut s) = unsupported.lock() {
+                s.insert(client.base_url.clone());
+            }
+            Ok(None)
+        }
+        Err(HttpError::Status { status: 404, .. }) => {
+            if let Ok(mut s) = unsupported.lock() {
+                s.insert(client.base_url.clone());
+            }
+            Ok(None)
+        }
+        Err(HttpError::Status { ref body, .. })
+            if body.contains("42883") || body.contains("PGRST202") =>
+        {
+            if let Ok(mut s) = unsupported.lock() {
+                s.insert(client.base_url.clone());
+            }
+            Ok(None)
+        }
+        Err(e) => Err(e),
+    }
+}
+
 pub(crate) fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
     let dir = dir_path(storage_dir);
     let Some(mut acc) = read_account(&dir) else {
@@ -309,8 +376,50 @@ pub(crate) fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) ->
     // (which strips shared list tasks via split_board).
     let local_shared_snap = crate::sharing::capture_local_shared_snapshot(&store.workspace);
 
+    // 0. Fetch workspace revision + shared category/list heads in one round-trip when supported.
+    let mut prefetched_heads: Option<SyncHeads> = None;
+    let mut prefetched_err: Option<SyncRowError> = None;
+    match fetch_sync_heads(&client, &token) {
+        Ok(h) => prefetched_heads = h,
+        Err(HttpError::Status { status: 401, .. }) => {
+            match valid_token(&dir, &client, &mut acc, true) {
+                Ok(t) => {
+                    token = t;
+                    match fetch_sync_heads(&client, &token) {
+                        Ok(h) => prefetched_heads = h,
+                        Err(HttpError::Unreachable(_)) => prefetched_err = Some(SyncRowError::Offline),
+                        Err(HttpError::Status { status: 429 | 500..=599, .. }) => prefetched_err = Some(SyncRowError::ServerDown),
+                        Err(HttpError::Status { status: 401, .. }) => prefetched_err = Some(SyncRowError::Unauthorized),
+                        Err(_) => {}
+                    }
+                }
+                Err(e) if e == "offline" => prefetched_err = Some(SyncRowError::Offline),
+                Err(_) => prefetched_err = Some(SyncRowError::Unauthorized),
+            }
+        }
+        Err(HttpError::Unreachable(_)) => prefetched_err = Some(SyncRowError::Offline),
+        Err(HttpError::Status { status: 429 | 500..=599, .. }) => prefetched_err = Some(SyncRowError::ServerDown),
+        Err(_) => {}
+    }
+
+    let (prefetched_ws_rev, prefetched_shared) = match prefetched_heads {
+        Some((ws_rev, cat_heads, list_heads)) => (Some(ws_rev), Some((cat_heads, list_heads))),
+        None => (None, None),
+    };
+
     // 1. Sync personal workspace row (with 3-way merge on concurrent edits)
-    let mut first = sync_workspace_row(&acc, &ws_key, &client, &token, &mut store, now);
+    let mut first = match prefetched_err {
+        Some(err) => Err(err),
+        None => sync_workspace_row_with_rev(
+            &acc,
+            &ws_key,
+            &client,
+            &token,
+            &mut store,
+            now,
+            prefetched_ws_rev,
+        ),
+    };
     if matches!(first, Err(SyncRowError::Unauthorized)) {
         // Turned down before its time: the session is refreshed once and the sync tried again.
         match valid_token(&dir, &client, &mut acc, true) {
@@ -367,11 +476,12 @@ pub(crate) fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) ->
         client: &client,
         token: &token,
     };
-    let (shared_dirty, confirmed_lists) = crate::sharing::hydrate_and_sync_shared_with_confirmed(
+    let (shared_dirty, confirmed_lists) = crate::sharing::hydrate_and_sync_shared_with_heads(
         &share_session,
         &mut store,
         &local_shared_snap,
         now,
+        prefetched_shared,
     );
     let mut follow_up_conflict = false;
     if shared_dirty {
@@ -558,6 +668,18 @@ pub(crate) fn sync_workspace_row(
     store: &mut LocalStore,
     now: i64,
 ) -> Result<(), SyncRowError> {
+    sync_workspace_row_with_rev(acc, ws_key, client, token, store, now, None)
+}
+
+fn sync_workspace_row_with_rev(
+    acc: &AccountState,
+    ws_key: &[u8; 32],
+    client: &SupabaseClient,
+    token: &str,
+    store: &mut LocalStore,
+    now: i64,
+    mut prefetched_rev: Option<Option<String>>,
+) -> Result<(), SyncRowError> {
     fn row_error(e: HttpError) -> SyncRowError {
         match e {
             HttpError::Unreachable(_) => SyncRowError::Offline,
@@ -587,7 +709,10 @@ pub(crate) fn sync_workspace_row(
         // First only the cloud's revision, as sync.js remoteRevision: when it is the one this device holds, the
         // copy is neither downloaded nor decrypted. Nothing changed anywhere ends the check there; a change made
         // here goes straight up.
-        let cloud_rev = client.get_workspace_revision(token, &acc.id).map_err(row_error)?;
+        let cloud_rev = match prefetched_rev.take() {
+            Some(rev) => rev,
+            None => client.get_workspace_revision(token, &acc.id).map_err(row_error)?,
+        };
         let known_newer = runtime().newer_cloud();
         if known_newer.is_some() && known_newer == cloud_rev {
             return Err(SyncRowError::Fatal(SYNC_PAUSED.to_string()));

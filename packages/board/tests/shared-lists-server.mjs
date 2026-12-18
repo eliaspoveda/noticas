@@ -180,6 +180,22 @@ export function sharedListsServer({ now = Date.now } = {}) {
   const request = listId => tables.noticas_list_handover_requests.find(row => row.list_id === listId);
 
   const functions = {
+    // The sync_heads_rpc migration: workspace revision + shared category/list heads in one round-trip.
+    noticas_sync_heads(caller) {
+      if (!caller) return { workspace_revision: null, shared_categories: [], shared_lists: [] };
+      const ws = tables.noticas_workspaces.find(row => row.user_id === caller);
+      return {
+        workspace_revision: ws?.revision ?? null,
+        shared_categories: tables.noticas_shared_categories
+          .filter(row => isCategoryMember(row.id, caller))
+          .map(({ id, owner_id, epoch, revision, rotation_due }) => ({ id, owner_id, epoch, revision, rotation_due })),
+        shared_lists: tables.noticas_shared_lists
+          .filter(row => isMember(row.id, caller))
+          .map(({ id, owner_id, epoch, revision, rotation_due, category_id = null, deleted_at = null }) => ({
+            id, owner_id, epoch, revision, rotation_due, category_id, deleted_at,
+          })),
+      };
+    },
     // The account_shared_lists migration: what deleting the caller's account takes from the lists it shares.
     noticas_account_shared_lists(caller) {
       if (!caller) return [];

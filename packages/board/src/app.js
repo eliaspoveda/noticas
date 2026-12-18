@@ -80,7 +80,7 @@ import { androidUpdate, checkAndroidRelease, onAndroidUpdate } from './android-u
 import { createBannerMotion, pulseBanner, slideOut } from './banner-motion.js';
 import { changes } from './changelog.js';
 import { changesHTML, markChangesSeen, unseenChanges } from './whats-new.js';
-import { ease } from './motion.js';
+import { ease, easeMove, prefersReducedMotion } from './motion.js';
 
 const android = isAndroid ? await import('./android-platform.js') : null;
 
@@ -990,6 +990,7 @@ function hideNotificationPrompt() {
   refreshNotificationPrompt();
   if (focused) app.querySelector('#board')?.focus({ preventScroll: true });
 }
+let offlineNoticeDismissed = false;
 function refreshSyncStatus() {
   noticesChanged();
   if (!sync) return;
@@ -999,6 +1000,7 @@ function refreshSyncStatus() {
   // `reload` means this device's sync key couldn't be read for a while; starting Noticas again usually helps.
   const needsAttention = ['password', 'error', 'update', 'reload'].includes(mode) && !storageError && !sync.error;
   const offline = !navigator.onLine && (sync.hasPendingChanges || waitingImages > 0) && !storageError && !sync.error;
+  if (!offline) offlineNoticeDismissed = false;
   // On the web, updating is reloading the page into the newer release, once this browser has it; the Android app
   // is updated from where it was installed.
   const pausedForRelease = needsAttention && mode === 'update' && releasesWatched();
@@ -1014,14 +1016,17 @@ function refreshSyncStatus() {
   const attentionNotice = pausedForRelease ? (releaseReady() ? t.syncPausedReload : t.syncPausedWaiting)
     : mode === 'update' && !isAndroid ? `${detail} ${t.reloadToUpdate}`
     : mode === 'reload' ? `${detail} ${isAndroid ? t.reopenToRetry : t.reloadToRetry}` : detail || label;
+  const showOffline = offline && !needsReview && !needsAttention && !offlineNoticeDismissed;
   const message = needsReview ? (sync.conflict?.older ? t.syncOlderCloudNotice : t.syncReviewNotice) : needsAttention ? attentionNotice
-    : offline ? t.syncOfflineNotice : '';
+    : showOffline ? t.syncOfflineNotice : '';
   const notice = app.querySelector('#sync-notice');
   if (notice) {
-    const [text, action, reload, download] = notice.children;
+    const [text, action, reload] = notice.children;
+    const download = notice.querySelector('a.banner-action');
+    const dismiss = notice.querySelector('[data-action="syncNotice.dismiss"]');
     if (text.textContent !== message) text.textContent = message;
     text.hidden = !message;
-    notice.dataset.mode = offline && !needsReview && !needsAttention ? 'offline' : mode;
+    notice.dataset.mode = showOffline ? 'offline' : mode;
     notice.hidden = !message;
     action.hidden = !offerDetails;
     reload.hidden = !offerReload;
@@ -1029,6 +1034,7 @@ function refreshSyncStatus() {
       download.hidden = !offerDownload;
       if (offerDownload && download.getAttribute('href') !== androidUpdate().url) download.setAttribute('href', androidUpdate().url);
     }
+    if (dismiss) dismiss.hidden = !showOffline;
     const actionLabel = needsReview ? t.reviewChanges : t.details;
     if (action.firstElementChild.textContent !== actionLabel) action.firstElementChild.textContent = actionLabel;
   }
@@ -1050,15 +1056,28 @@ function focusCategory(id = state.selectedId, { quietly = false } = {}) {
   if (quietly) focusQuietly(target);
   else target?.focus({ preventScroll: true });
 }
+function pulseSidebarTab(id) {
+  if (prefersReducedMotion()) return;
+  const tabIcon = app.querySelector(`.topbar .category-tab[data-category="${CSS.escape(id)}"] .category-icon`);
+  tabIcon?.animate?.([
+    { transform: 'scale(1)', easing: 'cubic-bezier(.2,.7,.3,1)' },
+    { transform: 'scale(1.16)', offset: 90 / 340, easing: easeMove },
+    { transform: 'scale(1)' },
+  ], { duration: 340 });
+}
 function selectCategory(id, onSelected = () => focusCategory(id)) {
   closeMenu(false);
-  if (id === state.selectedId) return onSelected();
+  if (id === state.selectedId) {
+    pulseSidebarTab(id);
+    return onSelected();
+  }
   const cat = state.categories.find(c => c.id === id);
   if (!cat) return;
   dragController?.cancel();
   toasts.clear(entry => entry.listMove || entry.taskMoves);
   if (!dispatch({ type: 'category.select', categoryId: id }, { message: p.selected(cat.name) })) return;
   onSelected();
+  pulseSidebarTab(id);
 }
 function listTab(id, scope = app) {
   return id ? scope.querySelector(`.list-tab[data-id="${CSS.escape(id)}"]`) : null;
@@ -1809,9 +1828,10 @@ function selectionBatch(kind, id) {
   return order.filter(listId => listId !== id);
 }
 document.addEventListener('click', event => {
-  if (!selection.ids.size && !(event.ctrlKey || event.metaKey)) return;
-  if (!(event.ctrlKey || event.metaKey) || event.altKey) {
-    if (!event.shiftKey && !event.altKey) clearSelection();
+  const multi = event.ctrlKey || event.metaKey || event.shiftKey;
+  if (!selection.ids.size && !multi) return;
+  if (!multi || event.altKey) {
+    if (!event.altKey) clearSelection();
     return;
   }
   const pick = event.shiftKey ? selectRange : toggleSelection;
@@ -6370,6 +6390,10 @@ document.addEventListener('click', event => {
       hideNotificationPrompt();
       announce('Dismissed. Noticas asks again when you set a reminder in this browser.');
       break;
+    case 'syncNotice.dismiss':
+      offlineNoticeDismissed = true;
+      refreshSyncStatus();
+      break;
     case 'recoveryReminder.dismiss':
       dismissRecoveryReminder(account.id);
       hideRecoveryReminder();
@@ -7131,6 +7155,7 @@ function showShareCategory(categoryId, trigger = null) {
   let people = null;
   let notice = '';
   let from = '';
+  let removing = false;
   const sharedId = () => find()?.sharedCategoryId ?? null;
   const owner = () => !sharedId() || find()?.sharedCategory?.owner === account.id;
   function draw(error = '', email = '') {
@@ -7138,7 +7163,7 @@ function showShareCategory(categoryId, trigger = null) {
     if (!category) return void closeDialog(true);
     const room = sharedId() && owner() ? shared.categoryRoom(sharedId()) : null;
     const check = sharedId() ? null : shared.categoryShareCheck(category.id);
-    openDialog(shareCategoryDialogHTML({ category, shared: Boolean(sharedId()), owner: owner(), people, from, notice, room, check }), returnTo);
+    openDialog(shareCategoryDialogHTML({ category, shared: Boolean(sharedId()), owner: owner(), people, from, notice, room, check, removing }), returnTo);
     const alert = dialog.querySelector('[role="alert"]');
     if (alert && error) { alert.hidden = false; alert.textContent = error; }
     const input = dialog.querySelector('#share-email');
@@ -7186,16 +7211,24 @@ function showShareCategory(categoryId, trigger = null) {
     });
   }
   async function removePerson(person) {
-    if (!person) return;
+    if (!person || removing) return;
+    removing = true;
+    draw();
+    const busyToast = { message: t.shareRemoving, spinner: true, kept: true };
+    toasts.show(busyToast);
     try {
       await shared.removeFromCategory(sharedId(), person.id);
+      removing = false;
       sharedBehind = true;
       if (takeSharedLists()) renderApp();
       people = null;
       if (!sharedId()) notice = t.shareRemovedLast;
+      toasts.show({ message: !sharedId() ? t.shareRemovedLast : t.shareRemoved, wrap: true, timed: true });
       draw();
       void loadPeople();
     } catch (error) {
+      removing = false;
+      toasts.dismissEntry(busyToast);
       draw(sharingError(error));
     }
   }
@@ -7343,9 +7376,13 @@ function showShare(listId, trigger = null) {
     openDialog(shareRemoveHTML(find() ?? list, person), returnTo);
     dialog.querySelector('[data-action="dialog.back"]').onclick = () => draw();
     const confirm = dialog.querySelector('#confirm-share-remove');
+    const removingBanner = dialog.querySelector('.share-removing-banner');
     confirm.onclick = async () => {
       if (confirm.disabled) return;
       confirm.disabled = true;
+      if (removingBanner) removingBanner.hidden = false;
+      const busyToast = { message: t.shareRemoving, spinner: true, kept: true };
+      toasts.show(busyToast);
       try {
         const done = await shared.remove(sharedId, person.id);
         // With the last person gone the list is this person's own again, and the screen is the one for sharing it.
@@ -7355,10 +7392,12 @@ function showShare(listId, trigger = null) {
         people = null;
         if (dialog.open && dialog.querySelector('#confirm-share-remove')) draw();
         announce(message);
-        if (!done || own) toasts.show({ message, wrap: true, timed: true });
+        toasts.show({ message, wrap: true, timed: true });
         void loadPeople();
       } catch (error) {
         confirm.disabled = false;
+        if (removingBanner) removingBanner.hidden = true;
+        toasts.dismissEntry(busyToast);
         const alert = dialog.querySelector('[role="alert"]');
         alert.hidden = false;
         alert.textContent = sharingError(error);

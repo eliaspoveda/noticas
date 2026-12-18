@@ -18,10 +18,14 @@ export function attachSheetSwipe(dialog, surface, { signal, dismiss }) {
   /** @type {{ id: number, x: number, y: number, active: boolean, distance: number, samples: { time: number, y: number }[] } | null} */
   let swipe = null;
 
-  // A press inside something scrolled down scrolls it back up instead.
+  // A press inside something scrollable (or already scrolled) scrolls the text instead of closing the sheet.
   const scrolledFrom = (/** @type {EventTarget | null} */ target) => {
     for (let node = target instanceof Element ? target : null; node && node !== surface; node = node.parentElement) {
       if (node.scrollTop > 0) return true;
+      if (node.scrollHeight > node.clientHeight + 1) {
+        const overflowY = getComputedStyle(node).overflowY;
+        if (overflowY === 'auto' || overflowY === 'scroll') return true;
+      }
     }
     return false;
   };

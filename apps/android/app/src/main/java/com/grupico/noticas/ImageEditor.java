@@ -213,6 +213,8 @@ final class ImageEditor {
         private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint shade = new Paint();
         private final Paint frame = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint dashedFrame = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint cornerDot = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF shown = new RectF();
         private final RectF bmpRect = new RectF();
         private final RectF cropBoxRect = new RectF();
@@ -237,6 +239,12 @@ final class ImageEditor {
             shade.setColor(0x8C000000);
             frame.setStyle(Paint.Style.STROKE);
             frame.setColor(Color.WHITE);
+            dashedFrame.setStyle(Paint.Style.STROKE);
+            dashedFrame.setColor(0xD9FFFFFF);
+            dashedFrame.setStrokeWidth(2 * density);
+            dashedFrame.setPathEffect(new android.graphics.DashPathEffect(new float[]{4 * density, 4 * density}, 0));
+            cornerDot.setStyle(Paint.Style.FILL);
+            cornerDot.setColor(Color.WHITE);
         }
 
         boolean canUndo() { return !history.isEmpty(); }
@@ -322,13 +330,12 @@ final class ImageEditor {
             c.drawBitmap(bitmap, null, shown, bitmapPaint);
             if (!cropping) return;
             RectF box = cropBox();
-            // Outside the box is dimmed; the box has a frame and a corner mark at each corner.
+            // Outside the box is dimmed; the box has a dotted/dashed frame and handlers at each corner.
             c.drawRect(shown.left, shown.top, shown.right, box.top, shade);
             c.drawRect(shown.left, box.bottom, shown.right, shown.bottom, shade);
             c.drawRect(shown.left, box.top, box.left, box.bottom, shade);
             c.drawRect(box.right, box.top, shown.right, box.bottom, shade);
-            frame.setStrokeWidth(2 * density);
-            c.drawRect(box, frame);
+            c.drawRect(box, dashedFrame);
             frame.setStrokeWidth(3 * density);
             float arm = 22 * density, inset = 1.5f * density;
             cornersPath.reset();
@@ -337,6 +344,11 @@ final class ImageEditor {
             cornersPath.moveTo(box.left + inset, box.bottom - arm); cornersPath.lineTo(box.left + inset, box.bottom - inset); cornersPath.lineTo(box.left + arm, box.bottom - inset);
             cornersPath.moveTo(box.right - arm, box.bottom - inset); cornersPath.lineTo(box.right - inset, box.bottom - inset); cornersPath.lineTo(box.right - inset, box.bottom - arm);
             c.drawPath(cornersPath, frame);
+            float hs = 4 * density;
+            c.drawRect(box.left - hs, box.top - hs, box.left + hs, box.top + hs, cornerDot);
+            c.drawRect(box.right - hs, box.top - hs, box.right + hs, box.top + hs, cornerDot);
+            c.drawRect(box.left - hs, box.bottom - hs, box.left + hs, box.bottom + hs, cornerDot);
+            c.drawRect(box.right - hs, box.bottom - hs, box.right + hs, box.bottom + hs, cornerDot);
         }
 
         private RectF cropBox() {

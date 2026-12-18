@@ -144,6 +144,7 @@ export const copy = {
   syncReviewNotice: 'Edits from another device need review.',
   syncOlderCloudNotice: 'The cloud has an older copy of your workspace.',
   syncOfflineNotice: 'Saved on this device. Changes will sync when you reconnect.',
+  dismissOfflineNotice: 'Dismiss offline notice',
   reloadToUpdate: 'Reload this page to update.',
   reload: 'Reload',
   // The Android app, when the download page has a newer version than the one installed.
@@ -390,7 +391,8 @@ export const copy = {
   sharePeople: 'People on this list', shareLoadingPeople: 'Loading…', shareNobodyYet: 'Nobody else yet.',
   shareInCategory: 'In the category', shareNotInCategory: 'Not in the category', sharePeopleCategory: 'People in this category',
   shareStateAccepted: 'On the list', shareStateInvited: 'Invited', shareStateMissing: 'Not on the list', shareStateRemoving: 'Being removed…', shareStatePending: 'Invited, not on Noticas yet',
-  shareRemove: 'Remove', shareRemoveTitle: 'Remove this person?', shareRemoved: 'Removed from the list.', shareRemovedLast: 'Removed. The list is no longer shared with anyone.',
+  shareRemove: 'Remove',
+  shareRemoving: 'Removing access…', shareRemoveTitle: 'Remove this person?', shareRemoved: 'Removed from the list.', shareRemovedLast: 'Removed. The list is no longer shared with anyone.',
   shareRemoveWaits: 'They will be removed as soon as this device can reach Noticas.',
   listLeave: 'Delete list…', listLeaveConfirm: 'Delete for me', sharedLeft: 'List deleted for you. Everyone else still has it.',
   listHandOverLoading: 'Checking who can take over the list…',

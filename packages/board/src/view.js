@@ -437,6 +437,7 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
           ${button('sync', t.reviewChanges, null, 'banner-action', 'aria-haspopup="dialog" hidden')}
           ${button('release.reload', t.reload, null, 'banner-action', 'hidden')}
           ${isAndroid ? androidDownloadHTML('hidden') : ''}
+          ${iconButton('syncNotice.dismiss', t.dismissOfflineNotice, 'close', 'hidden')}
         </div>
         <div id="recovery-reminder" class="banner" role="note" hidden>
           <span id="recovery-reminder-text">${t.recoveryReminder}</span>

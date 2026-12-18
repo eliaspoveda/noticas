@@ -57,8 +57,10 @@ export function showTaskScreen({
   const listPicker = button('task.pick-list', list.name, 'chevron-down', 'task-screen-list',
     'aria-haspopup="dialog" aria-controls="task-list-picker" aria-expanded="false"')
     .replace(`<span>${e(list.name)}</span>`, `<span>${placeOf(list)}</span>`);
+  const sheetHeader = isDraft && !parent ? `<div class="task-screen-sheet-header">${listPicker}</div>` : '';
   dialog.innerHTML = `
     <div class="task-screen-surface">
+      ${sheetHeader}
       <div class="task-screen-panel">
         ${isDraft ? '' : `<header>
           ${iconButton('task.screen-back', t.back, 'back', '', null)}
@@ -67,7 +69,7 @@ export function showTaskScreen({
         </header>`}
         ${parent
     ? button('task.open-parent', p.subtaskOf(parent.title), 'chevron-left', 'task-screen-list task-screen-parent')
-    : isDraft ? listPicker : ''}
+    : ''}
         <div class="task-screen-title">
           ${taskCheckHTML(isDraft ? null : task)}
           <textarea name="title" aria-label="Title" rows="1" maxlength="${TITLE_LIMIT}" enterkeyhint="${noteDraft ? 'next' : 'done'}"${noteDraft ? '' : ' required'}${isDraft ? ` placeholder="Title"${noteDraft ? '' : ' autofocus'}` : ''}></textarea>

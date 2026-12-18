@@ -378,7 +378,8 @@ public final class ListTabBarView extends LinearLayout {
                             View t = tabViews.get(pressed);
                             if (hapticsEnabled) t.performHapticFeedback(UiStyle.haptic("pickup"));
                             t.setElevation(UiStyle.dp(getContext(), 6));
-                            t.setBackgroundColor(palette.background);
+                            t.setBackground(UiStyle.sharpBox(palette.background, palette.accent, UiStyle.dp(getContext(), 2)));
+                            invalidate();
                             t.animate().scaleX(1.06f).scaleY(1.06f).setDuration(160).setInterpolator(ease).start();
                         };
                         postDelayed(hold, 350);
@@ -425,7 +426,10 @@ public final class ListTabBarView extends LinearLayout {
                     if (!moved || from == to || !up) {
                         for (View o : tabViews) o.animate().translationX(0).setDuration(190).setInterpolator(ease).start();
                         t.animate().scaleX(1f).scaleY(1f).translationX(0).setDuration(190).setInterpolator(ease)
-                                .withEndAction(() -> t.setBackground(null)).start();
+                                .withEndAction(() -> {
+                                    t.setBackground(null);
+                                    invalidate();
+                                }).start();
                         if (!moved && up) listener.onReorderLists();
                         return true;
                     }
@@ -439,7 +443,11 @@ public final class ListTabBarView extends LinearLayout {
                     order.add(to, id);
                     String after = to > 0 ? order.get(to - 1) : null;
                     t.animate().scaleX(1f).scaleY(1f).translationX(landing).setDuration(190).setInterpolator(ease)
-                            .withEndAction(() -> listener.onMoveList(id, after)).start();
+                            .withEndAction(() -> {
+                                t.setBackground(null);
+                                invalidate();
+                                listener.onMoveList(id, after);
+                            }).start();
                     return true;
                 }
             }
@@ -457,7 +465,7 @@ public final class ListTabBarView extends LinearLayout {
         @Override
         protected void dispatchDraw(Canvas canvas) {
             super.dispatchDraw(canvas);
-            if (tabViews.isEmpty()) return;
+            if (tabViews.isEmpty() || dragging) return;
             int idx = Math.max(0, Math.min(pos, tabViews.size() - 1));
             View cur = tabViews.get(idx);
             int inset = Math.round(12f * density);

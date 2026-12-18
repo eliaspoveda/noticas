@@ -1153,6 +1153,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   transition:background-color var(--hover-highlight-transition)
 }
 .category-tab[aria-selected="true"] .category-tab-content { --hover-highlight-opacity:0; transition:none }
+.category-tab[aria-selected="true"]:active .category-tab-content { --hover-highlight-opacity:.5 }
 .category-tab-indicator {
   position:absolute; top:0; left:0; width:100%; height:100%; z-index:-1; border-radius:inherit;
   background:var(--selected); pointer-events:none
@@ -1315,6 +1316,7 @@ dialog.pointer-over-sidebar { cursor:pointer }
 .list-tab:focus-visible { outline-offset:-3px; border-radius:0 }
 :is(.list-tab,.list-reorder-row).drop-placeholder { visibility:visible; opacity:0 }
 .list-tab.drag-ghost { background:var(--surface); color:var(--ink); border-radius:0; transition:var(--drag-shadow-transition) }
+.list-tab.drag-ghost .list-tab-indicator { display:none }
 /* Buttons are outlined squares, as in Omarchy's own apps. */
 .primary-button {
   min-height:var(--control-md); border:1px solid var(--accent); border-radius:0; background:var(--accent-tint);
@@ -1512,6 +1514,9 @@ dialog.pointer-over-sidebar { cursor:pointer }
 }
 @supports selector(::-webkit-scrollbar-thumb) {
   .board { --list-gutter:var(--list-scrollbar-width) }
+  /* Blink doesn't repaint ::-webkit-scrollbar-thumb during @property transitions, so fading --list-scrollbar-opacity
+     back to 1 after collapsing Completed would leave the thumb stuck invisible at 0. */
+  .list-body,:root .list>.list-body.completed-collapsing { transition:none }
   .list-body { scrollbar-width:auto; scrollbar-color:auto }
   .list-body::-webkit-scrollbar { width:var(--list-scrollbar-width) }
   /* The track ends where the last card does once the list is scrolled to its end, not in the space below it. */
@@ -2774,9 +2779,14 @@ dialog.account-panel-dialog[open].dialog-closing {
   border-radius:0; background:var(--panel);
   padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)
 }
+#task-screen.task-sheet .task-screen-sheet-header {
+  flex:none; padding:var(--space-3) var(--space-5) 0
+}
+#task-screen.task-sheet .task-screen-sheet-header>.task-screen-list { margin:var(--space-1-5) 0 var(--space-2) }
 #task-screen.task-sheet .task-screen-panel {
   flex:0 1 auto; padding:var(--space-3) var(--space-5) 0; border-radius:inherit; scroll-padding-top:0; background:transparent
 }
+#task-screen.task-sheet:has(.task-screen-sheet-header) .task-screen-panel { padding-top:var(--space-1) }
 #task-screen.task-sheet .task-screen-panel { position:relative }
 /* Saved tasks keep their options menu in the sheet's top corner, beside the list name. */
 #task-screen.task-sheet .task-screen-panel header {
@@ -2800,7 +2810,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 #task-screen.task-sheet-full header>.task-screen-list>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 /* With the list in the header, the title starts a little below it. */
 #task-screen.task-sheet-full .task-screen-panel>header:has(>.task-screen-list)+.task-screen-title { margin-top:var(--space-3) }
-#task-screen.task-sheet[data-short-viewport] :is(.task-screen-panel>header,.task-screen-list,.task-screen-details,.task-sheet-tools,.task-screen-reminder,.task-screen-subtask-group) {
+#task-screen.task-sheet[data-short-viewport] :is(.task-screen-sheet-header,.task-screen-panel>header,.task-screen-list,.task-screen-details,.task-sheet-tools,.task-screen-reminder,.task-screen-subtask-group) {
   display:none
 }
 #task-screen.task-sheet[data-short-viewport] > .task-screen-surface {
@@ -4332,7 +4342,7 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
      Its edge (sidebar-resize.js) and a double-click on its empty space collapse and open it. */
   :root:not([data-platform="android"]) .category-navigation {
     --sidebar-header-after:calc((var(--list-add-row-height) - var(--sidebar-control-size)) / 2 - var(--space-1));
-    flex:1; min-height:0; display:grid; align-items:center; gap:var(--space-1);
+    flex:1; min-height:0; display:grid; align-items:center; gap:var(--space-1); container-type:inline-size;
     grid-template:"search" auto "tabs" minmax(0,1fr) "archived" auto "settings" auto / minmax(0,1fr)
   }
   /* Archived sits just above Settings, a row like New category's: as quiet, its name shown the same way. */
@@ -4341,11 +4351,11 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   /* The header sits level with the lists' titles: a 40px row centred in their 60px header. The first category is
      centred on a list's Add task row, which follows its title at once (.list-head>.task-add-button), so the margin
      below the header takes back the grid's gap. Search is an icon at the header's end, so as the
-     sidebar collapses it slides along with the edge into the icons' column, and the name, starting in that column
-     with the brand's mark, fades away beneath it. */
+     sidebar narrows or collapses it slides along into the icons' column, and the mark and name fade away beneath it. */
   :root:not([data-platform="android"]) .category-actions>[data-action="search"] {
-    grid-area:search; justify-self:end; width:var(--control-md); min-width:var(--control-md); height:var(--control-md);
-    margin-block:calc((60px - var(--sidebar-control-size)) / 2) var(--sidebar-header-after)
+    grid-area:search; justify-self:start; width:var(--control-md); min-width:var(--control-md); height:var(--control-md);
+    margin-block:calc((60px - var(--sidebar-control-size)) / 2) var(--sidebar-header-after);
+    margin-inline-start:calc(100% - var(--control-md))
   }
   :root:not([data-platform="android"]) .sidebar-brand {
     grid-area:search; display:grid; grid-template-columns:var(--sidebar-control-size) minmax(0,1fr); align-items:center;
@@ -4363,16 +4373,17 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   :root:not([data-platform="android"]) .sidebar-brand span {
     line-height:normal; translate:0 1px; transition:opacity var(--duration-fast) var(--ease),translate var(--duration-fast) var(--ease)
   }
-  /* A name cut short reads as broken, so in a sidebar too narrow for it, between the mark and Search, the mark stands
-     alone. The header's content stops short of Search, so the room it needs is the mark's 40px column and the name,
-     about 4.2em in a monospace font. */
-  @container (width < calc(40px + 4.6em)) {
+  /* In a sidebar too narrow for the name, hide the mark too and slide Search to the left. */
+  @container (width < 136px) {
+    :root:not([data-platform="android"]) .sidebar-brand svg { opacity:0; scale:.6 }
     :root:not([data-platform="android"]) .sidebar-brand span { opacity:0; translate:calc(-1 * var(--space-2)) 1px }
+    :root:not([data-platform="android"]) .category-actions>[data-action="search"] { margin-inline-start:0 }
   }
   /* Collapsed, Search takes the mark's column, so the mark shrinks away beneath it and the name tucks back into the
      mark as it fades. */
   :root:not([data-platform="android"])[data-sidebar="collapsed"] .sidebar-brand svg { opacity:0; scale:.6 }
   :root:not([data-platform="android"])[data-sidebar="collapsed"] .sidebar-brand span { opacity:0; translate:calc(-1 * var(--space-2)) 1px }
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-actions>[data-action="search"] { margin-inline-start:0 }
   :root:not([data-platform="android"]) .category-navigation>[data-action="settings"] {
     grid-area:settings; justify-self:start; width:var(--control-md); min-width:var(--control-md); height:var(--control-md)
   }
@@ -4490,11 +4501,19 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   /* Opening, the mark grows back as soon as Search has slid off it, and the name slides out of the mark once the
      sidebar has room for it (the container query above); closing, the name tucks in at once and the mark shrinks as
      Search arrives over it. */
+  :root:not([data-platform="android"]) .category-actions>[data-action="search"] {
+    transition:margin-inline-start var(--duration-medium) var(--ease)
+  }
   :root:not([data-platform="android"]) .sidebar-brand svg {
     transition:opacity var(--duration-fast) var(--ease) calc(var(--duration-medium) / 5),scale var(--duration-fast) var(--ease) calc(var(--duration-medium) / 5)
   }
   :root:not([data-platform="android"])[data-sidebar="collapsed"] .sidebar-brand :is(svg,span) {
     transition:opacity var(--duration-quick) var(--ease-exit),scale var(--duration-fast) var(--ease-exit),translate var(--duration-quick) var(--ease-exit)
+  }
+  @container (width < 136px) {
+    :root:not([data-platform="android"]) .sidebar-brand :is(svg,span) {
+      transition:opacity var(--duration-quick) var(--ease-exit),scale var(--duration-fast) var(--ease-exit),translate var(--duration-quick) var(--ease-exit)
+    }
   }
   /* New category's name fades in and out with the pointer at once, rather than waiting on the sidebar's width. */
   :root:not([data-platform="android"]):not([data-sidebar="collapsed"]) .category-add-row .category-name {
@@ -4733,14 +4752,21 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 .image-editor-canvas.is-drawing>canvas { cursor:crosshair }
 .image-editor-crop { position:absolute; inset:0; overflow:hidden }
 .image-editor-crop[hidden] { display:none }
-.image-editor-crop-box { position:absolute; box-shadow:0 0 0 100vmax rgb(0 0 0 / 55%); outline:2px solid #fff; cursor:move }
+.image-editor-crop-box { position:absolute; box-shadow:0 0 0 100vmax rgb(0 0 0 / 55%); outline:2px dashed rgb(255 255 255 / 85%); outline-offset:-1px; cursor:move }
 .image-editor-crop-handle {
   position:absolute; width:28px; height:28px; border:3px solid #fff; background:transparent
 }
+.image-editor-crop-handle::after {
+  content:''; position:absolute; width:8px; height:8px; background:#fff
+}
 .image-editor-crop-handle[data-crop="nw"] { inset:0 auto auto 0; border-width:3px 0 0 3px; margin:0; cursor:nwse-resize }
+.image-editor-crop-handle[data-crop="nw"]::after { top:-3px; left:-3px }
 .image-editor-crop-handle[data-crop="ne"] { inset:0 0 auto auto; border-width:3px 3px 0 0; margin:0; cursor:nesw-resize }
+.image-editor-crop-handle[data-crop="ne"]::after { top:-3px; right:-3px }
 .image-editor-crop-handle[data-crop="sw"] { inset:auto auto 0 0; border-width:0 0 3px 3px; margin:0; cursor:nesw-resize }
+.image-editor-crop-handle[data-crop="sw"]::after { bottom:-3px; left:-3px }
 .image-editor-crop-handle[data-crop="se"] { inset:auto 0 0 auto; border-width:0 3px 3px 0; margin:0; cursor:nwse-resize }
+.image-editor-crop-handle[data-crop="se"]::after { bottom:-3px; right:-3px }
 .task-screen-panel .image-field-images { margin-inline-start:var(--task-screen-indent) }
 /* A note that is only images keeps one empty line above them, which opens the note as its text would. */
 .note .task-title>.note-text:has(>.note-text-lines:empty) { flex:1; min-block-size:var(--task-title-line-height) }
@@ -4781,6 +4807,16 @@ body.picture-dragging, body.picture-dragging * { cursor:grabbing !important }
 .share-invite input { width:100% }
 .share-error { margin:var(--space-2) 0 0 }
 .share-notice { margin:var(--space-2) 0 0; font-weight:600 }
+.share-removing-banner:not([hidden]) {
+  display:flex; align-items:center; gap:var(--space-2-5); margin-top:var(--space-2);
+  padding:var(--space-2-5) var(--space-3); background:var(--paper); border:1px solid var(--line); color:var(--ink)
+}
+.toast-spinner {
+  flex:none; width:16px; height:16px; border:2px solid color-mix(in srgb,var(--ink) 25%,transparent);
+  border-top-color:var(--ink); border-radius:50%; animation:toast-spin .75s linear infinite
+}
+@media(prefers-reduced-motion:reduce) { .toast-spinner { animation:none } }
+@keyframes toast-spin { to { transform:rotate(360deg) } }
 .share-person-highlight { margin-inline:calc(-1 * var(--space-2)); padding-inline:var(--space-2); background:var(--hover-highlight) }
 @media(prefers-reduced-motion:no-preference) {
   .share-person-highlight { animation:opened-blink 480ms steps(1,end) forwards }

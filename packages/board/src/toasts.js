@@ -6,7 +6,7 @@ import { ease } from './motion.js';
 
 function toastHTML(toast, messageId) {
   const description = `aria-describedby="${messageId}"`;
-  return `<span id="${messageId}"${toast.error || toast.listMove || toast.wrap ? ' class="toast-wrap-message"' : ''}>${e(toast.message)}</span>
+  return `${toast.spinner ? '<span class="toast-spinner" aria-hidden="true"></span>' : ''}<span id="${messageId}"${toast.error || toast.listMove || toast.wrap ? ' class="toast-wrap-message"' : ''}>${e(toast.message)}</span>
     ${toast.undoAction ? button(toast.undoAction, t.undo, null, 'toast-undo', description) : ''}
     ${toast.action ? button(toast.action.name, toast.action.label, null, 'toast-undo', `${description}${toast.action.id ? ` data-id="${e(toast.action.id)}"` : ''}`) : ''}
     ${iconButton('toast.close', t.dismiss, 'close', description, null)}`;
@@ -25,6 +25,19 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
   function show(entry) {
     toast = entry;
     renderToast();
+  }
+
+  function dismissEntry(entry) {
+    if (toast === entry) {
+      toast = null;
+      renderToast();
+      return;
+    }
+    const next = undoToasts.filter(item => item !== entry);
+    if (next.length !== undoToasts.length) {
+      undoToasts = next;
+      renderToast();
+    }
   }
 
   // A notice marked `kept` tells the person something they may need to act on, as a clash in a shared list: it
@@ -215,6 +228,7 @@ export function createToasts({ notification, app, categoryManager, reducedMotion
   return {
     render: renderToast,
     show,
+    dismissEntry,
     clearError,
     stage,
     reveal,

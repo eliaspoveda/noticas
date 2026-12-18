@@ -3178,6 +3178,17 @@ final class SettingsAndScreens {
         nlp.topMargin = UiStyle.dp(ctx, 12);
         body.addView(note, nlp);
 
+        LinearLayout getApp = settingsRow(ctx, p, fonts, "download", "Get the app", null, false, () -> {
+            try {
+                ctx.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse("https://noticas.org/download")));
+            } catch (RuntimeException ignored) { /* No browser. */ }
+        });
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        glp.topMargin = UiStyle.dp(ctx, 16);
+        body.addView(getApp, glp);
+
         shell.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         return shell;
     }

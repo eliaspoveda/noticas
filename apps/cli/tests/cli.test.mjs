@@ -193,6 +193,24 @@ test('the server is told when reminders are due after a change to them', async t
   assert.doesNotMatch(JSON.stringify(schedule.p_reminders), /No reminder/);
 });
 
+test('the reminders of an archived category are not scheduled until it is unarchived', async t => {
+  const cloud = await startSimpleServer(t, email, password);
+  const computer = device(t, cloud);
+  await computer.login();
+  const [personal, work] = (await computer.run(['show'])).json.categories;
+  const add = async (list, title) => (await computer.run(['task', 'add', list, title, '--date', '2999-01-01'])).json.id;
+  await add(personal.lists[1].id, 'Stays');
+  await add(work.lists[0].id, 'Waits');
+  const scheduled = () => cloud.schedules.at(-1).p_reminders.length;
+  assert.equal(scheduled(), 2);
+  assert.equal((await computer.run(['category', 'archive', work.id])).code, 0);
+  assert.equal(scheduled(), 1);
+  await add(personal.lists[1].id, 'Another');
+  assert.equal(scheduled(), 2);
+  assert.equal((await computer.run(['category', 'unarchive', work.id])).code, 0);
+  assert.equal(scheduled(), 3);
+});
+
 test('reminders are due at the local time of the computer, across clock changes', async t => {
   const cloud = await startSimpleServer(t, email, password);
   const computer = device(t, cloud);

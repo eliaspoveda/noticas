@@ -329,13 +329,16 @@ export async function addImageFiles(library, files, current = [], progress = () 
   return { images, added: images.length - current.length, error };
 }
 
-/** @type {{ close: () => void } | null} */
+/** @type {{ close: (options?: { fromHistory?: boolean, popHistory?: boolean }) => void } | null} */
 let viewer = null;
 
 /** Whether the image viewer is open. */
 export function imageViewerOpen() { return Boolean(viewer); }
 
-/** Closes the image viewer if it is open, and says whether it was. */
+/**
+ * Closes the image viewer if it is open, and says whether it was.
+ * @param {{ fromHistory?: boolean, popHistory?: boolean }} [options]
+ */
 export function closeImageViewer(options) {
   if (!viewer) return false;
   viewer.close(options);

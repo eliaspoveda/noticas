@@ -57,8 +57,8 @@ export function reminderMoment({ date, time = DEFAULT_REMINDER_TIME }) {
 }
 
 /**
- * Upcoming reminders for open tasks, soonest first, leaving out archived categories'.
- * @param {{ categories: { archivedAt?: number, lists: { tasks: any[] }[] }[] }} state
+ * Upcoming reminders for open tasks, soonest first, leaving out archived categories' and archived lists'.
+ * @param {{ categories: { archivedAt?: number, lists: { archivedAt?: number, tasks: any[] }[] }[] }} state
  * @returns {{ id: string, title: string, details: string, date: string, time: string, at: number }[]}
  */
 export function pendingReminders(state) {

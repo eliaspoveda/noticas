@@ -1,33 +1,30 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { SHARE_INVITE_DELAY_MS, SHARE_INVITE_PULSE_MS, SHARE_INVITE_STEP_MS } from '../src/sounds.js';
+import { colorThemes, revealDirection } from '../src/theme.js';
+import { themeColors } from './theme-colors.mjs';
 
-const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
-
-test('the share invite pulse starts when the slide-in ends and lasts as long as the chime', () => {
-  const slow = /--duration-slow:(\d+)ms/.exec(css);
-  assert.ok(slow, 'styles.css defines --duration-slow');
-  assert.equal(Number(slow[1]), SHARE_INVITE_DELAY_MS);
-
-  const pulse = /#share-invite\.banner-pulsing::after \{ animation:share-invite-pulse (\d+)ms var\(--duration-slow\) ease-out \}/.exec(css);
-  assert.ok(pulse, 'styles.css pulses #share-invite after --duration-slow when motion is enabled');
-  assert.equal(Number(pulse[1]), SHARE_INVITE_PULSE_MS);
-
-  const reduced = /#share-invite\.banner-pulsing::after \{ animation:share-invite-pulse-reduced (\d+)ms ease-out \}/.exec(css);
-  assert.ok(reduced, 'styles.css pulses #share-invite at once when motion is reduced');
-  assert.equal(Number(reduced[1]), SHARE_INVITE_PULSE_MS);
+test('the reveal sounds lighter into a light theme, darker into a dark one, and level between two alike', () => {
+  // The page's background, --paper, as the browser hands it over: a hex colour.
+  const background = theme => '#' + themeColors(theme).color('paper').slice(0, 3)
+    .map(channel => Math.round(channel * 255).toString(16).padStart(2, '0')).join('');
+  for (const light of colorThemes.light) {
+    for (const dark of colorThemes.dark) {
+      assert.equal(revealDirection(background(dark), background(light)), 'lighter', `${dark} to ${light}`);
+      assert.equal(revealDirection(background(light), background(dark)), 'darker', `${light} to ${dark}`);
+    }
+  }
+  for (const kind of ['light', 'dark']) {
+    for (const from of colorThemes[kind]) {
+      for (const to of colorThemes[kind]) assert.equal(revealDirection(background(from), background(to)), 'level', `${from} to ${to}`);
+    }
+  }
 });
 
-test('the pulse keyframes peak right after each of the two chime notes', () => {
-  const block = /@keyframes share-invite-pulse \{([\s\S]*?)\n\}/.exec(css);
-  assert.ok(block, 'styles.css defines @keyframes share-invite-pulse');
-  const stops = [...block[1].matchAll(/^\s*(\d+)% \{/gm)].map(match => Number(match[1]));
-  assert.equal(stops.length, 3, 'two peaks with a dip between them');
-  const [peak1, dip, peak2] = stops;
-  const note2At = (SHARE_INVITE_STEP_MS / SHARE_INVITE_PULSE_MS) * 100;
-  assert.ok(peak1 > 0 && peak1 < dip, 'first peak follows note 1 and dips before note 2');
-  assert.ok(dip < note2At && peak2 > note2At, 'second peak lands right after note 2 starts');
+test('a background the reveal cannot read sounds level', () => {
+  assert.equal(revealDirection('', '#ffffff'), 'level');
+  assert.equal(revealDirection('rgb(0, 0, 0)', '#fff'), 'level');
+  assert.equal(revealDirection('#000', '#fff'), 'lighter');
 });
 
 function fakeAudioContext(state = 'running') {

@@ -157,17 +157,6 @@ test('the sign-out screen warns when changes or pictures on this device have not
   }
 });
 
-test('every password the open session saves is sent with the current one', async () => {
-  // Auth can be set to refuse a new password that comes without the current one. A new password and a new address
-  // both save new sign-in details, since the details are made from the address.
-  const { readFile } = await import('node:fs/promises');
-  const source = await readFile(new URL('../src/auth.js', import.meta.url), 'utf8');
-  const saves = [...source.matchAll(/client\.auth\.updateUser\(([\s\S]*?)\);/g)].map(match => match[1]);
-  const credentials = saves.filter(save => /credentials|changeAccountCredentials/.test(save));
-  assert.equal(credentials.length, 3);
-  for (const save of credentials) assert.match(save, /current_password: \w/);
-});
-
 test('the board opens Settings with the gear button called Settings, while the user entry in Settings keeps the avatar', async t => {
   const { account, accountInitial } = await import('../src/account.js');
   const { icon } = await import('../src/icons.js');

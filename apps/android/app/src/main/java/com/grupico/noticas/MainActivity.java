@@ -3563,14 +3563,14 @@ public final class MainActivity extends Activity
             case "category.move": Sounds.play("listDrop"); return;
             case "task.images": {
                 if (action.has("add")) { Sounds.play("image"); return; }
-                if (action.has("removeId")) { Sounds.play("imageRemove"); return; }
+                if (action.has("removeId")) { Sounds.play("delete"); return; }
                 JSONObject task = findTaskObj(action.optString("id"), null);
                 JSONArray before = task != null ? task.optJSONArray("images") : null;
                 JSONArray after = action.optJSONArray("images");
                 int b = before != null ? before.length() : 0;
                 int a = after != null ? after.length() : 0;
                 if (a > b) Sounds.play("image");
-                else if (a < b) Sounds.play("imageRemove");
+                else if (a < b) Sounds.play("delete");
                 return;
             }
             default:

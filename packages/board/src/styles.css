@@ -135,6 +135,7 @@
      every theme. */
   --quiet-text:color-mix(in srgb,var(--subtle) 70%,var(--quiet-icon));
   --hover-highlight:color-mix(in srgb,var(--theme-foreground) 10%,transparent);
+  --hover-highlight-solid:color-mix(in srgb,var(--theme-foreground) 10%,var(--surface));
   /* Themes set readable versions only where they need them; resetting them here keeps a previewed theme from
      inheriting the shown theme's. */
   --theme-accent-text:initial; --theme-red-text:initial; --theme-green-text:initial; --theme-detail-strength:initial;
@@ -1850,9 +1851,19 @@ body.category-manager-open #desktop-category-manage,
   border:1px solid transparent; background:transparent;
   overflow-wrap:anywhere; cursor:default
 }
+.task:not([data-parent-task]):has(+.task[data-parent-task]) { padding-block-end:var(--space-1) }
 .task[data-parent-task] {
   --task-indent:var(--task-child-indent);
+  --task-row-padding:var(--space-1);
+  --task-title-size:14px;
+  --task-title-line-height:20px;
   padding-inline-start:calc(var(--list-inset) + var(--task-indent))
+}
+.task[data-parent-task]:not(:has(+.task[data-parent-task])) { padding-block-end:var(--space-2) }
+.task[data-parent-task] .task-check>span {
+  --task-ring-size:17px;
+  --task-ring-stroke:1.7px;
+  color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--muted))
 }
 .task-drop-nesting-arrow {
   position:absolute; inset-block-start:var(--task-row-padding);
@@ -2040,6 +2051,24 @@ body.category-manager-open #desktop-category-manage,
    Its pop waits var(--duration-quick) for the sheet to be gone; the add sound and haptic don't wait, as they answer the Save tap. */
 .task-added.task-saved>.task-highlight { animation:task-saved-settle 1400ms ease-out }
 .task-added.task-saved .task-check>span { animation:task-added-pop var(--duration-slow) var(--duration-quick) var(--ease) }
+/* When a new parent task and its subtasks pulse together, paint each highlight opaquely and overlap the shared edge
+   so neither subpixel gaps nor double-blended seams show as lines between the rows while they fade. */
+.task-added:has(+.task-added[data-parent-task])>.task-highlight,
+.task-added+.task-added[data-parent-task]>.task-highlight {
+  --task-added-rest:var(--surface);
+  animation-name:task-added-block-settle
+}
+.task-added.task-saved:has(+.task-added[data-parent-task])>.task-highlight,
+.task-added.task-saved+.task-added[data-parent-task]>.task-highlight {
+  animation-name:task-saved-block-settle
+}
+.task-added:has(+.task-added[data-parent-task])>.task-highlight { inset-block-end:-2px }
+:where(.mouse-hover) .task-added:not([data-parent-task]):hover:has(+.task-added[data-parent-task])>.task-highlight,
+:where(.mouse-hover) .task-added:not([data-parent-task]):hover
+  ~.task-added[data-parent-task]:not(.task:not([data-parent-task]):hover~.task:not([data-parent-task])~*)>.task-highlight,
+:where(.mouse-hover) .task-added+.task-added[data-parent-task]:hover>.task-highlight {
+  --task-added-rest:var(--hover-highlight-solid)
+}
 @keyframes task-added-pop {
   0%,100% { transform:scale(1) }
   35% { transform:scale(1.12) }
@@ -2052,6 +2081,15 @@ body.category-manager-open #desktop-category-manage,
 @keyframes task-saved-settle {
   0% { opacity:1; background-color:color-mix(in srgb,var(--accent) 22%,var(--hover-highlight)) }
   45% { opacity:1; background-color:color-mix(in srgb,var(--accent) 22%,var(--hover-highlight)) }
+}
+@keyframes task-added-block-settle {
+  0% { opacity:1; background-color:var(--hover-highlight-solid) }
+  20% { opacity:1; background-color:color-mix(in srgb,var(--accent) 14%,var(--hover-highlight-solid)) }
+  100% { opacity:1; background-color:var(--task-added-rest) }
+}
+@keyframes task-saved-block-settle {
+  0%,45% { opacity:1; background-color:color-mix(in srgb,var(--accent) 22%,var(--hover-highlight-solid)) }
+  100% { opacity:1; background-color:var(--task-added-rest) }
 }
 /* The last open task in a list is done. Once its tick has finished (CLEARED_PAUSE in sounds.js), a band of accent
    light sweeps across the card of open tasks, starting on the first of the rising notes of the cleared sound, and the
@@ -2764,9 +2802,18 @@ dialog.account-panel-dialog[open].dialog-closing {
   padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)
 }
 #task-screen.task-sheet .task-screen-sheet-header {
+  display:flex; align-items:center; justify-content:space-between; gap:var(--space-2);
   flex:none; padding:var(--space-3) var(--space-5) 0
 }
-#task-screen.task-sheet .task-screen-sheet-header>.task-screen-list { margin:var(--space-1-5) 0 var(--space-2) }
+#task-screen.task-sheet .task-screen-sheet-header>.task-screen-list { margin:var(--space-1-5) 0 var(--space-2); min-width:0 }
+.task-kind-toggle {
+  display:inline-flex; flex:none; border:1px solid var(--line); padding:1px
+}
+.task-kind-toggle>button {
+  min-height:30px; padding:0 var(--space-2-5); border:0; border-radius:0; background:transparent;
+  color:var(--muted); font-size:var(--text-sm); font-weight:500; cursor:pointer
+}
+.task-kind-toggle>button[aria-checked="true"] { background:var(--primary-fill); color:var(--primary-ink) }
 #task-screen.task-sheet .task-screen-panel {
   flex:0 1 auto; padding:var(--space-3) var(--space-5) 0; border-radius:inherit; scroll-padding-top:0; background:transparent
 }
@@ -3417,6 +3464,10 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     /* Keep one title line and the 1px borders in a 48px row. */
     --task-row-padding:calc((46px - var(--task-title-line-height)) / 2)
   }
+  .task[data-parent-task] {
+    --task-row-padding:calc((40px - var(--task-title-line-height)) / 2)
+  }
+  .task[data-parent-task]>.task-check { --task-check-height:42px }
   :is(.task,.task-subtask-prompt)>.task-check {
     --task-check-height:48px;
     --task-check-inset:calc(44px - var(--task-circle-size) - var(--task-circle-gap));
@@ -3451,6 +3502,14 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     --task-ring-stroke:2.35px;
     /* Align the ring with the end of its column so the grid gap starts at the ring. */
     margin-inline-start:calc(var(--task-circle-size) - var(--task-ring-size))
+  }
+  :root:not([data-platform="android"]) .task[data-parent-task] {
+    --task-title-size:var(--text-sm);
+    --task-title-line-height:18px
+  }
+  :root:not([data-platform="android"]) .task[data-parent-task] .task-check>span {
+    --task-ring-size:15px;
+    --task-ring-stroke:2px
   }
 }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) {
@@ -3802,6 +3861,14 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 .reminder-chip-row:has(>.reminder-chip.is-overdue) { color:var(--task-title-error) }
 .task.completed .reminder-chip-row { color:var(--subtle) }
 .reminder-chip-row>.reminder-chip { min-width:0 }
+.reminder-chip-row.reminder-added>.reminder-chip { animation:reminder-added-settle var(--duration-emphasis) ease-out }
+.reminder-chip-row.reminder-added>.reminder-chip svg { animation:task-added-pop var(--duration-medium) var(--ease) }
+@keyframes reminder-added-settle {
+  0% { background-color:color-mix(in srgb,var(--accent) 18%,var(--hover-highlight)); color:var(--ink) }
+  25% { background-color:color-mix(in srgb,var(--accent) 22%,var(--hover-highlight)); color:var(--ink) }
+  100% { background-color:transparent }
+}
+.reminder-chip-leaving { overflow:hidden; pointer-events:none }
 .reminder-chip-clear.icon-button {
   width:28px; min-width:28px; height:28px; margin-block:var(--reminder-chip-offset) calc(-1 * var(--space-1)); margin-inline-start:var(--space-0-5);
   color:inherit; position:relative; z-index:2
@@ -3854,6 +3921,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 }
 .reminder-calendar button::after { border-radius:0 }
 .reminder-calendar button.is-outside { color:var(--subtle) }
+.reminder-calendar button.is-past:disabled { color:var(--subtle); opacity:.45; cursor:default }
 .reminder-calendar button.is-today { font-weight:700; text-decoration:underline; text-underline-offset:4px }
 .reminder-calendar button[aria-current="date"] { background:var(--primary-fill); color:var(--primary-ink) }
 .reminder-row { display:flex; align-items:center; gap:var(--space-3-5); min-height:var(--control-xl); margin-block-start:var(--space-2-5); padding-inline-start:var(--space-2) }

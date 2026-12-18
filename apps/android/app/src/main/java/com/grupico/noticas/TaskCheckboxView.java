@@ -31,6 +31,7 @@ final class TaskCheckboxView extends View {
     private final Path checkPath = new Path();
     private final Path drawnPath = new Path();
 
+    private boolean subtask;
     private boolean checked;
     private int inkColor;
     private ValueAnimator animator;
@@ -41,13 +42,14 @@ final class TaskCheckboxView extends View {
     TaskCheckboxView(Context ctx, boolean subtask) {
         super(ctx);
         this.density = ctx.getResources().getDisplayMetrics().density;
+        this.subtask = subtask;
         borderPaint.setStyle(Paint.Style.STROKE);
-        borderPaint.setStrokeWidth(1.6f * density);
+        borderPaint.setStrokeWidth((subtask ? 1.45f : 1.6f) * density);
         borderPaint.setStrokeCap(Paint.Cap.SQUARE);
         borderPaint.setStrokeJoin(Paint.Join.MITER);
 
         checkPaint.setStyle(Paint.Style.STROKE);
-        checkPaint.setStrokeWidth(2.2f * density);
+        checkPaint.setStrokeWidth((subtask ? 2.0f : 2.2f) * density);
         checkPaint.setStrokeCap(Paint.Cap.SQUARE);
         checkPaint.setStrokeJoin(Paint.Join.MITER);
 
@@ -60,10 +62,19 @@ final class TaskCheckboxView extends View {
         setContentDescription("Toggle task");
     }
 
+    void setSubtask(boolean subtask) {
+        if (this.subtask == subtask) return;
+        this.subtask = subtask;
+        borderPaint.setStrokeWidth((subtask ? 1.45f : 1.6f) * density);
+        checkPaint.setStrokeWidth((subtask ? 2.0f : 2.2f) * density);
+        requestLayout();
+        invalidate();
+    }
+
     void bind(boolean isChecked, ThemePalette palette, boolean isReadOnly, boolean haptics) {
         this.checked = isChecked;
-        inkColor = palette.foreground;
-        borderPaint.setColor(palette.foreground);
+        inkColor = subtask ? palette.muted : palette.foreground;
+        borderPaint.setColor(inkColor);
         checkPaint.setColor(palette.accent);
         ripplePaint.setColor(palette.foreground);
         sparkPaint.setColor(palette.muted);
@@ -124,7 +135,7 @@ final class TaskCheckboxView extends View {
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int w = Math.round(40f * density);
-        int h = Math.round(44f * density);
+        int h = Math.round((subtask ? 38f : 44f) * density);
         setMeasuredDimension(w, h);
     }
 
@@ -155,7 +166,7 @@ final class TaskCheckboxView extends View {
         super.onDraw(canvas);
         float cx = getWidth() * 0.5f;
         float cy = getHeight() * 0.5f;
-        float half = (16.8f * density) * 0.5f;
+        float half = ((subtask ? 14.2f : 16.8f) * density) * 0.5f;
 
         boolean running = animator != null;
         boolean moving = running && elapsed >= 0f;
@@ -186,8 +197,8 @@ final class TaskCheckboxView extends View {
             canvas.drawRect(cx - half, cy - half, cx + half, cy + half, borderPaint);
         }
         if (tickProgress > 0f) {
-            // The tick at its done size: M5 12 L9 16 L19 6 on a 24 grid drawn 25dp wide.
-            float s = (25f * density) / 24f;
+            // The tick at its done size: M5 12 L9 16 L19 6 on a 24 grid drawn 25dp wide (21.5dp for subtasks).
+            float s = ((subtask ? 21.5f : 25f) * density) / 24f;
             float ox = cx - 12f * s;
             float oy = cy - 12f * s;
             checkPath.reset();

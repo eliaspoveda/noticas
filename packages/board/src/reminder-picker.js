@@ -1,4 +1,4 @@
-import { DEFAULT_REMINDER_TIME, localDate, weekdayOf, MAX_REPEAT_COUNT, MAX_REPEAT_EVERY } from './core.js';
+import { DEFAULT_REMINDER_TIME, localDate, reminderMoment, weekdayOf, MAX_REPEAT_COUNT, MAX_REPEAT_EVERY } from './core.js';
 import { escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
 import { asDate, describeRepeat, formatDay, formatTime, weekdayName } from './reminder-format.js';
@@ -37,15 +37,18 @@ export function closeReminderPicker() {
  */
 export function showReminderPicker({ trigger, title, reminder, save, hint = '', onClose, repeats = !trigger?.closest?.('[data-shared]') }) {
   openPicker?.close();
-  const today = localDate();
-  const initialDate = reminder?.date ?? today;
+  const todayDate = () => localDate();
+  const isPastReminder = (date, time = '') => reminderMoment(time ? { date, time } : { date }) <= new Date();
+  const today = todayDate();
+  const defaultNewDate = isPastReminder(today) ? addDays(today, 1) : today;
+  const initialDate = reminder?.date ?? defaultNewDate;
   const draft = {
     date: initialDate,
     time: reminder?.time ?? '',
     repeat: repeats && reminder?.repeat ? { ...reminder.repeat } : null,
   };
-  let month = initialDate.slice(0, 7);
-  let focusDate = initialDate;
+  let month = (initialDate < today ? today : initialDate).slice(0, 7);
+  let focusDate = initialDate < today ? today : initialDate;
   const weekStart = chosenWeekStart();
   const ids = `reminder-${crypto.randomUUID().slice(0, 8)}`;
 
@@ -137,27 +140,36 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
   const clearTime = dialog.querySelector('[data-reminder="clear-time"]');
   const repeatButton = dialog.querySelector('[data-reminder="repeat"]');
   const clearRepeat = dialog.querySelector('[data-reminder="clear-repeat"]');
+  const prevMonthButton = dialog.querySelector('[data-reminder="month"][data-step="-1"]');
   const form = repeatView;
   const events = new AbortController();
   const { signal } = events;
 
   function renderCalendar() {
+    const currentToday = todayDate();
+    const currentMonth = currentToday.slice(0, 7);
+    if (month < currentMonth) month = currentMonth;
+    prevMonthButton.disabled = month <= currentMonth;
     const [year, monthNumber] = partsOf(`${month}-01`);
     monthTitle.textContent = new Date(year, monthNumber - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
     const first = dateFromParts(year, monthNumber, 1);
     const start = addDays(first, -((weekdayOf(first) - weekStart + 7) % 7));
-    if (focusDate.slice(0, 7) !== month) focusDate = draft.date.slice(0, 7) === month ? draft.date : first;
+    if (focusDate < currentToday) focusDate = currentToday;
+    if (focusDate.slice(0, 7) !== month) {
+      focusDate = draft.date >= currentToday && draft.date.slice(0, 7) === month ? draft.date : first < currentToday ? currentToday : first;
+    }
     let rows = '';
     for (let week = 0; week < 6; week++) {
       rows += '<tr>';
       for (let i = 0; i < 7; i++) {
         const date = addDays(start, week * 7 + i);
         const outside = date.slice(0, 7) !== month;
+        const past = date < currentToday;
         const selected = date === draft.date;
         rows += `<td role="gridcell" aria-selected="${selected}"><button type="button" data-reminder="day" data-date="${date}"
-          class="${outside ? 'is-outside' : ''}${date === today ? ' is-today' : ''}" tabindex="${date === focusDate ? 0 : -1}"
-          aria-label="${e(formatDay(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}${date === today ? ', today' : ''}"
-          ${selected ? 'aria-current="date"' : ''}>${Number(date.slice(8))}</button></td>`;
+          class="${outside ? 'is-outside' : ''}${date === currentToday ? ' is-today' : ''}${past ? ' is-past' : ''}" tabindex="${!past && date === focusDate ? 0 : -1}"
+          aria-label="${e(formatDay(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}${date === currentToday ? ', today' : ''}"
+          ${selected ? 'aria-current="date"' : ''}${past ? ' disabled' : ''}>${Number(date.slice(8))}</button></td>`;
       }
       rows += '</tr>';
       // Skip a sixth row that only holds the next month.
@@ -187,9 +199,11 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
   // The time panel opens on the chosen time, or a suggestion: the next hour today, the usual reminder time on other days.
   const twelveHour = () => timeFormatChoice() === '12h';
   function suggestedTime() {
-    if (draft.date !== today) return DEFAULT_REMINDER_TIME;
-    const next = Math.min(23, new Date().getHours() + 1);
-    return `${pad(next)}:00`;
+    const now = new Date();
+    if (draft.date !== localDate(now)) return DEFAULT_REMINDER_TIME;
+    if (now.getHours() < 23) return `${pad(now.getHours() + 1)}:00`;
+    const nextMinute = Math.min(59, Math.ceil((now.getMinutes() + 1) / 5) * 5);
+    return `23:${pad(nextMinute)}`;
   }
   let shownTime = '';
   let dialMode = 'hour';
@@ -331,14 +345,17 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
 
   // Repeat view
   function showRepeatView() {
+    const currentToday = todayDate();
     const repeat = draft.repeat ?? { every: 1, unit: 'day' };
     form.every.value = repeat.every;
     form.unit.value = repeat.unit;
-    form.start.value = draft.date;
+    form.start.min = currentToday;
+    form.start.value = draft.date < currentToday ? currentToday : draft.date;
     form.ends.value = repeat.until ? 'until' : repeat.count ? 'count' : 'never';
-    form.until.value = repeat.until ?? addDays(draft.date, 30);
+    form.until.min = form.start.value;
+    form.until.value = repeat.until && repeat.until >= form.start.value ? repeat.until : addDays(form.start.value, 30);
     form.count.value = repeat.count ?? 30;
-    setWeekdays(repeat.weekdays ?? [weekdayOf(draft.date)]);
+    setWeekdays(repeat.weekdays ?? [weekdayOf(form.start.value)]);
     updateRepeatFields();
     showError(repeatView, '');
     dateView.hidden = true;
@@ -367,9 +384,11 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     for (const option of form.unit.options) option.textContent = option.value + (plural ? 's' : '');
   }
   function readRepeat() {
+    const currentToday = todayDate();
     const every = Number(form.every.value);
     if (!Number.isInteger(every) || every < 1 || every > MAX_REPEAT_EVERY) return [null, `Repeat every 1 to ${MAX_REPEAT_EVERY}.`];
     if (!form.start.value) return [null, 'Choose a start date.'];
+    if (form.start.value < currentToday) return [null, 'Choose a start date from today onwards.'];
     const repeat = { every, unit: form.unit.value, start: form.start.value };
     if (repeat.unit === 'week') {
       const weekdays = selectedWeekdays();
@@ -401,6 +420,10 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     close();
   }
   function done() {
+    if (isPastReminder(draft.date, draft.time)) {
+      showError(dateView, 'Choose a later time or a future date.');
+      return;
+    }
     finish(draftReminder());
   }
   function draftReminder() {
@@ -435,14 +458,18 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
       case 'month': {
         const [year, monthNumber] = partsOf(`${month}-01`);
         const next = new Date(year, monthNumber - 1 + Number(control.dataset.step), 1);
-        month = localDate(next).slice(0, 7);
+        const nextMonth = localDate(next).slice(0, 7);
+        if (nextMonth < todayDate().slice(0, 7)) break;
+        month = nextMonth;
         renderCalendar();
         break;
       }
       case 'day':
+        if (control.dataset.date < todayDate()) break;
         draft.date = focusDate = control.dataset.date;
         if (draft.date.slice(0, 7) !== month) month = draft.date.slice(0, 7);
         if (draft.repeat) draft.repeat.start = draft.date;
+        showError(dateView, '');
         renderCalendar();
         renderRepeat();
         days.querySelector(`[data-date="${draft.date}"]`)?.focus();
@@ -488,6 +515,8 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
       next = dateFromParts(target.getFullYear(), target.getMonth() + 1, Math.min(d, last));
     } else return;
     event.preventDefault();
+    const currentToday = todayDate();
+    if (next < currentToday) next = currentToday;
     focusDate = next;
     month = next.slice(0, 7);
     renderCalendar();
@@ -553,6 +582,11 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     event.preventDefault();
     const time = typing ? typedTime() : shownTime;
     if (!time) { showError(timeView, typedTimeError()); focusHourField(); return; }
+    if (draft.date <= todayDate() && isPastReminder(draft.date, time)) {
+      showError(timeView, 'Choose a time in the future.');
+      if (typing) focusHourField();
+      return;
+    }
     tick();
     chooseTime(time);
     showDateView(timeButton);
@@ -566,8 +600,13 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     event.preventDefault();
     const [repeat, error] = readRepeat();
     if (!repeat) { showError(repeatView, error); return; }
+    const firstDate = firstOccurrence(repeat);
+    if (isPastReminder(firstDate, draft.time)) {
+      showError(repeatView, 'Choose a later time or a future date.');
+      return;
+    }
     draft.repeat = repeat;
-    draft.date = draft.repeat.start = firstOccurrence(repeat);
+    draft.date = draft.repeat.start = firstDate;
     done();
   }, { signal });
 

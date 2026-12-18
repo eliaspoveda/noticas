@@ -23,6 +23,7 @@ import { showTaskScreen } from './task-screen.js';
 import { showNoteScreen } from './note-screen.js';
 import { cardPageSettled } from './card-page-motion.js';
 import { animateAccountPanelNavigation, confirmOver, controlAt, dismissOnBackdrop, positionFullScreenDialog, snapshotAccountPanel } from './dialogs.js';
+import { createUndoHistory } from './undo-history.js';
 import { createTaskSearch } from './task-search.js';
 import {
   createInlineEditing, foldSavedReminderRow, renderReminderButton, updateTaskLabels, watchInlineEdit, watchSubtaskInputs,
@@ -485,8 +486,9 @@ document.addEventListener('paste', event => {
 function showLimitError(error, action) {
   showActionError(limitMessage(error, action, state), error.code === 'size' ? deleteCompletedOffer(action) : undefined);
 }
+const undoHistory = createUndoHistory();
 // `refused`, when given, is handed what stopped the change instead of the change saying it.
-function dispatch(action, { render = true, message = '', focus = null, banner, dismissBanner, arrival, afterRender, refused = undefined } = {}) {
+function dispatch(action, { render = true, message = '', focus = null, banner, dismissBanner, arrival, afterRender, refused = undefined, recordHistory = true } = {}) {
   if (render && activeInlineEdit?.() === false) return false;
   // An edit finished while another tab's save was waiting builds on that save, so neither is lost.
   let caughtUp = behindOtherTab() && takeOtherTabWorkspace();
@@ -580,6 +582,7 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
     else showActionError(error.message);
     return false;
   }
+  if (recordHistory) undoHistory.record(rollback, action, state);
   const limitAlert = workspaceLimitAlert();
   if (limitAlert) limitAlert.hidden = true;
   // A change that went through takes away a notice about one that didn't.
@@ -2573,6 +2576,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   refreshStatus();
   paintSelection();
   restoreAddedTaskPulses();
+  restoreAddedReminderPulses();
   if (focus) requestAnimationFrame(() => document.querySelector(focus)?.focus());
 }
 // The open menu's task keeps its highlight; a class avoids a :has() check on every card.
@@ -3123,7 +3127,9 @@ const TASK_ADDED_DURATION = 420;
 const TASK_SAVED_DURATION = 1400;
 function applyAddedTaskPulse(card, id, pulse, elapsed = 0) {
   const { saved } = pulse;
-  const settle = saved ? 'task-saved-settle' : 'task-added-settle';
+  const settle = saved
+    ? ['task-saved-settle', 'task-saved-block-settle']
+    : ['task-added-settle', 'task-added-block-settle'];
   card.classList.add('task-added');
   card.classList.toggle('task-saved', saved);
   const highlight = card.querySelector(':scope > .task-highlight');
@@ -3133,7 +3139,7 @@ function applyAddedTaskPulse(card, id, pulse, elapsed = 0) {
     if (check) check.style.animationDelay = saved ? `calc(var(--duration-quick) - ${elapsed}ms)` : `-${elapsed}ms`;
   }
   card.addEventListener('animationend', function done(event) {
-    if (event.animationName !== settle) return;
+    if (!settle.includes(event.animationName)) return;
     card.classList.remove('task-added', 'task-saved');
     if (highlight) highlight.style.animationDelay = '';
     if (check) check.style.animationDelay = '';
@@ -3166,6 +3172,75 @@ function restoreAddedTaskPulses() {
     const card = app.querySelector(`[data-task="${CSS.escape(id)}"]`);
     if (card && !card.classList.contains('task-added')) applyAddedTaskPulse(card, id, pulse, elapsed);
   }
+}
+// Active reminder-creation pulses, kept across a board redraw just like addedTaskPulses.
+const addedReminderPulses = new Map();
+function applyAddedReminderPulse(card, id, pulse, elapsed = 0) {
+  const row = card.querySelector('.reminder-chip-row');
+  if (!row) return;
+  row.classList.add('reminder-added');
+  const chip = row.querySelector('.reminder-chip');
+  const bell = chip?.querySelector('svg');
+  if (elapsed > 0) {
+    if (chip) chip.style.animationDelay = `-${elapsed}ms`;
+    if (bell) bell.style.animationDelay = `-${elapsed}ms`;
+  }
+  row.addEventListener('animationend', function done(event) {
+    if (event.animationName !== 'reminder-added-settle') return;
+    row.classList.remove('reminder-added');
+    if (chip) chip.style.animationDelay = '';
+    if (bell) bell.style.animationDelay = '';
+    if (addedReminderPulses.get(id) === pulse) addedReminderPulses.delete(id);
+    row.removeEventListener('animationend', done);
+  });
+}
+function markAddedReminder(id) {
+  if (reduce.matches) return;
+  const pulse = { startedAt: performance.now(), duration: TASK_ADDED_DURATION };
+  addedReminderPulses.set(id, pulse);
+  const card = app.querySelector(`[data-task="${CSS.escape(id)}"]`);
+  if (card) applyAddedReminderPulse(card, id, pulse, 0);
+}
+function restoreAddedReminderPulses() {
+  if (reduce.matches || !addedReminderPulses.size) return;
+  const now = performance.now();
+  for (const [id, pulse] of [...addedReminderPulses]) {
+    const elapsed = now - pulse.startedAt;
+    if (elapsed >= pulse.duration) {
+      addedReminderPulses.delete(id);
+      continue;
+    }
+    const card = app.querySelector(`[data-task="${CSS.escape(id)}"]`);
+    if (card && !card.querySelector('.reminder-chip-row.reminder-added')) applyAddedReminderPulse(card, id, pulse, elapsed);
+  }
+}
+function captureReminderRemoval(card) {
+  if (reduce.matches || !card) return null;
+  const row = card.querySelector('.reminder-chip-row');
+  if (!row) return null;
+  return { beforeHeight: card.getBoundingClientRect().height, html: row.outerHTML };
+}
+function animateReminderRemoval(taskId, captured) {
+  if (!captured || reduce.matches) return;
+  const card = app.querySelector(`[data-task="${CSS.escape(taskId)}"]`);
+  const text = card?.querySelector('.task-text');
+  if (!card || !text || text.querySelector('.reminder-chip-row')) return;
+  const gap = captured.beforeHeight - card.getBoundingClientRect().height;
+  if (gap < 0.5) return;
+  const wrapper = document.createElement('div');
+  wrapper.className = 'reminder-chip-leaving';
+  wrapper.setAttribute('aria-hidden', 'true');
+  wrapper.inert = true;
+  wrapper.innerHTML = captured.html;
+  text.append(wrapper);
+  const remove = () => wrapper.remove();
+  wrapper.animate(
+    [
+      { height: `${gap}px`, opacity: 1, transform: 'translateY(0)' },
+      { height: '0px', opacity: 0, transform: 'translateY(-3px)' },
+    ],
+    { duration: 200, easing: ease },
+  ).finished.then(remove, remove);
 }
 function revealTask(card, block = 'nearest') {
   const completed = card.closest('.completed-section');
@@ -3948,7 +4023,7 @@ function addTask(listId, { after = '' } = {}) {
       pictures = next;
       renderPictures();
       announce(t.imageRemoved);
-      playSound('imageRemove');
+      playSound('delete');
       lastField.focus({ preventScroll: true });
       return;
     }
@@ -4282,7 +4357,7 @@ function showAccountMenu(returnAction) {
     void readRecoveryEnvelope(account.client, account.id).then(envelope => {
       recoveryCodeSetUp = Boolean(envelope);
       const status = dialog.querySelector('.recovery-code-status');
-      if (status?.isConnected) status.textContent = recoveryCodeSetUp ? t.recoveryCodeSetUp : t.recoveryCodeNotSetUp;
+      if (status?.isConnected) status.textContent = recoveryCodeSetUp ? '' : t.recoveryCodeNotSetUp;
     }).catch(() => {});
   }
 }
@@ -4583,6 +4658,7 @@ function restoreWorkspace(workspace, pictures, shared = []) {
   }
   storageError = '';
   state = workspace;
+  undoHistory.clear();
   updateReminderAlerts(state);
   updateShareTargets(state);
   toasts.clear();
@@ -4929,7 +5005,7 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
     // A task can be added or moved to a list in another category; its sheet lists every category in the workspace's order.
     listGroups: !pendingList ? destinationListGroups(categoryId, activeListId)
       .map(({ id, name, lists }) => ({ id, name, lists })) : null,
-    reminderHint: reminderHint(), onReminderSet: reminderSaved, note: noteDraft, library: images, addImages: prefill?.images,
+    reminderHint: reminderHint(), onReminderSet: reminderSaved, note: noteDraft, chooseKind: Boolean(prefill), library: images, addImages: prefill?.images,
     card: () => (categoryId === state.selectedId ? app.querySelector(`[data-task="${CSS.escape(taskId)}"]`) : null),
     place: () => positionFullScreenDialog(taskScreen),
     create: isNew && ((destination, fields) => {
@@ -5473,7 +5549,7 @@ function removeCardImage(categoryId, listId, taskId, imageId) {
   if (!dispatch({ type: 'task.images', categoryId, listId, taskId, images: images.filter(image => image.id !== imageId) },
     { render: false, message: t.imageRemoved, banner })) return false;
   refreshCardImages(taskId, locate());
-  playSound('imageRemove');
+  playSound('delete');
   sync?.wake();
   return true;
 }
@@ -6070,8 +6146,11 @@ function openReminderPicker(card, trigger) {
   showReminderPicker({
     trigger, title: task.title, reminder: task.reminder, hint: reminderHint(),
     save(reminder) {
+      const removed = !reminder ? captureReminderRemoval(app.querySelector(`[data-task="${CSS.escape(taskId)}"]`)) : null;
       const focus = `[data-task="${taskId}"] ${reminder ? '.reminder-chip' : '[data-action="task.menu"]'}`;
       if (!dispatch({ type: 'task.reminder', listId, taskId, reminder }, reminderOptions(taskId, reminder, { focus }))) return false;
+      if (reminder) markAddedReminder(taskId);
+      else animateReminderRemoval(taskId, removed);
       reminderSaved(reminder);
       return true;
     },
@@ -6086,7 +6165,9 @@ function clearReminder(card) {
   activeInlineEdit?.();
   const { task: taskId, listId } = card.dataset;
   if (!findTask(listId, taskId)?.reminder) return;
-  dispatch({ type: 'task.reminder', listId, taskId, reminder: null }, reminderOptions(taskId, null, { focus: '.toast-undo' }));
+  const removed = captureReminderRemoval(card);
+  if (!dispatch({ type: 'task.reminder', listId, taskId, reminder: null }, reminderOptions(taskId, null, { focus: '.toast-undo' }))) return;
+  animateReminderRemoval(taskId, removed);
 }
 
 // A removed reminder is offered back with Undo, as one tap or click can take it off.
@@ -6115,6 +6196,8 @@ function restoreReminder(banner) {
     if (activeTaskScreen.taskId === restore.taskId) activeTaskScreen.showReminder(restore.reminder);
     boardBehind = true;
     scheduleCatchUp();
+  } else {
+    markAddedReminder(restore.taskId);
   }
   playSound('undo');
 }
@@ -6648,8 +6731,43 @@ function canUseBoardArrowKeys() {
     && !document.activeElement?.matches(`.category-tab:is(${keyboardFocus})`);
 }
 
+function isEditableTarget(target) {
+  if (!(target instanceof Element)) return false;
+  if (target.isContentEditable) return true;
+  return Boolean(target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]'));
+}
+function runKeyboardUndo(redo = false) {
+  const entry = redo ? undoHistory.popRedo() : undoHistory.popUndo();
+  if (!entry) return false;
+  const nextAction = redo ? entry.redo : entry.undo;
+  const verb = redo ? 'Redone' : 'Undone';
+  const label = `${verb}: ${entry.label}`;
+  if (!dispatch(nextAction, { recordHistory: false, message: label })) return false;
+  toasts.show({ message: label, timed: true });
+  announce(label);
+  playSound('undo');
+  return true;
+}
+
 document.addEventListener('keydown', event => {
   if (dialog.open) trackOverlayHistory();
+  if (!event.defaultPrevented && !event.isComposing && !event.altKey
+      && (event.ctrlKey || event.metaKey)
+      && !dialog.open && !categoryManager.open && !taskScreen.open && !noteScreen.open && !searchScreen.open
+      && !menu && !dragController?.isDragging()
+      && !isEditableTarget(event.target) && !isEditableTarget(document.activeElement)) {
+    const key = event.key.toLowerCase();
+    if (key === 'z') {
+      event.preventDefault();
+      runKeyboardUndo(event.shiftKey);
+      return;
+    }
+    if (key === 'y' && !event.shiftKey) {
+      event.preventDefault();
+      runKeyboardUndo(true);
+      return;
+    }
+  }
   if (!event.defaultPrevented && !event.isComposing && !event.altKey && !event.shiftKey
       && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k'
       && !dialog.open && !categoryManager.open && !taskScreen.open && !noteScreen.open && !dragController?.isDragging()) {

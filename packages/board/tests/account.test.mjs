@@ -180,7 +180,8 @@ test('the board opens Settings with the gear button called Settings, while the u
   const accountMenu = accountMenuHTML({ recoveryCodeSetUp: true });
   assert.match(accountMenu, /<span>Name<\/span><span class="settings-value">Pat Smith<\/span>/);
   assert.match(accountMenu, /<span>Email<\/span><span class="settings-value">owner@noticas\.test<\/span>/);
-  assert.match(accountMenu, /<span>Recovery code<\/span><span class="settings-value recovery-code-status">Set up<\/span>/);
+  assert.match(accountMenu, /<span>Recovery code<\/span><span class="settings-value recovery-code-status"><\/span>/);
+  assert.match(accountMenuHTML({ recoveryCodeSetUp: false }), /<span>Recovery code<\/span><span class="settings-value recovery-code-status">Not set up<\/span>/);
 });
 
 test('Settings groups preferences and data cleanly while keeping Manage categories', async () => {

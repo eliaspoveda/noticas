@@ -13,9 +13,9 @@ use noticas_core::model::{
 use noticas_core::reminders::{next_reminder, Reminder};
 use noticas_core::seeded::ImageRef;
 use noticas_core::shared_crypto::{
-    decrypt_shared_category, decrypt_shared_list, encrypt_shared_category, encrypt_shared_list,
-    make_list_grant, make_list_handover, open_list_grant, open_list_handover, verify_list_grant,
-    GrantKind, GrantSubject, HandoverMember,
+    accept_list_handover, decrypt_shared_category, decrypt_shared_list, encrypt_shared_category,
+    encrypt_shared_list, make_list_grant, make_list_handover, open_list_grant, open_list_handover,
+    verify_list_grant, GrantKind, GrantSubject, HandoverMember,
 };
 use noticas_core::shared_list::{merge_shared_list, read_shared_list};
 use noticas_core::workspace_merge::{merge_workspace, MergeOutcome};
@@ -365,7 +365,8 @@ fn differential_crypto_and_grants_and_errors() {
         pending: None,
         emailed: None,
     }];
-    let (h_payload, h_sig) = make_list_handover(
+    let ho_now = 1_800_000_000_000i64;
+    let h_offer = make_list_handover(
         &rust_sign_sk,
         list_id,
         2,
@@ -373,19 +374,58 @@ fn differential_crypto_and_grants_and_errors() {
         recip_id,
         js_sign_pub,
         &members,
+        ho_now,
     )
     .unwrap();
+    let js_acc = js.call(json!({
+        "op": "accept_handover",
+        "wsKeyB64": ws_key_b64,
+        "payload": h_offer.payload,
+        "signature": h_offer.signature,
+        "wrappedChallenge": h_offer.wrapped_challenge,
+        "listId": list_id,
+        "fromOwner": owner_id,
+        "fromSigningKey": rust_sign.public_key,
+        "toOwner": recip_id,
+        "toPublicKey": js_exch_pub,
+        "toPrivateKey": js_exch_priv,
+        "toSigningPublicKey": js_sign_pub,
+        "toSigningPrivateKey": js_sign_priv,
+        "now": ho_now + 1000,
+    }));
+    assert_eq!(js_acc["ok"], Value::Bool(true), "{js_acc}");
     let js_ho = js.call(json!({
         "op": "open_handover",
-        "payload": h_payload,
-        "signature": h_sig,
+        "payload": h_offer.payload,
+        "signature": h_offer.signature,
+        "toSignature": js_acc["toSignature"],
+        "challenge": js_acc["challenge"],
         "listId": list_id,
         "fromOwner": owner_id,
         "fromSigningKey": rust_sign.public_key,
     }));
-    assert_eq!(js_ho["ok"], Value::Bool(true));
+    assert_eq!(js_ho["ok"], Value::Bool(true), "{js_ho}");
     assert_eq!(js_ho["to"], recip_id);
+    let r_verify_js_acc = open_list_handover(
+        &h_offer.payload,
+        &h_offer.signature,
+        js_acc["toSignature"].as_str(),
+        js_acc["challenge"].as_str(),
+        list_id,
+        owner_id,
+        &rust_sign.public_key,
+    )
+    .unwrap();
+    assert_eq!(r_verify_js_acc.to, recip_id);
 
+    let rust_members = vec![HandoverMember {
+        id: recip_id.to_string(),
+        email: "recip@example.com".to_string(),
+        role: "editor".to_string(),
+        public_key: Some(rust_exch.public_key.clone()),
+        pending: None,
+        emailed: None,
+    }];
     let js_made_ho = js.call(json!({
         "op": "make_handover",
         "wsKeyB64": ws_key_b64,
@@ -396,11 +436,28 @@ fn differential_crypto_and_grants_and_errors() {
         "fromOwner": owner_id,
         "toOwner": recip_id,
         "toSigningKey": rust_sign.public_key,
-        "members": members,
+        "members": rust_members,
     }));
+    let r_acc = accept_list_handover(
+        js_made_ho["payload"].as_str().unwrap(),
+        js_made_ho["signature"].as_str().unwrap(),
+        js_made_ho["wrappedChallenge"].as_str(),
+        list_id,
+        owner_id,
+        js_sign_pub,
+        recip_id,
+        &rust_exch.public_key,
+        &rust_sign.public_key,
+        &rust_exch_sk,
+        &rust_sign_sk,
+        1_000,
+    )
+    .unwrap();
     let r_opened_ho = open_list_handover(
         js_made_ho["payload"].as_str().unwrap(),
         js_made_ho["signature"].as_str().unwrap(),
+        r_acc.to_signature.as_deref(),
+        r_acc.challenge.as_deref(),
         list_id,
         owner_id,
         js_sign_pub,

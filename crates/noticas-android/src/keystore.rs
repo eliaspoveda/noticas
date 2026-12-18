@@ -55,7 +55,7 @@ pub(crate) fn unwrap_workspace_key(account_id: &str, envelope: &str) -> Result<Z
         .ok_or_else(|| "Invalid wrapped workspace key.".to_string())?;
     let wrapped = from_base64url(payload).map_err(|_| "Invalid wrapped workspace key.".to_string())?;
     let aad = aad_for(account_id);
-    if let Some(plain) = jni_keystore_unwrap(&wrapped, aad.as_bytes()) {
+    if let Some(plain) = jni_keystore_unwrap(&wrapped, aad.as_bytes()).map(Zeroizing::new) {
         let mut arr = Zeroizing::new([0u8; 32]);
         if plain.len() != 32 {
             return Err("Invalid workspace key length.".to_string());

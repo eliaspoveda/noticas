@@ -18,8 +18,11 @@ pub(super) fn follow_handovers(
     pin: &SharedPin,
     target_owner: &str,
 ) -> Option<(SharedPin, Vec<HandoverMember>)> {
+    if !noticas_core::crypto::is_uuid_lower(sid) {
+        return None;
+    }
     let q = format!(
-        "/rest/v1/noticas_list_handovers?list_id=eq.{sid}&select=epoch,from_owner,to_owner,payload,signature"
+        "/rest/v1/noticas_list_handovers?list_id=eq.{sid}&select=epoch,from_owner,to_owner,payload,signature,to_signature,challenge"
     );
     let Value::Array(rows) = client.rest_get(token, &q).ok()? else {
         return None;
@@ -51,9 +54,20 @@ pub(super) fn follow_handovers(
         steps += 1;
         let payload = next.get("payload").and_then(|v| v.as_str())?;
         let signature = next.get("signature").and_then(|v| v.as_str())?;
+        let to_signature = next.get("to_signature").and_then(|v| v.as_str());
+        let challenge = next.get("challenge").and_then(|v| v.as_str());
         let next_epoch = next.get("epoch").and_then(|v| v.as_i64())?;
         let next_to = next.get("to_owner").and_then(|v| v.as_str())?;
-        let handover = open_list_handover(payload, signature, sid, &cur_owner, &cur_skey).ok()?;
+        let handover = open_list_handover(
+            payload,
+            signature,
+            to_signature,
+            challenge,
+            sid,
+            &cur_owner,
+            &cur_skey,
+        )
+        .ok()?;
         if handover.epoch != next_epoch || handover.to != next_to {
             return None;
         }
@@ -141,7 +155,7 @@ pub(super) fn handle_request_handover(
         .filter_map(|m| serde_json::from_value::<HandoverMember>(m.clone()).ok())
         .collect();
 
-    let (payload, signature) = match make_list_handover(
+    let offer = match make_list_handover(
         &keys.signing_key,
         sid,
         g_epoch,
@@ -149,6 +163,7 @@ pub(super) fn handle_request_handover(
         to_uid,
         to_skey,
         &members,
+        ctx.now,
     ) {
         Ok(v) => v,
         Err(e) => return err_json(&e.to_string()),
@@ -160,8 +175,9 @@ pub(super) fn handle_request_handover(
             "p_list_id": sid,
             "p_to": to_uid,
             "p_epoch": g_epoch,
-            "p_payload": payload,
-            "p_signature": signature,
+            "p_payload": offer.payload,
+            "p_signature": offer.signature,
+            "p_wrapped_challenge": offer.wrapped_challenge,
         }),
     ) {
         return err_json(&format_share_http_error(&e));

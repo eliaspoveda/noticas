@@ -3,7 +3,7 @@
 // the owner they have pinned. The new owner's device then changes the key, so the old owner no longer holds it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assertWorkspaceLimits, ListGrantError, makeListHandover, openListHandover, SharedListError, transition, validateState } from '../src/core.js';
+import { acceptListHandover, assertWorkspaceLimits, ListGrantError, makeListHandover, openListHandover, SharedListError, transition, validateState } from '../src/core.js';
 import { mergeWorkspace } from '../../core/src/workspace-merge.js';
 import { sharedListsServer } from './shared-lists-server.mjs';
 import { device } from './shared-lists-devices.mjs';
@@ -364,12 +364,22 @@ test('a handover says only what its signer signed', async () => {
   const made = await makeListHandover({
     signingKey: pat.keys.signingKey, listId, epoch: 4, fromOwner: pat.id, toOwner: sam.id, toSigningKey: sam.keys.signingPublicKey, members,
   });
-  const check = { ...made, listId, fromOwner: pat.id, fromSigningKey: pat.keys.signingPublicKey };
-  assert.deepEqual(await openListHandover(check), {
+  const accepted = await acceptListHandover({
+    ...made, listId, fromOwner: pat.id, fromSigningKey: pat.keys.signingPublicKey,
+    toOwner: sam.id, toPublicKey: sam.keys.publicKey, toSigningPublicKey: sam.keys.signingPublicKey,
+    privateKey: sam.keys.privateKey, signingKey: sam.keys.signingKey,
+  });
+  const check = { ...made, toSignature: accepted.toSignature, challenge: accepted.challenge, listId, fromOwner: pat.id, fromSigningKey: pat.keys.signingPublicKey };
+  const opened = await openListHandover(check);
+  assert.deepEqual({ epoch: opened.epoch, to: opened.to, signingKey: opened.signingKey, members: opened.members }, {
     epoch: 4, to: sam.id, signingKey: sam.keys.signingPublicKey,
     members: [{ id: sam.id, email: 'sam@example.com', role: 'editor', publicKey: sam.keys.publicKey }, members[1]],
   });
   const refused = change => assert.rejects(openListHandover({ ...check, ...change }), ListGrantError);
+  await refused({ toSignature: null });
+  await refused({ challenge: null });
+  await refused({ toSignature: 'v1.' + 'A'.repeat(86) });
+  await refused({ challenge: 'A'.repeat(43) });
   await refused({ payload: made.payload.replace(sam.id, kim.id) });
   await refused({ payload: made.payload.replace('"epoch":4', '"epoch":5') });
   await refused({ listId: crypto.randomUUID() });
@@ -377,6 +387,20 @@ test('a handover says only what its signer signed', async () => {
   await refused({ fromSigningKey: kim.keys.signingPublicKey });
   await refused({ signature: 'v1.' + 'A'.repeat(86) });
   await refused({ signature: null });
+  // An expired handover cannot be accepted, and a substituted signing key cannot unwrap the pinned-key challenge.
+  await assert.rejects(acceptListHandover({
+    ...made, listId, fromOwner: pat.id, fromSigningKey: pat.keys.signingPublicKey,
+    toOwner: sam.id, toPublicKey: sam.keys.publicKey, toSigningPublicKey: sam.keys.signingPublicKey,
+    privateKey: sam.keys.privateKey, signingKey: sam.keys.signingKey, now: opened.expiresAt + 1,
+  }), ListGrantError);
+  const substituted = await makeListHandover({
+    signingKey: pat.keys.signingKey, listId, epoch: 4, fromOwner: pat.id, toOwner: sam.id, toSigningKey: kim.keys.signingPublicKey, members,
+  });
+  await assert.rejects(acceptListHandover({
+    ...substituted, listId, fromOwner: pat.id, fromSigningKey: pat.keys.signingPublicKey,
+    toOwner: sam.id, toPublicKey: kim.keys.publicKey, toSigningPublicKey: kim.keys.signingPublicKey,
+    privateKey: kim.keys.privateKey, signingKey: kim.keys.signingKey,
+  }), ListGrantError);
   // The new owner is someone on the list who can edit it, and not the owner themself.
   const make = change => makeListHandover({
     signingKey: pat.keys.signingKey, listId, epoch: 4, fromOwner: pat.id, toOwner: sam.id, toSigningKey: sam.keys.signingPublicKey, members, ...change,

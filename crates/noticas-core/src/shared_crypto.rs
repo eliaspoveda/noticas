@@ -449,7 +449,7 @@ pub fn open_list_grant(
             .try_into()
             .map_err(|_| CoreError::list_grant_unwrap())?;
         let ct = from_base64url(ct_b64)?;
-        let raw = aes_gcm_decrypt(&wrap_key, &iv, context.as_bytes(), &ct)?;
+        let raw = Zeroizing::new(aes_gcm_decrypt(&wrap_key, &iv, context.as_bytes(), &ct)?);
         if raw.len() != 32 {
             return Err(CoreError::list_grant_unwrap());
         }
@@ -483,7 +483,48 @@ pub struct HandoverPayload {
     pub to: String,
     #[serde(rename = "signingKey")]
     pub signing_key: String,
+    #[serde(rename = "expiresAt", skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<i64>,
+    #[serde(rename = "challengeHash", skip_serializing_if = "Option::is_none")]
+    pub challenge_hash: Option<String>,
     pub members: Vec<HandoverMember>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HandoverOffer {
+    pub payload: String,
+    pub signature: String,
+    pub wrapped_challenge: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HandoverAcceptance {
+    pub handover: HandoverPayload,
+    pub to_signature: Option<String>,
+    pub challenge: Option<String>,
+}
+
+const HANDOVER_LIFETIME_MS: i64 = 7 * 86_400_000;
+
+fn is_challenge_b64(s: &str) -> bool {
+    s.len() == 43 && is_b64url_chars(s)
+}
+
+fn handover_challenge_context(
+    list_id: &str,
+    epoch: i64,
+    from_owner: &str,
+    to_owner: &str,
+    to_public_key: &str,
+    ephemeral_b64: &str,
+) -> String {
+    format!(
+        "noticas.handover-challenge.v1:{list_id}:{epoch}:{from_owner}:{to_owner}:{to_public_key}:v1.{ephemeral_b64}"
+    )
+}
+
+fn signed_handover_acceptance_bytes(payload: &str, challenge: &str) -> Vec<u8> {
+    format!("noticas.list-handover.accept.v1\n{payload}\n{challenge}").into_bytes()
 }
 
 fn is_valid_handover_member(m: &HandoverMember) -> bool {
@@ -505,7 +546,15 @@ fn is_valid_handover_member(m: &HandoverMember) -> bool {
 }
 
 fn is_valid_handover(h: &HandoverPayload) -> bool {
-    h.v == 1
+    let version_ok = match h.v {
+        1 => true,
+        2 => {
+            h.expires_at.is_some_and(|e| e > 0)
+                && h.challenge_hash.as_deref().is_some_and(is_challenge_b64)
+        }
+        _ => false,
+    };
+    version_ok
         && is_uuid_lower(&h.list)
         && is_epoch(h.epoch)
         && is_uuid_lower(&h.from)
@@ -519,6 +568,7 @@ fn is_valid_handover(h: &HandoverPayload) -> bool {
             .any(|m| m.id == h.to && m.pending.is_none() && m.role == "editor")
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn make_list_handover(
     signing_secret: &SecretKey,
     list_id: &str,
@@ -527,7 +577,8 @@ pub fn make_list_handover(
     to_owner: &str,
     to_signing_key: &str,
     members: &[HandoverMember],
-) -> CoreResult<(String, String)> {
+    now_ms: i64,
+) -> CoreResult<HandoverOffer> {
     let cleaned: Vec<HandoverMember> = members
         .iter()
         .map(|m| {
@@ -552,13 +603,26 @@ pub fn make_list_handover(
             }
         })
         .collect();
+    let to_public_key = cleaned
+        .iter()
+        .find(|m| m.id == to_owner && m.pending.is_none())
+        .and_then(|m| m.public_key.as_deref())
+        .filter(|k| is_account_public_key(k))
+        .map(str::to_string)
+        .ok_or_else(|| CoreError::InvalidInput("Invalid shared list handover.".to_string()))?;
+    let mut challenge_bytes = Zeroizing::new([0u8; 32]);
+    OsRng.fill_bytes(&mut *challenge_bytes);
+    let challenge_hash = base64url(&Sha256::digest(&*challenge_bytes));
+    let expires_at = now_ms.saturating_add(HANDOVER_LIFETIME_MS).max(1);
     let handover = HandoverPayload {
-        v: 1,
+        v: 2,
         list: list_id.to_string(),
         epoch,
         from: from_owner.to_string(),
         to: to_owner.to_string(),
         signing_key: to_signing_key.to_string(),
+        expires_at: Some(expires_at),
+        challenge_hash: Some(challenge_hash),
         members: cleaned,
     };
     let payload = serde_json::to_string(&handover)
@@ -568,12 +632,31 @@ pub fn make_list_handover(
             "Invalid shared list handover.".to_string(),
         ));
     }
+    let recipient_pub = import_p256_public_key(&to_public_key)?;
+    let ephemeral = SecretKey::random(&mut OsRng);
+    let ephemeral_b64 = base64url(ephemeral.public_key().to_encoded_point(false).as_bytes());
+    let context = handover_challenge_context(
+        list_id,
+        epoch,
+        from_owner,
+        to_owner,
+        &to_public_key,
+        &ephemeral_b64,
+    );
+    let wrap_key = derive_ecdh_wrapping_key(&ephemeral, &recipient_pub, &context);
+    let iv = random_iv();
+    let wrapped = aes_gcm_encrypt(&wrap_key, &iv, context.as_bytes(), &*challenge_bytes)?;
+    let wrapped_challenge = format!("v1.{ephemeral_b64}.{}.{}", base64url(&iv), base64url(&wrapped));
     let signed_bytes = format!("noticas.list-handover.signature.v1\n{payload}");
     let signature = sign_p256_sha256(signing_secret, signed_bytes.as_bytes());
-    Ok((payload, signature))
+    Ok(HandoverOffer {
+        payload,
+        signature,
+        wrapped_challenge,
+    })
 }
 
-pub fn open_list_handover(
+pub fn open_list_handover_request(
     payload: &str,
     signature: &str,
     list_id: &str,
@@ -595,6 +678,119 @@ pub fn open_list_handover(
         serde_json::from_str(payload).map_err(|_| CoreError::list_grant_default())?;
     if !is_valid_handover(&handover) || handover.list != list_id || handover.from != from_owner {
         return Err(CoreError::list_grant_default());
+    }
+    Ok(handover)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn accept_list_handover(
+    payload: &str,
+    signature: &str,
+    wrapped_challenge: Option<&str>,
+    list_id: &str,
+    from_owner: &str,
+    from_signing_key: &str,
+    to_owner: &str,
+    to_public_key: &str,
+    to_signing_public_key: &str,
+    recipient_private_key: &SecretKey,
+    recipient_signing_key: &SecretKey,
+    now_ms: i64,
+) -> CoreResult<HandoverAcceptance> {
+    let handover =
+        open_list_handover_request(payload, signature, list_id, from_owner, from_signing_key)?;
+    if handover.to != to_owner || handover.signing_key != to_signing_public_key {
+        return Err(CoreError::list_grant_default());
+    }
+    if handover.v != 2 {
+        return Ok(HandoverAcceptance {
+            handover,
+            to_signature: None,
+            challenge: None,
+        });
+    }
+    if handover.expires_at.unwrap_or(0) <= now_ms {
+        return Err(CoreError::list_grant_default());
+    }
+    let wrapped = wrapped_challenge.ok_or_else(CoreError::list_grant_default)?;
+    let (ephemeral_b64, iv_b64, ct_b64) =
+        parse_wrapped_key(wrapped).ok_or_else(CoreError::list_grant_default)?;
+    let context = handover_challenge_context(
+        list_id,
+        handover.epoch,
+        from_owner,
+        to_owner,
+        to_public_key,
+        ephemeral_b64,
+    );
+    let eph_raw = from_base64url(ephemeral_b64).map_err(|_| CoreError::list_grant_default())?;
+    let eph_pub =
+        PublicKey::from_sec1_bytes(&eph_raw).map_err(|_| CoreError::list_grant_default())?;
+    let wrap_key = derive_ecdh_wrapping_key(recipient_private_key, &eph_pub, &context);
+    let iv_vec = from_base64url(iv_b64).map_err(|_| CoreError::list_grant_default())?;
+    let iv: [u8; 12] = iv_vec
+        .try_into()
+        .map_err(|_| CoreError::list_grant_default())?;
+    let ct = from_base64url(ct_b64).map_err(|_| CoreError::list_grant_default())?;
+    let raw = Zeroizing::new(
+        aes_gcm_decrypt(&wrap_key, &iv, context.as_bytes(), &ct)
+            .map_err(|_| CoreError::list_grant_default())?,
+    );
+    if raw.len() != 32 {
+        return Err(CoreError::list_grant_default());
+    }
+    let hash = base64url(&Sha256::digest(&*raw));
+    if handover.challenge_hash.as_deref() != Some(hash.as_str()) {
+        return Err(CoreError::list_grant_default());
+    }
+    let challenge = base64url(&raw);
+    let to_signature = sign_p256_sha256(
+        recipient_signing_key,
+        &signed_handover_acceptance_bytes(payload, &challenge),
+    );
+    Ok(HandoverAcceptance {
+        handover,
+        to_signature: Some(to_signature),
+        challenge: Some(challenge),
+    })
+}
+
+pub fn open_list_handover(
+    payload: &str,
+    signature: &str,
+    to_signature: Option<&str>,
+    challenge: Option<&str>,
+    list_id: &str,
+    from_owner: &str,
+    from_signing_key: &str,
+) -> CoreResult<HandoverPayload> {
+    let handover =
+        open_list_handover_request(payload, signature, list_id, from_owner, from_signing_key)?;
+    if handover.v == 2 {
+        let to_sig = to_signature.ok_or_else(CoreError::list_grant_default)?;
+        let chal = challenge.ok_or_else(CoreError::list_grant_default)?;
+        let to_sig_ok = to_sig
+            .strip_prefix("v1.")
+            .is_some_and(|r| r.len() == 86 && is_b64url_chars(r));
+        if !to_sig_ok || !is_challenge_b64(chal) {
+            return Err(CoreError::list_grant_default());
+        }
+        let chal_bytes = from_base64url(chal).map_err(|_| CoreError::list_grant_default())?;
+        if chal_bytes.len() != 32 {
+            return Err(CoreError::list_grant_default());
+        }
+        let hash = base64url(&Sha256::digest(&chal_bytes));
+        if handover.challenge_hash.as_deref() != Some(hash.as_str()) {
+            return Err(CoreError::list_grant_default());
+        }
+        let heir_key = import_p256_public_key(&handover.signing_key)?;
+        if !verify_p256_sha256(
+            &heir_key,
+            &signed_handover_acceptance_bytes(payload, chal),
+            to_sig,
+        ) {
+            return Err(CoreError::list_grant_default());
+        }
     }
     Ok(handover)
 }

@@ -29,6 +29,16 @@ final class ShareTargets {
         return shortcutId != null && shortcutId.startsWith(PREFIX) ? shortcutId.substring(PREFIX.length()) : null;
     }
 
+    // Removes all dynamic share targets (e.g. on sign-out so private list/category names do not persist).
+    static void clear(Context context) {
+        ShortcutManager manager = context.getSystemService(ShortcutManager.class);
+        if (manager == null) return;
+        try {
+            manager.removeAllDynamicShortcuts();
+        } catch (IllegalStateException | IllegalArgumentException ignored) {
+        }
+    }
+
     // Lets Android rank the lists people share to most often.
     static void reportUsed(Context context, String listId) {
         ShortcutManager manager = context.getSystemService(ShortcutManager.class);

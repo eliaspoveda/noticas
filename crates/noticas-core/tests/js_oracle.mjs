@@ -8,7 +8,7 @@ import {
   openAccountPrivateKey, openSigningPrivateKey, openWorkspaceKey, sealWorkspaceKey,
 } from '../../../packages/core/src/workspace-crypto.js';
 import {
-  decryptSharedCategory, decryptSharedList, encryptSharedCategory, encryptSharedList,
+  acceptListHandover, decryptSharedCategory, decryptSharedList, encryptSharedCategory, encryptSharedList,
   makeCategoryGrant, makeListGrant, makeListHandover, openCategoryGrant, openListGrant,
   openListHandover, verifyListGrant,
 } from '../../../packages/core/src/shared-list-crypto.js';
@@ -344,6 +344,22 @@ async function handle(req) {
         signingKey, listId: req.listId, epoch: req.epoch, fromOwner: req.fromOwner,
         toOwner: req.toOwner, toSigningKey: req.toSigningKey, members: req.members,
       });
+    }
+    case 'accept_handover': {
+      try {
+        const wsKey = await importAesKey(req.wsKeyB64);
+        const privateKey = await openAccountPrivateKey(wsKey, req.toPublicKey, req.toPrivateKey);
+        const signingKey = await openSigningPrivateKey(wsKey, req.toSigningPublicKey, req.toSigningPrivateKey);
+        const res = await acceptListHandover({
+          payload: req.payload, signature: req.signature, wrappedChallenge: req.wrappedChallenge,
+          listId: req.listId, fromOwner: req.fromOwner, fromSigningKey: req.fromSigningKey,
+          toOwner: req.toOwner, toPublicKey: req.toPublicKey, toSigningPublicKey: req.toSigningPublicKey,
+          privateKey, signingKey, now: req.now,
+        });
+        return { ok: true, toSignature: res.toSignature, challenge: res.challenge, to: res.handover.to };
+      } catch (err) {
+        return { ok: false, ...errInfo(err) };
+      }
     }
     case 'open_handover': {
       try {

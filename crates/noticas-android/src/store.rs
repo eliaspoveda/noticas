@@ -1663,6 +1663,11 @@ pub(crate) fn load_image_impl(
     if is_starter_image(&img) {
         return STARTER_IMAGE_BYTES.to_vec();
     }
+    if !noticas_core::crypto::is_uuid_lower(&img.id)
+        || (!list_shared_id.is_empty() && !noticas_core::crypto::is_uuid_lower(list_shared_id))
+    {
+        return Vec::new();
+    }
     let dir = dir_path(storage_dir);
     let local_path = dir.join("images").join(format!("{}.bin", img.id));
     if let Ok(enc) = fs::read(&local_path) {

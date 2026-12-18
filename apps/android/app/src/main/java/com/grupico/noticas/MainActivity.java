@@ -232,6 +232,7 @@ public final class MainActivity extends Activity
                     });
         }
         storageDir = getFilesDir().getAbsolutePath();
+        sweepPhotoCache();
         uiPrefs = getSharedPreferences("noticas_ui", MODE_PRIVATE);
         // Sound stays off until the person turns it on; with no choice yet the board asks once (sounds.js).
         soundsEnabled = uiPrefs.getBoolean("sounds_enabled", false);
@@ -671,6 +672,7 @@ public final class MainActivity extends Activity
         }
 
         if (BuildConfig.AUTHENTICATED && !signedIn) {
+            clearSignedOutState();
             boardRenderGen++;
             applyWindowTheme(true);
             renderAuthScreen();
@@ -2422,16 +2424,28 @@ public final class MainActivity extends Activity
     }
 
     @SuppressWarnings("deprecation") // The typed getters need Android 13.
-    private static ArrayList<Uri> sharedFiles(Intent intent) {
+    private ArrayList<Uri> sharedFiles(Intent intent) {
         ArrayList<Uri> files = new ArrayList<>();
+        String ownPhotoAuthority = getPackageName() + ".photos";
         if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
             ArrayList<Uri> streams = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
-            if (streams != null) for (Uri stream : streams) if (stream != null) files.add(stream);
+            if (streams != null) {
+                for (Uri stream : streams) {
+                    if (isAllowedSharedUri(stream, ownPhotoAuthority)) files.add(stream);
+                }
+            }
         } else {
             Uri stream = intent.getParcelableExtra(Intent.EXTRA_STREAM);
-            if (stream != null) files.add(stream);
+            if (isAllowedSharedUri(stream, ownPhotoAuthority)) files.add(stream);
         }
         return files;
+    }
+
+    static boolean isAllowedSharedUri(Uri uri, String ownPhotoAuthority) {
+        if (uri == null) return false;
+        if (!android.content.ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) return false;
+        String authority = uri.getAuthority();
+        return authority != null && !authority.equals(ownPhotoAuthority);
     }
 
     /**
@@ -3717,18 +3731,29 @@ public final class MainActivity extends Activity
         startActivityForResult(i, REQ_OPEN_GOOGLE_TASKS);
     }
 
-    /** Reads a chosen file whole, or null when it can't be read. */
+    private static final int MAX_IMPORT_FILE_BYTES = 64 * 1024 * 1024;
+
+    /** Reads a chosen file whole up to MAX_IMPORT_FILE_BYTES, or null when it can't be read or exceeds the cap. */
     private byte[] readChosenFile(Uri uri) {
         try (InputStream in = getContentResolver().openInputStream(uri)) {
             if (in == null) return null;
-            ByteArrayOutputStream buf = new ByteArrayOutputStream();
-            byte[] tmp = new byte[8192];
-            int n;
-            while ((n = in.read(tmp)) > 0) buf.write(tmp, 0, n);
-            return buf.toByteArray();
+            return readStreamBounded(in, MAX_IMPORT_FILE_BYTES);
         } catch (IOException e) {
             return null;
         }
+    }
+
+    static byte[] readStreamBounded(InputStream in, int maxBytes) throws IOException {
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        byte[] tmp = new byte[8192];
+        int total = 0;
+        int n;
+        while ((n = in.read(tmp)) > 0) {
+            total += n;
+            if (total > maxBytes) return null;
+            buf.write(tmp, 0, n);
+        }
+        return buf.toByteArray();
     }
 
     /** Saves what an import returned to the board, and syncs it. */
@@ -4011,6 +4036,25 @@ public final class MainActivity extends Activity
         }
     }
 
+    private void sweepPhotoCache() {
+        File dir = new File(getCacheDir(), "photos");
+        File[] files = dir.listFiles();
+        if (files != null) {
+            for (File f : files) {
+                if (f != null && f.isFile()) f.delete();
+            }
+        }
+    }
+
+    private void clearSignedOutState() {
+        Reminders.clear(getApplicationContext());
+        ShareTargets.clear(getApplicationContext());
+        if (uiPrefs != null) {
+            uiPrefs.edit().remove("recent_searches").apply();
+        }
+        sweepPhotoCache();
+    }
+
     @Override
     public void requestSignOut() {
         netPool.execute(() -> {
@@ -4018,6 +4062,7 @@ public final class MainActivity extends Activity
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY));
             SharedTask.forget(getApplicationContext());
             mainHandler.post(() -> {
+                clearSignedOutState();
                 board = null;
                 heldSync = null;
                 heldSyncStamp = -1;
@@ -4323,7 +4368,12 @@ public final class MainActivity extends Activity
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (resultCode != RESULT_OK) return;
+        final File takenPhoto = (requestCode == REQ_TAKE_PHOTO) ? pendingPhotoFile : null;
+        if (requestCode == REQ_TAKE_PHOTO) pendingPhotoFile = null;
+        if (resultCode != RESULT_OK) {
+            if (takenPhoto != null) takenPhoto.delete();
+            return;
+        }
         if ((requestCode == REQ_PICK_IMAGE || requestCode == REQ_TAKE_PHOTO) && pendingEditorImageCallback != null) {
             final Consumer<List<ImageShrinker.Shrunk>> cb = pendingEditorImageCallback;
             final int limit = pendingEditorImageMaxCount;
@@ -4332,8 +4382,8 @@ public final class MainActivity extends Activity
             pendingEditorImagePreparing = null;
             final List<Uri> uris = new ArrayList<>();
             int droppedForLimit = 0;
-            if (requestCode == REQ_TAKE_PHOTO && pendingPhotoFile != null) {
-                uris.add(Uri.fromFile(pendingPhotoFile));
+            if (requestCode == REQ_TAKE_PHOTO && takenPhoto != null) {
+                uris.add(Uri.fromFile(takenPhoto));
             } else if (data != null) {
                 ClipData clip = data.getClipData();
                 if (clip != null && clip.getItemCount() > 0) {
@@ -4346,18 +4396,25 @@ public final class MainActivity extends Activity
                     uris.add(data.getData());
                 }
             }
-            if (uris.isEmpty()) return;
+            if (uris.isEmpty()) {
+                if (takenPhoto != null) takenPhoto.delete();
+                return;
+            }
             final int limitSkipped = droppedForLimit;
             preparing.accept(uris.size());
             ioPool.execute(() -> {
                 List<ImageShrinker.Shrunk> shrunkList = new ArrayList<>();
                 int decodeFailed = 0;
-                for (Uri u : uris) {
-                    try {
-                        shrunkList.add(ImageShrinker.shrink(getContentResolver(), u));
-                    } catch (IOException | RuntimeException ignored) {
-                        decodeFailed++;
+                try {
+                    for (Uri u : uris) {
+                        try {
+                            shrunkList.add(ImageShrinker.shrink(getContentResolver(), u));
+                        } catch (IOException | RuntimeException ignored) {
+                            decodeFailed++;
+                        }
                     }
+                } finally {
+                    if (takenPhoto != null) takenPhoto.delete();
                 }
                 final int failedCount = decodeFailed;
                 mainHandler.post(() -> {

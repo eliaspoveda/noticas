@@ -273,9 +273,20 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
     return verification;
   }
 
-  function sessionEnded() {
-    if (account.id !== id || deleting) return;
+  let resettingPassword = false;
+  let ending = false;
+
+  async function sessionEnded() {
+    if (account.id !== id || deleting || ending) return;
+    ending = true;
     forgetAccount(id);
+    if (!resettingPassword) {
+      if (account.hasUnsyncedWork?.()) {
+        await removeDeviceKey(id).catch(() => {});
+      } else {
+        await clearAccountData(id).catch(() => {});
+      }
+    }
     leaveWorkspace();
   }
 
@@ -383,8 +394,12 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
     finally { await login.auth.dispose(); }
     // Signing out reloads the app, which reopens the code screen.
     rememberPendingCode(email, 'recovery');
+    resettingPassword = true;
     const error = await account.signOut();
-    if (error) forgetPendingCode();
+    if (error) {
+      resettingPassword = false;
+      forgetPendingCode();
+    }
     return error;
   };
 

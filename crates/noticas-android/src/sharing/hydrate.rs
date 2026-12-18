@@ -1394,7 +1394,16 @@ fn hydrate_single_shared_list(
         return;
     }
 
-    let floor = if in_cat { 1 } else { pin.epoch };
+    let floor = if in_cat {
+        let sc_id = pin.category.as_deref().unwrap_or("");
+        cat_list_keys
+            .get(&sid)
+            .and_then(|km| km.keys().filter_map(|k| k.parse::<i64>().ok()).min())
+            .or_else(|| cat_epochs.get(sc_id).copied())
+            .unwrap_or(pin.epoch.max(1))
+    } else {
+        pin.epoch
+    };
 
     // Nothing moved since this device last read the list, and it has nothing to send: its last copy stands,
     // with no grant, download or decrypt.

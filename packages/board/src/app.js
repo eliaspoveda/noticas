@@ -3186,7 +3186,7 @@ function attachCategoryIconPicker(grid, { follows }) {
 // picture fades in over its placeholder, instead of the whole board appearing at once.
 function fadeInFirstLists() {
   if (reduce.matches) return;
-  for (const element of app.querySelectorAll('#category-panel, .desktop-category-navigation, .category-picker, [data-action="search"]')) {
+  for (const element of app.querySelectorAll('#category-panel, .category-tabs, .category-tab-actions, .category-picker, [data-action="search"]')) {
     element.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: 'ease-out', fill: 'backwards' });
   }
 }

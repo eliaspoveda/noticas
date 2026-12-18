@@ -1206,7 +1206,7 @@ function archiveList(id, { arrival } = {}) {
     return;
   }
   if (flight) {
-    const archivedTab = document.getElementById('desktop-category-archived');
+    const archivedTab = app.querySelector('#desktop-category-archived');
     if (archivedTab && archivedTab.getBoundingClientRect().width > 0) {
       flight.flyTo(archivedTab).then(resolveFlight, resolveFlight);
     } else {
@@ -1345,7 +1345,7 @@ function updateListArrivalHighlights() {
   for (const tab of app.querySelectorAll('.category-tab')) {
     tab.classList.toggle('list-drop-arrival', destinations.has(tab.dataset.category));
   }
-  document.getElementById('desktop-category-archived')
+  app.querySelector('#desktop-category-archived')
     ?.classList.toggle('list-drop-arrival', destinations.has(ARCHIVED_ARRIVAL_KEY));
 }
 
@@ -2283,7 +2283,7 @@ function attachBoardDrags(board, tabs, listTabs, keepNavigation) {
   let listDrag;
   const drags = [
     listDrag = attachListDrag({ ...options, board, onDrop: moveList, categoryStrip: tabs, onCategoryDrop: moveListToCategory,
-      archiveTarget: isArchivedCategory(current()) ? null : document.getElementById('desktop-category-archived'),
+      archiveTarget: isArchivedCategory(current()) ? null : app.querySelector('#desktop-category-archived'),
       onArchiveDrop: archiveLists,
       onCategoryOpen: carryListToCategory, onCarriedDrop: dropListFromCategory,
       getBatch: id => selectionBatch('list', id), onBatchDrop: dropListBatch,

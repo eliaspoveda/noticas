@@ -359,17 +359,30 @@ public final class MainActivity extends Activity
             if (hasPendingSync || stale) requestSync(false);
         }
         watchNetwork(true);
-        // While in view, other devices' changes are looked for every 20 s, as the web app does (sync.wake).
+        // While in view, poll adaptively so the cellular radio can settle into idle when the user isn't interacting.
+        schedulePeriodicSync();
+    }
+
+    private long nextPeriodicSyncDelayMs() {
+        long now = android.os.SystemClock.uptimeMillis();
+        long idle = lastTouchAt == 0L ? 0L : Math.max(0L, now - lastTouchAt);
+        if (idle >= 300_000L) return 120_000L;
+        if (idle >= 120_000L) return 60_000L;
+        return 30_000L;
+    }
+
+    private void schedulePeriodicSync() {
         mainHandler.removeCallbacks(periodicSync);
-        mainHandler.postDelayed(periodicSync, 20_000L);
+        if (inView) mainHandler.postDelayed(periodicSync, nextPeriodicSyncDelayMs());
     }
 
     private final Runnable periodicSync = new Runnable() {
         @Override public void run() {
+            if (!inView) return;
             if (BuildConfig.AUTHENTICATED && signedIn && !networkLost && syncInFlightCount == 0 && carry == null) {
                 requestSync();
             }
-            mainHandler.postDelayed(this, 20_000L);
+            mainHandler.postDelayed(this, nextPeriodicSyncDelayMs());
         }
     };
 
@@ -382,6 +395,8 @@ public final class MainActivity extends Activity
     @Override
     protected void onPause() {
         inView = false;
+        mainHandler.removeCallbacks(periodicSync);
+        Sounds.release();
         flushPendingEditsNow();
         drainIoPool(500L);
         super.onPause();
@@ -447,6 +462,10 @@ public final class MainActivity extends Activity
         int touchAction = event.getActionMasked();
         touching = touchAction != android.view.MotionEvent.ACTION_UP && touchAction != android.view.MotionEvent.ACTION_CANCEL;
         lastTouchAt = android.os.SystemClock.uptimeMillis();
+        if (!touching && heldSync != null) {
+            mainHandler.removeCallbacks(showHeldSync);
+            mainHandler.postDelayed(showHeldSync, 470L);
+        }
         if (carry != null) {
             carryTouch(event);
             return true;
@@ -626,12 +645,26 @@ public final class MainActivity extends Activity
         accountEmail = obj.optString("email", accountEmail);
         accountName = obj.optString("accountName", accountName);
         accountId = obj.optString("accountId", accountId);
+        String prevSyncStatus = syncStatus;
+        boolean prevPending = hasPendingSync;
+        String prevSyncError = syncError;
+        boolean prevSessionEnded = sessionEnded;
         // "unchanged": a change only this device keeps, which says nothing about sync.
         String status = obj.optString("syncStatus", syncStatus);
         if (!"unchanged".equals(status)) syncStatus = status;
         hasPendingSync = obj.optBoolean("hasPendingSync", hasPendingSync);
         if (obj.has("syncError")) syncError = obj.optString("syncError", "");
         if (obj.has("sessionEnded")) sessionEnded = obj.optBoolean("sessionEnded");
+
+        if (obj.optBoolean("unchanged", false) && board != null) {
+            if (boardAdapter != null) boardAdapter.stopAllRefreshIndicators();
+            boolean statusChanged = !java.util.Objects.equals(prevSyncStatus, syncStatus)
+                    || prevPending != hasPendingSync
+                    || !java.util.Objects.equals(prevSyncError, syncError)
+                    || prevSessionEnded != sessionEnded;
+            if (statusChanged) renderBoard();
+            return;
+        }
 
         if (obj.has("confirmEmail") && obj.optBoolean("confirmEmail")) {
             Toast.makeText(this, obj.optString("message", "Confirm your email."), Toast.LENGTH_LONG).show();
@@ -3840,7 +3873,9 @@ public final class MainActivity extends Activity
                     holdSync(obj);
                 }
                 refreshOffersCountIfDue();
-                if (reachedCloud && maintenanceInFlight.compareAndSet(false, true)) {
+                boolean needsMaintenance = obj == null || !obj.optBoolean("unchanged", false)
+                        || obj.optBoolean("needsMaintenance", true);
+                if (reachedCloud && needsMaintenance && maintenanceInFlight.compareAndSet(false, true)) {
                     netPool.execute(() -> {
                         try {
                             NoticasCore.nativeSyncMaintenance(
@@ -3894,7 +3929,10 @@ public final class MainActivity extends Activity
         @Override public void run() {
             if (heldSync == null) return;
             if (!canApplySync()) {
-                mainHandler.postDelayed(this, 470L);
+                // Dialog/overlay open: onWindowFocusChanged(true) will wake us; finger down: ACTION_UP will wake us.
+                if (!hasWindowFocus() || touching) return;
+                long delay = (getCurrentFocus() instanceof android.widget.EditText) ? 2000L : 470L;
+                mainHandler.postDelayed(this, delay);
                 return;
             }
             JSONObject obj = heldSync;
@@ -4188,12 +4226,13 @@ public final class MainActivity extends Activity
         });
     }
 
-    // Invites and requests to take over a list are looked for at most once a minute after a sync, and at once after
-    // an answer to one (app.js checkShareInvites): they aren't urgent, and each look is several requests.
+    // Invites and requests to take over a list are looked for at most every 5 minutes after an idle sync, and at once
+    // after an answer to one (app.js checkShareInvites): they aren't urgent, and each look is several requests.
+    private static final long OFFERS_CHECK_INTERVAL_MS = 300_000L;
     private long lastOffersCheck;
 
     private void refreshOffersCountIfDue() {
-        if (System.currentTimeMillis() - lastOffersCheck < 60_000L) return;
+        if (System.currentTimeMillis() - lastOffersCheck < OFFERS_CHECK_INTERVAL_MS) return;
         refreshOffersCount();
     }
 

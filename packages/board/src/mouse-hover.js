@@ -11,6 +11,7 @@ function sync() {
 }
 
 export function setMousePointer(isMouse) {
+  if (mouse === isMouse) return;
   mouse = isMouse;
   sync();
 }

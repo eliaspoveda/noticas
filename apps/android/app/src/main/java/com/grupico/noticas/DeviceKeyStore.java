@@ -25,6 +25,7 @@ public final class DeviceKeyStore {
 
     // Host JVM unit tests run with Build.VERSION.SDK_INT == 0 (no AndroidKeyStore provider).
     private static SecretKey hostTestKey;
+    private static SecretKey cachedAndroidKey;
 
     private DeviceKeyStore() {}
 
@@ -37,12 +38,14 @@ public final class DeviceKeyStore {
             }
             return hostTestKey;
         }
+        if (cachedAndroidKey != null) return cachedAndroidKey;
         KeyStore ks = KeyStore.getInstance(ANDROID_KEYSTORE);
         ks.load(null);
         if (ks.containsAlias(KEY_ALIAS)) {
             KeyStore.Entry entry = ks.getEntry(KEY_ALIAS, null);
             if (entry instanceof KeyStore.SecretKeyEntry) {
-                return ((KeyStore.SecretKeyEntry) entry).getSecretKey();
+                cachedAndroidKey = ((KeyStore.SecretKeyEntry) entry).getSecretKey();
+                return cachedAndroidKey;
             }
         }
         if (!create) return null;
@@ -55,7 +58,12 @@ public final class DeviceKeyStore {
                 .setKeySize(256)
                 .setRandomizedEncryptionRequired(true)
                 .build());
-        return kg.generateKey();
+        cachedAndroidKey = kg.generateKey();
+        return cachedAndroidKey;
+    }
+
+    private static synchronized void clearCachedKey() {
+        cachedAndroidKey = null;
     }
 
     /** Wraps `plaintext` under the device Keystore key, returning `iv (12B) || ciphertext || tag (16B)`, or null. */
@@ -75,6 +83,7 @@ public final class DeviceKeyStore {
             System.arraycopy(ct, 0, out, IV_BYTES, ct.length);
             return out;
         } catch (Throwable ignored) {
+            clearCachedKey();
             return null;
         }
     }
@@ -90,6 +99,7 @@ public final class DeviceKeyStore {
             if (aad != null && aad.length > 0) cipher.updateAAD(aad);
             return cipher.doFinal(wrapped, IV_BYTES, wrapped.length - IV_BYTES);
         } catch (Throwable ignored) {
+            clearCachedKey();
             return null;
         }
     }

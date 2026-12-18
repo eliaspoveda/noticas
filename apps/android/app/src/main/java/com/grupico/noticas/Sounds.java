@@ -36,7 +36,7 @@ final class Sounds {
     private static final int SHARE_INVITE_STEP_MS = 140;
     private static final int SHARE_INVITE_PULSE_MS = 800;
     // After this long without a sound the audio device is released, which saves battery; the next sound wakes it.
-    private static final long IDLE_MS = 4000;
+    private static final long IDLE_MS = 1000;
     private static final int CHUNK = 240;
 
     private static final Object lock = new Object();
@@ -70,7 +70,10 @@ final class Sounds {
         if (audioManager == null) audioManager = context.getApplicationContext().getSystemService(AudioManager.class);
     }
 
-    static void setEnabled(boolean on) { enabled = on; }
+    static void setEnabled(boolean on) {
+        enabled = on;
+        if (!on) release();
+    }
 
     static boolean enabled() { return enabled; }
 

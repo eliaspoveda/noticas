@@ -28,6 +28,47 @@ export const landingIntroHTML = () => {
 // How long each word stays, and how fast it is erased and typed, a little unevenly, as a person would.
 const wordHold = 2600;
 
+/** Waits without polling while the tab is hidden or a modal dialog is open. */
+export function waitWhilePaused(node) {
+  if (!node?.isConnected || (!document.hidden && !document.querySelector('dialog[open]'))) {
+    return Promise.resolve();
+  }
+  return new Promise(resolve => {
+    let openDialog = document.querySelector('dialog[open]');
+    /** @type {MutationObserver | null} */
+    let dialogAttrObserver = null;
+    const unwatchDialog = () => {
+      openDialog?.removeEventListener('close', check);
+      dialogAttrObserver?.disconnect();
+      dialogAttrObserver = null;
+    };
+    const watchDialog = dialog => {
+      openDialog = dialog;
+      if (!dialog) return;
+      dialog.addEventListener('close', check);
+      if (typeof MutationObserver === 'function') {
+        dialogAttrObserver = new MutationObserver(check);
+        dialogAttrObserver.observe(dialog, { attributes: true, attributeFilter: ['open'] });
+      }
+    };
+    const cleanup = () => {
+      document.removeEventListener('visibilitychange', check);
+      unwatchDialog();
+    };
+    const check = () => {
+      if (!node.isConnected) { cleanup(); resolve(); return; }
+      const currentDialog = document.querySelector('dialog[open]');
+      if (currentDialog !== openDialog) {
+        unwatchDialog();
+        watchDialog(currentDialog);
+      }
+      if (!document.hidden && !openDialog) { cleanup(); resolve(); }
+    };
+    document.addEventListener('visibilitychange', check);
+    watchDialog(openDialog);
+  });
+}
+
 // While the sample board plays, the headline holds still so the two don't compete for the eye: a word being erased or
 // typed is finished first, and the cursor goes once it rests. When the board is paused, the words turn again.
 /**
@@ -42,9 +83,7 @@ export function startLandingHeadline(headline) {
   let release = () => {};
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   // It holds still while the tab is hidden or a panel such as Sign in is open.
-  const whilePaused = async () => {
-    while (headline.isConnected && (document.hidden || document.querySelector('dialog[open]'))) await sleep(250);
-  };
+  const whilePaused = () => waitWhilePaused(headline);
   headline.classList.add('landing-headline-typing');
   void (async () => {
     for (let index = 1; ; index++) {
@@ -174,7 +213,6 @@ const stackStep = 12;
 const runHold = 1000;
 // The board's spacing of a ticked parent's subtasks as they tick in turn.
 const cascadeStep = 70;
-const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const fromHTML = html => {
   const template = document.createElement('template');
   template.innerHTML = html;
@@ -246,9 +284,7 @@ export function startLandingDemo(root, onPlay = () => {}) {
 
   // The board holds still while the tab is hidden or a panel such as Sign in is open over it, so the visitor comes
   // back to it where they left it.
-  const whilePaused = async () => {
-    while (root.isConnected && (document.hidden || document.querySelector('dialog[open]'))) await wait(250);
-  };
+  const whilePaused = () => waitWhilePaused(root);
   const lists = () => categories[current];
   const listElement = index => /** @type {HTMLElement} */ (board.querySelector(`[data-demo-list="${index}"]`));
 

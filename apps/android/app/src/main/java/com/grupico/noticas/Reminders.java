@@ -64,7 +64,26 @@ final class Reminders {
     private Reminders() {
     }
 
-    static void replace(Context context, JSONArray input) {
+    // The list last set, and the core's stamp of the save it came from. Results come from several threads, and from an
+    // activity already replaced by another, so one from an older save never undoes a newer one.
+    private static String lastSet;
+    private static long lastStamp = -1;
+
+    static synchronized boolean isNews(String list, long stamp) {
+        if (stamp >= 0 && stamp < lastStamp) return false;
+        if (stamp >= 0) lastStamp = stamp;
+        if (list.equals(lastSet)) return false;
+        lastSet = list;
+        return true;
+    }
+
+    /** Sets the reminders a core response carries, if any. */
+    static synchronized void update(Context context, JSONObject response) {
+        JSONArray input = response.optJSONArray("pendingReminders");
+        if (input != null && isNews(input.toString(), response.optLong("stamp", -1))) replace(context, input);
+    }
+
+    private static void replace(Context context, JSONArray input) {
         JSONArray items = new JSONArray();
         for (int i = 0; i < input.length() && i < 2000; i++) {
             JSONObject item = input.optJSONObject(i);
@@ -208,8 +227,10 @@ final class Reminders {
     }
 
     // The board applied these presses, or found them no longer apply.
-    static void applied(Context context, JSONArray keys) {
+    static synchronized void applied(Context context, JSONArray keys) {
         if (keys == null) return;
+        // The next list is set even if it is the same as the last one: the presses changed what is scheduled.
+        lastSet = null;
         Set<String> done = new HashSet<>();
         for (int i = 0; i < keys.length(); i++) done.add(keys.optString(i));
         JSONArray actions = actions(context);

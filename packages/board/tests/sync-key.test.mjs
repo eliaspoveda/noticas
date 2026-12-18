@@ -80,3 +80,51 @@ test('a key missing from this device still asks to sign in again', async t => {
   await settle(sync, status => status.mode === 'password');
   assert.equal(sync.status.mode, 'password');
 });
+
+test('reopening with an unchanged cloud revision skips downloading ciphertext once the key is verified', async t => {
+  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true } });
+  const saved = await key();
+  const storage = memory();
+  let row = null;
+  let ciphertextReads = 0;
+  const client = {
+    from: () => ({
+      select: columns => ({
+        eq: () => ({
+          maybeSingle: async () => ({ data: row && { revision: row.revision } }),
+          eq: () => ({
+            maybeSingle: async () => {
+              if (columns.includes('ciphertext')) ciphertextReads++;
+              return { data: row };
+            },
+          }),
+        }),
+      }),
+      insert: values => ({
+        select: () => ({
+          maybeSingle: async () => {
+            row = { ...values };
+            return { data: { revision: row.revision } };
+          },
+        }),
+      }),
+    }),
+  };
+  const first = createSync({ storage, owner, client, readKey: async () => saved, canApply: () => true, applyWorkspace() {}, changed() {} });
+  t.after(() => {
+    first.stop();
+    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor);
+    else delete globalThis.navigator;
+  });
+  await first.start();
+  await settle(first, status => status.mode === 'synced');
+  first.stop();
+
+  const second = createSync({ storage, owner, client, readKey: async () => saved, canApply: () => true, applyWorkspace() {}, changed() {} });
+  t.after(() => second.stop());
+  await second.start();
+  await settle(second, status => status.mode === 'synced');
+  assert.equal(ciphertextReads, 0);
+  assert.ok(second.lastCheckedAt > 0);
+});

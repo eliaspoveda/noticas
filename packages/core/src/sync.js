@@ -37,6 +37,7 @@ function parseRecord(raw) {
     catch { delete record.base; }
   } else delete record.base;
   if (record.revision !== null || record.startedBlank !== true) delete record.startedBlank;
+  if (record.revision === null || record.keyVerified !== true) delete record.keyVerified;
   return record;
 }
 
@@ -73,11 +74,12 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     record = blankRecord();
   }
 
-  let key, cloud, conflict, timer, keyVerified = false, busy = false, deferred = false, stopped = false;
+  let key, cloud, conflict, timer, keyVerified = Boolean(record.keyVerified), busy = false, deferred = false, stopped = false;
   // Monotonically incremented whenever adopt() replaces the active tab record, invalidating in-flight network work.
   let epoch = 0;
   // Whether the last check reached the cloud, so that `cloud` is the revision it holds now.
   let reached = false;
+  let lastCheckedAt = 0;
   const active = started => started === epoch && !blocked && current();
   let refreshRequest;
   // The containers beside the workspace, by ID, in the order they were attached.
@@ -131,6 +133,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     record = next;
     epoch++;
     reached = false;
+    keyVerified = Boolean(record.keyVerified);
     hasWorkspace = true;
     readOnly = blocked = false;
     error = '';
@@ -307,7 +310,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     const pending = record.pending === revision ? null : record.pending;
     const base = pending ? { revision, workspace } : undefined;
     const previous = record.revision;
-    const next = { ...record, revision, generation, sent: null, pending, base };
+    const next = { ...record, revision, generation, sent: null, pending, base, keyVerified: true };
     delete next.startedBlank;
     if (!commit(next)) return;
     cloud = revision;
@@ -328,7 +331,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
       try { assertWorkspaceLimits(preferred); workspace = preferred; }
       catch (error) { if (!(error instanceof WorkspaceLimitError)) throw error; }
     }
-    if (!commit({ workspace, revision, generation, pending, sent: null, base })) return false;
+    if (!commit({ workspace, revision, generation, pending, sent: null, base, keyVerified: true })) return false;
     conflict = null;
     onMerged?.();
     applyWorkspace(workspace);
@@ -418,6 +421,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
       if (!active(started)) return;
       cloud = seenCloud;
       reached = true;
+      lastCheckedAt = Date.now();
       checked = true;
       if (!cloud && record.revision) {
         setStatus(attention, 'error', 'The synced workspace is missing from the cloud. Export this device’s copy to keep it safe.');
@@ -451,8 +455,10 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
         if (cloud && (!keyVerified || (record.pending && !record.base))) {
           const snapshot = await openCloud(cloud, started);
           if (!snapshot || !active(started)) return;
-          if (record.pending && !record.base && !commit({ ...record, base: { revision: cloud, workspace: snapshot.workspace } })) return;
-          if (snapshot.generation > record.generation && !commit({ ...record, generation: snapshot.generation })) return;
+          const next = { ...record, keyVerified: true };
+          if (record.pending && !record.base) next.base = { revision: cloud, workspace: snapshot.workspace };
+          if (snapshot.generation > record.generation) next.generation = snapshot.generation;
+          if (!commit(next)) return;
         }
         if (record.pending) {
           // Held while a container has yet to take what this upload would remove; checked again once it has.
@@ -554,6 +560,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     // Whether this device's workspace is the one the cloud holds, as the last check found it: nothing waits to
     // upload, and nothing newer waits to be taken in, as one does while the app can't apply it.
     get inStep() { return reached && !record.pending && !readOnly && Boolean(record.revision) && cloud === record.revision; },
+    get lastCheckedAt() { return lastCheckedAt; },
     get status() { return status; },
     get error() { return error; },
     get readOnly() { return readOnly; },

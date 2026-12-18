@@ -42,6 +42,10 @@ fn pending_reminder_signature(ws: &Workspace) -> Vec<(String, String, String, St
     let now = now_unix_ms();
     let mut out = Vec::new();
     for cat in &ws.categories {
+        // An archived category's reminders wait until it is unarchived.
+        if cat.archived_at.is_some() {
+            continue;
+        }
         for list in &cat.lists {
             for task in &list.tasks {
                 if task.done {
@@ -1491,6 +1495,10 @@ impl OpenWorkspace {
         };
         let mut entries = Vec::new();
         for cat in &board.categories {
+            // An archived category's reminders wait until it is unarchived.
+            if cat.archived_at.is_some() {
+                continue;
+            }
             for list in &cat.lists {
                 for task in &list.tasks {
                     if task.done {

@@ -1,7 +1,7 @@
 use super::AccountMeta;
 use crate::files::{ensure_private_dir, write_private_file};
 use crate::secrets::{SecretBackend, SecretStore};
-use crate::supabase::{ServerConfig, SupabaseClient};
+use crate::supabase::{HttpError, ServerConfig, SupabaseClient};
 use noticas_core::crypto::{
     base64url, derive_account_keys, from_base64url, is_uuid_lower, normalize_account_email,
     open_workspace_key, trust_saved_session,
@@ -41,6 +41,14 @@ pub fn forget_folder(folder: &Path) {
     }
 }
 
+fn revoke_session(client: &SupabaseClient, session: &Value) {
+    if let Some(tok) = session.get("access_token").and_then(|v| v.as_str()) {
+        if !tok.is_empty() {
+            let _ = client.sign_out(tok);
+        }
+    }
+}
+
 pub fn sign_in(
     folder: &Path,
     config: &ServerConfig,
@@ -61,6 +69,12 @@ pub fn sign_in(
                     "Noticas could not be reached. Check your connection and try again.".to_string(),
                 );
             }
+            if matches!(&e, HttpError::Status { status: 401, body } if body.to_ascii_lowercase().contains("api key")) {
+                return Err("Noticas sign-in isn’t available right now. Try again later.".to_string());
+            }
+            if matches!(&e, HttpError::Status { status: 429, .. }) {
+                return Err("Too many requests. Wait a moment and try again.".to_string());
+            }
             if let Some(j) = e.json_body() {
                 if j.get("error_code").and_then(|v| v.as_str()) == Some("email_not_confirmed")
                     || j.get("code").and_then(|v| v.as_str()) == Some("email_not_confirmed")
@@ -72,62 +86,72 @@ pub fn sign_in(
         }
     };
 
-    let user = session.get("user").ok_or("That email or password is not right.")?;
-    let user_id = user
-        .get("id")
-        .and_then(|v| v.as_str())
-        .filter(|s| is_uuid_lower(s))
-        .ok_or("That email or password is not right.")?;
-    if user.get("is_anonymous").and_then(|v| v.as_bool()) == Some(true) {
-        return Err("That email or password is not right.".to_string());
-    }
-    let meta = user.get("user_metadata").and_then(|v| v.as_object());
-    let envelope = meta
-        .and_then(|m| m.get("noticas_password_key"))
-        .and_then(|v| v.as_str())
-        .ok_or("The account’s notes could not be unlocked with that password. Sign in to Noticas in the app first.")?;
-    let pw_email = meta
-        .and_then(|m| m.get("noticas_password_email"))
-        .and_then(|v| v.as_str())
-        .map(normalize_account_email)
-        .unwrap_or_else(|| address.clone());
-    let ctx = format!("noticas.password.v1:{pw_email}");
-    let ws_key = open_workspace_key(envelope, &derived.wrapping_key, &ctx)
-        .map_err(|_| "The account’s notes could not be unlocked with that password. Sign in to Noticas in the app first.".to_string())?;
+    let finish = || -> Result<(AccountMeta, String), String> {
+        let user = session.get("user").ok_or("That email or password is not right.")?;
+        let user_id = user
+            .get("id")
+            .and_then(|v| v.as_str())
+            .filter(|s| is_uuid_lower(s))
+            .ok_or("That email or password is not right.")?;
+        if user.get("is_anonymous").and_then(|v| v.as_bool()) == Some(true) {
+            return Err("That email or password is not right.".to_string());
+        }
+        let meta = user.get("user_metadata").and_then(|v| v.as_object());
+        let envelope = meta
+            .and_then(|m| m.get("noticas_password_key"))
+            .and_then(|v| v.as_str())
+            .ok_or("The account’s notes could not be unlocked with that password. Sign in to Noticas in the app first.")?;
+        let pw_email = meta
+            .and_then(|m| m.get("noticas_password_email"))
+            .and_then(|v| v.as_str())
+            .map(normalize_account_email)
+            .unwrap_or_else(|| address.clone());
+        let ctx = format!("noticas.password.v1:{pw_email}");
+        let ws_key = open_workspace_key(envelope, &derived.wrapping_key, &ctx)
+            .map_err(|_| "The account’s notes could not be unlocked with that password. Sign in to Noticas in the app first.".to_string())?;
 
-    if let Some(prev) = read_account(folder) {
-        if prev.id != user_id || prev.supabase_url != config.supabase_url {
-            forget_folder(folder);
+        if let Some(prev) = read_account(folder) {
+            if prev.id != user_id || prev.supabase_url != config.supabase_url {
+                forget_folder(folder);
+            }
+        }
+        ensure_private_dir(folder)?;
+        let store = SecretStore::choose(folder);
+        store.set("workspace-key", &base64url(&*ws_key))?;
+        store.set(
+            "session",
+            &serde_json::to_string(&session).map_err(|e| e.to_string())?,
+        )?;
+
+        let account = AccountMeta {
+            id: user_id.to_string(),
+            email: user
+                .get("email")
+                .and_then(|v| v.as_str())
+                .unwrap_or(&address)
+                .trim()
+                .to_string(),
+            secrets: store.backend().as_str().to_string(),
+            supabase_url: config.supabase_url.clone(),
+        };
+        write_private_file(
+            &folder.join("account.json"),
+            &serde_json::to_string(&account).map_err(|e| e.to_string())?,
+        )?;
+        let key_kept_in = match store.backend() {
+            SecretBackend::Keyring => "the desktop keyring".to_string(),
+            SecretBackend::File => folder.join("secrets.json").to_string_lossy().into_owned(),
+        };
+        Ok((account, key_kept_in))
+    };
+
+    match finish() {
+        Ok(result) => Ok(result),
+        Err(err) => {
+            revoke_session(&client, &session);
+            Err(err)
         }
     }
-    ensure_private_dir(folder)?;
-    let store = SecretStore::choose(folder);
-    store.set("workspace-key", &base64url(&*ws_key))?;
-    store.set(
-        "session",
-        &serde_json::to_string(&session).map_err(|e| e.to_string())?,
-    )?;
-
-    let account = AccountMeta {
-        id: user_id.to_string(),
-        email: user
-            .get("email")
-            .and_then(|v| v.as_str())
-            .unwrap_or(&address)
-            .trim()
-            .to_string(),
-        secrets: store.backend().as_str().to_string(),
-        supabase_url: config.supabase_url.clone(),
-    };
-    write_private_file(
-        &folder.join("account.json"),
-        &serde_json::to_string(&account).map_err(|e| e.to_string())?,
-    )?;
-    let key_kept_in = match store.backend() {
-        SecretBackend::Keyring => "the desktop keyring".to_string(),
-        SecretBackend::File => folder.join("secrets.json").to_string_lossy().into_owned(),
-    };
-    Ok((account, key_kept_in))
 }
 
 pub fn sign_out(folder: &Path, config: &ServerConfig) -> bool {
@@ -233,4 +257,84 @@ pub(super) fn unlock_and_refresh_session(
         workspace_key,
         reachable,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
+    use std::thread;
+
+    fn mock_server(
+        handler: impl Fn(&str, &str) -> (u16, String) + Send + Sync + 'static,
+    ) -> (ServerConfig, Arc<Mutex<Vec<String>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+        let seen_bg = Arc::clone(&seen);
+        let handler = Arc::new(handler);
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut stream = stream;
+                let mut buf = [0u8; 8192];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                if n == 0 {
+                    continue;
+                }
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first = req.lines().next().unwrap_or("");
+                let mut parts = first.split_whitespace();
+                let method = parts.next().unwrap_or("");
+                let path = parts.next().unwrap_or("");
+                seen_bg.lock().unwrap().push(format!("{method} {path}"));
+                let (status, body) = handler(method, path);
+                let resp = format!(
+                    "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        });
+        (
+            ServerConfig {
+                supabase_url: format!("http://{addr}"),
+                publishable_key: "sb_publishable_test".to_string(),
+            },
+            seen,
+        )
+    }
+
+    #[test]
+    fn sign_in_revokes_session_when_workspace_key_cannot_unlock() {
+        let (cfg, seen) = mock_server(|_method, path| {
+            if path.starts_with("/auth/v1/token") {
+                return (
+                    200,
+                    json!({
+                        "access_token": "tok-orphan",
+                        "user": { "id": "11111111-1111-4111-8111-111111111111", "email": "a@example.com", "user_metadata": {} }
+                    })
+                    .to_string(),
+                );
+            }
+            (204, String::new())
+        });
+        let tmp = std::env::temp_dir().join(format!("noticas-cli-revoke-{}", now_unix_ms()));
+        let err = sign_in(&tmp, &cfg, "a@example.com", "a very long test password").unwrap_err();
+        let _ = fs::remove_dir_all(&tmp);
+        assert!(err.contains("could not be unlocked"));
+        assert!(seen.lock().unwrap().iter().any(|r| r.contains("/auth/v1/logout")));
+    }
+
+    #[test]
+    fn sign_in_reports_rate_limit_separately_from_bad_password() {
+        let (cfg, _seen) = mock_server(|_method, _path| (429, json!({ "message": "rate limit" }).to_string()));
+        let tmp = std::env::temp_dir().join(format!("noticas-cli-429-{}", now_unix_ms()));
+        let err = sign_in(&tmp, &cfg, "a@example.com", "a very long test password").unwrap_err();
+        let _ = fs::remove_dir_all(&tmp);
+        assert!(err.contains("Too many requests"));
+    }
 }

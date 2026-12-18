@@ -214,13 +214,9 @@ final class MockSupabaseServer implements AutoCloseable {
                 accountsByEmail.put(email, acc);
                 accountsByToken.put(token, acc);
                 JSONObject resp = new JSONObject()
-                        .put("access_token", token)
-                        .put("refresh_token", "ref-" + id)
-                        .put("expires_at", Instant.now().getEpochSecond() + 3600)
-                        .put("user", new JSONObject()
-                                .put("id", id)
-                                .put("email", email)
-                                .put("user_metadata", data));
+                        .put("id", id)
+                        .put("email", email)
+                        .put("user_metadata", data);
                 sendJson(ex, 200, resp.toString());
                 return;
             }

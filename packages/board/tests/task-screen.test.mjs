@@ -466,11 +466,18 @@ test('untitled draft keeps beforeunload active for details, subtasks, images, an
     subtaskField.emit('input');
     assert.equal(isUnloadGuarded(), false);
 
-    // 4. Untitled draft with a reminder should warn.
+    // 4. Untitled draft with a reminder should warn. Pick tomorrow so Done succeeds at any hour of the day.
     const reminderBtn = dom.dialog.querySelector('.task-screen-reminder-button');
     reminderBtn.emit('click');
     const picker = dom.doc.body.querySelector('.reminder-picker');
     assert.ok(picker);
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const pad = n => String(n).padStart(2, '0');
+    const tomorrowStr = `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}`;
+    const tomorrowBtn = picker.querySelector(`[data-reminder="day"][data-date="${tomorrowStr}"]`);
+    assert.ok(tomorrowBtn);
+    tomorrowBtn.emit('click');
     picker.querySelector('[data-reminder="done"]').emit('click');
     assert.equal(isUnloadGuarded(), true, 'beforeunload must be active when an untitled draft has a reminder');
 

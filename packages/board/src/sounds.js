@@ -377,13 +377,6 @@ const sounds = {
     tone(ac, { type: 'triangle', at: 0.05, from: 1318, length: 0.12, gain: 0.3, attack: 0.003 });
     tone(ac, { type: 'triangle', at: 0.1, from: 1976, length: 0.22, gain: 0.26, attack: 0.003 });
   },
-  // A picture taken off a note or task: the added picture's sound in reverse, two notes falling a fifth into a
-  // brush of air as it slides away, softer so it doesn't sound like an error.
-  imageRemove(ac) {
-    tone(ac, { type: 'triangle', from: 1976, length: 0.1, gain: 0.22, attack: 0.003 });
-    tone(ac, { type: 'triangle', at: 0.06, from: 1318, length: 0.16, gain: 0.2, attack: 0.003 });
-    whoosh(ac, { at: 0.08, from: 3200, to: 1100, length: 0.09, gain: 0.22, q: 1, attack: 0.01 });
-  },
   // The desktop sidebar opening: a dry, papery shuffle that brightens over the 200ms its width slides
   // (--duration-medium in styles.css), ending in a small wooden tap as its edge comes to rest. No musical note,
   // so it never clashes with the rings, and kept quiet, as it's often used.

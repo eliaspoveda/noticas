@@ -19,12 +19,12 @@ import { prefersReducedMotion } from './motion.js';
 
 export function showTaskScreen({
   dialog, list, task, lists, listGroups, create, update, move, restoreBoard, onClose, dismissOnBackdrop,
-  reminderHint = '', onReminderSet, note = false, reorderSubtask, dragFeedback, library, addImages = [], card, place,
+  reminderHint = '', onReminderSet, note = false, chooseKind = false, reorderSubtask, dragFeedback, library, addImages = [], card, place,
 }) {
   const isDraft = Boolean(create);
   // A new note: a title that may be left empty and a description, with no completion, reminder or subtasks. A new
   // item's sheet asks whether it is a task or a note, and becomes the other's when the other is picked.
-  const noteDraft = isDraft && note;
+  let noteDraft = isDraft && note;
   // A task can go to a list in any category, so its picker groups every list under its category.
   const groups = listGroups?.length ? listGroups : null;
   const choosable = groups ? groups.flatMap(group => group.lists) : lists;
@@ -57,7 +57,11 @@ export function showTaskScreen({
   const listPicker = button('task.pick-list', list.name, 'chevron-down', 'task-screen-list',
     'aria-haspopup="dialog" aria-controls="task-list-picker" aria-expanded="false"')
     .replace(`<span>${e(list.name)}</span>`, `<span>${placeOf(list)}</span>`);
-  const sheetHeader = isDraft && !parent ? `<div class="task-screen-sheet-header">${listPicker}</div>` : '';
+  const kindToggle = isDraft && chooseKind && !parent ? `<div class="task-kind-toggle" role="radiogroup" aria-label="Item type">
+    <button type="button" role="radio" data-draft-kind="task" aria-checked="${!noteDraft}">Task</button>
+    <button type="button" role="radio" data-draft-kind="note" aria-checked="${noteDraft}">Note</button>
+  </div>` : '';
+  const sheetHeader = isDraft && !parent ? `<div class="task-screen-sheet-header">${listPicker}${kindToggle}</div>` : '';
   dialog.innerHTML = `
     <div class="task-screen-surface">
       ${sheetHeader}
@@ -139,6 +143,9 @@ export function showTaskScreen({
     if (!parent) subtaskGroup.hidden = noteDraft;
     title.enterKeyHint = noteDraft ? 'next' : 'done';
     title.required = !noteDraft;
+    for (const button of dialog.querySelectorAll('[data-draft-kind]')) {
+      button.setAttribute('aria-checked', String((button.dataset.draftKind === 'note') === noteDraft));
+    }
   };
   showKind();
   const removeReminder = dialog.querySelector('[data-action="task.remove-reminder"]');
@@ -626,6 +633,16 @@ export function showTaskScreen({
       focusQuietly(addSubtask);
     }
   }, { signal });
+  for (const button of dialog.querySelectorAll('[data-draft-kind]')) {
+    button.addEventListener('click', () => {
+      const nextNote = button.dataset.draftKind === 'note';
+      if (nextNote === noteDraft) return;
+      noteDraft = nextNote;
+      if (noteDraft) clearTitleError();
+      showKind();
+      updateSaveButton();
+    }, { signal });
+  }
   parentLink?.addEventListener('click', () => { close('parent'); }, { signal });
   reminderButton.addEventListener('click', () => {
     showReminderPicker({

@@ -738,7 +738,7 @@ final class SettingsAndScreens {
         body.addView(settingsRow(ctx, p, fonts, "Change password", null, true,
                 () -> pushPage(ctx, host, container, stack, dlg, "account.password")));
         TextView recoveryValue = settingsValue(ctx, p, fonts,
-                recoveryCodeSetUp == null ? "" : recoveryCodeSetUp ? "Set up" : "Not set up");
+                Boolean.FALSE.equals(recoveryCodeSetUp) ? "Not set up" : "");
         body.addView(settingsRow(ctx, p, fonts, "Recovery code", recoveryValue, true,
                 () -> pushPage(ctx, host, container, stack, dlg, "account.recovery")));
         settingsBreak(ctx, p, body);
@@ -752,7 +752,7 @@ final class SettingsAndScreens {
             host.runShareAction(new JSONObject().put("type", "account_recovery_status"), res -> {
                 if (!res.optBoolean("ok")) return;
                 recoveryCodeSetUp = res.optBoolean("hasRecoveryCode");
-                recoveryValue.setText(recoveryCodeSetUp ? "Set up" : "Not set up");
+                recoveryValue.setText(recoveryCodeSetUp ? "" : "Not set up");
             });
             host.runShareAction(new JSONObject().put("type", "account_email_status"), res -> {
                 if (!res.optBoolean("ok")) return;
@@ -4619,9 +4619,12 @@ final class SettingsAndScreens {
         row.addView(sw);
         row.setOnClickListener(v -> {
             boolean next = !sw.isChecked();
+            boolean wasHapticsOn = UiStyle.hapticsOn;
             sw.setChecked(next);
-            if (UiStyle.hapticsOn) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             onToggle.accept(next);
+            if (UiStyle.hapticsOn) {
+                v.performHapticFeedback(!wasHapticsOn ? UiStyle.haptic("confirm") : HapticFeedbackConstants.CLOCK_TICK);
+            }
             Sounds.play(next ? "switchOn" : "switchOff");
         });
         return row;

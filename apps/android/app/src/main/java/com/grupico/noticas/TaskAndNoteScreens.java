@@ -321,6 +321,45 @@ final class TaskAndNoteScreens {
         placeBtn.addView(placeChev, pclp);
         topRow.addView(placeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        final boolean showKindToggle = prefill != null || (prefillImages != null && !prefillImages.isEmpty());
+        final TextView[] kindBtns = new TextView[2];
+        Runnable syncKindButtons = () -> {
+            if (!showKindToggle) return;
+            for (int i = 0; i < 2; i++) {
+                boolean active = (i == 1) == noteDraft[0];
+                kindBtns[i].setBackgroundColor(active ? p.primaryFill : 0x00000000);
+                kindBtns[i].setTextColor(active ? p.primaryInk : p.muted);
+                kindBtns[i].setSelected(active);
+            }
+        };
+        if (showKindToggle) {
+            LinearLayout kindGroup = new LinearLayout(ctx);
+            kindGroup.setOrientation(LinearLayout.HORIZONTAL);
+            kindGroup.setBackground(UiStyle.sharpBox(0x00000000, p.line, UiStyle.dp(ctx, 1)));
+            int pad1 = UiStyle.dp(ctx, 1);
+            kindGroup.setPadding(pad1, pad1, pad1, pad1);
+            String[] labels = {"Task", "Note"};
+            for (int i = 0; i < 2; i++) {
+                final boolean isNoteOption = i == 1;
+                TextView btn = new TextView(ctx);
+                btn.setText(labels[i]);
+                btn.setTypeface(fonts.medium);
+                btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                btn.setGravity(Gravity.CENTER);
+                btn.setMinHeight(UiStyle.dp(ctx, 32));
+                btn.setPadding(UiStyle.dp(ctx, 10), 0, UiStyle.dp(ctx, 10), 0);
+                btn.setClickable(true);
+                btn.setFocusable(true);
+                kindBtns[i] = btn;
+                kindGroup.addView(btn, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 32)));
+            }
+            LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            klp.leftMargin = UiStyle.dp(ctx, 8);
+            topRow.addView(kindGroup, klp);
+        }
+
         topRow.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 4));
         surface.addView(topRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -567,8 +606,23 @@ final class TaskAndNoteScreens {
             toolsRow.setLayoutParams(trToolsLp);
             renderStagedImages[0].run();
             if (!isNote) renderReminderRow[0].run();
+            syncKindButtons.run();
             syncSaveEnabled.run();
         };
+        if (showKindToggle) {
+            kindBtns[0].setOnClickListener(v -> {
+                if (!noteDraft[0]) return;
+                noteDraft[0] = false;
+                if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                syncMode.run();
+            });
+            kindBtns[1].setOnClickListener(v -> {
+                if (noteDraft[0]) return;
+                noteDraft[0] = true;
+                if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                syncMode.run();
+            });
+        }
         syncMode.run();
 
         placeBtn.setOnClickListener(v -> PopoverMenus.showListPickerSheet(
@@ -1801,6 +1855,7 @@ final class TaskAndNoteScreens {
             Host host, Consumer<Integer> onRemoveAt, java.util.function.BiConsumer<Integer, JSONObject> onReplaceAt) {
         if (images == null || images.length() == 0) return;
         final Bitmap[] shownBitmap = {null};
+        final byte[][] shownBytes = {null};
         final int[] curIdx = {Math.max(0, Math.min(startIndex, images.length() - 1))};
         final JSONArray[] curArr = {copyJsonArray(images)};
 
@@ -1826,12 +1881,21 @@ final class TaskAndNoteScreens {
         counter.setGravity(Gravity.CENTER);
         hdr.addView(counter, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        NoticasIcons.IconView downloadBtn = new NoticasIcons.IconView(ctx, "download", 20f, 0xFFFFFFFF);
+        downloadBtn.setContentDescription("Download image");
+        downloadBtn.setBackground(UiStyle.pressedFill(0x29FFFFFF, 0xFFFFFFFF));
+        downloadBtn.setClickable(true);
+        downloadBtn.setFocusable(true);
+        hdr.addView(downloadBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
+
         // Edit opens the picture editor; saved, the edited copy takes the picture's place (image-views.js edit).
         // Edit and Remove are named as well as drawn, on a light fill, so they stand out against the dark
         // (.image-viewer-action).
         View editBtn = viewerAction(ctx, host.fonts(), "edit", "Edit", "Edit image");
         editBtn.setVisibility(onReplaceAt != null ? View.VISIBLE : View.GONE);
-        hdr.addView(editBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 44)));
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 44));
+        elp.leftMargin = UiStyle.dp(ctx, 4);
+        hdr.addView(editBtn, elp);
 
         View trashBtn = viewerAction(ctx, host.fonts(), "trash", "Remove", "Remove image");
         trashBtn.setVisibility(onRemoveAt != null ? View.VISIBLE : View.GONE);
@@ -1886,6 +1950,9 @@ final class TaskAndNoteScreens {
             nextBtn.setAlpha(curIdx[0] < total - 1 ? 1f : 0.35f);
             photo.setImageDrawable(null);
             shownBitmap[0] = null;
+            shownBytes[0] = null;
+            downloadBtn.setAlpha(0.35f);
+            downloadBtn.setEnabled(false);
             editBtn.setAlpha(0.35f);
             statusTv.setText("Loading the image…");
             statusTv.setVisibility(View.VISIBLE);
@@ -1914,6 +1981,9 @@ final class TaskAndNoteScreens {
                                 statusTv.setVisibility(View.GONE);
                                 photo.setImageBitmap(bmp);
                                 shownBitmap[0] = bmp;
+                                shownBytes[0] = bytes;
+                                downloadBtn.setAlpha(1f);
+                                downloadBtn.setEnabled(true);
                                 editBtn.setAlpha(1f);
                             }
                         });
@@ -1927,6 +1997,18 @@ final class TaskAndNoteScreens {
         prevBtn.setOnClickListener(v -> goPrev.run());
         nextBtn.setOnClickListener(v -> goNext.run());
         photo.setOnSwipe(goPrev, goNext);
+        downloadBtn.setOnClickListener(v -> {
+            byte[] bytes = shownBytes[0];
+            JSONObject ref = curArr[0].optJSONObject(curIdx[0]);
+            if (bytes == null || bytes.length == 0 || ref == null) return;
+            String id = ref.optString("id", "image");
+            String name = "noticas-" + id.substring(0, Math.min(8, id.length())) + ".jpg";
+            imgDecodePool.execute(() -> {
+                boolean saved = saveImageToPictures(ctx, name, bytes);
+                imgMainHandler.post(() -> android.widget.Toast.makeText(
+                        ctx, saved ? "Image saved." : "Couldn’t save image.", android.widget.Toast.LENGTH_SHORT).show());
+            });
+        });
         editBtn.setOnClickListener(v -> {
             Bitmap bmp = shownBitmap[0];
             JSONObject ref = curArr[0].optJSONObject(curIdx[0]);
@@ -1954,6 +2036,33 @@ final class TaskAndNoteScreens {
         host.registerOpenDialog(d, null);
         d.setOnDismissListener(dlg -> host.unregisterOpenDialog(d));
         UiStyle.show(d);
+    }
+
+    private static boolean saveImageToPictures(Context ctx, String filename, byte[] bytes) {
+        android.content.ContentResolver resolver = ctx.getContentResolver();
+        android.content.ContentValues values = new android.content.ContentValues();
+        values.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, filename);
+        values.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+        values.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH,
+                android.os.Environment.DIRECTORY_PICTURES + "/Noticas");
+        values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 1);
+        android.net.Uri uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+        if (uri == null) return false;
+        try (java.io.OutputStream out = resolver.openOutputStream(uri)) {
+            if (out == null) {
+                resolver.delete(uri, null, null);
+                return false;
+            }
+            out.write(bytes);
+            out.flush();
+        } catch (java.io.IOException e) {
+            resolver.delete(uri, null, null);
+            return false;
+        }
+        android.content.ContentValues ready = new android.content.ContentValues();
+        ready.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0);
+        resolver.update(uri, ready, null, null);
+        return true;
     }
 
     // A header button of the image viewer with its icon and name, white on a 16% white fill (26% while pressed).

@@ -32,7 +32,7 @@ export function appearanceHTML() {
 }
 
 export function accountMenuHTML({ recoveryCodeSetUp = null } = {}) {
-  const recoveryStatus = recoveryCodeSetUp === null ? '' : recoveryCodeSetUp ? t.recoveryCodeSetUp : t.recoveryCodeNotSetUp;
+  const recoveryStatus = recoveryCodeSetUp === false ? t.recoveryCodeNotSetUp : '';
   const emailValue = account.emailChangeUnfinished ? t.finishEmailChange : (account.email || '');
   const nameRow = account.setName ? `<button type="button" data-action="account.name" aria-haspopup="dialog">
         <span>${t.accountNameLabel}</span><span class="settings-value">${e(account.name || t.accountNameNotSet)}</span>

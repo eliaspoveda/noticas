@@ -476,11 +476,6 @@ final class Sounds {
                 s.tone(0.05f, "triangle", 1318, 1318, 0.12f, 0.3f, 0.003f);
                 s.tone(0.1f, "triangle", 1976, 1976, 0.22f, 0.26f, 0.003f);
                 return true;
-            case "imageRemove":
-                s.tone(0, "triangle", 1976, 1976, 0.1f, 0.22f, 0.003f);
-                s.tone(0.06f, "triangle", 1318, 1318, 0.16f, 0.2f, 0.003f);
-                s.whoosh(0.08f, 3200, 1100, 0.09f, 0.22f, 1f, 0.01f);
-                return true;
             case "bladeOpen": s.whoosh(0, 600, 1900, 0.2f, 0.26f, 0.9f, 0.025f); return true;
             case "bladeClose": s.whoosh(0, 1900, 600, 0.18f, 0.24f, 0.9f, 0.12f); return true;
             case "completedOpen": clicks(s, true, 0.22f); return true;

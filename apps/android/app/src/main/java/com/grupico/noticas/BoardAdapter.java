@@ -1689,8 +1689,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         private void bindTaskRow(Context ctx, TaskRowHolder h, Row row) {
             LinearLayout slice = h.slice;
             slice.setBackgroundColor(palette.surface);
-            int padTop = UiStyle.dp(ctx, row.firstInGroup ? 10 : 2);
-            int padBot = UiStyle.dp(ctx, row.lastInGroup ? 10 : 2);
+            int padTop = UiStyle.dp(ctx, row.firstInGroup ? 10 : (row.isSubtask ? 0 : 2));
+            int padBot = UiStyle.dp(ctx, row.lastInGroup ? 10 : (row.isSubtask ? 0 : 2));
             int padStart = UiStyle.dp(ctx, row.isSubtask ? 42 : 4);
             int padEnd = UiStyle.dp(ctx, 12);
             if (slice.getPaddingLeft() != padStart || slice.getPaddingTop() != padTop
@@ -1704,6 +1704,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             }
 
             TaskCheckboxView cb = h.cb;
+            cb.setSubtask(row.isSubtask);
             cb.bind(row.done, palette, row.isViewer, hapticsEnabled);
             boxes.put(row.taskId, cb);
             rowViews.put(row.taskId, slice);
@@ -1739,13 +1740,14 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             if (!primary.isEmpty()) {
                 h.title.setVisibility(View.VISIBLE);
                 h.title.setTypeface(fonts.regular);
+                h.title.setTextSize(TypedValue.COMPLEX_UNIT_SP, row.isSubtask ? 14 : 15);
                 h.title.setText(Links.linkify(ctx, primary, h.title.getTextSize(), palette.foreground));
                 android.graphics.Paint.FontMetrics fm = h.title.getPaint().getFontMetrics();
                 float content = fm.descent - fm.ascent;
-                float pitch = Math.max(UiStyle.dp(ctx, 22), content);
+                float pitch = Math.max(UiStyle.dp(ctx, row.isSubtask ? 20 : 22), content);
                 h.title.setLineSpacing(pitch - content, 1f);
-                int colTop = Math.max(0, Math.round(UiStyle.dp(ctx, 22) - content / 2f));
-                int colBot = UiStyle.dp(ctx, 10);
+                int colTop = Math.max(0, Math.round(UiStyle.dp(ctx, row.isSubtask ? 19 : 22) - content / 2f));
+                int colBot = UiStyle.dp(ctx, row.isSubtask ? 6 : 10);
                 if (h.textCol.getPaddingTop() != colTop || h.textCol.getPaddingBottom() != colBot) {
                     h.textCol.setPadding(0, colTop, 0, colBot);
                 }

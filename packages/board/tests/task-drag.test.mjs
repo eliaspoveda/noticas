@@ -904,13 +904,13 @@ test('a phone turns to the next list only for a card held still against the side
     for (let i = 0; i < 10; i++) move(630, 300 + i * 20, 2100 + i * 100);
     assert.deepEqual(turns, []);
     // Held still there, it turns once, then again after a pause.
-    f.tick(3350);
+    f.tick(3150);
     assert.equal(turns.length, 0);
-    f.tick(3450);
+    f.tick(3250);
     assert.equal(turns.length, 1);
-    f.tick(4050);
+    f.tick(3850);
     assert.equal(turns.length, 1);
-    f.tick(4150);
+    f.tick(3950);
     assert.equal(turns.length, 2);
   } finally { f.cleanup(); }
 });

@@ -90,6 +90,9 @@ export function syncCompletedToggle(section) {
   Promise.allSettled(transitions.map(animation => animation.finished)).then(() => {
     if (completedToggleTokens.get(body) === token) clearCompletedToggle(body);
   });
+  setTimeout(() => {
+    if (completedToggleTokens.get(body) === token) clearCompletedToggle(body);
+  }, 500);
 }
 
 // Reading layout after a style change makes the browser lay out the whole board again, so

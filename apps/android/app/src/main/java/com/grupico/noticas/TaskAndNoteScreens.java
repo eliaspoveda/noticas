@@ -199,7 +199,12 @@ final class TaskAndNoteScreens {
             private boolean dragging;
 
             private boolean scrolledDown(View v, float x, float y) {
-                if (v instanceof ScrollView && v.getScrollY() > 0) return true;
+                if (v instanceof ScrollView) {
+                    ScrollView sv = (ScrollView) v;
+                    if (sv.getScrollY() > 0) return true;
+                    if (sv.getChildCount() > 0 && sv.getChildAt(0).getHeight() > sv.getHeight()) return true;
+                }
+                if (v.canScrollVertically(-1) || v.canScrollVertically(1)) return true;
                 if (v instanceof ViewGroup) {
                     ViewGroup g = (ViewGroup) v;
                     for (int i = 0; i < g.getChildCount(); i++) {
@@ -281,8 +286,8 @@ final class TaskAndNoteScreens {
         scroll.setFillViewport(false);
         LinearLayout panel = new LinearLayout(ctx);
         panel.setOrientation(LinearLayout.VERTICAL);
-        // .task-screen-panel: 12px 20px 0. The measures below are main's sheet's, taken from its layout.
-        panel.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 20), 0);
+        // .task-screen-panel: 12px 20px 0. Top row stays pinned above the scroll area so it never scrolls off screen.
+        panel.setPadding(UiStyle.dp(ctx, 20), 0, UiStyle.dp(ctx, 20), 0);
         panel.setClipChildren(false);
         panel.setClipToPadding(false);
         scroll.addView(panel);
@@ -309,10 +314,9 @@ final class TaskAndNoteScreens {
         placeBtn.addView(placeChev, pclp);
         topRow.addView(placeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        LinearLayout.LayoutParams topLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        topLp.topMargin = UiStyle.dp(ctx, 4);
-        panel.addView(topRow, topLp);
+        topRow.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 4));
+        surface.addView(topRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // Title row: decorative checkbox + 22sp borderless title
         LinearLayout titleRow = new LinearLayout(ctx);

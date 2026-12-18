@@ -9,10 +9,10 @@ import { ease, prefersReducedMotion } from './motion.js';
 
 // How long a card held at a phone's side waits before turning to the list after the next one.
 const PAGE_REPEAT_MS = 650;
-// Turning the first page takes a card held against the screen's very side, and kept still there: a card is nearly as
-// wide as the screen, so on its way up, down or into a task the finger often comes near one.
-const PAGE_EDGE = 32;
-const PAGE_HOLD_MS = 500;
+// Turning the first page takes a card held near the screen's side briefly: wide enough for a thumb to reach without
+// straining, and without triggering while dragging vertically down a list.
+const PAGE_EDGE = 48;
+const PAGE_HOLD_MS = 300;
 const PAGE_HOLD_SLOP = 16;
 
 const INDENT_DISTANCE = 40;

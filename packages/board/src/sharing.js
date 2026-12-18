@@ -53,7 +53,7 @@ export function shareDeleteHTML(list) {
 export function shareRemoveHTML(list, person) {
   const actions = `${button('dialog.back', t.cancel, null, 'secondary-button', 'autofocus')}
     <button type="button" class="danger-button" id="confirm-share-remove">${t.shareRemove}</button>`;
-  return compactDialogHTML(t.shareRemoveTitle, `<p class="dialog-description">${e(person.state === 'pending' ? p.shareCancelScope(person.email, list.name) : p.shareRemoveScope(p.person(person.name, person.email), list.name))}</p><p role="alert" class="danger-text share-error" hidden></p>`, actions);
+  return compactDialogHTML(t.shareRemoveTitle, `<p class="dialog-description">${e(person.state === 'pending' ? p.shareCancelScope(person.email, list.name) : p.shareRemoveScope(p.person(person.name, person.email), list.name))}</p><div class="banner share-removing-banner" role="status" hidden><span class="toast-spinner" aria-hidden="true"></span><span>${t.shareRemoving}</span></div><p role="alert" class="danger-text share-error" hidden></p>`, actions);
 }
 
 /** Asks someone a list was shared with before it is deleted for them alone, which takes them off the list. */
@@ -251,7 +251,7 @@ export function categoryDeleteOnlyHTML({ category, entry, heir, failed = false, 
  * why a category nobody else is in could not become its owner's own again, `{ reason, over }`. `check` is what
  * stands in the way of sharing one that is not shared yet, `{ tooLarge }`: the names of its lists too large to share.
  */
-export function shareCategoryDialogHTML({ category, shared, owner, people, from = '', notice = '', room = null, check = null }) {
+export function shareCategoryDialogHTML({ category, shared, owner, people, from = '', notice = '', room = null, check = null, removing = false }) {
   const tooLarge = !shared && check?.tooLarge.length ? check.tooLarge : null;
   // The same states as on a list's page, said of a category.
   const labels = { ...stateLabels, accepted: t.shareInCategory, missing: t.shareNotInCategory };
@@ -269,6 +269,7 @@ export function shareCategoryDialogHTML({ category, shared, owner, people, from 
     ${tooLarge ? `<p class="dialog-description danger-text" id="share-category-too-large">${e(p.shareCategoryTooLarge(tooLarge))}</p>` : ''}`;
   const body = `<p class="dialog-description">${e(shared && !owner ? p.shareCategoryOwnedBy(from || 'Someone') : shared ? t.shareCategoryMoreIntro : t.shareCategoryIntro)}</p>
     ${changes}${peopleList}${shared && owner && room && people?.length === 0 ? `<p class="dialog-description" id="share-category-room">${e(p.categoryNoRoom(category.name, room.reason, room.over))}</p>` : ''}${invite}
+    ${removing ? `<div class="banner share-removing-banner" role="status"><span class="toast-spinner" aria-hidden="true"></span><span>${t.shareRemoving}</span></div>` : ''}
     <p role="status" class="share-notice"${notice ? '' : ' hidden'}>${e(notice)}</p>
     <p role="alert" class="danger-text share-error" hidden></p>`;
   const actions = shared && !owner ? button('dialog.close', t.done, null, 'primary-button', 'autofocus')

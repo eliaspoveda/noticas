@@ -1428,14 +1428,22 @@ public final class MainActivity extends Activity
             // .banner-warning: --warning, 20% yellow over the background, with the ink as it is.
             noticeBanner.setBackground(UiStyle.sharpBox(
                     androidx.core.graphics.ColorUtils.blendARGB(palette.background, palette.yellow, .2f), palette.selection, UiStyle.dp(this, 1)));
-        } else if (BuildConfig.AUTHENTICATED && signedIn && hasPendingSync && "offline".equals(syncStatus)) {
+        } else if (BuildConfig.AUTHENTICATED && signedIn && hasPendingSync && !offlineNoticeDismissed && "offline".equals(syncStatus)) {
             // Only while something here is waiting to be sent, as on the web: with nothing to save there is nothing to say.
             bindNotice("offline", null, null, "Saved on this device. Changes will sync when you reconnect.", null,
                     new String[0], new Runnable[0], this::requestSync);
-        } else if (BuildConfig.AUTHENTICATED && signedIn && hasPendingSync && "unavailable".equals(syncStatus)) {
+            addNoticeDismiss("Dismiss offline notice", () -> {
+                offlineNoticeDismissed = true;
+                refreshNotices();
+            });
+        } else if (BuildConfig.AUTHENTICATED && signedIn && hasPendingSync && !offlineNoticeDismissed && "unavailable".equals(syncStatus)) {
             // Connected, but the server isn't answering: not the person's connection (text.js loadingListsRetry).
             bindNotice("offline", null, null, "Can’t reach Noticas right now. Changes are saved on this device and will sync when it’s back.", null,
                     new String[0], new Runnable[0], this::requestSync);
+            addNoticeDismiss("Dismiss offline notice", () -> {
+                offlineNoticeDismissed = true;
+                refreshNotices();
+            });
         } else if (showingRecoveryReminder) {
             bindNotice("recovery", null, null,
                     "Your notes are encrypted with your password. If you forget it, a recovery code is the only way to get them back.", null,
@@ -1839,10 +1847,10 @@ public final class MainActivity extends Activity
     private android.graphics.drawable.BitmapDrawable carryGhost;
     private String hoverKey;
     private Runnable hoverFire;
-    // task-drag.js heldAtSide: turning the first page takes a card held against the screen's very side, and kept still
-    // there. One picked up there has to leave the side first.
-    private static final int EDGE_DP = 32, EDGE_SLOP_DP = 16;
-    private static final long EDGE_HOLD_MS = 500, EDGE_REPEAT_MS = 650;
+    // task-drag.js heldAtSide: turning the first page takes a card held near the screen's side briefly.
+    // One picked up there has to leave the side first.
+    private static final int EDGE_DP = 48, EDGE_SLOP_DP = 16;
+    private static final long EDGE_HOLD_MS = 300, EDGE_REPEAT_MS = 650;
     private boolean edgeArmed;
     private int edgeDir;
     private int edgeHold;
@@ -2157,6 +2165,8 @@ public final class MainActivity extends Activity
         return notices == null || notices.length() == 0;
     }
 
+    private boolean offlineNoticeDismissed;
+
     private void applyOptimisticMetadata(JSONObject obj) {
         long stamp = obj.optLong("stamp", -1);
         if (stamp >= 0 && stamp > boardStamp) boardStamp = stamp;
@@ -2169,7 +2179,11 @@ public final class MainActivity extends Activity
         boolean waiting = obj.optBoolean("hasPendingSync", hasPendingSync);
         if (waiting != hasPendingSync) {
             hasPendingSync = waiting;
+            if (!waiting) offlineNoticeDismissed = false;
             noticeChanged = true;
+        }
+        if (!"offline".equals(syncStatus) && !"unavailable".equals(syncStatus)) {
+            offlineNoticeDismissed = false;
         }
         if (obj.has("syncError")) {
             String err = obj.optString("syncError", "");

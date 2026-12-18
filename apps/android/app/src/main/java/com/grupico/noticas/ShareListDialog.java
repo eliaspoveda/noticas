@@ -41,6 +41,7 @@ final class ShareListDialog {
     private String notice = "";
     private String highlight = "";
     private boolean busy;
+    private boolean removing;
 
     private final Dialog dialog;
     private final TextView title;
@@ -218,6 +219,29 @@ final class ShareListDialog {
                 if (id == EditorInfo.IME_ACTION_DONE) { submit(); return true; }
                 return false;
             });
+        }
+        if (removing) {
+            LinearLayout banner = new LinearLayout(ctx);
+            banner.setOrientation(LinearLayout.HORIZONTAL);
+            banner.setGravity(Gravity.CENTER_VERTICAL);
+            banner.setPadding(dp(12), dp(10), dp(12), dp(10));
+            banner.setBackground(UiStyle.sharpBox(p.background, p.selection, dp(1)));
+            android.widget.ProgressBar spinner = new android.widget.ProgressBar(ctx);
+            spinner.setIndeterminate(true);
+            spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(p.foreground));
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(18), dp(18));
+            slp.rightMargin = dp(10);
+            banner.addView(spinner, slp);
+            TextView msg = new TextView(ctx);
+            msg.setText("Removing access…");
+            msg.setTextColor(p.foreground);
+            msg.setTypeface(fonts.regular);
+            msg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            banner.addView(msg);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            blp.topMargin = dp(16);
+            body.addView(banner, blp);
         }
         if (!notice.isEmpty()) {
             TextView n = addText(notice, 20);
@@ -442,10 +466,14 @@ final class ShareListDialog {
                             : who + " will lose access to “" + listName + "” and every list in it, and they will go from their board.",
                     "Cancel", "Remove", true, () -> {
                         try {
+                            removing = true;
+                            render();
                             host.runShareAction(new JSONObject().put("type", "remove_category_member")
                                     .put("sharedCategoryId", sharedId).put("memberId", person.optString("id")), r -> {
+                                removing = false;
                                 if (!dialog.isShowing()) return;
                                 if (!r.optBoolean("ok")) {
+                                    render();
                                     showError(r.optString("error", "Couldn’t reach Noticas. Check your connection and try again."));
                                     return;
                                 }
@@ -464,16 +492,21 @@ final class ShareListDialog {
                         : who + " will lose access to “" + listName + "”, and it will go from their board. They are told that it is no longer shared with them.",
                 "Cancel", "Remove", true, () -> {
                     try {
+                        removing = true;
+                        render();
                         host.runShareAction(new JSONObject().put("type", "remove_list_member")
                                 .put("sharedId", sharedId).put("memberId", person.optString("id")), r -> {
+                            removing = false;
                             if (!dialog.isShowing()) return;
                             if (!r.optBoolean("ok")) {
+                                render();
                                 showError(r.optString("error", "Couldn’t reach Noticas. Check your connection and try again."));
                                 return;
                             }
                             highlight = "";
                             notice = people != null && people.length() <= 1
                                     ? "Removed. The list is no longer shared with anyone." : "Removed from the list.";
+                            render();
                             loadPeople();
                         });
                     } catch (JSONException ignored) {}

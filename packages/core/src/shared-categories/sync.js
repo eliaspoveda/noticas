@@ -159,7 +159,7 @@ export function createCategorySync(ctx) {
     const entry = entryOf(categoryId);
     await entry.loaded;
     const pin = pinsOf(categoryId);
-    if (useHead) {
+    if (useHead && !committing.has(categoryId) && !state.adding.size && !state.sharingNow.has(categoryId)) {
       const head = (await categoryHeads(context)).get(categoryId);
       if (!head) return false;
       if (!pin) return true;
@@ -170,6 +170,7 @@ export function createCategorySync(ctx) {
       }
       if (entry.content && entry.revision === head.revision && entry.epoch === head.epoch && entry.role) {
         const nextRows = await listRowsFromRound(categoryId, context);
+        if (committing.has(categoryId) || state.adding.size || state.sharingNow.has(categoryId)) return true;
         const rowsChanged = !same(Object.fromEntries(entry.rows ?? []), Object.fromEntries(nextRows));
         entry.rows = nextRows;
         entry.due = Boolean(head.rotation_due);

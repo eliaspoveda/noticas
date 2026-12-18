@@ -120,7 +120,13 @@ public final class MainActivity extends Activity
         t.setDaemon(true);
         return t;
     });
-    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    // A result that comes once the activity is destroyed is dropped: there is nothing left to show it on, and the
+    // pools take no more work. What it says is saved already, and its reminders are set (coreResult).
+    private final Handler mainHandler = new Handler(Looper.getMainLooper()) {
+        @Override public void dispatchMessage(@NonNull android.os.Message msg) {
+            if (!isDestroyed()) super.dispatchMessage(msg);
+        }
+    };
     private String lastWindowThemeKey;
     private String lastBoardPaletteId;
     private final Runnable reminderListener = this::drainReminderActions;
@@ -175,7 +181,6 @@ public final class MainActivity extends Activity
     private long boardStamp;
     private long boardRenderGen = 0;
     private String lastTopBarSignature;
-    private String lastAppliedRemindersJson;
     private String lastAppliedShareTargetsJson;
     private boolean hasPendingSync = false;
     // What keeps sync from going on until the person acts (sync.js attention), said in the notice at the top.
@@ -527,17 +532,13 @@ public final class MainActivity extends Activity
         } catch (RejectedExecutionException | InterruptedException ignored) {}
     }
 
+    /** Waits for a pool's work to end. What is still queued after that runs on, so no write is lost. */
     static boolean drainAndShutdown(ExecutorService pool, long timeoutMs) {
         if (pool == null) return true;
         pool.shutdown();
         try {
-            if (!pool.awaitTermination(timeoutMs, TimeUnit.MILLISECONDS)) {
-                pool.shutdownNow();
-                return false;
-            }
-            return true;
+            return pool.awaitTermination(timeoutMs, TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
-            pool.shutdownNow();
             Thread.currentThread().interrupt();
             return false;
         }
@@ -570,9 +571,16 @@ public final class MainActivity extends Activity
         }
     }
 
+    /** Reads what the core answered, away from the main thread, and sets its reminders even if the activity is gone. */
+    private JSONObject coreResult(String raw) {
+        JSONObject obj = parseCoreJson(raw);
+        if (obj != null) Reminders.update(getApplicationContext(), obj);
+        return obj;
+    }
+
     private void loadLocalAndRender(boolean triggerSync) {
         ioPool.execute(() -> {
-            JSONObject obj = parseCoreJson(NoticasCore.nativeOpenLocal(storageDir, !BuildConfig.AUTHENTICATED));
+            JSONObject obj = coreResult(NoticasCore.nativeOpenLocal(storageDir, !BuildConfig.AUTHENTICATED));
             mainHandler.post(() -> {
                 applyCoreResponse(obj);
                 if (triggerSync && BuildConfig.AUTHENTICATED && signedIn) {
@@ -662,15 +670,6 @@ public final class MainActivity extends Activity
                 try { board.put("haptics", hapticsEnabled); } catch (JSONException ignored) {}
             }
         }
-        JSONArray rems = obj.optJSONArray("pendingReminders");
-        if (rems != null) {
-            String remsKey = rems.toString();
-            if (!remsKey.equals(lastAppliedRemindersJson)) {
-                lastAppliedRemindersJson = remsKey;
-                final JSONArray remsCopy = rems;
-                ioPool.execute(() -> Reminders.replace(getApplicationContext(), remsCopy));
-            }
-        }
         syncConflict = obj.optJSONObject("conflict");
         JSONArray copies = obj.optJSONArray("recoveries");
         recoveryCopies = copies != null ? copies : new JSONArray();
@@ -749,7 +748,7 @@ public final class MainActivity extends Activity
                     } else {
                         raw = NoticasCore.nativeAuthStep(storageDir, url, key, args.toString());
                     }
-                    JSONObject parsed = parseCoreJson(raw);
+                    JSONObject parsed = coreResult(raw);
                     if (parsed == null) {
                         parsed = new JSONObject();
                         try { parsed.put("ok", false).put("error", "Something went wrong. Try again."); }
@@ -2145,7 +2144,7 @@ public final class MainActivity extends Activity
         final long genAtStart = ++boardRenderGen;
         renderBoard();
         ioPool.execute(() -> {
-            JSONObject obj = parseCoreJson(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
+            JSONObject obj = coreResult(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
             mainHandler.post(() -> {
                 if (categoryId.equals(selectingCategoryId)) selectingCategoryId = null;
                 if (canSkipOptimisticRedraw(obj, genAtStart)
@@ -2254,9 +2253,8 @@ public final class MainActivity extends Activity
                 last = NoticasCore.nativeOpenLocal(storageDir, !BuildConfig.AUTHENTICATED);
             }
             if (last != null) {
-                final JSONObject finalObj = parseCoreJson(last);
+                final JSONObject finalObj = coreResult(last);
                 mainHandler.post(() -> {
-                    lastAppliedRemindersJson = null;
                     applyCoreResponse(finalObj);
                     if (BuildConfig.AUTHENTICATED && signedIn) requestSync();
                 });
@@ -2858,7 +2856,7 @@ public final class MainActivity extends Activity
     // A change whose sound and toast were already given.
     private void dispatchQuietly(JSONObject action) {
         runIo(() -> {
-            JSONObject obj = parseCoreJson(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
+            JSONObject obj = coreResult(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
             mainHandler.post(() -> {
                 applyCoreResponse(obj);
                 if (BuildConfig.AUTHENTICATED && signedIn) syncSoon();
@@ -3040,7 +3038,7 @@ public final class MainActivity extends Activity
             return;
         }
         ioPool.execute(() -> {
-            JSONObject obj = parseCoreJson(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
+            JSONObject obj = coreResult(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
             mainHandler.post(() -> {
                 if (obj != null && obj.optBoolean("ok") && boardRenderGen == genAtStart
                         && mode.equals(themeMode) && light.equals(lightTheme) && dark.equals(darkTheme)) {
@@ -3075,7 +3073,7 @@ public final class MainActivity extends Activity
             return;
         }
         ioPool.execute(() -> {
-            JSONObject obj = parseCoreJson(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
+            JSONObject obj = coreResult(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
             mainHandler.post(() -> {
                 if (canSkipOptimisticRedraw(obj, genAtStart) && enabled == hapticsEnabled) {
                     applyOptimisticMetadata(obj);
@@ -3123,7 +3121,7 @@ public final class MainActivity extends Activity
         if (toast != null) mainHandler.postDelayed(toast, 60);
         final java.util.Set<String> before = "task.add".equals(action.optString("type")) ? allTaskIds() : null;
         runIo(() -> {
-            JSONObject obj = parseCoreJson(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
+            JSONObject obj = coreResult(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
             mainHandler.post(() -> {
                 applyCoreResponse(obj);
                 if (before != null && boardAdapter != null) {
@@ -3555,7 +3553,7 @@ public final class MainActivity extends Activity
                         storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY,
                         taskId, shrunk.jpeg, shrunk.width, shrunk.height, System.currentTimeMillis());
             }
-            final JSONObject finalObj = parseCoreJson(lastRaw);
+            final JSONObject finalObj = coreResult(lastRaw);
             mainHandler.post(() -> {
                 if (finalObj != null) applyCoreResponse(finalObj);
                 if (onDone != null) onDone.run();
@@ -3581,7 +3579,7 @@ public final class MainActivity extends Activity
     @Override
     public void coreAction(JSONObject action, Consumer<JSONObject> onResult) {
         ioPool.execute(() -> {
-            JSONObject parsed = parseCoreJson(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
+            JSONObject parsed = coreResult(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
             final JSONObject res = parsed != null ? parsed : new JSONObject();
             mainHandler.post(() -> {
                 if (res.optBoolean("ok")) {
@@ -3643,7 +3641,7 @@ public final class MainActivity extends Activity
 
     /** Saves what an import returned to the board, and syncs it. */
     private void applyImport(String raw) {
-        JSONObject obj = parseCoreJson(raw);
+        JSONObject obj = coreResult(raw);
         mainHandler.post(() -> {
             applyCoreResponse(obj);
             if (BuildConfig.AUTHENTICATED && signedIn) requestSync();
@@ -3755,7 +3753,7 @@ public final class MainActivity extends Activity
         mainHandler.removeCallbacks(showSyncBarRunnable);
         if (mayShowLine) mainHandler.postDelayed(showSyncBarRunnable, 800L);
         netPool.execute(() -> {
-            JSONObject obj = parseCoreJson(NoticasCore.nativeSync(
+            JSONObject obj = coreResult(NoticasCore.nativeSync(
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY));
             mainHandler.post(() -> {
                 syncInFlightCount = Math.max(0, syncInFlightCount - 1);
@@ -3807,15 +3805,6 @@ public final class MainActivity extends Activity
         }
         heldSync = obj;
         heldSyncStamp = incomingStamp;
-        JSONArray rems = obj.optJSONArray("pendingReminders");
-        if (rems != null) {
-            String remsKey = rems.toString();
-            if (!remsKey.equals(lastAppliedRemindersJson)) {
-                lastAppliedRemindersJson = remsKey;
-                final JSONArray remsCopy = rems;
-                ioPool.execute(() -> Reminders.replace(getApplicationContext(), remsCopy));
-            }
-        }
         mainHandler.removeCallbacks(showHeldSync);
         mainHandler.postDelayed(showHeldSync, 470L);
     }
@@ -3842,7 +3831,6 @@ public final class MainActivity extends Activity
         heldSync = null;
         heldSyncStamp = -1;
         held.remove("board");
-        held.remove("pendingReminders");
         if (board != null) applyCoreResponse(held);
     }
 
@@ -3909,17 +3897,16 @@ public final class MainActivity extends Activity
         netPool.execute(() -> {
             JSONObject obj = parseCoreJson(NoticasCore.nativeSignOut(
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY));
+            SharedTask.forget(getApplicationContext());
             mainHandler.post(() -> {
                 board = null;
                 heldSync = null;
                 heldSyncStamp = -1;
                 lastTopBarSignature = null;
-                lastAppliedRemindersJson = null;
                 lastAppliedShareTargetsJson = null;
                 mainHandler.removeCallbacks(showHeldSync);
                 pendingOffersCount = 0;
                 lastOffersCheck = 0;
-                SharedTask.forget(this);
                 imageBytes.evictAll();
                 imageFailedAt.clear();
                 showingRecoveryReminder = false;
@@ -4108,7 +4095,7 @@ public final class MainActivity extends Activity
     @Override
     public void runShareAction(JSONObject action, Consumer<JSONObject> onResult) {
         netPool.execute(() -> {
-            JSONObject parsed = parseCoreJson(NoticasCore.nativeShareAction(
+            JSONObject parsed = coreResult(NoticasCore.nativeShareAction(
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, action.toString()));
             final JSONObject obj = parsed != null ? parsed : new JSONObject();
             mainHandler.post(() -> {

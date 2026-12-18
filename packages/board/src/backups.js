@@ -25,7 +25,7 @@ export function exportedWhen(at, now = Date.now()) {
  */
 export function createBackups({
   dialog, openPanel, restore, exportToFiles, announce, canExport, exportedKey, planGoogleTasks, importGoogleTasks,
-  picture = async () => null, storage = globalThis.localStorage,
+  picture = async () => null, storage = globalThis.localStorage, online = () => globalThis.navigator?.onLine !== false,
 }) {
   // Kept per device: the export happens here, and a synced workspace is shared with devices that made none.
   function lastExport() {
@@ -107,7 +107,7 @@ export function createBackups({
       if (status?.isConnected) status.textContent = lastExport();
       // Pictures that couldn't be had are named, so a backup is never taken for more than it holds.
       if (file.missing && error.isConnected) {
-        error.textContent = p.backupImagesMissing(file.missing);
+        error.textContent = p.backupImagesMissing(file.missing, { offline: !online() });
         error.hidden = false;
       }
       download(file.bytes, '', recordExport);
@@ -146,7 +146,7 @@ export function createBackups({
       if (status?.isConnected) status.textContent = '';
       const gaps = [
         ...(file.unavailable ? [p.markdownSharedMissing(file.unavailable)] : []),
-        ...(file.missing ? [p.markdownImagesMissing(file.missing)] : []),
+        ...(file.missing ? [p.markdownImagesMissing(file.missing, { offline: !online() })] : []),
       ];
       if (gaps.length && error?.isConnected) {
         error.textContent = gaps.join(' ');

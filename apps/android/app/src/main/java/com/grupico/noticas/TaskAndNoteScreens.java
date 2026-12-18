@@ -1985,8 +1985,8 @@ final class TaskAndNoteScreens {
     // ---- Shared helpers ----
 
     /**
-     * Dragging a subtask by its handle: the row lifts (1.04, 2px accent outline) and follows the finger, the others
-     * make room in 160ms, and on release it settles into its slot before onDrop(from, to) saves the order.
+     * Dragging a subtask by its handle: the row lifts (2px accent outline, keeping its size) and follows the finger,
+     * the others make room in 160ms, and on release it settles into its slot before onDrop(from, to) saves the order.
      */
     private static void attachSubtaskDrag(View handle, View row, List<View> rows, ThemePalette p, boolean haptics,
                                           java.util.function.BiConsumer<Integer, Integer> onDrop) {
@@ -2009,7 +2009,6 @@ final class TaskAndNoteScreens {
                         oldBg = row.getBackground();
                         row.setBackground(UiStyle.sharpBox(p.background, p.accent, UiStyle.dp(v.getContext(), 2)));
                         row.setElevation(UiStyle.dp(v.getContext(), 6));
-                        row.animate().scaleX(1.04f).scaleY(1.04f).setDuration(160).setInterpolator(move).start();
                         return true;
                     }
                     case android.view.MotionEvent.ACTION_MOVE: {

@@ -79,7 +79,12 @@ final class TaskAndNoteScreens {
         void dispatch(JSONObject action);
         void attachStagedImages(String taskId, List<ImageShrinker.Shrunk> images, Runnable onDone);
         void loadImageAsync(String listSharedId, JSONObject imageRef, Consumer<byte[]> onLoaded);
-        void pickImagesForEditor(boolean takePhoto, int maxCount, Consumer<List<ImageShrinker.Shrunk>> onPicked);
+        /**
+         * `onPreparing` hears how many pictures were chosen, as they start being prepared; `onPicked` then always gets
+         * the ones that could be read, which may be none.
+         */
+        void pickImagesForEditor(boolean takePhoto, int maxCount, java.util.function.IntConsumer onPreparing,
+                Consumer<List<ImageShrinker.Shrunk>> onPicked);
         void openTaskById(String taskId);
         /**
          * Turns a task into a note ("note") or a note into a task ("task"), asking first when a task would lose a
@@ -129,6 +134,8 @@ final class TaskAndNoteScreens {
         final boolean[] noteDraft = {note};
         final JSONObject[] draftReminder = {null};
         final List<ImageShrinker.Shrunk> stagedImages = new ArrayList<>();
+        final int[] preparing = {0};
+        final String[] savedId = {null};
         final List<EditText> subtaskInputs = new ArrayList<>();
 
         // A tap above the sheet or Back asks before a draft with anything in it goes, as the web sheet does.
@@ -448,7 +455,7 @@ final class TaskAndNoteScreens {
         final Runnable[] renderStagedImages = new Runnable[1];
         renderStagedImages[0] = () -> {
             imgStrip.removeAllViews();
-            if (stagedImages.isEmpty()) {
+            if (stagedImages.isEmpty() && preparing[0] == 0) {
                 imgStrip.setVisibility(View.GONE);
                 addImgBtn.setVisibility(View.VISIBLE);
                 syncSaveEnabled.run();
@@ -456,7 +463,7 @@ final class TaskAndNoteScreens {
             }
             imgStrip.setVisibility(View.VISIBLE);
             imgStrip.setPadding(noteDraft[0] ? 0 : UiStyle.dp(ctx, 34), 0, 0, 0);
-            addImgBtn.setVisibility(stagedImages.size() >= 10 ? View.GONE : View.VISIBLE);
+            addImgBtn.setVisibility(stagedImages.size() + preparing[0] >= 10 ? View.GONE : View.VISIBLE);
             int size = UiStyle.dp(ctx, 84);
             for (int i = 0; i < stagedImages.size(); i++) {
                 final int idx = i;
@@ -474,6 +481,7 @@ final class TaskAndNoteScreens {
                 }));
                 imgStrip.addView(tile, new LinearLayout.LayoutParams(size, size));
             }
+            addPreparingTiles(ctx, imgStrip, preparing[0], size, p);
             syncSaveEnabled.run();
         };
 
@@ -571,15 +579,15 @@ final class TaskAndNoteScreens {
                     syncMode.run();
                 }));
 
+        // Pictures still being prepared when the draft is saved join the saved item once they are ready.
+        final java.util.function.BiConsumer<List<ImageShrinker.Shrunk>, Runnable> addStaged = (picked, done) -> {
+            if (savedId[0] != null) host.attachStagedImages(savedId[0], picked, null);
+            else stagedImages.addAll(picked);
+            done.run();
+        };
         addImgBtn.setOnClickListener(v -> PopoverMenus.showImageSourceMenu(v, p, fonts,
-                () -> host.pickImagesForEditor(true, 10 - stagedImages.size(), picked -> {
-                    stagedImages.addAll(picked);
-                    renderStagedImages[0].run();
-                }),
-                () -> host.pickImagesForEditor(false, 10 - stagedImages.size(), picked -> {
-                    stagedImages.addAll(picked);
-                    renderStagedImages[0].run();
-                })));
+                () -> pickImages(host, true, stagedImages.size(), preparing, renderStagedImages[0], addStaged),
+                () -> pickImages(host, false, stagedImages.size(), preparing, renderStagedImages[0], addStaged)));
 
         TextWatcher watcher = new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
@@ -608,6 +616,7 @@ final class TaskAndNoteScreens {
 
             saved[0] = true;
             String newId = UUID.randomUUID().toString();
+            savedId[0] = newId;
             String listId = destList[0].optString("id");
             try {
                 JSONObject addAct = new JSONObject()
@@ -659,7 +668,7 @@ final class TaskAndNoteScreens {
             if (discardPrompt[0] != null && discardPrompt[0].isShowing()) return;
             boolean dirty = !titleInput.getText().toString().trim().isEmpty()
                     || !detailsInput.getText().toString().trim().isEmpty()
-                    || !stagedImages.isEmpty()
+                    || !stagedImages.isEmpty() || preparing[0] > 0
                     || draftReminder[0] != null;
             if (!dirty) {
                 for (EditText st : subtaskInputs) {
@@ -845,6 +854,7 @@ final class TaskAndNoteScreens {
         final String[] savedDetails = {taskObj.optString("details", "")};
         final JSONObject[] curReminder = {taskObj.optJSONObject("reminder")};
         final JSONArray[] curImages = {copyJsonArray(taskObj.optJSONArray("images"))};
+        final int[] preparing = {0};
         final boolean[] deletedOrClosed = {false};
 
         Dialog dialog = UiStyle.createFullScreenDialog(ctx, p.surface,
@@ -1005,7 +1015,7 @@ final class TaskAndNoteScreens {
         final Runnable[] refreshImages = new Runnable[1];
         refreshImages[0] = () -> {
             String shId = curList[0].optString("sharedId", "");
-            populateImageGallery(ctx, imgRow, shId, curImages[0], 88, p, host, idx -> {
+            populateImageGallery(ctx, imgRow, shId, curImages[0], preparing[0], 88, p, host, idx -> {
                 try {
                     host.dispatch(buildImageRemoveAction(taskId, curImages[0], idx));
                 } catch (JSONException ignored) {}
@@ -1021,7 +1031,7 @@ final class TaskAndNoteScreens {
                 } catch (JSONException ignored) {}
                 refreshImages[0].run();
             });
-            addImgBtn.setVisibility(curImages[0].length() >= 10 ? View.GONE : View.VISIBLE);
+            addImgBtn.setVisibility(curImages[0].length() + preparing[0] >= 10 ? View.GONE : View.VISIBLE);
         };
         refreshImages[0].run();
 
@@ -1413,23 +1423,15 @@ final class TaskAndNoteScreens {
                     }
                 }));
 
+        final java.util.function.BiConsumer<List<ImageShrinker.Shrunk>, Runnable> attachPicked = (picked, done) ->
+                host.attachStagedImages(taskId, picked, () -> {
+                    JSONObject fresh = findTaskInBoard(host.currentBoard(), taskId);
+                    if (fresh != null) curImages[0] = copyJsonArray(fresh.optJSONArray("images"));
+                    done.run();
+                });
         addImgBtn.setOnClickListener(v -> PopoverMenus.showImageSourceMenu(v, p, fonts,
-                () -> host.pickImagesForEditor(true, 10 - curImages[0].length(), picked ->
-                        host.attachStagedImages(taskId, picked, () -> {
-                            JSONObject fresh = findTaskInBoard(host.currentBoard(), taskId);
-                            if (fresh != null) {
-                                curImages[0] = copyJsonArray(fresh.optJSONArray("images"));
-                                refreshImages[0].run();
-                            }
-                        })),
-                () -> host.pickImagesForEditor(false, 10 - curImages[0].length(), picked ->
-                        host.attachStagedImages(taskId, picked, () -> {
-                            JSONObject fresh = findTaskInBoard(host.currentBoard(), taskId);
-                            if (fresh != null) {
-                                curImages[0] = copyJsonArray(fresh.optJSONArray("images"));
-                                refreshImages[0].run();
-                            }
-                        }))));
+                () -> pickImages(host, true, curImages[0].length(), preparing, refreshImages[0], attachPicked),
+                () -> pickImages(host, false, curImages[0].length(), preparing, refreshImages[0], attachPicked)));
 
         menuBtn.setOnClickListener(v -> PopoverMenus.showItemMenu(v, false, p, fonts, () -> {
             // The page closes into its card, which then turns into a note on the board (app.js turnCardWhenShown).
@@ -1486,6 +1488,7 @@ final class TaskAndNoteScreens {
         final String[] savedTitle = {noteObj.optString("title", "")};
         final String[] savedDetails = {noteObj.optString("details", "")};
         final JSONArray[] curImages = {copyJsonArray(noteObj.optJSONArray("images"))};
+        final int[] preparing = {0};
         final boolean[] deletedOrClosed = {false};
 
         Dialog dialog = host.isTabletMode()
@@ -1640,7 +1643,7 @@ final class TaskAndNoteScreens {
         final Runnable[] refreshImages = new Runnable[1];
         refreshImages[0] = () -> {
             String shId = curList[0].optString("sharedId", "");
-            populateImageGallery(ctx, imgRow, shId, curImages[0], 120, p, host, idx -> {
+            populateImageGallery(ctx, imgRow, shId, curImages[0], preparing[0], 120, p, host, idx -> {
                 JSONObject removeAction = null;
                 try {
                     removeAction = buildImageRemoveAction(noteId, curImages[0], idx);
@@ -1653,7 +1656,7 @@ final class TaskAndNoteScreens {
                         curImages[0],
                         removedNoteImageIds);
                 ImageRemoveAction act = decideNoteAfterImageRemoval(
-                        remainingImages,
+                        remainingImages + preparing[0],
                         titleInput.getText().toString(),
                         detailsInput.getText().toString(),
                         savedTitle[0],
@@ -1683,7 +1686,7 @@ final class TaskAndNoteScreens {
                 } catch (JSONException ignored) {}
                 refreshImages[0].run();
             });
-            addImgBtn.setVisibility(curImages[0].length() >= 10 ? View.GONE : View.VISIBLE);
+            addImgBtn.setVisibility(curImages[0].length() + preparing[0] >= 10 ? View.GONE : View.VISIBLE);
         };
         refreshImages[0].run();
 
@@ -1692,7 +1695,7 @@ final class TaskAndNoteScreens {
             if (deletedOrClosed[0]) return;
             String nt = titleInput.getText().toString().trim();
             String nd = detailsInput.getText().toString();
-            if (nt.isEmpty() && nd.trim().isEmpty() && curImages[0].length() == 0) {
+            if (nt.isEmpty() && nd.trim().isEmpty() && curImages[0].length() == 0 && preparing[0] == 0) {
                 deletedOrClosed[0] = true;
                 try {
                     host.dispatch(new JSONObject().put("type", "task.delete").put("id", noteId));
@@ -1721,23 +1724,15 @@ final class TaskAndNoteScreens {
                     }
                 }));
 
+        final java.util.function.BiConsumer<List<ImageShrinker.Shrunk>, Runnable> attachPicked = (picked, done) ->
+                host.attachStagedImages(noteId, picked, () -> {
+                    JSONObject fresh = findTaskInBoard(host.currentBoard(), noteId);
+                    if (fresh != null) curImages[0] = copyJsonArray(fresh.optJSONArray("images"));
+                    done.run();
+                });
         addImgBtn.setOnClickListener(v -> PopoverMenus.showImageSourceMenu(v, p, fonts,
-                () -> host.pickImagesForEditor(true, 10 - curImages[0].length(), picked ->
-                        host.attachStagedImages(noteId, picked, () -> {
-                            JSONObject fresh = findTaskInBoard(host.currentBoard(), noteId);
-                            if (fresh != null) {
-                                curImages[0] = copyJsonArray(fresh.optJSONArray("images"));
-                                refreshImages[0].run();
-                            }
-                        })),
-                () -> host.pickImagesForEditor(false, 10 - curImages[0].length(), picked ->
-                        host.attachStagedImages(noteId, picked, () -> {
-                            JSONObject fresh = findTaskInBoard(host.currentBoard(), noteId);
-                            if (fresh != null) {
-                                curImages[0] = copyJsonArray(fresh.optJSONArray("images"));
-                                refreshImages[0].run();
-                            }
-                        }))));
+                () -> pickImages(host, true, curImages[0].length(), preparing, refreshImages[0], attachPicked),
+                () -> pickImages(host, false, curImages[0].length(), preparing, refreshImages[0], attachPicked)));
 
         menuBtn.setOnClickListener(v -> PopoverMenus.showItemMenu(v, true, p, fonts, () -> {
             // The page closes into its card, which then turns into a task on the board. One left empty is simply
@@ -2332,17 +2327,17 @@ final class TaskAndNoteScreens {
     }
 
     private static void populateImageGallery(
-            Context ctx, LinearLayout strip, String listSharedId, JSONArray images, int sizeDp,
+            Context ctx, LinearLayout strip, String listSharedId, JSONArray images, int preparing, int sizeDp,
             ThemePalette p, Host host, Consumer<Integer> onRemoveAt,
             java.util.function.BiConsumer<Integer, JSONObject> onReplaceAt) {
         strip.removeAllViews();
-        if (images == null || images.length() == 0) {
+        if ((images == null || images.length() == 0) && preparing == 0) {
             strip.setVisibility(View.GONE);
             return;
         }
         strip.setVisibility(View.VISIBLE);
         int size = UiStyle.dp(ctx, sizeDp);
-        for (int i = 0; i < images.length(); i++) {
+        for (int i = 0; images != null && i < images.length(); i++) {
             final int idx = i;
             JSONObject ref = images.optJSONObject(i);
             if (ref == null) continue;
@@ -2368,6 +2363,33 @@ final class TaskAndNoteScreens {
             if (!(strip instanceof WrapRow)) tlp.rightMargin = UiStyle.dp(ctx, 8);
             strip.addView(tile, tlp);
         }
+        addPreparingTiles(ctx, strip, preparing, size, p);
+    }
+
+    /** Pictures still being prepared show as placeholders after the others. */
+    private static void addPreparingTiles(Context ctx, LinearLayout strip, int count, int size, ThemePalette p) {
+        for (int i = 0; i < count; i++) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
+            if (!(strip instanceof WrapRow)) lp.rightMargin = UiStyle.dp(ctx, 8);
+            strip.addView(new PreparingImageView(ctx, p), lp);
+        }
+    }
+
+    /**
+     * Lets the person choose pictures for an item that has `have`. `preparing` counts the ones not there yet, from
+     * when they are chosen until `add` has put them on the item and run what it was given.
+     */
+    private static void pickImages(Host host, boolean takePhoto, int have, int[] preparing, Runnable render,
+            java.util.function.BiConsumer<List<ImageShrinker.Shrunk>, Runnable> add) {
+        int[] chosen = {0};
+        host.pickImagesForEditor(takePhoto, 10 - have - preparing[0], count -> {
+            chosen[0] = count;
+            preparing[0] += count;
+            render.run();
+        }, picked -> add.accept(picked, () -> {
+            preparing[0] -= chosen[0];
+            render.run();
+        }));
     }
 
     private static View circularRemoveBadge(Context ctx, Runnable onRemove) {

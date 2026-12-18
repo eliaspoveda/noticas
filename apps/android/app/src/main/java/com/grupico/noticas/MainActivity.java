@@ -130,7 +130,7 @@ public final class MainActivity extends Activity
     private FrameLayout rootContainer;
     private FrameLayout boardOverlay;
     private LinearLayout boardColumn;
-    private View syncBar;
+    private SyncLineView syncBar;
     private LinearLayout topBar;
     private ListTabBarView listTabBar;
     private FrameLayout boardArea;
@@ -205,6 +205,7 @@ public final class MainActivity extends Activity
     private int currentListIndex = 0;
     private String lastRenderedCategoryId = "";
     private Consumer<List<ImageShrinker.Shrunk>> pendingEditorImageCallback;
+    private java.util.function.IntConsumer pendingEditorImagePreparing;
     private int pendingEditorImageMaxCount = 4;
     private String pendingExportFormat = "backup";
     private File pendingPhotoFile;
@@ -909,7 +910,7 @@ public final class MainActivity extends Activity
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // Thin 2dp top sync progress bar
-        syncBar = new View(this);
+        syncBar = new SyncLineView(this);
         syncBar.setVisibility(View.GONE);
         boardOverlay.addView(syncBar, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(this, 2), Gravity.TOP));
@@ -1013,7 +1014,7 @@ public final class MainActivity extends Activity
             if (toasts != null) toasts.setTheme(palette, fonts);
             if (inviteBanner != null) inviteBanner.setTheme(palette, fonts);
             boardRecycler.setBackgroundColor(palette.background);
-            syncBar.setBackgroundColor(palette.accent);
+            syncBar.setColor(palette.accent);
         }
 
         // Resolve active category
@@ -3523,8 +3524,10 @@ public final class MainActivity extends Activity
     }
 
     @Override
-    public void pickImagesForEditor(boolean takePhoto, int maxCount, Consumer<List<ImageShrinker.Shrunk>> onPicked) {
+    public void pickImagesForEditor(boolean takePhoto, int maxCount, java.util.function.IntConsumer onPreparing,
+            Consumer<List<ImageShrinker.Shrunk>> onPicked) {
         pendingEditorImageCallback = onPicked;
+        pendingEditorImagePreparing = onPreparing;
         pendingEditorImageMaxCount = Math.max(1, maxCount);
         if (takePhoto) {
             File dir = new File(getCacheDir(), "photos");
@@ -4178,7 +4181,9 @@ public final class MainActivity extends Activity
         if ((requestCode == REQ_PICK_IMAGE || requestCode == REQ_TAKE_PHOTO) && pendingEditorImageCallback != null) {
             final Consumer<List<ImageShrinker.Shrunk>> cb = pendingEditorImageCallback;
             final int limit = pendingEditorImageMaxCount;
+            final java.util.function.IntConsumer preparing = pendingEditorImagePreparing;
             pendingEditorImageCallback = null;
+            pendingEditorImagePreparing = null;
             final List<Uri> uris = new ArrayList<>();
             int droppedForLimit = 0;
             if (requestCode == REQ_TAKE_PHOTO && pendingPhotoFile != null) {
@@ -4197,27 +4202,26 @@ public final class MainActivity extends Activity
             }
             if (uris.isEmpty()) return;
             final int limitSkipped = droppedForLimit;
+            preparing.accept(uris.size());
             ioPool.execute(() -> {
                 List<ImageShrinker.Shrunk> shrunkList = new ArrayList<>();
                 int decodeFailed = 0;
                 for (Uri u : uris) {
                     try {
                         shrunkList.add(ImageShrinker.shrink(getContentResolver(), u));
-                    } catch (IOException ignored) {
+                    } catch (IOException | RuntimeException ignored) {
                         decodeFailed++;
                     }
                 }
                 final int failedCount = decodeFailed;
                 mainHandler.post(() -> {
+                    cb.accept(shrunkList);
                     if (shrunkList.isEmpty()) {
                         if (toasts != null) toasts.showError("Noticas couldn’t read that file as a picture.");
-                    } else {
-                        cb.accept(shrunkList);
-                        if (limitSkipped > 0 && toasts != null) {
-                            toasts.showTimed("A note or task can have up to 10 images.", true);
-                        } else if (failedCount > 0 && toasts != null) {
-                            toasts.showTimed("Some images couldn’t be read.", true);
-                        }
+                    } else if (limitSkipped > 0 && toasts != null) {
+                        toasts.showTimed("A note or task can have up to 10 images.", true);
+                    } else if (failedCount > 0 && toasts != null) {
+                        toasts.showTimed("Some images couldn’t be read.", true);
                     }
                 });
             });

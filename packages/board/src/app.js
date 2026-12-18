@@ -2,7 +2,7 @@ import {
   transition, completedTasks, groupTasks, isSortedList, sortOrderOf, sortedTaskGroups, taskChildren, previewTaskGroupMove, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync, createRealtimeWake,
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, WorkspaceLimitError, hasListTitleText, importGoogleTasks, isNote, itemCounts, itemName, listTabLabel, newTaskTitle,
   createImageFiles, hasImages, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, MAX_IMAGES_PER_ITEM, workspaceFill, workspaceSpace, WORKSPACE_NEARLY_FULL,
-  archivedCategories, archivedLists, isArchivedCategory, isArchivedList, shownCategories, shownLists,
+  archivedCategories, archivedLists, isArchivedCategory, isArchivedList, shownCategories,
   createSharedLists, deviceKey, isSharedList, isSharedCategory, inSharedCategory, listFromCopy, ownWorkspace, parseBackup, restoredWorkspace, sharedListsForBackup, withBackupSharedLists, isReminderDate, isReminderTime,
 } from './core.js';
 import { createRecordStore } from './list-records.js';
@@ -334,10 +334,6 @@ const current = () => state.categories.find(c => c.id === state.selectedId);
 // When the person opens an archived list from the Archived dialog (or search), it temporarily appears in its
 // category until they switch categories, unarchive it or delete it.
 let openArchivedListId = null;
-function currentArchivedList(cat = current()) {
-  if (!cat || isArchivedCategory(cat) || !openArchivedListId) return null;
-  return cat.lists.find(list => list.id === openArchivedListId && isArchivedList(list)) ?? null;
-}
 function destinationListGroups(keepCategoryId = state.selectedId, keepListId = null) {
   return destinationCategories(keepCategoryId)
     .map(cat => ({

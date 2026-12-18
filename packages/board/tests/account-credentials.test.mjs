@@ -137,12 +137,21 @@ async function signsAndVerifies(keys) {
   return crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, await importSigningPublicKey(keys.signingPublicKey), signature, message);
 }
 
-test('an unlocked account gains the signing pair it lacks and keeps the pair it has', async () => {
+test('a new account already has both key pairs, and an older account gains the signing pair it lacks', async () => {
   const email = 'owner@noticas.test';
   const { credentials, wrappingKey } = await newAccountCredentials(email, 'first password, long enough');
-  const account = user(email, credentials.data);
-  const key = await unlockPasswordKey(account, wrappingKey);
-  assert.equal(accountSigningPublicKey(account), null, 'sign-up makes the exchange pair only');
+  const fresh = user(email, credentials.data);
+  const key = await unlockPasswordKey(fresh, wrappingKey);
+  assert.ok(accountSigningPublicKey(fresh), 'sign-up makes both exchange and signing pairs');
+  const freshServer = fakeServer(fresh);
+  const freshKeys = await ensureAccountKeyPairs(freshServer, fresh, key);
+  assert.deepEqual(freshServer.saves, [], 'no RPC needed when sign-up already made both pairs');
+  assert.equal(await signsAndVerifies(freshKeys), true);
+
+  // An older account that only has the exchange pair gains a signing pair without touching the exchange pair.
+  const { noticas_signing_public_key: _sp, noticas_signing_private_key: _sk, ...exchangeOnly } = credentials.data;
+  const account = user(email, exchangeOnly);
+  assert.equal(accountSigningPublicKey(account), null);
   const server = fakeServer(account);
 
   const keys = await ensureAccountKeyPairs(server, account, key);
@@ -191,7 +200,8 @@ test('an account from before key pairs gains both, and a device with an old copy
 test('two devices adding a signing pair end up using the same one, in whichever order their saves and answers land', async () => {
   const email = 'owner@noticas.test';
   const { credentials, wrappingKey } = await newAccountCredentials(email, 'first password, long enough');
-  const account = user(email, credentials.data);
+  const { noticas_signing_public_key: _sp, noticas_signing_private_key: _sk, ...exchangeOnly } = credentials.data;
+  const account = user(email, exchangeOnly);
   const key = await unlockPasswordKey(account, wrappingKey);
 
   // Both devices see an account without a signing pair. The first saves and has its answer, and is already using

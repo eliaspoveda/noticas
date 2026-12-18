@@ -89,13 +89,13 @@ pub(crate) fn sign_in_impl(storage_dir: &str, supabase_url: &str, pub_key: &str,
         Ok(s) => s,
         Err(e) => {
             if e.is_unreachable() {
-                return err_json("Couldn’t reach Noticas sign-in. Check your connection and try again.");
+                return json!({ "ok": false, "error": "Couldn’t reach Noticas sign-in. Check your connection and try again.", "keepPassword": true }).to_string();
             }
             if is_api_key_401(&e) {
-                return err_json("Noticas sign-in isn’t available right now. Try again later.");
+                return json!({ "ok": false, "error": "Noticas sign-in isn’t available right now. Try again later.", "keepPassword": true }).to_string();
             }
             if matches!(&e, HttpError::Status { status: 429, .. }) {
-                return err_json("Too many requests. Wait a moment and try again.");
+                return json!({ "ok": false, "error": "Too many requests. Wait a moment and try again.", "keepPassword": true }).to_string();
             }
             if let Some(j) = e.json_body() {
                 if j.get("error_code").and_then(|v| v.as_str()) == Some("email_not_confirmed") {
@@ -169,8 +169,7 @@ pub(crate) fn sign_in_impl(storage_dir: &str, supabase_url: &str, pub_key: &str,
     sync_impl(storage_dir, supabase_url, pub_key)
 }
 
-pub(crate) fn sign_up_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, email: &str, password: &str) -> String {
-    let dir = dir_path(storage_dir);
+pub(crate) fn sign_up_impl(_storage_dir: &str, supabase_url: &str, pub_key: &str, email: &str, password: &str) -> String {
     let address = normalize_account_email(email);
     if address.is_empty() || password.chars().count() < 15 {
         return err_json("Enter a valid email and a password of at least 15 characters.");
@@ -220,28 +219,11 @@ pub(crate) fn sign_up_impl(storage_dir: &str, supabase_url: &str, pub_key: &str,
             Value::Null
         }
     };
-    if let (Some(tok), Some(user)) = (
-        resp.get("access_token").and_then(|v| v.as_str()),
-        resp.get("user"),
-    ) {
+    if let Some(tok) = resp.get("access_token").and_then(|v| v.as_str()) {
         if !tok.is_empty() {
-            let anon = user.get("is_anonymous").and_then(|v| v.as_bool()) == Some(true);
-            if !anon {
-                if let Some(uid) = user.get("id").and_then(|v| v.as_str()).filter(|s| is_uuid_lower(s)) {
-                    if let Ok(wrapped_key) = crate::keystore::remember_device_key(&dir, uid, &ws_key) {
-                        let acc = AccountState {
-                            id: uid.to_string(),
-                            email: address,
-                            workspace_key_b64: String::new(),
-                            workspace_key_wrapped: Some(wrapped_key),
-                            session: resp,
-                        };
-                        let _ = write_account(&dir, &acc);
-                        return sync_impl(storage_dir, supabase_url, pub_key);
-                    }
-                }
-            }
+            // Email confirmation is required: never accept an immediate unconfirmed session.
             let _ = client.sign_out(tok);
+            return err_json("Something went wrong. Try again.");
         }
     }
     json!({
@@ -285,17 +267,32 @@ fn new_account_metadata(address: &str, password: &str) -> Result<(String, Value)
     ))
 }
 
-fn auth_error(e: &HttpError, fallback: &str) -> String {
+fn auth_error_message(e: &HttpError) -> &'static str {
     if e.is_unreachable() {
-        return err_json("Couldn’t reach Noticas sign-in. Check your connection and try again.");
+        return "Couldn’t reach Noticas sign-in. Check your connection and try again.";
     }
     if is_api_key_401(e) {
-        return err_json("Noticas sign-in isn’t available right now. Try again later.");
+        return "Noticas sign-in isn’t available right now. Try again later.";
     }
     if matches!(e, HttpError::Status { status: 429, .. }) {
-        return err_json("Too many requests. Wait a moment and try again.");
+        return "Too many requests. Wait a moment and try again.";
     }
-    err_json(fallback)
+    ""
+}
+
+fn auth_error(e: &HttpError, fallback: &str) -> String {
+    let msg = auth_error_message(e);
+    err_json(if msg.is_empty() { fallback } else { msg })
+}
+
+fn auth_session_error(e: &HttpError, fallback: &str, session: &Value) -> String {
+    let msg = auth_error_message(e);
+    json!({
+        "ok": false,
+        "error": if msg.is_empty() { fallback } else { msg },
+        "session": session,
+    })
+    .to_string()
 }
 
 /// The steps of the web's email-code screens (self-service-auth.js): verifying a sign-up or reset code, sending
@@ -326,9 +323,10 @@ pub(crate) fn auth_step_impl(storage_dir: &str, supabase_url: &str, pub_key: &st
         },
         kind @ ("verify_signup" | "verify_recovery") => {
             let otp_type = if kind == "verify_signup" { "signup" } else { "recovery" };
+            let code: String = field("code").chars().filter(|c| !c.is_whitespace()).collect();
             let session = match client.auth_post(
                 "/auth/v1/verify",
-                &json!({ "type": otp_type, "email": address, "token": field("code").trim() }),
+                &json!({ "type": otp_type, "email": address, "token": code }),
             ) {
                 Ok(s) if !session_token(&s).is_empty() => s,
                 Ok(_) => return err_json(CODE_REJECTED),
@@ -528,12 +526,12 @@ fn claim_and_sign_in(
             open_workspace_key(env, &derived.wrapping_key, &format!("noticas.password.v1:{pw_email}")).is_ok()
         })
         .unwrap_or(false);
-    if !opens {
+    let confirmed_user = if !opens {
         let (credential, data) = if let Some(trusted_key) = trusted {
             let ctx = format!("noticas.password.v1:{address}");
             let sealed_pw = match seal_workspace_key(trusted_key, &derived.wrapping_key, &ctx) {
                 Ok(s) => s,
-                Err(e) => return err_json(&e.to_string()),
+                Err(e) => return json!({ "ok": false, "error": e.to_string(), "session": session }).to_string(),
             };
             let mut d = json!({
                 "noticas_password_key": sealed_pw,
@@ -546,7 +544,7 @@ fn claim_and_sign_in(
             if !has_pub {
                 let acc_pair = match new_account_key_pair(trusted_key) {
                     Ok(p) => p,
-                    Err(e) => return err_json(&e.to_string()),
+                    Err(e) => return json!({ "ok": false, "error": e.to_string(), "session": session }).to_string(),
                 };
                 d["noticas_public_key"] = Value::String(acc_pair.public_key);
                 d["noticas_private_key"] = Value::String(acc_pair.private_key);
@@ -555,39 +553,55 @@ fn claim_and_sign_in(
         } else {
             let (cred, mut d) = match new_account_metadata(address, password) {
                 Ok(v) => v,
-                Err(e) => return err_json(&e),
+                Err(e) => return json!({ "ok": false, "error": e, "session": session }).to_string(),
             };
             d["noticas_name"] = Value::Null;
             (cred, d)
         };
+        const CLAIM_FAILED: &str = "Couldn’t finish creating your account. Check your connection and try again.";
         if let Err(e) = client.update_user(token, &json!({ "password": credential, "data": data })) {
             let code = e.json_body().and_then(|j| {
                 j.get("error_code").or_else(|| j.get("code")).and_then(|v| v.as_str()).map(str::to_string)
             });
             if code.as_deref() == Some("same_password") {
                 if let Err(e2) = client.update_user(token, &json!({ "data": data })) {
-                    return auth_error(&e2, "Couldn’t finish creating your account. Check your connection and try again.");
+                    return auth_session_error(&e2, CLAIM_FAILED, session);
                 }
             } else {
-                return auth_error(&e, "Couldn’t finish creating your account. Check your connection and try again.");
+                return auth_session_error(&e, CLAIM_FAILED, session);
             }
         }
         // Re-read the user to verify the metadata landed (matching Web's holdsCredentials check).
-        if let Ok(fresh_user) = client.get_user(token) {
-            let expected = data.get("noticas_password_key").and_then(|v| v.as_str());
-            let actual = fresh_user
+        let expected = data.get("noticas_password_key").and_then(|v| v.as_str());
+        let mut fresh_user = match client.get_user(token) {
+            Ok(u) => u,
+            Err(e) => return auth_session_error(&e, CLAIM_FAILED, session),
+        };
+        let holds = |u: &Value| {
+            let actual = u
                 .get("user_metadata")
                 .and_then(|m| m.get("noticas_password_key"))
                 .and_then(|v| v.as_str());
-            if expected.is_some() && actual != expected {
-                if let Err(e) = client.update_user(token, &json!({ "data": data })) {
-                    return auth_error(&e, "Couldn’t finish creating your account. Check your connection and try again.");
-                }
+            expected.is_some() && actual == expected
+        };
+        if !holds(&fresh_user) {
+            if let Err(e) = client.update_user(token, &json!({ "data": data })) {
+                return auth_session_error(&e, CLAIM_FAILED, session);
+            }
+            fresh_user = match client.get_user(token) {
+                Ok(u) => u,
+                Err(e) => return auth_session_error(&e, CLAIM_FAILED, session),
+            };
+            if !holds(&fresh_user) {
+                return json!({ "ok": false, "error": CLAIM_FAILED, "session": session }).to_string();
             }
         }
-    }
+        Some(fresh_user)
+    } else {
+        client.get_user(token).ok()
+    };
     // Reuse the verified OTP session directly (avoiding a redundant sign-out + sign-in + PBKDF2).
-    if let Ok(confirmed_user) = client.get_user(token) {
+    if let Some(confirmed_user) = confirmed_user {
         let anon = confirmed_user.get("is_anonymous").and_then(|v| v.as_bool()) == Some(true);
         if !anon {
             if let Some(uid) = confirmed_user.get("id").and_then(|v| v.as_str()).filter(|s| is_uuid_lower(s)) {
@@ -785,5 +799,146 @@ pub(crate) fn generate_recovery_code_impl(storage_dir: &str, supabase_url: &str,
         }
     }
     json!({ "ok": true, "code": code }).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
+    use std::thread;
+
+    fn mock_server(
+        handler: impl Fn(&str, &str) -> (u16, String) + Send + Sync + 'static,
+    ) -> (String, Arc<Mutex<Vec<String>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+        let seen_bg = Arc::clone(&seen);
+        let handler = Arc::new(handler);
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut stream = stream;
+                let mut buf = [0u8; 8192];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                if n == 0 {
+                    continue;
+                }
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first = req.lines().next().unwrap_or("");
+                let mut parts = first.split_whitespace();
+                let method = parts.next().unwrap_or("");
+                let path = parts.next().unwrap_or("");
+                seen_bg.lock().unwrap().push(format!("{method} {path}"));
+                let (status, body) = handler(method, path);
+                let resp = format!(
+                    "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        });
+        (format!("http://{addr}"), seen)
+    }
+
+    #[test]
+    fn sign_up_rejects_and_revokes_immediate_session() {
+        let (url, seen) = mock_server(|_method, path| {
+            if path.starts_with("/auth/v1/signup") {
+                return (
+                    200,
+                    json!({
+                        "access_token": "tok-immediate",
+                        "user": { "id": "11111111-1111-4111-8111-111111111111", "email": "a@example.com" }
+                    })
+                    .to_string(),
+                );
+            }
+            (204, String::new())
+        });
+        let tmp = std::env::temp_dir().join(format!("noticas-signup-test-{}", now_unix_ms()));
+        let _ = fs::create_dir_all(&tmp);
+        let res: Value = serde_json::from_str(&sign_up_impl(
+            tmp.to_str().unwrap(),
+            &url,
+            "sb_publishable_test",
+            "a@example.com",
+            "a very long test password",
+        ))
+        .unwrap();
+        let _ = fs::remove_dir_all(&tmp);
+        assert_eq!(res.get("ok").and_then(|v| v.as_bool()), Some(false));
+        assert!(seen.lock().unwrap().iter().any(|r| r.contains("/auth/v1/logout")));
+    }
+
+    #[test]
+    fn verify_signup_returns_session_when_claim_update_fails() {
+        let (url, _seen) = mock_server(|method, path| {
+            if path.starts_with("/auth/v1/verify") {
+                return (
+                    200,
+                    json!({
+                        "access_token": "tok-verified",
+                        "user": { "id": "11111111-1111-4111-8111-111111111111", "email": "a@example.com", "user_metadata": {} }
+                    })
+                    .to_string(),
+                );
+            }
+            if method == "GET" && path.starts_with("/auth/v1/user") {
+                return (
+                    200,
+                    json!({ "id": "11111111-1111-4111-8111-111111111111", "email": "a@example.com", "user_metadata": {} })
+                        .to_string(),
+                );
+            }
+            if method == "PUT" && path.starts_with("/auth/v1/user") {
+                return (500, json!({ "error": "boom" }).to_string());
+            }
+            (200, "{}".to_string())
+        });
+        let tmp = std::env::temp_dir().join(format!("noticas-verify-test-{}", now_unix_ms()));
+        let _ = fs::create_dir_all(&tmp);
+        let step = json!({
+            "type": "verify_signup",
+            "email": "a@example.com",
+            "code": " 1234 5678 ",
+            "password": "a very long test password",
+        })
+        .to_string();
+        let res: Value = serde_json::from_str(&auth_step_impl(
+            tmp.to_str().unwrap(),
+            &url,
+            "sb_publishable_test",
+            &step,
+        ))
+        .unwrap();
+        let _ = fs::remove_dir_all(&tmp);
+        assert_eq!(res.get("ok").and_then(|v| v.as_bool()), Some(false));
+        assert_eq!(
+            res.get("session")
+                .and_then(|s| s.get("access_token"))
+                .and_then(|v| v.as_str()),
+            Some("tok-verified")
+        );
+    }
+
+    #[test]
+    fn sign_in_keeps_password_on_rate_limit() {
+        let (url, _seen) = mock_server(|_method, _path| (429, json!({ "message": "rate limit" }).to_string()));
+        let tmp = std::env::temp_dir().join(format!("noticas-signin-429-{}", now_unix_ms()));
+        let _ = fs::create_dir_all(&tmp);
+        let res: Value = serde_json::from_str(&sign_in_impl(
+            tmp.to_str().unwrap(),
+            &url,
+            "sb_publishable_test",
+            "a@example.com",
+            "a very long test password",
+        ))
+        .unwrap();
+        let _ = fs::remove_dir_all(&tmp);
+        assert_eq!(res.get("ok").and_then(|v| v.as_bool()), Some(false));
+        assert_eq!(res.get("keepPassword").and_then(|v| v.as_bool()), Some(true));
+    }
 }
 

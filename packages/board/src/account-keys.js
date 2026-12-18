@@ -10,8 +10,8 @@ const passwordEmailField = 'noticas_password_email';
 // The account's key pair, made once with the account. Later changes to the password or email leave it as it is.
 const publicKeyField = 'noticas_public_key';
 const privateKeyField = 'noticas_private_key';
-// The pair the account signs with, such as the grants that hand out the key of a list it shares. Sign-up doesn't
-// make it yet: ensureAccountKeyPairs adds it.
+// The pair the account signs with, such as the grants that hand out the key of a list it shares. New accounts
+// get both pairs at sign-up; ensureAccountKeyPairs adds whichever pair an older account lacks.
 const signingPublicKeyField = 'noticas_signing_public_key';
 const signingPrivateKeyField = 'noticas_signing_private_key';
 // What the person chose to be called, shown to the people they share lists with. Unlike the account's lists it
@@ -36,16 +36,24 @@ export async function createAccountCredentials(email, password) {
 }
 
 // Sign-up keeps the wrapping key in memory so the account opens as soon as its email is verified.
-// Only `credentials` is sent to auth. The account gets its key pair here, in the same request that creates it,
-// so every account has one from its first moment, whichever version of Noticas opens it afterwards.
+// Only `credentials` is sent to auth. The account gets both its exchange and signing key pairs here, in the same
+// request that creates it, so every new account has both from its first moment without an extra RPC on first open.
 export async function newAccountCredentials(email, password) {
   const key = await newWorkspaceKey();
-  return accountCredentials(email, password, key, await newKeyPairFields(key));
+  return accountCredentials(email, password, key, await newBothKeyPairFields(key));
 }
 
 async function newKeyPairFields(key) {
   const pair = await newAccountKeyPair(key);
   return { [publicKeyField]: pair.publicKey, [privateKeyField]: pair.privateKey };
+}
+
+async function newBothKeyPairFields(key) {
+  const [exchange, signing] = await Promise.all([newAccountKeyPair(key), newSigningKeyPair(key)]);
+  return {
+    [publicKeyField]: exchange.publicKey, [privateKeyField]: exchange.privateKey,
+    [signingPublicKeyField]: signing.publicKey, [signingPrivateKeyField]: signing.privateKey,
+  };
 }
 
 /** The key others encrypt with for this account, or null for an account without a key pair. */
@@ -142,9 +150,9 @@ export async function claimAccountCredentials(email, password, user, trusted = n
     return accountCredentials(email, password, trusted, keyPair, derived);
   }
   const key = await newWorkspaceKey();
-  const { credentials, wrappingKey } = await accountCredentials(email, password, key, await newKeyPairFields(key), derived);
+  const { credentials, wrappingKey } = await accountCredentials(email, password, key, await newBothKeyPairFields(key), derived);
   // Auth merges what it is sent into what the account holds, and null removes a field.
-  const data = { [signingPublicKeyField]: null, [signingPrivateKeyField]: null, [nameField]: null, ...credentials.data };
+  const data = { [nameField]: null, ...credentials.data };
   return { credentials: { ...credentials, data }, wrappingKey };
 }
 

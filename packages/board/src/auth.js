@@ -558,36 +558,49 @@ function bindSignIn(form, { message = '', verifyEmail }) {
     if (submit.disabled) return;
     alert.textContent = fieldProblem(form);
     if (alert.textContent) return;
-    const login = await createClient();
     const submittedEmail = normalizeAccountEmail(email.value);
+    let login = null;
     let saved = false;
+    let keepPassword = false;
     const canContinue = () => form.isConnected;
     submit.disabled = true;
     for (const action of actions) action.disabled = true;
     submit.textContent = t.signingIn;
     alert.textContent = '';
     try {
+      login = await createClient();
+      if (!canContinue()) return;
       const { credential, wrappingKey } = await deriveAccountKeys(submittedEmail, password.value);
       if (!canContinue()) return;
       const { data, error } = await login.auth.signInWithPassword({ email: submittedEmail, password: credential });
       if (!canContinue()) return;
       if (error?.code === 'email_not_confirmed') {
-        verifyEmail(submittedEmail, password.value);
+        verifyEmail(submittedEmail, password.value, { fromSignIn: true });
+        return;
+      }
+      if (error?.status === 429) {
+        keepPassword = true;
+        alert.textContent = t.codeRateLimit;
         return;
       }
       if (error || !data.session || !userIdPattern.test(data.user?.id) || data.user.is_anonymous) {
-        alert.textContent = authUnavailable(error) ? t.signInUnavailable : t.signInRejected;
+        const unavailable = authUnavailable(error);
+        keepPassword = unavailable;
+        alert.textContent = unavailable ? t.signInUnavailable : t.signInRejected;
         return;
       }
       const result = await openConfirmedSession(data.session, wrappingKey, canContinue);
       saved = result.saved;
       if (result.error) alert.textContent = result.error;
     } catch {
+      keepPassword = true;
       alert.textContent = t.signInUnavailable;
     } finally {
-      if (!saved) await login.auth.signOut({ scope: 'local' }).catch(() => {});
-      await login.auth.dispose();
-      password.value = '';
+      if (login) {
+        if (!saved) await login.auth.signOut({ scope: 'local' }).catch(() => {});
+        await login.auth.dispose();
+      }
+      if (!keepPassword) password.value = '';
       submit.disabled = false;
       for (const action of actions) action.disabled = false;
       submit.textContent = t.signIn;

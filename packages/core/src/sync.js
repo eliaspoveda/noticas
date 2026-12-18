@@ -470,11 +470,13 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
         return;
       }
       if (cloud && cloud === record.sent) {
+        delete round.syncHeads;
         const snapshot = await openCloud(cloud, started);
         if (snapshot && active(started)) acknowledge(cloud, snapshot.workspace, snapshot.generation);
       } else if (cloud === record.revision) {
         // Open the current snapshot to verify a remembered key or recover a missing merge base.
         if (cloud && (!keyVerified || (record.pending && !record.base))) {
+          delete round.syncHeads;
           const snapshot = await openCloud(cloud, started);
           if (!snapshot || !active(started)) return;
           const next = { ...record, keyVerified: true };
@@ -483,12 +485,14 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
           if (!commit(next)) return;
         }
         if (record.pending) {
+          delete round.syncHeads;
           // Held while a container has yet to take what this upload would remove; checked again once it has.
           if (canUpload()) await upload(started);
           else wake(1500);
         } else if (cloud) setStatus('Synced', 'synced');
         else if (saveWorkspace(record.workspace)) wake(); // Establish the first encrypted snapshot, even for an empty board.
       } else if (cloud) {
+        delete round.syncHeads;
         if (!record.pending && !canApply()) return;
         const snapshot = await openCloud(cloud, started);
         if (!snapshot || !active(started)) return;

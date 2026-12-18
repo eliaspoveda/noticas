@@ -27,8 +27,10 @@ export function createCategoryTeardown(ctx) {
     if (pin.owner === owner) throw makeError('not-owner');
     const lists = () => categoryOf(sync.workspace, categoryId)?.lists ?? [];
     const unsent = () => committing.has(categoryId)
+      || state.adding.size > 0
       || lists().some(list => !isSharedList(list) || listEntry(list.sharedId)?.container.hasPendingChanges);
     for (let round = 0; round < 3 && unsent(); round++) {
+      if (state.adding.size) await Promise.allSettled([...state.adding.values()]);
       await committing.get(categoryId)?.catch(() => {});
       for (const list of lists()) {
         if (!isSharedList(list)) await ctx.addList(categoryId, list.id).catch(() => {});

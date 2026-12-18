@@ -205,6 +205,10 @@ fn validate_list_header(list: &List) -> bool {
             return false;
         }
     }
+    // A time, as JavaScript keeps it: a whole number of milliseconds no larger than Number.MAX_SAFE_INTEGER.
+    if list.archived_at.is_some_and(|at| !(1..=9_007_199_254_740_991).contains(&at)) {
+        return false;
+    }
     if let Some(ref sid) = list.shared_id {
         if !is_uuid_lower(sid) {
             return false;

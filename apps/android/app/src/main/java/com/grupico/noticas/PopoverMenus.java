@@ -222,7 +222,7 @@ final class PopoverMenus {
             boolean authenticated, String accountId, ThemePalette p, UiStyle.Fonts fonts,
             Runnable onRename, Runnable onShare, Consumer<String> onMoveToCategory,
             Consumer<String> onSort, Runnable onDeleteCompleted,
-            Runnable onDeleteList, Runnable onLeaveSharedList) {
+            Runnable onDeleteList, Runnable onLeaveSharedList, Runnable onArchiveToggle) {
         if (list == null) return;
         Context ctx = anchor.getContext();
         boolean unavailable = !list.optString("unavailable").isEmpty();
@@ -258,6 +258,15 @@ final class PopoverMenus {
                 dismiss.run();
                 onRename.run();
             }));
+        }
+
+        if (onArchiveToggle != null) {
+            boolean archivedList = ArchivedCategories.isArchivedList(list);
+            col.addView(menuRow(ctx, p, fonts, null, 0, archivedList ? "Unarchive" : "Archive list",
+                    p.foreground, true, false, false, v -> {
+                        dismiss.run();
+                        onArchiveToggle.run();
+                    }));
         }
 
         if (authenticated && !unavailable && !inSharedCategory) {
@@ -518,16 +527,16 @@ final class PopoverMenus {
         int catsWithLists = 0;
         for (int i = 0; i < cats.length(); i++) {
             JSONObject c = cats.optJSONObject(i);
-            JSONArray ls = c != null ? c.optJSONArray("lists") : null;
-            if (ls != null && ls.length() > 0) catsWithLists++;
+            JSONArray ls = ArchivedCategories.destinationLists(c, currentListId);
+            if (ls.length() > 0) catsWithLists++;
         }
 
         boolean firstGroup = true;
         View[] currentRow = new View[1];
         for (int i = 0; i < cats.length(); i++) {
             JSONObject c = cats.optJSONObject(i);
-            JSONArray ls = c != null ? c.optJSONArray("lists") : null;
-            if (ls == null || ls.length() == 0) continue;
+            JSONArray ls = ArchivedCategories.destinationLists(c, currentListId);
+            if (ls.length() == 0) continue;
             final String catName = c.optString("name", "Category");
 
             if (catsWithLists > 1) {

@@ -774,6 +774,7 @@ pub(super) fn handle_move_out_category_list(
         name: list.name.clone(),
         tasks: strip_at_and_apply_reminders(&list.tasks, reminders.as_ref(), &taken),
         sort_order: list.sort_order.clone(),
+        archived_at: None,
         shared_id: None,
         shared: None,
         unavailable: None,

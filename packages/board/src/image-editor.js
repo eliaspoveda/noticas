@@ -3,6 +3,7 @@
 // is cleared away once nothing refers to it.
 import { copy as t, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
+import { isAndroid } from './platform.js';
 
 // The colours a pen draws in: red, yellow, green, blue, black and white, each easy to tell apart on a photo.
 export const PEN_COLORS = ['#e5322d', '#ffd60a', '#2fb84f', '#2f7cf6', '#111111', '#ffffff'];
@@ -12,13 +13,13 @@ const UNDO_STEPS = 12;
 // A crop smaller than this, as a share of the picture's side, is too small to be meant.
 const MIN_CROP = 0.05;
 
-/** @type {(() => void) | null} */
+/** @type {((options?: { fromHistory?: boolean, popHistory?: boolean }) => void) | null} */
 let cancelOpen = null;
 
 /** Cancels the picture editor if it is open, and says whether it was. */
-export function closeImageEditor() {
+export function closeImageEditor(options) {
   if (!cancelOpen) return false;
-  cancelOpen();
+  cancelOpen(options);
   return true;
 }
 
@@ -177,13 +178,22 @@ export function editImage({ url, returnTo = null }) {
       changed();
     }
 
-    function finish(/** @type {Blob | null} */ result) {
+    let pushedHistory = false;
+    const onPopState = () => {
+      if (!window.history?.state?.noticasImageEditor) finish(null, { fromHistory: true });
+    };
+
+    function finish(/** @type {Blob | null} */ result, { fromHistory = false, popHistory = true } = {}) {
       if (finished) return;
       finished = true;
       cancelOpen = null;
+      window.removeEventListener('popstate', onPopState);
       resizes.disconnect();
       dialog.close();
       dialog.remove();
+      if (!fromHistory && popHistory && pushedHistory && window.history?.state?.noticasImageEditor) {
+        window.history.back();
+      }
       if (returnTo?.isConnected) returnTo.focus({ preventScroll: true });
       resolve(result);
     }
@@ -327,8 +337,15 @@ export function editImage({ url, returnTo = null }) {
     };
     picture.onerror = () => finish(null);
     picture.src = url;
-    closeImageEditor();
-    cancelOpen = () => finish(null);
+    closeImageEditor({ popHistory: false });
+    cancelOpen = options => finish(null, options);
+    if (!isAndroid && window.history && window.navigator?.userActivation?.hasBeenActive !== false) {
+      if (!window.history.state?.noticasImageEditor) {
+        window.history.pushState({ ...window.history.state, noticasImageEditor: true }, '');
+      }
+      pushedHistory = true;
+      window.addEventListener('popstate', onPopState);
+    }
     document.body.append(dialog);
     dialog.showModal();
     resizes.observe(/** @type {HTMLElement} */ (frame.parentElement));

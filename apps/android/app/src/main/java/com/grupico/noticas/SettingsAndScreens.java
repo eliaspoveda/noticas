@@ -102,6 +102,8 @@ final class SettingsAndScreens {
         void openCategorySharing(JSONObject category);
         void openCategoryDeletedLists(JSONObject category);
         void confirmDeleteCategory(JSONObject category, Runnable onDone);
+        void openArchivedList(String categoryId, String listId);
+        void confirmDeleteList(JSONObject list, JSONObject category, Runnable onDone);
         void requestExportBackup(String format);
         JSONArray recoveryCopies();
         /** Runs recovery.add or recovery.remove in the core; the result has ok and error. */
@@ -3205,7 +3207,7 @@ final class SettingsAndScreens {
         ThemePalette p = host.palette();
         UiStyle.Fonts fonts = host.fonts();
         Dialog dlg = UiStyle.createFullScreenDialog(ctx, p.background, WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        LinearLayout shell = buildSettingsPageShell(ctx, host, "Archived categories", true, dlg::dismiss, dlg::dismiss);
+        LinearLayout shell = buildSettingsPageShell(ctx, host, "Archived", true, dlg::dismiss, dlg::dismiss);
         ScrollView scroll = new ScrollView(ctx);
         LinearLayout body = new LinearLayout(ctx);
         body.setOrientation(LinearLayout.VERTICAL);
@@ -3218,22 +3220,56 @@ final class SettingsAndScreens {
         Runnable render = () -> {
             body.removeAllViews();
             JSONArray cats = host.currentBoard() != null ? host.currentBoard().optJSONArray("categories") : null;
-            boolean first = true;
+            List<JSONObject> archivedCats = new ArrayList<>();
             for (int i = 0; cats != null && i < cats.length(); i++) {
                 JSONObject c = cats.optJSONObject(i);
-                if (!ArchivedCategories.isArchived(c)) continue;
+                if (ArchivedCategories.isArchived(c)) archivedCats.add(c);
+            }
+            List<JSONObject[]> archivedListPairs = ArchivedCategories.archivedLists(cats);
+            boolean both = !archivedCats.isEmpty() && !archivedListPairs.isEmpty();
+            if (both) {
+                TextView h = new TextView(ctx);
+                h.setText("CATEGORIES");
+                h.setTypeface(fonts.semiBold);
+                h.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                h.setTextColor(p.muted);
+                h.setPadding(0, UiStyle.dp(ctx, 4), 0, UiStyle.dp(ctx, 4));
+                body.addView(h);
+            }
+            boolean firstCat = true;
+            for (JSONObject c : archivedCats) {
                 LinearLayout row = new LinearLayout(ctx);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setMinimumHeight(UiStyle.dp(ctx, 52));
                 row.setPadding(0, UiStyle.dp(ctx, 6), 0, UiStyle.dp(ctx, 6));
-                bindArchivedRow(ctx, host, row, c, first, close, () -> {});
+                bindArchivedRow(ctx, host, row, c, firstCat, close, () -> {});
                 body.addView(row);
-                first = false;
+                firstCat = false;
             }
-            if (first) {
+            if (both) {
+                TextView h = new TextView(ctx);
+                h.setText("LISTS");
+                h.setTypeface(fonts.semiBold);
+                h.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                h.setTextColor(p.muted);
+                h.setPadding(0, UiStyle.dp(ctx, 16), 0, UiStyle.dp(ctx, 4));
+                body.addView(h);
+            }
+            boolean firstList = true;
+            for (JSONObject[] pair : archivedListPairs) {
+                LinearLayout row = new LinearLayout(ctx);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setMinimumHeight(UiStyle.dp(ctx, 52));
+                row.setPadding(0, UiStyle.dp(ctx, 6), 0, UiStyle.dp(ctx, 6));
+                bindArchivedListRow(ctx, host, row, pair[0], pair[1], firstList, close, () -> {});
+                body.addView(row);
+                firstList = false;
+            }
+            if (archivedCats.isEmpty() && archivedListPairs.isEmpty()) {
                 TextView none = new TextView(ctx);
-                none.setText("No archived categories.");
+                none.setText("Nothing archived.");
                 none.setTypeface(fonts.regular);
                 none.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
                 none.setTextColor(p.muted);
@@ -3397,6 +3433,90 @@ final class SettingsAndScreens {
         row.addView(del, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
     }
 
+    private static void bindArchivedListRow(
+            Context ctx, Host host, LinearLayout row, JSONObject cat, JSONObject list,
+            boolean first, Runnable closeParent, Runnable refreshSelf) {
+        ThemePalette p = host.palette();
+        UiStyle.Fonts fonts = host.fonts();
+        String catId = cat.optString("id");
+        String listId = list.optString("id");
+        String name = list.optString("name");
+        String catName = cat.optString("name");
+        row.removeAllViews();
+        if (!first) {
+            android.graphics.drawable.LayerDrawable bg = new android.graphics.drawable.LayerDrawable(
+                    new android.graphics.drawable.Drawable[]{new ColorDrawable(p.line)});
+            bg.setLayerGravity(0, Gravity.TOP);
+            bg.setLayerHeight(0, UiStyle.dp(ctx, 1));
+            row.setBackground(bg);
+        } else {
+            row.setBackground(null);
+        }
+
+        LinearLayout open = new LinearLayout(ctx);
+        open.setOrientation(LinearLayout.HORIZONTAL);
+        open.setGravity(Gravity.CENTER_VERTICAL);
+        open.setMinimumHeight(UiStyle.dp(ctx, 44));
+        open.setPadding(UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4));
+        open.setBackground(pressedBackground(p));
+        open.setContentDescription("Open " + name);
+        NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, NoticasIcons.resolveCategoryIcon(cat), 20f, p.muted);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
+        ilp.rightMargin = UiStyle.dp(ctx, 8);
+        open.addView(ic, ilp);
+
+        LinearLayout labels = new LinearLayout(ctx);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        TextView label = new TextView(ctx);
+        label.setText(name);
+        label.setTypeface(fonts.regular);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        label.setTextColor(p.foreground);
+        labels.addView(label);
+        TextView sub = new TextView(ctx);
+        sub.setText(catName);
+        sub.setTypeface(fonts.regular);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        sub.setTextColor(p.muted);
+        labels.addView(sub);
+        open.addView(labels, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        open.setOnClickListener(v -> {
+            host.openArchivedList(catId, listId);
+            closeParent.run();
+        });
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        olp.rightMargin = UiStyle.dp(ctx, 8);
+        row.addView(open, olp);
+
+        NoticasIcons.IconView unarchive = new NoticasIcons.IconView(ctx, "unarchive", 20f, p.muted);
+        unarchive.setContentDescription("Unarchive " + name);
+        unarchive.setBackground(pressedBackground(p));
+        unarchive.setOnClickListener(v -> {
+            try {
+                host.dispatch(new JSONObject().put("type", "list.unarchive").put("id", listId));
+                refreshSelf.run();
+            } catch (JSONException ignored) {}
+        });
+        row.addView(unarchive, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
+
+        String sharedId = list.optString("sharedId", "");
+        JSONObject sh = list.optJSONObject("shared");
+        boolean inSharedCat = sh != null && !sh.optString("category").isEmpty();
+        boolean sharedOwn = !sharedId.isEmpty() && !inSharedCat;
+        if (!sharedOwn) {
+            NoticasIcons.IconView del = new NoticasIcons.IconView(ctx, "trash", 20f, p.muted);
+            del.setContentDescription("Delete " + name);
+            del.setOnTouchListener((v, ev) -> {
+                int a = ev.getActionMasked();
+                if (a == MotionEvent.ACTION_DOWN) del.setTint(p.danger);
+                else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) del.setTint(p.muted);
+                return false;
+            });
+            del.setOnClickListener(v -> host.confirmDeleteList(list, cat, refreshSelf));
+            row.addView(del, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
+        }
+    }
+
     // The rows of Manage categories: the categories in use, which reorder, then, when there are any archived ones, a
     // row that leads to them (app.js renderCategoryManager).
     private static final int ROW_CATEGORY = 0, ROW_ARCHIVED_LINK = 1;
@@ -3451,7 +3571,7 @@ final class SettingsAndScreens {
                     ilp.rightMargin = UiStyle.dp(ctx, 10);
                     link.addView(ic, ilp);
                     TextView label = new TextView(ctx);
-                    label.setText("Archived categories");
+                    label.setText("Archived");
                     label.setTypeface(fonts.regular);
                     label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
                     label.setTextColor(p.muted);
@@ -3558,7 +3678,7 @@ final class SettingsAndScreens {
             }
 
             @Override
-            public int getItemCount() { return items.size() + (archived.isEmpty() ? 0 : 1); }
+            public int getItemCount() { return items.size() + (ArchivedCategories.totalCount(cats) == 0 ? 0 : 1); }
         };
         rv.setAdapter(adapter);
 
@@ -4125,13 +4245,19 @@ final class SettingsAndScreens {
                     matchedQuery[0] = q;
                     firstResult[0] = results.optJSONObject(0);
 
-                    // Results from an archived category say so, as the web's do (view.js searchResultsHTML).
+                    // Results from an archived category or archived list say so, as the web's do (view.js searchResultsHTML).
                     java.util.Set<String> archivedIds = new java.util.HashSet<>();
+                    java.util.Set<String> archivedListIds = new java.util.HashSet<>();
                     JSONObject board = host.currentBoard();
                     JSONArray cats = board != null ? board.optJSONArray("categories") : null;
                     for (int c = 0; cats != null && c < cats.length(); c++) {
                         JSONObject cat = cats.optJSONObject(c);
                         if (ArchivedCategories.isArchived(cat)) archivedIds.add(cat.optString("id"));
+                        JSONArray ls = cat != null ? cat.optJSONArray("lists") : null;
+                        for (int j = 0; ls != null && j < ls.length(); j++) {
+                            JSONObject l = ls.optJSONObject(j);
+                            if (ArchivedCategories.isArchivedList(l)) archivedListIds.add(l.optString("id"));
+                        }
                     }
 
                     int n = results.length();
@@ -4177,7 +4303,7 @@ final class SettingsAndScreens {
                         cv.setTypeface(fonts.regular);
                         cv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
                         cv.setTextColor(p.muted);
-                        if (archivedIds.contains(r.optString("categoryId"))) {
+                        if (archivedIds.contains(r.optString("categoryId")) || archivedListIds.contains(r.optString("listId"))) {
                             // A result from an archived category has the archive icon before its category.
                             LinearLayout meta = new LinearLayout(ctx);
                             meta.setOrientation(LinearLayout.HORIZONTAL);

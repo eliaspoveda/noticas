@@ -590,7 +590,7 @@ pub fn execute(state: &Workspace, argv: &[String], ctx: &mut ExecContext) -> Res
     };
     let (cmd, rest): (&str, &[String]) = match two.as_str() {
         "category add" | "category edit" | "category move" | "category archive" | "category unarchive" | "category delete"
-        | "list add" | "list edit" | "list move" | "list delete" | "list clear-completed"
+        | "list add" | "list edit" | "list move" | "list archive" | "list unarchive" | "list delete" | "list clear-completed"
         | "task add" | "task edit" | "task done" | "task reopen" | "task remind" | "task move"
         | "task delete" | "task to-note" | "note add" | "note edit" | "note move" | "note delete"
         | "note to-task" => {
@@ -1144,6 +1144,22 @@ pub fn execute(state: &Workspace, argv: &[String], ctx: &mut ExecContext) -> Res
                 }
             }
             let next = apply_preserving_selection(state, &Value::Object(act), now)?;
+            Ok(ExecResult {
+                state: next,
+                output: json!({ "ok": true }),
+                changed: true,
+            })
+        }
+        "list archive" | "list unarchive" => {
+            let p = parse_args(rest, &[], &[], usage)?;
+            if p.positionals.len() != 1 {
+                return Err(format!("Usage: noticas {usage}"));
+            }
+            let lr = resolve_ref(&p.positionals[0], &ctx.names)?;
+            let (lid, _) = pick(&all_lists, lr, "list")?;
+            // Archiving is the person's own, so a shared list can be archived too: it hides it for them alone.
+            let action = json!({ "type": if cmd == "list archive" { "list.archive" } else { "list.unarchive" }, "id": lid });
+            let next = apply_preserving_selection(state, &action, now)?;
             Ok(ExecResult {
                 state: next,
                 output: json!({ "ok": true }),

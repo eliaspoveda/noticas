@@ -223,7 +223,7 @@ function leaveWorkspace() {
   account.id = null;
   app.replaceChildren(startupScreen);
   if (!isAndroid) {
-    const { noticasOverlay, noticasTask, ...entry } = history.state || {};
+    const { noticasOverlay, noticasTask, noticasImageViewer, noticasImageEditor, ...entry } = history.state || {};
     history.replaceState(entry, '');
   }
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();

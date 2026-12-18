@@ -67,6 +67,8 @@ export function pendingReminders(state) {
     // An archived category's reminders wait until it is unarchived.
     if (Number.isSafeInteger(category.archivedAt)) continue;
     for (const list of category.lists) {
+      // An archived list's reminders wait until it is unarchived.
+      if (Number.isSafeInteger(list.archivedAt)) continue;
       for (const task of list.tasks) {
         if (task.done || !task.reminder) continue;
         const { date, time } = task.reminder;

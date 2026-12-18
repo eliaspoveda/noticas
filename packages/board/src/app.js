@@ -209,7 +209,8 @@ const interactionPause = 450;
 // would cut it short.
 let taskMotionUntil = -Infinity;
 // The first check after opening or returning to Noticas shows a progress line when the cloud is slow to answer.
-let showNextSyncCheck = true;
+let showNextSyncCheck = false;
+const RESUME_SYNC_COOLDOWN_MS = 15_000;
 let syncCheckDelay = null;
 let dialogReturn = null;
 let dialogMotion = [];
@@ -7818,7 +7819,7 @@ if (sync) {
   for (const modal of [dialog, categoryManager]) modal.addEventListener('close', () => sync.wake());
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return;
-    showNextSyncCheck = true;
+    if (!sync.hasPendingChanges && sync.lastCheckedAt && Date.now() - sync.lastCheckedAt < RESUME_SYNC_COOLDOWN_MS) return;
     sync.wake();
   });
   for (const type of ['pointerdown', 'wheel', 'touchmove', 'keydown']) {

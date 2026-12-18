@@ -352,7 +352,9 @@ public final class MainActivity extends Activity
         drainReminderActions();
         if (toasts != null) toasts.resume();
         if (BuildConfig.AUTHENTICATED && signedIn) {
-            requestSync(true);
+            boolean stale = lastSyncCompletedAt == 0L
+                    || android.os.SystemClock.elapsedRealtime() - lastSyncCompletedAt >= RESUME_SYNC_COOLDOWN_MS;
+            if (hasPendingSync || stale) requestSync(false);
         }
         watchNetwork(true);
         // While in view, other devices' changes are looked for every 20 s, as the web app does (sync.wake).
@@ -585,7 +587,7 @@ public final class MainActivity extends Activity
             mainHandler.post(() -> {
                 applyCoreResponse(obj);
                 if (triggerSync && BuildConfig.AUTHENTICATED && signedIn) {
-                    requestSync(true);
+                    requestSync(false);
                 }
             });
         });
@@ -3736,6 +3738,8 @@ public final class MainActivity extends Activity
         requestSync(false);
     }
 
+    private static final long RESUME_SYNC_COOLDOWN_MS = 15_000L;
+    private long lastSyncCompletedAt = 0L;
     private boolean syncDeferred;
     private boolean syncDeferredMayShowLine;
 
@@ -3760,6 +3764,12 @@ public final class MainActivity extends Activity
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY));
             mainHandler.post(() -> {
                 syncInFlightCount = Math.max(0, syncInFlightCount - 1);
+                if (obj != null && obj.optBoolean("ok")) {
+                    String status = obj.optString("syncStatus", "");
+                    if ("synced".equals(status) || "pending".equals(status)) {
+                        lastSyncCompletedAt = android.os.SystemClock.elapsedRealtime();
+                    }
+                }
                 if (syncInFlightCount == 0) {
                     mainHandler.removeCallbacks(showSyncBarRunnable);
                     if (syncBar != null) syncBar.setVisibility(View.GONE);

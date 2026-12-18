@@ -125,7 +125,10 @@ function cachedWorkspaceProfile(id) {
     if (!profile) return null;
     const session = JSON.parse(localStorage.getItem(sessionKey(id)));
     if (typeof session?.access_token !== 'string' || !session.access_token || session.user?.id !== id || session.user.is_anonymous) return null;
-    if (localStorage.getItem(workspaceStorageKey(id)) !== null) return profile;
+    if (localStorage.getItem(workspaceStorageKey(id)) !== null) {
+      const freshToken = typeof session.expires_at === 'number' && session.expires_at * 1000 > Date.now() + 30_000;
+      return { ...profile, freshToken };
+    }
   } catch { /* Use the regular sign-in check if the cached session cannot be read. */ }
   return null;
 }
@@ -236,9 +239,11 @@ function credentialUpdateError(error, { expired, failed }) {
   return failed;
 }
 
-async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinished: unfinished = false }, client, { verifyInBackground = false } = {}) {
+async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinished: unfinished = false, freshToken = false }, client, { verifyInBackground = false } = {}) {
   Object.assign(account, {
-    id, email, name, initial, client, verifySession: verifyInBackground ? verifySession : null, emailChangeUnfinished: unfinished,
+    // When the cached JWT is still fresh, let the first sync run in parallel with background session verification
+    // instead of blocking on a serial getUser() round-trip.
+    id, email, name, initial, client, verifySession: verifyInBackground && !freshToken ? verifySession : null, emailChangeUnfinished: unfinished,
   });
   // The trash counts its days by a time the server has vouched for: the saved session's, then each renewed one's.
   try { trustSavedSession(localStorage.getItem(sessionKey(id))); } catch { /* The client's own reading follows. */ }
@@ -279,7 +284,7 @@ async function openWorkspace({ id, email, name = '', initial, emailChangeUnfinis
     sessionEnded();
   }
   window.addEventListener('pageshow', event => {
-    if (event.persisted && account.id) location.reload();
+    if (event.persisted && account.id) checkSessionRemoval();
   });
   account.signOut = () => signOutAccount(client.auth, account.prepareToLeave, sessionEnded, () => account.beforeSignOut?.());
   account.deleteAccount = async ({ password }) => {

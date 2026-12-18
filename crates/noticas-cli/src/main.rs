@@ -2,6 +2,7 @@ mod account;
 mod commands;
 mod files;
 mod format;
+mod local_time;
 mod mcp;
 mod secrets;
 mod supabase;

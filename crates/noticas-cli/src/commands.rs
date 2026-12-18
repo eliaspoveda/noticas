@@ -3,6 +3,7 @@ use crate::format::{
     describe_trash_entry, describe_workspace, pick, short_ids, short_of, FormatAbout, SHARED_NOTE,
     USAGES,
 };
+use crate::local_time::wall_clock_ms;
 use noticas_core::crypto::trusted_stamp;
 use noticas_core::model::{
     group_tasks, is_note, is_shared_category, is_shared_list, search_tasks,
@@ -1421,7 +1422,8 @@ pub fn execute(state: &Workspace, argv: &[String], ctx: &mut ExecContext) -> Res
                     changed: false,
                 });
             }
-            let next = apply_preserving_selection(state, &json!({ "type": "task.toggle", "id": tid }), now)?;
+            let toggle = json!({ "type": "task.toggle", "id": tid, "localNowMs": wall_clock_ms(now) });
+            let next = apply_preserving_selection(state, &toggle, now)?;
             Ok(ExecResult {
                 state: next,
                 output: json!({ "ok": true }),

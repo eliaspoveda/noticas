@@ -155,10 +155,10 @@ public final class NoticasCoreJniTest {
             String bobDir = tempDir().getAbsolutePath();
             String carolDir = tempDir().getAbsolutePath();
 
-            // 1. Sign up 3 real E2EE accounts over JNI (PBKDF2 + HKDF + P-256 ECDH/ECDSA)
-            JSONObject aliceUp = new JSONObject(NoticasCore.nativeSignUp(aliceDir, url, pk, "alice@noticas.test", "alice-strong-password-1"));
-            JSONObject bobUp = new JSONObject(NoticasCore.nativeSignUp(bobDir, url, pk, "bob@noticas.test", "bob-strong-password-2"));
-            JSONObject carolUp = new JSONObject(NoticasCore.nativeSignUp(carolDir, url, pk, "carol@noticas.test", "carol-strong-password-3"));
+            // 1. Sign up and sign in 3 real E2EE accounts over JNI (PBKDF2 + HKDF + P-256 ECDH/ECDSA)
+            JSONObject aliceUp = signUpAndSignIn(aliceDir, url, pk, "alice@noticas.test", "alice-strong-password-1");
+            JSONObject bobUp = signUpAndSignIn(bobDir, url, pk, "bob@noticas.test", "bob-strong-password-2");
+            JSONObject carolUp = signUpAndSignIn(carolDir, url, pk, "carol@noticas.test", "carol-strong-password-3");
             assertTrue(aliceUp.getBoolean("ok") && aliceUp.getBoolean("signedIn"));
             assertTrue(bobUp.getBoolean("ok") && bobUp.getBoolean("signedIn"));
             assertTrue(carolUp.getBoolean("ok") && carolUp.getBoolean("signedIn"));
@@ -281,9 +281,9 @@ public final class NoticasCoreJniTest {
             String bobDir = tempDir().getAbsolutePath();
             String carolDir = tempDir().getAbsolutePath();
 
-            JSONObject aliceUp = new JSONObject(NoticasCore.nativeSignUp(aliceDir, url, pk, "alice-cat@noticas.test", "alice-strong-password-1"));
-            JSONObject bobUp = new JSONObject(NoticasCore.nativeSignUp(bobDir, url, pk, "bob-cat@noticas.test", "bob-strong-password-2"));
-            JSONObject carolUp = new JSONObject(NoticasCore.nativeSignUp(carolDir, url, pk, "carol-cat@noticas.test", "carol-strong-password-3"));
+            JSONObject aliceUp = signUpAndSignIn(aliceDir, url, pk, "alice-cat@noticas.test", "alice-strong-password-1");
+            JSONObject bobUp = signUpAndSignIn(bobDir, url, pk, "bob-cat@noticas.test", "bob-strong-password-2");
+            JSONObject carolUp = signUpAndSignIn(carolDir, url, pk, "carol-cat@noticas.test", "carol-strong-password-3");
             String carolId = carolUp.getString("accountId");
 
             // Alice creates a category with 2 lists and shares it with Bob
@@ -365,7 +365,7 @@ public final class NoticasCoreJniTest {
             String pk = "sb_publishable_test";
             String dir = java.nio.file.Files.createTempDirectory("noticas-acc-test-").toFile().getAbsolutePath();
 
-            JSONObject su = new JSONObject(NoticasCore.nativeSignUp(dir, url, pk, "elias@noticas.test", "secret-pass-123"));
+            JSONObject su = signUpAndSignIn(dir, url, pk, "elias@noticas.test", "secret-pass-123");
             assertTrue(su.optString("error"), su.getBoolean("ok"));
 
             // Set display name
@@ -441,8 +441,8 @@ public final class NoticasCoreJniTest {
             String bobDir = tempDir().getAbsolutePath();
             long now = 1_800_100_000_000L;
 
-            JSONObject aliceUp = new JSONObject(NoticasCore.nativeSignUp(aliceDir, url, pk, "a18@noticas.test", "alice-strong-pw-123"));
-            assertTrue(NoticasCore.nativeSignUp(bobDir, url, pk, "b18@noticas.test", "bob-strong-pw-123") != null);
+            JSONObject aliceUp = signUpAndSignIn(aliceDir, url, pk, "a18@noticas.test", "alice-strong-pw-123");
+            assertTrue(signUpAndSignIn(bobDir, url, pk, "b18@noticas.test", "bob-strong-pw-123").getBoolean("ok"));
             String aliceListId = aliceUp.getJSONObject("board")
                     .getJSONArray("categories").getJSONObject(0)
                     .getJSONArray("lists").getJSONObject(0).getString("id");
@@ -522,9 +522,9 @@ public final class NoticasCoreJniTest {
             String carolDir = tempDir().getAbsolutePath();
             long now = 1_800_200_000_000L;
 
-            JSONObject aliceUp = new JSONObject(NoticasCore.nativeSignUp(aliceDir, url, pk, "a19@noticas.test", "alice-strong-pw-123"));
-            NoticasCore.nativeSignUp(bobDir, url, pk, "b19@noticas.test", "bob-strong-pw-123");
-            String carolId = new JSONObject(NoticasCore.nativeSignUp(carolDir, url, pk, "c19@noticas.test", "carol-strong-pw-123")).getString("accountId");
+            JSONObject aliceUp = signUpAndSignIn(aliceDir, url, pk, "a19@noticas.test", "alice-strong-pw-123");
+            signUpAndSignIn(bobDir, url, pk, "b19@noticas.test", "bob-strong-pw-123");
+            String carolId = signUpAndSignIn(carolDir, url, pk, "c19@noticas.test", "carol-strong-pw-123").getString("accountId");
 
             String aliceListId = aliceUp.getJSONObject("board")
                     .getJSONArray("categories").getJSONObject(0)
@@ -598,8 +598,8 @@ public final class NoticasCoreJniTest {
             String bobDir = tempDir().getAbsolutePath();
             long now = 1_800_300_000_000L;
 
-            JSONObject aliceUp = new JSONObject(NoticasCore.nativeSignUp(aliceDir, url, pk, "a21@noticas.test", "alice-strong-pw-123"));
-            NoticasCore.nativeSignUp(bobDir, url, pk, "b21@noticas.test", "bob-strong-pw-123");
+            JSONObject aliceUp = signUpAndSignIn(aliceDir, url, pk, "a21@noticas.test", "alice-strong-pw-123");
+            signUpAndSignIn(bobDir, url, pk, "b21@noticas.test", "bob-strong-pw-123");
             String aliceCatId = aliceUp.getJSONObject("board").getJSONArray("categories").getJSONObject(0).getString("id");
             // Ensure Alice has a second personal category so overflow has an explicit personal home to move into
             JSONObject addCat = new JSONObject(NoticasCore.nativeTransition(
@@ -678,7 +678,7 @@ public final class NoticasCoreJniTest {
             String dir = tempDir().getAbsolutePath();
             long now = 1_800_400_000_000L;
 
-            JSONObject su = new JSONObject(NoticasCore.nativeSignUp(dir, url, pk, "u24@noticas.test", "user-strong-pw-123"));
+            JSONObject su = signUpAndSignIn(dir, url, pk, "u24@noticas.test", "user-strong-pw-123");
             assertTrue(su.getBoolean("ok"));
             String taskId = su.getJSONObject("board")
                     .getJSONArray("categories").getJSONObject(0)
@@ -722,8 +722,8 @@ public final class NoticasCoreJniTest {
             String bobDir = tempDir().getAbsolutePath();
             long now = 1_800_500_000_000L;
 
-            JSONObject aliceUp = new JSONObject(NoticasCore.nativeSignUp(aliceDir, url, pk, "a25@noticas.test", "alice-strong-pw-123"));
-            NoticasCore.nativeSignUp(bobDir, url, pk, "b25@noticas.test", "bob-strong-pw-123");
+            JSONObject aliceUp = signUpAndSignIn(aliceDir, url, pk, "a25@noticas.test", "alice-strong-pw-123");
+            signUpAndSignIn(bobDir, url, pk, "b25@noticas.test", "bob-strong-pw-123");
             String aliceListId = aliceUp.getJSONObject("board")
                     .getJSONArray("categories").getJSONObject(0)
                     .getJSONArray("lists").getJSONObject(0).getString("id");
@@ -789,7 +789,7 @@ public final class NoticasCoreJniTest {
             String dev2 = tempDir().getAbsolutePath();
             long now = 1_800_600_000_000L;
 
-            JSONObject up1 = new JSONObject(NoticasCore.nativeSignUp(dev1, url, pk, "a26@noticas.test", "alice-strong-pw-123"));
+            JSONObject up1 = signUpAndSignIn(dev1, url, pk, "a26@noticas.test", "alice-strong-pw-123");
             assertTrue(new JSONObject(NoticasCore.nativeSync(dev1, url, pk)).getBoolean("ok"));
             JSONObject in2 = new JSONObject(NoticasCore.nativeSignIn(dev2, url, pk, "a26@noticas.test", "alice-strong-pw-123"));
             assertTrue(in2.getBoolean("ok"));
@@ -810,7 +810,7 @@ public final class NoticasCoreJniTest {
 
             // Sign out dev1 and sign into another account in dev1 -> conflict must NOT persist or leak
             assertTrue(new JSONObject(NoticasCore.nativeSignOut(dev1, url, pk)).getBoolean("ok"));
-            JSONObject bobIn = new JSONObject(NoticasCore.nativeSignUp(dev1, url, pk, "b26@noticas.test", "bob-strong-pw-123"));
+            JSONObject bobIn = signUpAndSignIn(dev1, url, pk, "b26@noticas.test", "bob-strong-pw-123");
             assertTrue(bobIn.getBoolean("ok"));
             assertTrue(bobIn.isNull("conflict"));
         }
@@ -824,7 +824,7 @@ public final class NoticasCoreJniTest {
             File dir = tempDir();
             String path = dir.getAbsolutePath();
 
-            JSONObject signedUp = new JSONObject(NoticasCore.nativeSignUp(path, url, pk, "ks@noticas.test", "keystore-strong-pw-123"));
+            JSONObject signedUp = signUpAndSignIn(path, url, pk, "ks@noticas.test", "keystore-strong-pw-123");
             assertTrue(signedUp.getBoolean("ok"));
             assertTrue(signedUp.getBoolean("signedIn"));
 
@@ -909,6 +909,14 @@ public final class NoticasCoreJniTest {
         JSONObject imported = new JSONObject(NoticasCore.nativeImportGoogleTasksWithTz(path, takeoutZip, 0));
         assertTrue(imported.getBoolean("ok"));
         assertEquals(initialCategories + 1, imported.getJSONObject("board").getJSONArray("categories").length());
+    }
+
+    private static JSONObject signUpAndSignIn(String dir, String url, String pk, String email, String password) throws Exception {
+        JSONObject up = new JSONObject(NoticasCore.nativeSignUp(dir, url, pk, email, password));
+        assertTrue(up.optString("error"), up.getBoolean("ok"));
+        assertFalse(up.optBoolean("signedIn", true));
+        assertTrue(up.optBoolean("confirmEmail", false));
+        return new JSONObject(NoticasCore.nativeSignIn(dir, url, pk, email, password));
     }
 
     private static JSONObject findTaskByTitle(JSONObject list, String title) throws Exception {

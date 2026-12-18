@@ -61,18 +61,6 @@ export function dismissOnBackdrop(surface, dismiss, canDismiss = () => surface.q
   }, true);
 }
 
-// The control in `area` under the point (x, y). A modal dialog hides everything outside it from the browser's hit
-// testing, so this goes by where each control sits; of controls inside one another, the innermost wins.
-export function controlAt(area, x, y, selector = 'button, [role="tab"], a[href]') {
-  let found = null;
-  for (const control of area.querySelectorAll(selector)) {
-    if (control.disabled || control.checkVisibility?.({ visibilityProperty: true }) === false) continue;
-    const { left, right, top, bottom } = control.getBoundingClientRect();
-    if (x >= left && x < right && y >= top && y < bottom) found = control;
-  }
-  return found;
-}
-
 // A copy of the account panel that is showing, to fade out while the next panel slides in.
 export function snapshotAccountPanel(dialog, from) {
   const content = dialog.firstElementChild;

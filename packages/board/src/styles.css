@@ -1255,13 +1255,6 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
 .category-add-row:focus-visible { outline:none }
 /* Once a category is made, the light goes out at once (settleCategoryAddButtons in app.js). */
 .category-add-row.category-add-settling,.category-add-row.category-add-settling * { transition:none !important }
-/* Beside the Settings blade the sidebar is inert, so the control under the pointer is marked [data-pointer-over] (app.js)
-   and lit as a hover would light it. */
-:where(.mouse-hover) .topbar :is(button:enabled:not([aria-disabled="true"]),.category-add-row)[data-pointer-over] {
-  --hover-highlight-opacity:1
-}
-.mouse-hover .topbar :is(.icon-button,.category-add-row)[data-pointer-over] { color:var(--ink) }
-dialog.pointer-over-sidebar { cursor:pointer }
 :where(:root:not(.pointer-focus)) .category-add-row:focus-visible .category-tab-content { outline:var(--focus-ring) }
 #desktop-category-manage { flex:none; color:var(--subtle) }
 /* The pencil is drawn high in its box (its tip touches the top, its foot stops short of the bottom); lowered a pixel,
@@ -1274,7 +1267,7 @@ dialog.pointer-over-sidebar { cursor:pointer }
   /* With a mouse the pencil shows only while the pointer is on New category's row, or on focus, so moving around the
      categories leaves the bar quiet; a category's own menu also has Manage categories. */
   #desktop-category-manage { opacity:0; transition:opacity var(--duration-fast) ease,color var(--duration-medium) ease }
-  .category-tab-actions:is(:hover,:has([data-pointer-over])) #desktop-category-manage,#desktop-category-manage:focus-visible,
+  .category-tab-actions:hover #desktop-category-manage,#desktop-category-manage:focus-visible,
   body.category-manager-open #desktop-category-manage { opacity:1 }
 }
 .category-panel {
@@ -1675,13 +1668,6 @@ body.category-manager-open #desktop-category-manage,
 [data-action="task.pick-list"][aria-expanded="true"],
 .category-actions>[data-action="search"]:is(:active,[aria-expanded="true"]) {
   --hover-highlight:var(--hover); --hover-highlight-opacity:1; color:var(--ink)
-}
-/* Only the desktop blade leaves the account button in sight while it is open. Behind the full-screen panel the
-   highlight is never seen, and lit there it would fade out in plain view as the panel slides away. */
-@media (width > 720px) and ((hover:hover) or (not (pointer:coarse))) {
-  :where(:root:not([data-platform="android"])) body.account-panel-open .category-navigation>[data-action="settings"] {
-    --hover-highlight:var(--hover); --hover-highlight-opacity:1; color:var(--ink)
-  }
 }
 .list-head>.task-add-button::after {
   --task-add-highlight-outset:calc(var(--task-highlight-inset) + var(--task-add-border-width,0px));
@@ -2630,20 +2616,14 @@ dialog.account-panel-dialog::backdrop { background:transparent }
     height:100dvh; max-height:none; padding:0; border-radius:0; box-shadow:-1px 0 var(--panel-line)
   }
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside {
-    inset:0 auto 0 var(--account-panel-left,0px);
-    width:min(var(--compact-dialog-width),calc(100vw - var(--account-panel-left,0px) - 24px));
+    inset:0 auto 0 0;
+    width:min(var(--compact-dialog-width),calc(100vw - 24px));
     background:transparent; box-shadow:none
   }
-  /* Beside the sidebar the frame stays put at the sidebar's edge and its contents carry the blade's colour and divider,
-     so they can slide in and out of it, the frame's edge hiding whatever is still behind the sidebar. The colour is the
-     lists' surface, setting the blade apart from the sidebar. While one page gives way to the next, the frame shows that
-     colour behind the two. */
+  /* Over the sidebar the frame sits at the left edge and its contents carry the blade's colour and divider, so they
+     slide in and out from the edge cleanly. The colour is the lists' surface. While one page gives way to the next,
+     the frame shows that colour behind the two. */
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog::backdrop { background-color:rgb(0 0 0 / 44%) }
-  /* Keep the backdrop full-viewport so clicks and hovers on the sidebar still reach the dialog, while clipping the
-     dimmed background to the board beside the sidebar. */
-  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside::backdrop {
-    box-sizing:border-box; padding-left:var(--account-panel-left,0px); background-clip:content-box
-  }
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.dialog-closing::backdrop { background-color:transparent }
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside>.compact-dialog {
     background:var(--surface); box-shadow:inset -1px 0 var(--panel-line)
@@ -2661,13 +2641,15 @@ dialog.account-panel-dialog::backdrop { background:transparent }
   :where(:root:not([data-platform="android"])) .account-panel-dialog>.toast-stack {
     position:absolute; bottom:var(--space-4); max-width:calc(100% - 2 * var(--space-4))
   }
-  /* The blade closes on Escape or a click outside, so Settings shows its title without a close button, its height
-     matching a page's heading with the back button so the title stays put moving between them. */
+  /* On desktop the blade closes with a left-side back chevron matching its subpages, instead of the phone's close button. */
   :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading {
     padding-top:calc(var(--sidebar-padding,0px) + var(--space-2))
   }
-  :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading:has(>[data-dialog-control="close"]) {
-    min-height:calc(var(--sidebar-padding,0px) + 44px + var(--space-2) + var(--space-1-5)); padding-inline:var(--space-5)
+  :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading:has(>[data-dialog-control="blade-close"]) {
+    justify-content:flex-start; padding-inline-start:var(--space-2)
+  }
+  :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading>[data-dialog-control="blade-close"] {
+    display:inline-flex
   }
   :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading>[data-dialog-control="close"] {
     display:none
@@ -2731,6 +2713,7 @@ dialog.account-panel-dialog[open].dialog-closing {
   display:flex; flex:none; align-items:center; justify-content:space-between; gap:var(--space-2); padding:var(--space-2) var(--space-3) var(--space-1-5) var(--space-4)
 }
 .compact-dialog-heading:has(>[data-dialog-control="back"]) { justify-content:flex-start; padding-inline-start:var(--space-2) }
+.compact-dialog-heading>[data-dialog-control="blade-close"] { display:none }
 .compact-dialog-heading>[data-dialog-control="close"] { margin-inline-start:auto }
 .compact-dialog-heading>h2 { padding:0; font-weight:500 }
 .compact-dialog-heading>h2:focus { outline:none }

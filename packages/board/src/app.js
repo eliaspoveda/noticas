@@ -22,7 +22,7 @@ import { CATEGORY_ICONS, categoryIcon, hasOwnCategoryIcon, suggestCategoryIcon }
 import { showTaskScreen } from './task-screen.js';
 import { showNoteScreen } from './note-screen.js';
 import { cardPageSettled } from './card-page-motion.js';
-import { animateAccountPanelNavigation, confirmOver, controlAt, dismissOnBackdrop, positionFullScreenDialog, snapshotAccountPanel } from './dialogs.js';
+import { animateAccountPanelNavigation, confirmOver, dismissOnBackdrop, positionFullScreenDialog, snapshotAccountPanel } from './dialogs.js';
 import { createUndoHistory } from './undo-history.js';
 import { createTaskSearch } from './task-search.js';
 import {
@@ -60,7 +60,7 @@ import { accountNameFieldHTML, showAccountName, showChangeEmail, showChangePassw
 import { shareListId, sharedTask } from './shared-task.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid, phoneLayout } from './platform.js';
-import { accountMenuHTML, backupsHTML, storagePageHTML, dateTimeHTML, imageUsageText, positionAccountPanel, settingsHTML, storageSummary, sidebarOf, appearanceHTML, attachThemePicker, attachWeekStartPicker, attachTimeFormatPicker, attachListWidthPicker, updateSettingsTheme } from './settings.js';
+import { accountMenuHTML, backupsHTML, storagePageHTML, dateTimeHTML, imageUsageText, positionAccountPanel, settingsHTML, storageSummary, appearanceHTML, attachThemePicker, attachWeekStartPicker, attachTimeFormatPicker, attachListWidthPicker, updateSettingsTheme } from './settings.js';
 import { aboutHTML, aboutWhatsNewHTML } from './about.js';
 import { trashEntryDetails, trashHTML } from './trash.js';
 import { attachBullets, showBullets } from './bullets.js';
@@ -275,9 +275,6 @@ function updateDialogClasses() {
   classList.toggle('category-manager-closing', managerSlideUp && categoryManager.classList.contains('category-manager-closing'));
   classList.toggle('category-editor-open', Boolean(trigger));
   classList.toggle('category-editor-picker', trigger === 'picker');
-  classList.toggle('account-panel-open',
-    (dialog.open && dialog.classList.contains('account-panel-dialog'))
-    || (categoryManager.open && categoryManager.classList.contains('account-panel-dialog')));
 }
 const dialogState = new MutationObserver(updateDialogClasses);
 for (const element of [dialog, categoryManager]) {
@@ -1986,6 +1983,18 @@ function selectionBatch(kind, id) {
   pendingListBatch = { primaryId: id, order };
   return order.filter(listId => listId !== id);
 }
+// Holding Control/Command or Shift (as when selecting tasks) must not tick a task checkbox.
+document.addEventListener('click', event => {
+  if (!(event.ctrlKey || event.metaKey || event.shiftKey)) return;
+  if (!event.target.closest?.('.task-check')) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, true);
+document.addEventListener('keydown', event => {
+  if (!(event.ctrlKey || event.metaKey || event.shiftKey) || event.key !== ' ') return;
+  if (!event.target.closest?.('.task-check')) return;
+  event.preventDefault();
+}, true);
 document.addEventListener('click', event => {
   const multi = event.ctrlKey || event.metaKey || event.shiftKey;
   if (!selection.ids.size && !multi) return;
@@ -2908,7 +2917,7 @@ function manageCategories({ slideUp = false, archived = false } = {}) {
   if (dialog.open) closeDialog(true, { silent: true });
   closeMenu();
   cancelCategoryManagerMotion();
-  categoryManager.classList.remove('category-manager-closing', 'dialog-closing', 'dialog-navigating', 'account-panel-dialog', 'beside', 'pointer-over-sidebar');
+  categoryManager.classList.remove('category-manager-closing', 'dialog-closing', 'dialog-navigating', 'account-panel-dialog', 'beside');
   if (fromSettings) {
     categoryManager.removeAttribute('data-category-positioned');
     categoryManager.removeAttribute('data-full-screen');
@@ -6814,28 +6823,7 @@ document.addEventListener('keydown', event => {
     boardNavigation?.handleKey(event);
   }
 });
-// A click on the desktop sidebar beside the Settings blade closes the blade and does what was clicked, so the sidebar
-// never seems dead; a click anywhere else outside a dialog only closes it, so a stray click on the board can't tick a
-// task or open a menu. The account button only closes the blade, as it would without this.
-function sidebarControlBesideBlade({ clientX, clientY }) {
-  const inBlade = (dialog.open && dialog.classList.contains('account-panel-dialog'))
-    || (categoryManager.open && categoryManagerFromSettings());
-  const sidebar = inBlade ? sidebarOf(settingsTrigger()) : null;
-  return sidebar && controlAt(sidebar, clientX, clientY);
-}
-function dismissDialogFromBackdrop(event) {
-  const control = sidebarControlBesideBlade(event);
-  if (!control || control === settingsTrigger()) return dismissDialog();
-  closeDialog();
-  if (!dialog.open && control.isConnected) control.click();
-}
-function dismissCategoryManagerAsSettingsPanel(event) {
-  const control = event && sidebarControlBesideBlade(event);
-  if (control && control !== settingsTrigger()) {
-    closeCategoryManager({ animate: false });
-    if (!categoryManager.open && control.isConnected) control.click();
-    return;
-  }
+function dismissCategoryManagerAsSettingsPanel() {
   if (reduce.matches) return closeCategoryManager({ animate: false });
   if (categoryManager.classList.contains('dialog-closing')) return;
   categoryManagerDrag?.cancel();
@@ -6851,28 +6839,9 @@ function dismissCategoryManagerAsSettingsPanel(event) {
   if (animations.length) Promise.all(animations.map(animation => animation.finished)).then(finish, finish);
   else finish();
 }
-// The blade leaves the sidebar inert, so the browser shows no hover there; the control under the pointer is marked
-// instead and takes the look and cursor a hover gives it.
-let sidebarPointerControl = null;
-function markSidebarPointer(control) {
-  if (control === sidebarPointerControl) return;
-  sidebarPointerControl?.removeAttribute('data-pointer-over');
-  sidebarPointerControl = control;
-  control?.setAttribute('data-pointer-over', '');
-  for (const surface of [dialog, categoryManager]) surface.classList.toggle('pointer-over-sidebar', Boolean(control));
-}
-for (const surface of [dialog, categoryManager]) {
-  surface.addEventListener('pointermove', event => {
-    const { left, right, top, bottom } = surface.getBoundingClientRect();
-    const outside = event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
-    markSidebarPointer(outside && event.pointerType === 'mouse' && !event.buttons ? sidebarControlBesideBlade(event) || null : null);
-  });
-  surface.addEventListener('pointerleave', () => markSidebarPointer(null));
-  surface.addEventListener('close', () => markSidebarPointer(null));
-}
-dismissOnBackdrop(dialog, dismissDialogFromBackdrop, () => dialog.querySelector(':scope > :is(.compact-dialog,.list-reorder)'));
-dismissOnBackdrop(categoryManager, event => {
-  if (categoryManagerFromSettings()) dismissCategoryManagerAsSettingsPanel(event);
+dismissOnBackdrop(dialog, dismissDialog, () => dialog.querySelector(':scope > :is(.compact-dialog,.list-reorder)'));
+dismissOnBackdrop(categoryManager, () => {
+  if (categoryManagerFromSettings()) dismissCategoryManagerAsSettingsPanel();
   else closeCategoryManager();
 });
 categoryManager.addEventListener('cancel', event => {
@@ -6893,7 +6862,7 @@ categoryManager.addEventListener('close', () => {
   if (categoryManager.open) return;
   cancelCategoryManagerMotion();
   const wasSettingsPanel = categoryManagerFromSettings();
-  categoryManager.classList.remove('category-manager-closing', 'dialog-closing', 'dialog-navigating', 'page-moving', 'account-panel-dialog', 'beside', 'pointer-over-sidebar');
+  categoryManager.classList.remove('category-manager-closing', 'dialog-closing', 'dialog-navigating', 'page-moving', 'account-panel-dialog', 'beside');
   categoryManager.removeAttribute('data-slide-up');
   categoryManager.removeAttribute('data-actions-floating');
   categoryManager.style.removeProperty('--category-manager-floating-clearance');

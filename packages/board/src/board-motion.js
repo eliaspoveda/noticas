@@ -7,7 +7,8 @@ export const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 export const listFadeDuration = 180;
 export const listSlideTiming = { duration: 460, easing: 'ease-in-out' };
 export const inlineEditTiming = { duration: 200, easing: ease };
-export const inlineEditCloseTiming = { ...inlineEditTiming, id: 'inline-edit-close' };
+// Collapsing an inline edit resizes the card back to its resting shape on the board, so it eases at both ends.
+export const inlineEditCloseTiming = { duration: 220, easing: easeMove, id: 'inline-edit-close' };
 // A deleted task fades out, its space stays empty for a moment, and then the tasks below slide up into it.
 // A deleted task's row slides away and fades; the delete sound in sounds.js lasts as long.
 export const taskDeleteFade = { duration: 220, easing: 'ease-out' };
@@ -78,6 +79,30 @@ export function slideListTabs(strip, before, restoringId, fadedTabId) {
   return { moved, animations };
 }
 
+export function animateInlineTitle(input, beforeHeight) {
+  if (!beforeHeight) return () => {};
+  const afterHeight = input.getBoundingClientRect().height;
+  if (Math.abs(beforeHeight - afterHeight) < .5) return () => {};
+  const motion = input.animate([
+    { height: `${beforeHeight}px`, overflow: 'clip' },
+    { height: `${afterHeight}px`, overflow: 'clip' },
+  ], inlineEditTiming);
+  return () => motion.cancel();
+}
+
+export function animateClosedInlineTitle(card, beforeHeight) {
+  const title = card.querySelector('.task-title>h3.task-field');
+  if (!title || !beforeHeight) return;
+  const afterHeight = title.getBoundingClientRect().height;
+  if (Math.abs(beforeHeight - afterHeight) < .5) return;
+  title.animate([
+    { height: `${beforeHeight}px`, overflow: 'clip' },
+    { height: `${afterHeight}px`, overflow: 'clip' },
+  ], inlineEditCloseTiming);
+  const text = title.querySelector('.task-title-text');
+  if (text) text.animate({ overflow: ['visible', 'visible'] }, inlineEditCloseTiming);
+}
+
 export function inlineDetailsLayout(field, text = field) {
   const { marginBlockStart } = getComputedStyle(field);
   const { fontSize, lineHeight, height, paddingBlock } = getComputedStyle(text);
@@ -104,7 +129,12 @@ function animateClosingInlinePanel(panel, height) {
 export function animateClosedInlineDetails(card, before) {
   const details = card.querySelector('.task-text>p.task-field');
   if (details) {
-    details.animate([{ ...before, overflow: 'clip' }, { overflow: 'clip' }], inlineEditCloseTiming);
+    const after = inlineDetailsLayout(details);
+    details.animate([{ ...before, overflow: 'clip' }, { ...after, overflow: 'clip' }], inlineEditCloseTiming);
+    const lines = details.querySelector('.note-text-lines');
+    if (lines && Math.abs(parseFloat(before.height) - parseFloat(after.height)) >= .5) {
+      lines.animate({ overflow: ['visible', 'visible'] }, inlineEditCloseTiming);
+    }
   } else {
     const height = parseFloat(before.height) + parseFloat(before.marginBlockStart);
     animateClosingInlinePanel(card.querySelector('.task-details-prompt'), height);

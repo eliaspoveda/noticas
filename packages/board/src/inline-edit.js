@@ -8,7 +8,7 @@ import {
 } from './view.js';
 import { focusQuietly, focusSubtaskInput, syncPromptValue } from './focus.js';
 import {
-  animateClosedInlineDetails, animateInlineDetails, animateTaskRows, collapseInlinePanel, inlineDetailsLayout,
+  animateClosedInlineDetails, animateClosedInlineTitle, animateInlineDetails, animateInlineTitle, animateTaskRows, collapseInlinePanel, inlineDetailsLayout,
   inlineEditCloseTiming, inlineEditTiming, growInSubtaskRow, reduce, reminderPill, holdReminderRow, glideFrom,
 } from './board-motion.js';
 import { reminderPickerOpen, showReminderPicker } from './reminder-picker.js';
@@ -295,12 +295,14 @@ export function createInlineEditing({
     const titleInput = taskEditInput(task, 'title');
     const detailsInput = prompt?.querySelector('textarea') || taskEditInput(task, 'details');
     const input = field === 'title' ? titleInput : detailsInput;
+    const titleBefore = !reduce.matches && titleField.getBoundingClientRect().height;
     const detailsBefore = !prompt && !reduce.matches && inlineDetailsLayout(detailsField);
     if (prompt) {
       detailsInput.value = '';
       syncPromptValue(detailsInput);
     }
     if (!reduce.matches) {
+      titleField.getAnimations().find(animation => animation.id === inlineEditCloseTiming.id)?.cancel();
       detailsField.getAnimations().find(animation => animation.id === inlineEditCloseTiming.id)?.cancel();
     }
     let subtaskAnchor = card;
@@ -409,12 +411,14 @@ export function createInlineEditing({
       for (const row of panelRows) row.classList.remove('task-edit-panel');
       if (invalid) showError(t.inlineTitleKept);
       const updated = findTask();
+      const titleLeaving = animate && titleInput.getBoundingClientRect().height;
       const detailsLeaving = animate && inlineDetailsLayout(prompt?.querySelector('p') ?? detailsField, detailsInput);
       if (detailsLeaving && prompt) {
         const height = prompt.getBoundingClientRect().height - parseFloat(detailsLeaving.marginBlockStart);
         detailsLeaving.height = `${Math.max(0, height)}px`;
       }
       titleField.outerHTML = taskFieldHTML(updated, 'title');
+      if (titleLeaving) animateClosedInlineTitle(card, titleLeaving);
       if (!prompt || updated.details) {
         detailsField.outerHTML = taskFieldHTML(updated, 'details');
         if (detailsLeaving) animateClosedInlineDetails(card, detailsLeaving);
@@ -457,7 +461,8 @@ export function createInlineEditing({
       focusSubtaskInput(subtaskEditor.querySelector('textarea'));
       return true;
     });
-    titleInput.addEventListener('input', () => { clearError(); resizeTaskInput(titleInput); }, { signal: events.signal });
+    const stopTitleMotion = animateInlineTitle(titleInput, titleBefore);
+    titleInput.addEventListener('input', () => { stopTitleMotion(); clearError(); resizeTaskInput(titleInput); }, { signal: events.signal });
     attachBullets(detailsInput, events.signal);
     watchInlineReminder(card, events, finish, {
       title: () => titleInput.value.trim() || findTask()?.title || '',

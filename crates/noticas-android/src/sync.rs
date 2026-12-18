@@ -237,6 +237,7 @@ type SyncHeads = (
 );
 
 static SYNC_HEADS_UNSUPPORTED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+static LAST_CONFIRMED_LISTS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 
 fn fetch_sync_heads(client: &SupabaseClient, token: &str) -> Result<Option<SyncHeads>, HttpError> {
     let unsupported = SYNC_HEADS_UNSUPPORTED.get_or_init(|| Mutex::new(HashSet::new()));
@@ -296,6 +297,69 @@ fn fetch_sync_heads(client: &SupabaseClient, token: &str) -> Result<Option<SyncH
 }
 
 pub(crate) fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
+    sync_core(storage_dir, supabase_url, pub_key, true)
+}
+
+/// Fast board sync: syncs personal workspace + shared categories/lists and returns immediately so the UI
+/// does not wait on background upkeep, reminder publishing, or image uploads/cleanup.
+pub(crate) fn sync_board_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
+    sync_core(storage_dir, supabase_url, pub_key, false)
+}
+
+/// Runs post-sync maintenance (owner upkeep, reminder schedule RPC, pending image uploads, daily image cleanup)
+/// in the background after `sync_board_impl` has already updated the board.
+pub(crate) fn sync_maintenance_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
+    let dir = dir_path(storage_dir);
+    let Some(mut acc) = read_account(&dir) else {
+        return json!({ "ok": true }).to_string();
+    };
+    if supabase_url.is_empty() {
+        return json!({ "ok": true }).to_string();
+    }
+    let Ok(ws_key) = workspace_key_of(&acc) else {
+        return json!({ "ok": false }).to_string();
+    };
+    let client = SupabaseClient::new(supabase_url, pub_key);
+    let Ok(token) = ensure_valid_token(&dir, &client, &mut acc) else {
+        return json!({ "ok": false }).to_string();
+    };
+    let now = trusted_stamp(now_unix_ms());
+    let _round = begin_long();
+    let Some(mut store) = read_for_long(&dir) else {
+        return json!({ "ok": false }).to_string();
+    };
+    if crate::conflict::read(&dir, &acc.id).is_some() {
+        return json!({ "ok": true }).to_string();
+    }
+    let confirmed_lists = LAST_CONFIRMED_LISTS
+        .get_or_init(|| Mutex::new(HashSet::new()))
+        .lock()
+        .map(|s| s.clone())
+        .unwrap_or_default();
+    let mut follow_up_conflict = false;
+    run_sync_maintenance(
+        &dir,
+        &acc,
+        &ws_key,
+        &client,
+        &token,
+        &mut store,
+        &confirmed_lists,
+        now,
+        &mut follow_up_conflict,
+    );
+    if hold(&runtime().journal).as_ref().is_some_and(|j| !j.is_empty()) {
+        let _ = commit_store(&dir, &mut store);
+    }
+    json!({ "ok": true }).to_string()
+}
+
+fn sync_core(
+    storage_dir: &str,
+    supabase_url: &str,
+    pub_key: &str,
+    run_maintenance: bool,
+) -> String {
     let dir = dir_path(storage_dir);
     let Some(mut acc) = read_account(&dir) else {
         return open_local_impl(storage_dir, false);
@@ -500,18 +564,63 @@ pub(crate) fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) ->
             }
         }
     }
+    if let Ok(mut guard) = LAST_CONFIRMED_LISTS
+        .get_or_init(|| Mutex::new(HashSet::new()))
+        .lock()
+    {
+        *guard = confirmed_lists.clone();
+    }
+
+    if run_maintenance {
+        run_sync_maintenance(
+            &dir,
+            &acc,
+            &ws_key,
+            &client,
+            &token,
+            &mut store,
+            &confirmed_lists,
+            now,
+            &mut follow_up_conflict,
+        );
+        // Fold in any edits made while pictures were uploading or tidying.
+        if hold(&runtime().journal).as_ref().is_some_and(|j| !j.is_empty()) {
+            let _ = commit_store(&dir, &mut store);
+        }
+    } else {
+        let _ = commit_store(&dir, &mut store);
+    }
+    if follow_up_conflict {
+        return ok_board_response(&dir, &store, Some(&acc), "conflict");
+    }
+    // "Synced" only once this device's changes are in the cloud.
+    ok_board_response(&dir, &store, Some(&acc), if store.pending { "pending" } else { "synced" })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_sync_maintenance(
+    dir: &Path,
+    acc: &AccountState,
+    ws_key: &[u8; 32],
+    client: &SupabaseClient,
+    token: &str,
+    store: &mut LocalStore,
+    confirmed_lists: &HashSet<String>,
+    now: i64,
+    follow_up_conflict: &mut bool,
+) {
     // 2b. The owner's upkeep of the lists it shares.
-    if !follow_up_conflict
-        && crate::sharing::owner_upkeep(&dir, &acc, &ws_key, &client, &token, &mut store, now)
+    if !*follow_up_conflict
+        && crate::sharing::owner_upkeep(dir, acc, ws_key, client, token, store, now)
     {
         store.pending = true;
-        if let Err(err) = sync_workspace_row(&acc, &ws_key, &client, &token, &mut store, now) {
+        if let Err(err) = sync_workspace_row(acc, ws_key, client, token, store, now) {
             match err {
                 SyncRowError::Conflict(c) => {
                     let mut c = *c;
                     c.account_id = acc.id.clone();
-                    crate::conflict::write(&dir, &c);
-                    follow_up_conflict = true;
+                    crate::conflict::write(dir, &c);
+                    *follow_up_conflict = true;
                 }
                 SyncRowError::Unauthorized => set_sync_trouble(Some((SESSION_ENDED.to_string(), true))),
                 SyncRowError::Fatal(msg) => set_sync_trouble(Some((msg, false))),
@@ -565,13 +674,13 @@ pub(crate) fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) ->
             let entries: Vec<Value> = planned
                 .iter()
                 .filter_map(|(due, eid, payload)| {
-                    seal_reminder(&ws_key, &acc.id, eid, *due, payload)
+                    seal_reminder(ws_key, &acc.id, eid, *due, payload)
                         .ok()
                         .map(|sealed| json!({ "id": eid, "due": due, "payload": sealed }))
                 })
                 .collect();
             let sent = client.rpc(
-                &token,
+                token,
                 "noticas_replace_reminder_schedule",
                 &json!({ "p_revision": rev, "p_reminders": entries }),
             );
@@ -584,24 +693,14 @@ pub(crate) fn sync_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) ->
 
     // Commit before uploading/tidying pictures so any picture added during this sync is already on `store.workspace`
     // and stays queued instead of being treated as removed.
-    let _ = commit_store(&dir, &mut store);
+    let _ = commit_store(dir, store);
 
     // 4. Pictures still owed to the server.
-    crate::images::upload_pending(&dir, &acc, &client, &token, &store.workspace);
+    crate::images::upload_pending(dir, acc, client, token, &store.workspace);
     // 5. Once a day, the picture folders are tidied against the board — only once the workspace is settled.
-    if !store.pending && !follow_up_conflict {
-        crate::images::collect(&dir, &acc, &client, &token, &store, &confirmed_lists, now);
+    if !store.pending && !*follow_up_conflict {
+        crate::images::collect(dir, acc, client, token, store, confirmed_lists, now);
     }
-
-    // Fold in any edits made while pictures were uploading or tidying.
-    if hold(&runtime().journal).as_ref().is_some_and(|j| !j.is_empty()) {
-        let _ = commit_store(&dir, &mut store);
-    }
-    if follow_up_conflict {
-        return ok_board_response(&dir, &store, Some(&acc), "conflict");
-    }
-    // "Synced" only once this device's changes are in the cloud.
-    ok_board_response(&dir, &store, Some(&acc), if store.pending { "pending" } else { "synced" })
 }
 
 pub(crate) enum SyncRowError {

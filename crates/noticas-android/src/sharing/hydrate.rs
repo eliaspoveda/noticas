@@ -1200,6 +1200,7 @@ struct ListHydrationEnv<'a> {
     cat_list_keys: &'a HashMap<String, HashMap<String, String>>,
     cat_epochs: &'a HashMap<String, i64>,
     heads: &'a Option<HashMap<String, SharedListRow>>,
+    full_rows: &'a HashMap<String, SharedListRow>,
 }
 
 struct ListMergeInput<'a> {
@@ -1253,15 +1254,83 @@ fn hydrate_shared_lists(
         workspace_dirty: false,
     };
 
+    // Pre-fetch all changed shared lists in a single batched `id=in.(...)` query when more than one needs
+    // its full ciphertext row, avoiding N serial round-trips on mobile networks.
+    let mut need_full: Vec<String> = Vec::new();
+    if let Some(ref h) = heads {
+        for cat in &store.workspace.categories {
+            for list in &cat.lists {
+                let (Some(sid), Some(pin)) = (list.shared_id.as_deref(), list_pin(list)) else {
+                    continue;
+                };
+                let Some(lrow) = h.get(sid) else { continue };
+                let epoch = lrow.epoch.unwrap_or(1);
+                let head_rev = lrow.revision.as_deref().unwrap_or("");
+                let in_cat = in_shared_category(list);
+                let resave = in_cat && {
+                    let sc_id = pin.category.as_deref().unwrap_or("");
+                    cat_state.cat_epochs.get(sc_id).is_some_and(|t| *t > epoch)
+                };
+                let kept_ok = !resave
+                    && store.shared_lists.get(sid).is_some_and(|v| {
+                        v.get("revision").and_then(|r| r.as_str()) == Some(head_rev)
+                            && !head_rev.is_empty()
+                            && v.get("epoch").and_then(|e| e.as_i64()) == Some(epoch)
+                            && v.get("key").is_some()
+                            && v.get("content").is_some()
+                            && !snapshot.lists.get(sid).is_some_and(|(l, t)| {
+                                let content = v.get("content").cloned().unwrap_or(Value::Null);
+                                stamp_shared_list(Some(&content), l, t, ctx.now) != content
+                            })
+                    });
+                if !kept_ok {
+                    need_full.push(sid.to_string());
+                }
+            }
+        }
+    }
+    let full_rows: HashMap<String, SharedListRow> = if need_full.len() > 1 {
+        let q = format!(
+            "/rest/v1/noticas_shared_lists?id=in.({})&select=id,owner_id,epoch,revision,generation,ciphertext,rotation_due",
+            need_full.join(",")
+        );
+        ctx.client
+            .rest_get(ctx.token, &q)
+            .ok()
+            .and_then(SharedListRow::vec_from_value)
+            .map(|rows| {
+                rows.into_iter()
+                    .filter_map(|r| Some((r.id.clone()?, r)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
+        HashMap::new()
+    };
+
     let env = ListHydrationEnv {
         snapshot,
         cat_list_keys: &cat_state.cat_list_keys,
         cat_epochs: &cat_state.cat_epochs,
         heads: &heads,
+        full_rows: &full_rows,
     };
-    for cat in &mut store.workspace.categories {
-        let cat_id = cat.id.clone();
-        for list in &mut cat.lists {
+
+    // Hydrate the active category first so the focused view's shared lists settle earliest.
+    let selected_id = store.workspace.selected_id.clone();
+    let mut cat_indices: Vec<usize> = (0..store.workspace.categories.len()).collect();
+    if let Some(ref sel) = selected_id {
+        if let Some(pos) = cat_indices
+            .iter()
+            .position(|&i| store.workspace.categories[i].id == *sel)
+        {
+            let focused = cat_indices.remove(pos);
+            cat_indices.insert(0, focused);
+        }
+    }
+    for ci in cat_indices {
+        let cat_id = store.workspace.categories[ci].id.clone();
+        for list in &mut store.workspace.categories[ci].lists {
             hydrate_single_shared_list(ctx, &mut store.shared_lists, &env, &cat_id, list, &mut state);
         }
     }
@@ -1359,7 +1428,9 @@ fn hydrate_single_shared_list(
 
     // The full row, when the look at every list gave only its head.
     let full_row: SharedListRow;
-    let lrow: &SharedListRow = if heads.is_some() {
+    let lrow: &SharedListRow = if let Some(batched) = env.full_rows.get(&sid) {
+        batched
+    } else if heads.is_some() {
         let Some(row) = client
             .rest_get(token, &list_q)
             .ok()

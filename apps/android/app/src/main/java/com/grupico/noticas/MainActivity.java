@@ -3742,6 +3742,8 @@ public final class MainActivity extends Activity
     private long lastSyncCompletedAt = 0L;
     private boolean syncDeferred;
     private boolean syncDeferredMayShowLine;
+    private final java.util.concurrent.atomic.AtomicBoolean maintenanceInFlight =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
 
     // The line at the top shows only for a check made as Noticas opens or comes back into view, and only when it
     // takes longer than 0.8 s (app.js showSyncCheck): edits, the 20 s checks and pulls to refresh show nothing.
@@ -3760,14 +3762,16 @@ public final class MainActivity extends Activity
         mainHandler.removeCallbacks(showSyncBarRunnable);
         if (mayShowLine) mainHandler.postDelayed(showSyncBarRunnable, 800L);
         netPool.execute(() -> {
-            JSONObject obj = coreResult(NoticasCore.nativeSync(
+            JSONObject obj = coreResult(NoticasCore.nativeSyncBoard(
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY));
             mainHandler.post(() -> {
                 syncInFlightCount = Math.max(0, syncInFlightCount - 1);
+                boolean reachedCloud = false;
                 if (obj != null && obj.optBoolean("ok")) {
                     String status = obj.optString("syncStatus", "");
                     if ("synced".equals(status) || "pending".equals(status)) {
                         lastSyncCompletedAt = android.os.SystemClock.elapsedRealtime();
+                        reachedCloud = true;
                     }
                 }
                 if (syncInFlightCount == 0) {
@@ -3782,6 +3786,16 @@ public final class MainActivity extends Activity
                     holdSync(obj);
                 }
                 refreshOffersCountIfDue();
+                if (reachedCloud && maintenanceInFlight.compareAndSet(false, true)) {
+                    netPool.execute(() -> {
+                        try {
+                            NoticasCore.nativeSyncMaintenance(
+                                    storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
+                        } finally {
+                            maintenanceInFlight.set(false);
+                        }
+                    });
+                }
                 if (syncDeferred && syncInFlightCount == 0) {
                     boolean show = syncDeferredMayShowLine;
                     syncDeferred = false;

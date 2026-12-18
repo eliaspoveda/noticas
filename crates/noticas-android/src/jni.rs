@@ -12,7 +12,10 @@ use crate::store::{
     load_image_impl, open_local_impl, plan_google_tasks_impl, search_impl, store_image_impl,
     transition_impl,
 };
-use crate::sync::{export_backup_impl, image_usage_impl, share_action_impl, sync_impl};
+use crate::sync::{
+    export_backup_impl, image_usage_impl, share_action_impl, sync_board_impl, sync_impl,
+    sync_maintenance_impl,
+};
 
 // ============================================================================
 // JNI C-ABI Exports (com.grupico.noticas.NoticasCore)
@@ -166,6 +169,34 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeSync(
     let url = read_jstring(env, supabase_url);
     let pk = read_jstring(env, pub_key);
     make_jstring(env, &sync_impl(&dir, &url, &pk))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeSyncBoard(
+    env: JniEnv,
+    _cls: JClass,
+    storage_dir: JString,
+    supabase_url: JString,
+    pub_key: JString,
+) -> JString {
+    let dir = read_jstring(env, storage_dir);
+    let url = read_jstring(env, supabase_url);
+    let pk = read_jstring(env, pub_key);
+    make_jstring(env, &sync_board_impl(&dir, &url, &pk))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeSyncMaintenance(
+    env: JniEnv,
+    _cls: JClass,
+    storage_dir: JString,
+    supabase_url: JString,
+    pub_key: JString,
+) -> JString {
+    let dir = read_jstring(env, storage_dir);
+    let url = read_jstring(env, supabase_url);
+    let pk = read_jstring(env, pub_key);
+    make_jstring(env, &sync_maintenance_impl(&dir, &url, &pk))
 }
 
 #[no_mangle]

@@ -6,7 +6,7 @@ import { accountName, isAccountPublicKey } from '../workspace-crypto.js';
 import {
   ABANDONED, ADOPT_AFTER, ASK_AGAIN, changeList, changeListById, changePinned, deletingIn,
   EMAIL_WAIT, holderOf, inviteId, listOfOwn, listsOf, MAX_LISTS_PER_CATEGORY, ms, ownDeletions, ownReminders, renamedContent,
-  pinnedOf, pointerOf, pointersOf, same, SharedListError, sharedListError, takenBack,
+  pinnedOf, pointerOf, same, SharedListError, sharedListError, takenBack,
   trashSharedList, withoutDeleting, withoutReminder,
 } from './helpers.js';
 
@@ -18,7 +18,17 @@ import {
  */
 export function createSharedListsInvites(ctx) {
   const { config, state } = ctx;
-  const { sync, client, owner, accountKeys, now, online, images, rotates } = config;
+  const { sync, client, owner, store, accountKeys, now, online, images, rotates } = config;
+  const acceptedListKey = sharedId => `accepted-list:${sharedId}`;
+  const knownOwnerSigningKey = ownerId => {
+    for (const category of sync.workspace.categories) {
+      if (category.sharedCategory?.owner === ownerId && category.sharedCategory?.signingKey) return category.sharedCategory.signingKey;
+      for (const list of category.lists) {
+        if (list.shared?.owner === ownerId && list.shared?.signingKey) return list.shared.signingKey;
+      }
+    }
+    return null;
+  };
   const {
     lists, held, awaited, sharing, emailsAsked, noticesAsked, settling, rotating,
     takingBack, deleting, deleteTried,
@@ -232,8 +242,13 @@ export function createSharedListsInvites(ctx) {
       await soon(emailInvite(sharedId, address));
       return 'pending';
     }
-    const known = [...pointersOf(sync.workspace).map(({ list }) => list.shared), pinnedOf(holder)]
-      .flatMap(pinned => pinned.members ?? []).find(member => !member.pending && (member.id === found.user_id || member.email === address));
+    const known = [
+      ...sync.workspace.categories.flatMap(category => [
+        ...(category.sharedCategory?.members ?? []),
+        ...category.lists.flatMap(list => list.shared?.members ?? []),
+      ]),
+      ...(pinnedOf(holder).members ?? []),
+    ].find(member => !member.pending && (member.id === found.user_id || member.email === address));
     if (known && known.publicKey !== found.public_key) {
       await cancel();
       throw new SharedListError('key-changed');
@@ -577,6 +592,8 @@ export function createSharedListsInvites(ctx) {
           names(sharedId),
         ]);
         if (!row || row.epoch !== grant.epoch || !isAccountPublicKey(signingKey)) continue;
+        const pinnedSigningKey = knownOwnerSigningKey(row.owner_id);
+        if (pinnedSigningKey && pinnedSigningKey !== signingKey) continue;
         const opened = await openListGrant({
           privateKey: keys.privateKey, listId: sharedId, ownerId: row.owner_id, ownerSigningKey: signingKey, recipientId: owner,
           recipientPublicKey: keys.publicKey, epoch: grant.epoch, role: grant.role, wrappedKey: grant.wrapped_key, signature: grant.signature,
@@ -588,12 +605,16 @@ export function createSharedListsInvites(ctx) {
           fromName: called.get(row.owner_id) ?? '',
           shared: { owner: row.owner_id, signingKey, epoch: grant.epoch, ...(typeof email === 'string' && email ? { email } : {}), ...(grant.role === 'viewer' ? { viewer: true } : {}) },
         };
-        if (accepted === null) offers.push(offer);
+        const chosen = chosenFor(sharedId);
+        const locallyAccepted = accepted !== null && (Boolean(chosen) || Boolean(await store?.get(acceptedListKey(sharedId)).catch(() => null)));
+        if (accepted === null || !locallyAccepted) offers.push(offer);
         else {
           const roomy = (/** @type {string | undefined} */ id) => sync.workspace.categories.find(each => (id === undefined || each.id === id) && each.lists.length < MAX_LISTS_PER_CATEGORY);
-          const chosen = chosenFor(sharedId);
           const category = (chosen ? roomy(chosen) : undefined) ?? roomy(categoryId) ?? roomy(undefined);
-          if (category && putOnBoard(offer, category.id)) ctx.say({ kind: 'joined', sharedId, name: offer.name, from: offer.from, fromName: offer.fromName });
+          if (category && putOnBoard(offer, category.id)) {
+            void store?.remove(acceptedListKey(sharedId)).catch(() => {});
+            ctx.say({ kind: 'joined', sharedId, name: offer.name, from: offer.from, fromName: offer.fromName });
+          }
         }
       } catch { /* An invite this device can't open is not offered. */ }
     }
@@ -701,9 +722,10 @@ export function createSharedListsInvites(ctx) {
     if (existing) return existing.id;
     if (offer.unnamed) {
       // No grant yet: the answer waits on the server for the owner's device, and the list comes to the board
-      // by itself once the grant is there.
+      // by itself once the grant is there. Record local consent so a compromised server cannot inject lists.
       const { error } = await client.rpc('noticas_respond_to_invite', { p_list_id: offer.sharedId, p_accept: true }).then(answer => answer, failure => ({ error: failure }));
       if (error) throw sharedListError(error.code === '22023' ? new SharedListError('closed') : error);
+      await store?.put(acceptedListKey(offer.sharedId), { at: now() }, null).catch(() => {});
       // The owner's device has to make the grant, so the owner is told.
       notify(offer.sharedId, 'accepted');
       return null;

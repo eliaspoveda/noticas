@@ -66,15 +66,21 @@ async function cleanExpiredShares() {
   }));
 }
 
+const MAX_SHARE_ENTRIES = 20;
+
 function shareError(kind) {
   return new Response(SHARE_ERRORS[kind], {
     status: 400,
-    headers: { 'Content-Type': 'text/html; charset=utf-8' },
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Security-Policy': "default-src 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    },
   });
 }
 
 async function acceptShare(request) {
   try {
+    if (request.headers.get('sec-fetch-site') === 'cross-site') return shareError('failedShare');
     const fields = await request.formData();
     const parts = ['title', 'text', 'url'].map(name => fields.get(name))
       .filter(value => typeof value === 'string').map(value => value.trim().slice(0, 10301)).filter(Boolean);
@@ -83,6 +89,10 @@ async function acceptShare(request) {
 
     const id = crypto.randomUUID();
     const cache = await caches.open(shareCacheName);
+    const existing = await cache.keys();
+    if (existing.length >= MAX_SHARE_ENTRIES) {
+      await Promise.all(existing.slice(0, existing.length - MAX_SHARE_ENTRIES + 1).map(key => cache.delete(key)));
+    }
     await cache.put(`${shareTarget.href}/${id}`, new Response(text, {
       headers: { Expires: new Date(Date.now() + 60 * 60 * 1000).toUTCString() },
     }));

@@ -17,7 +17,17 @@ import {
  */
 export function createCategoryInvites(ctx) {
   const { env, coordinator, state } = ctx;
-  const { sync, client, owner, accountKeys, now } = env;
+  const { sync, client, owner, store, accountKeys, now } = env;
+  const acceptedCategoryKey = categoryId => `accepted-category:${categoryId}`;
+  const knownOwnerSigningKey = ownerId => {
+    for (const category of sync.workspace.categories) {
+      if (category.sharedCategory?.owner === ownerId && category.sharedCategory?.signingKey) return category.sharedCategory.signingKey;
+      for (const list of category.lists) {
+        if (list.shared?.owner === ownerId && list.shared?.signingKey) return list.shared.signingKey;
+      }
+    }
+    return null;
+  };
   const { edit, say, contentOf, error: makeError } = coordinator;
   const { entries, busy, sharingNow, sharingTried } = state;
 
@@ -206,7 +216,13 @@ export function createCategoryInvites(ctx) {
       if (lists) await lists();
       return 'pending';
     }
-    const known = record.find(member => !member.pending && (member.id === found.user_id || member.email === address));
+    const known = [
+      ...sync.workspace.categories.flatMap(category => [
+        ...(category.sharedCategory?.members ?? []),
+        ...category.lists.flatMap(list => list.shared?.members ?? []),
+      ]),
+      ...record,
+    ].find(member => !member.pending && (member.id === found.user_id || member.email === address));
     if (known && known.publicKey !== found.public_key) {
       await cancel();
       throw makeError('key-changed');
@@ -289,15 +305,27 @@ export function createCategoryInvites(ctx) {
 
   /** Takes someone out of a shared category: an invite is cancelled, and anyone given the key is removed with a change of key. */
   async function remove(categoryId, memberId) {
-    const pin = ctx.owned(categoryId);
-    const member = (pin.members ?? []).find(each => each.id === memberId);
+    let pin = ctx.owned(categoryId);
+    let member = (pin.members ?? []).find(each => each.id === memberId);
     if (!member) return;
     if (member.pending) {
-      await ctx.ask(client.rpc('noticas_cancel_category_invite', { p_category_id: categoryId, p_email: member.email }));
-      ctx.keepMembers(categoryId, members => members.filter(each => each.id !== memberId));
-      return;
+      // Wait for any in-flight invite settlement so an invite that just became an active grant is rotated out.
+      await settle(categoryId).catch(() => {});
+      pin = ctx.owned(categoryId);
+      const updated = (pin.members ?? []).find(each => each.id === memberId || each.email === member.email);
+      if (!updated) return;
+      if (updated.pending) {
+        await ctx.ask(client.rpc('noticas_cancel_category_invite', { p_category_id: categoryId, p_email: updated.email }));
+        ctx.keepMembers(categoryId, members => members.filter(each => each.id !== updated.id));
+        return;
+      }
+      member = updated;
     }
-    await ctx.rotate(categoryId, [memberId]);
+    // Complete any missing record entries before marking removing (which dirties sync.inStep).
+    await ctx.completeRecord(categoryId).catch(() => {});
+    // Persist removal intent before rotating so interrupted/offline revocations are retried across syncs.
+    ctx.keepMembers(categoryId, members => members.map(each => each.id === member.id ? { ...each, removing: now() } : each));
+    await ctx.rotate(categoryId, [member.id]);
   }
 
   // What someone invited sees of a category before they answer: its name and how many lists it holds, read with
@@ -308,6 +336,8 @@ export function createCategoryInvites(ctx) {
     const signingKey = await ctx.ask(client.rpc('noticas_category_owner_signing_key', { p_category_id: categoryId }));
     const { data: grant } = await client.from('noticas_category_members').select('epoch,role,wrapped_key,signature').eq('category_id', categoryId).eq('user_id', owner).maybeSingle();
     if (typeof signingKey !== 'string' || !grant || grant.epoch !== row.epoch) return null;
+    const pinnedSigningKey = knownOwnerSigningKey(row.owner_id);
+    if (pinnedSigningKey && pinnedSigningKey !== signingKey) return null;
     const account = await accountKeys();
     const opened = await openCategoryGrant({
       privateKey: account.privateKey, categoryId, ownerId: row.owner_id, ownerSigningKey: signingKey, recipientId: owner,
@@ -346,9 +376,11 @@ export function createCategoryInvites(ctx) {
     ]);
     const found = [];
     for (const row of grants ?? []) {
-      if (row.accepted_at || row.role === 'owner' || categoryOf(sync.workspace, row.category_id)) continue;
+      if (row.role === 'owner' || categoryOf(sync.workspace, row.category_id)) continue;
+      if (row.accepted_at && await store?.get(acceptedCategoryKey(row.category_id)).catch(() => null)) continue;
       const from = await ctx.ask(client.rpc('noticas_category_owner_email', { p_category_id: row.category_id })).catch(() => null);
       const seen = await glimpse(row.category_id).catch(() => null);
+      if (!seen) continue;
       found.push({ categoryId: row.category_id, from: from ?? '', granted: true, ...seen });
     }
     for (const row of invites ?? []) {
@@ -367,9 +399,13 @@ export function createCategoryInvites(ctx) {
     await ctx.ask(client.rpc('noticas_respond_to_category_invite', { p_category_id: offer.categoryId, p_accept: true }));
     const { data } = await client.from('noticas_category_members').select('category_id').eq('category_id', offer.categoryId).eq('user_id', owner).maybeSingle()
       .then(answer => answer, () => ({ data: null }));
-    if (!data) return 'waiting';
+    if (!data) {
+      await store?.put(acceptedCategoryKey(offer.categoryId), { at: now() }, null).catch(() => {});
+      return 'waiting';
+    }
     // The answer says that the category is on the board, so no notice says it again.
     await putOnBoard(offer.categoryId, false);
+    void store?.remove(acceptedCategoryKey(offer.categoryId)).catch(() => {});
     return 'added';
   }
 
@@ -388,6 +424,8 @@ export function createCategoryInvites(ctx) {
       if (!row) throw makeError('closed');
       const signingKey = await ctx.ask(client.rpc('noticas_category_owner_signing_key', { p_category_id: categoryId }));
       if (typeof signingKey !== 'string') throw makeError('closed');
+      const pinnedSigningKey = knownOwnerSigningKey(row.owner_id);
+      if (pinnedSigningKey && pinnedSigningKey !== signingKey) throw makeError('key-changed');
       const pin = { owner: row.owner_id, signingKey, epoch: 1 };
       const opened = await ctx.openGrant(categoryId, row.epoch, pin, { round: {} });
       if (!opened) throw makeError('closed');

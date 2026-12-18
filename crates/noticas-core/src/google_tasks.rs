@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
 pub const MAX_GOOGLE_TASKS_FILE_BYTES: usize = 32 * 1024 * 1024;
-pub const MAX_GOOGLE_TASKS_JSON_BYTES: usize = 256 * 1024 * 1024;
+pub const MAX_GOOGLE_TASKS_JSON_BYTES: usize = 64 * 1024 * 1024;
 pub const GOOGLE_TASKS_CATEGORY: &str = "Google Tasks";
 pub const LISTS_PER_CATEGORY: usize = 30;
 pub const MAX_CATEGORIES: usize = 25;
@@ -449,68 +449,76 @@ pub fn parse_google_tasks(json_text: &str, tz_offset_minutes: i32) -> CoreResult
             visited: &mut HashSet<String>,
             tz_offset_minutes: i32,
         ) -> Vec<ParsedGoogleTask> {
-            let Some(pid) = task_id_str(parent_task) else {
-                return Vec::new();
-            };
-            let mut kids = children.get(pid).cloned().unwrap_or_default();
-            kids.sort_by(|a, b| task_position(a).cmp(task_position(b)));
             let mut result = Vec::new();
-            for child in kids {
-                if let Some(cid) = task_id_str(child) {
-                    if !visited.insert(cid.to_string()) {
-                        continue;
+            let mut stack: Vec<&'a Value> = vec![parent_task];
+            while let Some(curr) = stack.pop() {
+                let Some(pid) = task_id_str(curr) else {
+                    continue;
+                };
+                let mut kids = children.get(pid).cloned().unwrap_or_default();
+                kids.sort_by(|a, b| task_position(a).cmp(task_position(b)));
+                // Push children in reverse order so the first child is popped first (pre-order traversal).
+                let mut to_push = Vec::with_capacity(kids.len());
+                for child in kids {
+                    if let Some(cid) = task_id_str(child) {
+                        if !visited.insert(cid.to_string()) {
+                            continue;
+                        }
+                    }
+                    to_push.push(child);
+                }
+                for child in to_push.into_iter().rev() {
+                    stack.push(child);
+                }
+                if !std::ptr::eq(curr, parent_task) {
+                    if let Some(converted) = convert_task(
+                        curr,
+                        random_uuid(),
+                        Some(group_parent_id.to_string()),
+                        tz_offset_minutes,
+                    ) {
+                        result.push(converted);
                     }
                 }
-                if let Some(converted) = convert_task(
-                    child,
-                    random_uuid(),
-                    Some(group_parent_id.to_string()),
-                    tz_offset_minutes,
-                ) {
-                    result.push(converted);
-                }
-                result.extend(flatten_descendants(
-                    child,
-                    group_parent_id,
-                    children,
-                    visited,
-                    tz_offset_minutes,
-                ));
             }
             result
         }
 
         fn build_groups<'a>(
-            task: &'a Value,
+            root_task: &'a Value,
             children: &HashMap<&'a str, Vec<&'a Value>>,
             visited: &mut HashSet<String>,
             tz_offset_minutes: i32,
         ) -> Vec<Vec<ParsedGoogleTask>> {
-            if let Some(tid) = task_id_str(task) {
-                if !visited.insert(tid.to_string()) {
-                    return Vec::new();
-                }
-            }
-            let id = random_uuid();
-            if let Some(parent) = convert_task(task, id.clone(), None, tz_offset_minutes) {
-                let mut group = vec![parent];
-                group.extend(flatten_descendants(
-                    task,
-                    &id,
-                    children,
-                    visited,
-                    tz_offset_minutes,
-                ));
-                return vec![group];
-            }
-            let Some(tid) = task_id_str(task) else {
-                return Vec::new();
-            };
-            let mut kids = children.get(tid).cloned().unwrap_or_default();
-            kids.sort_by(|a, b| task_position(a).cmp(task_position(b)));
             let mut rescued = Vec::new();
-            for child in kids {
-                rescued.extend(build_groups(child, children, visited, tz_offset_minutes));
+            let mut stack: Vec<&'a Value> = vec![root_task];
+            while let Some(task) = stack.pop() {
+                if let Some(tid) = task_id_str(task) {
+                    if !visited.insert(tid.to_string()) {
+                        continue;
+                    }
+                }
+                let id = random_uuid();
+                if let Some(parent) = convert_task(task, id.clone(), None, tz_offset_minutes) {
+                    let mut group = vec![parent];
+                    group.extend(flatten_descendants(
+                        task,
+                        &id,
+                        children,
+                        visited,
+                        tz_offset_minutes,
+                    ));
+                    rescued.push(group);
+                    continue;
+                }
+                let Some(tid) = task_id_str(task) else {
+                    continue;
+                };
+                let mut kids = children.get(tid).cloned().unwrap_or_default();
+                kids.sort_by(|a, b| task_position(a).cmp(task_position(b)));
+                for child in kids.into_iter().rev() {
+                    stack.push(child);
+                }
             }
             rescued
         }

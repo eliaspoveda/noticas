@@ -1,5 +1,5 @@
 import { isSharedList } from '../model.js';
-import { makeListHandover, openListHandover } from '../shared-list-crypto.js';
+import { acceptListHandover, makeListHandover } from '../shared-list-crypto.js';
 import { isAccountPublicKey } from '../workspace-crypto.js';
 import { changeList, ms, pinnedOf, pointerOf, RENEW_AGAIN, SharedListError, sharedListError } from './helpers.js';
 
@@ -98,7 +98,7 @@ export function createSharedListsHandovers(ctx) {
     let pending = requestRounds.get(round);
     if (!pending) {
       pending = ctx.ask(client.from('noticas_list_handover_requests')
-        .select('list_id,from_owner,to_user,epoch,payload,signature,expires_at,accepted_at,declined_at'))
+        .select('list_id,from_owner,to_user,epoch,payload,signature,wrapped_challenge,expires_at,accepted_at,declined_at'))
         .then(rows => new Map((rows ?? []).map(row => [row.list_id, row])));
       requestRounds.set(round, pending);
     }
@@ -161,11 +161,13 @@ export function createSharedListsHandovers(ctx) {
       const keys = await accountKeys();
       handover = await makeListHandover({
         signingKey: keys.signingKey, listId: sharedId, epoch: granted.epoch, fromOwner: owner, toOwner: to.id, toSigningKey: to.signingKey,
+        expiresAt: now() + 7 * 86_400_000,
         members: pinnedOf(ctx.owned(sharedId)).members ?? [],
       });
     } catch (error) { throw sharedListError(error); }
     const { error } = await client.rpc('noticas_ask_to_take_list', {
       p_list_id: sharedId, p_to: to.id, p_epoch: granted.epoch, p_payload: handover.payload, p_signature: handover.signature,
+      p_wrapped_challenge: handover.wrappedChallenge,
       ...(renewing ? { p_renew: true } : {}),
     }).then(answer => answer, failure => ({ error: failure }));
     return error ?? null;
@@ -252,27 +254,35 @@ export function createSharedListsHandovers(ctx) {
 
   /**
    * Checks a request to take over a list this account is on: the owner this device has pinned for the list
-   * signed its handover exactly as it stands, to this account and the key it signs with. Throws otherwise.
+   * signed its handover exactly as it stands, to this account and the key it signs with, and produces this
+   * account's co-signature and decrypted challenge. Throws otherwise.
    */
   async function checkRequest(sharedId, row) {
     const pin = ctx.pins(sharedId);
     if (!pin || pin.owner !== row.from_owner) throw new SharedListError('closed');
-    const [handover, keys] = await Promise.all([
-      openListHandover({ payload: row.payload, signature: row.signature, listId: sharedId, fromOwner: pin.owner, fromSigningKey: pin.signingKey }),
-      accountKeys(),
-    ]);
-    if (handover.to !== owner || handover.epoch !== row.epoch || handover.signingKey !== keys.signingPublicKey) throw new SharedListError('closed');
+    const keys = await accountKeys();
+    const accepted = await acceptListHandover({
+      payload: row.payload, signature: row.signature, wrappedChallenge: row.wrapped_challenge ?? null,
+      listId: sharedId, fromOwner: pin.owner, fromSigningKey: pin.signingKey,
+      toOwner: owner, toPublicKey: keys.publicKey, toSigningPublicKey: keys.signingPublicKey,
+      privateKey: keys.privateKey, signingKey: keys.signingKey, now: now(),
+    });
+    if (accepted.handover.epoch !== row.epoch) throw new SharedListError('closed');
+    return accepted;
   }
 
-  // Says yes to a request this device has checked, with the handover and the signature it checked: the server
-  // takes neither alone. Resolves with the server's answer: 'taken' when the list is this account's now,
-  // 'waiting' when the owner's device has to sign it again.
+  // Says yes to a request this device has checked, with the handover, owner's signature, and this account's
+  // co-signature + decrypted challenge. Resolves with the server's answer: 'taken' when the list is this
+  // account's now, 'waiting' when the owner's device has to sign it again.
   async function sayYes(sharedId, row) {
-    await checkRequest(sharedId, row);
+    const accepted = await checkRequest(sharedId, row);
     taking.add(sharedId);
     let result;
     try {
-      result = await ctx.ask(client.rpc('noticas_answer_list_handover', { p_list_id: sharedId, p_accept: true, p_signature: row.signature, p_payload: row.payload }));
+      result = await ctx.ask(client.rpc('noticas_answer_list_handover', {
+        p_list_id: sharedId, p_accept: true, p_signature: row.signature, p_payload: row.payload,
+        ...(accepted.toSignature ? { p_to_signature: accepted.toSignature, p_challenge: accepted.challenge } : {}),
+      }));
       // Only a yes the server took counts as given: one that didn't reach it, or didn't fit, is given again.
       answered.set(sharedId, row.signature);
     } finally {

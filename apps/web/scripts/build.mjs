@@ -278,7 +278,7 @@ if (hosted) {
   // X-Robots-Tag: noindex under /* keeps the hosted site out of search results until the public launch. Remove that
   // one then; the one under /releases/* stays, since only the home page itself should be listed.
   // A release's folder is named after a hash of its contents, so its files never change and browsers can keep them.
-  await writeFile(join(output, '_headers'), `/*\n  Content-Security-Policy: ${contentSecurityPolicy(home)}\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  X-Robots-Tag: noindex\n/sw.js\n  Cache-Control: no-cache\n/releases/*\n  Cache-Control: public, max-age=31536000, immutable\n  X-Robots-Tag: noindex\n/icons/*\n  Cache-Control: public, max-age=31536000, immutable\n/android.json\n  Cache-Control: no-cache\n  Access-Control-Allow-Origin: *\n`);
+  await writeFile(join(output, '_headers'), `/*\n  Content-Security-Policy: ${contentSecurityPolicy(home)}\n  Strict-Transport-Security: max-age=31536000; includeSubDomains\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  X-Robots-Tag: noindex\n/sw.js\n  Cache-Control: no-cache\n/releases/*\n  Cache-Control: public, max-age=31536000, immutable\n  X-Robots-Tag: noindex\n/icons/*\n  Cache-Control: public, max-age=31536000, immutable\n/android.json\n  Cache-Control: no-cache\n  Access-Control-Allow-Origin: *\n`);
 } else {
   const offlinePreloads = staticPreloads(bundleResult.metafile, join(output, 'src'), ['startup.js', 'app.js']);
   await writeFile(join(output, 'index.html'), minifyHTML(preloadModules(await readBoardIndex(), offlinePreloads)));

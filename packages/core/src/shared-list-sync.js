@@ -31,7 +31,7 @@ const sharedListErrorIsPermanent = error => Boolean(error?.code || error?.status
  *   raiseFloor: (epoch: number) => void,
  *   noteRole?: (role: string) => void,
  *   now?: () => number,
- *   category?: { epoch: () => number | null, key: (epoch: number, context: any) => Promise<{ key: CryptoKey, role: string } | null>,
+ *   category?: { epoch: () => number | null, floor?: () => number, key: (epoch: number, context: any) => Promise<{ key: CryptoKey, role: string } | null>,
  *     other?: (epoch: number) => Promise<{ key: CryptoKey, role: string } | null>, opened?: (epoch: number, key: CryptoKey, revision: string) => void } | null,
  * } & Record<string, any>} options
  * `id` is the shared list's ID and `owner` this account's. `pins` reads what is pinned on the list's pointer now.
@@ -85,7 +85,7 @@ export function createSharedListContainer({ id, owner, client, store, pins, repi
   // lower than the floor and later than the handover before it, so an old handover is never followed again
   // after the list came back to someone.
   async function follow(pin, ownerId) {
-    const { data, error } = await client.from('noticas_list_handovers').select('epoch,from_owner,to_owner,payload,signature').eq('list_id', id);
+    const { data, error } = await client.from('noticas_list_handovers').select('epoch,from_owner,to_owner,payload,signature,to_signature,challenge').eq('list_id', id);
     if (error) throw error;
     const rows = data ?? [];
     let current = pin, members = [], after = pin.epoch - 1;
@@ -93,7 +93,8 @@ export function createSharedListContainer({ id, owner, client, store, pins, repi
       const next = rows.filter(row => row.from_owner === current.owner && row.epoch > after).sort((a, b) => a.epoch - b.epoch)[0];
       if (!next || steps >= rows.length) throw new ListGrantError();
       const handover = await openListHandover({
-        payload: next.payload, signature: next.signature, listId: id, fromOwner: current.owner, fromSigningKey: current.signingKey,
+        payload: next.payload, signature: next.signature, toSignature: next.to_signature ?? null, challenge: next.challenge ?? null,
+        listId: id, fromOwner: current.owner, fromSigningKey: current.signingKey,
       });
       if (handover.epoch !== next.epoch || handover.to !== next.to_owner) throw new ListGrantError();
       after = handover.epoch;
@@ -120,6 +121,8 @@ export function createSharedListContainer({ id, owner, client, store, pins, repi
       const row = (await heads(context)).get(id);
       if (!row) return null;
       if (category) {
+        const floor = category.floor?.() ?? 1;
+        if (row.epoch < floor) throw new StaleListEpochError();
         if (granted?.epoch !== row.epoch) {
           const found = await categoryKey(row.epoch, context);
           granted = { epoch: row.epoch, key: found.key, role: found.role };
@@ -143,15 +146,16 @@ export function createSharedListContainer({ id, owner, client, store, pins, repi
       const grant = granted;
       if (!row || row.epoch !== head.epoch || !grant || grant.epoch !== head.epoch) return null;
       const sealed = { listId: id, revision: row.revision, epoch: row.epoch, ciphertext: row.ciphertext };
+      const epochFloor = category ? (category.floor?.() ?? 1) : (pins()?.epoch ?? 1);
       let opened;
       try {
-        opened = await decryptSharedList(grant.key, sealed, category ? 1 : pins()?.epoch ?? 1);
+        opened = await decryptSharedList(grant.key, sealed, epochFloor);
       } catch (error) {
         // The key a category's content gives is what someone in it saved, so a device goes by the key it last
         // opened the list with. When that one doesn't open the list as it stands now, the content's is tried.
         const other = await category?.other?.(row.epoch);
         if (!other || other.key === grant.key) throw error;
-        try { opened = await decryptSharedList(other.key, sealed, 1); } catch { throw error; }
+        try { opened = await decryptSharedList(other.key, sealed, epochFloor); } catch { throw error; }
         granted = { ...grant, key: other.key };
       }
       category?.opened?.(row.epoch, /** @type {any} */ (granted).key, row.revision);

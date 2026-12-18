@@ -138,8 +138,11 @@ export function createSharedListsProjection(ctx) {
     entry.container = createSharedListContainer({
       id: sharedId, owner, client, store, online, now, accountKeys,
       category: categoryId ? {
-        epoch: () => ctx.categories.epoch(categoryId), key: epoch => ctx.categories.listKey(categoryId, sharedId, epoch),
-        other: epoch => ctx.categories.otherKey(categoryId, sharedId, epoch), opened: (epoch, key, revision) => ctx.categories.opened(categoryId, sharedId, epoch, key, revision),
+        epoch: () => ctx.categories.epoch(categoryId),
+        floor: () => ctx.categories.listFloor?.(categoryId, sharedId) ?? 1,
+        key: epoch => ctx.categories.listKey(categoryId, sharedId, epoch),
+        other: epoch => ctx.categories.otherKey(categoryId, sharedId, epoch),
+        opened: (epoch, key, revision) => ctx.categories.opened(categoryId, sharedId, epoch, key, revision),
       } : null,
       pins: () => pins(sharedId),
       repin: (pin, members) => ctx.repin(sharedId, pin, members),

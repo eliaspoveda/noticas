@@ -2,7 +2,7 @@ use super::handover::handle_decline_handover_offer;
 use super::invites::fetch_names_map;
 use super::rotation::rotate_shared_list_key;
 use super::{
-    find_cat_by_shared_id, find_list_by_shared_id, find_list_by_shared_id_mut,
+    cat_pin, find_cat_by_shared_id, find_list_by_shared_id, find_list_by_shared_id_mut,
     format_share_http_error, list_pin, sync_and_return_board, ShareCtx, MAX_CATEGORIES,
     MAX_LISTS_PER_CATEGORY,
 };
@@ -12,8 +12,8 @@ use noticas_core::crypto::is_account_public_key;
 use noticas_core::model::{is_shared_category, Category, List};
 use noticas_core::seeded::random_uuid;
 use noticas_core::shared_crypto::{
-    decrypt_shared_category, decrypt_shared_list, open_list_grant, open_list_handover, GrantKind,
-    GrantSubject,
+    accept_list_handover, decrypt_shared_category, decrypt_shared_list, open_list_grant,
+    open_list_handover_request, GrantKind, GrantSubject,
 };
 use noticas_core::shared_list::{read_shared_category, read_shared_list};
 use noticas_remote::{
@@ -29,6 +29,24 @@ pub(super) struct AcceptOfferReq<'a> {
     pub category_id: &'a str,
     pub shared_category_id: &'a str,
     pub unnamed: bool,
+}
+
+fn known_owner_signing_key(ws: &noticas_core::model::Workspace, owner_id: &str) -> Option<String> {
+    for cat in &ws.categories {
+        if let Some(pin) = cat_pin(cat) {
+            if pin.owner == owner_id && !pin.signing_key.is_empty() {
+                return Some(pin.signing_key);
+            }
+        }
+        for list in &cat.lists {
+            if let Some(pin) = list_pin(list) {
+                if pin.owner == owner_id && !pin.signing_key.is_empty() {
+                    return Some(pin.signing_key);
+                }
+            }
+        }
+    }
+    None
 }
 
 pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> String {
@@ -53,7 +71,7 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
 
     let mut list_offers: Vec<Value> = Vec::new();
     let mut granted_lists: HashSet<String> = HashSet::new();
-    let mut adopted_any = false;
+    let adopted_any = false;
 
     if let Some(grants) = client
         .rest_get(
@@ -68,7 +86,7 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
     {
         for grant in grants {
             let sid = grant.list_id.as_deref().unwrap_or("");
-            if sid.is_empty() {
+            if !noticas_core::crypto::is_uuid_lower(sid) {
                 continue;
             }
             granted_lists.insert(sid.to_string());
@@ -106,6 +124,11 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
                 continue;
             };
             let owner_id = lrow.owner_id.as_deref().unwrap_or("");
+            if known_owner_signing_key(&store.workspace, owner_id)
+                .is_some_and(|pinned| pinned != skey)
+            {
+                continue;
+            }
             let wk = grant.wrapped_key.as_deref().unwrap_or("");
             let sig = grant.signature.as_deref().unwrap_or("");
             let subj = GrantSubject {
@@ -158,40 +181,17 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
                 extra,
             }
             .to_value();
-            if accepted {
-                // Auto-adopt already-accepted grant onto board
-                if let Some(target_cat) = store
-                    .workspace
-                    .categories
-                    .iter_mut()
-                    .find(|c| !is_shared_category(c) && c.lists.len() < MAX_LISTS_PER_CATEGORY)
-                {
-                    target_cat.lists.push(List {
-                        id: random_uuid(),
-                        name: name.clone(),
-                        sort_order: None,
-                        tasks: Vec::new(),
-                        shared_id: Some(sid.to_string()),
-                        shared: Some(pin),
-                        reminders: None,
-                        sharing: None,
-                        unavailable: None,
-                        ..Default::default()
-                    });
-                    adopted_any = true;
-                }
-            } else {
-                list_offers.push(json!({
-                    "sharedId": sid,
-                    "name": name,
-                    "count": count,
-                    "role": role,
-                    "from": from_email,
-                    "fromName": called.get(owner_id).cloned().unwrap_or_default(),
-                    "unnamed": false,
-                    "shared": pin,
-                }));
-            }
+            let _ = accepted;
+            list_offers.push(json!({
+                "sharedId": sid,
+                "name": name,
+                "count": count,
+                "role": role,
+                "from": from_email,
+                "fromName": called.get(owner_id).cloned().unwrap_or_default(),
+                "unnamed": false,
+                "shared": pin,
+            }));
         }
     }
 
@@ -262,10 +262,14 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
             let payload = row.get("payload").and_then(|v| v.as_str()).unwrap_or("");
             let sig = row.get("signature").and_then(|v| v.as_str()).unwrap_or("");
             let req_ep = row.get("epoch").and_then(|v| v.as_i64()).unwrap_or(0);
-            let Ok(h) = open_list_handover(payload, sig, sid, &pin.owner, &pin.signing_key) else {
+            let Ok(h) = open_list_handover_request(payload, sig, sid, &pin.owner, &pin.signing_key) else {
                 continue;
             };
-            if h.to != acc.id || h.epoch != req_ep || h.signing_key != keys.signing_public_key {
+            if h.to != acc.id
+                || h.epoch != req_ep
+                || h.signing_key != keys.signing_public_key
+                || (h.v == 2 && h.expires_at.unwrap_or(0) <= now)
+            {
                 continue;
             }
             let called = fetch_names_map(client, token, "noticas_list_names", "p_list_id", sid);
@@ -298,7 +302,7 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
     {
         for grant in cgrants {
             let cid = grant.category_id.as_deref().unwrap_or("");
-            if cid.is_empty() {
+            if !noticas_core::crypto::is_uuid_lower(cid) {
                 continue;
             }
             granted_cats.insert(cid.to_string());
@@ -335,6 +339,11 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
                 continue;
             };
             let owner_id = crow.owner_id.as_deref().unwrap_or("");
+            if known_owner_signing_key(&store.workspace, owner_id)
+                .is_some_and(|pinned| pinned != skey)
+            {
+                continue;
+            }
             let wk = grant.wrapped_key.as_deref().unwrap_or("");
             let sig = grant.signature.as_deref().unwrap_or("");
             let subj = GrantSubject {
@@ -444,6 +453,9 @@ pub(super) fn handle_accept_offer(
     match offer_kind {
         "handover" => {
             let sid = shared_id;
+            if !noticas_core::crypto::is_uuid_lower(sid) {
+                return err_json("Invalid shared list ID.");
+            }
             let Some(list) = find_list_by_shared_id(&store.workspace, sid).cloned() else {
                 return err_json("Shared list not found.");
             };
@@ -451,7 +463,7 @@ pub(super) fn handle_accept_offer(
                 return err_json("Missing shared metadata.");
             };
             let req_q = format!(
-                "/rest/v1/noticas_list_handover_requests?list_id=eq.{sid}&select=list_id,from_owner,to_user,epoch,payload,signature"
+                "/rest/v1/noticas_list_handover_requests?list_id=eq.{sid}&select=list_id,from_owner,to_user,epoch,payload,signature,wrapped_challenge"
             );
             let Value::Array(reqs) = (match client.rest_get(token, &req_q) {
                 Ok(v) => v,
@@ -464,28 +476,40 @@ pub(super) fn handle_accept_offer(
             };
             let payload = row.get("payload").and_then(|v| v.as_str()).unwrap_or("");
             let sig = row.get("signature").and_then(|v| v.as_str()).unwrap_or("");
+            let wrapped_challenge = row.get("wrapped_challenge").and_then(|v| v.as_str());
             let req_ep = row.get("epoch").and_then(|v| v.as_i64()).unwrap_or(0);
-            let handover = match open_list_handover(payload, sig, sid, &pin.owner, &pin.signing_key)
-            {
-                Ok(h) => h,
+            let accepted = match accept_list_handover(
+                payload,
+                sig,
+                wrapped_challenge,
+                sid,
+                &pin.owner,
+                &pin.signing_key,
+                &acc.id,
+                &keys.public_key,
+                &keys.signing_public_key,
+                &keys.private_key,
+                &keys.signing_key,
+                now,
+            ) {
+                Ok(a) => a,
                 Err(_) => return err_json("Handover signature could not be verified."),
             };
-            if handover.to != acc.id
-                || handover.epoch != req_ep
-                || handover.signing_key != keys.signing_public_key
-            {
+            let handover = accepted.handover;
+            if handover.epoch != req_ep {
                 return err_json("Handover request does not match this account.");
             }
-            let ans = match client.rpc(
-                token,
-                "noticas_answer_list_handover",
-                &json!({
-                    "p_list_id": sid,
-                    "p_accept": true,
-                    "p_signature": sig,
-                    "p_payload": payload,
-                }),
-            ) {
+            let mut rpc_body = json!({
+                "p_list_id": sid,
+                "p_accept": true,
+                "p_signature": sig,
+                "p_payload": payload,
+            });
+            if let (Some(to_sig), Some(chal)) = (accepted.to_signature, accepted.challenge) {
+                rpc_body["p_to_signature"] = Value::String(to_sig);
+                rpc_body["p_challenge"] = Value::String(chal);
+            }
+            let ans = match client.rpc(token, "noticas_answer_list_handover", &rpc_body) {
                 Ok(v) => v,
                 Err(e) => return err_json(&format_share_http_error(&e)),
             };

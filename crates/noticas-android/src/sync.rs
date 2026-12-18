@@ -145,8 +145,8 @@ struct LibcTm {
 
 #[cfg(unix)]
 unsafe extern "C" {
-    fn localtime_r(timep: *const i64, result: *mut LibcTm) -> *mut LibcTm;
-    fn mktime(tm: *mut LibcTm) -> i64;
+    fn localtime_r(timep: *const std::ffi::c_long, result: *mut LibcTm) -> *mut LibcTm;
+    fn mktime(tm: *mut LibcTm) -> std::ffi::c_long;
 }
 
 /// Converts a UTC epoch millisecond timestamp into a wall-clock-shifted millisecond value
@@ -154,14 +154,16 @@ unsafe extern "C" {
 pub(crate) fn local_wall_clock_ms(utc_ms: i64) -> i64 {
     #[cfg(unix)]
     {
-        let secs = utc_ms.div_euclid(1000);
-        let mut tm = LibcTm {
-            tm_sec: 0, tm_min: 0, tm_hour: 0, tm_mday: 0, tm_mon: 0, tm_year: 0,
-            tm_wday: 0, tm_yday: 0, tm_isdst: 0, tm_gmtoff: 0, tm_zone: std::ptr::null(),
-        };
-        let ptr = unsafe { localtime_r(&secs, &mut tm) };
-        if !ptr.is_null() {
-            return utc_ms + (tm.tm_gmtoff as i64) * 1000;
+        #[allow(irrefutable_let_patterns)]
+        if let Ok(secs) = std::ffi::c_long::try_from(utc_ms.div_euclid(1000)) {
+            let mut tm = LibcTm {
+                tm_sec: 0, tm_min: 0, tm_hour: 0, tm_mday: 0, tm_mon: 0, tm_year: 0,
+                tm_wday: 0, tm_yday: 0, tm_isdst: 0, tm_gmtoff: 0, tm_zone: std::ptr::null(),
+            };
+            let ptr = unsafe { localtime_r(&secs, &mut tm) };
+            if !ptr.is_null() {
+                return utc_ms + (tm.tm_gmtoff as i64) * 1000;
+            }
         }
     }
     utc_ms
@@ -202,7 +204,7 @@ pub(crate) fn local_reminder_moment_ms(date: &str, time: Option<&str>) -> Option
             tm_gmtoff: 0,
             tm_zone: std::ptr::null(),
         };
-        let secs = unsafe { mktime(&mut tm) };
+        let secs = unsafe { mktime(&mut tm) } as i64;
         if secs != -1 {
             return Some(secs * 1000);
         }

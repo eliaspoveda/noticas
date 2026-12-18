@@ -16,6 +16,22 @@ use crate::sync::{
     export_backup_impl, image_usage_impl, share_action_impl, sync_board_impl, sync_impl,
     sync_maintenance_impl,
 };
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use zeroize::Zeroizing;
+
+unsafe fn jni_str(env: JniEnv, f: impl FnOnce() -> String) -> JString {
+    match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(s) => make_jstring(env, &s),
+        Err(_) => make_jstring(env, r#"{"ok":false,"error":"Internal error."}"#),
+    }
+}
+
+unsafe fn jni_bytes(env: JniEnv, f: impl FnOnce() -> Vec<u8>) -> JByteArray {
+    match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(b) => make_jbytes(env, &b),
+        Err(_) => make_jbytes(env, &[]),
+    }
+}
 
 // ============================================================================
 // JNI C-ABI Exports (com.grupico.noticas.NoticasCore)
@@ -28,8 +44,10 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeOpenLoc
     storage_dir: JString,
     demo_mode: JBoolean,
 ) -> JString {
-    let dir = read_jstring(env, storage_dir);
-    make_jstring(env, &open_local_impl(&dir, demo_mode != 0))
+    jni_str(env, || {
+        let dir = read_jstring(env, storage_dir);
+        open_local_impl(&dir, demo_mode != 0)
+    })
 }
 
 #[no_mangle]
@@ -40,9 +58,11 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeTransit
     action_json: JString,
     now_ms: JLong,
 ) -> JString {
-    let dir = read_jstring(env, storage_dir);
-    let act = read_jstring(env, action_json);
-    make_jstring(env, &transition_impl(&dir, &act, now_ms))
+    jni_str(env, || {
+        let dir = read_jstring(env, storage_dir);
+        let act = read_jstring(env, action_json);
+        transition_impl(&dir, &act, now_ms)
+    })
 }
 
 #[no_mangle]
@@ -54,10 +74,12 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeApplyRe
     task_id: JString,
     now_ms: JLong,
 ) -> JString {
-    let dir = read_jstring(env, storage_dir);
-    let kind = read_jstring(env, action_type);
-    let tid = read_jstring(env, task_id);
-    make_jstring(env, &apply_reminder_action_impl(&dir, &kind, &tid, now_ms))
+    jni_str(env, || {
+        let dir = read_jstring(env, storage_dir);
+        let kind = read_jstring(env, action_type);
+        let tid = read_jstring(env, task_id);
+        apply_reminder_action_impl(&dir, &kind, &tid, now_ms)
+    })
 }
 
 #[no_mangle]
@@ -67,9 +89,11 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeSearch(
     storage_dir: JString,
     query: JString,
 ) -> JString {
-    let dir = read_jstring(env, storage_dir);
-    let q = read_jstring(env, query);
-    make_jstring(env, &search_impl(&dir, &q))
+    jni_str(env, || {
+        let dir = read_jstring(env, storage_dir);
+        let q = read_jstring(env, query);
+        search_impl(&dir, &q)
+    })
 }
 
 #[no_mangle]
@@ -83,12 +107,14 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeIngestS
     images_json: JString,
     now_ms: JLong,
 ) -> JString {
-    let dir = read_jstring(env, storage_dir);
-    let lid = read_jstring(env, list_id);
-    let sub = read_jstring(env, subject);
-    let body = read_jstring(env, text);
-    let imgs = read_jstring(env, images_json);
-    make_jstring(env, &ingest_share_impl(&dir, &lid, &sub, &body, &imgs, now_ms))
+    jni_str(env, || {
+        let dir = read_jstring(env, storage_dir);
+        let lid = read_jstring(env, list_id);
+        let sub = read_jstring(env, subject);
+        let body = read_jstring(env, text);
+        let imgs = read_jstring(env, images_json);
+        ingest_share_impl(&dir, &lid, &sub, &body, &imgs, now_ms)
+    })
 }
 
 #[no_mangle]
@@ -101,12 +127,14 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeSignIn(
     email: JString,
     password: JString,
 ) -> JString {
-    let dir = read_jstring(env, storage_dir);
-    let url = read_jstring(env, supabase_url);
-    let pk = read_jstring(env, pub_key);
-    let em = read_jstring(env, email);
-    let pw = read_jstring(env, password);
-    make_jstring(env, &sign_in_impl(&dir, &url, &pk, &em, &pw))
+    jni_str(env, || {
+        let dir = read_jstring(env, storage_dir);
+        let url = read_jstring(env, supabase_url);
+        let pk = read_jstring(env, pub_key);
+        let em = read_jstring(env, email);
+        let pw = Zeroizing::new(read_jstring(env, password));
+        sign_in_impl(&dir, &url, &pk, &em, &pw)
+    })
 }
 
 #[no_mangle]
@@ -119,12 +147,14 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeSignUp(
     email: JString,
     password: JString,
 ) -> JString {
-    let dir = read_jstring(env, storage_dir);
-    let url = read_jstring(env, supabase_url);
-    let pk = read_jstring(env, pub_key);
-    let em = read_jstring(env, email);
-    let pw = read_jstring(env, password);
-    make_jstring(env, &sign_up_impl(&dir, &url, &pk, &em, &pw))
+    jni_str(env, || {
+        let dir = read_jstring(env, storage_dir);
+        let url = read_jstring(env, supabase_url);
+        let pk = read_jstring(env, pub_key);
+        let em = read_jstring(env, email);
+        let pw = Zeroizing::new(read_jstring(env, password));
+        sign_up_impl(&dir, &url, &pk, &em, &pw)
+    })
 }
 
 #[no_mangle]
@@ -136,11 +166,13 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeAuthSte
     pub_key: JString,
     step_json: JString,
 ) -> JString {
-    let dir = read_jstring(env, storage_dir);
-    let url = read_jstring(env, supabase_url);
-    let pk = read_jstring(env, pub_key);
-    let step = read_jstring(env, step_json);
-    make_jstring(env, &auth_step_impl(&dir, &url, &pk, &step))
+    jni_str(env, || {
+        let dir = read_jstring(env, storage_dir);
+        let url = read_jstring(env, supabase_url);
+        let pk = read_jstring(env, pub_key);
+        let step = Zeroizing::new(read_jstring(env, step_json));
+        auth_step_impl(&dir, &url, &pk, &step)
+    })
 }
 
 #[no_mangle]
@@ -151,10 +183,12 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeSignOut
     supabase_url: JString,
     pub_key: JString,
 ) -> JString {
-    let dir = read_jstring(env, storage_dir);
-    let url = read_jstring(env, supabase_url);
-    let pk = read_jstring(env, pub_key);
-    make_jstring(env, &sign_out_impl(&dir, &url, &pk))
+    jni_str(env, || {
+        let dir = read_jstring(env, storage_dir);
+        let url = read_jstring(env, supabase_url);
+        let pk = read_jstring(env, pub_key);
+        sign_out_impl(&dir, &url, &pk)
+    })
 }
 
 #[no_mangle]
@@ -165,10 +199,12 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeSync(
     supabase_url: JString,
     pub_key: JString,
 ) -> JString {
-    let dir = read_jstring(env, storage_dir);
-    let url = read_jstring(env, supabase_url);
-    let pk = read_jstring(env, pub_key);
-    make_jstring(env, &sync_impl(&dir, &url, &pk))
+    jni_str(env, || {
+        let dir = read_jstring(env, storage_dir);
+        let url = read_jstring(env, supabase_url);
+        let pk = read_jstring(env, pub_key);
+        sync_impl(&dir, &url, &pk)
+    })
 }
 
 #[no_mangle]
@@ -179,10 +215,12 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeSyncBoa
     supabase_url: JString,
     pub_key: JString,
 ) -> JString {
-    let dir = read_jstring(env, storage_dir);
-    let url = read_jstring(env, supabase_url);
-    let pk = read_jstring(env, pub_key);
-    make_jstring(env, &sync_board_impl(&dir, &url, &pk))
+    jni_str(env, || {
+        let dir = read_jstring(env, storage_dir);
+        let url = read_jstring(env, supabase_url);
+        let pk = read_jstring(env, pub_key);
+        sync_board_impl(&dir, &url, &pk)
+    })
 }
 
 #[no_mangle]
@@ -193,10 +231,12 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeSyncMai
     supabase_url: JString,
     pub_key: JString,
 ) -> JString {
-    let dir = read_jstring(env, storage_dir);
-    let url = read_jstring(env, supabase_url);
-    let pk = read_jstring(env, pub_key);
-    make_jstring(env, &sync_maintenance_impl(&dir, &url, &pk))
+    jni_str(env, || {
+        let dir = read_jstring(env, storage_dir);
+        let url = read_jstring(env, supabase_url);
+        let pk = read_jstring(env, pub_key);
+        sync_maintenance_impl(&dir, &url, &pk)
+    })
 }
 
 #[no_mangle]
@@ -207,10 +247,12 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeImageUs
     supabase_url: JString,
     pub_key: JString,
 ) -> JString {
-    let dir = read_jstring(env, storage_dir);
-    let url = read_jstring(env, supabase_url);
-    let pk = read_jstring(env, pub_key);
-    make_jstring(env, &image_usage_impl(&dir, &url, &pk))
+    jni_str(env, || {
+        let dir = read_jstring(env, storage_dir);
+        let url = read_jstring(env, supabase_url);
+        let pk = read_jstring(env, pub_key);
+        image_usage_impl(&dir, &url, &pk)
+    })
 }
 
 #[no_mangle]
@@ -221,10 +263,12 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeGenerat
     supabase_url: JString,
     pub_key: JString,
 ) -> JString {
-    let dir = read_jstring(env, storage_dir);
-    let url = read_jstring(env, supabase_url);
-    let pk = read_jstring(env, pub_key);
-    make_jstring(env, &generate_recovery_code_impl(&dir, &url, &pk))
+    jni_str(env, || {
+        let dir = read_jstring(env, storage_dir);
+        let url = read_jstring(env, supabase_url);
+        let pk = read_jstring(env, pub_key);
+        generate_recovery_code_impl(&dir, &url, &pk)
+    })
 }
 
 #[no_mangle]
@@ -236,11 +280,13 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeShareAc
     pub_key: JString,
     action_json: JString,
 ) -> JString {
-    let dir = read_jstring(env, storage_dir);
-    let url = read_jstring(env, supabase_url);
-    let pk = read_jstring(env, pub_key);
-    let act = read_jstring(env, action_json);
-    make_jstring(env, &share_action_impl(&dir, &url, &pk, &act))
+    jni_str(env, || {
+        let dir = read_jstring(env, storage_dir);
+        let url = read_jstring(env, supabase_url);
+        let pk = read_jstring(env, pub_key);
+        let act = read_jstring(env, action_json);
+        share_action_impl(&dir, &url, &pk, &act)
+    })
 }
 
 #[no_mangle]
@@ -252,9 +298,11 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeStoreIm
     width: JInt,
     height: JInt,
 ) -> JString {
-    let dir = read_jstring(env, storage_dir);
-    let bytes = read_jbytes(env, jpeg_bytes);
-    make_jstring(env, &store_image_impl(&dir, &bytes, width, height))
+    jni_str(env, || {
+        let dir = read_jstring(env, storage_dir);
+        let bytes = read_jbytes(env, jpeg_bytes);
+        store_image_impl(&dir, &bytes, width, height)
+    })
 }
 
 #[no_mangle]
@@ -270,11 +318,13 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeAttachI
     height: JInt,
     now_ms: JLong,
 ) -> JString {
-    let _ = (supabase_url, pub_key);
-    let dir = read_jstring(env, storage_dir);
-    let tid = read_jstring(env, task_id);
-    let bytes = read_jbytes(env, jpeg_bytes);
-    make_jstring(env, &attach_image_impl(&dir, &tid, &bytes, width, height, now_ms))
+    jni_str(env, || {
+        let _ = (supabase_url, pub_key);
+        let dir = read_jstring(env, storage_dir);
+        let tid = read_jstring(env, task_id);
+        let bytes = read_jbytes(env, jpeg_bytes);
+        attach_image_impl(&dir, &tid, &bytes, width, height, now_ms)
+    })
 }
 
 #[no_mangle]
@@ -287,13 +337,14 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeLoadIma
     list_shared_id: JString,
     image_ref_json: JString,
 ) -> JByteArray {
-    let dir = read_jstring(env, storage_dir);
-    let url = read_jstring(env, supabase_url);
-    let pk = read_jstring(env, pub_key);
-    let sid = read_jstring(env, list_shared_id);
-    let iref = read_jstring(env, image_ref_json);
-    let out = load_image_impl(&dir, &url, &pk, &sid, &iref);
-    make_jbytes(env, &out)
+    jni_bytes(env, || {
+        let dir = read_jstring(env, storage_dir);
+        let url = read_jstring(env, supabase_url);
+        let pk = read_jstring(env, pub_key);
+        let sid = read_jstring(env, list_shared_id);
+        let iref = read_jstring(env, image_ref_json);
+        load_image_impl(&dir, &url, &pk, &sid, &iref)
+    })
 }
 
 #[no_mangle]
@@ -305,12 +356,13 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeExportB
     pub_key: JString,
     format: JString,
 ) -> JByteArray {
-    let dir = read_jstring(env, storage_dir);
-    let url = read_jstring(env, supabase_url);
-    let pk = read_jstring(env, pub_key);
-    let fmt = read_jstring(env, format);
-    let out = export_backup_impl(&dir, &url, &pk, &fmt);
-    make_jbytes(env, &out)
+    jni_bytes(env, || {
+        let dir = read_jstring(env, storage_dir);
+        let url = read_jstring(env, supabase_url);
+        let pk = read_jstring(env, pub_key);
+        let fmt = read_jstring(env, format);
+        export_backup_impl(&dir, &url, &pk, &fmt)
+    })
 }
 
 #[no_mangle]
@@ -320,9 +372,11 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeImportB
     storage_dir: JString,
     backup_bytes: JByteArray,
 ) -> JString {
-    let dir = read_jstring(env, storage_dir);
-    let bytes = read_jbytes(env, backup_bytes);
-    make_jstring(env, &import_backup_impl(&dir, &bytes))
+    jni_str(env, || {
+        let dir = read_jstring(env, storage_dir);
+        let bytes = read_jbytes(env, backup_bytes);
+        import_backup_impl(&dir, &bytes)
+    })
 }
 
 #[no_mangle]
@@ -332,9 +386,11 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeImportG
     storage_dir: JString,
     file_bytes: JByteArray,
 ) -> JString {
-    let dir = read_jstring(env, storage_dir);
-    let bytes = read_jbytes(env, file_bytes);
-    make_jstring(env, &import_google_tasks_impl(&dir, &bytes))
+    jni_str(env, || {
+        let dir = read_jstring(env, storage_dir);
+        let bytes = read_jbytes(env, file_bytes);
+        import_google_tasks_impl(&dir, &bytes)
+    })
 }
 
 #[no_mangle]
@@ -345,9 +401,11 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeImportG
     file_bytes: JByteArray,
     tz_offset_minutes: JInt,
 ) -> JString {
-    let dir = read_jstring(env, storage_dir);
-    let bytes = read_jbytes(env, file_bytes);
-    make_jstring(env, &import_google_tasks_with_tz_impl(&dir, &bytes, tz_offset_minutes))
+    jni_str(env, || {
+        let dir = read_jstring(env, storage_dir);
+        let bytes = read_jbytes(env, file_bytes);
+        import_google_tasks_with_tz_impl(&dir, &bytes, tz_offset_minutes)
+    })
 }
 
 #[no_mangle]
@@ -358,9 +416,11 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativePlanGoo
     file_bytes: JByteArray,
     tz_offset_minutes: JInt,
 ) -> JString {
-    let dir = read_jstring(env, storage_dir);
-    let bytes = read_jbytes(env, file_bytes);
-    make_jstring(env, &plan_google_tasks_impl(&dir, &bytes, tz_offset_minutes))
+    jni_str(env, || {
+        let dir = read_jstring(env, storage_dir);
+        let bytes = read_jbytes(env, file_bytes);
+        plan_google_tasks_impl(&dir, &bytes, tz_offset_minutes)
+    })
 }
 
 #[no_mangle]
@@ -369,7 +429,8 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeBackupS
     _cls: JClass,
     backup_bytes: JByteArray,
 ) -> JString {
-    let bytes = read_jbytes(env, backup_bytes);
-    make_jstring(env, &backup_summary_impl(&bytes))
+    jni_str(env, || {
+        let bytes = read_jbytes(env, backup_bytes);
+        backup_summary_impl(&bytes)
+    })
 }
-

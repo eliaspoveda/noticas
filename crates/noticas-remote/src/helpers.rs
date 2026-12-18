@@ -250,6 +250,11 @@ pub fn open_member_list_grant(
     grant: &ListGrantOpen<'_>,
     auto_accept: bool,
 ) -> Option<(Zeroizing<[u8; 32]>, i64, String)> {
+    if !noticas_core::crypto::is_uuid_lower(grant.list_id)
+        || !noticas_core::crypto::is_uuid_lower(member.user_id)
+    {
+        return None;
+    }
     let grant_q = format!(
         "/rest/v1/noticas_list_members?list_id=eq.{}&user_id=eq.{}&select=list_id,user_id,epoch,role,wrapped_key,signature,accepted_at",
         grant.list_id, member.user_id
@@ -274,6 +279,11 @@ pub fn open_member_category_grant(
     grant: &CategoryGrantOpen<'_>,
     auto_accept: bool,
 ) -> Option<(Zeroizing<[u8; 32]>, i64, String)> {
+    if !noticas_core::crypto::is_uuid_lower(grant.category_id)
+        || !noticas_core::crypto::is_uuid_lower(member.user_id)
+    {
+        return None;
+    }
     let mrow_q = format!(
         "/rest/v1/noticas_category_members?category_id=eq.{}&user_id=eq.{}&select=category_id,user_id,epoch,role,wrapped_key,signature,accepted_at",
         grant.category_id, member.user_id

@@ -869,7 +869,7 @@ pub(super) fn rotate_shared_category_key(
             if lep >= next_epoch {
                 break;
             }
-            let Ok((raw_l, dgen)) = decrypt_shared_list(&old_k, &lid, lrev, lep, lct, 1) else {
+            let Ok((raw_l, dgen)) = decrypt_shared_list(&old_k, &lid, lrev, lep, lct, cur_epoch) else {
                 break;
             };
             let Ok(clean_l) = read_shared_list(&raw_l, now) else {

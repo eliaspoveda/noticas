@@ -36,7 +36,7 @@ fn spawn_mock_server(email: &str, password: &str) -> (String, Arc<Mutex<MockStat
     });
     let state = Arc::new(Mutex::new(MockState {
         email: email.to_string(),
-        credential: derived.credential,
+        credential: derived.credential.clone(),
         user,
         workspace_row: None,
     }));

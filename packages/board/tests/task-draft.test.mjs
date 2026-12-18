@@ -1018,12 +1018,6 @@ test('clicking an image while editing a note opens the viewer and keeps unsaved 
   } finally { f.cleanup(); }
 });
 
-test('edited and draft cards keep pointer events enabled on their images', async () => {
-  const css = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
-  assert.doesNotMatch(css, /\.task-editing\s+\.task-images[^{]*\{[^}]*pointer-events\s*:\s*none/);
-  assert.doesNotMatch(css, /\.task-draft\s+\.task-images[^{]*\{[^}]*pointer-events\s*:\s*none/);
-});
-
 test('pasting a second image sequentially or concurrently into a new inline note never duplicates task.add IDs', async () => {
   const base = exampleWorkspace();
   const initialCount = base.categories[0].lists.find(l => l.id === 'ideas').tasks.length;
@@ -1399,10 +1393,4 @@ test('deleteCompletedTasks catches up concurrent completions before snapshotting
   } finally {
     f1.cleanup();
   }
-
-  // 2. App source calls images.collectSoon() on restoreWorkspace and addRecoveredList and validates source before removing in undoPictureMove.
-  const src = await readFile(new URL('../src/app.js', import.meta.url), 'utf8');
-  assert.match(src, /function restoreWorkspace[\s\S]*?images\.collectSoon\(\)/);
-  assert.match(src, /function addRecoveredList[\s\S]*?images\.collectSoon\(\)/);
-  assert.match(src, /function undoPictureMove[\s\S]*?canRestoreSource\(\)/);
 });

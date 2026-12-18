@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { transition as act, validateState, nextReminder, reminderMoment, isReminder } from '../src/core.js';
 import { formatDay, formatReminder } from '../src/reminder-format.js';
+import { takeReminderActions } from '../src/reminder-alerts.js';
 import { blankStarter } from './fixtures.mjs';
 import { mergeWorkspace } from '../../core/src/workspace-merge.js';
 
@@ -253,4 +254,25 @@ test('reopening a completed repeating task never deletes a next occurrence whose
     const cleared = act(state, { type: 'task.reminder', listId, taskId: 'task-2', reminder: null });
     assert.ok(has(reopen(cleared, listId), 'task-2'), 'next occurrence with cleared reminder must not be deleted');
   }
+});
+
+test('a tab takes each press on a reminder once, and one it could not apply goes back for the next try', async t => {
+  const entries = [{ key: 'a', type: 'done' }, { key: 'b', type: 'later' }];
+  const store = new Map(entries.map(action => [`https://noticas.test/reminder-actions/${action.key}`, JSON.stringify(action)]));
+  const cache = {
+    keys: async () => [...store.keys()],
+    match: async url => (store.has(url) ? new Response(store.get(url)) : undefined),
+    delete: async url => store.delete(url),
+    put: async (url, response) => { store.set(url, await response.text()); },
+  };
+  globalThis.caches = /** @type {any} */ ({ has: async () => true, open: async () => cache });
+  t.after(() => { delete globalThis.caches; });
+  const applied = [];
+  // The first try can apply only 'a', as while an edit stays open; the next takes 'b' and nothing else.
+  await Promise.all([
+    takeReminderActions(actions => { applied.push(...actions.map(action => action.key)); return ['a']; }),
+    takeReminderActions(actions => { applied.push(...actions.map(action => `again-${action.key}`)); return actions.map(action => action.key); }),
+  ]);
+  assert.deepEqual(applied, ['a', 'b', 'again-b']);
+  assert.equal(store.size, 0);
 });

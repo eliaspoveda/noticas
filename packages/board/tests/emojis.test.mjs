@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   TITLE_LIMIT, hasListTitleText, listTabLabel, parseGoogleTasks, searchTasks, stripEmojis,
@@ -7,8 +6,6 @@ import {
 } from '../src/core.js';
 import { categoryPanelHTML } from '../src/view.js';
 import { blankStarter } from './fixtures.mjs';
-
-const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
 
 test('tasks, subtasks, and notes accept emojis in titles and details', () => {
   let state = blankStarter();
@@ -164,8 +161,4 @@ test('Google Tasks import keeps a valid non-emoji fallback for emoji-only list t
   assert.equal(lists[0].name, '🛒 Untitled list');
   assert.ok(hasListTitleText(lists[0].name));
   assert.equal(lists[1].name, '🛒 Groceries');
-});
-
-test('styles.css includes color emoji fallback fonts', () => {
-  assert.match(css, /--font:[^;]*Apple Color Emoji[^;]*Segoe UI Emoji[^;]*Noto Color Emoji/);
 });

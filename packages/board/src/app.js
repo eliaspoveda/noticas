@@ -2218,10 +2218,12 @@ function revealCategoryTab(tabs, scrollTop) {
   }
   const tab = tabs.querySelector('.category-tab[aria-selected="true"]');
   if (!tab) return;
+  // Clear of the fades at the strip's ends, which its scroll padding covers.
+  const fade = parseFloat(getComputedStyle(tabs).scrollPaddingBlockEnd) || 0;
   const strip = tabs.getBoundingClientRect();
   const rect = tab.getBoundingClientRect();
-  if (rect.bottom > strip.bottom) tabs.scrollTop += rect.bottom - strip.bottom;
-  else if (rect.top < strip.top) tabs.scrollTop -= strip.top - rect.top;
+  if (rect.bottom > strip.bottom - fade) tabs.scrollTop += rect.bottom - strip.bottom + fade;
+  else if (rect.top < strip.top + fade) tabs.scrollTop -= strip.top + fade - rect.top;
 }
 
 function syncSidebar() {
@@ -2231,12 +2233,13 @@ function syncSidebar() {
     if (collapsed) tab.dataset.tooltip = tab.querySelector('.category-name').dataset.label;
     else delete tab.dataset.tooltip;
   }
-  // New category shows its name beside its plus; collapsed, the plus names itself the way the tabs do. Its name
-  // stays its accessible name either way.
-  const add = document.querySelector('#desktop-category-add');
-  if (add) {
-    if (collapsed) add.dataset.tooltip = t.newCategory;
-    else delete add.dataset.tooltip;
+  // New category and Archived show their names beside their icons; collapsed, the icons name themselves the way the
+  // tabs do. Their accessible names stay the same either way.
+  for (const [selector, name] of [['#desktop-category-add', t.newCategory], ['#desktop-category-archived', t.archivedCategories]]) {
+    const row = document.querySelector(selector);
+    if (!row) continue;
+    if (collapsed) row.dataset.tooltip = name;
+    else delete row.dataset.tooltip;
   }
 }
 

@@ -131,6 +131,9 @@
      theme's text contrast sets how far that is, so themes whose text is stronger or softer than most set
      --theme-quiet-strength. */
   --quiet-icon:color-mix(in srgb,var(--theme-foreground) var(--theme-quiet-strength,52%),var(--theme-background));
+  /* Quiet text, the names at the sidebar's foot, sits between the two: the least that keeps 4.5:1 against the page in
+     every theme. */
+  --quiet-text:color-mix(in srgb,var(--subtle) 70%,var(--quiet-icon));
   --hover-highlight:color-mix(in srgb,var(--theme-foreground) 10%,transparent);
   /* Themes set readable versions only where they need them; resetting them here keeps a previewed theme from
      inheriting the shown theme's. */
@@ -697,14 +700,14 @@ a { color:inherit; text-underline-offset:3px }
   display:flex; flex:none; flex-direction:column; gap:var(--space-1); width:150px; padding:var(--space-2-5);
   background:var(--paper); box-shadow:inset -1px 0 var(--panel-line)
 }
-.landing-demo-tabs { display:flex; flex:1; flex-direction:column; gap:var(--space-0-5); padding-block-start:var(--space-2-5) }
+.landing-demo-tabs { display:flex; flex:1; flex-direction:column; gap:var(--space-0-5) }
 .landing-demo-tab,.landing-demo-tool {
   display:grid; grid-template-columns:20px minmax(0,1fr); align-items:center; column-gap:var(--space-2-5);
   min-height:var(--control-md); padding-inline:var(--space-2-5); color:var(--ink); font-size:var(--text-md); white-space:nowrap
 }
 .landing-demo-tab svg,.landing-demo-tool svg { width:18px; height:18px; justify-self:center }
 .landing-demo-tab>span,.landing-demo-tool>span { overflow:hidden; text-overflow:ellipsis }
-.landing-demo-tool { color:var(--muted) }
+.landing-demo-tool { color:var(--quiet-text) }
 /* The open category takes the theme's selection colour, and a row a task is held over the hover tint, so it never
    reads as the open category; once that category opens, its row blinks the tint twice, as on the real board. */
 .landing-demo-tab { transition:background-color var(--duration-fast) ease-out }
@@ -959,8 +962,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   display:flex; min-width:0; max-width:100%; align-items:center; gap:var(--action-gap)
 }
 .category-actions>button { flex-shrink:0 }
-/* Search comes before the categories in the page, but where the tabs or the picker run across the top, it stays after
-   them, beside the account. */
+/* Search comes after the categories and before the account, in the page as on screen: at the foot of the sidebar, or at
+   the end of the bar where the tabs or the picker run across the top. */
 .category-actions,.category-navigation>[data-action="settings"] { order:1 }
 :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"]) { width:var(--control-lg); min-width:var(--control-lg); height:var(--control-lg) }
 /* The initial scales with the square, and is trimmed to its cap height so it sits in the true middle
@@ -4282,8 +4285,13 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
    edge, which gives the lists the screen's full height. Collapsed, it keeps the category icons, as the phone's bar
    does, and names each in a tooltip. */
 .sidebar-resize { display:none }
+@property --category-fade-top { syntax:'<length>'; inherits:false; initial-value:0px }
+@property --category-fade-bottom { syntax:'<length>'; inherits:false; initial-value:0px }
+@keyframes category-fade-top { from { --category-fade-top:0px } to { --category-fade-top:var(--category-fade-size) } }
+@keyframes category-fade-bottom { from { --category-fade-bottom:var(--category-fade-size) } to { --category-fade-bottom:0px } }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) {
   :root:not([data-platform="android"]) {
+    --category-fade-size:32px;
     /* The width someone dragged the sidebar's edge to (sidebar.js), held to a third of the window so the lists keep
        most of a narrow one. */
     --sidebar-width:min(var(--sidebar-chosen-width,170px),100vw / 3);
@@ -4337,57 +4345,34 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   /* Tooltips for the sidebar's controls open to its right (tooltips.js reads this). */
   :root:not([data-platform="android"]) .topbar { --tooltip-side:end }
   /* The sidebar opens with the categories, level with the lists' titles: the first is a 40px row centred in their 60px
-     header. Below the last one come Search, which looks through every category, and New category, both as quiet rows
-     that show only their icons until pointed at. The empty row after them keeps Archived and Settings at the bottom;
-     when the categories don't fit, it gives way first and then the categories scroll. Collapsed, the same column
-     shows only icons. Its edge (sidebar-resize.js) and a double-click on its empty space collapse and open it. */
+     header. New category follows the last one, where the new category will be. What serves every category, Search,
+     Archived and Settings, rests at the bottom, so it stays put as categories come and go: the empty row above it gives
+     way first when the categories don't fit, and then the categories scroll. Collapsed, the same column shows only
+     icons. Its edge (sidebar-resize.js) and a double-click on its empty space collapse and open it. */
   :root:not([data-platform="android"]) .category-navigation {
     flex:1; min-height:0; display:grid; align-items:center; gap:0; container-type:inline-size;
-    grid-template:"tabs" minmax(0,auto) "search" auto "add" auto "." 1fr "archived" auto "settings" auto / minmax(0,1fr)
+    grid-template:"tabs" minmax(0,auto) "add" auto "." 1fr "search" auto "archived" auto "settings" auto / minmax(0,1fr)
   }
-  /* Archived sits just above Settings, a row like New category's: as quiet, its name shown the same way. */
-  :root:not([data-platform="android"]) .category-navigation>.category-archived-row { grid-area:archived; display:flex }
   :root:not([data-platform="android"]) :is(.category-actions,.desktop-category-navigation) { display:contents }
-  /* Search is a row like New category's, its lens in the icons' column and its name beside it, shown as New
-     category's is; collapsed, it names itself in a tooltip instead. */
-  :root:not([data-platform="android"]) .topbar .category-actions>[data-action="search"] {
-    grid-area:search; justify-self:stretch; display:grid; grid-template-columns:var(--sidebar-control-size) minmax(0,1fr);
-    align-items:center; justify-items:start; width:auto; min-width:0; height:var(--sidebar-control-size);
-    margin-block-start:var(--space-0-5); padding:0; gap:0; text-align:start
-  }
-  :root:not([data-platform="android"]) .topbar .category-actions>[data-action="search"]>svg { width:18px; height:18px; justify-self:center }
-  :root:not([data-platform="android"]) .topbar .category-actions>[data-action="search"]>span {
-    position:static; width:auto; height:auto; margin:0; clip:auto; max-width:100%; padding-inline-end:var(--space-2-5);
-    overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--text-md); font-weight:500;
-    translate:0 1px; opacity:0
-  }
-  :root:not([data-platform="android"]) .topbar .category-actions>[data-action="search"]::after { width:auto; height:auto; margin:0 }
-  :root.mouse-hover:not([data-platform="android"]):not([data-sidebar="collapsed"]) .topbar .category-actions>[data-action="search"]:hover>span,
-  :root:not([data-platform="android"]):not([data-sidebar="collapsed"]) .topbar .category-actions>[data-action="search"]:is([data-pointer-over],:focus-visible,[aria-expanded="true"])>span {
-    opacity:1
-  }
-  :root:not([data-platform="android"]):not([data-sidebar="collapsed"]) .topbar .category-actions>[data-action="search"] { --tooltip:none }
-  :root:not([data-platform="android"]) .category-navigation>[data-action="settings"] {
-    grid-area:settings; justify-self:start; margin-block-start:var(--space-1); width:var(--control-md); min-width:var(--control-md); height:var(--control-md)
-  }
-  /* Settings is a row like the categories: the icon keeps its place in the first 40px and the name follows,
-     narrowing away and fading as the sidebar collapses. Its hover fills the row. */
-  :root:not([data-platform="android"]) .topbar .category-navigation>[data-action="settings"] {
+  :root:not([data-platform="android"]) .category-navigation>.category-archived-row { grid-area:archived; display:flex; margin-block-start:var(--space-0-5) }
+  /* Search and Settings are rows like the categories: the icon keeps its place in the first 40px and the name follows,
+     narrowing away and fading as the sidebar collapses, where a tooltip names the icon instead. Their hover fills the
+     row. */
+  :root:not([data-platform="android"]) .topbar :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"]) {
     justify-self:stretch; display:grid; grid-template-columns:var(--sidebar-control-size) minmax(0,1fr);
-    align-items:center; justify-items:start; width:auto; min-width:0; gap:0; padding:0; text-align:start
+    align-items:center; justify-items:start; width:auto; min-width:0; height:var(--sidebar-control-size);
+    gap:0; padding:0; text-align:start
   }
-  :root:not([data-platform="android"]) .topbar .category-navigation>[data-action="settings"]>svg {
-    width:18px; height:18px; justify-self:center
-  }
-  :root:not([data-platform="android"]) .topbar .category-navigation>[data-action="settings"]>span {
+  :root:not([data-platform="android"]) .topbar .category-actions>[data-action="search"] { grid-area:search }
+  :root:not([data-platform="android"]) .topbar .category-navigation>[data-action="settings"] { grid-area:settings; margin-block-start:var(--space-0-5) }
+  :root:not([data-platform="android"]) .topbar :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])>svg { width:18px; height:18px; justify-self:center }
+  :root:not([data-platform="android"]) .topbar :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])>span {
     position:static; width:auto; height:auto; margin:0; clip:auto; max-width:100%; padding-inline-end:var(--space-2-5);
-    overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--text-md)
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--text-md); font-weight:500
   }
-  :root:not([data-platform="android"]) .topbar .category-navigation>[data-action="settings"]::after { width:auto; height:auto; margin:0 }
-  :root:not([data-platform="android"]):not([data-sidebar="collapsed"]) .topbar .category-navigation>[data-action="settings"] { --tooltip:none }
-  :root:not([data-platform="android"])[data-sidebar="collapsed"] .topbar .category-navigation>[data-action="settings"]>span {
-    opacity:0
-  }
+  :root:not([data-platform="android"]) .topbar :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])::after { width:auto; height:auto; margin:0 }
+  :root:not([data-platform="android"]):not([data-sidebar="collapsed"]) .topbar :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"]) { --tooltip:none }
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] .topbar :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])>span { opacity:0 }
   :root:not([data-platform="android"]) .category-tabs {
     grid-area:tabs; flex-direction:column; align-self:stretch; min-height:0; margin:calc((60px - var(--sidebar-control-size)) / 2) 0 0; padding:0;
     gap:var(--space-0-5); overflow:hidden auto
@@ -4413,6 +4398,21 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
     }
     :root:not([data-platform="android"]) .category-tabs::-webkit-scrollbar-thumb:active { background-color:var(--scroll-thumb-active) }
   }
+  /* Categories cut off at the top or bottom fade out, as a task's page does, and each fade goes as that end scrolls
+     into view. The scrollbar beside them stays whole. A category reached with the keyboard stops clear of the fades. */
+  @supports (animation-timeline:scroll()) {
+    :root:not([data-platform="android"]) .category-tabs {
+      scroll-padding-block:var(--category-fade-size);
+      mask:linear-gradient(transparent,#000 var(--category-fade-top),#000 calc(100% - var(--category-fade-bottom)),transparent)
+          left / calc(100% - var(--list-scrollbar-width)) 100% no-repeat,
+        linear-gradient(#000,#000) right / var(--list-scrollbar-width) 100% no-repeat;
+      animation:category-fade-top linear both,category-fade-bottom linear both; animation-timeline:scroll(self);
+      animation-range:0 var(--category-fade-size),calc(100% - var(--category-fade-size)) 100%
+    }
+    @media (forced-colors:active) {
+      :root:not([data-platform="android"]) .category-tabs { mask:none }
+    }
+  }
   :root:not([data-platform="android"]) .category-tab-actions { grid-area:add; margin-block:var(--space-0-5) var(--space-4) }
   :root:not([data-platform="android"]) .category-tabs:not(:empty)+.category-tab-actions { padding:0 }
   :root:not([data-platform="android"]) .category-tab { display:flex; text-align:start; max-width:none; min-height:0; font-size:var(--text-md) }
@@ -4424,7 +4424,7 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   }
   /* JetBrains Mono sits high in its line box: centred on the row, a name's capitals and x-height ride about a pixel
      above the middle of the icon beside it, so the names drop by that pixel to line up with the icons. */
-  :root:not([data-platform="android"]) :is(.category-tab-content>.category-name,.topbar .category-navigation>[data-action="settings"]>span) {
+  :root:not([data-platform="android"]) :is(.category-tab-content>.category-name,.topbar :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])>span) {
     translate:0 1px
   }
   /* Collapsing keeps every icon where it was and lets the names narrow away and fade, so nothing jumps while the
@@ -4447,19 +4447,20 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   /* New category is its plus alone, lined up with the categories' icons, so the categories above it lead. Pointed at,
      reached with the keyboard, or with its dialog open, it writes "New category" beside the plus; collapsed, where
      there is no room for that, it names itself in a tooltip instead. */
-  :root:not([data-platform="android"]) .category-add-row .category-name { opacity:0 }
-  :root.mouse-hover:not([data-platform="android"]):not([data-sidebar="collapsed"]) .category-add-row:hover .category-name,
-  :root:not([data-platform="android"]):not([data-sidebar="collapsed"]) :is(.category-add-row[data-pointer-over],.category-add-row:focus-visible,body.category-editor-picker .category-add-row) .category-name {
+  :root:not([data-platform="android"]) #desktop-category-add .category-name,
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-archived-row .category-name { opacity:0 }
+  :root.mouse-hover:not([data-platform="android"]):not([data-sidebar="collapsed"]) #desktop-category-add:hover .category-name,
+  :root:not([data-platform="android"]):not([data-sidebar="collapsed"]) :is(#desktop-category-add[data-pointer-over],#desktop-category-add:focus-visible,body.category-editor-picker #desktop-category-add) .category-name {
     opacity:1
   }
   /* It reads in the quiet colour of the lists' options; pointed at, pressed, or with its dialog open, it lights fully,
-     as the categories do. It keeps its full name for screen readers. Search, the row above it, is as quiet, and lights
-     the same way. */
-  :where(:root:not([data-platform="android"])) .category-add-row,
-  :where(:root:not([data-platform="android"])) .category-actions>[data-action="search"] { color:var(--quiet-icon) }
+     as the categories do. It keeps its full name for screen readers. The rows at the bottom light the same way, and always show
+     their names, so they are only as quiet as text can be read; the categories still stand out above them. */
+  :where(:root:not([data-platform="android"])) .category-add-row { color:var(--quiet-icon) }
+  :where(:root:not([data-platform="android"])) :is(.category-archived-row,.category-actions>[data-action="search"],.category-navigation>[data-action="settings"]) { color:var(--quiet-text) }
 
   /* Search opens beside the sidebar, over the lists, level with its row (task-search.js sets --search-top), and
-     unfolds out of it; the results open downward from there. */
+     unfolds out of it; the results open upward from there, or downward in a window with more room below. */
   :root:not([data-platform="android"]) .task-search {
     position:absolute; inset-inline-start:calc(100% + var(--space-2)); margin:0;
     --search-field-height:44px;
@@ -4505,15 +4506,14 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) and (prefers-reduced-motion:no-preference) {
   :root:not([data-platform="android"]) .topbar { transition:width var(--duration-medium) var(--ease) }
   /* Names fade out as the sidebar starts to narrow and back in once it has nearly opened. */
-  :root:not([data-platform="android"]) :is(.category-tab .category-name,.category-add-row .category-name,.topbar .category-navigation>[data-action="settings"]>span) {
+  :root:not([data-platform="android"]) :is(.category-tab .category-name,.category-add-row .category-name,.topbar :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])>span) {
     transition:opacity var(--duration-fast) var(--ease) calc(var(--duration-medium) - var(--duration-fast))
   }
-  :root:not([data-platform="android"])[data-sidebar="collapsed"] :is(.category-tab .category-name,.category-add-row .category-name,.topbar .category-navigation>[data-action="settings"]>span) {
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] :is(.category-tab .category-name,.category-add-row .category-name,.topbar :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])>span) {
     transition:opacity var(--duration-fast) var(--ease)
   }
-  /* New category's and Search's names fade in and out with the pointer at once, rather than waiting on the sidebar's
-     width. */
-  :root:not([data-platform="android"]):not([data-sidebar="collapsed"]) :is(.category-add-row .category-name,.topbar .category-actions>[data-action="search"]>span) {
+  /* New category's name fades in and out with the pointer at once, rather than waiting on the sidebar's width. */
+  :root:not([data-platform="android"]):not([data-sidebar="collapsed"]) #desktop-category-add .category-name {
     transition:opacity var(--duration-fast) var(--ease)
   }
   /* The field and what it found are one window, which pops in beside the Search row and out again, as menus do, so

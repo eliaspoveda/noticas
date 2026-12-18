@@ -64,8 +64,8 @@ function categoryNavigationHTML(state, cat, loading = false) {
         ${categoryIconHTML(category)}<span class="category-name" data-label="${label}">${label}</span>${archived ? `<span class="sr-only">, ${t.searchArchived}</span>` : ''}
       </span></button>`;
   }).join('');
-  // A row just above Settings opens the archived categories, when there are any. It is as quiet as New category, and
-  // shows its name the same way.
+  // A row between Search and Settings opens the archived categories, when there are any. It is as quiet as they are, and
+  // always shows its name too.
   const archivedRow = archivedCategories(state).length ? `<button type="button" id="desktop-category-archived" class="category-add-row category-archived-row" data-action="category.archived"
       aria-label="${t.archivedCategoriesTitle}" aria-haspopup="dialog"><span class="category-tab-content">${icon('archive')}<span class="category-name" aria-hidden="true">${t.archivedCategories}</span></span></button>` : '';
   const dialogAttrs = 'aria-haspopup="dialog" aria-controls="editor"';
@@ -81,6 +81,14 @@ function categoryNavigationHTML(state, cat, loading = false) {
       <button type="button" id="active-category" ${pickerAttrs}><span class="category-picker-label">
         ${cat ? categoryIconHTML(cat) : ''}<span class="category-name">${e(cat?.name ?? t.categories)}</span>${icon('chevron-down')}
       </span></button>
+    </div>
+    <div class="desktop-category-navigation"${waiting}>
+      <div id="category-tabs" class="category-tabs" role="tablist" aria-label="Categories" aria-orientation="vertical">${tabs}</div>
+      <div class="category-tab-actions">
+        <button type="button" id="desktop-category-add" class="category-add-row" data-action="category.add"
+          aria-label="${t.newCategory}" aria-haspopup="dialog"><span class="category-tab-content">${icon('plus')}<span class="category-name" aria-hidden="true">${t.newCategory}</span></span></button>
+        ${iconButton('category.manage', t.manageCategories, 'edit', 'id="desktop-category-manage" aria-haspopup="dialog"')}
+      </div>
     </div>
     <div class="category-actions">
       ${button('search', t.searchPlaceholder, 'search', 'icon-button', `aria-label="${t.searchTasks}" data-tooltip="${t.searchPlaceholder}" aria-controls="task-search" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"${waiting}`)}
@@ -99,14 +107,6 @@ function categoryNavigationHTML(state, cat, loading = false) {
           </div>
         </div>
       </form>
-    </div>
-    <div class="desktop-category-navigation"${waiting}>
-      <div id="category-tabs" class="category-tabs" role="tablist" aria-label="Categories" aria-orientation="vertical">${tabs}</div>
-      <div class="category-tab-actions">
-        <button type="button" id="desktop-category-add" class="category-add-row" data-action="category.add"
-          aria-label="${t.newCategory}" aria-haspopup="dialog"><span class="category-tab-content">${icon('plus')}<span class="category-name" aria-hidden="true">${t.newCategory}</span></span></button>
-        ${iconButton('category.manage', t.manageCategories, 'edit', 'id="desktop-category-manage" aria-haspopup="dialog"')}
-      </div>
     </div>
     ${archivedRow}
     ${iconButton('settings', t.settings, 'gear', dialogAttrs)}

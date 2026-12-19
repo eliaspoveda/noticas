@@ -278,7 +278,7 @@ export function noteTextHTML(details) {
 export function noteHTML(note, listId) {
   const name = itemName(note);
   const open = `<button type="button" class="task-field-trigger" data-action="note.open" aria-haspopup="dialog" aria-label="${e(p.openNote(name))}"></button>`;
-  // A note that is only images keeps an empty line of text, which holds the control that opens it.
+  // A note that is only images keeps an empty text, laid over them, which holds the control that opens it.
   const text = note.details || !note.title ? `<p class="task-field note-text"><span class="note-text-lines">${noteTextHTML(note.details)}</span>${note.title ? '' : open}</p>` : '';
   return `<article class="task note" data-task="${note.id}" data-list-id="${listId}"
     tabindex="0" aria-label="${e(p.dragNote(name))}" aria-describedby="task-move-help">

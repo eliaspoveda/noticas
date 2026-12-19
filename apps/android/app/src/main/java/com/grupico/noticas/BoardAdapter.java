@@ -1775,7 +1775,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 if (!imgKey.equals(h.boundImageKey)) {
                     h.boundImageKey = imgKey;
                     h.imageSlot.removeAllViews();
-                    h.imageSlot.addView(buildImageStrip(ctx, row.listSharedId, row.images, 66, imgAlpha));
+                    h.imageSlot.addView(buildImageStrip(ctx, row.listSharedId, row.images, 66, imgAlpha, 6));
                 } else if (h.imageSlot.getChildCount() > 0) {
                     h.imageSlot.getChildAt(0).setAlpha(imgAlpha);
                 }
@@ -1868,13 +1868,17 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 h.body.setVisibility(View.GONE);
             }
 
+            // A note that is only images wraps them evenly, with no room above for words.
+            boolean onlyImages = row.images != null && row.images.length() > 0 && row.title.isEmpty() && row.details.isEmpty();
+            int padSide = UiStyle.dp(ctx, 12), padBlock = UiStyle.dp(ctx, onlyImages ? 12 : 16);
+            if (card.getPaddingTop() != padBlock) card.setPadding(padSide, padBlock, padSide, padBlock);
             if (row.images != null && row.images.length() > 0) {
-                String imgKey = row.taskId + "|" + row.listSharedId + "|" + imageIds(row.images) + "|" + palette.card;
+                String imgKey = row.taskId + "|" + row.listSharedId + "|" + imageIds(row.images) + "|" + palette.card + "|" + onlyImages;
                 h.imageSlot.setVisibility(View.VISIBLE);
                 if (!imgKey.equals(h.boundImageKey)) {
                     h.boundImageKey = imgKey;
                     h.imageSlot.removeAllViews();
-                    h.imageSlot.addView(buildImageStrip(ctx, row.listSharedId, row.images, 120, 1f));
+                    h.imageSlot.addView(buildImageStrip(ctx, row.listSharedId, row.images, 120, 1f, onlyImages ? 0 : 6));
                 }
             } else {
                 if (h.boundImageKey != null) {
@@ -1915,7 +1919,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             });
         }
 
-        private View buildImageStrip(Context ctx, String listSharedId, JSONArray images, int heightDp, float alpha) {
+        private View buildImageStrip(Context ctx, String listSharedId, JSONArray images, int heightDp, float alpha, int topDp) {
             int total = images.length();
             // One image keeps its own shape until it would be taller than the crop. It is measured at that height
             // from the start, so the row doesn't settle a frame after it scrolls into view.
@@ -1937,7 +1941,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             strip.setAlpha(alpha);
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, heightDp));
-            slp.topMargin = UiStyle.dp(ctx, 6);
+            slp.topMargin = UiStyle.dp(ctx, topDp);
             strip.setLayoutParams(slp);
 
             int shown = Math.min(total, 3);

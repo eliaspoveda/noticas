@@ -129,13 +129,15 @@ public final class ListTabBarView extends LinearLayout {
         String built = key.toString();
         if (built.equals(builtKey) && !tabViews.isEmpty() && dropTargetId == null && !strip.dragging) {
             int nextActive = Math.max(0, Math.min(selectedIndex, tabViews.size() - 1));
-            if (nextActive != activeIndex) {
+            // While the lists are moving, the tabs follow them (setScrollPosition).
+            if (nextActive != activeIndex && !betweenLists) {
                 activeIndex = nextActive;
                 for (int i = 0; i < tabLabels.size(); i++) {
                     tabLabels.get(i).setTextColor(i == activeIndex ? palette.foreground : palette.muted);
                 }
-                setScrollPosition(activeIndex, 0f);
-                scrollTabIntoView(activeIndex);
+                stripProgress = activeIndex;
+                strip.setIndicatorState(activeIndex, 0f, palette.accent);
+                glideTo(activeIndex, 250);
             }
             return;
         }
@@ -221,7 +223,7 @@ public final class ListTabBarView extends LinearLayout {
         strip.setIndicatorState(activeIndex, 0f, palette.accent);
         invalidate();
         post(() -> {
-            if (!jumpPending) scrollTabIntoView(activeIndex);
+            if (!jumpPending && !betweenLists) glideTo(activeIndex, 250);
         });
     }
 
@@ -233,13 +235,14 @@ public final class ListTabBarView extends LinearLayout {
             tabLabels.get(i).setTextColor(i == activeIndex ? palette.foreground : palette.muted);
         }
         strip.setIndicatorState(index, 0f, palette.accent);
+        stopScrolling();
+        betweenLists = false;
+        stripProgress = index;
         jumpPending = true;
         Runnable place = () -> {
             if (!jumpPending || activeIndex >= tabViews.size()) return;
             jumpPending = false;
-            View tab = tabViews.get(activeIndex);
-            int targetX = tab.getLeft() - (scrollView.getWidth() - tab.getWidth()) / 2;
-            scrollView.scrollTo(Math.max(0, targetX), 0);
+            scrollView.scrollTo(centeredScroll(activeIndex), 0);
         };
         // Before the first frame draws: the new tabs have their places once laid out.
         scrollView.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
@@ -282,7 +285,14 @@ public final class ListTabBarView extends LinearLayout {
         }
     }
 
-    /** Called continuously from horizontal pager scroll to glide the 3dp accent indicator smoothly. */
+    private android.animation.ValueAnimator stripGlide;
+    private boolean betweenLists;
+    private float stripProgress = -1f;
+
+    /**
+     * Called continuously from horizontal pager scroll: the 3dp accent indicator and the strip itself move in step
+     * with the lists, so the next tab reaches the middle just as its list lands (list-navigation.js syncPosition).
+     */
     void setScrollPosition(int position, float offset) {
         // A new category's tabs wait for their first frame in place: the pages' scroll then still reports the old one.
         if (tabViews.isEmpty() || jumpPending) return;
@@ -293,16 +303,50 @@ public final class ListTabBarView extends LinearLayout {
             for (int i = 0; i < tabLabels.size(); i++) {
                 tabLabels.get(i).setTextColor(i == activeIndex ? palette.foreground : palette.muted);
             }
-            scrollTabIntoView(activeIndex);
         }
         strip.setIndicatorState(clamped, offset, palette.accent);
+        betweenLists = offset > 0.001f;
+        // A layout reports the same place again: the strip stays where a finger may have scrolled it.
+        float progress = clamped + offset;
+        if (progress == stripProgress) return;
+        stripProgress = progress;
+        if (stripGlide != null) return;
+        int from = centeredScroll(clamped);
+        int to = centeredScroll(Math.min(clamped + 1, tabViews.size() - 1));
+        scrollView.scrollTo(Math.round(from + (to - from) * offset), 0);
     }
 
-    private void scrollTabIntoView(int index) {
-        if (index < 0 || index >= tabViews.size()) return;
+    /** Where the strip scrolls to show the tab in the middle, or as near as its ends allow. */
+    private int centeredScroll(int index) {
         View tab = tabViews.get(index);
-        int targetX = tab.getLeft() - (scrollView.getWidth() - tab.getWidth()) / 2;
-        scrollView.smoothScrollTo(Math.max(0, targetX), 0);
+        int range = strip.getWidth() + scrollView.getPaddingLeft() + scrollView.getPaddingRight() - scrollView.getWidth();
+        int target = tab.getLeft() - (scrollView.getWidth() - tab.getWidth()) / 2;
+        return Math.max(0, Math.min(target, Math.max(0, range)));
+    }
+
+    /** Brings a tab to the middle over duration ms, easing as the board's glide to a tapped tab's list does. */
+    void glideTo(int index, int duration) {
+        if (index < 0 || index >= tabViews.size()) return;
+        stopScrolling();
+        int from = scrollView.getScrollX(), to = centeredScroll(index);
+        if (from == to) return;
+        stripGlide = android.animation.ValueAnimator.ofInt(from, to);
+        stripGlide.setDuration(duration);
+        stripGlide.setInterpolator(ListSnapHelper.EASE_OUT_CUBIC);
+        stripGlide.addUpdateListener(a -> scrollView.scrollTo((int) a.getAnimatedValue(), 0));
+        stripGlide.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                if (stripGlide == a) stripGlide = null;
+            }
+        });
+        stripGlide.start();
+    }
+
+    /** Stops the strip where it is, for the board or a finger to move it from there. */
+    void stopScrolling() {
+        if (stripGlide != null) stripGlide.cancel();
+        stripGlide = null;
+        scrollView.stopFling();
     }
 
     @Override
@@ -358,6 +402,7 @@ public final class ListTabBarView extends LinearLayout {
         public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
             switch (ev.getActionMasked()) {
                 case android.view.MotionEvent.ACTION_DOWN:
+                    if (stripGlide != null) stripGlide.cancel();
                     cancelHold();
                     dragging = false;
                     moved = false;
@@ -512,6 +557,17 @@ public final class ListTabBarView extends LinearLayout {
                     0, 0, fadeWidth, 0, 0, 0xFF000000, android.graphics.Shader.TileMode.CLAMP);
             // The gradients take away what the strip drew in its own layer, instead of painting over what is behind it.
             fadePaint.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT));
+        }
+
+        /** Ends a fling where it is: the scroll view offers no call for it, but a finger landing on it does that. */
+        void stopFling() {
+            long now = android.os.SystemClock.uptimeMillis();
+            android.view.MotionEvent touch = android.view.MotionEvent.obtain(
+                    now, now, android.view.MotionEvent.ACTION_DOWN, 0, 0, 0);
+            onTouchEvent(touch);
+            touch.setAction(android.view.MotionEvent.ACTION_CANCEL);
+            onTouchEvent(touch);
+            touch.recycle();
         }
 
         // How much of the content shows at an edge `distance` from the end of scrolling: 1 at the end, 0 past 36px.

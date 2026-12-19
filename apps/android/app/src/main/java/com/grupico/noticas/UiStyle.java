@@ -669,7 +669,7 @@ final class UiStyle {
 
     /**
      * The web's pulse kinds as system feedback, as the WebView bridge mapped them: "step" when a swipe or drag crosses
-     * into another list or category, "slot" when dragging moves the other items aside, "pickup" when a held item lifts.
+     * into another list or category, "list", softer, when a swipe lands on another list, "slot" when dragging moves the other items aside, "pickup" when a held item lifts.
      */
     static int haptic(String kind) {
         boolean u = android.os.Build.VERSION.SDK_INT >= 34;
@@ -677,6 +677,7 @@ final class UiStyle {
             case "confirm": return android.view.HapticFeedbackConstants.CONFIRM;
             case "reject": return android.view.HapticFeedbackConstants.REJECT;
             case "pickup": return u ? android.view.HapticFeedbackConstants.DRAG_START : android.view.HapticFeedbackConstants.LONG_PRESS;
+            case "list":
             case "slot": return u ? android.view.HapticFeedbackConstants.SEGMENT_FREQUENT_TICK : android.view.HapticFeedbackConstants.CLOCK_TICK;
             case "step": return u ? android.view.HapticFeedbackConstants.SEGMENT_TICK : android.view.HapticFeedbackConstants.CLOCK_TICK;
             case "threshold": return u ? android.view.HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE : android.view.HapticFeedbackConstants.CONTEXT_CLICK;

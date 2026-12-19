@@ -928,8 +928,13 @@ test('clicking an image while editing a task opens the viewer and keeps the edit
     card.outerHTML = taskHTML(task, f.listId);
     f.list.cards.push(card);
 
-    const title = f.editTitle(card);
+    // The first click on an image opens its task, not the viewer.
+    const { querySelector } = card;
+    card.querySelector = selector => selector === '[data-field="title"]' ? card.fields.title.trigger : querySelector.call(card, selector);
+    await f.click(card.images[1]);
+    assert.equal(f.viewer(), null);
     assert.equal(card.classList.contains('task-editing'), true);
+    const title = card.fields.title.container.input;
     title.value = 'Edited while viewing';
 
     // Clicking the second image opens it in the viewer without ending or saving the edit yet.
@@ -979,8 +984,10 @@ test('clicking an image while editing a note opens the viewer and keeps unsaved 
       return card;
     };
 
+    // The first click on an image opens its note; the next one opens the viewer.
     const card = seedNoteCard('sketch');
-    await f.click(card.openTrigger);
+    await f.click(card.images[0]);
+    assert.equal(f.viewer(), null);
     assert.equal(card.classList.contains('note-editing'), true);
     const details = card.querySelector('[name="details"]');
     details.focus();

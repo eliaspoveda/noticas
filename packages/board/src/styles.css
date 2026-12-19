@@ -4556,13 +4556,13 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 .trash-header button { min-height:var(--control-sm); padding:var(--space-1) var(--space-3); font-size:var(--text-sm) }
 
 /* Images on a note or task. On its card an image is cropped to three lines of a task's title or six lines of a note's
-   text, as long text is cut; a click shows it whole. */
+   text, as long text is cut; a click on it in the opened item shows it whole. */
 .task-images {
   --task-image-height:calc(3 * var(--task-title-line-height));
   display:flex; gap:var(--space-1); margin-block-start:var(--space-1-5,6px); position:relative; z-index:1
 }
 .note .task-images { --task-image-height:calc(6 * var(--task-detail-line-height)) }
-/* A picture on a card shows the pointing hand, as a click opens it; dragging it still moves it. */
+/* A picture on a card shows the pointing hand, as a click opens the card; dragging it still moves it. */
 .task-image {
   position:relative; flex:1 1 0; min-width:0; height:var(--task-image-height); padding:0; border:0; border-radius:0;
   overflow:hidden; background:var(--hover); color:var(--quiet-icon); cursor:pointer

@@ -269,15 +269,11 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     if (indicator) indicator.style.transform = `translateX(${shift}px) scaleX(${scale})`;
   }
 
-  function centeredPosition(left, right) {
+  function centeredTabPosition(tab) {
+    const { left, right } = tab.getBoundingClientRect();
     const viewportCenter = document.documentElement.clientWidth / 2;
     const shift = (left + right) / 2 - viewportCenter;
     return Math.max(0, Math.min(strip.scrollLeft + shift, strip.scrollWidth - strip.clientWidth));
-  }
-
-  function centeredTabPosition(tab) {
-    const { left, right } = tab.getBoundingClientRect();
-    return centeredPosition(left, right);
   }
 
   function markDragTab(tab) {
@@ -320,7 +316,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
       const secondWidth = second.offsetWidth;
       const left = mix(firstLeft, secondLeft, progress);
       const width = mix(firstWidth, secondWidth, progress);
-      const center = centeredPosition(mix(from.left, to.left, progress), mix(from.right, to.right, progress));
+      const center = mix(centeredTabPosition(before), centeredTabPosition(after), progress);
       if (nearest === before) transformIndicator(first, left - firstLeft, width / firstWidth);
       else transformIndicator(second, left - secondLeft, width / secondWidth);
       if (strip.scrollLeft !== center) strip.scrollLeft = center;
@@ -540,7 +536,8 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     if (!swipe || event.pointerId !== swipe.id) return;
     if (!swipe.active) {
       const dx = event.clientX - swipe.x;
-      if (Math.abs(dx) < 8 || Math.abs(dx) <= Math.abs(event.clientY - swipe.y)
+      // A thumb swiping sideways rarely sets off level, so sideways is favoured (SwipeIntent.java).
+      if (Math.abs(dx) < 8 || Math.abs(dx) * 1.25 < Math.abs(event.clientY - swipe.y)
           || board.classList.contains('drag-active')) return;
       swipe.active = true;
       swipe.x = event.clientX;
@@ -554,6 +551,12 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     board.scrollLeft = Math.max(min, Math.min(max, swipe.scroll - (event.clientX - swipe.x)));
     swipe.samples.push({ time: event.timeStamp, x: event.clientX });
     while (swipe.samples.length > 2 && event.timeStamp - swipe.samples[0].time > 100) swipe.samples.shift();
+  }
+
+  // Once the lists follow the finger, however it drifts the browser must not scroll the list under it, which
+  // would cancel the swipe partway.
+  function holdSwipe(event) {
+    if (swipe?.active && event.cancelable) event.preventDefault();
   }
 
   function endSwipe(event) {
@@ -625,6 +628,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   board.addEventListener('pointerdown', interrupt, { capture: true, passive: true });
   board.addEventListener('pointerdown', startSwipe, { passive: true });
   board.addEventListener('pointermove', moveSwipe, { passive: true });
+  board.addEventListener('touchmove', holdSwipe, { passive: false });
   board.addEventListener('pointerup', endSwipe, { passive: true });
   board.addEventListener('pointercancel', endSwipe, { passive: true });
   board.addEventListener('click', event => {

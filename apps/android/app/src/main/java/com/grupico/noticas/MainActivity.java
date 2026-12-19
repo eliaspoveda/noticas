@@ -853,32 +853,41 @@ public final class MainActivity extends Activity
         // Main board area: horizontal list pager (phone) or side-by-side columns (tablet) + empty state
         boardArea = new FrameLayout(this);
         boardRecycler = new RecyclerView(this) {
-            // As main's WebView did, a gesture is a swipe between lists only when it sets off clearly sideways,
-            // within 30 degrees of level; one that sets off up or down stays with the list, to scroll it or pull to
-            // refresh, however it drifts sideways afterwards.
+            // A swipe between lists and a scroll of one list are told apart by SwipeIntent. Until it is settled the list
+            // under the finger isn't told of the movement, so it can't start scrolling first; once settled, the
+            // gesture keeps its direction however it drifts.
             private final int slop = android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
             private float downX, downY;
-            private int axis; // 0 undecided, 1 sideways, 2 up or down
+            private int intent;
+
+            @Override
+            public boolean dispatchTouchEvent(MotionEvent e) {
+                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    downX = e.getX();
+                    downY = e.getY();
+                    // A finger landing on lists still sliding catches them.
+                    intent = getScrollState() == SCROLL_STATE_SETTLING ? SwipeIntent.SIDEWAYS : SwipeIntent.UNDECIDED;
+                } else if (e.getActionMasked() == MotionEvent.ACTION_MOVE && intent == SwipeIntent.UNDECIDED) {
+                    float dx = Math.abs(e.getX() - downX), dy = Math.abs(e.getY() - downY);
+                    intent = SwipeIntent.of(dx, dy, slop);
+                    if (intent == SwipeIntent.UNDECIDED && Math.hypot(dx, dy) >= slop) return true;
+                }
+                return super.dispatchTouchEvent(e);
+            }
 
             @Override
             public boolean onInterceptTouchEvent(MotionEvent e) {
-                switch (e.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN:
-                        downX = e.getX();
-                        downY = e.getY();
-                        // A finger landing on lists still sliding catches them, as before.
-                        axis = getScrollState() == SCROLL_STATE_SETTLING ? 1 : 0;
-                        return super.onInterceptTouchEvent(e);
-                    case MotionEvent.ACTION_MOVE:
-                        if (axis == 0) {
-                            float dx = Math.abs(e.getX() - downX), dy = Math.abs(e.getY() - downY);
-                            if (Math.hypot(dx, dy) < slop) return false;
-                            axis = dy < dx * 0.577f ? 1 : 2;
-                        }
-                        return axis == 1 && super.onInterceptTouchEvent(e);
-                    default:
-                        return super.onInterceptTouchEvent(e);
-                }
+                if (e.getActionMasked() != MotionEvent.ACTION_MOVE) return super.onInterceptTouchEvent(e);
+                if (intent != SwipeIntent.SIDEWAYS) return false;
+                super.onInterceptTouchEvent(e);
+                return true;
+            }
+
+            @Override
+            public void requestDisallowInterceptTouchEvent(boolean disallow) {
+                // A card picked up, or a list already scrolling, has the gesture.
+                if (disallow) intent = SwipeIntent.UPRIGHT;
+                super.requestDisallowInterceptTouchEvent(disallow);
             }
         };
         boardLayoutManager = new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false);
@@ -907,7 +916,8 @@ public final class MainActivity extends Activity
             @Override
             public void onScrollStateChanged(@NonNull RecyclerView rv, int newState) {
                 if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
-                    if (boardGlide != null) boardGlide.cancel();
+                    stopBoardGlide();
+                    listTabBar.stopScrolling();
                     snapHelper.startDrag(currentListIndex);
                 }
                 if (newState == RecyclerView.SCROLL_STATE_IDLE && !isTabletMode() && snapAttached) {
@@ -916,7 +926,7 @@ public final class MainActivity extends Activity
                         int pos = boardLayoutManager.getPosition(snapped);
                         if (pos >= 0 && pos < boardAdapter.getItemCount()) {
                             if (pos != currentListIndex && hapticsEnabled) {
-                                rv.performHapticFeedback(UiStyle.haptic("step"));
+                                rv.performHapticFeedback(UiStyle.haptic("list"));
                             }
                             currentListIndex = pos;
                             saveActiveListForCurrentCategory();
@@ -1826,9 +1836,15 @@ public final class MainActivity extends Activity
 
     private android.animation.ValueAnimator boardGlide;
 
+    private void stopBoardGlide() {
+        android.animation.ValueAnimator glide = boardGlide;
+        boardGlide = null;
+        if (glide != null) glide.cancel();
+    }
+
     /** Scrolls the board by dx over duration ms with an ease-out cubic; a touch on the board stops it. */
     private void glideBoardBy(int dx, int duration) {
-        if (boardGlide != null) boardGlide.cancel();
+        stopBoardGlide();
         boardRecycler.stopScroll();
         final int[] done = {0};
         boardGlide = android.animation.ValueAnimator.ofFloat(0f, 1f);
@@ -1841,7 +1857,9 @@ public final class MainActivity extends Activity
         });
         boardGlide.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(android.animation.Animator a) {
-                if (boardGlide == a) boardGlide = null;
+                // One stopped on the way leaves the tabs where the lists are.
+                if (boardGlide != a) return;
+                boardGlide = null;
                 listTabBar.setScrollPosition(currentListIndex, 0f);
             }
         });
@@ -1869,10 +1887,12 @@ public final class MainActivity extends Activity
             if (pages > 3) {
                 // Far lists: start a page short of the target so the glide stays quick.
                 int from = index > first ? index - 1 : index + 1;
+                listTabBar.glideTo(index, 500);
                 boardLayoutManager.scrollToPositionWithOffset(from, 0);
                 boardRecycler.post(() -> glideBoardBy((index - from) * width, 500));
                 return;
             }
+            listTabBar.glideTo(index, duration);
             glideBoardBy(dx, duration);
         } else {
             boardLayoutManager.scrollToPositionWithOffset(index, 0);

@@ -137,8 +137,11 @@ public final class MainActivity extends Activity
     private FrameLayout rootContainer;
     private FrameLayout boardOverlay;
     private LinearLayout boardColumn;
+    private CategoryFade categoryFade;
     private SyncLineView syncBar;
     private LinearLayout topBar;
+    /** The phone top bar's title: the category's name, and the people icon before it when the category is shared. */
+    private final List<View> categoryTitle = new ArrayList<>();
     private ListTabBarView listTabBar;
     private FrameLayout boardArea;
     private RecyclerView boardRecycler;
@@ -847,6 +850,7 @@ public final class MainActivity extends Activity
 
         boardColumn = new LinearLayout(this);
         boardColumn.setOrientation(LinearLayout.VERTICAL);
+        categoryFade = new CategoryFade(boardColumn);
 
         // Top bar (rebuilt cleanly for phone vs tablet mode)
         topBar = new LinearLayout(this);
@@ -1102,6 +1106,11 @@ public final class MainActivity extends Activity
         String activeCatId = activeCat != null ? activeCat.optString("id") : "";
         String activeCatName = activeCat != null ? activeCat.optString("name", "Noticas") : "Noticas";
 
+        // On a phone, the title and the list tabs fade out and in along with the lists when the category changes.
+        boolean categoryFades = !tabletMode && !lastTabletMode && !lastRenderedCategoryId.isEmpty()
+                && !activeCatId.equals(lastRenderedCategoryId);
+        if (categoryFades) for (View v : categoryTitle) categoryFade.out(v);
+
         // Rebuild top bar for phone vs tablet
         buildTopBar(tabletMode, shownCats, activeCatId, activeCatName);
 
@@ -1165,6 +1174,13 @@ public final class MainActivity extends Activity
             currentListIndex = 0;
         }
 
+        // The pager fades its own pages. To or from a category with no lists there are none on one side, so the whole
+        // tab row and board area fade instead.
+        boolean areaFades = categoryFades && (listCount == 0 || listTabBar.getVisibility() != View.VISIBLE);
+        View fadingTabs = areaFades ? listTabBar : listTabBar.tabs();
+        if (categoryFades) categoryFade.out(fadingTabs);
+        if (areaFades) categoryFade.out(boardArea);
+
         // Update list tabs (.list-navigation). Another category's tabs open where they rest, without gliding there.
         listTabBar.update(lists, currentListIndex, !tabletMode, palette, fonts, hapticsEnabled, nowMs);
         if (categoryChanged && !tabletMode) listTabBar.jumpTo(currentListIndex);
@@ -1194,6 +1210,21 @@ public final class MainActivity extends Activity
                     listTabBar.setScrollPosition(target, 0f);
                 });
             }
+        }
+
+        if (categoryFades) {
+            List<View> arriving = new ArrayList<>(categoryTitle);
+            arriving.add(fadingTabs);
+            if (areaFades) {
+                arriving.add(boardArea);
+                // The pager only places its pages then: hidden while there were no lists, it still holds older ones.
+                RecyclerView.ItemAnimator pageFade = boardRecycler.getItemAnimator();
+                if (pageFade != null && listCount > 0) {
+                    boardRecycler.setItemAnimator(null);
+                    androidx.core.view.OneShotPreDrawListener.add(boardRecycler, () -> boardRecycler.setItemAnimator(pageFade));
+                }
+            }
+            categoryFade.in(arriving);
         }
 
         // Update bottom category bar (phone mode, >= 2 categories)
@@ -1259,6 +1290,7 @@ public final class MainActivity extends Activity
         lastTopBarSignature = nextSig;
 
         topBar.removeAllViews();
+        categoryTitle.clear();
         if (tabletMode) {
             topBar.setBackgroundColor(palette.surface);
             topBar.setMinimumHeight(UiStyle.dp(this, 68));
@@ -1375,6 +1407,7 @@ public final class MainActivity extends Activity
                 LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(UiStyle.dp(this, 32), UiStyle.dp(this, 44));
                 plp.leftMargin = UiStyle.dp(this, 5);
                 topBar.addView(people, plp);
+                categoryTitle.add(people);
             }
 
             TextView heading = new TextView(this);
@@ -1392,6 +1425,7 @@ public final class MainActivity extends Activity
                 return true;
             });
             topBar.addView(heading, new LinearLayout.LayoutParams(0, UiStyle.dp(this, 44), 1f));
+            categoryTitle.add(heading);
         }
 
         NoticasIcons.IconView searchBtn = new NoticasIcons.IconView(this, "search", 20f, palette.muted);

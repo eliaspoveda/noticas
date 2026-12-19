@@ -227,6 +227,9 @@ public final class ListTabBarView extends LinearLayout {
         });
     }
 
+    /** The scrolling tabs alone, without the options button and the hairline, which stay put between categories. */
+    View tabs() { return scrollView; }
+
     /** Puts the indicator under the tab and the strip where it shows it, at once, as a new category opens. */
     void jumpTo(int index) {
         if (index < 0 || index >= tabViews.size()) return;

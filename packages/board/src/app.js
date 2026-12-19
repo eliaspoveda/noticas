@@ -2462,8 +2462,8 @@ function renderableLists(listIds) {
 // The new category's lists come in from the side of the tab that was chosen, so the switch reads as a move along the
 // tabs. Phones only fade them: there a sideways move means going to the next list. The lists are usable at once, and
 // the next switch replaces them, animation and all. Moving the board as a whole leaves its scroll snap points alone.
-// On phones the category's name is the title above, and it fades with the lists, so the header and content change as
-// one and the pulse on the bar's new tab is the only movement.
+// On phones the category's name is the title above, with the people icon before it when shared. They fade with the
+// lists, so the header and content change as one and the pulse on the bar's new tab is the only movement.
 function animateCategorySwitch(previousId, nextId, board, listTabs) {
   if (reduce.matches || !board || !previousId || previousId === nextId) return;
   const ids = shownCategories(state).map(category => category.id);
@@ -2474,7 +2474,8 @@ function animateCategorySwitch(previousId, nextId, board, listTabs) {
     ? { opacity: [.4, 1], translate: [`${direction * 14}px 0`, '0 0'] }
     : { opacity: [.4, 1] }, timing);
   listTabs?.animate({ opacity: [.4, 1] }, timing);
-  if (categoryBar?.shown()) document.querySelector('#category-heading')?.animate({ opacity: [.4, 1] }, timing);
+  if (!categoryBar?.shown()) return;
+  for (const part of document.querySelectorAll('#category-share,#category-heading')) part.animate({ opacity: [.4, 1] }, timing);
 }
 
 function renderApp(focus = null, { addingList = false, switchingCategory = false, nextListId, listIds } = {}) {

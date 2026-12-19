@@ -611,7 +611,9 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                     if cur.len() >= MAX_IMAGES_PER_ITEM {
                         return Err(CoreError::InvalidInput("Too many images on this item.".to_string()));
                     }
-                    cur.push(added);
+                    // Undo puts a removed image back where it was; a new one goes last.
+                    let at = action.get("index").and_then(|v| v.as_u64()).map_or(cur.len(), |i| cur.len().min(i as usize));
+                    cur.insert(at, added);
                 }
                 cur
             } else if let Some(rem_id) = remove_id {

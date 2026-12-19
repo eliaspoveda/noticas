@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { transition as act } from '../src/core.js';
 import { blankStarter } from './fixtures.mjs';
-import { trashEntryDetails, trashHTML } from '../src/trash.js';
+import { shownTrash, trashEntryDetails, trashHTML } from '../src/trash.js';
 import { showBullets } from '../src/bullets.js';
 import { copy as t } from '../src/text.js';
 import { CATEGORY_ICONS } from '../src/category-icons.js';
@@ -85,4 +85,20 @@ test('deleting a category forever takes the deletions inside it', () => {
   state = act(kept, { type: 'category.delete', categoryId: category.id });
   state = act(state, { type: 'trash.purge', deletedId: category.id });
   assert.deepEqual(state.trash, []);
+});
+
+test('Recently deleted leaves out what was deleted in lists other people own, except a replaced text', () => {
+  let { state, category, list } = workspace();
+  state = act(state, { type: 'task.delete', categoryId: category.id, listId: list.id, taskId: 'task-1' });
+  state.trash[0].shared = 'shared-1';
+  assert.ok(trashHTML(state).includes(t.trashEmpty));
+  assert.deepEqual(shownTrash(state, new Set()), []);
+  const owned = trashHTML(state, new Set(['shared-1']));
+  assert.match(owned, /data-action="trash\.purgeAll"/);
+  assert.match(owned, /data-action="trash\.purge"/);
+  // The notice about a replaced text leads here, and only the list's owner can delete it for good.
+  state.trash[0].replaced = { id: 'task-9', field: 'title', at: 1 };
+  const replaced = trashHTML(state);
+  assert.match(replaced, /data-action="trash\.restore"/);
+  assert.doesNotMatch(replaced, /trash\.purge/);
 });

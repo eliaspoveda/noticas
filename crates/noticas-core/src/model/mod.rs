@@ -378,6 +378,27 @@ mod wave4_core_tests {
     }
 
     #[test]
+    fn emptying_the_trash_takes_a_shared_lists_deletions_only_when_it_is_named_as_owned() {
+        let now = 1_800_000_000_000i64;
+        let mut ws = initial_state(Some("me"));
+        let list_id = ws.categories[0].lists[0].id.clone();
+        ws.trash.clear();
+        for id in ["own", "mine", "theirs"] {
+            ws = transition(&ws, &json!({ "type": "task.add", "listId": list_id, "id": id, "title": id }), now).unwrap();
+            ws = transition(&ws, &json!({ "type": "task.delete", "id": id }), now).unwrap();
+        }
+        ws.trash[1].shared = Some("s-mine".to_string());
+        ws.trash[2].shared = Some("s-theirs".to_string());
+        let left = |action: serde_json::Value| -> Vec<String> {
+            transition(&ws, &action, now).unwrap().trash.iter().map(|e| e.entity["id"].as_str().unwrap().to_string()).collect()
+        };
+        assert_eq!(left(json!({ "type": "trash.purge" })), ["mine", "theirs"]);
+        assert_eq!(left(json!({ "type": "trash.purge", "owned": ["s-mine"] })), ["theirs"]);
+        assert_eq!(left(json!({ "type": "trash.purge", "owned": ["s-mine"], "id": "mine" })), ["own", "theirs"]);
+        assert_eq!(left(json!({ "type": "trash.purge", "owned": ["s-mine"], "id": "theirs" })), ["own", "mine", "theirs"]);
+    }
+
+    #[test]
     fn task_kind_turns_items_into_each_other_in_place() {
         let now = 1_800_000_000_000i64;
         let ws = initial_state(Some("me"));

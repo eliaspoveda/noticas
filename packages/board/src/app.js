@@ -62,7 +62,7 @@ import { receiveWebShare } from './web-share.js';
 import { isAndroid, phoneLayout } from './platform.js';
 import { accountMenuHTML, backupsHTML, blockedPeopleHTML, storagePageHTML, dateTimeHTML, imageUsageText, positionAccountPanel, settingsHTML, storageSummary, appearanceHTML, attachThemePicker, attachWeekStartPicker, attachTimeFormatPicker, attachListWidthPicker, updateSettingsTheme } from './settings.js';
 import { aboutHTML, aboutWhatsNewHTML } from './about.js';
-import { trashEntryDetails, trashHTML } from './trash.js';
+import { trashEntryDetails, shownTrash, trashHTML } from './trash.js';
 import { attachBullets, showBullets } from './bullets.js';
 import { count, createBackups } from './backups.js';
 import { createToasts } from './toasts.js';
@@ -4238,7 +4238,7 @@ function focusSettingsRow(returnAction) {
 function settings(returnAction, { outgoing = null, fromManager = false } = {}) {
   const opening = !dialog.open && !fromManager;
   openSettingsSurface(settingsHTML({
-    haptics: state.haptics, trashCount: state.trash.length, imageUsage: images.synced ? images.lastUsage() : undefined, spaceUsed: workspaceFill(state),
+    haptics: state.haptics, trashCount: shownTrash(state, new Set(ownedSharedLists())).length, imageUsage: images.synced ? images.lastUsage() : undefined, spaceUsed: workspaceFill(state),
   }), returnAction ? 'back' : undefined, { outgoing, navigating: fromManager });
   if (opening && isSettingsPanel()) playSound('bladeOpen');
   if (images.synced) showImageUsage();
@@ -4471,14 +4471,16 @@ function purgeFromTrash(id, name, withImages) {
   if (withImages) { images.collectSoon(); clearSharedImagesSoon = true; }
   pulse('confirm');
   playSound('delete');
-  if (storage) { redrawStorage(storage, t.trashEmptied); return; }
+  // What is still shown after emptying is text replaced in lists other people own.
+  const emptied = shownTrash(state, new Set(ownedSharedLists())).length ? t.trashEmptiedOwn : t.trashEmptied;
+  if (storage) { redrawStorage(storage, emptied); return; }
   const next = document.createElement('div');
   next.innerHTML = trashHTML(state, new Set(ownedSharedLists()));
   page.replaceWith(next.querySelector('.trash-page'));
   const restoreButtons = [...dialog.querySelectorAll('.trash-restore')];
   const focus = restoreButtons[Math.min(index, restoreButtons.length - 1)] || dialog.querySelector('#dialog-title');
   focus.focus({ preventScroll: true });
-  dialog.querySelector('.trash-page [role="status"]').textContent = id === undefined ? t.trashEmptied : p.deletedForever(name);
+  dialog.querySelector('.trash-page [role="status"]').textContent = id === undefined ? emptied : p.deletedForever(name);
 }
 function openBackupsPanel(action, content) {
   openSettingsSurface(content, 'forward');

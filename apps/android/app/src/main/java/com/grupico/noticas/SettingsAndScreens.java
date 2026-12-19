@@ -695,8 +695,7 @@ final class SettingsAndScreens {
         settingsBreak(ctx, p, body);
         body.addView(settingsRow(ctx, p, fonts, "Manage categories", null, true,
                 () -> pushPage(ctx, host, container, stack, dlg, "categories")));
-        JSONArray trash = host.currentBoard() != null ? host.currentBoard().optJSONArray("trash") : null;
-        int trashCount = trash != null ? trash.length() : 0;
+        int trashCount = shownTrash(host.currentBoard(), ownedSharedLists(host)).length();
         body.addView(settingsRow(ctx, p, fonts, "Recently deleted",
                 trashCount > 0 ? settingsValue(ctx, p, fonts, String.valueOf(trashCount)) : null, true,
                 () -> pushPage(ctx, host, container, stack, dlg, "trash")));
@@ -2335,9 +2334,10 @@ final class SettingsAndScreens {
         body.addView(note);
 
         JSONObject board = host.currentBoard();
-        JSONArray trash = board != null ? board.optJSONArray("trash") : null;
-        Runnable redraw = () -> body.postDelayed(() -> renderSettingsTop(ctx, host, container, stack, dlg, 0), 120);
-        if (trash == null || trash.length() == 0) {
+        java.util.Set<String> owned = ownedSharedLists(host);
+        JSONArray trash = shownTrash(board, owned);
+        Runnable redraw = () -> afterBoardChange(host, () -> renderSettingsTop(ctx, host, container, stack, dlg, 0));
+        if (trash.length() == 0) {
             TextView empty = new TextView(ctx);
             empty.setText("Nothing deleted recently.");
             empty.setTypeface(fonts.regular);
@@ -2358,7 +2358,7 @@ final class SettingsAndScreens {
             int purgeable = 0;
             for (int i = 0; i < trash.length(); i++) {
                 JSONObject e = trash.optJSONObject(i);
-                if (e != null && e.optString("shared", "").isEmpty()) purgeable++;
+                if (e != null && canPurge(e, owned)) purgeable++;
             }
             if (purgeable > 0) {
                 final int count = purgeable;
@@ -2373,9 +2373,9 @@ final class SettingsAndScreens {
                         "They can’t be restored afterwards, on any of your devices.",
                         "Cancel", "Delete forever", () -> {
                             try {
-                                host.dispatch(new JSONObject().put("type", "trash.purge"));
-                                Sounds.play("delete");
                                 redraw.run();
+                                host.dispatch(new JSONObject().put("type", "trash.purge").put("owned", new JSONArray(owned)));
+                                Sounds.play("delete");
                             } catch (JSONException ignored) {}
                         }));
                 header.addView(emptyAll);
@@ -2459,13 +2459,13 @@ final class SettingsAndScreens {
                 restore.setOnClickListener(v -> {
                     try {
                         Sounds.play("undo");
-                        host.dispatch(new JSONObject().put("type", "undo").put("id", id));
                         redraw.run();
+                        host.dispatch(new JSONObject().put("type", "undo").put("id", id));
                     } catch (JSONException ignored) {}
                 });
                 row.addView(restore);
 
-                if (entry.optString("shared", "").isEmpty()) {
+                if (canPurge(entry, owned)) {
                     NoticasIcons.IconView del = new NoticasIcons.IconView(ctx, "trash", 20f, p.muted);
                     del.setContentDescription("Delete “" + name + "” forever");
                     del.setBackground(pressedBackground(p));
@@ -2475,9 +2475,10 @@ final class SettingsAndScreens {
                             "It can’t be restored afterwards, on any of your devices.",
                             "Cancel", "Delete forever", () -> {
                                 try {
-                                    host.dispatch(new JSONObject().put("type", "trash.purge").put("id", id));
-                                    Sounds.play("delete");
                                     redraw.run();
+                                    host.dispatch(new JSONObject().put("type", "trash.purge").put("id", id)
+                                            .put("owned", new JSONArray(owned)));
+                                    Sounds.play("delete");
                                 } catch (JSONException ignored) {}
                             }));
                     LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44));
@@ -2501,6 +2502,49 @@ final class SettingsAndScreens {
         b.setMinWidth(0);
         b.setMinimumWidth(0);
         b.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 4));
+    }
+
+    /** The shared lists this account owns (app.js ownedSharedLists): only their deletions can be deleted for good here. */
+    private static java.util.Set<String> ownedSharedLists(Host host) {
+        String me = host instanceof SharingDialogs.Host ? ((SharingDialogs.Host) host).accountId() : "";
+        return ownedSharedLists(host.currentBoard(), me);
+    }
+
+    static java.util.Set<String> ownedSharedLists(JSONObject board, String me) {
+        java.util.Set<String> owned = new java.util.HashSet<>();
+        JSONArray cats = board != null ? board.optJSONArray("categories") : null;
+        if (me == null || me.isEmpty() || cats == null) return owned;
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.optJSONObject(i);
+            JSONArray lists = c != null ? c.optJSONArray("lists") : null;
+            for (int j = 0; lists != null && j < lists.length(); j++) {
+                JSONObject l = lists.optJSONObject(j);
+                JSONObject shared = l != null ? l.optJSONObject("shared") : null;
+                String sid = l != null ? l.optString("sharedId", "") : "";
+                if (shared != null && !sid.isEmpty() && me.equals(shared.optString("owner"))) owned.add(sid);
+            }
+        }
+        return owned;
+    }
+
+    /**
+     * What Recently deleted shows (trash.js shownTrash): not what was deleted in a list someone else owns, except a
+     * replaced text, which may be this person's and whose notice leads here.
+     */
+    static JSONArray shownTrash(JSONObject board, java.util.Set<String> owned) {
+        JSONArray shown = new JSONArray();
+        JSONArray trash = board != null ? board.optJSONArray("trash") : null;
+        for (int i = 0; trash != null && i < trash.length(); i++) {
+            JSONObject entry = trash.optJSONObject(i);
+            if (entry != null && (canPurge(entry, owned) || entry.optJSONObject("replaced") != null)) shown.put(entry);
+        }
+        return shown;
+    }
+
+    /** Whether this account can delete a trash entry for good: its own, or one from a shared list it owns. */
+    static boolean canPurge(JSONObject entry, java.util.Set<String> owned) {
+        String shared = entry.optString("shared", "");
+        return shared.isEmpty() || owned.contains(shared);
     }
 
     // What a trash entry shows (trash.js trashEntryDetails): kind, name, where it was, why it can't come back, icon.
@@ -2869,10 +2913,11 @@ final class SettingsAndScreens {
         JSONArray trash = host.currentBoard() != null ? host.currentBoard().optJSONArray("trash") : null;
         int purgeable = 0;
         boolean trashHasImages = false;
+        java.util.Set<String> owned = ownedSharedLists(host);
         if (trash != null) {
             for (int i = 0; i < trash.length(); i++) {
                 JSONObject e = trash.optJSONObject(i);
-                if (e != null && e.optString("shared", "").isEmpty()) {
+                if (e != null && canPurge(e, owned)) {
                     purgeable++;
                     if (trashEntryHasImages(e)) trashHasImages = true;
                 }
@@ -2907,7 +2952,7 @@ final class SettingsAndScreens {
                     "Cancel", "Delete forever", () -> {
                         try {
                             afterBoardChange(host, () -> renderSettingsTop(ctx, host, container, stack, dlg, 0));
-                            host.dispatch(new JSONObject().put("type", "trash.purge"));
+                            host.dispatch(new JSONObject().put("type", "trash.purge").put("owned", new JSONArray(owned)));
                         } catch (JSONException ignored) {}
                     }));
             storage.addView(empty, storageButtonParams(ctx));
@@ -3267,9 +3312,11 @@ final class SettingsAndScreens {
         int active, completed, trash, total;
     }
 
+    // Shared lists and what was deleted in them are saved apart, so they count toward none of it (model.js workspaceSpace).
     private static StorageBreakdown measureBoardStorage(JSONObject board) {
         StorageBreakdown sb = new StorageBreakdown();
         if (board == null) return sb;
+        int apart = 0;
         JSONArray cats = board.optJSONArray("categories");
         if (cats != null) {
             for (int i = 0; i < cats.length(); i++) {
@@ -3280,6 +3327,10 @@ final class SettingsAndScreens {
                     JSONObject l = lists.optJSONObject(j);
                     JSONArray tasks = l != null ? l.optJSONArray("tasks") : null;
                     if (tasks == null) continue;
+                    if (!l.optString("sharedId", "").isEmpty()) {
+                        apart += tasks.toString().getBytes(StandardCharsets.UTF_8).length;
+                        continue;
+                    }
                     for (int k = 0; k < tasks.length(); k++) {
                         JSONObject t = tasks.optJSONObject(k);
                         if (t == null) continue;
@@ -3291,8 +3342,14 @@ final class SettingsAndScreens {
             }
         }
         JSONArray tr = board.optJSONArray("trash");
-        if (tr != null) sb.trash = tr.toString().getBytes(StandardCharsets.UTF_8).length;
-        sb.total = board.toString().getBytes(StandardCharsets.UTF_8).length;
+        for (int i = 0; tr != null && i < tr.length(); i++) {
+            JSONObject entry = tr.optJSONObject(i);
+            if (entry == null) continue;
+            int bytes = entry.toString().getBytes(StandardCharsets.UTF_8).length;
+            if (entry.optString("shared", "").isEmpty()) sb.trash += bytes;
+            else apart += bytes;
+        }
+        sb.total = board.toString().getBytes(StandardCharsets.UTF_8).length - apart;
         return sb;
     }
 

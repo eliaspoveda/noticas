@@ -54,9 +54,16 @@ export function trashEntryDetails(state, entry) {
   };
 }
 
+/**
+ * What Recently deleted shows: not what was deleted in a list someone else owns, which only they can delete for good
+ * and which takes none of this person's space. A replaced text stays: it may be this person's, and its notice leads here.
+ * @param {any} state @param {Set<string>} owned the shared lists this account owns
+ */
+export const shownTrash = (state, owned) => state.trash.filter(entry => !entry.shared || owned.has(entry.shared) || entry.replaced);
+
 /** @param {any} state @param {Set<string>} [owned] the shared lists this account owns: only their deletions can be deleted for good here */
 export function trashHTML(state, owned = new Set()) {
-  const entries = [...state.trash].reverse();
+  const entries = shownTrash(state, owned).reverse();
   const mine = entry => !entry.shared || owned.has(entry.shared);
   const rows = entries.map(entry => {
     const { kind, name, where, blocked, category } = trashEntryDetails(state, entry);

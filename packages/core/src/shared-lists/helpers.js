@@ -19,7 +19,8 @@ export class SharedListError extends Error {
 }
 
 export const refusals = {
-  NL001: 'list-limit', NL002: 'full', NL003: 'invite-limit', NL004: 'joined-limit', NL005: 'no-room', NS001: 'not-now', NS003: 'heir-changed', NS005: 'closed',
+  NL001: 'list-limit', NL002: 'full', NL003: 'invite-limit', NL004: 'joined-limit', NL005: 'no-room',
+  NL009: 'blocked', NL010: 'block-limit', NS001: 'not-now', NS003: 'heir-changed', NS005: 'closed',
   23505: 'already', 42501: 'not-owner',
 };
 

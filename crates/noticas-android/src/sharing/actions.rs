@@ -5,7 +5,10 @@ use super::invites::{
     handle_list_members, handle_remove_category_member, handle_remove_list_member,
     handle_share_category, handle_share_list,
 };
-use super::offers::{handle_accept_offer, handle_decline_offer, handle_offers, AcceptOfferReq};
+use super::offers::{
+    handle_accept_offer, handle_block_sender, handle_blocked_senders, handle_decline_offer,
+    handle_offers, handle_unblock_sender, AcceptOfferReq,
+};
 use super::{
     capture_local_shared_snapshot, cat_pin, collect_workspace_ids_except, copy_task_images,
     empty_image_folder, find_cat_by_shared_id, find_cat_by_shared_id_mut, find_list_by_shared_id,
@@ -45,6 +48,9 @@ fn is_known_share_action_type(kind: &str) -> bool {
             | "withdraw_handover"
             | "accept_offer"
             | "decline_offer"
+            | "block_sender"
+            | "unblock_sender"
+            | "blocked_senders"
             | "share_category"
             | "invite_category"
             | "category_members"
@@ -211,6 +217,14 @@ pub fn execute_share_action(
             &category_id,
             &shared_category_id,
         ),
+
+        ShareAction::BlockSender { sender_id } => handle_block_sender(client, token, &sender_id),
+
+        ShareAction::UnblockSender { sender_id } => {
+            handle_unblock_sender(client, token, &sender_id)
+        }
+
+        ShareAction::BlockedSenders => handle_blocked_senders(client, token),
 
         ShareAction::ShareCategory { category_id, email } => {
             handle_share_category(&ctx, store, &category_id, &email)

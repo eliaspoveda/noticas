@@ -345,7 +345,7 @@ export function createCategoryInvites(ctx) {
     });
     const { content } = await decryptSharedCategory(opened.key, { categoryId, revision: row.revision, epoch: row.epoch, ciphertext: row.ciphertext });
     const read = readSharedCategory(content);
-    return { name: read.name.slice(0, 100), lists: read.lists.length };
+    return { fromId: row.owner_id, name: read.name.slice(0, 100), lists: read.lists.length };
   }
 
   function fetchOwnMembers(allowCached = false) {
@@ -386,7 +386,7 @@ export function createCategoryInvites(ctx) {
     for (const row of invites ?? []) {
       if (row.invited_by === owner || categoryOf(sync.workspace, row.category_id) || found.some(each => each.categoryId === row.category_id)) continue;
       const from = await ctx.ask(client.rpc('noticas_category_invite_sender', { p_category_id: row.category_id })).catch(() => null);
-      found.push({ categoryId: row.category_id, from: from ?? '', granted: false, waiting: row.accepted_by === owner });
+      found.push({ categoryId: row.category_id, fromId: row.invited_by, from: from ?? '', granted: false, waiting: row.accepted_by === owner });
     }
     return found;
   }

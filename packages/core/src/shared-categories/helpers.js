@@ -36,6 +36,7 @@ export const isCategoryIcon = value => typeof value === 'string' && /^[a-z][a-z0
 
 export const codeOf = error => ({
   NL002: 'full', NL003: 'invite-limit', NL004: 'joined-limit', NL006: 'category-limit', NL007: 'category-lists-full', NL008: 'deleted-full',
+  NL009: 'blocked', NL010: 'block-limit',
   23505: 'already', 42501: 'not-owner',
 })[error?.code] ?? (error?.code || error?.status ? 'failed' : 'offline');
 

@@ -601,7 +601,8 @@ export function createSharedListsInvites(ctx) {
         const { list } = await decryptSharedList(opened.key, { listId: sharedId, revision: row.revision, epoch: row.epoch, ciphertext: row.ciphertext }, grant.epoch);
         const content = readSharedList(list, now());
         const offer = {
-          sharedId, name: content.name, count: content.tasks.length, role: grant.role, from: typeof email === 'string' ? email : '',
+          sharedId, name: content.name, count: content.tasks.length, role: grant.role, fromId: row.owner_id,
+          from: typeof email === 'string' ? email : '',
           fromName: called.get(row.owner_id) ?? '',
           shared: { owner: row.owner_id, signingKey, epoch: grant.epoch, ...(typeof email === 'string' && email ? { email } : {}), ...(grant.role === 'viewer' ? { viewer: true } : {}) },
         };
@@ -630,7 +631,8 @@ export function createSharedListsInvites(ctx) {
       // Still waiting for the owner's device: the owner is told, in case the first try never arrived.
       if (waiting) notify(inv.list_id, 'accepted');
       offers.push({
-        sharedId: inv.list_id, unnamed: true, waiting, role: inv.role, from: typeof from === 'string' ? from : '',
+        sharedId: inv.list_id, unnamed: true, waiting, role: inv.role, fromId: inv.invited_by,
+        from: typeof from === 'string' ? from : '',
         fromName: called.get(inv.invited_by) ?? '',
       });
     }
@@ -753,6 +755,24 @@ export function createSharedListsInvites(ctx) {
   async function decline(offer) {
     if (offer.handover) return void await ask(client.rpc('noticas_answer_list_handover', { p_list_id: offer.sharedId, p_accept: false, p_signature: null, p_payload: null }));
     await ask(client.rpc('noticas_respond_to_invite', { p_list_id: offer.sharedId, p_accept: false }));
+  }
+
+  /** Blocks a sender from inviting this account to lists or categories, and sweeps their open invites. */
+  async function blockSender(senderId) {
+    await ask(client.rpc('noticas_block_invite_sender', { p_sender_id: senderId }));
+  }
+
+  /** Removes a sender from this account's invite blocklist. */
+  async function unblockSender(senderId) {
+    await ask(client.rpc('noticas_unblock_invite_sender', { p_sender_id: senderId }));
+  }
+
+  /** Lists accounts this account has blocked from sending invites. */
+  async function blockedSenders() {
+    const rows = await ask(client.rpc('noticas_blocked_invite_senders'));
+    return (rows ?? []).map(row => ({
+      id: row.user_id, email: row.email ?? '', name: row.name ?? '', blockedAt: row.blocked_at ?? null,
+    }));
   }
 
   /**
@@ -962,6 +982,6 @@ export function createSharedListsInvites(ctx) {
   return {
     leftOut, moveIntoCategory,
     owned, ask, share, finishSharing, invite, notify, considerInvites, people, names,
-    alone, takeBack, remove, leave, invites, accept, decline, finishDeleting, deleteForEveryone,
+    alone, takeBack, remove, leave, invites, accept, decline, blockSender, unblockSender, blockedSenders, finishDeleting, deleteForEveryone,
   };
 }

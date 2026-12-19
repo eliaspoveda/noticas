@@ -65,6 +65,7 @@ pub enum CoreError {
     SharedList { code: String, message: String },
     ImageQuota { shared: bool },
     Zip(String),
+    GoogleKeepFile(String),
     GoogleTasksFile(String),
     Crypto(String),
     InvalidInput(String),
@@ -106,6 +107,7 @@ impl fmt::Display for CoreError {
             Self::SharedList { message, .. } => write!(f, "{message}"),
             Self::ImageQuota { .. } => write!(f, "Image storage is full."),
             Self::Zip(msg)
+            | Self::GoogleKeepFile(msg)
             | Self::GoogleTasksFile(msg)
             | Self::Crypto(msg)
             | Self::InvalidInput(msg)

@@ -83,6 +83,44 @@ final class ImageShrinker {
         }
     }
 
+    /** Decodes, EXIF-orients, scales, and compresses raw image bytes to JPEG <= MAX_IMAGE_BYTES. */
+    static Shrunk shrinkBytes(byte[] raw) throws IOException {
+        if (raw == null || raw.length == 0) throw new IOException("Empty image");
+        int orientation = ExifInterface.ORIENTATION_NORMAL;
+        try (java.io.ByteArrayInputStream in = new java.io.ByteArrayInputStream(raw)) {
+            ExifInterface exif = new ExifInterface(in);
+            orientation = exif.getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+        } catch (IOException ignored) {
+            // Non-EXIF image (e.g. PNG/WebP); proceed with normal orientation.
+        }
+
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(raw, 0, raw.length, bounds);
+        int w = bounds.outWidth;
+        int h = bounds.outHeight;
+        if (w <= 0 || h <= 0) throw new IOException("Unsupported image");
+
+        int sample = 1;
+        while ((w / sample) > MAX_EDGE * 2 || (h / sample) > MAX_EDGE * 2) {
+            sample *= 2;
+        }
+        BitmapFactory.Options decode = new BitmapFactory.Options();
+        decode.inSampleSize = sample;
+        Bitmap bmp = BitmapFactory.decodeByteArray(raw, 0, raw.length, decode);
+        if (bmp == null) throw new IOException("Failed to decode image");
+
+        Bitmap oriented = applyOrientation(bmp, orientation);
+        if (oriented != bmp) bmp.recycle();
+
+        try {
+            return shrinkBitmap(oriented);
+        } finally {
+            oriented.recycle();
+        }
+    }
+
     /** Scales, flattens alpha onto white, and compresses a bitmap to JPEG <= MAX_IMAGE_BYTES. Does not recycle {@code src}. */
     static Shrunk shrinkBitmap(Bitmap src) throws IOException {
         int srcW = src.getWidth();

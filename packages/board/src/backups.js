@@ -1,6 +1,6 @@
 import {
-  GoogleTasksFileError, MAX_BACKUP_FILE_BYTES, MAX_BACKUP_JSON_BYTES, backupImages, createBackupFile, createMarkdownExport, isZip, parseGoogleTasks,
-  parseBackup, readBackupFile, readGoogleTasksFile, serializeBackup, workspaceImages,
+  GoogleKeepFileError, GoogleTasksFileError, MAX_BACKUP_FILE_BYTES, MAX_BACKUP_JSON_BYTES, backupImages, createBackupFile, createMarkdownExport, isZip,
+  parseGoogleKeep, parseGoogleTasks, parseBackup, readBackupFile, readGoogleKeepFile, readGoogleTasksFile, serializeBackup, workspaceImages,
 } from './core.js';
 import { describeRepeat } from './reminder-format.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
@@ -24,7 +24,8 @@ export function exportedWhen(at, now = Date.now()) {
  * own dialog where there is one, and says whether it took the file.
  */
 export function createBackups({
-  dialog, openPanel, restore, exportToFiles, announce, canExport, exportedKey, planGoogleTasks, importGoogleTasks,
+  dialog, openPanel, restore, exportToFiles, announce, canExport, exportedKey,
+  planGoogleTasks, importGoogleTasks, planGoogleKeep, importGoogleKeep,
   picture = async () => null, storage = globalThis.localStorage, online = () => globalThis.navigator?.onLine !== false,
 }) {
   // Kept per device: the export happens here, and a synced workspace is shared with devices that made none.
@@ -313,7 +314,97 @@ export function createBackups({
     };
   }
 
-  return { download, downloadCopy, exportWorkspace, exportMarkdown, showRestore, showGoogleTasks, lastExport };
+  function showGoogleKeep() {
+    const link = `<a href="${KEEP_TAKEOUT_URL}"${isAndroid ? '' : ' target="_blank" rel="noopener noreferrer"'}>${t.googleKeepTakeout}</a>`;
+    const content = `
+      <p class="dialog-description" id="google-keep-detail">${t.googleKeepDetail}</p>
+      <ol class="google-tasks-steps">
+        <li>${t.googleKeepStep1} ${link}${t.googleKeepStep1End}</li>
+        <li>${t.googleKeepStep2}</li>
+      </ol>
+      <label class="backup-picker">
+        <input type="file" id="google-keep-file" class="sr-only" accept=".zip,.json,application/zip,application/json" aria-describedby="google-keep-detail google-keep-file-hint">
+        ${icon('file')}
+        <span class="backup-picker-text">
+          <span class="backup-picker-name">${t.chooseGoogleKeepFile}</span>
+          <span class="backup-picker-hint" id="google-keep-file-hint">${t.googleKeepFileHint}</span>
+        </span>
+      </label>
+      <p class="google-tasks-note" id="google-keep-note" hidden></p>
+      <div class="danger-text backup-restore-error" role="alert"></div>`;
+    const actions = `<button type="button" id="confirm-google-keep" class="primary-button" disabled>${t.importGoogleKeep}</button>`;
+    openPanel('backup.googleKeep', compactDialogHTML(t.googleKeep, content, actions, { wide: true, headerBack: true }));
+    const input = dialog.querySelector('#google-keep-file');
+    const confirm = dialog.querySelector('#confirm-google-keep');
+    const error = dialog.querySelector('[role="alert"]');
+    const note = dialog.querySelector('#google-keep-note');
+    const picker = dialog.querySelector('.backup-picker');
+    const name = picker.querySelector('.backup-picker-name');
+    const hint = picker.querySelector('.backup-picker-hint');
+    let parsedKeep = null;
+    let importing = false;
+    input.focus();
+    input.onchange = async () => {
+      if (importing) return;
+      parsedKeep = null;
+      confirm.disabled = true;
+      error.textContent = '';
+      note.hidden = true;
+      const file = input.files[0];
+      name.textContent = file?.name || t.chooseGoogleKeepFile;
+      hint.textContent = file ? t.chooseAnotherFile : t.googleKeepFileHint;
+      picker.dataset.state = file ? 'invalid' : '';
+      if (!file) return;
+      let parsed;
+      try { parsed = parseGoogleKeep(await readGoogleKeepFile(file)); }
+      catch (err) { parsed = err; }
+      if (!dialog.open || !input.isConnected || input.files[0] !== file) return;
+      if (parsed instanceof Error) {
+        error.textContent = parsed instanceof GoogleKeepFileError ? parsed.message : t.googleKeepUnreadable;
+        return;
+      }
+      let plan;
+      try { plan = planGoogleKeep(parsed); }
+      catch (err) { error.textContent = err.message; return; }
+      parsedKeep = parsed;
+      const parts = [count(plan.lists, 'list')];
+      if (plan.notes) parts.push(count(plan.notes, 'note'));
+      if (plan.tasks) parts.push(count(plan.tasks, 'task'));
+      if (plan.images) parts.push(count(plan.images, 'image'));
+      hint.textContent = parts.join(' · ');
+      const notes = [
+        ...(plan.leftOut ? [t.googleKeepLeftOut(plan.leftOut)] : []),
+        ...(plan.skippedAttachments ? [t.googleKeepSkippedAttachments(plan.skippedAttachments)] : []),
+      ];
+      note.textContent = notes.join(' ');
+      note.hidden = !notes.length;
+      picker.dataset.state = 'ready';
+      confirm.disabled = false;
+    };
+    confirm.onclick = async () => {
+      if (!parsedKeep || importing) return;
+      importing = true;
+      confirm.disabled = true;
+      input.disabled = true;
+      error.textContent = '';
+      const chosen = parsedKeep;
+      try {
+        const message = await importGoogleKeep(chosen, (done, total) => {
+          if (note.isConnected) {
+            note.textContent = t.googleKeepPreparingImages(done, total);
+            note.hidden = false;
+          }
+        });
+        if (message && error.isConnected) error.textContent = message;
+      } finally {
+        importing = false;
+        if (confirm.isConnected) confirm.disabled = false;
+        if (input.isConnected) input.disabled = false;
+      }
+    };
+  }
+
+  return { download, downloadCopy, exportWorkspace, exportMarkdown, showRestore, showGoogleTasks, showGoogleKeep, lastExport };
 }
 
 // A reminder in the export: its date as other apps read it, its time, and how it repeats, in words.
@@ -323,6 +414,7 @@ export function reminderText({ date, time, repeat }) {
 }
 
 const TAKEOUT_URL = 'https://takeout.google.com/settings/takeout/custom/tasks';
+const KEEP_TAKEOUT_URL = 'https://takeout.google.com/settings/takeout/custom/keep';
 export const count = (n, one, many = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
 
 function summarize({ categories }, images = 0, pictures = 0, shared = 0) {

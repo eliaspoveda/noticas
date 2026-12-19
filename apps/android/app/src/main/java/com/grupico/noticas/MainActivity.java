@@ -82,6 +82,7 @@ public final class MainActivity extends Activity
     private static final int REQ_PICK_IMAGE = 4;
     private static final int REQ_TAKE_PHOTO = 5;
     private static final int REQ_OPEN_GOOGLE_TASKS = 6;
+    private static final int REQ_OPEN_GOOGLE_KEEP = 7;
 
     // Controls Android draws itself follow the shown Noticas theme; see res/values/theme_accents.xml.
     private static final Map<String, Integer> THEME_OVERLAYS = Map.ofEntries(
@@ -3733,13 +3734,29 @@ public final class MainActivity extends Activity
         startActivityForResult(i, REQ_OPEN_GOOGLE_TASKS);
     }
 
+    @Override
+    public void requestImportGoogleKeep() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*");
+        startActivityForResult(i, REQ_OPEN_GOOGLE_KEEP);
+    }
+
     private static final int MAX_IMPORT_FILE_BYTES = 64 * 1024 * 1024;
+    private static final int MAX_KEEP_IMPORT_FILE_BYTES = 128 * 1024 * 1024;
+    private static final int MAX_KEEP_IMAGE_ENTRY_BYTES = 20 * 1024 * 1024;
+    private static final long IMAGE_QUOTA_BYTES = 100L * 1024 * 1024;
+    private static final int MAX_IMAGE_FILES = 2000;
 
     /** Reads a chosen file whole up to MAX_IMPORT_FILE_BYTES, or null when it can't be read or exceeds the cap. */
     private byte[] readChosenFile(Uri uri) {
+        return readChosenFile(uri, MAX_IMPORT_FILE_BYTES);
+    }
+
+    private byte[] readChosenFile(Uri uri, int maxBytes) {
         try (InputStream in = getContentResolver().openInputStream(uri)) {
             if (in == null) return null;
-            return readStreamBounded(in, MAX_IMPORT_FILE_BYTES);
+            return readStreamBounded(in, maxBytes);
         } catch (IOException e) {
             return null;
         }
@@ -3831,6 +3848,95 @@ public final class MainActivity extends Activity
                     () -> ioPool.execute(() -> applyImport(
                             NoticasCore.nativeImportGoogleTasksWithTz(storageDir, bytes, tzOffsetMinutes))));
         });
+    }
+
+    private void confirmGoogleKeepImport(byte[] bytes) {
+        JSONObject plan = parseCoreJson(NoticasCore.nativePlanGoogleKeep(storageDir, bytes));
+        mainHandler.post(() -> {
+            if (!plan.optBoolean("ok")) {
+                applyCoreResponse(plan);
+                return;
+            }
+            int lists = plan.optInt("lists");
+            int notes = plan.optInt("notes");
+            int tasks = plan.optInt("tasks");
+            int images = plan.optInt("images");
+            int leftOut = plan.optInt("leftOut");
+            int skippedAttachments = plan.optInt("skippedAttachments");
+            JSONArray imageEntries = plan.optJSONArray("imageEntries");
+            StringBuilder summary = new StringBuilder();
+            summary.append(lists).append(lists == 1 ? " list" : " lists");
+            if (notes > 0) summary.append(" · ").append(notes).append(notes == 1 ? " note" : " notes");
+            if (tasks > 0) summary.append(" · ").append(tasks).append(tasks == 1 ? " task" : " tasks");
+            if (images > 0) summary.append(" · ").append(images).append(images == 1 ? " image" : " images");
+            StringBuilder body = new StringBuilder();
+            body.append(summary).append(". They will be added in a new Google Keep category beside yours.");
+            if (leftOut > 0) {
+                body.append("\n\n").append(leftOut)
+                        .append(leftOut == 1
+                                ? " oldest completed task will be left out so everything fits."
+                                : " oldest completed tasks will be left out so everything fits.");
+            }
+            if (skippedAttachments > 0) {
+                body.append("\n\n").append(skippedAttachments)
+                        .append(skippedAttachments == 1
+                                ? " attachment (such as audio or images past 10 per note) won’t be imported."
+                                : " attachments (such as audio or images past 10 per note) won’t be imported.");
+            }
+            UiStyle.showConfirmDialog(this, palette, fonts, "Import from Google Keep?", body.toString(),
+                    "Cancel", "Import", false,
+                    () -> ioPool.execute(() -> {
+                        String storedImagesJson = storeGoogleKeepImages(bytes, imageEntries);
+                        applyImport(NoticasCore.nativeImportGoogleKeep(storageDir, bytes, storedImagesJson));
+                    }));
+        });
+    }
+
+    /** Extracts, shrinks, and stores image attachments from a Google Keep .zip, returning `{ entryName: ImageRef }` JSON. */
+    private String storeGoogleKeepImages(byte[] zipBytes, JSONArray imageEntries) {
+        if (imageEntries == null || imageEntries.length() == 0) return "{}";
+        java.util.Set<String> wanted = new java.util.HashSet<>();
+        for (int i = 0; i < imageEntries.length(); i++) {
+            String name = imageEntries.optString(i, "");
+            if (!name.isEmpty()) wanted.add(name);
+        }
+        if (wanted.isEmpty()) return "{}";
+        long maxBytes = IMAGE_QUOTA_BYTES;
+        long knownUsed = lastImageUsage();
+        if (knownUsed >= 0) maxBytes = Math.max(0L, IMAGE_QUOTA_BYTES - knownUsed);
+        long usedBytes = 0L;
+        int storedCount = 0;
+        JSONObject stored = new JSONObject();
+        try (java.util.zip.ZipInputStream zis = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(zipBytes))) {
+            java.util.zip.ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                String name = entry.getName();
+                if (!wanted.contains(name)) continue;
+                if (storedCount >= MAX_IMAGE_FILES || usedBytes >= maxBytes) break;
+                byte[] raw = readStreamBounded(zis, MAX_KEEP_IMAGE_ENTRY_BYTES);
+                if (raw == null || raw.length == 0) continue;
+                try {
+                    ImageShrinker.Shrunk shrunk = ImageShrinker.shrinkBytes(raw);
+                    if (usedBytes + shrunk.jpeg.length > maxBytes) continue;
+                    JSONObject res = parseCoreJson(NoticasCore.nativeStoreImage(
+                            storageDir, shrunk.jpeg, shrunk.width, shrunk.height));
+                    if (res != null && res.optBoolean("ok")) {
+                        JSONObject ref = res.optJSONObject("image");
+                        if (ref != null) {
+                            stored.put(name, ref);
+                            imageBytes.put(ref.optString("id"), shrunk.jpeg);
+                            storedCount++;
+                            usedBytes += shrunk.jpeg.length;
+                        }
+                    }
+                } catch (IOException | RuntimeException | JSONException ignored) {
+                    // Skip unreadable images rather than aborting the Keep import.
+                }
+            }
+        } catch (IOException ignored) {
+            // Return whatever images were stored before any stream error.
+        }
+        return stored.toString();
     }
 
     @Override
@@ -4449,20 +4555,22 @@ public final class MainActivity extends Activity
                     });
                 }
             });
-        } else if ((requestCode == REQ_OPEN_BACKUP || requestCode == REQ_OPEN_GOOGLE_TASKS)
+        } else if ((requestCode == REQ_OPEN_BACKUP || requestCode == REQ_OPEN_GOOGLE_TASKS || requestCode == REQ_OPEN_GOOGLE_KEEP)
                 && data != null && data.getData() != null) {
             final Uri uri = data.getData();
-            final boolean restore = requestCode == REQ_OPEN_BACKUP;
+            final int maxBytes = requestCode == REQ_OPEN_GOOGLE_KEEP ? MAX_KEEP_IMPORT_FILE_BYTES : MAX_IMPORT_FILE_BYTES;
             ioPool.execute(() -> {
-                byte[] bytes = readChosenFile(uri);
+                byte[] bytes = readChosenFile(uri, maxBytes);
                 if (bytes == null) {
                     mainHandler.post(() -> {
                         if (toasts != null) toasts.showError("Import failed.");
                     });
-                } else if (restore) {
+                } else if (requestCode == REQ_OPEN_BACKUP) {
                     confirmRestore(bytes);
-                } else {
+                } else if (requestCode == REQ_OPEN_GOOGLE_TASKS) {
                     confirmGoogleTasksImport(bytes);
+                } else {
+                    confirmGoogleKeepImport(bytes);
                 }
             });
         }

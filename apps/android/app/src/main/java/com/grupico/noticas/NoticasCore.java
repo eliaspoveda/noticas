@@ -75,6 +75,10 @@ public final class NoticasCore {
     public static native String nativeImportGoogleTasksWithTz(String storageDir, byte[] fileBytes, int tzOffsetMinutes);
     /** Previews a Google Tasks import (.zip or Tasks.json) without saving anything: lists, tasks, completed, leftOut. */
     public static native String nativePlanGoogleTasks(String storageDir, byte[] fileBytes, int tzOffsetMinutes);
+    /** Previews a Google Keep import (.zip or Keep .json) without saving anything: lists, notes, tasks, images, imageEntries. */
+    public static native String nativePlanGoogleKeep(String storageDir, byte[] fileBytes);
+    /** Adds a Google Keep export (.zip or Keep .json) in a new category, attaching any stored images by zip entry name. */
+    public static native String nativeImportGoogleKeep(String storageDir, byte[] fileBytes, String storedImagesJson);
     /** What a Noticas backup holds, read without saving anything: lists, tasks, notes, shared lists and pictures. */
     public static native String nativeBackupSummary(byte[] backupBytes);
 }

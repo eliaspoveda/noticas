@@ -1729,6 +1729,79 @@ pub(crate) fn import_google_tasks_with_tz_impl(storage_dir: &str, bytes: &[u8], 
     import_impl(storage_dir, bytes, true, tz_offset_minutes)
 }
 
+/// Previews a Google Keep import (.zip or single .json) against the current workspace without saving anything:
+/// returns `{ ok, lists, notes, tasks, completed, images, leftOut, skippedAttachments, imageEntries }` or `{ ok: false, error }`.
+pub(crate) fn plan_google_keep_impl(storage_dir: &str, bytes: &[u8]) -> String {
+    let dir = dir_path(storage_dir);
+    let acc = read_account(&dir);
+    let ws = read_local_store(&dir)
+        .map(|s| s.workspace)
+        .unwrap_or_else(|| initial_state(acc.as_ref().map(|a| a.id.as_str())));
+    let parsed = match noticas_core::google_keep::parse_google_keep_bytes(bytes) {
+        Ok(p) => p,
+        Err(e) => return err_json(&e.to_string()),
+    };
+    match noticas_core::google_keep::import_google_keep(&ws, &parsed, None) {
+        Ok(plan) => json!({
+            "ok": true,
+            "lists": plan.lists,
+            "notes": plan.notes,
+            "tasks": plan.tasks,
+            "completed": plan.completed,
+            "images": plan.images,
+            "leftOut": plan.left_out,
+            "skippedAttachments": plan.skipped_attachments,
+            "imageEntries": parsed.image_entries,
+        })
+        .to_string(),
+        Err(e) => err_json(&e.to_string()),
+    }
+}
+
+/// Adds a Google Keep export (.zip or single .json) in a new category, attaching any images already stored by the
+/// caller in `stored_images_json` (a JSON object mapping zip entry name -> ImageRef).
+pub(crate) fn import_google_keep_impl(
+    storage_dir: &str,
+    bytes: &[u8],
+    stored_images_json: &str,
+) -> String {
+    let dir = dir_path(storage_dir);
+    let _round = begin_long();
+    let _store = hold(&runtime().store_lock);
+    invalidate_store_cache(&dir);
+    let acc = read_account(&dir);
+    let mut store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
+        workspace: initial_state(acc.as_ref().map(|a| a.id.as_str())),
+        revision: None,
+        generation: 0,
+        pending: false,
+        base: None,
+        shared_lists: HashMap::new(),
+        shared_categories: HashMap::new(),
+        stamp: Default::default(),
+    });
+    let parsed = match noticas_core::google_keep::parse_google_keep_bytes(bytes) {
+        Ok(p) => p,
+        Err(e) => return err_json(&e.to_string()),
+    };
+    let stored_map: HashMap<String, ImageRef> = if stored_images_json.trim().is_empty() {
+        HashMap::new()
+    } else {
+        serde_json::from_str(stored_images_json).unwrap_or_default()
+    };
+    let result = match noticas_core::google_keep::import_google_keep(&store.workspace, &parsed, Some(&stored_map)) {
+        Ok(r) => r,
+        Err(e) => return err_json(&e.to_string()),
+    };
+    crate::images::note_change(&dir, &store.workspace, &result.workspace);
+    store.workspace = result.workspace;
+    store.pending = true;
+    if let Err(e) = write_local_store(&dir, &store) {
+        return err_json(&e);
+    }
+    ok_board_response(&dir, &store, acc.as_ref(), "pending")
+}
+
 /// Previews a Google Tasks import (.zip or Tasks.json) against the current workspace without saving anything:
 /// returns `{ ok, lists, tasks, completed, leftOut }` or `{ ok: false, error }`.
 pub(crate) fn plan_google_tasks_impl(storage_dir: &str, bytes: &[u8], tz_offset_minutes: i32) -> String {

@@ -234,6 +234,7 @@ export function backupsHTML({ hasRecoveryCopies, lastExport, space, imageUsage =
       <h3>${t.otherApps}</h3>
       ${iconRow('backup.markdown', 'download', t.exportMarkdown, 'aria-describedby="markdown-hint"')}
       ${iconRow('backup.googleTasks', 'upload', t.googleTasks, 'aria-haspopup="dialog"')}
+      ${iconRow('backup.googleKeep', 'upload', t.googleKeep, 'aria-haspopup="dialog"')}
       <small id="markdown-status" class="backups-note" role="status"></small>
       <small id="markdown-error" class="backups-note danger-text" role="alert" hidden></small>
       <small id="markdown-hint" class="backups-note">${t.markdownHint}</small>

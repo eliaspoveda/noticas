@@ -18,4 +18,5 @@ export * from './backup-archive.js';
 export * from './backup-shared.js';
 export * from './reminder-schedule.js';
 export * from './google-tasks.js';
+export * from './google-keep.js';
 export * from './markdown-export.js';

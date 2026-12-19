@@ -109,6 +109,7 @@ final class SettingsAndScreens {
         void recoveryAction(JSONObject action, Consumer<JSONObject> onResult);
         void requestImportBackup();
         void requestImportGoogleTasks();
+        void requestImportGoogleKeep();
         void requestSignOut();
         void requestGenerateRecoveryCode(Consumer<JSONObject> onResult);
         void runShareAction(JSONObject action, Consumer<JSONObject> onResult);
@@ -2717,6 +2718,72 @@ final class SettingsAndScreens {
 
             gDlg.setContentView(gPanel);
             UiStyle.showCompactDialog(gDlg, ctx, p, 360);
+        }));
+        body.addView(settingsRow(ctx, p, fonts, "upload", "Import from Google Keep", null, true, () -> {
+            Dialog kDlg = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+            LinearLayout kPanel = new LinearLayout(ctx);
+            kPanel.setOrientation(LinearLayout.VERTICAL);
+            kPanel.setBackground(UiStyle.sharpBox(p.background, p.accent, UiStyle.dp(ctx, 2)));
+            kPanel.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16));
+
+            TextView kTitle = new TextView(ctx);
+            kTitle.setText("Import from Google Keep");
+            kTitle.setTypeface(fonts.bold);
+            kTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            kTitle.setTextColor(p.foreground);
+            kPanel.addView(kTitle);
+
+            String step1Prefix = "1. Export your notes from ";
+            String takeoutLabel = "Google Takeout";
+            String step1Suffix = " as a .zip file.\n\n2. Choose the .zip file (or a Keep .json file). Its notes, checklists and images are added in a new category beside yours.";
+            SpannableString stepsSpan = new SpannableString(step1Prefix + takeoutLabel + step1Suffix);
+            stepsSpan.setSpan(new android.text.style.ClickableSpan() {
+                @Override public void onClick(View w) {
+                    try {
+                        ctx.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse("https://takeout.google.com/settings/takeout/custom/keep")));
+                    } catch (RuntimeException ignored) {}
+                }
+                @Override public void updateDrawState(android.text.TextPaint ds) {
+                    ds.setColor(p.accentText);
+                    ds.setUnderlineText(true);
+                }
+            }, step1Prefix.length(), step1Prefix.length() + takeoutLabel.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            TextView kMsg = new TextView(ctx);
+            kMsg.setText(stepsSpan);
+            kMsg.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+            kMsg.setHighlightColor(0);
+            kMsg.setTypeface(fonts.regular);
+            kMsg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            kMsg.setLineSpacing(0, 1.35f);
+            kMsg.setTextColor(p.muted);
+            kMsg.setPadding(0, UiStyle.dp(ctx, 10), 0, UiStyle.dp(ctx, 16));
+            kPanel.addView(kMsg);
+
+            LinearLayout kFooter = new LinearLayout(ctx);
+            kFooter.setOrientation(LinearLayout.HORIZONTAL);
+            kFooter.setGravity(Gravity.END);
+            Button kCancel = new Button(ctx);
+            kCancel.setText("Cancel");
+            UiStyle.styleSecondaryButton(kCancel, ctx, p, fonts);
+            kCancel.setOnClickListener(v -> kDlg.dismiss());
+            kFooter.addView(kCancel);
+            Button kPick = new Button(ctx);
+            kPick.setText("Choose file");
+            UiStyle.stylePrimaryButton(kPick, ctx, p, fonts);
+            kPick.setOnClickListener(v -> {
+                kDlg.dismiss();
+                dlg.dismiss();
+                host.requestImportGoogleKeep();
+            });
+            LinearLayout.LayoutParams kplp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            kplp.leftMargin = UiStyle.dp(ctx, 10);
+            kFooter.addView(kPick, kplp);
+            kPanel.addView(kFooter);
+
+            kDlg.setContentView(kPanel);
+            UiStyle.showCompactDialog(kDlg, ctx, p, 360);
         }));
         body.addView(dataText(ctx, p, fonts,
                 "Markdown is for Obsidian, Notion, Bear and other apps. Noticas can’t restore from it.", 12, 6));

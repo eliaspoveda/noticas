@@ -32,6 +32,8 @@ final class ToastStack {
 
     private final Context ctx;
     private final LinearLayout stack;
+    private final FrameLayout home;
+    private int homeMargin;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<Entry> entries = new ArrayList<>();
     private ThemePalette palette;
@@ -74,6 +76,7 @@ final class ToastStack {
 
     ToastStack(Context ctx, FrameLayout parent) {
         this.ctx = ctx;
+        home = parent;
         stack = new LinearLayout(ctx);
         stack.setOrientation(LinearLayout.VERTICAL);
         stack.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -104,12 +107,31 @@ final class ToastStack {
 
     /** Keeps the stack above the + button, 12dp clear of it, and 16dp from the screen's sides. */
     void place(int bottomMargin, int screenWidth) {
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) stack.getLayoutParams();
-        lp.bottomMargin = bottomMargin;
-        stack.setLayoutParams(lp);
+        homeMargin = bottomMargin;
+        if (stack.getParent() == home) setBottomMargin(bottomMargin);
         int max = Math.min(UiStyle.dp(ctx, 560), screenWidth - UiStyle.dp(ctx, 32));
         for (Entry e : entries) e.view.setMinimumWidth(0);
         stack.setTag(max);
+    }
+
+    private void setBottomMargin(int margin) {
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) stack.getLayoutParams();
+        lp.bottomMargin = margin;
+        stack.setLayoutParams(lp);
+    }
+
+    /**
+     * Moves the toasts over an open page, whose window covers the board's, or back to the board with null, as the web
+     * shows a dialog's notices in the dialog (toasts.js `host`). Their timers go on.
+     */
+    void showIn(FrameLayout page) {
+        FrameLayout parent = page != null ? page : home;
+        if (stack.getParent() == parent) return;
+        if (stack.getParent() != null) ((ViewGroup) stack.getParent()).removeView(stack);
+        parent.addView(stack);
+        setBottomMargin(parent == home ? homeMargin : UiStyle.dp(ctx, 16));
+        // A page closing into its card fades out everything on it, these too (UiStyle.shrinkIntoCard).
+        stack.setAlpha(1f);
     }
 
     /** A toast with Undo. */

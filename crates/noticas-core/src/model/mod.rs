@@ -610,6 +610,17 @@ mod wave4_core_tests {
         assert_eq!(imgs.len(), 1);
         assert_eq!(imgs[0].id, img2.id);
 
+        // Undo puts it back where it was; without a place, or one past the end, it goes last.
+        for (index, order) in [(Some(0), [&img1.id, &img2.id]), (Some(9), [&img2.id, &img1.id]), (None, [&img2.id, &img1.id])] {
+            let mut add = json!({ "type": "task.images", "id": task_id, "add": img1.clone() });
+            if let Some(index) = index {
+                add["index"] = json!(index);
+            }
+            let restored = transition(&next, &add, now + 2).unwrap();
+            let ids: Vec<_> = restored.categories[0].lists[0].tasks[0].images.as_ref().unwrap().iter().map(|i| &i.id).collect();
+            assert_eq!(ids, order);
+        }
+
         // Removing the last image on an otherwise empty note is still rejected.
         let notes_id = next.categories[0].lists[2].id.clone();
         let note_only_img = transition(&next, &json!({

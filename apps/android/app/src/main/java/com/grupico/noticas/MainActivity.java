@@ -526,7 +526,20 @@ public final class MainActivity extends Activity
     public void unregisterOpenDialog(Dialog dialog) {
         if (dialog != null) {
             openDialogs.remove(dialog);
+            // Toasts shown over the page go on over what it uncovers.
+            if (dialog == toastPage) showToastsOverPage();
         }
+    }
+
+    // The open page the toasts are shown over, or null while they are on the board.
+    private Dialog toastPage;
+
+    private void showToastsOverPage() {
+        if (toasts == null) return;
+        toastPage = null;
+        for (Dialog d : openDialogs.keySet()) if (d.isShowing()) toastPage = d;
+        android.view.Window w = toastPage != null ? toastPage.getWindow() : null;
+        toasts.showIn(w != null ? w.getDecorView().findViewById(android.R.id.content) : null);
     }
 
     private void runIo(Runnable task) {
@@ -2975,10 +2988,15 @@ public final class MainActivity extends Activity
 
     // A change whose sound and toast were already given.
     private void dispatchQuietly(JSONObject action) {
+        dispatchQuietly(action, null);
+    }
+
+    private void dispatchQuietly(JSONObject action, Runnable then) {
         runIo(() -> {
             JSONObject obj = coreResult(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
             mainHandler.post(() -> {
                 applyCoreResponse(obj);
+                if (then != null) then.run();
                 if (BuildConfig.AUTHENTICATED && signedIn) syncSoon();
             });
         });
@@ -2987,7 +3005,7 @@ public final class MainActivity extends Activity
     @Override
     public void onOpenImage(String taskId, String listSharedId, JSONArray images, int index) {
         final JSONArray[] cur = {images};
-        TaskAndNoteScreens.showImageViewer(this, listSharedId, images, index, this, removed -> {
+        TaskAndNoteScreens.showImageViewer(this, listSharedId, images, index, this, (removed, onRestored) -> {
             JSONObject action;
             try {
                 action = TaskAndNoteScreens.buildImageRemoveAction(taskId, cur[0], removed);
@@ -2995,7 +3013,10 @@ public final class MainActivity extends Activity
                 action = null;
             }
             cur[0] = TaskAndNoteScreens.removeAtIndex(cur[0], removed);
-            if (action != null) dispatch(action);
+            if (action != null) removeImage(action, restored -> {
+                cur[0] = restored;
+                if (onRestored != null) onRestored.accept(restored);
+            });
         }, (at, edited) -> {
             JSONArray next = new JSONArray();
             for (int i = 0; i < cur[0].length(); i++) next.put(i == at ? edited : cur[0].opt(i));
@@ -3235,15 +3256,48 @@ public final class MainActivity extends Activity
 
     @Override
     public void dispatch(JSONObject action) {
+        dispatch(action, null, null);
+    }
+
+    @Override
+    public void addItem(JSONObject add, List<ImageShrinker.Shrunk> images) {
+        dispatch(add, images, null);
+    }
+
+    @Override
+    public void removeImage(JSONObject action, Consumer<JSONArray> onRestored) {
+        dispatch(action, null, onRestored);
+    }
+
+    // Keeps new pictures on this device and names them in the action that adds their item. Returns how many couldn't be.
+    private int storeNewImages(JSONObject add, List<ImageShrinker.Shrunk> images) {
+        JSONArray refs = new JSONArray();
+        for (ImageShrinker.Shrunk shrunk : images) {
+            JSONObject res = parseCoreJson(NoticasCore.nativeStoreImage(storageDir, shrunk.jpeg, shrunk.width, shrunk.height));
+            JSONObject ref = res != null && res.optBoolean("ok") ? res.optJSONObject("image") : null;
+            if (ref != null) refs.put(ref);
+        }
+        try {
+            if (refs.length() > 0) add.put("images", refs);
+        } catch (JSONException ignored) { /* The key is a string. */ }
+        return images.size() - refs.length();
+    }
+
+    private void dispatch(JSONObject action, List<ImageShrinker.Shrunk> newImages, Consumer<JSONArray> onImageRestored) {
         playActionSound(action);
         requestNotificationsForReminder(action);
-        Runnable toast = undoToastFor(action);
+        Runnable toast = undoToastFor(action, onImageRestored);
         if (toast != null) mainHandler.postDelayed(toast, 60);
         final java.util.Set<String> before = "task.add".equals(action.optString("type")) ? allTaskIds() : null;
+        final boolean withImages = newImages != null && !newImages.isEmpty();
         runIo(() -> {
+            final int lost = withImages ? storeNewImages(action, newImages) : 0;
             JSONObject obj = coreResult(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
             mainHandler.post(() -> {
                 applyCoreResponse(obj);
+                if (lost > 0 && obj != null && obj.optBoolean("ok") && toasts != null) {
+                    toasts.showError(lost == 1 ? "An image couldn’t be saved." : lost + " images couldn’t be saved.");
+                }
                 if (before != null && boardAdapter != null) {
                     java.util.Set<String> added = allTaskIds();
                     added.removeAll(before);
@@ -3256,7 +3310,8 @@ public final class MainActivity extends Activity
                 // A theme or a category chosen is a preference: it starts no sync (app.js persist(preferenceOnly)).
                 String type = action.optString("type");
                 if (BuildConfig.AUTHENTICATED && signedIn && !"theme".equals(type) && !"category.select".equals(type)) {
-                    syncSoon();
+                    if (withImages) requestSync();
+                    else syncSoon();
                 }
             });
         });
@@ -3276,7 +3331,7 @@ public final class MainActivity extends Activity
     }
 
     // The toast a change shows, with its Undo, as the web board stages it for the same action (app.js banners).
-    private Runnable undoToastFor(JSONObject action) {
+    private Runnable undoToastFor(JSONObject action, Consumer<JSONArray> onImageRestored) {
         if (toasts == null) return null;
         String type = action.optString("type");
         String id = action.optString("id");
@@ -3361,23 +3416,25 @@ public final class MainActivity extends Activity
                     String removeId = action.optString("removeId", "");
                     if (!removeId.isEmpty()) {
                         JSONObject removedObj = null;
+                        int at = 0;
                         for (int i = 0; i < before.length(); i++) {
                             JSONObject img = before.optJSONObject(i);
                             if (img != null && removeId.equals(img.optString("id", ""))) {
                                 removedObj = img;
+                                at = i;
                                 break;
                             }
                         }
                         if (removedObj == null) return null;
                         JSONObject restore = new JSONObject().put("type", "task.images").put("id", id)
-                                .put("add", new JSONObject(removedObj.toString()));
-                        return () -> toasts.showUndo("Image removed.", () -> undoWith(restore));
+                                .put("add", new JSONObject(removedObj.toString())).put("index", at);
+                        return () -> showImageRemoved(id, restore, onImageRestored);
                     }
                     JSONArray after = action.optJSONArray("images");
                     if (after != null && after.length() >= before.length()) return null;
                     JSONObject restore = new JSONObject().put("type", "task.images").put("id", id)
                             .put("images", new JSONArray(before.toString()));
-                    return () -> toasts.showUndo("Image removed.", () -> undoWith(restore));
+                    return () -> showImageRemoved(id, restore, onImageRestored);
                 }
                 case "list.delete-completed": {
                     JSONObject list = findListObj(id);
@@ -3522,6 +3579,16 @@ public final class MainActivity extends Activity
         return n;
     }
 
+    // The item's page or the picture viewer is usually open over the board, so the toast goes over it.
+    private void showImageRemoved(String taskId, JSONObject restore, Consumer<JSONArray> onRestored) {
+        showToastsOverPage();
+        toasts.showUndo("Image removed.", () -> undoWith(restore, () -> {
+            JSONObject task = findTaskObj(taskId, null);
+            JSONArray images = task != null ? task.optJSONArray("images") : null;
+            if (onRestored != null && images != null) onRestored.accept(images);
+        }));
+    }
+
     private void undoDelete(String entityId) {
         try {
             undoWith(new JSONObject().put("type", "undo").put("id", entityId));
@@ -3529,6 +3596,10 @@ public final class MainActivity extends Activity
     }
 
     private void undoWith(JSONObject restore) {
+        undoWith(restore, null);
+    }
+
+    private void undoWith(JSONObject restore, Runnable then) {
         if (hapticsEnabled && boardOverlay != null) boardOverlay.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
         Sounds.play("undo");
         String type = restore.optString("type");
@@ -3537,7 +3608,7 @@ public final class MainActivity extends Activity
             return;
         }
         // Not "undo" itself, so the action's own sound is skipped: undo already played.
-        dispatchQuietly(restore);
+        dispatchQuietly(restore, then);
     }
 
     private JSONObject findCategoryObj(String id) {

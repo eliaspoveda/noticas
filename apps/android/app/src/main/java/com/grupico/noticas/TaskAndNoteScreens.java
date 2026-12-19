@@ -77,6 +77,13 @@ final class TaskAndNoteScreens {
         boolean is24Hour();
         boolean isTabletMode();
         void dispatch(JSONObject action);
+        /** Adds a new item together with its images, as one change: a note of only images is never saved without them. */
+        void addItem(JSONObject add, List<ImageShrinker.Shrunk> images);
+        /**
+         * Takes an image off an item, with Undo shown over the open page. {@code onRestored} gets the item's images
+         * once Undo has put it back.
+         */
+        void removeImage(JSONObject action, Consumer<JSONArray> onRestored);
         void attachStagedImages(String taskId, List<ImageShrinker.Shrunk> images, Runnable onDone);
         void loadImageAsync(String listSharedId, JSONObject imageRef, Consumer<byte[]> onLoaded);
         /**
@@ -96,6 +103,11 @@ final class TaskAndNoteScreens {
         void storeEditedImage(Bitmap edited, Consumer<JSONObject> onStored);
         default void registerOpenDialog(Dialog dialog, Runnable flushBeforeClose) {}
         default void unregisterOpenDialog(Dialog dialog) {}
+    }
+
+    /** Removes the image at {@code idx}; {@code onRestored}, which may be null, gets the images if Undo puts it back. */
+    interface ImageRemover {
+        void removeAt(int idx, Consumer<JSONArray> onRestored);
     }
 
     private TaskAndNoteScreens() {}
@@ -683,7 +695,7 @@ final class TaskAndNoteScreens {
                 if (!noteDraft[0] && draftReminder[0] != null) {
                     addAct.put("reminder", draftReminder[0]);
                 }
-                host.dispatch(addAct);
+                host.addItem(addAct, new ArrayList<>(stagedImages));
                 if (!noteDraft[0]) {
                     for (EditText st : subtaskInputs) {
                         String subTitle = st.getText().toString().trim();
@@ -695,9 +707,6 @@ final class TaskAndNoteScreens {
                                     .put("title", subTitle));
                         }
                     }
-                }
-                if (!stagedImages.isEmpty()) {
-                    host.attachStagedImages(newId, new ArrayList<>(stagedImages), null);
                 }
             } catch (JSONException ignored) {}
             if (host.hapticsEnabled()) saveBtn.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
@@ -1069,9 +1078,14 @@ final class TaskAndNoteScreens {
         final Runnable[] refreshImages = new Runnable[1];
         refreshImages[0] = () -> {
             String shId = curList[0].optString("sharedId", "");
-            populateImageGallery(ctx, imgRow, shId, curImages[0], preparing[0], 88, p, host, idx -> {
+            populateImageGallery(ctx, imgRow, shId, curImages[0], preparing[0], 88, p, host, (idx, onRestored) -> {
                 try {
-                    host.dispatch(buildImageRemoveAction(taskId, curImages[0], idx));
+                    host.removeImage(buildImageRemoveAction(taskId, curImages[0], idx), restored -> {
+                        if (!dialog.isShowing()) return;
+                        curImages[0] = copyJsonArray(restored);
+                        refreshImages[0].run();
+                        if (onRestored != null) onRestored.accept(restored);
+                    });
                 } catch (JSONException ignored) {}
                 curImages[0] = removeAtIndex(curImages[0], idx);
                 refreshImages[0].run();
@@ -1697,7 +1711,7 @@ final class TaskAndNoteScreens {
         final Runnable[] refreshImages = new Runnable[1];
         refreshImages[0] = () -> {
             String shId = curList[0].optString("sharedId", "");
-            populateImageGallery(ctx, imgRow, shId, curImages[0], preparing[0], 120, p, host, idx -> {
+            populateImageGallery(ctx, imgRow, shId, curImages[0], preparing[0], 120, p, host, (idx, onRestored) -> {
                 JSONObject removeAction = null;
                 try {
                     removeAction = buildImageRemoveAction(noteId, curImages[0], idx);
@@ -1728,7 +1742,16 @@ final class TaskAndNoteScreens {
                     autoSaveHandler.removeCallbacks(debouncedNoteSave);
                     dispatchNoteTextEdit.run();
                 }
-                if (removeAction != null) host.dispatch(removeAction);
+                if (removeAction != null) {
+                    String rid = removeAction.optString("removeId", "");
+                    host.removeImage(removeAction, restored -> {
+                        removedNoteImageIds.remove(rid);
+                        if (!dialog.isShowing()) return;
+                        curImages[0] = copyJsonArray(restored);
+                        refreshImages[0].run();
+                        if (onRestored != null) onRestored.accept(restored);
+                    });
+                }
                 refreshImages[0].run();
             }, (idx, edited) -> {
                 curImages[0] = replaceAtIndex(curImages[0], idx, edited);
@@ -1852,7 +1875,7 @@ final class TaskAndNoteScreens {
     // =========================================================================
     static void showImageViewer(
             Context ctx, String listSharedId, JSONArray images, int startIndex,
-            Host host, Consumer<Integer> onRemoveAt, java.util.function.BiConsumer<Integer, JSONObject> onReplaceAt) {
+            Host host, ImageRemover onRemoveAt, java.util.function.BiConsumer<Integer, JSONObject> onReplaceAt) {
         if (images == null || images.length() == 0) return;
         final Bitmap[] shownBitmap = {null};
         final byte[][] shownBytes = {null};
@@ -2026,8 +2049,20 @@ final class TaskAndNoteScreens {
         });
         trashBtn.setOnClickListener(v -> {
             int removed = curIdx[0];
+            JSONObject ref = curArr[0].optJSONObject(removed);
+            String removedId = ref != null ? ref.optString("id", "") : "";
             curArr[0] = removeAtIndex(curArr[0], removed);
-            if (onRemoveAt != null) onRemoveAt.accept(removed);
+            if (onRemoveAt != null) onRemoveAt.removeAt(removed, restored -> {
+                // Undo brings the picture back on screen.
+                if (!d.isShowing() || restored == null) return;
+                curArr[0] = copyJsonArray(restored);
+                curIdx[0] = removed;
+                for (int i = 0; i < curArr[0].length(); i++) {
+                    JSONObject image = curArr[0].optJSONObject(i);
+                    if (image != null && removedId.equals(image.optString("id", ""))) curIdx[0] = i;
+                }
+                render.run();
+            });
             render.run();
         });
 
@@ -2436,7 +2471,7 @@ final class TaskAndNoteScreens {
 
     private static void populateImageGallery(
             Context ctx, LinearLayout strip, String listSharedId, JSONArray images, int preparing, int sizeDp,
-            ThemePalette p, Host host, Consumer<Integer> onRemoveAt,
+            ThemePalette p, Host host, ImageRemover onRemoveAt,
             java.util.function.BiConsumer<Integer, JSONObject> onReplaceAt) {
         strip.removeAllViews();
         if ((images == null || images.length() == 0) && preparing == 0) {
@@ -2466,7 +2501,7 @@ final class TaskAndNoteScreens {
                 }
             });
             tile.setOnClickListener(v -> showImageViewer(ctx, listSharedId, images, idx, host, onRemoveAt, onReplaceAt));
-            tile.addView(circularRemoveBadge(ctx, () -> onRemoveAt.accept(idx)));
+            tile.addView(circularRemoveBadge(ctx, () -> onRemoveAt.removeAt(idx, null)));
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(size, size);
             if (!(strip instanceof WrapRow)) tlp.rightMargin = UiStyle.dp(ctx, 8);
             strip.addView(tile, tlp);

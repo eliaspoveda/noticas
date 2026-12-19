@@ -106,6 +106,28 @@ public final class NoticasCoreJniTest {
     }
 
     @Test
+    public void itemOfOnlyAnImageIsAddedWithIt() throws Exception {
+        String path = tempDir().getAbsolutePath();
+        long now = 1_800_000_000_000L;
+        JSONObject opened = new JSONObject(NoticasCore.nativeOpenLocal(path, true));
+        String listId = opened.getJSONObject("board").getJSONArray("categories").getJSONObject(0)
+                .getJSONArray("lists").getJSONObject(0).getString("id");
+        byte[] jpeg = new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 1, 2, 3};
+        for (String kind : new String[]{"note", "task"}) {
+            JSONObject ref = new JSONObject(NoticasCore.nativeStoreImage(path, jpeg, 80, 60)).getJSONObject("image");
+            JSONObject added = new JSONObject(NoticasCore.nativeTransition(path, new JSONObject()
+                    .put("type", "task.add").put("listId", listId).put("id", "only-image-" + kind).put("kind", kind)
+                    .put("title", "").put("details", "").put("images", new JSONArray().put(ref)).toString(), now));
+            assertTrue(added.optString("error"), added.getBoolean("ok"));
+            JSONObject item = added.getJSONObject("board").getJSONArray("categories").getJSONObject(0)
+                    .getJSONArray("lists").getJSONObject(0).getJSONArray("tasks").getJSONObject(0);
+            assertEquals("only-image-" + kind, item.getString("id"));
+            assertArrayEquals(jpeg, NoticasCore.nativeLoadImage(path, "", "", "",
+                    item.getJSONArray("images").getJSONObject(0).toString()));
+        }
+    }
+
+    @Test
     public void externalWorkspaceFileEditsInvalidateJniCacheImmediately() throws Exception {
         File dir = tempDir();
         String path = dir.getAbsolutePath();

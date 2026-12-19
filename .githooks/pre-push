@@ -1,0 +1,27 @@
+#!/bin/sh
+# Runs ESLint and TypeScript typecheck before pushing, falling back to the main
+# worktree's node_modules/.bin when invoked from a git worktree.
+set -e
+
+TOP=$(git rev-parse --show-toplevel)
+BIN="$TOP/node_modules/.bin"
+if [ ! -d "$BIN" ]; then
+  COMMON=$(git rev-parse --git-common-dir)
+  case "$COMMON" in
+    /*) MAIN_ROOT=$(cd "$COMMON/.." && pwd) ;;
+    *) MAIN_ROOT=$(cd "$TOP/$COMMON/.." && pwd) ;;
+  esac
+  if [ -d "$MAIN_ROOT/node_modules/.bin" ]; then
+    BIN="$MAIN_ROOT/node_modules/.bin"
+  fi
+fi
+
+if [ ! -x "$BIN/eslint" ] || [ ! -x "$BIN/tsc" ]; then
+  echo "noticas: node_modules not found; run npm install before pushing." >&2
+  exit 1
+fi
+
+export PATH="$BIN:$PATH"
+cd "$TOP"
+eslint .
+tsc -p jsconfig.json

@@ -187,6 +187,7 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
                 "name": name,
                 "count": count,
                 "role": role,
+                "fromId": owner_id,
                 "from": from_email,
                 "fromName": called.get(owner_id).cloned().unwrap_or_default(),
                 "unnamed": false,
@@ -226,6 +227,7 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
                 "unnamed": true,
                 "waiting": waiting,
                 "role": inv.get("role").and_then(|v| v.as_str()).unwrap_or("editor"),
+                "fromId": inv_by,
                 "from": from,
             }));
         }
@@ -378,6 +380,7 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
                 "categoryId": cid,
                 "name": clean.get("name").and_then(|v| v.as_str()).unwrap_or("Shared category"),
                 "listCount": clean.get("lists").and_then(|v| v.as_array()).map(|a| a.len()).unwrap_or(0),
+                "fromId": owner_id,
                 "from": from,
                 "granted": true,
                 "owner": owner_id,
@@ -414,6 +417,7 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
                 .unwrap_or_default();
             category_offers.push(json!({
                 "categoryId": cid,
+                "fromId": inv_by,
                 "from": from,
                 "granted": false,
                 "waiting": inv.get("accepted_by").and_then(|v| v.as_str()) == Some(acc.id.as_str()),
@@ -887,5 +891,62 @@ pub(super) fn handle_decline_offer(
             }
             json!({ "ok": true }).to_string()
         }
+    }
+}
+
+pub(super) fn handle_block_sender(
+    client: &SupabaseClient,
+    token: &str,
+    sender_id: &str,
+) -> String {
+    if sender_id.is_empty() {
+        return err_json("Invalid sender.");
+    }
+    if let Err(e) = client.rpc(
+        token,
+        "noticas_block_invite_sender",
+        &json!({ "p_sender_id": sender_id }),
+    ) {
+        return err_json(&format_share_http_error(&e));
+    }
+    json!({ "ok": true }).to_string()
+}
+
+pub(super) fn handle_unblock_sender(
+    client: &SupabaseClient,
+    token: &str,
+    sender_id: &str,
+) -> String {
+    if sender_id.is_empty() {
+        return err_json("Invalid sender.");
+    }
+    if let Err(e) = client.rpc(
+        token,
+        "noticas_unblock_invite_sender",
+        &json!({ "p_sender_id": sender_id }),
+    ) {
+        return err_json(&format_share_http_error(&e));
+    }
+    json!({ "ok": true }).to_string()
+}
+
+pub(super) fn handle_blocked_senders(client: &SupabaseClient, token: &str) -> String {
+    match client.rpc(token, "noticas_blocked_invite_senders", &json!({})) {
+        Ok(Value::Array(rows)) => {
+            let people: Vec<Value> = rows
+                .into_iter()
+                .map(|r| {
+                    json!({
+                        "id": r.get("user_id").and_then(|v| v.as_str()).unwrap_or(""),
+                        "email": r.get("email").and_then(|v| v.as_str()).unwrap_or(""),
+                        "name": r.get("name").and_then(|v| v.as_str()).unwrap_or(""),
+                        "blockedAt": r.get("blocked_at").cloned().unwrap_or(Value::Null),
+                    })
+                })
+                .collect();
+            json!({ "ok": true, "people": people }).to_string()
+        }
+        Ok(_) => json!({ "ok": true, "people": [] }).to_string(),
+        Err(e) => err_json(&format_share_http_error(&e)),
     }
 }

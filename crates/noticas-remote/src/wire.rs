@@ -286,6 +286,15 @@ pub enum ShareAction {
         #[serde(default, rename = "sharedCategoryId")]
         shared_category_id: String,
     },
+    BlockSender {
+        #[serde(default, rename = "senderId")]
+        sender_id: String,
+    },
+    UnblockSender {
+        #[serde(default, rename = "senderId")]
+        sender_id: String,
+    },
+    BlockedSenders,
     ShareCategory {
         #[serde(default, rename = "categoryId")]
         category_id: String,

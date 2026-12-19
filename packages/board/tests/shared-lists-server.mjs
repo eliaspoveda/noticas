@@ -28,7 +28,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
   const users = new Map();
   const tables = { noticas_workspaces: [], noticas_shared_lists: [], noticas_list_members: [], noticas_list_invites: [], noticas_list_notices: [], noticas_list_handovers: [], noticas_list_handover_requests: [],
     // The shared_categories migration.
-    noticas_shared_categories: [], noticas_category_members: [], noticas_category_invites: [], noticas_category_notices: [] };
+    noticas_shared_categories: [], noticas_category_members: [], noticas_category_invites: [], noticas_category_notices: [], noticas_invite_blocks: [] };
   /** @type {Map<string, { bytes: Uint8Array, created_at: string }>} */
   const files = new Map();
   /** Every request, for tests that count them. */
@@ -246,6 +246,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
       if (!saved || saved.owner_id !== caller) throw NOT_ALLOWED;
       if (saved.category_id) throw THROUGH_CATEGORY;
       if (tables.noticas_list_members.some(row => row.list_id === p_list_id && emailOf(row.user_id) === address)) throw refusal('23505', 'Already on this list');
+      if (tables.noticas_invite_blocks.some(row => row.blocked_id === caller && emailOf(row.blocker_id) === address)) throw refusal('NL009', 'Blocked by recipient');
       const open = tables.noticas_list_invites.find(row => row.list_id === p_list_id && row.email === address && row.expires_at > now());
       if (open) open.role = p_role;
       else {
@@ -517,6 +518,7 @@ export function sharedListsServer({ now = Date.now } = {}) {
       const saved = category(p_category_id);
       if (!saved || saved.owner_id !== caller) throw NOT_ALLOWED_CATEGORY;
       if (tables.noticas_category_members.some(row => row.category_id === p_category_id && emailOf(row.user_id) === address)) throw refusal('23505', 'Already in this category');
+      if (tables.noticas_invite_blocks.some(row => row.blocked_id === caller && emailOf(row.blocker_id) === address)) throw refusal('NL009', 'Blocked by recipient');
       const open = tables.noticas_category_invites.find(row => row.category_id === p_category_id && row.email === address && row.expires_at > now());
       if (!open) {
         const people = tables.noticas_category_members.filter(row => row.category_id === p_category_id).length
@@ -528,6 +530,30 @@ export function sharedListsServer({ now = Date.now } = {}) {
       const accepted = tables.noticas_category_invites.find(row => row.category_id === p_category_id && row.email === address && row.expires_at > now())?.accepted_by;
       const found = accepted ? users.get(accepted) : [...users.values()].find(user => user.email === address && user.publicKey);
       return found?.publicKey ? [{ user_id: found.id, public_key: found.publicKey }] : [];
+    },
+    noticas_block_invite_sender(caller, { p_sender_id }) {
+      if (!p_sender_id || p_sender_id === caller || !users.has(p_sender_id)) throw refusal('22023', 'Invalid sender');
+      if (!tables.noticas_invite_blocks.some(row => row.blocker_id === caller && row.blocked_id === p_sender_id)) {
+        tables.noticas_invite_blocks.push({ blocker_id: caller, blocked_id: p_sender_id, created_at: new Date(now()).toISOString() });
+      }
+      const callerEmail = emailOf(caller);
+      tables.noticas_list_members = tables.noticas_list_members.filter(row => !(row.user_id === caller && !row.accepted_at && list(row.list_id)?.owner_id === p_sender_id));
+      tables.noticas_list_invites = tables.noticas_list_invites.filter(row => !(row.invited_by === p_sender_id && (row.accepted_by === caller || (callerEmail && row.email === callerEmail))));
+      tables.noticas_category_members = tables.noticas_category_members.filter(row => !(row.user_id === caller && !row.accepted_at && category(row.category_id)?.owner_id === p_sender_id));
+      tables.noticas_category_invites = tables.noticas_category_invites.filter(row => !(row.invited_by === p_sender_id && (row.accepted_by === caller || (callerEmail && row.email === callerEmail))));
+      return null;
+    },
+    noticas_unblock_invite_sender(caller, { p_sender_id }) {
+      tables.noticas_invite_blocks = tables.noticas_invite_blocks.filter(row => !(row.blocker_id === caller && row.blocked_id === p_sender_id));
+      return null;
+    },
+    noticas_blocked_invite_senders(caller) {
+      return tables.noticas_invite_blocks
+        .filter(row => row.blocker_id === caller)
+        .map(row => {
+          const user = users.get(row.blocked_id);
+          return { user_id: row.blocked_id, email: user?.email ?? '', name: user?.name ?? '', blocked_at: row.created_at };
+        });
     },
     noticas_add_category_member(caller, { p_category_id, p_user_id, p_epoch, p_wrapped_key, p_signature }) {
       const saved = category(p_category_id);

@@ -360,6 +360,9 @@ final class SettingsAndScreens {
             case "account.recovery":
                 view = buildRecoveryCodePage(ctx, host, container, stack, dlg);
                 break;
+            case "account.blocked":
+                view = buildBlockedPeoplePage(ctx, host, container, stack, dlg);
+                break;
             case "account.delete":
                 view = buildDeleteAccountPage(ctx, host, container, stack, dlg);
                 break;
@@ -749,6 +752,8 @@ final class SettingsAndScreens {
                 Boolean.FALSE.equals(recoveryCodeSetUp) ? "Not set up" : "");
         body.addView(settingsRow(ctx, p, fonts, "Recovery code", recoveryValue, true,
                 () -> pushPage(ctx, host, container, stack, dlg, "account.recovery")));
+        body.addView(settingsRow(ctx, p, fonts, "Blocked people", null, true,
+                () -> pushPage(ctx, host, container, stack, dlg, "account.blocked")));
         settingsBreak(ctx, p, body);
         body.addView(settingsRow(ctx, p, fonts, "Sign out", null, true, () -> confirmSignOut(ctx, host, dlg)));
         LinearLayout delete = settingsRow(ctx, p, fonts, "Delete account", null, true,
@@ -767,6 +772,150 @@ final class SettingsAndScreens {
                 emailChangeUnfinished = res.optBoolean("unfinished");
                 emailValue.setText(emailChangeUnfinished ? "Finish email change" : res.optString("email", host.accountEmail()));
                 emailValue.setTextColor(emailChangeUnfinished ? p.danger : p.muted);
+            });
+        } catch (JSONException ignored) { /* Literal keys. */ }
+
+        shell.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        return shell;
+    }
+
+    private static View buildBlockedPeoplePage(
+            Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
+        ThemePalette p = host.palette();
+        UiStyle.Fonts fonts = host.fonts();
+        LinearLayout shell = buildSettingsPageShell(ctx, host, "Blocked people", true,
+                () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
+        ScrollView scroll = new ScrollView(ctx);
+        LinearLayout body = settingsBody(ctx);
+        scroll.addView(body);
+
+        TextView intro = new TextView(ctx);
+        intro.setText("People you blocked can’t invite you to shared lists or categories.");
+        intro.setTypeface(fonts.regular);
+        intro.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        intro.setTextColor(p.muted);
+        LinearLayout.LayoutParams introLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        introLp.bottomMargin = UiStyle.dp(ctx, 12);
+        body.addView(intro, introLp);
+
+        LinearLayout listBox = new LinearLayout(ctx);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        body.addView(listBox, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView status = new TextView(ctx);
+        status.setText("Loading…");
+        status.setTypeface(fonts.regular);
+        status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        status.setTextColor(p.muted);
+        listBox.addView(status);
+
+        TextView errorView = new TextView(ctx);
+        errorView.setTypeface(fonts.regular);
+        errorView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        errorView.setTextColor(p.danger);
+        errorView.setVisibility(View.GONE);
+        LinearLayout.LayoutParams errLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        errLp.topMargin = UiStyle.dp(ctx, 12);
+        body.addView(errorView, errLp);
+
+        final boolean[] busy = {false};
+        final List<JSONObject> rows = new ArrayList<>();
+        final Runnable[] render = new Runnable[1];
+        render[0] = () -> {
+            listBox.removeAllViews();
+            if (rows.isEmpty()) {
+                TextView empty = new TextView(ctx);
+                empty.setText("No blocked people.");
+                empty.setTypeface(fonts.regular);
+                empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+                empty.setTextColor(p.muted);
+                listBox.addView(empty);
+                return;
+            }
+            for (int i = 0; i < rows.size(); i++) {
+                JSONObject person = rows.get(i);
+                String senderId = person.optString("id");
+                String name = person.optString("name");
+                String email = person.optString("email");
+                LinearLayout row = new LinearLayout(ctx);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(0, UiStyle.dp(ctx, 10), 0, UiStyle.dp(ctx, 10));
+
+                LinearLayout info = new LinearLayout(ctx);
+                info.setOrientation(LinearLayout.VERTICAL);
+                TextView primary = new TextView(ctx);
+                primary.setText(!name.isEmpty() ? name : email);
+                primary.setTypeface(fonts.regular);
+                primary.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                primary.setTextColor(p.foreground);
+                info.addView(primary);
+                if (!name.isEmpty() && !email.isEmpty()) {
+                    TextView secondary = new TextView(ctx);
+                    secondary.setText(email);
+                    secondary.setTypeface(fonts.regular);
+                    secondary.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                    secondary.setTextColor(p.muted);
+                    info.addView(secondary);
+                }
+                row.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                TextView unblock = new TextView(ctx);
+                unblock.setText("Unblock");
+                unblock.setTypeface(fonts.semiBold);
+                unblock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+                unblock.setTextColor(p.accent);
+                unblock.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
+                unblock.setClickable(true);
+                unblock.setFocusable(true);
+                unblock.setOnClickListener(v -> {
+                    if (busy[0] || senderId.isEmpty()) return;
+                    busy[0] = true;
+                    errorView.setVisibility(View.GONE);
+                    try {
+                        host.runShareAction(new JSONObject().put("type", "unblock_sender").put("senderId", senderId), res -> {
+                            busy[0] = false;
+                            if (!res.optBoolean("ok")) {
+                                errorView.setText(res.optString("error", "Couldn’t reach Noticas. Check your connection and try again."));
+                                errorView.setVisibility(View.VISIBLE);
+                                return;
+                            }
+                            for (int k = rows.size() - 1; k >= 0; k--) {
+                                if (senderId.equals(rows.get(k).optString("id"))) rows.remove(k);
+                            }
+                            render[0].run();
+                        });
+                    } catch (JSONException ignored) {
+                        busy[0] = false;
+                    }
+                });
+                row.addView(unblock);
+                listBox.addView(row, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+        };
+
+        try {
+            host.runShareAction(new JSONObject().put("type", "blocked_senders"), res -> {
+                if (!res.optBoolean("ok")) {
+                    rows.clear();
+                    render[0].run();
+                    errorView.setText(res.optString("error", "Couldn’t reach Noticas. Check your connection and try again."));
+                    errorView.setVisibility(View.VISIBLE);
+                    return;
+                }
+                rows.clear();
+                JSONArray arr = res.optJSONArray("people");
+                if (arr != null) {
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject item = arr.optJSONObject(i);
+                        if (item != null) rows.add(item);
+                    }
+                }
+                render[0].run();
             });
         } catch (JSONException ignored) { /* Literal keys. */ }
 

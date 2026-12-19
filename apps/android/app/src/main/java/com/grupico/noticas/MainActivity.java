@@ -3002,31 +3002,6 @@ public final class MainActivity extends Activity
         });
     }
 
-    @Override
-    public void onOpenImage(String taskId, String listSharedId, JSONArray images, int index) {
-        final JSONArray[] cur = {images};
-        TaskAndNoteScreens.showImageViewer(this, listSharedId, images, index, this, (removed, onRestored) -> {
-            JSONObject action;
-            try {
-                action = TaskAndNoteScreens.buildImageRemoveAction(taskId, cur[0], removed);
-            } catch (JSONException e) {
-                action = null;
-            }
-            cur[0] = TaskAndNoteScreens.removeAtIndex(cur[0], removed);
-            if (action != null) removeImage(action, restored -> {
-                cur[0] = restored;
-                if (onRestored != null) onRestored.accept(restored);
-            });
-        }, (at, edited) -> {
-            JSONArray next = new JSONArray();
-            for (int i = 0; i < cur[0].length(); i++) next.put(i == at ? edited : cur[0].opt(i));
-            cur[0] = next;
-            try {
-                dispatch(new JSONObject().put("type", "task.images").put("id", taskId).put("images", next));
-            } catch (JSONException ignored) {}
-        });
-    }
-
     // The largest side and quality of a picture kept here, as ImageShrinker keeps one chosen from the phone.
     private static final int EDITED_IMAGE_EDGE = 1600;
     private static final int EDITED_IMAGE_QUALITY = 85;

@@ -59,8 +59,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         void onOpenItem(String listId, String taskId, boolean note);
         /** The reminder chip on a task opens the reminder picker (reminderChipHTML's task.reminder). */
         void onReminderChip(String taskId);
-        /** An image on a card opens the viewer at that image. */
-        void onOpenImage(String taskId, String listSharedId, JSONArray images, int index);
         /** parentId: the task it becomes a subtask of, "" for the top level, null to leave as is (notes). */
         void onReorderTask(String taskId, String targetListId, String afterTaskId, boolean first, String parentId);
         /** The other list whose tab is under the finger while a card is dragged, or null; lights its tab. */
@@ -1777,7 +1775,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 if (!imgKey.equals(h.boundImageKey)) {
                     h.boundImageKey = imgKey;
                     h.imageSlot.removeAllViews();
-                    h.imageSlot.addView(buildImageStrip(ctx, row.taskId, row.listSharedId, row.images, 66, imgAlpha));
+                    h.imageSlot.addView(buildImageStrip(ctx, row.listSharedId, row.images, 66, imgAlpha));
                 } else if (h.imageSlot.getChildCount() > 0) {
                     h.imageSlot.getChildAt(0).setAlpha(imgAlpha);
                 }
@@ -1876,7 +1874,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 if (!imgKey.equals(h.boundImageKey)) {
                     h.boundImageKey = imgKey;
                     h.imageSlot.removeAllViews();
-                    h.imageSlot.addView(buildImageStrip(ctx, row.taskId, row.listSharedId, row.images, 120, 1f));
+                    h.imageSlot.addView(buildImageStrip(ctx, row.listSharedId, row.images, 120, 1f));
                 }
             } else {
                 if (h.boundImageKey != null) {
@@ -1917,7 +1915,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             });
         }
 
-        private View buildImageStrip(Context ctx, String taskId, String listSharedId, JSONArray images, int heightDp, float alpha) {
+        private View buildImageStrip(Context ctx, String listSharedId, JSONArray images, int heightDp, float alpha) {
             int total = images.length();
             // One image keeps its own shape until it would be taller than the crop. It is measured at that height
             // from the start, so the row doesn't settle a frame after it scrolls into view.
@@ -1990,8 +1988,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
                 }
 
-                final int index = i;
-                tile.setOnClickListener(v -> listener.onOpenImage(taskId, listSharedId, images, index));
+                // A tap goes to the card, which opens the item; a tap on the image there shows it whole.
                 LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
                 if (i > 0) tlp.leftMargin = gap;
                 strip.addView(tile, tlp);

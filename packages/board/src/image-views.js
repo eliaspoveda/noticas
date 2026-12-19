@@ -21,7 +21,7 @@ const DOUBLE_TAP_MS = 300;
 const TAP_SLOP = 10;
 
 /**
- * The strip of images on a card, cropped to the card's height for images; a click opens the whole image. `waiting`
+ * The strip of images on a card, cropped to the card's height for images; a click opens the card, and then the whole image. `waiting`
  * pictures still being prepared show as placeholders after them, in the places left. A card being edited gives each
  * image shown a remove button (`removable`).
  */

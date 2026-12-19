@@ -5689,6 +5689,18 @@ function removeEditedCardImage(categoryId, listId, taskId, imageId, { fromViewer
   return removeCardImage(categoryId, listId, taskId, imageId);
 }
 
+// Opens a card's note or task: in place on wider screens, on its own page on phones.
+function openCard(card) {
+  // A click that also ended the edit of another card may have redrawn the list under it.
+  if (card && !card.isConnected) card = app.querySelector(`[data-task="${CSS.escape(card.dataset.task)}"]`);
+  if (card?.classList.contains('note')) openNote({ card });
+  else if (narrow.matches) openTaskScreen(card);
+  else {
+    const title = card?.querySelector('[data-field="title"]');
+    if (title) editTaskField(title);
+  }
+}
+
 function openCardImage(card, imageId, event) {
   if (card && card.isConnected === false) card = app.querySelector(`[data-task="${CSS.escape(card.dataset.task)}"]`);
   if (!card) return;
@@ -5886,7 +5898,7 @@ document.addEventListener('drop', event => {
 
 // On desktop a picture on a card can be dragged onto another note or task, or between cards to make a new one, as
 // a file from a file manager can. It shows the same outline or gap where it would land. Pressing a picture starts
-// it, as a card's own drag ignores presses on its buttons; a still click still opens the picture.
+// it, as a card's own drag ignores presses on its buttons; a still click still opens the card.
 /** @type {{ tile: HTMLElement, card: HTMLElement, imageId: string, pointerId: number, startX: number, startY: number,
  *   active: boolean, ghost: HTMLElement | null, place: ImageDropPlace | null } | null} */
 let pictureDrag = null;
@@ -6488,12 +6500,7 @@ document.addEventListener('click', event => {
       const card = event.target.closest('[data-task]');
       // The space around a note being edited belongs to its text.
       if (card?.classList.contains('note-editing')) card.querySelector('[name="details"]')?.focus({ preventScroll: true });
-      else if (card?.classList.contains('note')) openNote({ card });
-      else if (narrow.matches) openTaskScreen(card);
-      else {
-        const title = card?.querySelector('[data-field="title"]');
-        if (title) editTaskField(title);
-      }
+      else openCard(card);
     }
     return;
   }
@@ -6626,7 +6633,11 @@ document.addEventListener('click', event => {
       if (card?.isConnected) void pickImages(trigger).then(files => addImagesTo(state.selectedId, card.dataset.listId, card.dataset.task, files));
       break;
     }
-    case 'image.open': openCardImage(task, target.dataset.imageId, event); break;
+    // An image opens its note or task first, as the rest of the card does; a click on it there shows it whole.
+    case 'image.open':
+      if (task?.classList.contains('task-editing')) openCardImage(task, target.dataset.imageId, event);
+      else openCard(task);
+      break;
     case 'task.open': openTaskScreen(task); break;
     // A click on a note's title opens it at the title; from the keyboard, as from its text, it opens at the text.
     case 'note.open': openNote({ card: task, atTitle: event.detail > 0 && Boolean(target.closest('h3')) }); break;

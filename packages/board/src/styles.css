@@ -4782,8 +4782,16 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 .image-editor-crop-handle[data-crop="se"] { inset:auto 0 0 auto; border-width:0 3px 3px 0; margin:0; cursor:nwse-resize }
 .image-editor-crop-handle[data-crop="se"]::after { bottom:-3px; right:-3px }
 .task-screen-panel .image-field-images { margin-inline-start:var(--task-screen-indent) }
-/* A note that is only images keeps one empty line above them, which opens the note as its text would. */
-.note .task-title>.note-text:has(>.note-text-lines:empty) { flex:1; min-block-size:var(--task-title-line-height) }
+/* A note that is only images wraps them evenly. The control that opens it and its menu button lie over them. */
+.note:not(.note-editing):has(.task-images):has(.note-text-lines:empty) {
+  padding-block:min(var(--list-inset),var(--space-4));
+  .task-title { position:absolute; inset:0 }
+  .task-title>.note-text { position:static }
+  .task-images { margin-block-start:0 }
+  .task-title>.icon-button {
+    inset-block-start:var(--space-1); inset-inline-end:var(--space-1); background:rgb(0 0 0 / 62%); color:#fff
+  }
+}
 .note-screen-body>.image-field-images { flex:none; margin-block-end:var(--space-4); cursor:default }
 .note-screen-body>.image-field-images .image-tile { width:120px; height:120px }
 /* Where pictures dragged in from a file manager would land. */

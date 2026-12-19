@@ -8,9 +8,9 @@ use crate::jni_abi::{
 };
 use crate::store::{
     apply_reminder_action_impl, attach_image_impl, backup_summary_impl, import_backup_impl,
-    import_google_tasks_impl, import_google_tasks_with_tz_impl, ingest_share_impl,
-    load_image_impl, open_local_impl, plan_google_tasks_impl, search_impl, store_image_impl,
-    transition_impl,
+    import_google_keep_impl, import_google_tasks_impl, import_google_tasks_with_tz_impl,
+    ingest_share_impl, load_image_impl, open_local_impl, plan_google_keep_impl,
+    plan_google_tasks_impl, search_impl, store_image_impl, transition_impl,
 };
 use crate::sync::{
     export_backup_impl, image_usage_impl, share_action_impl, sync_board_impl, sync_impl,
@@ -420,6 +420,36 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativePlanGoo
         let dir = read_jstring(env, storage_dir);
         let bytes = read_jbytes(env, file_bytes);
         plan_google_tasks_impl(&dir, &bytes, tz_offset_minutes)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativePlanGoogleKeep(
+    env: JniEnv,
+    _cls: JClass,
+    storage_dir: JString,
+    file_bytes: JByteArray,
+) -> JString {
+    jni_str(env, || {
+        let dir = read_jstring(env, storage_dir);
+        let bytes = read_jbytes(env, file_bytes);
+        plan_google_keep_impl(&dir, &bytes)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeImportGoogleKeep(
+    env: JniEnv,
+    _cls: JClass,
+    storage_dir: JString,
+    file_bytes: JByteArray,
+    stored_images_json: JString,
+) -> JString {
+    jni_str(env, || {
+        let dir = read_jstring(env, storage_dir);
+        let bytes = read_jbytes(env, file_bytes);
+        let stored_images = read_jstring(env, stored_images_json);
+        import_google_keep_impl(&dir, &bytes, &stored_images)
     })
 }
 

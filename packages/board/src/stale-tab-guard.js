@@ -9,7 +9,7 @@ const staleEditActions = new Set([
   'task.add', 'task.menu', 'task.screen-menu', 'note.screen-menu', 'image.undo-remove', 'image.undo-move', 'task.delete', 'task.open', 'task.reminder',
   'task.reminder-clear', 'task.undo-reminder',
   'task.inline', 'task.toggle', 'task.subtask.add',
-  'undo', 'backup.restore', 'backup.googleTasks',
+  'undo', 'backup.restore', 'backup.googleTasks', 'backup.googleKeep',
 ]);
 
 // Typing stays possible where it doesn't edit tasks: search, settings and account forms.

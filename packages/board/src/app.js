@@ -1,7 +1,7 @@
 import {
   transition, completedTasks, groupTasks, isSortedList, sortOrderOf, sortedTaskGroups, taskChildren, previewTaskGroupMove, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync, createRealtimeWake,
-  CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, WorkspaceLimitError, hasListTitleText, importGoogleTasks, isNote, itemCounts, itemName, listTabLabel, newTaskTitle,
-  createImageFiles, hasImages, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, MAX_IMAGES_PER_ITEM, workspaceFill, workspaceSpace, WORKSPACE_NEARLY_FULL,
+  CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, WorkspaceLimitError, hasListTitleText, importGoogleKeep, importGoogleTasks, isNote, itemCounts, itemName, listTabLabel, newTaskTitle, prepareGoogleKeepImages,
+  createImageFiles, hasImages, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, MAX_IMAGE_FILES, MAX_IMAGES_PER_ITEM, workspaceFill, workspaceSpace, WORKSPACE_NEARLY_FULL,
   archivedCategories, archivedLists, isArchivedCategory, isArchivedList, shownCategories,
   createSharedLists, deviceKey, isSharedList, isSharedCategory, inSharedCategory, listFromCopy, ownWorkspace, parseBackup, restoredWorkspace, sharedListsForBackup, withBackupSharedLists, isReminderDate, isReminderTime,
 } from './core.js';
@@ -72,6 +72,7 @@ import { attachStaleTabGuard } from './stale-tab-guard.js';
 import { dismissNotificationPrompt, notificationPromptDue, notificationsBlocked, notificationsUnsupported, requestReminderPermission, startReminderAlerts, takeReminderActions, updateReminderAlerts } from './reminder-alerts.js';
 import { createReminderPush, webPushSupported } from './reminder-push.js';
 import { createImageLibrary, recoveryImages } from './image-library.js';
+import { shrinkImage } from './image-shrink.js';
 import {
   addImageFiles, choosingImages, closeImageSourceMenu, closeImageViewer, draggingFiles, imageAddHTML, imageFiles, imagesHTML, imagesToPrepare, imageViewerOpen, markImageDrop, pickImages, showImageViewer, showImages,
 } from './image-views.js';
@@ -260,6 +261,8 @@ const backups = createBackups({
   picture: image => images.picture(image),
   planGoogleTasks: lists => importGoogleTasks(state, lists),
   importGoogleTasks: addGoogleTasks,
+  planGoogleKeep: parsed => importGoogleKeep(state, parsed),
+  importGoogleKeep: addGoogleKeep,
 });
 const categoryManager = document.querySelector('#category-manager');
 // Mirror dialog state on <body> so styles avoid `body:has(dialog[open])`, which makes Chrome
@@ -4692,6 +4695,31 @@ function addGoogleTasks(lists) {
   announce(t.googleTasksImported(count(plan.lists, 'list'), count(plan.tasks, 'task')));
 }
 
+async function addGoogleKeep(parsed, onProgress) {
+  let prepared = null;
+  if (parsed.imageCount > 0) {
+    let maxBytes = IMAGE_QUOTA_BYTES;
+    const used = images.lastUsage?.();
+    if (typeof used === 'number' && used >= 0) maxBytes = Math.max(0, IMAGE_QUOTA_BYTES - used);
+    prepared = await prepareGoogleKeepImages(parsed, shrinkImage, {
+      maxFiles: MAX_IMAGE_FILES, maxBytes, onProgress,
+    });
+  }
+  let plan;
+  try { plan = importGoogleKeep(state, parsed, prepared?.itemImages ?? new Map()); }
+  catch (error) { return error.message; }
+  if (!dispatch({ type: 'category.import', categories: plan.categories }, { render: false })) return t.googleKeepFailed;
+  closeDialog(true);
+  renderApp();
+  focusCategory();
+  const totalItems = plan.notes + plan.tasks;
+  announce(t.googleKeepImported(count(plan.lists, 'list'), count(totalItems, 'item')));
+  if (prepared?.pictures.size) {
+    images.collectSoon();
+    void images.restore(prepared.pictures).then(() => imageViews.refresh());
+  }
+}
+
 const RUN_HOLD = 1000;
 // `delays` holds how long after the click each row ticks; `relocating` are rows already in Completed that move
 // within it, such as a finished parent's other subtasks: they stay where they were until the rest move.
@@ -6641,6 +6669,10 @@ document.addEventListener('click', event => {
     case 'backup.googleTasks':
       activeInlineEdit?.();
       backups.showGoogleTasks();
+      break;
+    case 'backup.googleKeep':
+      activeInlineEdit?.();
+      backups.showGoogleKeep();
       break;
     case 'backup.markdown':
       activeInlineEdit?.();

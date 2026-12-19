@@ -195,9 +195,13 @@ final class InviteBanner extends LinearLayout {
                 });
             }
         } else if (!offers.isEmpty()) {
-            boolean handover = "handover".equals(offers.get(0).optString("_kind"));
+            JSONObject first = offers.get(0);
+            boolean handover = "handover".equals(first.optString("_kind"));
             button(handover ? "Take over" : "Accept", this::accept);
             button(handover ? "No thanks" : "Decline", v -> answer(false, null));
+            if (!handover && !first.optString("fromId").isEmpty()) {
+                button("Block", v -> blockSender());
+            }
         }
         buttons.setVisibility(buttons.getChildCount() > 0 ? VISIBLE : GONE);
         setPadding(dp(16), 0, dp(12), buttons.getChildCount() > 0 ? dp(16) : 0);
@@ -245,6 +249,38 @@ final class InviteBanner extends LinearLayout {
             return;
         }
         PopoverMenus.showAcceptToMenu(anchor, cats, board.optString("selectedId"), p, fonts, cid -> answer(true, cid));
+    }
+
+    private void blockSender() {
+        if (busy || offers.isEmpty()) return;
+        JSONObject o = offers.get(0);
+        String senderId = o.optString("fromId");
+        if (senderId.isEmpty() || "handover".equals(o.optString("_kind"))) return;
+        busy = true;
+        try {
+            JSONObject a = new JSONObject().put("type", "block_sender").put("senderId", senderId);
+            host.runShareAction(a, r -> {
+                busy = false;
+                if (!r.optBoolean("ok")) {
+                    host.actionError(r.optString("error", "Couldn’t reach Noticas. Check your connection and try again."));
+                    host.recheck();
+                    return;
+                }
+                for (int i = offers.size() - 1; i >= 0; i--) {
+                    if (senderId.equals(offers.get(i).optString("fromId"))) offers.remove(i);
+                }
+                answer = new String[]{"Sender blocked. They can no longer invite you.", null};
+                answerAccepted = false;
+                refresh();
+                announceForAccessibility(answer[0]);
+                removeCallbacks(endAnswer);
+                postDelayed(endAnswer, ANSWER_MS);
+                host.recheck();
+            });
+        } catch (Exception e) {
+            busy = false;
+            host.actionError("Couldn’t reach Noticas. Check your connection and try again.");
+        }
     }
 
     private void answer(boolean accept, String categoryId) {

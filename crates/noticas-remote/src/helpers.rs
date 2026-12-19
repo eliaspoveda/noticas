@@ -151,6 +151,8 @@ pub fn format_share_http_error(err: &HttpError) -> String {
             "NL006" => Some("You have reached the limit on shared categories you can own."),
             "NL007" => Some("This shared category already has 30 lists."),
             "NL008" => Some("This shared category's deleted lists are full."),
+            "NL009" => Some("This person isn’t accepting invites from you."),
+            "NL010" => Some("You have reached the limit on blocked people."),
             "NS001" => Some("The shared list changed while updating. Please try again."),
             "NS002" => Some("Could not remove shared images yet. Please try again."),
             "NS003" => Some("That person can no longer take over this list."),

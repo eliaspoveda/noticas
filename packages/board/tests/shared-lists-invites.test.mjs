@@ -370,3 +370,47 @@ test('a yes to two lists of one person within the hour tells them once, and so d
   assert.equal(told(), 2);
   assert.deepEqual(server.mail.notices.map(notice => notice.kind), ['accepted', 'ready']);
 });
+
+test('blocking an invite sender sweeps their open invites, refuses new ones, and unblocking restores inviting', async t => {
+  const server = sharedListsServer();
+  const pat = await server.account('pat@example.com');
+  const sam = await server.account('sam@example.com');
+  const hers = await device(t, server, pat);
+  const his = await device(t, server, sam);
+
+  // Pat shares a list and a category with Sam.
+  const cat = hers.board.categories[0];
+  hers.act({ type: 'list.add', categoryId: cat.id, name: 'Groceries', id: 'groceries' });
+  hers.act({ type: 'category.add', name: 'Home', id: 'home' });
+  await hers.round();
+  await hers.shared.share('groceries', { email: sam.email });
+  await hers.shared.shareCategory('home', { email: sam.email });
+
+  const listOffers = await his.shared.invites();
+  const catOffers = await his.shared.categoryOffers();
+  assert.equal(listOffers.length, 1);
+  assert.equal(listOffers[0].fromId, pat.id);
+  assert.equal(catOffers.length, 1);
+  assert.equal(catOffers[0].fromId, pat.id);
+
+  // Sam blocks Pat: both pending invites vanish at once.
+  await his.shared.blockSender(pat.id);
+  assert.deepEqual(await his.shared.invites(), []);
+  assert.deepEqual(await his.shared.categoryOffers(), []);
+
+  // Pat is listed in Sam's blocked senders.
+  const blocked = await his.shared.blockedSenders();
+  assert.deepEqual(blocked.map(person => ({ id: person.id, email: person.email })), [{ id: pat.id, email: pat.email }]);
+
+  // Pat can no longer invite Sam to lists or categories.
+  const groceriesSharedId = hers.board.categories[0].lists.find(l => l.id === 'groceries').sharedId;
+  const homeSharedId = hers.board.categories.find(c => c.id === 'home').sharedCategoryId;
+  await assert.rejects(() => hers.shared.invite(groceriesSharedId, sam.email), err => err.code === 'blocked');
+  await assert.rejects(() => hers.shared.inviteToCategory(homeSharedId, sam.email), err => err.code === 'blocked');
+
+  // After Sam unblocks Pat, Pat can invite Sam again.
+  await his.shared.unblockSender(pat.id);
+  assert.deepEqual(await his.shared.blockedSenders(), []);
+  await hers.shared.invite(groceriesSharedId, sam.email);
+  assert.equal((await his.shared.invites()).length, 1);
+});

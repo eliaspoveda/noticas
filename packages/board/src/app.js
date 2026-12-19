@@ -60,7 +60,7 @@ import { accountNameFieldHTML, showAccountName, showChangeEmail, showChangePassw
 import { shareListId, sharedTask } from './shared-task.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid, phoneLayout } from './platform.js';
-import { accountMenuHTML, backupsHTML, storagePageHTML, dateTimeHTML, imageUsageText, positionAccountPanel, settingsHTML, storageSummary, appearanceHTML, attachThemePicker, attachWeekStartPicker, attachTimeFormatPicker, attachListWidthPicker, updateSettingsTheme } from './settings.js';
+import { accountMenuHTML, backupsHTML, blockedPeopleHTML, storagePageHTML, dateTimeHTML, imageUsageText, positionAccountPanel, settingsHTML, storageSummary, appearanceHTML, attachThemePicker, attachWeekStartPicker, attachTimeFormatPicker, attachListWidthPicker, updateSettingsTheme } from './settings.js';
 import { aboutHTML, aboutWhatsNewHTML } from './about.js';
 import { trashEntryDetails, trashHTML } from './trash.js';
 import { attachBullets, showBullets } from './bullets.js';
@@ -6533,6 +6533,7 @@ document.addEventListener('click', event => {
     case 'shareInvite.accept': acceptShareInvite(target); break;
     case 'shareInvite.accept-to': closeMenu(); void answerShareInvite(true, id); break;
     case 'shareInvite.decline': void answerShareInvite(false); break;
+    case 'shareInvite.block': void blockShareInviteSender(); break;
     case 'shareInvite.show': showShareAnswer(); break;
     case 'list.undo-move': undoListMove(toasts.forTarget(target)); break;
     case 'task.undo-move': undoTaskMove(toasts.forTarget(target)); break;
@@ -6700,6 +6701,9 @@ document.addEventListener('click', event => {
         open: content => openAccountDetails(action, content),
         onSaved: hasCode => { recoveryCodeSetUp = hasCode; },
       });
+      break;
+    case 'account.blocked':
+      void openBlockedPeoplePage();
       break;
     case 'backup.recovery': showRecoveryCopiesPage(); break;
     case 'sync':
@@ -7219,7 +7223,7 @@ async function checkShareInvites(force = false) {
   // Invites to shared categories wait in the same banner, after the lists'.
   try {
     const categories = (await shared.categoryOffers({ allowCached: !force })).filter(offer => !offer.waiting);
-    shareOffers = [...shareOffers, ...categories.map(offer => ({ sharedId: `category:${offer.categoryId}`, category: offer, from: offer.from, name: '' }))];
+    shareOffers = [...shareOffers, ...categories.map(offer => ({ sharedId: `category:${offer.categoryId}`, category: offer, fromId: offer.fromId, from: offer.from, name: '' }))];
   } catch { /* Asked again with the next look. */ }
   // A choice is kept until its list is on the board, or for two months for a list that never comes.
   const onBoard = new Set(state.categories.flatMap(cat => cat.lists.map(list => list.sharedId)).filter(Boolean));
@@ -7262,6 +7266,7 @@ function refreshShareInvite() {
   const show = showingShareInvite();
   const acceptButton = banner.querySelector('[data-action="shareInvite.accept"]');
   const declineButton = banner.querySelector('[data-action="shareInvite.decline"]');
+  const blockButton = banner.querySelector('[data-action="shareInvite.block"]');
   const showButton = banner.querySelector('[data-action="shareInvite.show"]');
   if (show && shareAnswer) {
     // What the answer did stays where the person was looking, with a way to the list once it is on the board.
@@ -7269,6 +7274,7 @@ function refreshShareInvite() {
     banner.querySelector('#share-invite-text').textContent = shareAnswer.message;
     acceptButton.hidden = true;
     declineButton.hidden = true;
+    if (blockButton) blockButton.hidden = true;
     showButton.hidden = !shareAnswerList();
     // The answer's buttons replace the ones pressed, and a redraw replaces the banner: someone on it with the keyboard
     // stays on it, on Show once the list is on the board.
@@ -7286,6 +7292,7 @@ function refreshShareInvite() {
     banner.querySelector('#share-invite-text').textContent = shareOffers.length > 1 ? `${text} ${p.invitesWaiting(shareOffers.length - 1)}` : text;
     acceptButton.hidden = false;
     declineButton.hidden = false;
+    if (blockButton) blockButton.hidden = Boolean(offer.handover || !offer.fromId);
     showButton.hidden = true;
     acceptButton.textContent = offer.handover ? t.inviteTakeOver : t.inviteAccept;
     if (!offer.handover && !offer.category && state.categories.length > 1) acceptButton.setAttribute('aria-haspopup', 'menu');
@@ -7396,6 +7403,63 @@ async function answerShareInvite(accept, categoryId = state.selectedId ?? state.
     shareOfferBusy = false;
     refreshShareInvite();
     void checkShareInvites(true);
+  }
+}
+async function blockShareInviteSender() {
+  const [offer] = shareOffers;
+  if (!offer || !offer.fromId || offer.handover || shareOfferBusy || !shared) return;
+  shareOfferBusy = true;
+  try {
+    await shared.blockSender(offer.fromId);
+    shareOffers = shareOffers.filter(each => each.fromId !== offer.fromId);
+    shareAnswer = { message: t.inviteBlocked, sharedId: null, accepted: false };
+    holdShareAnswer();
+    announce(t.inviteBlocked);
+  } catch (error) {
+    showActionError(sharingError(error));
+  } finally {
+    shareOfferBusy = false;
+    refreshShareInvite();
+    void checkShareInvites(true);
+  }
+}
+async function openBlockedPeoplePage() {
+  if (!shared) return;
+  let people = null;
+  let busy = false;
+  const draw = () => {
+    openAccountDetails('account.blocked', blockedPeopleHTML(people));
+    dialog.querySelectorAll('[data-unblock-person]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        if (busy) return;
+        const senderId = /** @type {HTMLElement} */ (btn).dataset.unblockPerson;
+        if (!senderId) return;
+        busy = true;
+        const alert = /** @type {HTMLElement | null} */ (dialog.querySelector('.share-error'));
+        if (alert) { alert.textContent = ''; alert.hidden = true; }
+        try {
+          await shared.unblockSender(senderId);
+          people = (people ?? []).filter(each => each.id !== senderId);
+          draw();
+        } catch (error) {
+          if (alert) { alert.textContent = sharingError(error); alert.hidden = false; }
+        } finally {
+          busy = false;
+        }
+      });
+    });
+  };
+  draw();
+  try {
+    people = await shared.blockedSenders();
+    if (dialog.open && dialog.dataset.page === 'account.blocked') draw();
+  } catch (error) {
+    people = [];
+    if (dialog.open && dialog.dataset.page === 'account.blocked') {
+      draw();
+      const alert = /** @type {HTMLElement | null} */ (dialog.querySelector('.share-error'));
+      if (alert) { alert.textContent = sharingError(error); alert.hidden = false; }
+    }
   }
 }
 // Someone who starts sharing lists without a name is offered one, once on each device: the people they share

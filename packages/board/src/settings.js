@@ -52,6 +52,7 @@ export function accountMenuHTML({ recoveryCodeSetUp = null } = {}) {
       <button type="button" data-action="account.recoveryCode" aria-haspopup="dialog">
         <span>${t.recoveryCode}</span><span class="settings-value recovery-code-status">${e(recoveryStatus)}</span>
       </button>
+      ${account.id ? button('account.blocked', t.blockedPeopleTitle, null, '', 'aria-haspopup="dialog"') : ''}
     </section>
     ${account.signOut || account.deleteAccount ? `<section class="settings-actions">
       ${account.signOut ? button('account.signOut', t.signOut, null, '', 'aria-haspopup="dialog"') : ''}
@@ -59,6 +60,17 @@ export function accountMenuHTML({ recoveryCodeSetUp = null } = {}) {
     </section>` : ''}
   </div>`;
   return compactDialogHTML(t.accountTitle, content, null, { headerBack: true });
+}
+
+export function blockedPeopleHTML(people) {
+  const rows = people === null ? `<li class="share-person"><small>${t.blockedPeopleLoading}</small></li>`
+    : people.length ? people.map(person => `<li class="share-person"><span>${person.name ? `${e(person.name)}<span class="share-address">${e(person.email)}</span>` : e(person.email)}</span>
+        <button type="button" class="text-button" data-unblock-person="${e(person.id)}">${t.unblock}</button></li>`).join('')
+    : `<li class="share-person"><small>${t.blockedPeopleEmpty}</small></li>`;
+  const body = `<p class="dialog-description">${t.blockedPeopleIntro}</p>
+    <ul class="share-people" aria-label="${t.blockedPeopleTitle}">${rows}</ul>
+    <p role="alert" class="danger-text share-error" hidden></p>`;
+  return compactDialogHTML(t.blockedPeopleTitle, body, null, { headerBack: true });
 }
 
 /** Image storage as the Storage page shows it: the usage, or a note that it shows once known. */

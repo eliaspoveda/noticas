@@ -476,6 +476,7 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
         <span id="share-invite-text"></span>
         ${button('shareInvite.accept', t.inviteAccept, null, 'banner-action', 'aria-describedby="share-invite-text"')}
         ${button('shareInvite.decline', t.inviteDecline, null, 'banner-action', 'aria-describedby="share-invite-text"')}
+        ${button('shareInvite.block', t.inviteBlock, null, 'banner-action', 'aria-describedby="share-invite-text" hidden')}
         ${button('shareInvite.show', t.inviteShow, null, 'banner-action', 'aria-describedby="share-invite-text" hidden')}
       </div>
       ${hasLists ? listNavigationHTML(lists) : ''}

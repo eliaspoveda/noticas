@@ -195,7 +195,6 @@ public final class MainActivity extends Activity
     private boolean soundsEnabled = true;
     private boolean weekStartsMonday = true;
     private boolean use24Hour = false;
-    private String listWidth = "standard";
     private String themeMode = "auto";
     private String lightTheme = "catppuccin-latte";
     private String darkTheme = "tokyo-night";
@@ -239,7 +238,6 @@ public final class MainActivity extends Activity
         use24Hour = uiPrefs.contains("time_format_24h")
                 ? uiPrefs.getBoolean("time_format_24h", false)
                 : DateFormat.is24HourFormat(this);
-        listWidth = uiPrefs.getString("list_width", "standard");
         monoFont = ResourcesCompat.getFont(this, R.font.jetbrains_mono);
         if (monoFont == null) monoFont = Typeface.MONOSPACE;
         fonts = new UiStyle.Fonts(monoFont);
@@ -1160,7 +1158,7 @@ public final class MainActivity extends Activity
 
         // Update board pages / columns
         boolean anyTasks = workspaceHasAnyTasks();
-        boardAdapter.update(lists, tabletMode, "wide".equals(listWidth), use24Hour, anyTasks, palette, hapticsEnabled);
+        boardAdapter.update(lists, tabletMode, "wide".equals(listWidthForCategory(activeCatId)), use24Hour, anyTasks, palette, hapticsEnabled);
         if (categoryChanged && boardRecycler.getItemAnimator() != null) {
             boardRecycler.getItemAnimator().endAnimations();
         }
@@ -1306,7 +1304,25 @@ public final class MainActivity extends Activity
                         tab.addView(dot, dlp);
                     }
 
+                    if (active) {
+                        NoticasIcons.IconView catMenu = new NoticasIcons.IconView(this, "dots", 16f, palette.muted);
+                        catMenu.setContentDescription("Category options");
+                        catMenu.setBackground(UiStyle.pressedSquare(palette));
+                        catMenu.setOnClickListener(v -> {
+                            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                            showCategoryOptionsMenu(v, cid);
+                        });
+                        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(UiStyle.dp(this, 36), UiStyle.dp(this, 36));
+                        mlp.leftMargin = UiStyle.dp(this, 4);
+                        tab.addView(catMenu, mlp);
+                    }
+
                     tab.setOnClickListener(v -> onSelectCategory(cid));
+                    tab.setOnLongClickListener(v -> {
+                        if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                        showCategoryOptionsMenu(v, cid);
+                        return true;
+                    });
                     LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                     tlp.rightMargin = UiStyle.dp(this, 6);
@@ -3078,7 +3094,6 @@ public final class MainActivity extends Activity
         Configuration cfg = getResources().getConfiguration();
         return cfg.screenWidthDp > 720 && cfg.screenHeightDp > 540;
     }
-    @Override public String listWidth() { return listWidth; }
 
     @Override
     public List<String> recentSearches() {
@@ -3211,11 +3226,52 @@ public final class MainActivity extends Activity
         if (board != null) renderBoard();
     }
 
-    @Override
-    public void setListWidth(String width) {
-        listWidth = "wide".equals(width) ? "wide" : "standard";
-        uiPrefs.edit().putString("list_width", listWidth).apply();
-        if (board != null) renderBoard();
+    private String listWidthForCategory(String categoryId) {
+        String fallback = "wide".equals(uiPrefs.getString("list_width", "standard")) ? "wide" : "standard";
+        if (categoryId == null || categoryId.isEmpty()) return fallback;
+        String value = uiPrefs.getString("list_width:" + categoryId, fallback);
+        return "wide".equals(value) ? "wide" : "standard";
+    }
+
+    private void setListWidthForCategory(String categoryId, String width) {
+        if (categoryId == null || categoryId.isEmpty()) return;
+        String normalized = "wide".equals(width) ? "wide" : "standard";
+        uiPrefs.edit().putString("list_width:" + categoryId, normalized).apply();
+        if (board != null && currentCategory != null && categoryId.equals(currentCategory.optString("id"))) {
+            renderBoard();
+        }
+    }
+
+    private void showCategoryOptionsMenu(View anchor, String categoryId) {
+        if (board == null || categoryId == null || categoryId.isEmpty()) return;
+        JSONArray allCats = board.optJSONArray("categories");
+        if (allCats == null) return;
+        JSONObject target = null;
+        int unarchivedCount = 0;
+        for (int i = 0; i < allCats.length(); i++) {
+            JSONObject c = allCats.optJSONObject(i);
+            if (c == null) continue;
+            if (!ArchivedCategories.isArchived(c)) unarchivedCount++;
+            if (categoryId.equals(c.optString("id"))) target = c;
+        }
+        if (target == null) return;
+        final JSONObject cat = target;
+        boolean archived = ArchivedCategories.isArchived(cat);
+        boolean canArchive = !archived && unarchivedCount > 1;
+        PopoverMenus.showCategoryOptionsMenu(
+                anchor, cat, canArchive, signedIn, listWidthForCategory(categoryId), palette, fonts,
+                () -> SettingsAndScreens.showCategoryEditorDialog(this, this, cat, null, null),
+                () -> {
+                    try {
+                        dispatch(new JSONObject()
+                                .put("type", archived ? "category.unarchive" : "category.archive")
+                                .put("id", categoryId));
+                    } catch (JSONException ignored) {}
+                },
+                () -> openCategorySharing(cat),
+                () -> openCategoryDeletedLists(cat),
+                width -> setListWidthForCategory(categoryId, width),
+                () -> confirmDeleteCategory(cat, null));
     }
 
     @Override

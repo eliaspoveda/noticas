@@ -7,7 +7,6 @@ import { currentAppearance } from './theme.js';
 import { appearanceHTML as baseAppearanceHTML, appearanceSummary, attachThemePicker, updateThemePicker } from './appearance.js';
 import { weekdayName } from './reminder-format.js';
 import { soundsEnabled } from './sounds.js';
-import { listWidthChoice, listWidthChoices, selectListWidth } from './list-width.js';
 import { selectWeekStart, weekStartChoice, weekStartChoices } from './week-start.js';
 import { selectTimeFormat, timeFormatChoice, timeFormatChoices } from './time-format.js';
 import { accountAvatarHTML, button, compactDialogHTML } from './view.js';
@@ -16,19 +15,7 @@ import { icon } from './icons.js';
 export { attachThemePicker };
 
 export function appearanceHTML() {
-  const listWidth = `<section class="settings-actions list-width-setting">
-      <div class="settings-choice">
-        <span id="list-width-label">${t.listWidth}</span>
-        <div id="list-width-picker" class="theme-picker" role="radiogroup" aria-labelledby="list-width-label">
-          ${listWidthChoices.map(choice => `<label class="theme-option week-start-option">
-            <input type="radio" name="list-width" value="${choice}" class="sr-only"${choice === listWidthChoice() ? ' checked' : ''}>
-            <span>${t.listWidths[choice]}</span>
-          </label>`).join('')}
-        </div>
-      </div>
-      <p class="list-width-status theme-status danger-text" role="status"></p>
-    </section>`;
-  return baseAppearanceHTML({ headerBack: true }, listWidth);
+  return baseAppearanceHTML({ headerBack: true });
 }
 
 export function accountMenuHTML({ recoveryCodeSetUp = null } = {}) {
@@ -293,13 +280,6 @@ export function attachTimeFormatPicker(dialog, onChange) {
     status.textContent = selectTimeFormat(target.value) ? '' : t.timeFormatSaveFailed;
     onChange();
   };
-}
-
-export function attachListWidthPicker(dialog) {
-  const picker = dialog.querySelector('#list-width-picker');
-  if (!picker) return;
-  const status = dialog.querySelector('.list-width-status');
-  picker.onchange = ({ target }) => { status.textContent = selectListWidth(target.value) ? '' : t.listWidthSaveFailed; };
 }
 
 export function updateSettingsTheme(dialog) {

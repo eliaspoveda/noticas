@@ -327,6 +327,75 @@ final class PopoverMenus {
         holder[0] = showAnchored(anchor, scroll, 200, p, true);
     }
 
+    /** Tablet category options menu (`.category-options-menu`), matching web's category dropdown. */
+    static void showCategoryOptionsMenu(
+            View anchor, JSONObject category, boolean canArchive, boolean authenticated,
+            String listWidth, ThemePalette p, UiStyle.Fonts fonts,
+            Runnable onRename, Runnable onArchiveToggle, Runnable onShare,
+            Runnable onDeletedLists, Consumer<String> onListWidth, Runnable onDelete) {
+        if (category == null) return;
+        Context ctx = anchor.getContext();
+        boolean archived = ArchivedCategories.isArchived(category);
+        boolean isShared = !category.optString("sharedCategoryId").isEmpty();
+
+        ScrollView scroll = new ScrollView(ctx);
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
+        scroll.addView(col);
+
+        final PopupWindow[] holder = new PopupWindow[1];
+        Runnable dismiss = () -> { if (holder[0] != null) holder[0].dismiss(); };
+
+        col.addView(menuRow(ctx, p, fonts, "edit", 18f, "Edit category", p.foreground, true, false, false, v -> {
+            dismiss.run();
+            onRename.run();
+        }));
+
+        if (archived || canArchive) {
+            col.addView(menuRow(ctx, p, fonts, archived ? "unarchive" : "archive", 18f,
+                    archived ? "Unarchive" : "Archive category", p.foreground, true, false, false, v -> {
+                        dismiss.run();
+                        onArchiveToggle.run();
+                    }));
+        }
+
+        if (authenticated) {
+            col.addView(menuRow(ctx, p, fonts, "people", 18f, isShared ? "Sharing…" : "Share category…",
+                    p.foreground, true, false, false, v -> {
+                        dismiss.run();
+                        onShare.run();
+                    }));
+            if (isShared) {
+                col.addView(menuRow(ctx, p, fonts, "trash", 18f, "Recently deleted lists…",
+                        p.foreground, true, false, false, v -> {
+                            dismiss.run();
+                            onDeletedLists.run();
+                        }));
+            }
+        }
+
+        col.addView(menuDivider(ctx, p));
+        col.addView(menuSectionLabel(ctx, p, fonts, "List width"));
+        boolean wide = "wide".equals(listWidth);
+        col.addView(sortRadioRow(ctx, p, fonts, "Standard", !wide, v -> {
+            dismiss.run();
+            onListWidth.accept("standard");
+        }));
+        col.addView(sortRadioRow(ctx, p, fonts, "Wide", wide, v -> {
+            dismiss.run();
+            onListWidth.accept("wide");
+        }));
+
+        col.addView(menuDivider(ctx, p));
+        col.addView(menuRow(ctx, p, fonts, "trash", 18f, "Delete category", p.danger, true, false, false, v -> {
+            dismiss.run();
+            onDelete.run();
+        }));
+
+        holder[0] = showAnchored(anchor, scroll, 220, p, false);
+    }
+
     private static void showMoveToCategoryPopover(
             View anchor, JSONArray cats, String currentCatId,
             ThemePalette p, UiStyle.Fonts fonts, Consumer<String> onMoveToCategory) {

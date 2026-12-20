@@ -209,7 +209,7 @@ test('Settings groups preferences and data cleanly while keeping Manage categori
   assert.match(dateTime, /id="time-format-picker"/);
 
   const appearance = appearanceHTML();
-  assert.match(appearance, /id="list-width-picker"/);
+  assert.doesNotMatch(appearance, /id="list-width-picker"/);
 
   const space = workspaceSpace(exampleWorkspace());
   const data = backupsHTML({ hasRecoveryCopies: false, lastExport: 'Not yet', space });

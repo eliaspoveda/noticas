@@ -60,7 +60,8 @@ import { accountNameFieldHTML, showAccountName, showChangeEmail, showChangePassw
 import { shareListId, sharedTask } from './shared-task.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid, phoneLayout } from './platform.js';
-import { accountMenuHTML, backupsHTML, blockedPeopleHTML, storagePageHTML, dateTimeHTML, imageUsageText, positionAccountPanel, settingsHTML, sidebarOf, storageSummary, appearanceHTML, attachThemePicker, attachWeekStartPicker, attachTimeFormatPicker, attachListWidthPicker, updateSettingsTheme } from './settings.js';
+import { accountMenuHTML, backupsHTML, blockedPeopleHTML, storagePageHTML, dateTimeHTML, imageUsageText, positionAccountPanel, settingsHTML, sidebarOf, storageSummary, appearanceHTML, attachThemePicker, attachWeekStartPicker, attachTimeFormatPicker, updateSettingsTheme } from './settings.js';
+import { applyCategoryListWidth, listWidthChoice, listWidthChoices, selectListWidth } from './list-width.js';
 import { aboutHTML, aboutWhatsNewHTML } from './about.js';
 import { trashEntryDetails, shownTrash, trashHTML } from './trash.js';
 import { attachBullets, showBullets } from './bullets.js';
@@ -2531,6 +2532,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   const previousList = previousListTabs?.querySelector('[aria-current]')?.dataset.id;
   closeMenu(false);
   const cat = current();
+  if (cat) applyCategoryListWidth(cat.id);
   settleTaskStatus?.();
   // An archived category has a place in the bar and the sidebar only while it is open, so opening or leaving one
   // draws them again.
@@ -2782,6 +2784,13 @@ function showMenu(kind, id, trigger, point) {
       ? button('category.share', isSharedCategory(menuCategory) ? t.sharing : t.shareCategory, 'people', '', `${attrs} aria-haspopup="dialog"`)
         + (isSharedCategory(menuCategory) ? button('category.deleted-lists', t.categoryDeletedLists, 'trash', '', `${attrs} aria-haspopup="dialog"`) : '')
       : '';
+    const listWidthOptions = menuCategory && !narrow.matches ? `<div class="list-width-setting"><div class="menu-divider" role="separator"></div>
+      <div class="menu-section-label" role="presentation">${t.listWidth}</div>
+      <div role="group" aria-label="${t.listWidth}">${listWidthChoices.map(choice => {
+        const selected = listWidthChoice(id) === choice;
+        return button('category.set-list-width', t.listWidths[choice], 'check', '',
+          `role="menuitemradio" aria-checked="${selected}" data-id="${id}" data-list-width="${choice}"`);
+      }).join('')}</div></div>` : '';
     // Only a shared list's owner deletes its completed tasks for good. Someone it was shared with deletes it for
     // themself alone, which takes them off the list. Its owner is asked which: for themself, which passes the list
     // to someone else on it, or for everyone, which the Share page offers too.
@@ -2805,6 +2814,7 @@ function showMenu(kind, id, trigger, point) {
       + (kind === 'list' && destinationCategories(null).filter(cat => cat.id !== state.selectedId).length && compactCategories()
         ? button('list.move-picker', t.moveToCategory, null, '', attrs) : '')
       + sortOptions
+      + listWidthOptions
       + (deletes ? divider + deletes : '');
   }
   const backdrop = document.createElement('div');
@@ -6732,6 +6742,12 @@ document.addEventListener('click', event => {
     case 'list.undo-archive': undoArchiveList(toasts.forTarget(target)); break;
     case 'category.manage-close': closeCategoryManager(); break;
     case 'category.rename': categoryNameDialog(id, target); break;
+    case 'category.set-list-width': {
+      const saved = selectListWidth(id, target.dataset.listWidth, { apply: id === state.selectedId });
+      closeMenu(true);
+      if (!saved) toasts.show({ message: t.listWidthSaveFailed, error: true, wrap: true });
+      break;
+    }
     case 'list.select': showList(id, { animate: true, step: true }); break;
     case 'list.add':
       toasts.dismissUndo();
@@ -6903,7 +6919,6 @@ document.addEventListener('click', event => {
     case 'settings.appearance':
       openSettingsPanel(action, appearanceHTML());
       attachThemePicker(dialog);
-      attachListWidthPicker(dialog);
       focusSettingsRow();
       break;
     case 'notificationPrompt.enable':

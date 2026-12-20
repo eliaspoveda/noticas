@@ -80,7 +80,6 @@ final class SettingsAndScreens {
         boolean weekStartsMonday();
         boolean is24Hour();
         boolean isTabletMode();
-        String listWidth();
         List<String> recentSearches();
 
         void dispatch(JSONObject action);
@@ -89,7 +88,6 @@ final class SettingsAndScreens {
         void setSoundsEnabled(boolean enabled);
         void setWeekStartsMonday(boolean monday);
         void setIs24Hour(boolean is24h);
-        void setListWidth(String width);
         void saveRecentSearch(String query);
         void removeRecentSearch(String query);
         void clearRecentSearches();
@@ -1990,31 +1988,6 @@ final class SettingsAndScreens {
             body.addView(buildThemePreviewGrid(ctx, host, ThemePalette.DARK_IDS, host.darkTheme(), (chosenId, v) ->
                     revealTheme(ctx, host, container, stack, dlg, v,
                             () -> host.setTheme(host.themeMode(), host.lightTheme(), chosenId))));
-        }
-
-        // Tablet list width
-        if (host.isTabletMode()) {
-            settingsBreak(ctx, p, body);
-            LinearLayout wRow = new LinearLayout(ctx);
-            wRow.setOrientation(LinearLayout.HORIZONTAL);
-            wRow.setGravity(Gravity.CENTER_VERTICAL);
-            wRow.setMinimumHeight(UiStyle.dp(ctx, 56));
-            TextView lbl = new TextView(ctx);
-            lbl.setText("List width");
-            lbl.setTypeface(fonts.regular);
-            lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-            lbl.setTextColor(p.foreground);
-            wRow.addView(lbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            String[] wIds = {"standard", "wide"};
-            String[] wLabels = {"Standard", "Wide"};
-            for (int i = 0; i < wIds.length; i++) {
-                final String wid = wIds[i];
-                wRow.addView(smallOption(ctx, p, fonts, wLabels[i], wid.equals(host.listWidth()), i > 0, () -> {
-                    host.setListWidth(wid);
-                    renderSettingsTop(ctx, host, container, stack, dlg, 0);
-                }));
-            }
-            body.addView(wRow);
         }
 
         shell.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));

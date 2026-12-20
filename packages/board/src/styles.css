@@ -3728,7 +3728,12 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .category-heading {
     position:static; flex:0 1 auto; width:auto; height:auto; min-width:0; margin:0; padding:0 var(--space-1) 0 var(--space-3);
     clip:auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
-    color:var(--ink); font-size:var(--text-xl); font-weight:700; line-height:44px
+    color:var(--ink); font-size:var(--text-xl); font-weight:700; line-height:44px; user-select:none
+  }
+  input.category-title-input[type="text"] {
+    flex:1 1 auto; min-width:0; height:44px; margin:0; padding:0 var(--space-1) 0 var(--space-3);
+    border:1px solid transparent; border-inline:0; border-radius:0; background:transparent;
+    color:var(--ink); font:inherit; font-size:var(--text-xl); font-weight:700; caret-color:var(--ink)
   }
   /* A shared category's people icon starts where the name otherwise would, and the name follows close after it. */
   .category-navigation>.category-share-button:not([hidden]) {
@@ -4394,7 +4399,12 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
     position:static; flex:0 1 auto; width:auto; height:auto; min-width:0; margin:0; padding:0;
     clip:auto; clip-path:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
     color:var(--ink); font-size:var(--text-lg); font-weight:700; line-height:1.2;
-    translate:0 1px
+    translate:0 1px; user-select:none
+  }
+  :root:not([data-platform="android"]) input.category-title-input[type="text"] {
+    flex:0 1 280px; min-width:80px; height:var(--control-sm); margin:0; padding:0;
+    border:1px solid transparent; border-inline:0; border-radius:0; background:transparent;
+    color:var(--ink); font:inherit; font-size:var(--text-lg); font-weight:700; caret-color:var(--ink)
   }
   :root:not([data-platform="android"]) .category-navigation>.category-share-button:not([hidden]) {
     display:inline-flex; flex:none; width:28px; min-width:28px;

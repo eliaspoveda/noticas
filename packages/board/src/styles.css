@@ -4420,6 +4420,12 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   :root:not([data-platform="android"]) .category-tab-actions { grid-area:add; margin-block:var(--space-0-5) var(--space-4) }
   :root:not([data-platform="android"]) .category-tabs:not(:empty)+.category-tab-actions { padding:0 }
   :root:not([data-platform="android"]) .category-tab { display:flex; text-align:start; max-width:none; min-height:0; font-size:var(--text-md) }
+  :root:not([data-platform="android"]) .category-tab[aria-selected="false"] { color:var(--quiet-icon) }
+  :root:where(.mouse-hover):not([data-platform="android"]) .category-tab[aria-selected="false"]:hover,
+  :root:not([data-platform="android"]) .category-tab[aria-selected="false"]:is(:active,[aria-expanded="true"],.drag-ghost),
+  :root:not([data-platform="android"],.pointer-focus) .category-tab[aria-selected="false"]:focus-visible {
+    color:var(--ink)
+  }
   :root:not([data-platform="android"]) .category-tab-content { flex:1; justify-content:start; padding:var(--space-2) var(--space-2-5) }
   /* Names start where Search's, Collapse's and Settings' do, one control's width in from the row's edge: the icon's
      column runs to there from inside the tab's 1px edge and its padding. */

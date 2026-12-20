@@ -115,6 +115,7 @@ function mutateWorkspace(base, rng, sideTag, now) {
           type: 'task.add', listId: list.id, id,
           title: `Task ${sideTag} ${s}`, details: rng() > 0.5 ? `Info ${sideTag}` : '',
           ...(rng() > 0.7 ? { kind: 'note' } : {}),
+          ...(rng() > 0.8 ? { reminder: { date: '2027-04-01' } } : {}),
           now,
         });
       } else if (pick === 1 && task) {
@@ -146,7 +147,7 @@ function mutateWorkspace(base, rng, sideTag, now) {
         state = transition(state, { type: 'category.rename', id: cat.id, name: `Cat ${sideTag} ${s}`, now });
       } else if (pick === 8 && list && lists.length >= 2) {
         state = transition(state, { type: 'list.delete', id: list.id, now });
-      } else if (pick === 9 && task && task.kind !== 'note') {
+      } else if (pick === 9 && task) {
         state = transition(state, {
           type: 'task.reminder', id: task.id,
           reminder: rng() > 0.3 ? { date: '2027-03-15', time: '10:30' } : null,

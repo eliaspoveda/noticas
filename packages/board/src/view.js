@@ -2,7 +2,7 @@ import { copy as t, phrases as p, escapeHTML as e, linkify } from './text.js';
 import { icon } from './icons.js';
 import { account } from './account.js';
 import { TITLE_LIMIT, archivedCategories, archivedLists, isArchivedCategory, isArchivedList, isNote, isSharedCategory, itemName, shownCategories, shownLists, listTabLabel, sortOrderOf, sortedTaskGroups, taskCount } from './core.js';
-import { reminderChipHTML } from './reminder-format.js';
+import { describeRepeat, formatReminder, reminderChipHTML } from './reminder-format.js';
 import { categoryIcon } from './category-icons.js';
 import { showBullets } from './bullets.js';
 import { sidebarWidths } from './sidebar.js';
@@ -296,6 +296,7 @@ export function noteHTML(note, listId) {
       </div>
       ${note.title ? text : ''}
       ${imagesHTML(note.images)}
+      ${reminderChipHTML(note)}
     </div>
   </article>`;
 }
@@ -327,6 +328,51 @@ export function inlineDoneSubtaskHTML(task) {
   </div>`;
 }
 
+// First in the row of an item's tools, before Add image and Add reminder, where it never moves, a button shows or hides the checkbox before an item's title: an item with one is
+// a task, and one without a note.
+export function checkboxToolHTML(on) {
+  return `<button type="button" class="icon-button checkbox-tool" aria-label="${t.checkbox}" aria-pressed="${on}"
+    data-tooltip="${on ? t.removeCheckbox : t.addCheckbox}">${icon('checkbox')}</button>`;
+}
+// `locked` once a draft has been saved, as leaving the page does: from then on its card's menu changes it.
+export function showCheckboxTool(tool, on, locked = false) {
+  tool.setAttribute('aria-pressed', String(on));
+  tool.dataset.tooltip = on ? t.removeCheckbox : t.addCheckbox;
+  tool.disabled = locked;
+}
+// `press` hears whether the keyboard pressed it. A tap leaves the focus, and a phone's keyboard, with the field being
+// typed in.
+export function attachCheckboxTool(tool, press, signal) {
+  for (const type of ['pointerdown', 'mousedown']) tool.addEventListener(type, event => event.preventDefault(), { signal });
+  tool.addEventListener('click', event => {
+    event.stopPropagation();
+    press(event.detail === 0);
+  }, { signal });
+}
+
+// The reminder among the tools of a task's or note's page: a bell, with the date beside it and a button to remove it
+// once one is set.
+export const pageReminderHTML = `
+  <div class="task-screen-reminder">
+    <button type="button" class="task-screen-reminder-button" aria-haspopup="dialog" aria-expanded="false">
+      ${icon('bell')}<span class="task-screen-reminder-label"></span>${icon('repeat')}
+    </button>
+    ${iconButton('task.remove-reminder', 'Remove reminder', 'close', 'hidden', null)}
+  </div>`;
+export function showPageReminder(row, reminder, overdue) {
+  const button = row.querySelector('.task-screen-reminder-button');
+  const label = button.querySelector('.task-screen-reminder-label');
+  label.textContent = reminder ? formatReminder(reminder) : t.addReminder;
+  const repeat = reminder?.repeat ? describeRepeat(reminder.repeat) : '';
+  button.classList.toggle('has-value', Boolean(reminder));
+  button.classList.toggle('is-overdue', Boolean(reminder) && overdue);
+  button.querySelector('svg:last-child').style.display = repeat ? '' : 'none';
+  button.setAttribute('aria-label', reminder
+    ? `Reminder ${label.textContent}${repeat ? `, repeats ${repeat.toLowerCase()}` : ''}. Change reminder` : t.addReminder);
+  row.querySelector('[data-action="task.remove-reminder"]').hidden = !reminder;
+}
+
+// A new item's draft. Its subtasks are added once it is saved.
 export function taskDraftHTML() {
   return `<div class="task-draft" inert>
     <article class="task" aria-label="New task">
@@ -336,9 +382,8 @@ export function taskDraftHTML() {
         ${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('details', t.addDescription, t.description)}
         <div class="task-draft-images"></div>
         <p class="danger-text image-field-error" role="alert" hidden></p>
-        <div class="task-subtask-inputs"></div>
         <div class="task-edit-tools">
-          ${imageAddHTML}
+          ${checkboxToolHTML(true)}${imageAddHTML}
           <div class="task-reminder-row">
             <button type="button" class="task-inline-reminder" aria-haspopup="dialog" aria-expanded="false">${icon('bell')}<span></span></button>
             <button type="button" class="icon-button task-inline-reminder-clear" aria-label="Remove reminder" hidden>${icon('close')}</button>
@@ -389,8 +434,7 @@ export function listHTML(list, expanded, emptyHint = '') {
     <header class="list-head">
       <h2><button type="button" class="list-title-drag" data-drag
         aria-label="${e(p.drag(list.name))}" aria-describedby="list-move-help">${e(list.name)}</button></h2>
-      ${button('task.add', t.kindTask, 'plus', 'task-add-button', `${attrs} aria-label="${t.addTask}"${unavailable ? ' disabled' : ''}`)}
-      ${button('task.add', t.kindNote, 'plus', 'task-add-button note-add-button', `${attrs} data-kind="note" aria-label="${t.addNote}"${unavailable ? ' disabled' : ''}`)}
+      ${button('task.add', t.addItem, 'plus', 'task-add-button', `${attrs} aria-label="${t.addItemLabel}"${unavailable ? ' disabled' : ''}`)}
       ${sharedButton}
       ${iconButton('list.menu', p.menu(list.name), 'dots', `${attrs} aria-haspopup="menu" aria-expanded="false"`, null)}
     </header>
@@ -490,10 +534,7 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
         tabindex="0"${loading ? ' aria-busy="true"' : ''}>
         ${contents}
       </div>
-      ${hasLists && !loading ? `<div class="add-fabs" role="group" aria-label="${t.addToList}">
-        <button type="button" data-action="task.add" data-kind="note" class="add-task-fab add-note-fab" aria-label="${t.addNote}">${icon('plus')}<span>${t.kindNote}</span></button>
-        <button type="button" data-action="task.add" class="add-task-fab" aria-label="${t.addTask}">${icon('plus')}<span>${t.kindTask}</span></button>
-      </div>` : ''}
+      ${hasLists && !loading ? `<button type="button" data-action="task.add" class="add-task-fab" aria-label="${t.addItemLabel}">${icon('plus')}</button>` : ''}
       ${lists.length > 1 ? `<div class="board-navigation" role="group" aria-label="${t.scrollLists}" hidden>
         ${iconButton('board.scroll', t.previousList, 'chevron-left', 'aria-controls="board" aria-describedby="board-navigation-help" aria-keyshortcuts="ArrowLeft" data-direction="-1"', p.listShortcut(t.previousList, '←'))}
         ${iconButton('board.scroll', t.nextList, 'chevron-right', 'aria-controls="board" aria-describedby="board-navigation-help" aria-keyshortcuts="ArrowRight" data-direction="1"', p.listShortcut(t.nextList, '→'))}

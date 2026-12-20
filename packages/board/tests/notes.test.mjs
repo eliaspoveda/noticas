@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { exampleWorkspace } from './fixtures.mjs';
 import {
-  transition, validateState, itemName, isNote, itemCounts, normalizeWorkspace, searchTasks, serializeBackup, parseBackup, WORKSPACE_VERSION,
+  transition, validateState, itemName, isNote, itemCounts, normalizeWorkspace, searchTasks, serializeBackup, parseBackup, WORKSPACE_VERSION, pendingReminders,
 } from '../src/core.js';
+import { fillSharedList, splitBoard } from '../../core/src/model.js';
 import { mergeWorkspace } from '../../core/src/workspace-merge.js';
 
 // Every action happens at a known time, a second after the one before, so the times notes keep can be checked.
@@ -52,16 +53,23 @@ test('only a note may be untitled, and a list has no kind', () => {
   assert.ok(validateState(act(state, { type: 'task.delete', listId: 'ideas', taskId: 'note' })));
 });
 
-test('a note has no completion, reminder or subtasks', () => {
+test('a note can have a reminder, and has no completion or subtasks', () => {
   let state = act(exampleWorkspace(), { type: 'task.add', listId: 'ideas', id: 'note', kind: 'note', title: 'Gift for Ana', reminder: { date: '2030-01-01' }, now: T + 1 });
   state = act(state, { type: 'task.toggle', listId: 'ideas', taskId: 'note' });
   state = act(state, { type: 'task.reminder', listId: 'ideas', taskId: 'note', reminder: { date: '2030-01-01' } });
   state = act(state, { type: 'task.subtask.add', listId: 'ideas', taskId: 'note', title: 'Wrap it' });
-  assert.deepEqual(item(state, 'ideas', 'note'), { id: 'note', kind: 'note', title: 'Gift for Ana', details: '', done: false, created: T + 1, edited: T + 1 });
+  assert.deepEqual(item(state, 'ideas', 'note'), { id: 'note', kind: 'note', title: 'Gift for Ana', details: '', done: false, created: T + 1, edited: T + 1, reminder: { date: '2030-01-01' } });
   assert.equal(list(state, 'ideas').tasks.length, 2);
+  // An older Noticas would take the reminder off, so it is asked to update while there is one, in the trash too.
+  assert.equal(state.version, 11);
+  assert.ok(validateState(state));
+  assert.equal(act(state, { type: 'task.delete', listId: 'ideas', taskId: 'note' }).version, 11);
+  state = act(state, { type: 'task.reminder', listId: 'ideas', taskId: 'note', reminder: null });
+  assert.equal(item(state, 'ideas', 'note').reminder, undefined);
+  assert.equal(state.version, 8);
 });
 
-test('a task turned into a note is reopened and loses its reminder, and its subtasks stay where they are as tasks', () => {
+test('a task turned into a note is reopened and keeps its reminder, and its subtasks stay where they are as tasks', () => {
   let state = exampleWorkspace();
   state = act(state, { type: 'task.reminder', listId: 'today', taskId: 'draft', reminder: { date: '2030-01-01' } });
   state = act(state, { type: 'task.subtask.add', listId: 'today', taskId: 'draft', id: 'outline', title: 'Outline' });
@@ -69,7 +77,7 @@ test('a task turned into a note is reopened and loses its reminder, and its subt
   state = act(state, { type: 'task.kind', listId: 'today', taskId: 'draft', kind: 'note', now: T + 50 });
   assert.deepEqual(list(state, 'today').tasks.map(each => each.id), ['draft', 'review', 'outline']);
   assert.deepEqual(item(state, 'today', 'draft'),
-    { id: 'draft', kind: 'note', title: 'Draft the brief', details: 'Start with the outline', done: false, created: T + 50, edited: T + 50 });
+    { id: 'draft', kind: 'note', title: 'Draft the brief', details: 'Start with the outline', done: false, reminder: { date: '2030-01-01' }, created: T + 50, edited: T + 50 });
   assert.deepEqual(item(state, 'today', 'outline'), { id: 'outline', title: 'Outline', details: '', done: false });
   // A completed task turned into a note is open again.
   state = act(state, { type: 'task.kind', listId: 'today', taskId: 'review', kind: 'note', now: T + 60 });
@@ -80,6 +88,48 @@ test('a task turned into a note is reopened and loses its reminder, and its subt
   state = act(state, { type: 'task.restore', listId: 'today', index: 0, items: before });
   assert.deepEqual(list(state, 'today').tasks, before);
   assert.ok(validateState(state));
+});
+
+test('done on a note\'s reminder takes it off, or moves a repeating one to its next time', () => {
+  const remind = reminder => act(withNote({ details: 'Reread this' }), { type: 'task.reminder', listId: 'ideas', taskId: 'note', reminder });
+  const done = state => act(state, { type: 'task.reminder-done', listId: 'ideas', taskId: 'note', now: new Date(2030, 0, 1, 12).getTime() });
+  assert.equal(item(done(remind({ date: '2030-01-01' })), 'ideas', 'note').reminder, undefined);
+  const weekly = remind({ date: '2030-01-01', time: '10:00', repeat: { every: 1, unit: 'week' } });
+  assert.equal(item(done(weekly), 'ideas', 'note').reminder.date, '2030-01-08');
+  // Put off, it goes on from where it was in its series.
+  const later = act(weekly, { type: 'task.later', listId: 'ideas', taskId: 'note', date: '2030-01-02', time: '09:00' });
+  assert.equal(item(later, 'ideas', 'note').reminder.date, '2030-01-02');
+  assert.equal(item(done(later), 'ideas', 'note').reminder.date, '2030-01-08');
+  assert.equal(item(done(later), 'ideas', 'note').reminder.time, '10:00');
+  // A task is completed instead.
+  const task = act(exampleWorkspace(), { type: 'task.reminder', listId: 'today', taskId: 'draft', reminder: { date: '2030-01-01' } });
+  assert.deepEqual(act(task, { type: 'task.reminder-done', listId: 'today', taskId: 'draft' }), task);
+});
+
+test('a completed task turned into a note leaves its past reminder behind', () => {
+  let state = act(exampleWorkspace(), { type: 'task.reminder', listId: 'today', taskId: 'draft', reminder: { date: '2030-01-01', repeat: { every: 1, unit: 'day' } } });
+  state = act(state, { type: 'task.toggle', listId: 'today', taskId: 'draft', nextId: 'draft-2' });
+  state = act(state, { type: 'task.kind', listId: 'today', taskId: 'draft', kind: 'note' });
+  assert.equal(item(state, 'today', 'draft').reminder, undefined);
+  assert.ok(item(state, 'today', 'draft-2').reminder);
+});
+
+test('an untitled note\'s reminder is named by its first line', () => {
+  const state = act(withNote({ details: 'Call the bank\nAsk about the card' }), { type: 'task.reminder', listId: 'ideas', taskId: 'note', reminder: { date: '2030-01-01' } });
+  const [reminder] = pendingReminders(state);
+  assert.deepEqual([reminder.title, reminder.details], ['Call the bank', 'Ask about the card']);
+});
+
+test('a shared list\'s pointer marks a reminder as a note\'s, so an older Noticas is asked to update', () => {
+  const sharedId = '10000000-0000-4000-8000-000000000001';
+  const board = act(withNote({ details: 'Reread this' }), { type: 'task.reminder', listId: 'ideas', taskId: 'note', reminder: { date: '2030-01-01', time: '10:00' } });
+  Object.assign(list(board, 'ideas'), { sharedId, shared: {} });
+  const { workspace, lists } = splitBoard(board);
+  const pointer = list(workspace, 'ideas');
+  assert.deepEqual(pointer.reminders, { note: { date: '2030-01-01', time: '10:00', note: true } });
+  assert.equal(workspace.version, 11);
+  assert.equal(lists.get(sharedId).tasks.find(each => each.id === 'note').reminder, undefined, 'the list itself never holds it');
+  assert.deepEqual(fillSharedList(pointer, lists.get(sharedId)).tasks.find(each => each.id === 'note').reminder, { date: '2030-01-01', time: '10:00' });
 });
 
 test('a task with an image needs no title, and is named as a note of only images is', () => {
@@ -180,7 +230,7 @@ test('a workspace saved when lists were for tasks or for notes has each notes li
   const loaded = normalizeWorkspace(structuredClone(old));
   const [, converted] = loaded.categories[0].lists;
   assert.equal(converted.kind, undefined);
-  // Notes have no reminders to sort by: the list goes back to its own order.
+  // An old notes list could not be sorted by reminder: it goes back to its own order.
   assert.equal(converted.sortOrder, undefined);
   assert.deepEqual(converted.tasks.map(each => [each.id, each.kind]), [['sketch', 'note'], ['untitled', 'note']]);
   assert.deepEqual(loaded.categories[0].lists[0].tasks, today.tasks);

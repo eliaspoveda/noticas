@@ -464,17 +464,23 @@ final class PopoverMenus {
     }
 
     /** 1-item `⋮` delete menu inside `#task-screen` and `#note-screen` (Section 1.2b). */
-    /** A task's or a note's menu: turn it into the other kind, or delete it. */
+    /** A task's or a note's menu: add or remove its checkbox, or delete it. {@code onReminderDone}, null for none, marks a note's due reminder done. */
     static void showItemMenu(
-            View anchor, boolean note, ThemePalette p, UiStyle.Fonts fonts, Runnable onTurn, Runnable onDelete) {
+            View anchor, boolean note, Runnable onReminderDone, ThemePalette p, UiStyle.Fonts fonts, Runnable onTurn, Runnable onDelete) {
         Context ctx = anchor.getContext();
         LinearLayout col = new LinearLayout(ctx);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
 
         final PopupWindow[] holder = new PopupWindow[1];
-        col.addView(menuRow(ctx, p, fonts, note ? "checkbox" : "notes", 20f,
-                note ? "Turn into task" : "Turn into note", p.foreground, true, false, false, v -> {
+        if (onReminderDone != null) {
+            col.addView(menuRow(ctx, p, fonts, "check", 20f, "Reminder done", p.foreground, true, false, false, v -> {
+                if (holder[0] != null) holder[0].dismiss();
+                onReminderDone.run();
+            }));
+        }
+        col.addView(menuRow(ctx, p, fonts, "checkbox", 20f,
+                note ? "Add checkbox" : "Remove checkbox", p.foreground, true, false, false, v -> {
                     if (holder[0] != null) holder[0].dismiss();
                     onTurn.run();
                 }));

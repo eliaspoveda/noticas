@@ -46,8 +46,9 @@ pub const USAGES: &[&str] = &[
     "task move <id> [--list <id> | --subtask-of <task>] [--before <id> | --after <id> | --first | --last]",
     "task delete <id>",
     "task to-note <id>",
-    "note add <list> [<title>] [--details <text>] [--before <id> | --after <id> | --first | --last]",
+    "note add <list> [<title>] [--details <text>] [--date <YYYY-MM-DD> [--time <HH:MM>] [--every <n>] [--unit day|week|month|year] [--weekdays mon,wed] [--until <date>] [--count <n>]] [--before <id> | --after <id> | --first | --last]",
     "note edit <id> [--title <title>] [--details <text>]",
+    "note remind <id> (<YYYY-MM-DD> [<HH:MM>] [--every <n>] [--unit day|week|month|year] [--weekdays mon,wed] [--until <date>] [--count <n>] | --clear)",
     "note move <id> [--list <id>] [--before <id> | --after <id> | --first | --last]",
     "note delete <id>",
     "note to-task <id>",
@@ -352,6 +353,9 @@ fn describe_note(note: &Item, ids: &HashMap<String, String>, brief: bool) -> Map
         if e > 0 {
             obj.insert("edited".to_string(), Value::String(format_iso_ms(e)));
         }
+    }
+    if let Some(ref rem) = note.reminder {
+        obj.insert("reminder".to_string(), describe_reminder(rem));
     }
     if let Some(ref imgs) = note.images {
         if !imgs.is_empty() {

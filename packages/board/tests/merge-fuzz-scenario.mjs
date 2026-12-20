@@ -82,7 +82,7 @@ function randomAction(workspace, next, side, counter, notes) {
     },
     () => workspace.trash.length ? { type: 'undo' } : null,
   ];
-  // Turning a task into a note reopens it and drops its reminder and nesting, freeing its subtasks; turning an untitled
+  // Turning a task into a note reopens it and drops its nesting, freeing its subtasks; turning an untitled
   // note into a task gives it a title. Notes are added among the tasks, some untitled.
   if (notes) builders.push(() => {
     const { category, list, task } = pick(allTasks) ?? {};

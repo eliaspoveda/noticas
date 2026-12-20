@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { STORAGE_KEY, newImage, transition, validateState } from '../src/core.js';
 import { account } from '../src/account.js';
-import { noteHTML, taskHTML } from '../src/view.js';
+import { noteHTML, taskDraftHTML, taskHTML } from '../src/view.js';
 
 // Exercise the real app's event handlers with a small DOM contract double.
 // This checks persistence and focus behavior independently of browser layout.
@@ -132,30 +132,6 @@ async function fixture(initialWorkspace = exampleWorkspace(), options = {}) {
         },
         card(html) {
           const list = this, card = node();
-          if (html.startsWith('<div class="task-draft note-draft"') && html.includes('class="note')) {
-            const noteId = html.match(/data-task="([^"]+)"/)?.[1] ?? '';
-            const innerMarkup = html.replace(/^<div class="task-draft note-draft"[^>]*>/, '').replace(/<\/div>$/, '');
-            const inner = list.card(innerMarkup);
-            inner.parentElement = card;
-            inner.dataset = { task: noteId, listId: id };
-            Object.defineProperty(inner, 'isConnected', { configurable: true, get: () => list.cards.includes(card) });
-            inner.closest = selector => {
-              if (selector === '.task-draft') return card;
-              if (selector.includes('[data-task]') || selector.includes('.task-draft')) return inner;
-              return null;
-            };
-            Object.defineProperty(inner, 'outerHTML', { configurable: true, set(markup) {
-              card.dataset.task = markup.match(/data-task="([^"]+)"/)?.[1] ?? '';
-              inner.dataset.task = card.dataset.task;
-              inner.html = markup;
-            } });
-            card.firstElementChild = inner;
-            card.matches = selector => selector === '.task-draft[inert]' && Boolean(card.inert);
-            card.closest = selector => selector === '.task-draft' ? card : selector?.includes('.list-body') ? card : null;
-            card.remove = () => { list.cards.splice(list.cards.indexOf(card), 1); };
-            card.querySelector = selector => inner.querySelector(selector);
-            return card;
-          }
           card.firstElementChild = node();
           card.dataset = { listId: id };
           Object.defineProperty(card, 'isConnected', { configurable: true, get: () => list.cards.includes(card) });
@@ -271,13 +247,15 @@ async function fixture(initialWorkspace = exampleWorkspace(), options = {}) {
               remove: () => { card.nextElementSibling = null; },
             };
           };
-          let imageButton, imageStrip, imageError, reminderClear;
+          let imageButton, imageStrip, imageError, reminderClear, checkboxTool, tools;
           card.querySelector = selector => {
             if (selector === '.task-subtask-inputs') return subtasks;
             if (selector === ':scope>.task-reminder-prompt') return card.reminderRow ?? null;
             if (selector === '.task-inline-reminder') return reminderButton;
             if (selector === '.task-inline-reminder-clear') return (reminderClear ??= node());
             if (selector === '.image-field-add') return (imageButton ??= node());
+            if (selector === '.checkbox-tool') return (checkboxTool ??= Object.assign(node(), { parentElement: card, dataset: {} }));
+            if (selector === '.task-edit-tools') return (tools ??= node());
             if (selector === '.task-draft-images') return (imageStrip ??= node());
             if (selector === '.image-field-error') return (imageError ??= node());
             if (selector === '.task-text') return card.taskText;
@@ -374,6 +352,12 @@ async function fixture(initialWorkspace = exampleWorkspace(), options = {}) {
           element.firstElementChild = btn;
           element.children = [btn];
         }
+        if (value.includes('task-inline-reminder')) {
+          const button = node(), label = node(), clear = node();
+          button.querySelector = () => label;
+          const checkboxTool = Object.assign(node(), { dataset: {} });
+          element.querySelector = selector => ({ '.task-inline-reminder': button, '.task-inline-reminder-clear': clear, '.checkbox-tool': checkboxTool, '.image-field-add': element.firstElementChild })[selector] ?? null;
+        }
       },
     });
     return element;
@@ -384,15 +368,9 @@ async function fixture(initialWorkspace = exampleWorkspace(), options = {}) {
     const listId = selector.match(/\[data-list="([^"]+)"\]/)?.[1];
     if (listId && selector.endsWith('.task-list')) return listFor(listId);
     if (listId && selector.includes('task.add')) {
-      // Every list has an Add task button and an Add note button.
-      const note = selector.includes('[data-kind="note"]');
-      const key = `${listId}${note ? ' note' : ''}`;
-      if (!addButtons.has(key)) {
-        const button = control('task.add', listId);
-        if (note) button.dataset.kind = 'note';
-        addButtons.set(key, button);
-      }
-      return addButtons.get(key);
+      // Every list has one Add button.
+      if (!addButtons.has(listId)) addButtons.set(listId, control('task.add', listId));
+      return addButtons.get(listId);
     }
     return null;
   };
@@ -508,13 +486,20 @@ async function fixture(initialWorkspace = exampleWorkspace(), options = {}) {
       win.emit('storage', { storageArea: storage, key: STORAGE_KEY });
     },
     list: listFor(listId),
-    add() {
-      doc.emit('click', { target: doc.querySelector(`[data-list="${listId}"] [data-action="task.add"]`) });
-      return listFor(listId).firstElementChild.querySelector('[name="title"]');
+    add(targetListId = listId) {
+      doc.emit('click', { target: doc.querySelector(`[data-list="${targetListId}"] [data-action="task.add"]`) });
+      return listFor(targetListId).firstElementChild.querySelector('[name="title"]');
     },
+    // Presses the checkbox button of an open draft until it is the kind wanted: with a checkbox, a task.
+    pickKind(draft, kind) {
+      if (this.kindOf(draft) !== kind) draft.querySelector('.checkbox-tool').emit('click', { detail: 1 });
+    },
+    kindOf: draft => draft.querySelector('.checkbox-tool').attributes.get('aria-pressed') === 'true' ? 'task' : 'note',
     addNote(targetListId = 'ideas') {
-      doc.emit('click', { target: doc.querySelector(`[data-list="${targetListId}"] [data-action="task.add"][data-kind="note"]`) });
-      return listFor(targetListId).firstElementChild.firstElementChild;
+      this.add(targetListId);
+      const draft = listFor(targetListId).firstElementChild;
+      this.pickKind(draft, 'note');
+      return draft;
     },
     blur(input, relatedTarget = null) {
       doc.activeElement = relatedTarget || doc.body;
@@ -688,40 +673,16 @@ test('Escape closes an untitled draft after a failed save without writing anythi
   } finally { f.cleanup(); }
 });
 
-test('several subtasks can be entered before saving a new desktop task', async () => {
+test('a new desktop task offers no subtasks until it is saved', async () => {
   const f = await fixture();
   try {
     const title = f.add();
-    const group = f.list.firstElementChild.querySelector('.task-subtask-inputs');
-    const trailingInput = () => group.lastElementChild.querySelector('textarea');
-    const first = trailingInput();
-    assert.equal(first.placeholder, 'Add subtask');
-    f.blur(title, first);
-    first.value = '  First subtask  ';
-    first.emit('input');
-    const second = trailingInput();
-    assert.notEqual(second, first);
-    f.key(first, 'Enter');
-    assert.equal(f.doc.activeElement, second);
-    second.value = 'Second subtask';
-    second.emit('input');
-    f.key(second, 'Enter');
-    assert.equal(f.doc.activeElement, trailingInput());
-    assert.equal(f.writes(), 0);
-    f.key(trailingInput(), 'Enter');
-    assert.equal(f.doc.activeElement, title);
-    assert.equal(title.attributes.get('aria-invalid'), 'true');
-    assert.equal(f.writes(), 0);
+    assert.doesNotMatch(taskDraftHTML(), /subtask/i);
     title.value = 'Parent task';
-    f.key(title, 'Enter');
-    const [parent, ...children] = f.saved().categories[0].lists[0].tasks.slice(0, 3);
-    assert.equal(parent.title, 'Parent task');
-    assert.deepEqual(children.map(child => child.title), ['First subtask', 'Second subtask']);
-    assert.ok(children.every(child => child.parentId === parent.id));
-    // The next draft opens below the saved task and its subtasks.
-    assert.match(f.list.cards[0].html, new RegExp(`data-parent-task="${parent.id}"`));
-    assert.equal(f.list.cards[1], f.list.draft);
-    assert.equal(f.writes(), 1);
+    f.key(title, 'Escape');
+    f.editTitle(f.list.firstElementChild);
+    const first = f.list.firstElementChild.nextElementSibling.querySelector('.task-subtask-inputs').lastElementChild.querySelector('textarea');
+    assert.equal(first.placeholder, 'Add subtask');
   } finally { f.cleanup(); }
 });
 
@@ -1025,45 +986,97 @@ test('clicking an image while editing a note opens the viewer and keeps unsaved 
   } finally { f.cleanup(); }
 });
 
-test('pasting a second image sequentially or concurrently into a new inline note never duplicates task.add IDs', async () => {
-  const base = exampleWorkspace();
-  const initialCount = base.categories[0].lists.find(l => l.id === 'ideas').tasks.length;
-  const f = await fixture(base);
+test('a new inline note keeps every pasted image and is added once, with all of them', async () => {
+  const f = await fixture();
   try {
     const file = name => new File([new Uint8Array([1, 2, 3])], name, { type: 'image/png' });
-
-    // Sequential paste: first paste creates the note, second paste appends to the same note via task.images.
-    const card1 = f.addNote('ideas');
-    const title1 = card1.querySelector('[name="title"]');
-    f.doc.emit('paste', { target: title1, clipboardData: { files: [file('one.png')], items: [] } });
-    await delay(25);
-    f.doc.emit('paste', { target: title1, clipboardData: { files: [file('two.png')], items: [] } });
-    await delay(25);
-
-    const ws1 = f.saved();
-    assert.equal(validateState(ws1), true, 'sequential paste must keep valid workspace without duplicate IDs');
-    const tasks1 = ws1.categories[0].lists.find(l => l.id === 'ideas').tasks;
-    assert.equal(tasks1.length, initialCount + 1);
-    assert.equal(tasks1[0].images?.length, 2);
-
-    // Finish first note draft before opening a second one for concurrent paste.
-    title1.value = 'Sequential';
-    f.key(title1, 'Escape');
-
-    const card2 = f.addNote('ideas');
-    const title2 = card2.querySelector('[name="title"]');
-    f.doc.emit('paste', { target: title2, clipboardData: { files: [file('three.png')], items: [] } });
-    f.doc.emit('paste', { target: title2, clipboardData: { files: [file('four.png')], items: [] } });
-    await delay(40);
-
-    const ws2 = f.saved();
-    assert.equal(validateState(ws2), true, 'concurrent paste must serialize and keep valid workspace');
-    const tasks2 = ws2.categories[0].lists.find(l => l.id === 'ideas').tasks;
-    assert.equal(tasks2.length, initialCount + 2);
-    assert.equal(tasks2[0].images?.length, 2);
+    const notes = () => f.saved().categories[0].lists.find(l => l.id === 'ideas').tasks;
+    const initialCount = notes().length;
+    for (const [added, pause] of [[1, 25], [2, 0]]) {
+      const title = f.addNote('ideas').querySelector('[name="title"]');
+      f.doc.emit('paste', { target: title, clipboardData: { files: [file('one.png')], items: [] } });
+      await delay(pause);
+      f.doc.emit('paste', { target: title, clipboardData: { files: [file('two.png')], items: [] } });
+      await delay(40);
+      assert.equal(notes().length, initialCount + added - 1, 'nothing is added until the draft is left');
+      // A note can be only its images.
+      f.key(title, 'Escape');
+      assert.equal(validateState(f.saved()), true);
+      assert.equal(notes().length, initialCount + added);
+      assert.equal(notes()[0].kind, 'note');
+      assert.equal(notes()[0].title, '');
+      assert.equal(notes()[0].images?.length, 2);
+    }
   } finally {
     f.cleanup();
   }
+});
+
+test('taking a draft\'s checkbox off and adding it again keeps what was typed', async () => {
+  const f = await fixture();
+  try {
+    const items = () => f.saved().categories[0].lists.find(l => l.id === f.listId).tasks;
+    const title = f.add();
+    const draft = f.list.firstElementChild;
+    const details = draft.querySelector('[name="details"]');
+    title.value = 'Trip';
+    details.value = 'Pack light';
+    f.pickKind(draft, 'note');
+    assert.equal(f.kindOf(draft), 'note');
+    f.pickKind(draft, 'task');
+    assert.equal(f.writes(), 0, 'switching saves nothing');
+    f.key(title, 'Escape');
+    const saved = items();
+    assert.equal(saved[0].title, 'Trip');
+    assert.equal(saved[0].details, 'Pack light');
+    assert.equal(saved[0].kind, undefined);
+  } finally { f.cleanup(); }
+});
+
+test('a note saved from a draft needs no title', async () => {
+  const f = await fixture();
+  try {
+    f.add();
+    const draft = f.list.firstElementChild;
+    f.pickKind(draft, 'note');
+    const title = draft.querySelector('[name="title"]'), details = draft.querySelector('[name="details"]');
+    title.focus();
+    f.key(title, 'Enter');
+    assert.equal(f.doc.activeElement, details, 'Enter in a note\'s title moves on to its text');
+    details.value = 'Only text';
+    f.key(details, 'Enter', { ctrlKey: true });
+    const before = f.original.categories[0].lists[0].tasks.length;
+    const items = f.saved().categories[0].lists[0].tasks;
+    assert.equal(items.length, before + 1);
+    assert.equal(items[0].kind, 'note');
+    assert.equal(items[0].title, '');
+    assert.equal(items[0].details, 'Only text');
+    assert.equal(f.list.draft, undefined, 'a saved note starts no other draft');
+  } finally { f.cleanup(); }
+});
+
+test('the next draft starts as the kind last saved, not one only switched to', async () => {
+  const f = await fixture();
+  try {
+    f.add();
+    assert.equal(f.kindOf(f.list.firstElementChild), 'task', 'the first item ever is a task');
+    f.pickKind(f.list.firstElementChild, 'note');
+    f.key(f.list.firstElementChild.querySelector('[name="details"]'), 'Escape');
+    f.add();
+    assert.equal(f.kindOf(f.list.firstElementChild), 'task', 'a discarded draft is not remembered');
+    f.pickKind(f.list.firstElementChild, 'note');
+    f.list.firstElementChild.querySelector('[name="details"]').value = 'A thought';
+    f.key(f.list.firstElementChild.querySelector('[name="details"]'), 'Escape');
+    f.add('ideas');
+    const next = f.listFor('ideas').firstElementChild;
+    assert.equal(f.kindOf(next), 'note', 'remembered across lists');
+    assert.equal(f.doc.activeElement, next.querySelector('[name="title"]'), 'a note starts at its title, as a task does');
+    f.pickKind(next, 'task');
+    next.querySelector('[name="title"]').value = 'Back to tasks';
+    f.key(next.querySelector('[name="title"]'), 'Escape');
+    f.add();
+    assert.equal(f.kindOf(f.list.firstElementChild), 'task');
+  } finally { f.cleanup(); }
 });
 
 test('signed-in inline note double-paste and dispatch() conflict/rollback preserve valid state', async () => {
@@ -1102,6 +1115,7 @@ test('signed-in inline note double-paste and dispatch() conflict/rollback preser
 
     // Subsequent valid task save in another list must succeed (state was not left corrupted by failed persist).
     const taskTitle = f.add();
+    f.pickKind(f.list.firstElementChild, 'task');
     taskTitle.value = 'After paste recovery';
     f.key(taskTitle, 'Enter');
 

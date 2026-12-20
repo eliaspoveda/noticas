@@ -52,8 +52,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         void onListShare(String listId);
         /** The list named in place: name is null when cancelled, or the new name (maybe unchanged). */
         void onRenameFinished(String listId, String name);
-        /** The list's Add task (note false) or Add note (note true). */
-        void onQuickAdd(String listId, boolean note);
+        /** The list's Add button; its sheet says whether it adds a task or a note. */
+        void onQuickAdd(String listId);
         /** A box was ticked or unticked; its motion has started, and the last subtask ticks `lastTickMs` from now. */
         void onToggleTask(String taskId, boolean completing, long lastTickMs);
         void onOpenItem(String listId, String taskId, boolean note);
@@ -408,13 +408,13 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 bindRenameHead(ctx, h.tabletHead, listName);
                 UiStyle.applyExactText(h.tabletHead);
             }
-            h.rv.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 96));
+            h.rv.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 104));
         } else {
             h.tabletHead.setVisibility(View.GONE);
             if (h.tabletHead.getChildCount() > 0) h.tabletHead.removeAllViews();
-            // 16dp top padding below list-tabs hairline, 12dp board gutter, 156dp bottom clearance above the two
-            // stacked add buttons (24dp + 48dp + 12dp + 48dp, then 24dp)
-            h.rv.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 156));
+            // 16dp top padding below list-tabs hairline, 12dp board gutter, 104dp bottom clearance above the add
+            // button (24dp + 56dp, then 24dp)
+            h.rv.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 104));
         }
 
         if (h.boundListId != null && !h.boundListId.equals(listId) && pagesByList.get(h.boundListId) == h.listAdapter) {
@@ -602,49 +602,37 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         titleRow.addView(menu, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
         head.addView(titleRow);
 
-        // Tablet Add task and Add note buttons (.list-add-row, sharp 44dp --surface cards side by side, 8dp apart)
-        LinearLayout addRow = new LinearLayout(ctx);
-        addRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout taskBtn = addButton(ctx, listId, "plus", "Task", false);
-        LinearLayout noteBtn = addButton(ctx, listId, "plus", "Note", true);
+        // Tablet Add button (.task-add-button, a sharp 44dp --surface card as wide as the cards below it)
+        LinearLayout addBtn = addButton(ctx, listId);
         if (unavailable) {
-            taskBtn.setEnabled(false);
-            taskBtn.setClickable(false);
-            taskBtn.setAlpha(0.35f);
-            noteBtn.setEnabled(false);
-            noteBtn.setClickable(false);
-            noteBtn.setAlpha(0.35f);
+            addBtn.setEnabled(false);
+            addBtn.setClickable(false);
+            addBtn.setAlpha(0.35f);
         }
-        addRow.addView(taskBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        nlp.leftMargin = UiStyle.dp(ctx, 8);
-        addRow.addView(noteBtn, nlp);
-
-        head.addView(addRow, new LinearLayout.LayoutParams(
+        head.addView(addBtn, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 44)));
     }
 
-    private LinearLayout addButton(Context ctx, String listId, String icon, String label, boolean note) {
+    private LinearLayout addButton(Context ctx, String listId) {
         LinearLayout button = new LinearLayout(ctx);
         button.setOrientation(LinearLayout.HORIZONTAL);
         button.setGravity(Gravity.CENTER_VERTICAL);
         button.setBackgroundColor(palette.surface);
         button.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 12), 0);
         button.setMinimumHeight(UiStyle.dp(ctx, 44));
-        // The label is the kind alone, beside a plus; screen readers hear what it does.
-        button.setContentDescription(note ? "Add note" : "Add task");
+        button.setContentDescription("Add task or note");
         button.setOnClickListener(v -> {
             if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            listener.onQuickAdd(listId, note);
+            listener.onQuickAdd(listId);
         });
 
-        NoticasIcons.IconView plus = new NoticasIcons.IconView(ctx, icon, 18f, palette.quietIcon);
+        NoticasIcons.IconView plus = new NoticasIcons.IconView(ctx, "plus", 18f, palette.quietIcon);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
         ilp.rightMargin = UiStyle.dp(ctx, 12);
         button.addView(plus, ilp);
 
         TextView addLabel = new TextView(ctx);
-        addLabel.setText(label);
+        addLabel.setText("Add");
         addLabel.setTypeface(fonts.regular);
         addLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         addLabel.setTextColor(palette.quietIcon);
@@ -1134,10 +1122,14 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                             JSONObject item = open.get(i);
                             boolean afterNote = i > 0 && TaskOrder.isNote(open.get(i - 1));
                             if (TaskOrder.isNote(item)) {
+                                JSONObject rem = item.optJSONObject("reminder");
                                 next.add(new Row(ITEM_NOTE, "note:" + item.optString("id"), listId, listSharedId, isViewer,
                                         true, true, i > 0, item.optString("id"),
                                         item.optString("title", ""), item.optString("details", ""),
-                                        false, false, "", false, false, item.optJSONArray("images"), 0, false));
+                                        false, false, ReminderFormatter.format(rem, nowMs, is24Hour),
+                                        ReminderFormatter.isOverdue(rem, false, nowMs),
+                                        rem != null && rem.optJSONObject("repeat") != null,
+                                        item.optJSONArray("images"), 0, false));
                                 continue;
                             }
                             boolean beforeNote = i + 1 < open.size() && TaskOrder.isNote(open.get(i + 1));
@@ -1787,33 +1779,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 h.imageSlot.setVisibility(View.GONE);
             }
 
-            if (!row.reminderText.isEmpty()) {
-                h.remRow.setVisibility(View.VISIBLE);
-                int remColor = row.done ? palette.subtle
-                        : (row.reminderOverdue ? palette.danger : palette.detailInk);
-                h.bell.setTint(remColor);
-                h.rLabel.setText(row.reminderText);
-                h.rLabel.setTypeface(fonts.regular);
-                h.rLabel.setTextColor(remColor);
-                if (row.reminderRepeats) {
-                    h.rep.setVisibility(View.VISIBLE);
-                    h.rep.setTint(remColor);
-                } else {
-                    h.rep.setVisibility(View.GONE);
-                }
-                if (!row.isViewer) {
-                    h.remRow.setBackground(pressedBackground());
-                    h.remRow.setMinimumHeight(UiStyle.dp(ctx, 32));
-                    h.remRow.setOnClickListener(v -> listener.onReminderChip(row.taskId));
-                } else {
-                    h.remRow.setBackground(null);
-                    h.remRow.setMinimumHeight(0);
-                    h.remRow.setOnClickListener(null);
-                    h.remRow.setClickable(false);
-                }
-            } else {
-                h.remRow.setVisibility(View.GONE);
-            }
+            h.reminder.bind(ctx, row);
 
             UiStyle.applyCardHiddenState(row.taskId, slice);
             slice.setOnClickListener(v -> {
@@ -1887,6 +1853,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 }
                 h.imageSlot.setVisibility(View.GONE);
             }
+
+            h.reminder.bind(ctx, row);
 
             UiStyle.applyCardHiddenState(row.taskId, card);
             card.setOnClickListener(v -> {
@@ -2023,18 +1991,12 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             if (pos < 0 || pos >= rows.size()) return false;
             Row r = rows.get(pos);
             return (r.type == ITEM_TASK || r.type == ITEM_NOTE) && (!r.done || r.type == ITEM_TASK) && !r.isViewer
-                    && !doneWithSubtasks(pos) && !sortsItem(r);
+                    && !doneWithSubtasks(pos) && !isSorted();
         }
 
-        // Whether the list keeps a row from being put in place by hand (app.js sortsItem): a sorted list does, except
-        // that one sorted by reminder keeps its notes in their own order, after its tasks.
-        private boolean sortsItem(Row r) {
-            String order = TaskOrder.sortOrderOf(currentList);
-            return !"manual".equals(order) && !(r.type == ITEM_NOTE && "reminder".equals(order));
-        }
-
-        private boolean sortedByReminder() {
-            return "reminder".equals(TaskOrder.sortOrderOf(currentList));
+        // A sorted list places its items itself, so none is put in place by hand (app.js isSortedList).
+        private boolean isSorted() {
+            return !"manual".equals(TaskOrder.sortOrderOf(currentList));
         }
 
         // A completed parent stays in Completed with its subtasks; reopening it alone would split them.
@@ -2144,7 +2106,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     int pos = vh.getAdapterPosition();
                     if (pos < 0 || pos >= rows.size()) return 0;
                     Row r = rows.get(pos);
-                    if ((r.type != ITEM_TASK && r.type != ITEM_NOTE) || r.isViewer || sortsItem(r)) return 0;
+                    if ((r.type != ITEM_TASK && r.type != ITEM_NOTE) || r.isViewer || isSorted()) return 0;
                     if (r.done && (r.type != ITEM_TASK || doneWithSubtasks(pos))) return 0;
                     // A completed task can be dragged out of Completed to reopen it.
                     int sideways = r.type == ITEM_TASK && !r.done ? ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT : 0;
@@ -2460,8 +2422,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                             && dragRow != null && dragRow.type == ITEM_TASK && Math.abs(to - from) == 1;
                     boolean amongDone = target.done && target.type == ITEM_TASK && dragRow != null && dragRow.done;
                     if (!crossing && !amongDone && ((target.type != ITEM_TASK && target.type != ITEM_NOTE) || target.done)) return false;
-                    // Sorted by reminder, the notes keep their own order after the tasks: a note moves among notes.
-                    if (sortedByReminder() && dragRow != null && dragRow.type == ITEM_NOTE && target.type != ITEM_NOTE) return false;
                     if (dragFrom == -1) dragFrom = from;
                     dragTo = to;
                     if (hapticsEnabled) rv.performHapticFeedback(UiStyle.haptic(crossing ? "step" : "slot"));
@@ -2604,9 +2564,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         if (hapticsEnabled) vh.itemView.performHapticFeedback(HapticFeedbackConstants.GESTURE_END);
                         String parentArg = moved.type == ITEM_TASK ? (parent != null ? parent : "") : null;
                         Row prev = anchor >= 0 && anchor < rows.size() ? rows.get(anchor) : null;
-                        // Sorted by reminder, the tasks shown above the notes needn't be before them in the list's
-                        // own order: the first note goes first, and the others after the note above them.
-                        if (moved.type == ITEM_NOTE && sortedByReminder() && prev != null && prev.type != ITEM_NOTE) prev = null;
                         if (prev != null && prev != moved && (prev.type == ITEM_TASK || prev.type == ITEM_NOTE) && !prev.done) {
                             listener.onReorderTask(moved.taskId, moved.listId, prev.taskId, false, parentArg);
                         } else {
@@ -2651,6 +2608,68 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             }
         }
 
+        /** The reminder under a task's or a note's text (reminderChipHTML); pressing it opens the reminder picker. */
+        final class ReminderChip {
+            final LinearLayout remRow;
+            final NoticasIcons.IconView bell;
+            final TextView rLabel;
+            final NoticasIcons.IconView rep;
+
+            ReminderChip(Context ctx, LinearLayout column) {
+                remRow = new LinearLayout(ctx);
+                remRow.setOrientation(LinearLayout.HORIZONTAL);
+                remRow.setGravity(Gravity.CENTER_VERTICAL);
+                remRow.setPadding(0, UiStyle.dp(ctx, 4), 0, 0);
+                bell = new NoticasIcons.IconView(ctx, "bell", 15f, palette.detailInk);
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 15), UiStyle.dp(ctx, 15));
+                blp.rightMargin = UiStyle.dp(ctx, 6);
+                remRow.addView(bell, blp);
+
+                rLabel = new TextView(ctx);
+                UiStyle.applyExactText(rLabel);
+                rLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                rLabel.setSingleLine(true);
+                rLabel.setEllipsize(TextUtils.TruncateAt.END);
+                remRow.addView(rLabel);
+
+                rep = new NoticasIcons.IconView(ctx, "repeat", 15f, palette.detailInk);
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 15), UiStyle.dp(ctx, 15));
+                rlp.leftMargin = UiStyle.dp(ctx, 6);
+                rep.setVisibility(View.GONE);
+                remRow.addView(rep, rlp);
+
+                remRow.setVisibility(View.GONE);
+                column.addView(remRow, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+
+            void bind(Context ctx, Row row) {
+                if (row.reminderText.isEmpty()) {
+                    remRow.setVisibility(View.GONE);
+                    return;
+                }
+                remRow.setVisibility(View.VISIBLE);
+                int remColor = row.done ? palette.subtle
+                        : (row.reminderOverdue ? palette.danger : palette.detailInk);
+                bell.setTint(remColor);
+                rLabel.setText(row.reminderText);
+                rLabel.setTypeface(fonts.regular);
+                rLabel.setTextColor(remColor);
+                rep.setVisibility(row.reminderRepeats ? View.VISIBLE : View.GONE);
+                if (row.reminderRepeats) rep.setTint(remColor);
+                if (!row.isViewer) {
+                    remRow.setBackground(pressedBackground());
+                    remRow.setMinimumHeight(UiStyle.dp(ctx, 32));
+                    remRow.setOnClickListener(v -> listener.onReminderChip(row.taskId));
+                } else {
+                    remRow.setBackground(null);
+                    remRow.setMinimumHeight(0);
+                    remRow.setOnClickListener(null);
+                    remRow.setClickable(false);
+                }
+            }
+        }
+
         final class TaskRowHolder extends RowHolder {
             final LinearLayout slice;
             final LinearLayout.LayoutParams sliceLp;
@@ -2659,10 +2678,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             final TextView title;
             final TextView det;
             final FrameLayout imageSlot;
-            final LinearLayout remRow;
-            final NoticasIcons.IconView bell;
-            final TextView rLabel;
-            final NoticasIcons.IconView rep;
+            final ReminderChip reminder;
             String boundImageKey;
 
             TaskRowHolder(Context ctx, LinearLayout root, boolean isSubtask) {
@@ -2709,31 +2725,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 textCol.addView(imageSlot, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-                remRow = new LinearLayout(ctx);
-                remRow.setOrientation(LinearLayout.HORIZONTAL);
-                remRow.setGravity(Gravity.CENTER_VERTICAL);
-                remRow.setPadding(0, UiStyle.dp(ctx, 4), 0, 0);
-                bell = new NoticasIcons.IconView(ctx, "bell", 15f, palette.detailInk);
-                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 15), UiStyle.dp(ctx, 15));
-                blp.rightMargin = UiStyle.dp(ctx, 6);
-                remRow.addView(bell, blp);
-
-                rLabel = new TextView(ctx);
-                UiStyle.applyExactText(rLabel);
-                rLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-                rLabel.setSingleLine(true);
-                rLabel.setEllipsize(TextUtils.TruncateAt.END);
-                remRow.addView(rLabel);
-
-                rep = new NoticasIcons.IconView(ctx, "repeat", 15f, palette.detailInk);
-                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 15), UiStyle.dp(ctx, 15));
-                rlp.leftMargin = UiStyle.dp(ctx, 6);
-                rep.setVisibility(View.GONE);
-                remRow.addView(rep, rlp);
-
-                remRow.setVisibility(View.GONE);
-                textCol.addView(remRow, new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                reminder = new ReminderChip(ctx, textCol);
 
                 slice.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 sliceLp = new LinearLayout.LayoutParams(
@@ -2748,6 +2740,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             final TextView title;
             final TextView body;
             final FrameLayout imageSlot;
+            final ReminderChip reminder;
             String boundImageKey;
 
             NoteRowHolder(Context ctx, LinearLayout root) {
@@ -2778,6 +2771,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 imageSlot.setVisibility(View.GONE);
                 card.addView(imageSlot, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                reminder = new ReminderChip(ctx, card);
 
                 cardLp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);

@@ -27,7 +27,7 @@ test('archiving keeps a category whole, in its place, and asks for version 9 whi
   assert.deepEqual(s.categories.map(c => c.id), ['home', 'trip', 'work']);
   assert.equal(s.categories[1].lists[0].tasks[0].title, 'passport');
   assert.equal(s.version, 9);
-  assert.equal(WORKSPACE_VERSION, 10);
+  assert.equal(WORKSPACE_VERSION, 11);
   assert.ok(validateState(s));
   assert.ok(isArchivedCategory(s.categories[1]));
   assert.deepEqual(archivedCategories(s).map(c => c.id), ['trip']);

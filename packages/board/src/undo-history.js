@@ -144,7 +144,8 @@ export function buildHistoryEntry(before, action, after) {
         redo: { type: 'task.kind', categoryId: next.category.id, listId: next.list.id, taskId: next.task.id, kind: nextKind },
       };
     }
-    case 'task.reminder': {
+    case 'task.reminder':
+    case 'task.reminder-done': {
       const prev = locate(before, { categoryId: catId, listId: action.listId, taskId: action.taskId });
       const next = locate(after, { categoryId: catId, listId: action.listId, taskId: action.taskId });
       if (!prev.task || !next.task || !prev.category || !prev.list) return null;

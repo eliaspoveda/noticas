@@ -412,21 +412,29 @@ mod wave4_core_tests {
         let (list_id, parent, child) = (list.id.clone(), list.tasks[0].id.clone(), list.tasks[1].id.clone());
         let ws = transition(&ws, &json!({ "type": "task.reminder", "id": parent, "reminder": { "date": "2027-01-01" } }), now).unwrap();
 
-        // Task -> note: the reminder goes, the subtasks stay where they are as tasks of their own.
+        // Task -> note: the reminder stays, and so do the subtasks, where they are as tasks of their own.
         let noted = transition(&ws, &json!({ "type": "task.kind", "id": parent, "kind": "note" }), now + 1).unwrap();
         let tasks = &noted.categories[0].lists[0].tasks;
         assert!(is_note(&tasks[0]));
-        assert_eq!(tasks[0].reminder, None);
+        assert_eq!(tasks[0].reminder.as_ref().unwrap().date, "2027-01-01");
         assert_eq!((tasks[0].created, tasks[0].edited), (Some(now + 1), Some(now + 1)));
         assert_eq!(tasks[1].id, child);
         assert_eq!(tasks[1].parent_id, None);
-        assert_eq!(noted.version, 8);
+        assert_eq!(noted.version, 11);
         assert!(group_tasks(tasks).parents.is_empty());
 
-        // A note can't take subtasks, reminders or completion.
+        // A note can't take subtasks or completion.
         assert!(transition(&noted, &json!({ "type": "task.subtask.add", "listId": list_id, "parentId": parent, "title": "x" }), now).is_err());
         assert!(transition(&noted, &json!({ "type": "task.toggle", "id": parent }), now).is_err());
-        assert!(transition(&noted, &json!({ "type": "task.reminder", "id": parent, "reminder": { "date": "2027-01-01" } }), now).is_err());
+
+        // Its reminder goes once done, and a repeating one moves on to its next time.
+        let done = transition(&noted, &json!({ "type": "task.reminder-done", "id": parent }), now).unwrap();
+        assert_eq!(done.categories[0].lists[0].tasks[0].reminder, None);
+        assert_eq!(done.version, 8);
+        let daily = json!({ "date": "2027-01-01", "repeat": { "every": 1, "unit": "day" } });
+        let daily = transition(&noted, &json!({ "type": "task.reminder", "id": parent, "reminder": daily }), now).unwrap();
+        let next = transition(&daily, &json!({ "type": "task.reminder-done", "id": parent }), now).unwrap();
+        assert!(next.categories[0].lists[0].tasks[0].reminder.as_ref().unwrap().date.as_str() > "2027-01-01");
 
         // Note -> task, an untitled one taking the first line of its text, and an image-only one "Image".
         let blank = transition(&noted, &json!({ "type": "task.edit", "id": parent, "title": "", "details": "Line one\nLine two" }), now + 2).unwrap();

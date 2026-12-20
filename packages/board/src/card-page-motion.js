@@ -22,15 +22,11 @@ const PARTS = [
   ['card-page-text', '.task-text > p.task-field, .task-title > p.note-text', 'textarea[name="details"]'],
 ];
 
-/** The parts of a card or page that are there to travel: a page's empty field has nothing on the card to meet. A
- * note's page shows its pictures above its text and its card below, so its text would cross them on the way: a note
- * with pictures keeps its text in its face, which fades as a whole.
+/** The parts of a card or page that are there to travel: a page's empty field has nothing on the card to meet.
  * @param {Element | null} element @returns {[string, HTMLElement][]} */
 function parts(element) {
   if (!element) return [];
   const card = element.matches('.task');
-  if (card ? element.matches('.note') && element.querySelector('.task-images')
-    : element.querySelector('.note-screen-body .image-field-images:not([hidden])')) return [];
   return PARTS.flatMap(([name, onCard, onPage]) => {
     const part = /** @type {HTMLElement | null} */ (element.querySelector(card ? onCard : onPage));
     return part && !(part instanceof HTMLTextAreaElement && !part.value) ? [[name, part]] : [];

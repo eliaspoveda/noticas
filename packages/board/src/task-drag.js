@@ -29,16 +29,16 @@ function markLoneSlot(element, group) {
   const sharesCard = step => {
     for (let next = element[step]; next; next = next[step]) {
       if (next.hidden || skip.has(next)) continue;
-      return Boolean(next.matches?.('.task:not(.note),.task-draft:not(.note-draft)'));
+      return Boolean(next.matches?.('.task:not(.note),.task-draft'));
     }
     return false;
   };
   const alone = !sharesCard('previousElementSibling') && !sharesCard('nextElementSibling');
   for (const slot of group) slot?.classList?.toggle('task-drop-alone', alone);
 }
-const ROW_REACHES_START = '.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*))';
+const ROW_REACHES_START = '.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*))';
 // As styles.css's reach rules: keep the two in step.
-const ROW_REACHES_END = ':is(.task-list>.task:not(.note):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])))';
+const ROW_REACHES_END = ':is(.task-list>.task:not(.note):not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])))';
 
 function copyTaskCard(element) {
   const card = element.cloneNode(true);
@@ -304,9 +304,6 @@ export function attachTaskDrag({
     // A parent moves as a group. Skip slots between another parent and its children.
     const topLevel = staysTopLevel(drag, completed);
     while (topLevel && index > 0 && others[index]?.dataset.parentTask) index += direction;
-    if (isNoteCard(drag.element) && !completed && list.dataset.sortOrder === 'reminder') {
-      index = Math.max(index, others.filter(element => !isNoteCard(element)).length);
-    }
     const above = others[index - 1];
     const below = others[index];
     // Nothing nests under a note.

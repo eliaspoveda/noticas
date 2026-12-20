@@ -1,5 +1,5 @@
 import {
-  fillSharedList, fitWorkspaceLimits, isNote, isSharedCategory, isSharedList, splitBoard, stampVersion, TRASH_LIMIT, uid,
+  fillSharedList, fitWorkspaceLimits, isSharedCategory, isSharedList, splitBoard, stampVersion, TRASH_LIMIT, uid,
 } from '../model.js';
 import { sharedCategoriesOnce } from '../shared-categories.js';
 import { mergeSharedList, stampSharedList } from '../shared-list.js';
@@ -243,7 +243,7 @@ export function createSharedListsProjection(ctx) {
     if (!reminders) return;
     const before = new Set(previous?.tasks.map(item => item.id));
     const tasks = new Map(content.tasks.map(item => [item.id, item]));
-    const over = id => tasks.has(id) ? tasks.get(id).done || isNote(tasks.get(id)) : before.has(id);
+    const over = id => tasks.has(id) ? tasks.get(id).done : before.has(id);
     if (!Object.keys(reminders).some(over)) return;
     edit(workspace => changeList(workspace, sharedId, ({ reminders: kept = {}, ...list }) => {
       const left = Object.fromEntries(Object.entries(kept).filter(([id]) => !over(id)));

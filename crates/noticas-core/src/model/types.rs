@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use unicode_normalization::UnicodeNormalization;
 use unicode_segmentation::UnicodeSegmentation;
 
-pub const WORKSPACE_VERSION: u64 = 10;
+pub const WORKSPACE_VERSION: u64 = 11;
 pub const CATEGORY_NAME_LIMIT: usize = 24;
 pub const LIST_NAME_LIMIT: usize = 40;
 pub const TITLE_LIMIT: usize = 1024;
@@ -364,6 +364,26 @@ pub fn task_children<'a>(tasks: &'a [Item], parent_id: &str) -> Vec<&'a Item> {
         .collect()
 }
 
+/// An item's reminder as a shared list's pointer keeps it: marked as a note's, since the workspace holds it apart from
+/// the note (model.js pointerReminder; see version 11 there).
+pub fn pointer_reminder(item: &Item) -> Option<Value> {
+    let mut value = serde_json::to_value(own_reminder(item.reminder.as_ref()?)).ok()?;
+    if is_note(item) {
+        value.as_object_mut()?.insert("note".to_string(), Value::Bool(true));
+    }
+    Some(value)
+}
+
+/// What a reminder's notification says. A note without a title goes by the first line of its text, with the rest under
+/// it (reminders.js reminderText).
+pub fn reminder_text(item: &Item) -> (String, String) {
+    if !item.title.is_empty() {
+        return (item.title.clone(), item.details.clone());
+    }
+    let rest = js_trim(&item.details).split_once('\n').map_or("", |(_, rest)| js_trim(rest));
+    (item_name(item), rest.to_string())
+}
+
 pub fn split_board(board: &Workspace) -> (Workspace, HashMap<String, List>) {
     let mut lists_out = HashMap::new();
     let mut ws = board.clone();
@@ -383,11 +403,8 @@ pub fn split_board(board: &Workspace) -> (Workspace, HashMap<String, List>) {
             let mut rems = serde_json::Map::new();
             for t in &list.tasks {
                 if !t.done {
-                    if let Some(ref r) = t.reminder {
-                        let own = own_reminder(r);
-                        if let Ok(v) = serde_json::to_value(&own) {
-                            rems.insert(t.id.clone(), v);
-                        }
+                    if let Some(v) = pointer_reminder(t) {
+                        rems.insert(t.id.clone(), v);
                     }
                 }
             }
@@ -570,6 +587,44 @@ fn holds_note(workspace: &Workspace) -> bool {
         })
 }
 
+fn value_list_reminds_of_note(list: &Value) -> bool {
+    list.get("tasks")
+        .and_then(|t| t.as_array())
+        .is_some_and(|tasks| tasks.iter().any(value_reminds_of_note))
+        || list
+            .get("reminders")
+            .and_then(|r| r.as_object())
+            .is_some_and(|rems| rems.values().any(is_note_reminder))
+}
+
+fn value_reminds_of_note(v: &Value) -> bool {
+    value_is_note(v) && v.get("reminder").is_some_and(|r| !r.is_null())
+}
+
+/// Whether a reminder in a shared list's pointer is for a note.
+fn is_note_reminder(reminder: &Value) -> bool {
+    reminder.get("note").and_then(|n| n.as_bool()) == Some(true)
+}
+
+/// Whether a note has a reminder, in a list, in the trash or in a shared list's pointer (model.js holdsNoteReminder).
+fn holds_note_reminder(workspace: &Workspace) -> bool {
+    workspace.categories.iter().any(|c| {
+        c.lists.iter().any(|l| {
+            l.tasks.iter().any(|t| t.reminder.is_some() && is_note(t))
+                || l.reminders.as_ref().is_some_and(|rems| rems.values().any(is_note_reminder))
+        })
+    }) || workspace.trash.iter().any(|e| match e.kind.as_str() {
+        "task" => value_reminds_of_note(&e.entity),
+        "list" => value_list_reminds_of_note(&e.entity),
+        "category" => e
+            .entity
+            .get("lists")
+            .and_then(|l| l.as_array())
+            .is_some_and(|lists| lists.iter().any(value_list_reminds_of_note)),
+        _ => false,
+    })
+}
+
 /// Whether a category is archived (model.js isArchivedCategory).
 pub fn is_archived_category(category: &Category) -> bool {
     category.archived_at.is_some()
@@ -582,6 +637,10 @@ pub fn is_archived_list(list: &List) -> bool {
 
 /// Exact port of `packages/core/src/model.js:stampVersion`.
 pub fn stamp_version(workspace: &mut Workspace) {
+    if holds_note_reminder(workspace) {
+        workspace.version = 11;
+        return;
+    }
     if workspace.categories.iter().any(|c| c.lists.iter().any(is_archived_list)) {
         workspace.version = 10;
         return;
@@ -939,8 +998,7 @@ pub fn sorted_task_groups<'a>(tasks: &'a [Item], sort_order: &str) -> GroupedTas
         return grouped;
     }
     // Group active tasks into (root, children) units and sort roots (and children within each root)
-    // Sorted, a list shows its open tasks first and its notes after them: by name the notes are sorted too, by
-    // reminder they keep their own order (model.js sortedTaskGroups).
+    // Sorted, a list shows its open tasks first and its notes after them, each sorted (model.js sortedTaskGroups).
     let notes: Vec<&Item> = grouped.active.iter().copied().filter(|t| is_note(t)).collect();
     let mut units: Vec<(&Item, Vec<&Item>)> = Vec::new();
     for task in grouped.active.iter().filter(|t| !is_note(t)) {
@@ -987,18 +1045,18 @@ pub fn sorted_task_groups<'a>(tasks: &'a [Item], sort_order: &str) -> GroupedTas
             active.push(s);
         }
     }
+    let mut keyed_notes: Vec<(&Item, String)> = notes
+        .into_iter()
+        .map(|n| {
+            let nk = item_name(n).to_lowercase();
+            (n, nk)
+        })
+        .collect();
+    keyed_notes.sort_by(|(a, ak), (b, bk)| cmp_keyed(a, ak, b, bk));
+    for (n, _) in keyed_notes {
+        active.push(n);
+    }
     let completed = if sort_order == "name" {
-        let mut keyed_notes: Vec<(&Item, String)> = notes
-            .into_iter()
-            .map(|n| {
-                let nk = item_name(n).to_lowercase();
-                (n, nk)
-            })
-            .collect();
-        keyed_notes.sort_by(|(_, ak), (_, bk)| natural_cmp(ak, bk));
-        for (n, _) in keyed_notes {
-            active.push(n);
-        }
         // Sort completed tasks by name as well, keeping subtask blocks under their parent (model.js).
         let mut comp_units: Vec<(&Item, String, Vec<(&Item, String)>)> = Vec::new();
         for task in &grouped.completed {
@@ -1021,7 +1079,6 @@ pub fn sorted_task_groups<'a>(tasks: &'a [Item], sort_order: &str) -> GroupedTas
         }
         sorted_comp
     } else {
-        active.extend(notes);
         grouped.completed
     };
     GroupedTasks {
@@ -1082,11 +1139,18 @@ pub fn prepend_completed_tasks(tasks: &mut [Item], group_ids: &[String]) {
     }
 }
 
+fn has_next(item: &Item) -> bool {
+    item.reminder.as_ref().is_some_and(|r| r.next.is_some())
+}
+
 pub fn to_note(item: &mut Item, now_ms: i64) {
+    // A completed task's reminder has been and gone, so only an open one's stays.
+    if item.done || has_next(item) {
+        item.reminder = None;
+    }
     item.kind = Some("note".to_string());
     item.done = false;
     item.completed_order = None;
-    item.reminder = None;
     item.parent_id = None;
     if item.created.is_none() {
         item.created = Some(now_ms);
@@ -1138,7 +1202,7 @@ pub fn to_task(item: &mut Item) {
 pub fn fit_items(items: &mut [Item], now_ms: i64) {
     for item in items.iter_mut() {
         if is_note(item) {
-            if item.done || item.completed_order.is_some() || item.reminder.is_some() || item.parent_id.is_some() {
+            if item.done || item.completed_order.is_some() || has_next(item) || item.parent_id.is_some() {
                 to_note(item, now_ms);
             }
         } else if item.kind.is_some()
@@ -1157,8 +1221,8 @@ pub fn fit_items(items: &mut [Item], now_ms: i64) {
     }
 }
 
-/// Turns the task at `index` into a note or the note into a task, in place (model.js setItemKind). A task's reminder
-/// goes with it, and its subtasks stay where they are as tasks of their own.
+/// Turns the task at `index` into a note or the note into a task, in place (model.js setItemKind). An open one's
+/// reminder stays with it, and a task's subtasks stay where they are as tasks of their own.
 pub fn set_item_kind(tasks: &mut [Item], index: usize, note: bool, now_ms: i64) {
     if note {
         if is_note(&tasks[index]) {

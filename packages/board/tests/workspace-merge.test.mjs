@@ -436,13 +436,13 @@ test('each item takes the form of its own kind when turning it into a note or a 
   const today = merged.workspace.categories[0].lists.find(l => l.id === 'today');
   const note = today.tasks.find(t => t.id === 'draft');
   assert.equal(note.kind, 'note');
-  assert.equal(note.reminder, undefined);
+  assert.deepEqual(note.reminder, { date: '2026-12-20' });
   assert.equal(note.done, false);
   // The subtask added under it stands on its own as a task.
   const outline = today.tasks.find(t => t.id === 'outline');
   assert.equal(outline.kind, undefined);
   assert.equal(outline.parentId, undefined);
-  assert.equal(merged.workspace.version, 8);
+  assert.equal(merged.workspace.version, 11);
 
   // A note turned into a task on one device while the other empties its title: the task takes its first line.
   const notesBase = act(exampleWorkspace(), 'task.add', {

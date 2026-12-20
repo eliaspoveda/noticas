@@ -684,9 +684,10 @@ fn run_sync_maintenance(
                     }
                     let tstr = rem.time.as_deref().unwrap_or("");
                     let eid = reminder_entry_id(&task.id, &rem.date, tstr);
+                    let (title, body) = noticas_core::model::reminder_text(task);
                     let payload = serde_json::to_vec(&json!({
-                        "title": truncate_with_ellipsis(&task.title, 120),
-                        "body": truncate_with_ellipsis(&task.details, 120),
+                        "title": truncate_with_ellipsis(&title, 120),
+                        "body": truncate_with_ellipsis(&body, 120),
                         "task": task.id,
                         "date": rem.date,
                         "time": tstr,

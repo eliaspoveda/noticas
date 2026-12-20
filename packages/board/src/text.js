@@ -3,14 +3,14 @@ import { icon } from './icons.js';
 
 // English copy lives here so another locale can be added without changing the data model.
 export const copy = {
-  newCategory: 'New category', addList: 'Add list', newList: 'New list', defaultCategory: 'Inbox', defaultList: 'My list', listName: 'List name', addTask: 'Add task',
-  addNote: 'Add note', addToList: 'Add to this list', deleteNote: 'Delete note', noteTitle: 'Title', noteText: 'Description',
-  kindTask: 'Task', kindNote: 'Note', createList: 'Create list', completedRestored: 'Completed tasks put back.', turnIntoNote: 'Turn into note', turnIntoTask: 'Turn into task',
+  newCategory: 'New category', addList: 'Add list', newList: 'New list', defaultCategory: 'Inbox', defaultList: 'My list', listName: 'List name', addItem: 'Add', addItemLabel: 'Add task or note', 
+  addNote: 'Add note', deleteNote: 'Delete note', noteTitle: 'Title', noteText: 'Description',
+  kindTask: 'Task', kindNote: 'Note', createList: 'Create list', completedRestored: 'Completed tasks put back.', checkbox: 'Checkbox', addCheckbox: 'Add checkbox', removeCheckbox: 'Remove checkbox',
   noteAdded: 'Note added.', noteSaved: 'Note saved.', noteDiscarded: 'Empty note discarded.',
   scrollLists: 'Scroll lists', scrollTasks: 'Scroll tasks', previousList: 'Previous list', nextList: 'Next list',
   listArrowKeys: 'Use the Left and Right keys on your keyboard.',
   taskOptions: 'Task Options', noteOptions: 'Note options',
-  addReminder: 'Add reminder', editReminder: 'Change reminder', deleteTask: 'Delete task', moveToList: 'Move to', moveTo: 'Move to…', addTo: 'Add to',
+  addReminder: 'Add reminder', editReminder: 'Change reminder', reminderDone: 'Reminder done', deleteTask: 'Delete task', moveToList: 'Move to', moveTo: 'Move to…', addTo: 'Add to',
   showMore: 'Show more', moreCompletedShown: 'More completed tasks shown.',
   deleteCompleted: 'Delete completed tasks', deleteCompletedTitle: 'Delete completed tasks?',
   searchTasks: 'Search tasks and notes', searchPlaceholder: 'Search',
@@ -119,7 +119,7 @@ export const copy = {
   workspaceUpdatedInAnotherTab: 'This tab is out of date',
   unsavedTabChanges: 'Your workspace changed in another tab. Reload to keep working. Edits made here won’t be saved.',
   reloadWorkspace: 'Reload', reloadToEdit: 'This tab is out of date. Reload it to make changes.', retrySave: 'Try saving again',
-  create: 'Create', save: 'Save changes', saveTask: 'Save', newTask: 'New task', cancel: 'Cancel', done: 'Done', renameCategory: 'Edit category',
+  create: 'Create', save: 'Save changes', saveTask: 'Save', newTask: 'New task', newNote: 'New note', cancel: 'Cancel', done: 'Done', renameCategory: 'Edit category',
   categoryName: 'Category name', titlePlaceholder: 'Title', details: 'Details', description: 'Description', addDescription: 'Add description', links: 'Links',
   inlineHelp: 'Edit in place. Press Control+Enter or Escape, or click away, to save, or Enter in a title. Enter in a description starts a new line.',
   taskMoveHelp: 'Press Space or Enter to pick up this task. Use Up or Down to reorder and Left or Right to change lists. Use Shift and Left or Right to change indentation. Press Enter to place or Escape to cancel.',
@@ -764,10 +764,10 @@ export const phrases = {
   editField: (field, title) => `Edit ${field === 'title' ? 'title' : 'details'}: ${title}`,
   openTask: title => `Open task: ${title}`,
   openNote: name => `Open note: ${name}`, dragNote: name => `Move note: ${name}`,
-  nowNote: name => `“${name}” is now a note.`, nowTask: name => `“${name}” is now a task.`,
-  // Turning a task into a note, when it has what a note can't keep.
-  turnIntoNoteBody: (reminder, subtasks) => `${[reminder && 'Its reminder is removed', subtasks && `its ${phrases.subtaskCount(subtasks)} ${subtasks === 1 ? 'becomes an ordinary task' : 'become ordinary tasks'}`]
-    .filter(Boolean).join(', and ').replace(/^i/, 'I')}. Undo puts it back as it was.`,
+  checkboxAdded: name => `Checkbox added to “${name}”.`, checkboxRemoved: name => `Checkbox removed from “${name}”.`,
+  // Taking the checkbox off a task that has subtasks, which a note can't keep.
+  removeCheckboxBody: subtasks => `Its ${phrases.subtaskCount(subtasks)} ${subtasks === 1 ? 'becomes an ordinary task' : 'become ordinary tasks'}. Undo puts it back as it was.`,
+  nextReminder: when => `Next reminder: ${when}.`,
   complete: title => `Complete task: ${title}`, reopen: title => `Reopen task: ${title}`,
   menu: name => `Options for ${name}`, drag: name => `Drag ${name} to reorder`,
   dragTask: title => `Move task: ${title}`,

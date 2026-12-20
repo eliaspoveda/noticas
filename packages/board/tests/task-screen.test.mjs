@@ -410,7 +410,7 @@ test('titled draft auto-saves on save() without duplicating task on subsequent s
   }
 });
 
-test('untitled draft keeps beforeunload active for details, subtasks, images, and reminders', async () => {
+test('untitled draft keeps beforeunload active for details, images, and reminders', async () => {
   const dom = createDomDouble();
   try {
     const { showTaskScreen } = await import('../src/task-screen.js');
@@ -457,14 +457,8 @@ test('untitled draft keeps beforeunload active for details, subtasks, images, an
     details.emit('input');
     assert.equal(isUnloadGuarded(), false);
 
-    // 3. Untitled draft with subtask text should warn.
-    const subtaskField = dom.dialog.querySelector('.task-screen-subtasks textarea');
-    subtaskField.value = 'Subtask A';
-    subtaskField.emit('input');
-    assert.equal(isUnloadGuarded(), true);
-    subtaskField.value = '';
-    subtaskField.emit('input');
-    assert.equal(isUnloadGuarded(), false);
+    // 3. Its subtasks are added once it is saved.
+    assert.equal(dom.dialog.querySelector('.task-screen-subtasks textarea'), null);
 
     // 4. Untitled draft with a reminder should warn. Pick tomorrow so Done succeeds at any hour of the day.
     const reminderBtn = dom.dialog.querySelector('.task-screen-reminder-button');
@@ -576,4 +570,32 @@ test('attachImageField serializes concurrent image additions so neither photo is
   } finally {
     dom.cleanup();
   }
+});
+
+test('a saved task\'s page renames and reorders its existing subtasks, and turns it in place with the checkbox button', async () => {
+  const dom = createDomDouble();
+  try {
+    const { showTaskScreen } = await import('../src/task-screen.js');
+    const subtask = (id, title) => ({ id, title, details: '', done: false, parentId: 'trip' });
+    const trip = { id: 'trip', title: 'Trip', details: '', done: false };
+    const list = { id: 'home', name: 'Home', tasks: [trip, subtask('a', 'Tickets'), subtask('b', 'Hotel')] };
+    const actions = [];
+    let closedWith = null;
+    let turned = 0;
+    showTaskScreen({
+      dialog: /** @type {any} */ (dom.dialog), list, task: trip, lists: [list],
+      update: action => Boolean(actions.push(action)), move: () => true, restoreBoard: () => null, canTurn: () => true, turn: () => { turned += 1; },
+      onClose({ action }) { closedWith = action; }, dismissOnBackdrop: () => {}, library: { url: async () => null },
+    });
+    const field = dom.dialog.querySelector('.task-screen-subtasks textarea');
+    field.value = 'Train tickets';
+    field.emit('change');
+    assert.deepEqual(actions, [{ type: 'task.edit', taskId: 'a', title: 'Train tickets', details: '' }]);
+    const tool = dom.dialog.querySelector('.checkbox-tool');
+    assert.equal(tool.hidden, false);
+    tool.emit('click');
+    // The app puts the note's page in its place; the button itself leaves the page open.
+    assert.equal(turned, 1);
+    assert.equal(closedWith, null);
+  } finally { dom.cleanup(); }
 });

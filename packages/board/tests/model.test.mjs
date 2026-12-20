@@ -888,12 +888,12 @@ test('a list sorted by reminder shows the soonest first, then tasks without one 
   assert.ok(validateState(sorted));
   assert.equal(parseBackup(serializeBackup(sorted)).categories[0].lists[0].sortOrder, 'reminder');
 
-  // Any list can be sorted by reminder. Sorted, its tasks come first and its notes after them: by reminder, the notes
-  // keep their own order; by name, they are sorted too.
+  // Any list can be sorted by reminder. Sorted, its tasks come first and its notes after them: each sorted the same way.
   const note = (id, title) => ({ id, title, details: '', done: false, kind: 'note' });
-  const mixed = [note('zebra', 'Zebra'), task('b', { date: '2026-12-20' }), note('apple', 'Apple'), task('a', null), task('c', { date: '2026-12-01' })];
-  assert.deepEqual(sortedTaskGroups(mixed, 'reminder').active.map(t => t.id), ['c', 'b', 'a', 'zebra', 'apple']);
-  assert.deepEqual(sortedTaskGroups(mixed, 'name').active.map(t => t.id), ['a', 'b', 'c', 'apple', 'zebra']);
+  const reminded = { ...note('mango', 'Mango'), reminder: { date: '2026-12-05' } };
+  const mixed = [note('zebra', 'Zebra'), task('b', { date: '2026-12-20' }), note('apple', 'Apple'), task('a', null), task('c', { date: '2026-12-01' }), reminded];
+  assert.deepEqual(sortedTaskGroups(mixed, 'reminder').active.map(t => t.id), ['c', 'b', 'a', 'mango', 'zebra', 'apple']);
+  assert.deepEqual(sortedTaskGroups(mixed, 'name').active.map(t => t.id), ['a', 'b', 'c', 'apple', 'mango', 'zebra']);
   const notes = state.categories[0].lists[2];
   assert.equal(act(state, { type: 'list.sort', listId: notes.id, sortOrder: 'reminder' }).categories[0].lists[2].sortOrder, 'reminder');
   assert.equal(sortOrderOf({ sortOrder: 'reminder' }), 'reminder');

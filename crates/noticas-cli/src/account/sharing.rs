@@ -212,7 +212,7 @@ pub(super) fn rescue_shared_overflow(
                 item.parent_id = None;
             }
         }
-        if !noticas_core::model::is_note(item) && item.reminder.is_none() {
+        if item.reminder.is_none() {
             if let Some(ref rems) = ptr_reminders {
                 if let Some(rval) = rems.get(&item.id) {
                     if let Ok(r) = serde_json::from_value(rval.clone()) {
@@ -256,10 +256,6 @@ pub(super) fn rescue_shared_overflow(
             {
                 if let Some(ref rems) = ptr_reminders {
                     for t in &mut cloud_tasks {
-                        // A note has no reminder (model.js fillSharedList).
-                        if noticas_core::model::is_note(t) {
-                            continue;
-                        }
                         if let Some(rval) = rems.get(&t.id) {
                             if let Ok(r) = serde_json::from_value(rval.clone()) {
                                 t.reminder = Some(r);
@@ -1378,10 +1374,6 @@ fn apply_hydrated_content_to_list(
         if let Ok(mut tasks) = serde_json::from_value::<Vec<Item>>(tasks_val.clone()) {
             if let Some(ref rems) = list.reminders {
                 for task in &mut tasks {
-                    // A note has no reminder (model.js fillSharedList).
-                    if noticas_core::model::is_note(task) {
-                        continue;
-                    }
                     if let Some(rval) = rems.get(&task.id) {
                         if let Ok(r) = serde_json::from_value(rval.clone()) {
                             task.reminder = Some(r);

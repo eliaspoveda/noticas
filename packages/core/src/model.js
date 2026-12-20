@@ -170,8 +170,7 @@ export function groupTasks(tasks) {
 }
 
 // How a list shows its items: in the order they were put (manual), by name, or by reminder, soonest first. Sorted,
-// a list shows its tasks first and its notes after them: by name, both are sorted; by reminder, notes have none to
-// sort by and keep their own order.
+// a list shows its tasks first and its notes after them, each sorted.
 export const SORT_ORDERS = ['manual', 'name', 'reminder'];
 export const sortOrderOf = list => list?.sortOrder === 'name' || list?.sortOrder === 'reminder' ? list.sortOrder : 'manual';
 /** Whether a list puts its items in an order of its own, so they aren't moved by hand. */
@@ -179,7 +178,7 @@ export const isSortedList = list => sortOrderOf(list) !== 'manual';
 
 const nameCollator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 const byNameKey = (a, b) => nameCollator.compare(a, b);
-// Tasks with a reminder come first, soonest first; those without keep their own order after them.
+// Those with a reminder come first, soonest first; those without keep their own order after them.
 const reminderKey = task => task.reminder ? `${task.reminder.date}T${task.reminder.time ?? DEFAULT_REMINDER_TIME}` : null;
 const byReminderKey = (first, second) => (first === second ? 0 : first === null ? 1 : second === null ? -1 : first < second ? -1 : 1);
 
@@ -224,7 +223,7 @@ export function sortedTaskGroups(tasks, sortOrder) {
     return out;
   };
   const open = sort(openTasks);
-  const active = [...open, ...(sortOrder === 'name' ? notes.sort(compare) : notes)];
+  const active = [...open, ...notes.sort(compare)];
   return { ...groups, active, completed: sortOrder === 'name' ? sort(groups.completed) : groups.completed };
 }
 
@@ -333,8 +332,8 @@ const createList = (name, tasks, id = uid()) => ({ id, name, tasks });
 // every item was before notes. Both are saved in the list's `tasks`, so that a note and a task can turn into each
 // other and everything that moves, merges and restores tasks does the same for notes.
 //
-// A note is its text (`details`) with an optional title, and the times it was made and last edited. It has no
-// completion, reminder or subtasks. See the version numbers for what an older Noticas would misread.
+// A note is its text (`details`) with an optional title, and the times it was made and last edited. It can have a
+// reminder, and has no completion or subtasks. See the version numbers for what an older Noticas would misread.
 export const isNote = item => item?.kind === 'note';
 const itemKinds = ['task', 'note'];
 
@@ -344,11 +343,12 @@ export function itemName(item) {
 }
 
 // A task that becomes a note counts as made at that moment. A note coming back from Undo keeps its own times.
+// A completed task's reminder has been and gone, so only an open one's stays.
 function toNote(item, now) {
+  if (item.done || item.reminder?.next) delete item.reminder;
   item.kind = 'note';
   item.done = false;
   delete item.completedOrder;
-  delete item.reminder;
   delete item.parentId;
   item.created ??= now;
   item.edited ??= now;
@@ -381,15 +381,15 @@ function toTask(item) {
 export function fitItems(items, now) {
   for (const item of items) {
     if (isNote(item)) {
-      if (item.done || item.completedOrder !== undefined || item.reminder !== undefined || item.parentId !== undefined) toNote(item, now);
+      if (item.done || item.completedOrder !== undefined || item.reminder?.next || item.parentId !== undefined) toNote(item, now);
     } else if (item.kind !== undefined || item.created !== undefined || item.edited !== undefined || !item.title.trim()) toTask(item);
   }
   const notes = new Set(items.filter(isNote).map(item => item.id));
   for (const item of items) if (item.parentId !== undefined && notes.has(item.parentId)) delete item.parentId;
 }
 
-// Turns a task into a note or a note into a task, in place. A task's reminder goes with it, and its subtasks stay
-// where they are as tasks of their own.
+// Turns a task into a note or a note into a task, in place. An open one's reminder stays with it, and a task's
+// subtasks stay where they are as tasks of their own.
 function setItemKind(list, item, kind, now) {
   if (kind === 'note') {
     if (isNote(item)) return;
@@ -502,6 +502,11 @@ export const SHARED_LIST_UNAVAILABLE = 'This shared list isn’t available right
 // makes the next one for everybody.
 const ownReminder = ({ date, time }) => (time ? { date, time } : { date });
 
+// Marked as a note's, since the workspace holds it apart from the note: see version 11.
+/** An item's reminder as a shared list's pointer keeps it. */
+export const pointerReminder = item => ({ ...ownReminder(item.reminder), ...(isNote(item) ? { note: true } : {}) });
+const fromPointer = ({ note, ...reminder }) => reminder;
+
 const withoutReminder = ({ reminder, ...task }) => task;
 
 /** What a shared list on the board holds for everyone on it, as it is saved in the shared list itself. */
@@ -526,8 +531,8 @@ export function fillSharedList(pointer, content) {
   /** @type {Record<string, any>} */
   const filled = {
     ...list, name: content.name,
-    tasks: content.tasks.map(task => Object.hasOwn(reminders, task.id) && !task.done && !isNote(task)
-      ? { ...task, reminder: reminders[task.id] } : task),
+    tasks: content.tasks.map(task => Object.hasOwn(reminders, task.id) && !task.done
+      ? { ...task, reminder: fromPointer(reminders[task.id]) } : task),
   };
   // TEMPORARY, with convertNotesLists: a pointer saved before lists held both kept the list's kind.
   delete filled.kind;
@@ -552,7 +557,7 @@ export function splitBoard(board) {
       pointer.tasks = [];
       if (unavailable) return pointer;
       lists.set(list.sharedId, sharedListContent(list, board.trash));
-      const reminders = Object.fromEntries(tasks.filter(task => task.reminder && !task.done).map(task => [task.id, ownReminder(task.reminder)]));
+      const reminders = Object.fromEntries(tasks.filter(task => task.reminder && !task.done).map(task => [task.id, pointerReminder(task)]));
       if (Object.keys(reminders).length) pointer.reminders = reminders;
       else delete pointer.reminders;
       return pointer;
@@ -763,8 +768,19 @@ export function fitWorkspaceLimits(workspace, now = Date.now(), report = undefin
 // Version 10 added archived lists. A version that came before would show an archived list as one in use,
 // set its reminders off, and drop `archivedAt` when it saved, so a workspace says it is version 10 while any
 // list is archived. Deleting a list or archiving its category clears the list's `archivedAt`.
-export const WORKSPACE_VERSION = 10;
+//
+// Version 11 let a note have a reminder. A version that came before would take the reminder off when it saved, so a
+// workspace says it is version 11 while a note in it, or in the trash, has one, or a shared list's pointer holds one
+// for a note: only an account with one asks an older Noticas to update.
+export const WORKSPACE_VERSION = 11;
+const remindsOfNote = item => Boolean(item?.reminder && isNote(item));
+const listRemindsOfNote = list => list.tasks.some(remindsOfNote)
+  || Boolean(list.reminders && Object.values(list.reminders).some(reminder => reminder.note));
+const holdsNoteReminder = workspace => workspace.categories.some(category => category.lists.some(listRemindsOfNote))
+  || Boolean(workspace.trash?.some(({ kind, entity }) => kind === 'task' ? remindsOfNote(entity)
+    : kind === 'list' ? listRemindsOfNote(entity) : kind === 'category' && entity.lists.some(listRemindsOfNote)));
 function versionOf(workspace) {
+  if (holdsNoteReminder(workspace)) return 11;
   let version = 1;
   let totalTasks = 0;
   const checkTask = task => {
@@ -1143,7 +1159,8 @@ export function transition(current, action, report) {
       const images = imagesValue(action.images);
       if (action.kind === 'note') {
         list.tasks.splice(addIndex(list.tasks, action), 0,
-          { id: action.id || uid(), kind: 'note', ...noteValue(action, images.length > 0), done: false, created: now, edited: now, ...withImages(images) });
+          { id: action.id || uid(), kind: 'note', ...noteValue(action, images.length > 0), done: false, created: now, edited: now,
+            ...(action.reminder ? { reminder: reminderValue(action.reminder) } : {}), ...withImages(images) });
         break;
       }
       const task = {
@@ -1223,16 +1240,24 @@ export function transition(current, action, report) {
       break;
     }
     case 'task.reminder': {
-      if (!item || isNote(item)) break;
+      if (!item) break;
       if (action.reminder) item.reminder = reminderValue(action.reminder);
       else delete item.reminder;
       break;
     }
-    // Puts an open task's reminder off until another day and time, keeping how it repeats: Later on its notification.
+    // Puts an open task's or a note's reminder off until another day and time, keeping how it repeats: Later on its notification.
     case 'task.later': {
-      if (!item?.reminder || item.done || isNote(item)) break;
+      if (!item?.reminder || item.done) break;
       if (!isReminderDate(action.date) || !isReminderTime(action.time)) throw new Error('Choose a valid reminder date and time.');
       item.reminder = laterReminder(item.reminder, action.date, action.time);
+      break;
+    }
+    // A note can't be completed, so Done on its reminder takes it off, or moves a repeating one on to its next time.
+    case 'task.reminder-done': {
+      if (!item?.reminder || !isNote(item)) break;
+      const next = nextReminder(item.reminder, action.now ? new Date(action.now) : undefined);
+      if (next) item.reminder = next;
+      else delete item.reminder;
       break;
     }
     // Turns a task into a note or a note into a task, where it is (setItemKind).

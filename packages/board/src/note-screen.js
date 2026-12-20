@@ -3,34 +3,43 @@
 import { copy as t, linkButtonsHTML } from './text.js';
 import { icon } from './icons.js';
 import { attachBullets, showBullets } from './bullets.js';
-import { iconButton, placeHTML, resizeTaskInput, workspaceLimitHTML } from './view.js';
+import {
+  attachCheckboxTool, checkboxToolHTML, iconButton, pageReminderHTML, placeHTML, resizeTaskInput, showPageReminder, workspaceLimitHTML,
+} from './view.js';
 import { attachListPicker, listPickerHTML } from './list-picker.js';
 import { TITLE_LIMIT } from './core.js';
 import { dismissOnBackdrop } from './dialogs.js';
-import { attachImageField, imageAddHTML, imageErrorHTML, imageTilesHTML } from './image-views.js';
+import { attachImageField, imageAddHTML, imageFieldHTML } from './image-views.js';
 import { moveCardPage, onScreen } from './card-page-motion.js';
+import { isOverdue } from './reminder-format.js';
 
 /**
  * @param {{
- *   dialog: HTMLDialogElement, categoryName?: string, listName: string, note: { title: string, details: string, images?: any[] }, isNew: boolean,
+ *   dialog: HTMLDialogElement, categoryName?: string, listName: string, note: { title: string, details: string, images?: any[], reminder?: any }, isNew: boolean,
  *   focusText: boolean, save: (fields: { title: string, details: string, images?: any[] }, options: { create: boolean }) => boolean,
  *   saveImages: (images: any[]) => boolean, library: any,
+ *   saveReminder?: (reminder: any) => boolean,
+ *   pickReminder?: (options: { trigger: HTMLElement, title: string, reminder: any, save: (reminder: any) => boolean }) => void,
+ *   canTurn?: () => boolean, turn?: () => void, swap?: boolean,
  *   closing?: (result: { saved: boolean, edited: boolean, remove: boolean }) => void,
- *   onClose: (result: { saved: boolean, edited: boolean, remove: boolean }) => void,
+ *   onClose: (result: { saved: boolean, edited: boolean, remove: boolean, swap?: boolean }) => void,
  *   card?: () => Element | null, place?: () => void,
  *   listId?: string, listGroups?: () => { id: string, name: string, lists: any[] }[], move?: (list: any) => boolean,
  * }} options
  * `save` stores the note and says whether it could; `create` is true until the note exists, and a new note is
- * created with the images added so far. `saveImages` stores the images of a note that exists. `closing` hears the same
+ * created with the images added so far. `saveImages` stores the images of a note that exists, and `saveReminder` its
+ * reminder, or null for none; `pickReminder` opens the panel that chooses one.
+ * `canTurn` says whether the note can be given a checkbox here, and `turn` does it, putting its task's page in place of
+ * this one; a page opened by `swap` shows at once in place of a task's page, and `swap` in `onClose` says this one is
+ * giving way to one. `closing` hears the same
  * as `onClose`, as the page starts closing rather than once it has gone. `onClose` hears
  * whether the note exists (`saved`), whether this editor changed it (`edited`), and whether it should now be deleted
  * (`remove`): it was emptied, or Delete was pressed. `card` finds the note's card on the board, which the page grows
  * out of and shrinks back into. `place` fits the page to the screen once it shows. A saved note's page names its list
- * in a button that opens the lists it can go to, from `listGroups`, and `move` takes it to the one chosen. In a task
- * list it becomes a task, which this page can't show, so the page closes.
+ * in a button that opens the lists it can go to, from `listGroups`, and `move` takes it to the one chosen.
  */
 export function showNoteScreen({
-  dialog, categoryName, listName, note, isNew, focusText, save, saveImages, library, closing, onClose, card, place, listId, listGroups, move,
+  dialog, categoryName, listName, note, isNew, focusText, save, saveImages, library, saveReminder, pickReminder, canTurn, turn, swap = false, closing, onClose, card, place, listId, listGroups, move,
 }) {
   const movable = !isNew && Boolean(listGroups && move);
   const where = placeHTML(categoryName, listName);
@@ -40,14 +49,14 @@ export function showNoteScreen({
         <button type="button" class="icon-button" data-note-close aria-label="${t.back}">${icon('back')}</button>
         ${movable ? `<button type="button" class="note-screen-list" data-note-pick-list aria-haspopup="dialog" aria-controls="note-list-picker"
           aria-expanded="false"><span>${where}</span>${icon('chevron-down')}</button>` : `<span class="note-screen-list">${where}</span>`}
-        ${imageAddHTML}
         ${iconButton('note.screen-menu', t.noteOptions, 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
       </header>
       <div class="note-screen-body">
-        ${imageTilesHTML}${imageErrorHTML}
         <textarea name="title" rows="1" maxlength="${TITLE_LIMIT}" placeholder="${t.noteTitle}" aria-label="${t.noteTitle}" enterkeyhint="next"></textarea>
         <textarea name="details" rows="1" maxlength="10000" placeholder="${t.addDescription}" aria-label="${t.description}"></textarea>
         <ul class="item-links" aria-label="${t.links}" hidden></ul>
+        ${imageFieldHTML}
+        <div class="task-sheet-tools">${isNew ? '' : checkboxToolHTML(false)}${imageAddHTML}${isNew ? '' : pageReminderHTML}</div>
       </div>
       ${workspaceLimitHTML}
     </div>
@@ -82,6 +91,31 @@ export function showNoteScreen({
       return true;
     },
   });
+  let reminder = note.reminder ?? null;
+  const reminderRow = /** @type {HTMLElement | null} */ (dialog.querySelector('.task-screen-reminder'));
+  const reminderButton = /** @type {HTMLElement | null} */ (dialog.querySelector('.task-screen-reminder-button'));
+  function showReminder(next) {
+    reminder = next;
+    if (reminderRow) showPageReminder(reminderRow, reminder, isOverdue({ reminder }));
+  }
+  function setReminder(next) {
+    if (!saveReminder?.(next)) return false;
+    edited = true;
+    showReminder(next);
+    return true;
+  }
+  showReminder(reminder);
+  reminderButton?.addEventListener('click', () => pickReminder?.({
+    trigger: reminderButton, title: title.value.trim() || t.noteText, reminder, save: setReminder,
+  }), { signal });
+  dialog.querySelector('[data-action="task.remove-reminder"]')?.addEventListener('click', () => {
+    if (setReminder(null)) reminderButton?.focus({ preventScroll: true });
+  }, { signal });
+  // The note turns into a task on the board, once this page has closed.
+  const checkboxTool = /** @type {HTMLButtonElement | null} */ (dialog.querySelector('.checkbox-tool'));
+  const showTurnable = () => { if (checkboxTool) checkboxTool.hidden = !canTurn?.(); };
+  showTurnable();
+  if (checkboxTool) attachCheckboxTool(checkboxTool, () => turn?.(), signal);
   const empty = next => !next.title && !next.details && !imageField.images().length;
 
   function createNote(next, images) {
@@ -110,20 +144,26 @@ export function showNoteScreen({
     return true;
   }
 
-  function close({ remove = false } = {}) {
+  function close({ remove = false, swap: swapping = false } = {}) {
     if (closed) return true;
     if (!remove && !flush()) return false;
     const next = fields();
     closed = true;
     events.abort();
-    const result = { saved: Boolean(stored), edited, remove: Boolean(stored) && (remove || empty(next)) };
+    // A page giving way to its task's page keeps the note, emptied or not, and goes at once as that one takes its place.
+    const result = { saved: Boolean(stored), edited, remove: Boolean(stored) && (remove || (!swapping && empty(next))), ...(swapping ? { swap: true } : {}) };
     closing?.(result);
-    // The page goes back into its card as the board shows the note as saved. A note about to be deleted has its own way out.
-    moveCardPage(() => {
+    const finish = () => {
       dialog.close();
       dialog.replaceChildren();
       onClose(result);
-    }, dialog, () => (result.remove ? null : onScreen(card?.())), { closing: true, under: () => card?.() ?? null });
+    };
+    if (swapping) {
+      finish();
+      return true;
+    }
+    // The page goes back into its card as the board shows the note as saved. A note about to be deleted has its own way out.
+    moveCardPage(finish, dialog, () => (result.remove ? null : onScreen(card?.())), { closing: true, under: () => card?.() ?? null });
     return true;
   }
 
@@ -141,6 +181,7 @@ export function showNoteScreen({
         edited = true;
         picker.close();
         currentId = destination.id;
+        showTurnable();
         const group = listGroups().find(item => item.lists.some(list => list.id === destination.id));
         /** @type {HTMLElement} */ (pickList.querySelector('span')).innerHTML = placeHTML(group?.name, destination.name);
         return true;
@@ -186,7 +227,8 @@ export function showNoteScreen({
   }
 
   // The page shows a frame later, once the card has been captured to open out of. Closed before then, it never shows.
-  moveCardPage(() => {
+  // In place of its task's page it shows at once.
+  const show = () => {
     if (closed) return;
     dialog.showModal();
     place?.();
@@ -195,7 +237,9 @@ export function showNoteScreen({
       details.focus({ preventScroll: true });
       details.setSelectionRange(details.value.length, details.value.length);
     } else /** @type {HTMLElement | null} */ (dialog.querySelector('[data-note-close]'))?.focus({ preventScroll: true });
-  }, onScreen(card?.()), () => dialog, { closing: false, under: () => card?.() ?? null });
+  };
+  if (swap) show();
+  else moveCardPage(show, onScreen(card?.()), () => dialog, { closing: false, under: () => card?.() ?? null });
 
-  return { close, save: flush };
+  return { close, save: flush, showReminder };
 }

@@ -971,7 +971,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 /* Search comes after the categories and before the account, in the page as on screen: at the foot of the sidebar, or at
    the end of the bar where the tabs or the picker run across the top. */
 .category-actions,.category-navigation>[data-action="settings"] { order:1 }
-:is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"]) { width:var(--control-lg); min-width:var(--control-lg); height:var(--control-lg) }
+:is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"]) { width:var(--control-lg); min-width:var(--control-lg); height:var(--control-lg); color:var(--quiet-icon) }
 /* The initial scales with the square, and is trimmed to its cap height so it sits in the true middle
    rather than riding high on the font's ascender space. */
 .account-avatar {
@@ -4480,7 +4480,6 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   }
   /* All sidebar utility rows read in the quiet colour of the lists' options at rest, and light fully on hover/focus. */
   :where(:root:not([data-platform="android"])) .category-add-row { color:var(--quiet-icon) }
-  :where(:root:not([data-platform="android"])) :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"]) { color:var(--quiet-text) }
 
   /* Search unfolds to the left of its icon in the top bar, and its results drop straight down below the field,
      framed in one accent ring. */

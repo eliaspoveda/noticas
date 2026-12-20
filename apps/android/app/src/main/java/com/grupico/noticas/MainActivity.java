@@ -1386,7 +1386,7 @@ public final class MainActivity extends Activity
             categoryTitle.add(heading);
         }
 
-        NoticasIcons.IconView searchBtn = new NoticasIcons.IconView(this, "search", 20f, palette.muted);
+        NoticasIcons.IconView searchBtn = new NoticasIcons.IconView(this, "search", 20f, palette.quietIcon);
         searchBtn.setContentDescription("Search");
         searchBtn.setBackground(UiStyle.pressedSquare(palette));
         searchBtn.setOnClickListener(v -> {
@@ -1395,7 +1395,7 @@ public final class MainActivity extends Activity
         });
         topBar.addView(searchBtn, new LinearLayout.LayoutParams(UiStyle.dp(this, 48), UiStyle.dp(this, 48)));
 
-        NoticasIcons.IconView settingsBtn = new NoticasIcons.IconView(this, "gear", 20f, palette.muted);
+        NoticasIcons.IconView settingsBtn = new NoticasIcons.IconView(this, "gear", 20f, palette.quietIcon);
         settingsBtn.setContentDescription("Settings");
         settingsBtn.setBackground(UiStyle.pressedSquare(palette));
         settingsBtn.setOnClickListener(v -> {

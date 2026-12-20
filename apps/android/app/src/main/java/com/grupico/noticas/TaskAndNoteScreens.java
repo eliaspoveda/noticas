@@ -356,7 +356,7 @@ final class TaskAndNoteScreens {
         titleRow.addView(titleInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         panel.addView(titleRow, trlp);
 
-        // Details row: notes icon + 15sp borderless details
+        // Details row: 15sp borderless details
         LinearLayout detailsRow = new LinearLayout(ctx);
         detailsRow.setOrientation(LinearLayout.HORIZONTAL);
         detailsRow.setGravity(Gravity.TOP);
@@ -364,11 +364,8 @@ final class TaskAndNoteScreens {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         drlp.topMargin = UiStyle.dp(ctx, 8);
 
-        NoticasIcons.IconView notesIcon = new NoticasIcons.IconView(ctx, "notes", 20f, p.quietIcon);
-        LinearLayout.LayoutParams nilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
-        nilp.topMargin = UiStyle.dp(ctx, 10);
-        nilp.rightMargin = UiStyle.dp(ctx, 18);
-        detailsRow.addView(notesIcon, nilp);
+        // The description starts where the title's text does, with no icon of its own, as on a note's page.
+        detailsRow.setPadding(UiStyle.dp(ctx, 38), 0, 0, 0);
 
         EditText detailsInput = borderlessInput(ctx, p, fonts, "Add description", 15, false);
         fieldLines(ctx, detailsInput, 24f, 8, 12, 44);
@@ -435,7 +432,6 @@ final class TaskAndNoteScreens {
             boolean valid = hasTitle || !stagedImages.isEmpty() || (noteDraft[0] && hasDetails);
             saveBtn.setEnabled(valid);
             saveBtn.setAlpha(valid ? 1f : 0.4f);
-            notesIcon.setTint(hasDetails ? p.foreground : p.quietIcon);
             if (hasTitle) {
                 decoCheck.setBackground(UiStyle.sharpBox(0x00000000, p.foreground, UiStyle.dp(ctx, 1.8f)));
                 titleInput.setHintTextColor(p.muted);
@@ -893,12 +889,8 @@ final class TaskAndNoteScreens {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         drlp.topMargin = UiStyle.dp(ctx, 8);
 
-        NoticasIcons.IconView notesIcon = new NoticasIcons.IconView(ctx, "notes", 20f,
-                savedDetails[0].trim().isEmpty() ? p.quietIcon : p.foreground);
-        LinearLayout.LayoutParams nilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
-        nilp.topMargin = UiStyle.dp(ctx, 10);
-        nilp.rightMargin = UiStyle.dp(ctx, 18);
-        detailsRow.addView(notesIcon, nilp);
+        // The description starts where the title's text does, with no icon of its own, as on a note's page.
+        detailsRow.setPadding(UiStyle.dp(ctx, 38), 0, 0, 0);
 
         EditText detailsInput = borderlessInput(ctx, p, fonts, "Add description", 15, false);
         detailsInput.setText(savedDetails[0]);
@@ -1298,7 +1290,6 @@ final class TaskAndNoteScreens {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void afterTextChanged(Editable s) {
-                notesIcon.setTint(detailsInput.getText().toString().trim().isEmpty() ? p.quietIcon : p.foreground);
                 refreshLinks.run();
                 if (!deletedOrClosed[0]) {
                     autoSaveHandler.removeCallbacks(saveTaskFields);

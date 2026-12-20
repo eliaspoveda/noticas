@@ -2410,11 +2410,7 @@ function syncSidebar() {
   }
   // New category and Archived show their names beside their icons; collapsed, the icons name themselves the way the
   // tabs do. Their accessible names stay the same either way.
-  for (const [selector, name] of [
-    ['#desktop-category-add', t.newCategory],
-    ['#desktop-category-archived', t.archivedCategories],
-    ['#sidebar-category-manage', t.manageCategories],
-  ]) {
+  for (const [selector, name] of [['#desktop-category-add', t.newCategory], ['#desktop-category-archived', t.archivedCategories]]) {
     const row = document.querySelector(selector);
     if (!row) continue;
     if (collapsed) row.dataset.tooltip = name;
@@ -7146,7 +7142,7 @@ window.addEventListener('resize', () => {
 function repositionAccountPanel() {
   if (dialog.open && dialog.classList.contains('account-panel-dialog')) positionAccountPanel(dialog, settingsTrigger());
   if (categoryManager.open && categoryManager.classList.contains('account-panel-dialog')) {
-    positionAccountPanel(categoryManager, categoryManager.classList.contains('beside') ? app.querySelector('#sidebar-category-manage') : settingsTrigger());
+    positionAccountPanel(categoryManager, categoryManager.classList.contains('beside') ? app.querySelector('#desktop-category-archived') : settingsTrigger());
   }
 }
 window.addEventListener('resize', positionFullScreenDialogs);

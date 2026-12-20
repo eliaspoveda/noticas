@@ -1229,6 +1229,23 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .category-picker { display:none; flex:1; min-width:0 }
 /* A shared category's people button before the title and the category options menu after it, where the title is shown. */
 .category-share-button,.category-menu-button { display:none }
+/* Category options hides until the top bar is hovered or focused while a mouse is in use, matching list options. */
+:where(.menus-on-hover) .category-navigation>.category-menu-button {
+  transition:background var(--duration-fast),box-shadow var(--duration-fast),color var(--duration-fast),opacity var(--hover-highlight-transition)
+}
+:where(.menus-on-hover) .category-navigation>.category-menu-button:not([aria-expanded="true"]) {
+  opacity:0; pointer-events:none
+}
+:where(.menus-on-hover.mouse-hover body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
+  .category-navigation:hover>.category-menu-button,
+:where(.menus-on-hover:not(.pointer-focus) body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
+  .category-navigation:focus-within>.category-menu-button {
+  opacity:1; pointer-events:auto
+}
+:where(body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
+  .category-navigation>.category-menu-button {
+  visibility:hidden; opacity:0; transition:none
+}
 .category-picker-control {
   display:inline-flex; align-items:center; gap:var(--space-1); min-width:0; max-width:100%; min-height:var(--control-lg);
   padding:0; font-size:var(--text-md); font-weight:600; white-space:nowrap

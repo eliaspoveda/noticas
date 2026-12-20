@@ -1619,11 +1619,8 @@ input.list-title-input[type="text"] {
 .task-draft-title {
   display:grid; grid-template-columns:var(--task-circle-size) minmax(0,1fr); column-gap:var(--task-circle-gap)
 }
-/* Give the draft's title, description and tools room to breathe so each row and icon is easy to target. */
-.task-draft p.task-field { margin-block-start:var(--space-3) }
-.task-draft .task-edit-tools { --tool-pad:7px; gap:var(--space-2); margin-block-start:var(--space-3) }
-.task-draft .task-edit-tools>:is(.image-field-add,.checkbox-tool),
-.task-draft .task-edit-tools .task-inline-reminder { min-width:var(--control-sm); height:var(--control-sm) }
+/* Give an edited item's title, description and tools room to breathe so each row and icon is easy to target. */
+.task.task-editing p.task-field { margin-block-start:var(--space-3) }
 /* A new task's highlight reaches up to its card's top edge when first, and down to its bottom edge when last.
    The draft clips its task while it opens and closes, letting only the active edge reach show past it. */
 .task-list>.task-draft:is(:not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*)),:not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden])))) {
@@ -2227,7 +2224,7 @@ body.category-manager-open #desktop-category-manage,
 @starting-style {
   .task-inline-subtasks:not([inert]) { grid-template-rows:0fr; opacity:0 }
 }
-.task.task-subtask-editor { min-height:0; padding-block:0; border-block:0 }
+.task.task-subtask-editor { min-height:0; padding-block:0 var(--space-2); border-block:0 }
 .task-subtask-editor>:is(.task-text,.task-done-subtasks) { grid-column:2 }
 .task-subtask-prompt {
   margin-inline-start:calc(var(--task-child-indent) - var(--task-circle-size) - var(--task-circle-gap));
@@ -4625,10 +4622,10 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 .task-draft .image-field-error { margin:var(--space-1) 0 0 }
 /* A task or note being edited on the board has a row of its tools under its text and pictures, as icons: its checkbox, Add
    image, and Add reminder, whose date shows beside the bell once one is set. Like Add description they are prompts, so they take the
-   quiet colour of New category until pointed at, and a set reminder's date reads as the description does. The icons line up with the text above them, their 28px press reaching a little past it. */
-.task-edit-tools { --tool-pad:5px; display:flex; align-items:center; gap:var(--space-1); min-width:0; margin-block-start:var(--space-1) }
+   quiet colour of New category until pointed at, and a set reminder's date reads as the description does. The icons line up with the text above them, their 32px press reaching a little past it. */
+.task-edit-tools { --tool-pad:7px; display:flex; align-items:center; gap:var(--space-2); min-width:0; margin-block-start:var(--space-3) }
 .task-edit-tools>:is(.image-field-add,.checkbox-tool),.task-edit-tools .task-inline-reminder {
-  width:auto; min-width:28px; height:28px; min-height:0; margin:0; padding:0 var(--tool-pad); border-radius:0;
+  width:auto; min-width:var(--control-sm); height:var(--control-sm); min-height:0; margin:0; padding:0 var(--tool-pad); border-radius:0;
   color:var(--quiet-icon); justify-content:center
 }
 .task-edit-tools>:first-child { margin-inline-start:calc(-1 * var(--tool-pad)) }

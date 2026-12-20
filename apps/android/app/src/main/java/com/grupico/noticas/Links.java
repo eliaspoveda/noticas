@@ -228,9 +228,6 @@ final class Links {
             this.textSizePx = textSizePx;
             int size = Math.round(textSizePx);
             drop = Math.round(textSizePx * .15f);
-            paint.setStyle(android.graphics.Paint.Style.STROKE);
-            paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-            paint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
             paint.setColor(color);
             setBounds(0, 0, size + Math.round(textSizePx * .3f), size);
         }

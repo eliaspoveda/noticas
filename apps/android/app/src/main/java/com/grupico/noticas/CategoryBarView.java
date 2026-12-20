@@ -247,7 +247,7 @@ final class CategoryBarView extends LinearLayout {
                 pill.setBackground(UiStyle.pressedSquare(palette));
             }
             NoticasIcons.IconView icon = new NoticasIcons.IconView(
-                    ctx, NoticasIcons.resolveCategoryIcon(cat), 22f,
+                    ctx, NoticasIcons.resolveCategoryIcon(cat), 24f,
                     isActive ? palette.foreground : palette.muted);
             FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
@@ -302,7 +302,7 @@ final class CategoryBarView extends LinearLayout {
             moreSlot.setBackground(UiStyle.pressedSquare(palette));
             moreSlot.setContentDescription("More categories");
 
-            NoticasIcons.IconView dots = new NoticasIcons.IconView(ctx, "dots", 22f, palette.muted);
+            NoticasIcons.IconView dots = new NoticasIcons.IconView(ctx, "dots", 24f, palette.muted);
             moreSlot.addView(dots, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 

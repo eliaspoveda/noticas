@@ -3746,7 +3746,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     position:relative; display:flex; align-items:center; justify-content:center; height:100%;
     margin-inline:auto; padding:0 var(--space-3); transition:background-color var(--duration-fast) ease-out
   }
-  .category-bar-tab-content>.category-icon { width:22px; height:22px }
+  .category-bar-tab-content>.category-icon { width:24px; height:24px }
   /* Names are for screen readers; the title above shows the open one. */
   .category-bar-tab .category-name {
     position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap
@@ -3771,7 +3771,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   :where(:root:not(.pointer-focus)) .category-bar-tab:focus-visible .category-bar-tab-content { outline:var(--focus-ring) }
   /* More takes an equal slot too, so every button in the bar sits the same distance from the next. */
   .category-bar-end { position:relative; flex:1 1 0; min-width:0; height:var(--category-bar-height); padding:var(--space-2) var(--space-0-5) }
-  .category-bar-end svg { width:22px; height:22px }
+  .category-bar-end svg { width:24px; height:24px }
   .category-bar-end>.overdue-dot { inset-block-start:var(--space-3); inset-inline-start:var(--space-3) }
   /* Out of the way while typing, like Add task, so the keyboard keeps the most room for the field. */
   main:has(:is(input:not([type="checkbox"],[type="radio"],[type="range"]),textarea):focus) .category-bar { display:none }
@@ -4029,7 +4029,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   content:''; position:absolute; left:calc(-1 * var(--task-ring-offset) - 8px); width:16px; height:16px;
   top:calc((var(--task-detail-line-height) - 16px) / 2);
   background:currentColor; color:var(--task-placeholder); pointer-events:none;
-  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M4 6h16M4 12h16M4 18h10'/%3E%3C/svg%3E") center/16px no-repeat
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M4 6h16M4 12h16M4 18h10'/%3E%3C/svg%3E") center/16px no-repeat
 }
 .task-editing .task-details-prompt::before {
   top:calc(var(--task-detail-spacing) + (var(--task-detail-line-height) - 16px) / 2)
@@ -4069,7 +4069,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
   content:''; position:absolute; left:calc(-1 * var(--task-ring-offset) - 8px); width:16px; height:16px;
   top:calc((var(--task-detail-line-height) - 16px) / 2);
   background:currentColor; color:var(--quiet-icon); pointer-events:none;
-  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M4 6h16M4 12h16M4 18h10'/%3E%3C/svg%3E") center/16px no-repeat
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M4 6h16M4 12h16M4 18h10'/%3E%3C/svg%3E") center/16px no-repeat
 }
 .task-draft p.task-field:has(>[name="details"]:not(:placeholder-shown))::before { color:var(--ink) }
 /* In the new-task card the reminder row sits inside the text column, so it reaches back under the circle. */
@@ -4382,7 +4382,7 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   }
   :root:not([data-platform="android"]) .topbar .category-actions>[data-action="search"] { grid-area:search }
   :root:not([data-platform="android"]) .topbar .category-navigation>[data-action="settings"] { grid-area:settings; margin-block-start:var(--space-0-5) }
-  :root:not([data-platform="android"]) .topbar :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])>svg { width:18px; height:18px; justify-self:center }
+  :root:not([data-platform="android"]) .topbar :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])>svg { width:20px; height:20px; justify-self:center }
   :root:not([data-platform="android"]) .topbar :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])>span {
     position:static; width:auto; height:auto; margin:0; clip:auto; max-width:100%; padding-inline-end:var(--space-2-5);
     overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--text-md); font-weight:500
@@ -4439,6 +4439,8 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   :root:not([data-platform="android"]) .category-tab-content {
     grid-template-columns:calc(var(--sidebar-control-size) - 1px - var(--space-2-5)) minmax(0,1fr); column-gap:0
   }
+  /* A pixel back from the padding, so the icons share Search's and Settings' centre line. */
+  :root:not([data-platform="android"]) .category-tab-content>svg { width:20px; height:20px; margin-inline-start:-1px }
   /* JetBrains Mono sits high in its line box: centred on the row, a name's capitals and x-height ride about a pixel
      above the middle of the icon beside it, so the names drop by that pixel to line up with the icons. */
   :root:not([data-platform="android"]) :is(.category-tab-content>.category-name,.topbar :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])>span) {

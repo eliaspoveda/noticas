@@ -104,7 +104,7 @@ public final class NoticasIcons {
         add("check", ShapeSpec.tick("m5 12 4 4L19 6", 0f));
         add("task-check", ShapeSpec.tick("m5 12 4 4L19 6", 2.2f));
         // An open task's box, for turning a note into a task.
-        add("checkbox", ShapeSpec.p("M5 5h14v14H5z"));
+        add("checkbox", ShapeSpec.p("M4.5 4.5h15v15h-15zM8.4 12.2l2.6 2.6 4.8-5.4"));
         add("sound", ShapeSpec.f("M2.8 9.8A1.2 1.2 0 0 1 4 8.6L6.56 8.6A1.2 1.2 0 0 0 7.34 8.31L10.62 5.5A1.2 1.2 0 0 1 12.6 6.41L12.6 17.59A1.2 1.2 0 0 1 10.62 18.5L7.34 15.69A1.2 1.2 0 0 0 6.56 15.4L4 15.4A1.2 1.2 0 0 1 2.8 14.2z"), ShapeSpec.p("M16 9.3a4 4 0 0 1 0 5.4M18.6 6.6a7.8 7.8 0 0 1 0 10.8"));
         add("sound-off", ShapeSpec.f("M2.8 9.8A1.2 1.2 0 0 1 4 8.6L6.56 8.6A1.2 1.2 0 0 0 7.34 8.31L10.62 5.5A1.2 1.2 0 0 1 12.6 6.41L12.6 17.59A1.2 1.2 0 0 1 10.62 18.5L7.34 15.69A1.2 1.2 0 0 0 6.56 15.4L4 15.4A1.2 1.2 0 0 1 2.8 14.2z"), ShapeSpec.p("m16 9.5 5 5m0-5-5 5"));
         add("download", ShapeSpec.p("M12 3.4v11M7 9.8l5 5 5-5", 2.4f), ShapeSpec.f("M3.8 19.4A1.4 1.4 0 0 1 5.2 18L18.8 18A1.4 1.4 0 0 1 20.2 19.4L20.2 19.6A1.4 1.4 0 0 1 18.8 21L5.2 21A1.4 1.4 0 0 1 3.8 19.6z"));

@@ -1,6 +1,5 @@
 // Animation helpers for the board. They only measure and animate the elements they are given,
 // so they hold no board state.
-import { inlineSubtasksHTML } from './view.js';
 import { ease, easeMove } from './motion.js';
 
 export const reduce = matchMedia('(prefers-reduced-motion: reduce)');
@@ -169,29 +168,6 @@ export function collapseInlinePanel(panel, onCollapsed) {
   const finish = () => { if (panel.inert) onCollapsed(); };
   if (collapse) collapse.finished.then(finish, () => { if (!gridTransition()) finish(); });
   else finish();
-}
-
-export function animateSavedTaskDraft(card, last, before) {
-  animateClosedInlineDetails(card, before.details);
-  if (card !== last) {
-    const firstChild = card.nextElementSibling;
-    const firstChildTop = firstChild.querySelector('h3').getBoundingClientRect().top;
-    const shift = before.firstChildTop - firstChildTop;
-    if (shift > 0) card.animate({ marginBlockEnd: [`${shift}px`, '0px'] }, inlineEditTiming);
-  }
-  const savedHeight = last.getBoundingClientRect().bottom - card.getBoundingClientRect().top;
-  const remaining = before.height - savedHeight;
-  if (remaining < .5) return;
-  // The saved rows are already in place. Collapse only the remaining draft space.
-  last.insertAdjacentHTML('afterend', inlineSubtasksHTML);
-  const panel = last.nextElementSibling;
-  panel.inert = true;
-  panel.querySelector('.task-subtask-inputs').append(before.sparePrompt);
-  const closing = animateClosingInlinePanel(panel, remaining);
-  const shift = before.spareTop - before.sparePrompt.getBoundingClientRect().top;
-  before.sparePrompt.animate({ translate: [`0 ${shift}px`, 'none'] }, inlineEditTiming);
-  const remove = () => { if (panel.inert) panel.remove(); };
-  void closing.finished.then(remove, remove);
 }
 
 export function animateTaskRows(cards, entering, delay = 0, timing = taskMoveTiming) {

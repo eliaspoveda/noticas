@@ -67,7 +67,7 @@ import java.util.function.Consumer;
  * Native Android Activity for Noticas — zero WebView, zero Chromium runtime overhead.
  * Faithfully matches Noticas's Omarchy phone & tablet UX (`packages/board/`):
  * - Phone mode: active category heading top-left, Search/Settings icons top-right, horizontal list tab bar
- *   with live sliding 3dp accent indicator, horizontal swipe paging between lists, sharp 48dp '+ Add' FAB,
+ *   with live sliding 3dp accent indicator, horizontal swipe paging between lists, sharp 56dp square plus FAB,
  *   and thumb-friendly bottom category icon bar (hidden when there is only 1 category).
  * - Tablet mode: solid 68dp topbar with horizontal category icon+name tabs, list tab bar, and side-by-side
  *   316dp list columns.
@@ -152,9 +152,7 @@ public final class MainActivity extends Activity
     private FrameLayout fabView;
     private NoticasIcons.IconView fabIcon;
     // The smaller button beside the + that adds a note to the list on screen, as the + adds a task.
-    private TextView fabLabel;
-    private static final int ADD_FAB_WIDTH = 100;
-    private static final int ADD_FAB_HEIGHT = 48;
+    private static final int ADD_FAB_SIZE = 56;
     private CategoryBarView categoryBar;
 
     private BoardAdapter boardAdapter;
@@ -1014,7 +1012,7 @@ public final class MainActivity extends Activity
         boardOverlay.setClipChildren(false);
         listTabBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> placeInviteBanner());
 
-        // The sharp 48dp floating + Add button (.add-task-fab): 0dp corners, 0 elevation, for the list on screen.
+        // The sharp 56dp square floating plus (.add-task-fab): 0dp corners, 0 elevation, for the list on screen.
         fabView = buildAddFab();
         toasts = new ToastStack(this, boardOverlay);
         toasts.setTheme(palette, fonts);
@@ -1029,23 +1027,8 @@ public final class MainActivity extends Activity
         fab.setFocusable(true);
         fab.setElevation(0f);
         fab.setContentDescription("Add task or note");
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER);
-        fabIcon = new NoticasIcons.IconView(this, "plus", 20f, palette.primaryInk);
-        fabIcon.setBaseStrokeWidth(2.2f);
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(this, 20), UiStyle.dp(this, 20));
-        ilp.rightMargin = UiStyle.dp(this, 8);
-        row.addView(fabIcon, ilp);
-        fabLabel = new TextView(this);
-        fabLabel.setText("Add");
-        fabLabel.setTypeface(fonts.regular);
-        fabLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        fabLabel.setTextColor(palette.primaryInk);
-        fabLabel.setSingleLine(true);
-        row.addView(fabLabel);
-        fab.addView(row, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+        fabIcon = new NoticasIcons.IconView(this, "plus", 24f, palette.primaryInk);
+        fab.addView(fabIcon, new FrameLayout.LayoutParams(UiStyle.dp(this, 24), UiStyle.dp(this, 24), Gravity.CENTER));
         fab.setOnClickListener(v -> {
             if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             if (toasts != null) toasts.clearUndo();
@@ -1054,7 +1037,7 @@ public final class MainActivity extends Activity
             if (activeList != null) onQuickAdd(activeList.optString("id"));
         });
         boardOverlay.addView(fab, new FrameLayout.LayoutParams(
-                UiStyle.dp(this, ADD_FAB_WIDTH), UiStyle.dp(this, ADD_FAB_HEIGHT), Gravity.BOTTOM | Gravity.END));
+                UiStyle.dp(this, ADD_FAB_SIZE), UiStyle.dp(this, ADD_FAB_SIZE), Gravity.BOTTOM | Gravity.END));
         return fab;
     }
 
@@ -1228,11 +1211,10 @@ public final class MainActivity extends Activity
         // Update notice banner (sound question, pending sharing offers or offline status)
         refreshNotices();
 
-        // Update the sharp 48dp FAB (phone mode with >= 1 list)
+        // Update the sharp 56dp FAB (phone mode with >= 1 list)
         if (paletteChanged) {
             fabView.setBackground(UiStyle.pressedFill(palette.primaryFill, palette.foreground));
             fabIcon.setTint(palette.primaryInk);
-            fabLabel.setTextColor(palette.primaryInk);
         }
         boolean activeListUnavailable = false;
         if (!tabletMode && listCount > 0 && currentListIndex >= 0 && currentListIndex < lists.length()) {
@@ -1762,7 +1744,7 @@ public final class MainActivity extends Activity
         fabView.setLayoutParams(flp);
 
         boolean fabVisible = fabView.getVisibility() == View.VISIBLE;
-        int fabTop = fabVisible ? (flp.bottomMargin + UiStyle.dp(this, ADD_FAB_HEIGHT) + UiStyle.dp(this, 12))
+        int fabTop = fabVisible ? (flp.bottomMargin + UiStyle.dp(this, ADD_FAB_SIZE) + UiStyle.dp(this, 12))
                 : (baseBottom + UiStyle.dp(this, catVisible ? 16 : 24));
 
         boolean bannerVisible = noticeBanner.getVisibility() == View.VISIBLE;
@@ -3445,7 +3427,7 @@ public final class MainActivity extends Activity
                     if (toNote == TaskOrder.isNote(item)) return null;
                     List<JSONObject> restore = kindRestore(item, in[0], toNote);
                     String name = TaskOrder.itemName(item);
-                    String message = "“" + name + "” is now " + (toNote ? "a note." : "a task.");
+                    String message = (toNote ? "Checkbox removed from “" : "Checkbox added to “") + name + "”.";
                     return () -> toasts.showUndo(message, () -> undoWithAll(restore));
                 }
                 default:
@@ -3536,7 +3518,7 @@ public final class MainActivity extends Activity
             else turnCard.run();
         };
         // A task's subtasks don't stay with a note, so turning one that has some asks first
-        // (app.js turnItemKind, text.js turnIntoNoteBody).
+        // (app.js turnItemKind, text.js removeCheckboxBody).
         int subtasks = toNote ? subtaskCount(taskId) : 0;
         if (subtasks == 0) {
             turn.run();
@@ -3544,7 +3526,7 @@ public final class MainActivity extends Activity
         }
         String body = "Its " + subtasks + (subtasks == 1 ? " subtask becomes an ordinary task" : " subtasks become ordinary tasks")
                 + ". Undo puts it back as it was.";
-        UiStyle.showConfirmDialog(this, palette, fonts, "Turn into note?", body, "Cancel", "Turn into note", false, turn);
+        UiStyle.showConfirmDialog(this, palette, fonts, "Remove checkbox?", body, "Cancel", "Remove checkbox", false, turn);
     }
 
     private int subtaskCount(String taskId) {

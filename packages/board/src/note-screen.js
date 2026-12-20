@@ -3,13 +3,15 @@
 import { copy as t, linkButtonsHTML } from './text.js';
 import { icon } from './icons.js';
 import { attachBullets, showBullets } from './bullets.js';
-import { iconButton, placeHTML, resizeTaskInput, workspaceLimitHTML } from './view.js';
+import {
+  attachCheckboxTool, checkboxToolHTML, iconButton, pageReminderHTML, placeHTML, resizeTaskInput, showPageReminder, workspaceLimitHTML,
+} from './view.js';
 import { attachListPicker, listPickerHTML } from './list-picker.js';
 import { TITLE_LIMIT } from './core.js';
 import { dismissOnBackdrop } from './dialogs.js';
 import { attachImageField, imageAddHTML, imageErrorHTML, imageTilesHTML } from './image-views.js';
 import { moveCardPage, onScreen } from './card-page-motion.js';
-import { describeRepeat, formatReminder, isOverdue } from './reminder-format.js';
+import { isOverdue } from './reminder-format.js';
 
 /**
  * @param {{
@@ -18,6 +20,7 @@ import { describeRepeat, formatReminder, isOverdue } from './reminder-format.js'
  *   saveImages: (images: any[]) => boolean, library: any,
  *   saveReminder?: (reminder: any) => boolean,
  *   pickReminder?: (options: { trigger: HTMLElement, title: string, reminder: any, save: (reminder: any) => boolean }) => void,
+ *   canTurn?: () => boolean, turn?: () => void,
  *   closing?: (result: { saved: boolean, edited: boolean, remove: boolean }) => void,
  *   onClose: (result: { saved: boolean, edited: boolean, remove: boolean }) => void,
  *   card?: () => Element | null, place?: () => void,
@@ -25,7 +28,8 @@ import { describeRepeat, formatReminder, isOverdue } from './reminder-format.js'
  * }} options
  * `save` stores the note and says whether it could; `create` is true until the note exists, and a new note is
  * created with the images added so far. `saveImages` stores the images of a note that exists, and `saveReminder` its
- * reminder, or null for none; `pickReminder` opens the panel that chooses one. `closing` hears the same
+ * reminder, or null for none; `pickReminder` opens the panel that chooses one.
+ * `canTurn` says whether the note can be given a checkbox here, and `turn` closes the page and does it. `closing` hears the same
  * as `onClose`, as the page starts closing rather than once it has gone. `onClose` hears
  * whether the note exists (`saved`), whether this editor changed it (`edited`), and whether it should now be deleted
  * (`remove`): it was emptied, or Delete was pressed. `card` finds the note's card on the board, which the page grows
@@ -34,7 +38,7 @@ import { describeRepeat, formatReminder, isOverdue } from './reminder-format.js'
  * list it becomes a task, which this page can't show, so the page closes.
  */
 export function showNoteScreen({
-  dialog, categoryName, listName, note, isNew, focusText, save, saveImages, library, saveReminder, pickReminder, closing, onClose, card, place, listId, listGroups, move,
+  dialog, categoryName, listName, note, isNew, focusText, save, saveImages, library, saveReminder, pickReminder, canTurn, turn, closing, onClose, card, place, listId, listGroups, move,
 }) {
   const movable = !isNew && Boolean(listGroups && move);
   const where = placeHTML(categoryName, listName);
@@ -44,8 +48,6 @@ export function showNoteScreen({
         <button type="button" class="icon-button" data-note-close aria-label="${t.back}">${icon('back')}</button>
         ${movable ? `<button type="button" class="note-screen-list" data-note-pick-list aria-haspopup="dialog" aria-controls="note-list-picker"
           aria-expanded="false"><span>${where}</span>${icon('chevron-down')}</button>` : `<span class="note-screen-list">${where}</span>`}
-        ${isNew ? '' : iconButton('note.reminder', t.addReminder, 'bell', 'aria-haspopup="dialog"', null)}
-        ${imageAddHTML}
         ${iconButton('note.screen-menu', t.noteOptions, 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
       </header>
       <div class="note-screen-body">
@@ -53,11 +55,7 @@ export function showNoteScreen({
         <textarea name="title" rows="1" maxlength="${TITLE_LIMIT}" placeholder="${t.noteTitle}" aria-label="${t.noteTitle}" enterkeyhint="next"></textarea>
         <textarea name="details" rows="1" maxlength="10000" placeholder="${t.addDescription}" aria-label="${t.description}"></textarea>
         <ul class="item-links" aria-label="${t.links}" hidden></ul>
-        <div class="task-screen-reminder" hidden>
-          <button type="button" class="task-screen-reminder-button has-value" data-action="note.reminder" aria-haspopup="dialog">
-            ${icon('bell')}<span class="task-screen-reminder-label"></span>${icon('repeat')}</button>
-          ${iconButton('note.remove-reminder', 'Remove reminder', 'close', '', null)}
-        </div>
+        <div class="task-sheet-tools">${imageAddHTML}${isNew ? '' : checkboxToolHTML(false) + pageReminderHTML}</div>
       </div>
       ${workspaceLimitHTML}
     </div>
@@ -92,22 +90,12 @@ export function showNoteScreen({
       return true;
     },
   });
-  // A set reminder shows under the text; without one, a bell beside Add image sets it.
   let reminder = note.reminder ?? null;
-  const reminderRow = /** @type {HTMLElement} */ (dialog.querySelector('.task-screen-reminder'));
-  const reminderButton = /** @type {HTMLElement} */ (reminderRow.querySelector('.task-screen-reminder-button'));
-  const addReminder = /** @type {HTMLElement | null} */ (dialog.querySelector('header [data-action="note.reminder"]'));
+  const reminderRow = /** @type {HTMLElement | null} */ (dialog.querySelector('.task-screen-reminder'));
+  const reminderButton = /** @type {HTMLElement | null} */ (dialog.querySelector('.task-screen-reminder-button'));
   function showReminder(next) {
     reminder = next;
-    reminderRow.hidden = !reminder;
-    if (addReminder) addReminder.hidden = Boolean(reminder);
-    if (!reminder) return;
-    const label = formatReminder(reminder);
-    const repeat = reminder.repeat ? describeRepeat(reminder.repeat) : '';
-    /** @type {HTMLElement} */ (reminderButton.querySelector('span')).textContent = label;
-    /** @type {SVGElement} */ (reminderButton.querySelector('svg:last-child')).style.display = repeat ? '' : 'none';
-    reminderButton.classList.toggle('is-overdue', isOverdue({ reminder }));
-    reminderButton.setAttribute('aria-label', `Reminder ${label}${repeat ? `, repeats ${repeat.toLowerCase()}` : ''}. Change reminder`);
+    if (reminderRow) showPageReminder(reminderRow, reminder, isOverdue({ reminder }));
   }
   function setReminder(next) {
     if (!saveReminder?.(next)) return false;
@@ -116,14 +104,17 @@ export function showNoteScreen({
     return true;
   }
   showReminder(reminder);
-  for (const trigger of [addReminder, reminderButton]) {
-    trigger?.addEventListener('click', () => pickReminder?.({
-      trigger, title: title.value.trim() || t.noteText, reminder, save: setReminder,
-    }), { signal });
-  }
-  dialog.querySelector('[data-action="note.remove-reminder"]')?.addEventListener('click', () => {
-    if (setReminder(null)) addReminder?.focus({ preventScroll: true });
+  reminderButton?.addEventListener('click', () => pickReminder?.({
+    trigger: reminderButton, title: title.value.trim() || t.noteText, reminder, save: setReminder,
+  }), { signal });
+  dialog.querySelector('[data-action="task.remove-reminder"]')?.addEventListener('click', () => {
+    if (setReminder(null)) reminderButton?.focus({ preventScroll: true });
   }, { signal });
+  // The note turns into a task on the board, once this page has closed.
+  const checkboxTool = /** @type {HTMLButtonElement | null} */ (dialog.querySelector('.checkbox-tool'));
+  const showTurnable = () => { if (checkboxTool) checkboxTool.hidden = !canTurn?.(); };
+  showTurnable();
+  if (checkboxTool) attachCheckboxTool(checkboxTool, () => turn?.(), signal);
   const empty = next => !next.title && !next.details && !imageField.images().length;
 
   function createNote(next, images) {
@@ -183,6 +174,7 @@ export function showNoteScreen({
         edited = true;
         picker.close();
         currentId = destination.id;
+        showTurnable();
         const group = listGroups().find(item => item.lists.some(list => list.id === destination.id));
         /** @type {HTMLElement} */ (pickList.querySelector('span')).innerHTML = placeHTML(group?.name, destination.name);
         return true;

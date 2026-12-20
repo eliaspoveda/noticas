@@ -408,13 +408,13 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 bindRenameHead(ctx, h.tabletHead, listName);
                 UiStyle.applyExactText(h.tabletHead);
             }
-            h.rv.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 96));
+            h.rv.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 104));
         } else {
             h.tabletHead.setVisibility(View.GONE);
             if (h.tabletHead.getChildCount() > 0) h.tabletHead.removeAllViews();
-            // 16dp top padding below list-tabs hairline, 12dp board gutter, 96dp bottom clearance above the add
-            // button (24dp + 48dp, then 24dp)
-            h.rv.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 96));
+            // 16dp top padding below list-tabs hairline, 12dp board gutter, 104dp bottom clearance above the add
+            // button (24dp + 56dp, then 24dp)
+            h.rv.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 104));
         }
 
         if (h.boundListId != null && !h.boundListId.equals(listId) && pagesByList.get(h.boundListId) == h.listAdapter) {

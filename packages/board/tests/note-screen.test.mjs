@@ -87,11 +87,11 @@ function domDouble() {
   const addButton = new MockElement('BUTTON');
   const errorEl = new MockElement('P');
   const removeButtons = [];
-  const addReminder = new MockElement('BUTTON'), removeReminder = new MockElement('BUTTON');
+  const checkboxTool = Object.assign(new MockElement('BUTTON'), { dataset: {} }), removeReminder = new MockElement('BUTTON');
   const reminderRow = new MockElement('DIV'), reminderButton = new MockElement('BUTTON'), reminderLabel = new MockElement('SPAN');
   const repeatIcon = Object.assign(new MockElement('SVG'), { style: {} });
-  reminderRow.querySelector = () => reminderButton;
-  reminderButton.querySelector = selector => selector === 'span' ? reminderLabel : repeatIcon;
+  reminderRow.querySelector = selector => selector.includes('remove-reminder') ? removeReminder : reminderButton;
+  reminderButton.querySelector = selector => selector === '.task-screen-reminder-label' ? reminderLabel : repeatIcon;
 
   Object.defineProperty(tiles, 'innerHTML', {
     get: () => '',
@@ -120,15 +120,16 @@ function domDouble() {
     ['.image-field-add', addButton],
     ['.image-field-error', errorEl],
     ['.task-screen-reminder', reminderRow],
-    ['header [data-action="note.reminder"]', addReminder],
-    ['[data-action="note.remove-reminder"]', removeReminder],
+    ['.task-screen-reminder-button', reminderButton],
+    ['.checkbox-tool', checkboxTool],
+    ['[data-action="task.remove-reminder"]', removeReminder],
   ]);
   surface.querySelector = selector => map.get(selector) ?? null;
   dialog.querySelector = selector => map.get(selector) ?? null;
   Object.defineProperty(dialog, 'innerHTML', { get: () => '', set() {} });
 
   return {
-    dialog, title, details, tiles, removeButtons, closeBtn, addReminder, removeReminder, reminderRow, reminderButton, reminderLabel,
+    dialog, title, details, tiles, removeButtons, closeBtn, checkboxTool, removeReminder, reminderButton, reminderLabel,
     cleanup() {
       for (const k of globals) {
         if (previous[k] === undefined) delete globalThis[k];
@@ -227,17 +228,17 @@ test('a note\'s page sets, changes and removes its reminder', async () => {
       pickReminder(options) { picked = options; },
       onClose(result) { closed = result; },
     });
-    assert.equal(dom.reminderRow.hidden, true);
-    dom.addReminder.emit('click');
+    assert.equal(dom.removeReminder.hidden, true);
+    dom.reminderButton.emit('click');
     assert.equal(picked.reminder, null);
     assert.equal(picked.save({ date: '2999-01-01', repeat: { every: 1, unit: 'week' } }), true);
-    assert.equal(dom.reminderRow.hidden, false);
-    assert.equal(dom.addReminder.hidden, true, 'the reminder itself changes it now');
+    assert.equal(dom.removeReminder.hidden, false);
     assert.match(dom.reminderLabel.textContent, /2999/);
     dom.reminderButton.emit('click');
     assert.equal(picked.reminder.date, '2999-01-01');
     dom.removeReminder.emit('click');
-    assert.equal(dom.reminderRow.hidden, true);
+    assert.equal(dom.removeReminder.hidden, true);
+    assert.equal(dom.reminderLabel.textContent, 'Add reminder');
     assert.deepEqual(saved.map(each => each?.date ?? null), ['2999-01-01', null]);
     screen.close();
     assert.equal(closed.edited, true, 'the board redraws the card');

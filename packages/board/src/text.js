@@ -3,9 +3,9 @@ import { icon } from './icons.js';
 
 // English copy lives here so another locale can be added without changing the data model.
 export const copy = {
-  newCategory: 'New category', addList: 'Add list', newList: 'New list', defaultCategory: 'Inbox', defaultList: 'My list', listName: 'List name', addItem: 'Add', addItemLabel: 'Add task or note', itemKind: 'Item type',
+  newCategory: 'New category', addList: 'Add list', newList: 'New list', defaultCategory: 'Inbox', defaultList: 'My list', listName: 'List name', addItem: 'Add', addItemLabel: 'Add task or note', 
   addNote: 'Add note', deleteNote: 'Delete note', noteTitle: 'Title', noteText: 'Description',
-  kindTask: 'Task', kindNote: 'Note', createList: 'Create list', completedRestored: 'Completed tasks put back.', turnIntoNote: 'Turn into note', turnIntoTask: 'Turn into task',
+  kindTask: 'Task', kindNote: 'Note', createList: 'Create list', completedRestored: 'Completed tasks put back.', checkbox: 'Checkbox', addCheckbox: 'Add checkbox', removeCheckbox: 'Remove checkbox',
   noteAdded: 'Note added.', noteSaved: 'Note saved.', noteDiscarded: 'Empty note discarded.',
   scrollLists: 'Scroll lists', scrollTasks: 'Scroll tasks', previousList: 'Previous list', nextList: 'Next list',
   listArrowKeys: 'Use the Left and Right keys on your keyboard.',
@@ -764,9 +764,9 @@ export const phrases = {
   editField: (field, title) => `Edit ${field === 'title' ? 'title' : 'details'}: ${title}`,
   openTask: title => `Open task: ${title}`,
   openNote: name => `Open note: ${name}`, dragNote: name => `Move note: ${name}`,
-  nowNote: name => `“${name}” is now a note.`, nowTask: name => `“${name}” is now a task.`,
-  // Turning a task into a note, when it has subtasks, which a note can't keep.
-  turnIntoNoteBody: subtasks => `Its ${phrases.subtaskCount(subtasks)} ${subtasks === 1 ? 'becomes an ordinary task' : 'become ordinary tasks'}. Undo puts it back as it was.`,
+  checkboxAdded: name => `Checkbox added to “${name}”.`, checkboxRemoved: name => `Checkbox removed from “${name}”.`,
+  // Taking the checkbox off a task that has subtasks, which a note can't keep.
+  removeCheckboxBody: subtasks => `Its ${phrases.subtaskCount(subtasks)} ${subtasks === 1 ? 'becomes an ordinary task' : 'become ordinary tasks'}. Undo puts it back as it was.`,
   nextReminder: when => `Next reminder: ${when}.`,
   complete: title => `Complete task: ${title}`, reopen: title => `Reopen task: ${title}`,
   menu: name => `Options for ${name}`, drag: name => `Drag ${name} to reorder`,

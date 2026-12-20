@@ -121,7 +121,8 @@ final class TaskAndNoteScreens {
     // 1. NEW TASK / NEW NOTE BOTTOM SHEET (`.task-sheet`, Section 2.1)
     // =========================================================================
     /**
-     * The sheet for a new item, which starts as a note or a task and can be switched to the other until it is saved.
+     * The sheet for a new item. A button shows or hides its checkbox: with one it is a task, without one a note.
+     * Subtasks are added once a task is saved.
      * It opens empty, or filled in for something shared to Noticas (app.js openTaskScreen, with or without a prefill).
      * {@code onClosed} gets the list the item was saved to and whether it was saved as a note, or null when discarded.
      */
@@ -144,7 +145,6 @@ final class TaskAndNoteScreens {
         final List<ImageShrinker.Shrunk> stagedImages = new ArrayList<>();
         final int[] preparing = {0};
         final String[] savedId = {null};
-        final List<EditText> subtaskInputs = new ArrayList<>();
 
         // A tap above the sheet or Back asks before a draft with anything in it goes, as the web sheet does.
         final Runnable[] closeRequest = {null};
@@ -329,40 +329,6 @@ final class TaskAndNoteScreens {
         placeBtn.addView(placeChev, pclp);
         topRow.addView(placeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        final TextView[] kindBtns = new TextView[2];
-        Runnable syncKindButtons = () -> {
-            for (int i = 0; i < 2; i++) {
-                boolean active = (i == 1) == noteDraft[0];
-                kindBtns[i].setBackgroundColor(active ? p.primaryFill : 0x00000000);
-                kindBtns[i].setTextColor(active ? p.primaryInk : p.muted);
-                kindBtns[i].setSelected(active);
-            }
-        };
-        LinearLayout kindGroup = new LinearLayout(ctx);
-        kindGroup.setOrientation(LinearLayout.HORIZONTAL);
-        kindGroup.setBackground(UiStyle.sharpBox(0x00000000, p.line, UiStyle.dp(ctx, 1)));
-        int pad1 = UiStyle.dp(ctx, 1);
-        kindGroup.setPadding(pad1, pad1, pad1, pad1);
-        String[] labels = {"Task", "Note"};
-        for (int i = 0; i < 2; i++) {
-            TextView btn = new TextView(ctx);
-            btn.setText(labels[i]);
-            btn.setTypeface(fonts.medium);
-            btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            btn.setGravity(Gravity.CENTER);
-            btn.setMinHeight(UiStyle.dp(ctx, 32));
-            btn.setPadding(UiStyle.dp(ctx, 10), 0, UiStyle.dp(ctx, 10), 0);
-            btn.setClickable(true);
-            btn.setFocusable(true);
-            kindBtns[i] = btn;
-            kindGroup.addView(btn, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 32)));
-        }
-        LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        klp.leftMargin = UiStyle.dp(ctx, 8);
-        topRow.addView(kindGroup, klp);
-
         topRow.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 4));
         surface.addView(topRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -382,13 +348,6 @@ final class TaskAndNoteScreens {
         dclp.leftMargin = UiStyle.dp(ctx, 2);
         dclp.rightMargin = UiStyle.dp(ctx, 19);
         titleRow.addView(decoCheck, dclp);
-        // A note's page mark in the same place, so picking the other kind moves nothing (view.js draftMarkHTML).
-        NoticasIcons.IconView noteMark = new NoticasIcons.IconView(ctx, "file", 20f, p.quietIcon);
-        LinearLayout.LayoutParams nmlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
-        nmlp.topMargin = UiStyle.dp(ctx, 2);
-        nmlp.rightMargin = UiStyle.dp(ctx, 18);
-        titleRow.addView(noteMark, nmlp);
-
         EditText titleInput = borderlessInput(ctx, p, fonts, "Title", 17, true);
         // #task-screen textarea[name="title"]::placeholder: --muted, darker than the prompts below it.
         titleInput.setHintTextColor(p.muted);
@@ -425,10 +384,8 @@ final class TaskAndNoteScreens {
         islp.topMargin = UiStyle.dp(ctx, 8);
         panel.addView(imgStrip, islp);
 
-        // Tools row: Add image aligned with Add subtask's checkbox, followed by the reminder icon
-        LinearLayout toolsRow = new LinearLayout(ctx);
-        toolsRow.setOrientation(LinearLayout.HORIZONTAL);
-        toolsRow.setGravity(Gravity.CENTER_VERTICAL);
+        // Tools row, as on a saved task's page: Add image, the item's checkbox and the reminder.
+        LinearLayout toolsRow = toolsRow(ctx);
         LinearLayout.LayoutParams trToolsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         trToolsLp.topMargin = UiStyle.dp(ctx, 10);
@@ -438,24 +395,9 @@ final class TaskAndNoteScreens {
         addImgBtn.setContentDescription("Add image");
         toolsRow.addView(addImgBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
 
-        LinearLayout remRow = new LinearLayout(ctx);
-        remRow.setOrientation(LinearLayout.HORIZONTAL);
-        remRow.setGravity(Gravity.CENTER_VERTICAL);
-        remRow.setMinimumHeight(UiStyle.dp(ctx, 44));
-        LinearLayout.LayoutParams rrlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rrlp.leftMargin = UiStyle.dp(ctx, 4);
-        toolsRow.addView(remRow, rrlp);
+        NoticasIcons.IconView checkboxBtn = addCheckboxTool(toolsRow, true, p);
+        LinearLayout remRow = addReminderTool(toolsRow);
         panel.addView(toolsRow, trToolsLp);
-
-        // Subtasks draft container (its room stays empty in noteDraft)
-        LinearLayout subtasksCol = new LinearLayout(ctx);
-        subtasksCol.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams sclp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sclp.leftMargin = UiStyle.dp(ctx, 38);
-        sclp.topMargin = UiStyle.dp(ctx, 8);
-        panel.addView(subtasksCol, sclp);
 
         // Footer with right-aligned Save (.primary-button)
         LinearLayout footer = new LinearLayout(ctx);
@@ -550,53 +492,6 @@ final class TaskAndNoteScreens {
                     });
         };
 
-        final Runnable[] addSubtaskDraftRow = new Runnable[1];
-        addSubtaskDraftRow[0] = () -> {
-            LinearLayout row = new LinearLayout(ctx);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setMinimumHeight(UiStyle.dp(ctx, 48));
-
-            View sq = new View(ctx);
-            sq.setBackground(UiStyle.sharpBox(0x00000000, p.quietIcon, UiStyle.dp(ctx, 1.6f)));
-            LinearLayout.LayoutParams sqlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 17), UiStyle.dp(ctx, 17));
-            sqlp.rightMargin = UiStyle.dp(ctx, 13);
-            row.addView(sq, sqlp);
-
-            EditText st = borderlessInput(ctx, p, fonts, "Add subtask", 15, true);
-            st.setImeOptions(EditorInfo.IME_ACTION_NEXT);
-            fieldLines(ctx, st, 24f, 12, 12, 48);
-            st.setOnEditorActionListener((v, actionId, ev) -> {
-                boolean isEnter = ev != null && ev.getKeyCode() == KeyEvent.KEYCODE_ENTER && ev.getAction() == KeyEvent.ACTION_DOWN;
-                if (actionId == EditorInfo.IME_ACTION_NEXT || actionId == EditorInfo.IME_ACTION_DONE || isEnter) {
-                    int pos = subtaskInputs.indexOf(st);
-                    if (pos >= 0 && pos + 1 < subtaskInputs.size()) {
-                        subtaskInputs.get(pos + 1).requestFocus();
-                    } else if (!st.getText().toString().trim().isEmpty()) {
-                        addSubtaskDraftRow[0].run();
-                        subtaskInputs.get(subtaskInputs.size() - 1).requestFocus();
-                    }
-                    return true;
-                }
-                return false;
-            });
-            st.addTextChangedListener(new TextWatcher() {
-                @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
-                @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
-                @Override
-                public void afterTextChanged(Editable s) {
-                    if (!s.toString().trim().isEmpty()
-                            && subtaskInputs.get(subtaskInputs.size() - 1) == st) {
-                        addSubtaskDraftRow[0].run();
-                    }
-                }
-            });
-            row.addView(st, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            subtaskInputs.add(st);
-            subtasksCol.addView(row);
-        };
-        addSubtaskDraftRow[0].run();
-
         Runnable syncMode = () -> {
             placeText.setText(formatPlaceSpan(destCatName[0], destList[0].optString("name", "List"), p, fonts, false));
             boolean isNote = noteDraft[0];
@@ -607,26 +502,18 @@ final class TaskAndNoteScreens {
                         ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
                 if (imm != null && titleInput.hasFocus()) imm.restartInput(titleInput);
             }
-            decoCheck.setVisibility(isNote ? View.GONE : View.VISIBLE);
-            noteMark.setVisibility(isNote ? View.VISIBLE : View.GONE);
-            // What a note doesn't have keeps its room, so the sheet holds still.
-            subtasksCol.setVisibility(isNote ? View.INVISIBLE : View.VISIBLE);
+            // Its place stays, so the sheet holds still.
+            decoCheck.setVisibility(isNote ? View.INVISIBLE : View.VISIBLE);
+            showCheckboxTool(checkboxBtn, !isNote, p);
             renderStagedImages[0].run();
             renderReminderRow[0].run();
-            syncKindButtons.run();
             syncSaveEnabled.run();
         };
-        for (int i = 0; i < 2; i++) {
-            final boolean toNote = i == 1;
-            kindBtns[i].setOnClickListener(v -> {
-                if (noteDraft[0] == toNote) return;
-                noteDraft[0] = toNote;
-                if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                // A subtask's field goes with the task, so its focus, and the keyboard, pass to the description.
-                if (toNote && subtasksCol.hasFocus()) detailsInput.requestFocus();
-                syncMode.run();
-            });
-        }
+        checkboxBtn.setOnClickListener(v -> {
+            noteDraft[0] = !noteDraft[0];
+            if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            syncMode.run();
+        });
         syncMode.run();
 
         placeBtn.setOnClickListener(v -> PopoverMenus.showListPickerSheet(
@@ -688,18 +575,6 @@ final class TaskAndNoteScreens {
                     addAct.put("reminder", draftReminder[0]);
                 }
                 host.addItem(addAct, new ArrayList<>(stagedImages));
-                if (!noteDraft[0]) {
-                    for (EditText st : subtaskInputs) {
-                        String subTitle = st.getText().toString().trim();
-                        if (!subTitle.isEmpty()) {
-                            host.dispatch(new JSONObject()
-                                    .put("type", "task.subtask.add")
-                                    .put("listId", listId)
-                                    .put("parentId", newId)
-                                    .put("title", subTitle));
-                        }
-                    }
-                }
             } catch (JSONException ignored) {}
             if (host.hapticsEnabled()) saveBtn.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
             slideAway.run();
@@ -725,11 +600,6 @@ final class TaskAndNoteScreens {
                     || !detailsInput.getText().toString().trim().isEmpty()
                     || !stagedImages.isEmpty() || preparing[0] > 0
                     || draftReminder[0] != null;
-            if (!dirty) {
-                for (EditText st : subtaskInputs) {
-                    if (!st.getText().toString().trim().isEmpty()) { dirty = true; break; }
-                }
-            }
             if (!dirty) {
                 slideAway.run();
                 return;
@@ -887,8 +757,7 @@ final class TaskAndNoteScreens {
             if (onClosed != null) onClosed.accept(saved[0] ? destList[0].optString("id") : null, noteDraft[0]);
         });
         UiStyle.show(dialog);
-        if (noteDraft[0]) detailsInput.requestFocus();
-        else titleInput.requestFocus();
+        titleInput.requestFocus();
     }
 
     // =========================================================================
@@ -1095,25 +964,17 @@ final class TaskAndNoteScreens {
         };
         refreshImages[0].run();
 
-        // Tools row, as on a new task's sheet: Add image aligned with Add subtask's box, then the reminder, its bell
-        // icon-only until one is set.
-        LinearLayout toolsRow = new LinearLayout(ctx);
-        toolsRow.setOrientation(LinearLayout.HORIZONTAL);
-        toolsRow.setGravity(Gravity.CENTER_VERTICAL);
+        // Tools row, as on a new item's sheet: Add image aligned with Add subtask's box, the task's checkbox, then the
+        // reminder, its bell icon-only until one is set.
+        LinearLayout toolsRow = toolsRow(ctx);
         LinearLayout.LayoutParams trToolsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         trToolsLp.topMargin = UiStyle.dp(ctx, 10);
         trToolsLp.leftMargin = UiStyle.dp(ctx, 22);
         toolsRow.addView(addImgBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
 
-        LinearLayout remRow = new LinearLayout(ctx);
-        remRow.setOrientation(LinearLayout.HORIZONTAL);
-        remRow.setGravity(Gravity.CENTER_VERTICAL);
-        remRow.setMinimumHeight(UiStyle.dp(ctx, 44));
-        LinearLayout.LayoutParams rrlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rrlp.leftMargin = UiStyle.dp(ctx, 4);
-        toolsRow.addView(remRow, rrlp);
+        NoticasIcons.IconView checkboxBtn = addCheckboxTool(toolsRow, true, p);
+        LinearLayout remRow = addReminderTool(toolsRow);
         panel.addView(toolsRow, trToolsLp);
 
         // The subtask being typed in Add subtask, saved when the page closes as when the field loses focus.
@@ -1493,7 +1354,7 @@ final class TaskAndNoteScreens {
                 () -> pickImages(host, true, curImages[0].length(), preparing, refreshImages[0], attachPicked),
                 () -> pickImages(host, false, curImages[0].length(), preparing, refreshImages[0], attachPicked)));
 
-        menuBtn.setOnClickListener(v -> PopoverMenus.showItemMenu(v, false, null, p, fonts, () -> {
+        Runnable turnTask = () -> {
             // The page closes into its card, which then turns into a note on the board (app.js turnCardWhenShown).
             flushEdits.run();
             host.turnItemInto(taskId, "note", turn -> {
@@ -1504,7 +1365,9 @@ final class TaskAndNoteScreens {
                     turn.run();
                 });
             });
-        }, () -> {
+        };
+        checkboxBtn.setOnClickListener(v -> turnTask.run());
+        menuBtn.setOnClickListener(v -> PopoverMenus.showItemMenu(v, false, null, p, fonts, turnTask, () -> {
             autoSaveHandler.removeCallbacksAndMessages(null);
             deletedOrClosed[0] = true;
             UiStyle.sinkAway(dialog, dialog::dismiss);
@@ -1591,17 +1454,8 @@ final class TaskAndNoteScreens {
         placeBtn.addView(placeChev, pclp);
         header.addView(placeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        NoticasIcons.IconView addImgBtn = new NoticasIcons.IconView(ctx, "image", 20f, p.muted);
-        addImgBtn.setContentDescription("Add image");
-        header.addView(addImgBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
-
         NoticasIcons.IconView menuBtn = new NoticasIcons.IconView(ctx, "dots-vertical", 20f, p.muted);
         menuBtn.setContentDescription("Note options");
-        // A bell beside Add image until a reminder is set; then the reminder shows under the text.
-        NoticasIcons.IconView addReminderBtn = new NoticasIcons.IconView(ctx, "bell", 20f, p.muted);
-        addReminderBtn.setContentDescription("Add reminder");
-        header.addView(addReminderBtn, header.indexOfChild(addImgBtn),
-                new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
         header.addView(menuBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
         root.addView(header);
 
@@ -1655,16 +1509,19 @@ final class TaskAndNoteScreens {
         lrlp.topMargin = UiStyle.dp(ctx, 8);
         body.addView(linksRow, lrlp);
 
+        // Tools row, as on a task's page. The first icon's own room starts 12px in, so it lines up with the text.
         final JSONObject[] curReminder = {noteObj.optJSONObject("reminder")};
-        LinearLayout remRow = new LinearLayout(ctx);
-        remRow.setOrientation(LinearLayout.HORIZONTAL);
-        remRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams rrlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rrlp.topMargin = UiStyle.dp(ctx, 16);
-        // The bell's own room starts 12px in, so its icon lines up with the text.
-        rrlp.leftMargin = -UiStyle.dp(ctx, 12);
-        body.addView(remRow, rrlp);
+        LinearLayout toolsRow = toolsRow(ctx);
+        NoticasIcons.IconView addImgBtn = new NoticasIcons.IconView(ctx, "image", 20f, p.quietIcon);
+        addImgBtn.setContentDescription("Add image");
+        toolsRow.addView(addImgBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
+        NoticasIcons.IconView checkboxBtn = addCheckboxTool(toolsRow, false, p);
+        LinearLayout remRow = addReminderTool(toolsRow);
+        LinearLayout.LayoutParams ntlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ntlp.topMargin = UiStyle.dp(ctx, 8);
+        ntlp.leftMargin = -UiStyle.dp(ctx, 12);
+        body.addView(toolsRow, ntlp);
         final Runnable[] refreshReminder = new Runnable[1];
         Consumer<JSONObject> setReminder = chosen -> {
             curReminder[0] = chosen;
@@ -1680,17 +1537,11 @@ final class TaskAndNoteScreens {
                 !curList[0].optString("sharedId").isEmpty(), host.weekStartsMonday(), host.is24Hour(),
                 host.hapticsEnabled(), p, fonts, setReminder::accept);
         refreshReminder[0] = () -> {
-            boolean has = curReminder[0] != null;
-            addReminderBtn.setVisibility(has ? View.GONE : View.VISIBLE);
-            remRow.setVisibility(has ? View.VISIBLE : View.GONE);
             remRow.removeAllViews();
-            if (has) {
-                buildReminderRowContent(ctx, remRow, p, fonts, curReminder[0], false, host.is24Hour(), true,
-                        pickReminder, () -> setReminder.accept(null));
-            }
+            buildReminderRowContent(ctx, remRow, p, fonts, curReminder[0], false, host.is24Hour(), true,
+                    pickReminder, () -> setReminder.accept(null));
         };
         refreshReminder[0].run();
-        addReminderBtn.setOnClickListener(v -> pickReminder.run());
 
         Runnable refreshLinks = () -> populateLinkPills(ctx, linksRow, p, fonts,
                 titleInput.getText().toString() + "\n" + detailsInput.getText().toString());
@@ -1870,8 +1721,7 @@ final class TaskAndNoteScreens {
             if (deleted) finish.run();
             else UiStyle.shrinkIntoCard(dialog, finish);
         };
-        menuBtn.setOnClickListener(v -> PopoverMenus.showItemMenu(v, true,
-                ReminderFormatter.isOverdue(curReminder[0], false, System.currentTimeMillis()) ? reminderDone : null, p, fonts, () -> {
+        Runnable turnNote = () -> {
             // The page closes into its card, which then turns into a task on the board. One left empty is simply
             // deleted.
             flushOrDelete.run();
@@ -1887,7 +1737,10 @@ final class TaskAndNoteScreens {
                     turn.run();
                 });
             });
-        }, () -> {
+        };
+        checkboxBtn.setOnClickListener(v -> turnNote.run());
+        menuBtn.setOnClickListener(v -> PopoverMenus.showItemMenu(v, true,
+                ReminderFormatter.isOverdue(curReminder[0], false, System.currentTimeMillis()) ? reminderDone : null, p, fonts, turnNote, () -> {
             autoSaveHandler.removeCallbacksAndMessages(null);
             deletedOrClosed[0] = true;
             UiStyle.sinkAway(dialog, dialog::dismiss);
@@ -2406,6 +2259,43 @@ final class TaskAndNoteScreens {
                     Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         return span;
+    }
+
+    /** The row of an item's tools under its text: Add image, its checkbox and its reminder. */
+    private static LinearLayout toolsRow(Context ctx) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        return row;
+    }
+
+    /** The button that shows or hides an item's checkbox (view.js checkboxToolHTML). */
+    private static NoticasIcons.IconView addCheckboxTool(LinearLayout row, boolean on, ThemePalette p) {
+        Context ctx = row.getContext();
+        NoticasIcons.IconView tool = new NoticasIcons.IconView(ctx, "checkbox", 20f, p.quietIcon);
+        showCheckboxTool(tool, on, p);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44));
+        lp.leftMargin = UiStyle.dp(ctx, 4);
+        row.addView(tool, lp);
+        return tool;
+    }
+
+    private static void showCheckboxTool(NoticasIcons.IconView tool, boolean on, ThemePalette p) {
+        tool.setTint(on ? p.accentText : p.quietIcon);
+        tool.setContentDescription(on ? "Remove checkbox" : "Add checkbox");
+    }
+
+    private static LinearLayout addReminderTool(LinearLayout row) {
+        Context ctx = row.getContext();
+        LinearLayout reminder = new LinearLayout(ctx);
+        reminder.setOrientation(LinearLayout.HORIZONTAL);
+        reminder.setGravity(Gravity.CENTER_VERTICAL);
+        reminder.setMinimumHeight(UiStyle.dp(ctx, 44));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = UiStyle.dp(ctx, 4);
+        row.addView(reminder, lp);
+        return reminder;
     }
 
     private static void buildReminderRowContent(

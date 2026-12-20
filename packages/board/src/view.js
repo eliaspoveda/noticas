@@ -2,7 +2,7 @@ import { copy as t, phrases as p, escapeHTML as e, linkify } from './text.js';
 import { icon } from './icons.js';
 import { account } from './account.js';
 import { TITLE_LIMIT, archivedCategories, archivedLists, isArchivedCategory, isArchivedList, isNote, isSharedCategory, itemName, shownCategories, shownLists, listTabLabel, sortOrderOf, sortedTaskGroups, taskCount } from './core.js';
-import { reminderChipHTML } from './reminder-format.js';
+import { describeRepeat, formatReminder, reminderChipHTML } from './reminder-format.js';
 import { categoryIcon } from './category-icons.js';
 import { showBullets } from './bullets.js';
 import { sidebarWidths } from './sidebar.js';
@@ -322,61 +322,67 @@ export function inlineDoneSubtaskHTML(task) {
   </div>`;
 }
 
-// A new item's draft says whether it is a task or a note, and either can be picked until it is saved.
-export function kindToggleHTML(note = false) {
-  const option = (kind, label, checked) => `<button type="button" role="radio" data-draft-kind="${kind}" aria-checked="${checked}" tabindex="${checked ? 0 : -1}">${label}</button>`;
-  return `<div class="task-kind-toggle" role="radiogroup" aria-label="${t.itemKind}">${option('task', t.kindTask, !note)}${option('note', t.kindNote, note)}</div>`;
+// Beside Add image and Add reminder, a button shows or hides the checkbox before an item's title: an item with one is
+// a task, and one without a note.
+export function checkboxToolHTML(on) {
+  return `<button type="button" class="icon-button checkbox-tool" aria-label="${t.checkbox}" aria-pressed="${on}"
+    data-tooltip="${on ? t.removeCheckbox : t.addCheckbox}">${icon('checkbox')}</button>`;
 }
-// `locked` once the draft has been saved, as leaving the page does: from then on its card's menu turns it.
-export function showDraftKind(group, note, locked = false) {
-  for (const option of group.querySelectorAll('[data-draft-kind]')) {
-    const checked = (option.dataset.draftKind === 'note') === note;
-    option.setAttribute('aria-checked', String(checked));
-    option.tabIndex = checked ? 0 : -1;
-    option.disabled = locked && !checked;
-  }
+// `locked` once a draft has been saved, as leaving the page does: from then on its card's menu changes it.
+export function showCheckboxTool(tool, on, locked = false) {
+  tool.setAttribute('aria-pressed', String(on));
+  tool.dataset.tooltip = on ? t.removeCheckbox : t.addCheckbox;
+  tool.disabled = locked;
 }
-// `pick` hears the kind picked and whether the keyboard picked it. A press leaves the focus, and a phone's keyboard,
-// with the field being typed in.
-export function attachKindToggle(group, pick, signal) {
-  group.addEventListener('pointerdown', event => event.preventDefault(), { signal });
-  group.addEventListener('mousedown', event => event.preventDefault(), { signal });
-  group.addEventListener('click', event => {
-    const option = event.target.closest('[data-draft-kind]');
-    if (option) pick(option.dataset.draftKind === 'note', event.detail === 0);
-  }, { signal });
-  group.addEventListener('keydown', event => {
-    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
-    event.preventDefault();
-    const next = group.querySelector('[aria-checked="false"]');
-    if (!next || next.disabled) return;
-    pick(next.dataset.draftKind === 'note', true);
-    next.focus({ preventScroll: true });
+// `press` hears whether the keyboard pressed it. A tap leaves the focus, and a phone's keyboard, with the field being
+// typed in.
+export function attachCheckboxTool(tool, press, signal) {
+  for (const type of ['pointerdown', 'mousedown']) tool.addEventListener(type, event => event.preventDefault(), { signal });
+  tool.addEventListener('click', event => {
+    event.stopPropagation();
+    press(event.detail === 0);
   }, { signal });
 }
 
-// The mark before a new item's title: a task's box, or a page in the same place while it is a note, so picking the
-// other kind moves nothing.
-export const draftMarkHTML = () => taskCheckHTML().replace(/<\/span>$/, `${icon('file').replace('<svg', '<svg class="draft-note-mark"')}</span>`);
+// The reminder among the tools of a task's or note's page: a bell, with the date beside it and a button to remove it
+// once one is set.
+export const pageReminderHTML = `
+  <div class="task-screen-reminder">
+    <button type="button" class="task-screen-reminder-button" aria-haspopup="dialog" aria-expanded="false">
+      ${icon('bell')}<span class="task-screen-reminder-label"></span>${icon('repeat')}
+    </button>
+    ${iconButton('task.remove-reminder', 'Remove reminder', 'close', 'hidden', null)}
+  </div>`;
+export function showPageReminder(row, reminder, overdue) {
+  const button = row.querySelector('.task-screen-reminder-button');
+  const label = button.querySelector('.task-screen-reminder-label');
+  label.textContent = reminder ? formatReminder(reminder) : t.addReminder;
+  const repeat = reminder?.repeat ? describeRepeat(reminder.repeat) : '';
+  button.classList.toggle('has-value', Boolean(reminder));
+  button.classList.toggle('is-overdue', Boolean(reminder) && overdue);
+  button.querySelector('svg:last-child').style.display = repeat ? '' : 'none';
+  button.setAttribute('aria-label', reminder
+    ? `Reminder ${label.textContent}${repeat ? `, repeats ${repeat.toLowerCase()}` : ''}. Change reminder` : t.addReminder);
+  row.querySelector('[data-action="task.remove-reminder"]').hidden = !reminder;
+}
 
+// A new item's draft. Its subtasks are added once it is saved.
 export function taskDraftHTML() {
   return `<div class="task-draft" inert>
     <article class="task" aria-label="New task">
       <span class="task-highlight" aria-hidden="true"></span>
-      ${draftMarkHTML()}
+      ${taskCheckHTML()}
       <div class="task-text">
         ${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('details', t.addDescription, t.description)}
         <div class="task-draft-images"></div>
         <p class="danger-text image-field-error" role="alert" hidden></p>
         <div class="task-edit-tools">
-          ${imageAddHTML}
+          ${imageAddHTML}${checkboxToolHTML(true)}
           <div class="task-reminder-row">
             <button type="button" class="task-inline-reminder" aria-haspopup="dialog" aria-expanded="false">${icon('bell')}<span></span></button>
             <button type="button" class="icon-button task-inline-reminder-clear" aria-label="Remove reminder" hidden>${icon('close')}</button>
           </div>
-          ${kindToggleHTML()}
         </div>
-        <div class="task-subtask-inputs"></div>
       </div>
     </article>
   </div>`;
@@ -522,7 +528,7 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
         tabindex="0"${loading ? ' aria-busy="true"' : ''}>
         ${contents}
       </div>
-      ${hasLists && !loading ? `<button type="button" data-action="task.add" class="add-task-fab" aria-label="${t.addItemLabel}">${icon('plus')}<span>${t.addItem}</span></button>` : ''}
+      ${hasLists && !loading ? `<button type="button" data-action="task.add" class="add-task-fab" aria-label="${t.addItemLabel}">${icon('plus')}</button>` : ''}
       ${lists.length > 1 ? `<div class="board-navigation" role="group" aria-label="${t.scrollLists}" hidden>
         ${iconButton('board.scroll', t.previousList, 'chevron-left', 'aria-controls="board" aria-describedby="board-navigation-help" aria-keyshortcuts="ArrowLeft" data-direction="-1"', p.listShortcut(t.previousList, '←'))}
         ${iconButton('board.scroll', t.nextList, 'chevron-right', 'aria-controls="board" aria-describedby="board-navigation-help" aria-keyshortcuts="ArrowRight" data-direction="1"', p.listShortcut(t.nextList, '→'))}

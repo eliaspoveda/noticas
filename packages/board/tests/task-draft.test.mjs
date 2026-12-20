@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { STORAGE_KEY, newImage, transition, validateState } from '../src/core.js';
 import { account } from '../src/account.js';
-import { noteHTML, taskHTML } from '../src/view.js';
+import { noteHTML, taskDraftHTML, taskHTML } from '../src/view.js';
 
 // Exercise the real app's event handlers with a small DOM contract double.
 // This checks persistence and focus behavior independently of browser layout.
@@ -247,21 +247,15 @@ async function fixture(initialWorkspace = exampleWorkspace(), options = {}) {
               remove: () => { card.nextElementSibling = null; },
             };
           };
-          let imageButton, imageStrip, imageError, reminderClear, kindToggle;
+          let imageButton, imageStrip, imageError, reminderClear, checkboxTool, tools;
           card.querySelector = selector => {
             if (selector === '.task-subtask-inputs') return subtasks;
             if (selector === ':scope>.task-reminder-prompt') return card.reminderRow ?? null;
             if (selector === '.task-inline-reminder') return reminderButton;
             if (selector === '.task-inline-reminder-clear') return (reminderClear ??= node());
             if (selector === '.image-field-add') return (imageButton ??= node());
-            if (selector === '.task-kind-toggle') {
-              if (!kindToggle) {
-                const options = ['task', 'note'].map(draftKind => Object.assign(node(), { dataset: { draftKind } }));
-                for (const option of options) option.closest = () => option;
-                kindToggle = Object.assign(node(), { options, parentElement: card, querySelectorAll: () => options });
-              }
-              return kindToggle;
-            }
+            if (selector === '.checkbox-tool') return (checkboxTool ??= Object.assign(node(), { parentElement: card, dataset: {} }));
+            if (selector === '.task-edit-tools') return (tools ??= node());
             if (selector === '.task-draft-images') return (imageStrip ??= node());
             if (selector === '.image-field-error') return (imageError ??= node());
             if (selector === '.task-text') return card.taskText;
@@ -361,7 +355,8 @@ async function fixture(initialWorkspace = exampleWorkspace(), options = {}) {
         if (value.includes('task-inline-reminder')) {
           const button = node(), label = node(), clear = node();
           button.querySelector = () => label;
-          element.querySelector = selector => ({ '.task-inline-reminder': button, '.task-inline-reminder-clear': clear })[selector] ?? null;
+          const checkboxTool = Object.assign(node(), { dataset: {} });
+          element.querySelector = selector => ({ '.task-inline-reminder': button, '.task-inline-reminder-clear': clear, '.checkbox-tool': checkboxTool })[selector] ?? null;
         }
       },
     });
@@ -495,13 +490,11 @@ async function fixture(initialWorkspace = exampleWorkspace(), options = {}) {
       doc.emit('click', { target: doc.querySelector(`[data-list="${targetListId}"] [data-action="task.add"]`) });
       return listFor(targetListId).firstElementChild.querySelector('[name="title"]');
     },
-    // Presses Task or Note on an open draft's switch.
+    // Presses the checkbox button of an open draft until it is the kind wanted: with a checkbox, a task.
     pickKind(draft, kind) {
-      const toggle = draft.querySelector('.task-kind-toggle');
-      toggle.emit('click', { detail: 1, target: toggle.options.find(option => option.dataset.draftKind === kind) });
+      if (this.kindOf(draft) !== kind) draft.querySelector('.checkbox-tool').emit('click', { detail: 1 });
     },
-    kindOf: draft => draft.querySelector('.task-kind-toggle').options
-      .find(option => option.attributes.get('aria-checked') === 'true').dataset.draftKind,
+    kindOf: draft => draft.querySelector('.checkbox-tool').attributes.get('aria-pressed') === 'true' ? 'task' : 'note',
     addNote(targetListId = 'ideas') {
       this.add(targetListId);
       const draft = listFor(targetListId).firstElementChild;
@@ -680,40 +673,16 @@ test('Escape closes an untitled draft after a failed save without writing anythi
   } finally { f.cleanup(); }
 });
 
-test('several subtasks can be entered before saving a new desktop task', async () => {
+test('a new desktop task offers no subtasks until it is saved', async () => {
   const f = await fixture();
   try {
     const title = f.add();
-    const group = f.list.firstElementChild.querySelector('.task-subtask-inputs');
-    const trailingInput = () => group.lastElementChild.querySelector('textarea');
-    const first = trailingInput();
-    assert.equal(first.placeholder, 'Add subtask');
-    f.blur(title, first);
-    first.value = '  First subtask  ';
-    first.emit('input');
-    const second = trailingInput();
-    assert.notEqual(second, first);
-    f.key(first, 'Enter');
-    assert.equal(f.doc.activeElement, second);
-    second.value = 'Second subtask';
-    second.emit('input');
-    f.key(second, 'Enter');
-    assert.equal(f.doc.activeElement, trailingInput());
-    assert.equal(f.writes(), 0);
-    f.key(trailingInput(), 'Enter');
-    assert.equal(f.doc.activeElement, title);
-    assert.equal(title.attributes.get('aria-invalid'), 'true');
-    assert.equal(f.writes(), 0);
+    assert.doesNotMatch(taskDraftHTML(), /subtask/i);
     title.value = 'Parent task';
-    f.key(title, 'Enter');
-    const [parent, ...children] = f.saved().categories[0].lists[0].tasks.slice(0, 3);
-    assert.equal(parent.title, 'Parent task');
-    assert.deepEqual(children.map(child => child.title), ['First subtask', 'Second subtask']);
-    assert.ok(children.every(child => child.parentId === parent.id));
-    // The next draft opens below the saved task and its subtasks.
-    assert.match(f.list.cards[0].html, new RegExp(`data-parent-task="${parent.id}"`));
-    assert.equal(f.list.cards[1], f.list.draft);
-    assert.equal(f.writes(), 1);
+    f.key(title, 'Escape');
+    f.editTitle(f.list.firstElementChild);
+    const first = f.list.firstElementChild.nextElementSibling.querySelector('.task-subtask-inputs').lastElementChild.querySelector('textarea');
+    assert.equal(first.placeholder, 'Add subtask');
   } finally { f.cleanup(); }
 });
 
@@ -1043,17 +1012,15 @@ test('a new inline note keeps every pasted image and is added once, with all of 
   }
 });
 
-test('a draft switched between task and note keeps what was typed', async () => {
+test('taking a draft\'s checkbox off and adding it again keeps what was typed', async () => {
   const f = await fixture();
   try {
     const items = () => f.saved().categories[0].lists.find(l => l.id === f.listId).tasks;
     const title = f.add();
     const draft = f.list.firstElementChild;
     const details = draft.querySelector('[name="details"]');
-    const subtask = draft.querySelector('.task-subtask-inputs').lastElementChild.querySelector('textarea');
     title.value = 'Trip';
     details.value = 'Pack light';
-    subtask.value = 'Passport';
     f.pickKind(draft, 'note');
     assert.equal(f.kindOf(draft), 'note');
     f.pickKind(draft, 'task');
@@ -1063,17 +1030,14 @@ test('a draft switched between task and note keeps what was typed', async () => 
     assert.equal(saved[0].title, 'Trip');
     assert.equal(saved[0].details, 'Pack light');
     assert.equal(saved[0].kind, undefined);
-    assert.equal(saved[1].title, 'Passport');
-    assert.equal(saved[1].parentId, saved[0].id);
   } finally { f.cleanup(); }
 });
 
-test('a note saved from a draft leaves its hidden subtasks out, and needs no title', async () => {
+test('a note saved from a draft needs no title', async () => {
   const f = await fixture();
   try {
     f.add();
     const draft = f.list.firstElementChild;
-    draft.querySelector('.task-subtask-inputs').lastElementChild.querySelector('textarea').value = 'Hidden';
     f.pickKind(draft, 'note');
     const title = draft.querySelector('[name="title"]'), details = draft.querySelector('[name="details"]');
     title.focus();
@@ -1106,7 +1070,7 @@ test('the next draft starts as the kind last saved, not one only switched to', a
     f.add('ideas');
     const next = f.listFor('ideas').firstElementChild;
     assert.equal(f.kindOf(next), 'note', 'remembered across lists');
-    assert.equal(f.doc.activeElement, next.querySelector('[name="details"]'), 'a note starts in its text');
+    assert.equal(f.doc.activeElement, next.querySelector('[name="title"]'), 'a note starts at its title, as a task does');
     f.pickKind(next, 'task');
     next.querySelector('[name="title"]').value = 'Back to tasks';
     f.key(next.querySelector('[name="title"]'), 'Escape');
@@ -1151,6 +1115,7 @@ test('signed-in inline note double-paste and dispatch() conflict/rollback preser
 
     // Subsequent valid task save in another list must succeed (state was not left corrupted by failed persist).
     const taskTitle = f.add();
+    f.pickKind(f.list.firstElementChild, 'task');
     taskTitle.value = 'After paste recovery';
     f.key(taskTitle, 'Enter');
 

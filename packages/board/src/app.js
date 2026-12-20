@@ -11,7 +11,7 @@ import { ensureAccountKeyPairs, readRecoveryEnvelope } from './account-keys.js';
 import { accountDeleteSharedHTML, categoryDeleteOnlyHTML, categoryDeleteSharedHTML, categoryDeletedHTML, categoryHandOverScope, categoryInviteAnswer, categoryLeaveHTML, categoryListDeleteHTML, clashReviewHTML, listDeleteOwnedHTML, listLeaveHTML, shareCategoryDialogHTML, shareDeleteHTML, shareDialogHTML, shareRemoveHTML, sharingError } from './sharing.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
-  attachKindToggle, button, iconButton, compactDialogHTML, showDraftKind, taskHTML, taskDraftHTML, taskToggleLabel, workspaceHTML, listHTML, completedCards, COMPLETED_BATCH,
+  attachCheckboxTool, checkboxToolHTML, button, iconButton, compactDialogHTML, showCheckboxTool, taskHTML, taskDraftHTML, taskToggleLabel, workspaceHTML, listHTML, completedCards, COMPLETED_BATCH,
   categoryPanelHTML, firstTaskHint, resizeTaskInput, showTaskTitleRequired,
   storageWarningHTML, reorderHandleHTML, watchUntitledDraftUnload, workspaceLimitHTML, categoryIconHTML,
 } from './view.js';
@@ -26,7 +26,7 @@ import { animateAccountPanelNavigation, confirmOver, dismissOnBackdrop, position
 import { createUndoHistory } from './undo-history.js';
 import { createTaskSearch } from './task-search.js';
 import {
-  createInlineEditing, foldSavedReminderRow, reminderToolHTML, renderReminderButton, updateTaskLabels, watchInlineEdit, watchSubtaskInputs,
+  createInlineEditing, foldSavedReminderRow, reminderToolHTML, renderReminderButton, updateTaskLabels, watchInlineEdit,
 } from './inline-edit.js';
 import { rideKeyboard } from './keyboard-sheet.js';
 import { attachBoardNavigation, attachListNavigation } from './list-navigation.js';
@@ -44,7 +44,7 @@ import { blinkCategory } from './category-carry.js';
 import { attachTaskDrag } from './task-drag.js';
 import { CLEARED_LENGTH, CLEARED_PAUSE, SHARE_INVITE_DELAY_MS, playSound, primeSounds, setSoundsEnabled, soundPromptDue } from './sounds.js';
 import {
-  animateSavedTaskDraft, animateTaskRows, captureListTabs, collapseInlinePanel, inlineDetailsLayout, listFadeDuration,
+  animateClosedInlineDetails, animateTaskRows, captureListTabs, collapseInlinePanel, inlineDetailsLayout, listFadeDuration,
   listSlideTiming, reduce, slideListTabs, taskDeleteAfterPage, taskDeleteFade, taskDeleteGap, taskDeleteSlide, taskMoveTiming,
 } from './board-motion.js';
 import { captureNoteCard, captureNoteField, glideNoteIntoCard, glideNoteIntoField, glideTextAcross } from './note-motion.js';
@@ -1305,6 +1305,7 @@ function undoArchiveList(banner) {
   if (categoryManager.open) renderCategoryManager();
 }
 const { editTaskField, editedTaskField } = createInlineEditing({
+  canTurn: list => canTurnItems(list), turnItem: taskId => turnCardWhenShown(taskId),
   state: () => state, activeEdit: () => activeInlineEdit, setActiveEdit: finish => { activeInlineEdit = finish; },
   dispatch, announce, closeMenu, narrow, findTask, reminderHint, reminderSaved, reminderOptions, refreshSortedTaskCards,
   imagesFull: task => (task?.images?.length ?? 0) >= MAX_IMAGES_PER_ITEM,
@@ -2701,16 +2702,15 @@ function showMenu(kind, id, trigger, point) {
     // A subtask stays with its parent, and the task and note pages have their own list pickers.
     const movable = item && !item.parentId && !trigger.closest('dialog') && taskMoveGroups(card.dataset.listId).length;
     const moveTo = movable ? button('task.menu-move', t.moveTo, 'move', '', 'role="menuitem" aria-haspopup="menu"') : '';
-    // Any task can become a note, and any note a task, where it is. A completed task is reopened as a note.
+    // Any task can lose its checkbox, which makes it a note, and any note gain one, where it is. A completed task is
+    // reopened as a note.
     const list = item && current()?.lists.find(each => each.id === card.dataset.listId);
-    const turn = item && list && !list.unavailable && !trigger.closest('dialog') && !(isSharedList(list) && shared?.role(list.sharedId) === 'viewer')
-      ? button('task.menu-kind', note ? t.turnIntoTask : t.turnIntoNote, note ? 'checkbox' : 'notes', '', `role="menuitem"${!note && taskChildren(list.tasks, item.id).length ? ' aria-haspopup="dialog"' : ''}`) : '';
+    const turn = item && !trigger.closest('dialog') && canTurnItems(list)
+      ? button('task.menu-kind', note ? t.addCheckbox : t.removeCheckbox, 'checkbox', '', `role="menuitem"${!note && taskChildren(list.tasks, item.id).length ? ' aria-haspopup="dialog"' : ''}`) : '';
     // On a task's or note's own page, the item turns once the page has gone back into its card.
     const screenId = trigger.closest('#task-screen') ? activeTaskScreen?.taskId : trigger.closest('#note-screen') ? activeNoteId : null;
-    const onScreen = !card && screenId ? locateTask(screenId) : null;
-    const screenTurn = onScreen && onScreen.category.id === state.selectedId && !onScreen.list.unavailable
-      && !(isSharedList(onScreen.list) && shared?.role(onScreen.list.sharedId) === 'viewer')
-      ? button('task.menu-kind', note ? t.turnIntoTask : t.turnIntoNote, note ? 'checkbox' : 'notes', '', 'role="menuitem"') : '';
+    const screenTurn = !card && screenId && canTurnOnScreen(screenId)
+      ? button('task.menu-kind', note ? t.addCheckbox : t.removeCheckbox, 'checkbox', '', 'role="menuitem"') : '';
     // A due reminder on a task goes as the task is completed; a note's is marked done here, or from its notification.
     const reminderDone = item && note && isOverdue(item) ? button('task.menu-reminder-done', t.reminderDone, 'check', '', 'role="menuitem"') : '';
     const itemActions = !item ? screenTurn
@@ -3753,8 +3753,8 @@ function followOpeningDraft(draft, card, open) {
   };
   requestAnimationFrame(follow);
 }
-// A new task or note, typed into a draft in the list. It starts as the kind last added, and its switch makes it the
-// other, keeping what was typed: a note hides the subtasks, which wait in case it becomes a task again.
+// A new task or note, typed into a draft in the list. It starts with a checkbox or without one, as the item last added,
+// and a button shows or hides it: with one it is a task, without one a note.
 // `after` is the task Enter just saved: the next one opens below it, so a run of tasks reads top to bottom, as typed,
 // at the top of the list. A sorted list places each task by its order instead, so its new task opens at the top.
 function addTask(listId, { after = '' } = {}) {
@@ -3777,13 +3777,13 @@ function addTask(listId, { after = '' } = {}) {
   const draftCard = draft.firstElementChild;
   const titleInput = draft.querySelector('[name="title"]');
   const detailsInput = draft.querySelector('[name="details"]');
-  const subtaskGroup = draft.querySelector('.task-subtask-inputs');
   const reminderButton = draft.querySelector('.task-inline-reminder');
   const reminderClear = draft.querySelector('.task-inline-reminder-clear');
   const imageButton = draft.querySelector('.image-field-add');
   const imageStrip = draft.querySelector('.task-draft-images');
   const imageError = draft.querySelector('.image-field-error');
-  const kindToggle = draft.querySelector('.task-kind-toggle');
+  const checkboxTool = draft.querySelector('.checkbox-tool');
+  const tools = draft.querySelector('.task-edit-tools');
   let noteDraft = !after && lastKind(ADD_KIND) === 'note';
   let reminder = null;
   // Images picked for the new task are kept on this device and saved with it.
@@ -3796,28 +3796,27 @@ function addTask(listId, { after = '' } = {}) {
     draft.classList.toggle('is-note', noteDraft);
     draftCard.setAttribute('aria-label', noteDraft ? t.newNote : t.newTask);
     titleInput.required = !noteDraft;
-    showDraftKind(kindToggle, noteDraft, savedDraft);
+    showCheckboxTool(checkboxTool, !noteDraft, savedDraft);
   };
   // What would be saved now. A note needs no title, and one with only pictures needs no words.
   const draftFields = () => {
     const details = detailsInput.value.trim();
-    if (noteDraft) return { title: titleInput.value.trim(), details, subtasks: [], reminder };
-    return { title: newTaskTitle(titleInput.value, pictures.length > 0), details, subtasks: readSubtasks(), reminder };
+    if (noteDraft) return { title: titleInput.value.trim(), details, reminder };
+    return { title: newTaskTitle(titleInput.value, pictures.length > 0), details, reminder };
   };
   const canSave = ({ title, details }) => Boolean(title || (noteDraft && (details || pictures.length)));
-  function addDraft({ title, details, subtasks, reminder: at }) {
+  function addDraft({ title, details, reminder: at }) {
     const kind = noteDraft ? 'note' : 'task';
-    const added = noteDraft ? { kind, title, details } : { title, details, subtasks };
+    const added = noteDraft ? { kind, title, details } : { title, details };
     if (!dispatch({ type: 'task.add', categoryId, listId, id, ...added, ...(at ? { reminder: at } : {}), ...(pictures.length ? { images: pictures } : {}), ...placement() },
       { render: false, message: noteDraft ? t.noteAdded : 'Task added.' })) return false;
     rememberKind(ADD_KIND, kind);
     return true;
   }
   // The draft was saved while something kept it open, and may have been typed in since.
-  function updateDraft(saved, { title, details, subtasks }) {
-    if (title === saved.title && details === saved.details && !subtasks.length) return true;
-    const added = noteDraft ? {} : { subtasks: subtasks.map(fields => ({ ...fields, id: uid() })), subtaskParentId: id };
-    return dispatch({ type: 'task.edit', categoryId, listId, taskId: id, title, details, ...added },
+  function updateDraft(saved, { title, details }) {
+    if (title === saved.title && details === saved.details) return true;
+    return dispatch({ type: 'task.edit', categoryId, listId, taskId: id, title, details },
       { render: false, message: noteDraft ? t.noteSaved : 'Task updated.' });
   }
   function finish({ cancel = false, focus = false, submit = false, escape = false, flush = false } = {}) {
@@ -3836,16 +3835,15 @@ function addTask(listId, { after = '' } = {}) {
         }
         savedDraft = true;
         showKind();
-        readSubtasks.clear();
       }
       return false;
     }
     if (draftDiscardOpen()) return false;
-    const fields = draftFields(), { title, details, subtasks } = fields;
+    const fields = draftFields(), { title, details } = fields;
     // Escape on an untitled draft closes it, as there is nothing to save without a title, and so does Enter on one
     // left empty: that ends a run of tasks added one after another.
-    const empty = !title && !details && !subtasks.length && !fields.reminder;
-    if (!noteDraft && !cancel && !escape && !title && !(submit && empty) && (submit || details || subtasks.length)) {
+    const empty = !title && !details && !fields.reminder;
+    if (!noteDraft && !cancel && !escape && !title && !(submit && empty) && (submit || details)) {
       showTaskTitleRequired(titleInput, announce);
       return false;
     }
@@ -3883,32 +3881,22 @@ function addTask(listId, { after = '' } = {}) {
     } else if (saveDraft || existingSaved) {
       const { tasks } = current().lists.find(list => list.id === listId);
       const task = tasks.find(added => added.id === id);
-      const children = tasks.filter(child => child.parentId === id);
-      const height = !reduce.matches && draft.getBoundingClientRect().height;
-      let before;
-      if (height) {
-        const firstChild = [...subtaskGroup.querySelectorAll('textarea')].find(input => input.value.trim());
-        const sparePrompt = subtaskGroup.lastElementChild;
-        before = {
-          height, details: inlineDetailsLayout(detailsInput.parentElement, detailsInput), sparePrompt,
-          firstChildTop: firstChild?.getBoundingClientRect().top,
-          spareTop: sparePrompt.getBoundingClientRect().top,
-          // A set reminder turns into the chip in about the same space, so only an empty row folds away.
-          reminderHeight: reminder ? 0 : reminderButton.closest('.task-reminder-row').getBoundingClientRect().height,
-        };
-      }
-      draft.outerHTML = taskHTML(task, listId) + children.map(child => taskHTML(child, listId, task.id)).join('');
+      const before = !reduce.matches && draft.getBoundingClientRect().height ? {
+        details: inlineDetailsLayout(detailsInput.parentElement, detailsInput),
+        // A set reminder turns into the chip in about the same space, so only a row without one folds away.
+        tools: reminder ? 0 : tools.getBoundingClientRect().height + parseFloat(getComputedStyle(tools).marginBlockStart),
+      } : null;
+      draft.outerHTML = taskHTML(task, listId);
       if (before) {
         const card = activeTasks.querySelector(`[data-task="${id}"]`);
-        const last = children.length ? activeTasks.querySelector(`[data-task="${children.at(-1).id}"]`) : card;
-        if (before.reminderHeight) foldSavedReminderRow(card, task, before.reminderHeight);
-        animateSavedTaskDraft(card, last, before);
+        if (before.tools) foldSavedReminderRow(card, task, before.tools);
+        animateClosedInlineDetails(card, before.details);
       }
       refreshSortedTaskCards(listId);
-      markAddedTasks([id, ...children.map(child => child.id)]);
+      markAddedTasks([id]);
       const savedCard = activeTasks.querySelector(`[data-task="${id}"]`);
       const saved = savedCard?.querySelector(taskOpenSelector());
-      // Enter saves the task and starts the next one, as it does for subtasks.
+      // Enter saves the task and starts the next one.
       if (submit) addTask(listId, { after: id });
       else {
         if (savedCard && isSortedList(current()?.lists.find(item => item.id === listId))) revealTask(savedCard);
@@ -3945,7 +3933,6 @@ function addTask(listId, { after = '' } = {}) {
     resizeTaskInput(input);
     input.addEventListener('input', () => resizeTaskInput(input), { signal: events.signal });
   }
-  const readSubtasks = watchSubtaskInputs(subtaskGroup, events);
   let updateUnloadGuard = null;
   reminderButton.addEventListener('click', () => {
     showReminderPicker({
@@ -4040,9 +4027,6 @@ function addTask(listId, { after = '' } = {}) {
   renderPictures();
   let lastField = titleInput;
   for (const input of inputs) input.addEventListener('focus', () => { lastField = input; }, { signal: events.signal });
-  subtaskGroup.addEventListener?.('focusin', event => {
-    if (event.target instanceof HTMLTextAreaElement) lastField = event.target;
-  }, { signal: events.signal });
   imageButton.addEventListener('click', async () => {
     const focused = lastField;
     pickingImages = true;
@@ -4094,16 +4078,15 @@ function addTask(listId, { after = '' } = {}) {
       },
     });
   }, { signal: events.signal });
-  attachKindToggle(kindToggle, (note, keyboard) => {
-    if (note === noteDraft || activeInlineEdit !== finish) return;
-    noteDraft = note;
+  attachCheckboxTool(checkboxTool, keyboard => {
+    if (activeInlineEdit !== finish) return;
+    noteDraft = !noteDraft;
     titleInput.removeAttribute('aria-invalid');
     showKind();
     updateUnloadGuard?.();
-    // The caret stays where it is, unless that was in a subtask, which a note hides.
-    if (!keyboard) (inputs.includes(lastField) ? lastField : detailsInput).focus({ preventScroll: true });
+    if (!keyboard) lastField.focus({ preventScroll: true });
   }, events.signal);
-  events.addControl(kindToggle);
+  events.addControl(checkboxTool);
   events.addControl(imageStrip);
   events.addControl(imageButton);
   imageButton.addEventListener('keydown', event => {
@@ -4117,7 +4100,7 @@ function addTask(listId, { after = '' } = {}) {
   }, 0), { signal: events.signal });
   // A note, or one with a picture, can be saved without a title, so it needs no warning.
   updateUnloadGuard = watchUntitledDraftUnload(draft, titleInput,
-    () => !noteDraft && !pictures.length && (detailsInput.value.trim() || readSubtasks().length || reminder), events.signal);
+    () => !noteDraft && !pictures.length && (detailsInput.value.trim() || reminder), events.signal);
   // Measure the collapsed layout before starting the first transition.
   if (!reduce.matches) draft.getBoundingClientRect();
   draft.inert = false;
@@ -4128,7 +4111,7 @@ function addTask(listId, { after = '' } = {}) {
   draftCard.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
   if (anchor) followOpeningDraft(draft, draftCard, () => activeInlineEdit === finish);
   // The open card is highlighted, so its title needs no focus ring as well, after Enter saved the last task included.
-  focusSubtaskInput(noteDraft ? detailsInput : titleInput, { preventScroll: true });
+  focusSubtaskInput(titleInput, { preventScroll: true });
 }
 // Copies a category's tab before it is deleted. The returned function shows the copy where the tab was and fades it
 // out, so the tab doesn't vanish in one frame while the others slide over its place. The copy sits above the page,
@@ -5081,7 +5064,7 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
     // A task can be added or moved to a list in another category; its sheet lists every category in the workspace's order.
     listGroups: !pendingList ? destinationListGroups(categoryId, activeListId)
       .map(({ id, name, lists }) => ({ id, name, lists })) : null,
-    reminderHint: reminderHint(), onReminderSet: reminderSaved, note: noteDraft, library: images, addImages: prefill?.images,
+    reminderHint: reminderHint(), onReminderSet: reminderSaved, note: noteDraft, canTurn: () => canTurnOnScreen(taskId), library: images, addImages: prefill?.images,
     card: () => (categoryId === state.selectedId ? app.querySelector(`[data-task="${CSS.escape(taskId)}"]`) : null),
     place: () => positionFullScreenDialog(taskScreen),
     create: isNew && ((destination, fields) => {
@@ -5277,12 +5260,12 @@ function editNoteInline({ card, atTitle = false }) {
   titleField.className = detailsField.className = 'task-field is-editing';
   titleField.append(titleInput);
   detailsField.append(detailsInput);
-  // The note's images stay under its fields, and its tools under them, as a task's sit at the foot of its edit: Add
-  // image and Add reminder, as icons. Its menu stays out of the way until the edit closes, so the fields take the card's full width.
+  // The note's images stay under its fields, and its tools under them, as a task's do: Add image, its checkbox and Add
+  // reminder, as icons. Its menu stays out of the way until the edit closes, so the fields take the card's full width.
   const strip = card.querySelector('.task-images');
   const tools = document.createElement('div');
   tools.className = 'task-edit-tools';
-  tools.innerHTML = imageAddHTML + reminderToolHTML;
+  tools.innerHTML = imageAddHTML + checkboxToolHTML(false) + reminderToolHTML;
   card.querySelector('.task-text').replaceChildren(titleField, detailsField, ...(strip ? [strip] : []), tools);
   card.classList.add('task-editing', 'note-editing');
   if (existing.images?.length) refreshCardImages(id, existing);
@@ -5391,6 +5374,12 @@ function editNoteInline({ card, atTitle = false }) {
     showImageButton();
     focused.focus({ preventScroll: true });
   }, { signal: events.signal });
+  const checkboxTool = tools.querySelector('.checkbox-tool');
+  checkboxTool.hidden = !canTurnItems(findList());
+  attachCheckboxTool(checkboxTool, () => {
+    finish({ submit: true });
+    if (activeInlineEdit !== finish) turnCardWhenShown(id);
+  }, events.signal);
   // A reminder is saved at once, as an image is, and the edit stays open.
   const saveReminder = reminder => {
     if (!dispatch({ type: 'task.reminder', categoryId, listId, taskId: id, reminder }, reminderOptions(id, reminder, { render: false }))) return false;
@@ -5495,6 +5484,8 @@ function openNoteScreen({ card, listId: newListId }) {
         return true;
       },
     }),
+    canTurn: () => canTurnOnScreen(id),
+    turn: turnOpenNote,
     // A new note sounds as its page starts closing, not once the page has gone back into its card.
     closing({ saved, remove }) {
       if (!saved || remove || existing) return;
@@ -5538,8 +5529,8 @@ function turnItemKind(card, returnTo, confirmed = false) {
   const subtasks = kind === 'note' ? taskChildren(list.tasks, item.id).length : 0;
   if (kind === 'note' && !confirmed && subtasks) {
     const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
-      <button type="button" class="primary-button" id="confirm-turn">${t.turnIntoNote}</button>`;
-    openDialog(compactDialogHTML(`${t.turnIntoNote}?`, `<p class="dialog-description">${e(p.turnIntoNoteBody(subtasks))}</p>`, actions), returnTo);
+      <button type="button" class="primary-button" id="confirm-turn">${t.removeCheckbox}</button>`;
+    openDialog(compactDialogHTML(`${t.removeCheckbox}?`, `<p class="dialog-description">${e(p.removeCheckboxBody(subtasks))}</p>`, actions), returnTo);
     dialog.querySelector('[data-action="dialog.close"]').focus();
     dialog.querySelector('#confirm-turn').onclick = () => {
       closeDialog(true);
@@ -5548,12 +5539,25 @@ function turnItemKind(card, returnTo, confirmed = false) {
     return;
   }
   const name = itemName(item);
-  const message = kind === 'note' ? p.nowNote(name) : p.nowTask(name);
+  const message = kind === 'note' ? p.checkboxRemoved(name) : p.checkboxAdded(name);
   const banner = { message, undoAction: 'note.undo-convert', undoMessage: 'Put back.', wrap: true, restore: { categoryId: state.selectedId, listId, ...savedItems(list, item) } };
   if (!dispatch({ type: 'task.kind', listId, taskId: item.id, kind }, { render: false, message: '' })) return;
   // The card changes into its new form where it is, with an Undo.
   pendingConversion = { taskId: item.id, listIds: [listId], banner };
   finishConversion();
+}
+
+// Whether a list's items can gain or lose their checkbox, and whether the one on its own page can: it turns on the
+// board, so it has to be there.
+const canTurnItems = list => Boolean(list) && !list.unavailable && !(isSharedList(list) && shared?.role(list.sharedId) === 'viewer');
+function canTurnOnScreen(id) {
+  const place = locateTask(id);
+  return place?.category.id === state.selectedId && canTurnItems(place.list);
+}
+// Closes a note's page and then gives the note a checkbox.
+function turnOpenNote() {
+  turnNoteAfterClose = true;
+  if (!activeNote?.close()) turnNoteAfterClose = false;
 }
 
 // Turns an item whose page just closed, once its card is back on the board.
@@ -5623,9 +5627,7 @@ function refreshCardImages(taskId, item, waiting = 0) {
   if (chip) chip.insertAdjacentHTML('beforebegin', strip);
   else text.insertAdjacentHTML('beforeend', strip);
   if (card.classList.contains('task-editing')) {
-    const addButton = card.querySelector('.task-edit-tools > .image-field-add')
-      ?? (card.nextElementSibling?.matches('.task-inline-subtasks:not([inert])') || card.classList.contains('task-edit-panel')
-        ? card.parentElement?.querySelector('.task-inline-subtasks:not([inert]) .task-edit-tools > .image-field-add') : null);
+    const addButton = card.querySelector('.task-edit-tools > .image-field-add');
     if (addButton) addButton.hidden = (item?.images?.length ?? 0) + waiting >= MAX_IMAGES_PER_ITEM;
   }
 }
@@ -6691,8 +6693,7 @@ document.addEventListener('click', event => {
       }
       if (trigger?.closest('#note-screen')) {
         closeMenu(false);
-        turnNoteAfterClose = true;
-        if (!activeNote?.close()) turnNoteAfterClose = false;
+        turnOpenNote();
         break;
       }
       const card = trigger && taskMenuCard(trigger);

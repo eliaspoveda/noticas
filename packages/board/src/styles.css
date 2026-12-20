@@ -1905,10 +1905,8 @@ body.category-manager-open #desktop-category-manage,
 .task-drag-ghost { --task-landing:160ms cubic-bezier(.25,0,.3,1) }
 .task-drag-ghost.mouse-drag.task-drag-reach-start::before { top:calc(-1 * var(--space-2)) }
 .task-drag-ghost.mouse-drag.task-drag-reach-end::before { bottom:calc(-1 * var(--space-2)) }
-@media (hover:hover) and (not (any-pointer:coarse)) {
-  .task-drag-ghost.mouse-drag.drag-ghost-settling .task-title>.icon-button {
-    opacity:var(--task-drag-hover-opacity,1); transition:opacity var(--duration-quick) var(--ease)
-  }
+:where(.menus-on-hover) .task-drag-ghost.mouse-drag.drag-ghost-settling .task-title>.icon-button {
+  opacity:var(--task-drag-hover-opacity,1); transition:opacity var(--duration-quick) var(--ease)
 }
 .task-drag-group {
   display:flex; flex-direction:column;
@@ -2170,26 +2168,26 @@ body.category-manager-open #desktop-category-manage,
   /* Start from zero opacity when the drag preview disappears. */
   visibility:hidden; opacity:0; transition:none
 }
-@media (hover:hover) and (not (any-pointer:coarse)) {
-  .task-title>.icon-button {
-    transition:background var(--duration-fast),box-shadow var(--duration-fast),color var(--duration-fast),opacity var(--hover-highlight-transition)
-  }
-  /* A row's buttons show and hide with its hover highlight, at once, so passing quickly over rows leaves no trail. */
-  :where(.mouse-hover) .task:not(.task-editing,.task-menu-open,.task-delete-held) .task-title>.icon-button {
-    transition:background var(--duration-fast),box-shadow var(--duration-fast),color var(--duration-fast)
-  }
-  :where(body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
-    .task-title>.icon-button:not([aria-expanded="true"]) { opacity:0; pointer-events:none }
-  :where(body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
-    .task:is(:hover,.task-editing,.task-menu-open,.task-delete-held) .task-title>.icon-button,
-  :where(:root:not(.pointer-focus) body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
-    .task:focus-within .task-title>.icon-button { opacity:1; pointer-events:auto }
-  :where(.mouse-hover :is(.scrolling,.layout-settling)) .task:not(.task-editing):hover:not(:focus-within)
-    .task-title>.icon-button:not([aria-expanded="true"]) { opacity:0; pointer-events:none }
-  /* Under the landing card, the row's buttons already show as the card's do, so they don't fade again once it's gone. */
-  :where(body.has-task-drag-ghost) .task.task-drop-placeholder .task-title>.icon-button { opacity:0; transition:none }
-  :where(body.has-task-drag-ghost) .task.task-drop-placeholder:hover .task-title>.icon-button { opacity:1 }
+/* A task's menu button hides until its row is hovered or focused while a mouse is in use, and always shows for touch,
+   which can't hover. mouse-hover.js sets `menus-on-hover`, since a touchscreen laptop has both. */
+:where(.menus-on-hover) .task-title>.icon-button {
+  transition:background var(--duration-fast),box-shadow var(--duration-fast),color var(--duration-fast),opacity var(--hover-highlight-transition)
 }
+/* A row's buttons show and hide with its hover highlight, at once, so passing quickly over rows leaves no trail. */
+:where(.menus-on-hover.mouse-hover) .task:not(.task-editing,.task-menu-open,.task-delete-held) .task-title>.icon-button {
+  transition:background var(--duration-fast),box-shadow var(--duration-fast),color var(--duration-fast)
+}
+:where(.menus-on-hover body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
+  .task-title>.icon-button:not([aria-expanded="true"]) { opacity:0; pointer-events:none }
+:where(.menus-on-hover body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
+  .task:is(:hover,.task-editing,.task-menu-open,.task-delete-held) .task-title>.icon-button,
+:where(.menus-on-hover:not(.pointer-focus) body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
+  .task:focus-within .task-title>.icon-button { opacity:1; pointer-events:auto }
+:where(.menus-on-hover.mouse-hover :is(.scrolling,.layout-settling)) .task:not(.task-editing):hover:not(:focus-within)
+  .task-title>.icon-button:not([aria-expanded="true"]) { opacity:0; pointer-events:none }
+/* Under the landing card, the row's buttons already show as the card's do, so they don't fade again once it's gone. */
+:where(.menus-on-hover body.has-task-drag-ghost) .task.task-drop-placeholder .task-title>.icon-button { opacity:0; transition:none }
+:where(.menus-on-hover body.has-task-drag-ghost) .task.task-drop-placeholder:hover .task-title>.icon-button { opacity:1 }
 @media (hover:none), (any-pointer:coarse) {
   .task-title { --task-menu-size:44px }
 }

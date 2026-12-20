@@ -465,7 +465,7 @@ async function fixture(initialWorkspace = exampleWorkspace(), options = {}) {
   const savedKey = options.syncKey ?? STORAGE_KEY;
   options.setupAccount?.(account);
   Object.assign(globalThis, {
-    document: doc, window: win, matchMedia: query => ({ matches: query.includes('prefers-reduced-motion') }), requestAnimationFrame: () => 0,
+    document: doc, window: win, matchMedia: query => ({ matches: query.includes('prefers-reduced-motion'), addEventListener() {} }), requestAnimationFrame: () => 0,
     MutationObserver: class { observe() {} disconnect() {} },
     Element: MockElement,
     HTMLInputElement: MockInput,

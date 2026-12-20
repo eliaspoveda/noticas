@@ -83,6 +83,7 @@ import { createBannerMotion, pulseBanner, slideOut } from './banner-motion.js';
 import { changes } from './changelog.js';
 import { changesHTML, markChangesSeen, unseenChanges } from './whats-new.js';
 import { ease, easeMove, prefersReducedMotion } from './motion.js';
+import { watchPointerTypes } from './mouse-hover.js';
 
 const android = isAndroid ? await import('./android-platform.js') : null;
 
@@ -238,6 +239,7 @@ let overlayHistoryTimer;
 // The lists whose Completed section is open, each with how many completed tasks it shows.
 const expandedCompleted = new Map();
 const narrow = matchMedia(phoneLayout);
+watchPointerTypes();
 // Phones add tasks from one floating button for the list on screen instead of each list's header.
 const addTaskSelector = (listId, note = false) => narrow.matches ? (note ? '.add-note-fab' : '.add-task-fab:not(.add-note-fab)')
   : `[data-list="${listId}"] ${note ? '.note-add-button' : '.task-add-button:not(.note-add-button)'}`;

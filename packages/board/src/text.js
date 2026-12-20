@@ -3,8 +3,8 @@ import { icon } from './icons.js';
 
 // English copy lives here so another locale can be added without changing the data model.
 export const copy = {
-  newCategory: 'New category', addList: 'Add list', newList: 'New list', defaultCategory: 'Inbox', defaultList: 'My list', listName: 'List name', addTask: 'Add task',
-  addNote: 'Add note', addToList: 'Add to this list', deleteNote: 'Delete note', noteTitle: 'Title', noteText: 'Description',
+  newCategory: 'New category', addList: 'Add list', newList: 'New list', defaultCategory: 'Inbox', defaultList: 'My list', listName: 'List name', addItem: 'Add', addItemLabel: 'Add task or note', itemKind: 'Item type',
+  addNote: 'Add note', deleteNote: 'Delete note', noteTitle: 'Title', noteText: 'Description',
   kindTask: 'Task', kindNote: 'Note', createList: 'Create list', completedRestored: 'Completed tasks put back.', turnIntoNote: 'Turn into note', turnIntoTask: 'Turn into task',
   noteAdded: 'Note added.', noteSaved: 'Note saved.', noteDiscarded: 'Empty note discarded.',
   scrollLists: 'Scroll lists', scrollTasks: 'Scroll tasks', previousList: 'Previous list', nextList: 'Next list',
@@ -119,7 +119,7 @@ export const copy = {
   workspaceUpdatedInAnotherTab: 'This tab is out of date',
   unsavedTabChanges: 'Your workspace changed in another tab. Reload to keep working. Edits made here won’t be saved.',
   reloadWorkspace: 'Reload', reloadToEdit: 'This tab is out of date. Reload it to make changes.', retrySave: 'Try saving again',
-  create: 'Create', save: 'Save changes', saveTask: 'Save', newTask: 'New task', cancel: 'Cancel', done: 'Done', renameCategory: 'Edit category',
+  create: 'Create', save: 'Save changes', saveTask: 'Save', newTask: 'New task', newNote: 'New note', cancel: 'Cancel', done: 'Done', renameCategory: 'Edit category',
   categoryName: 'Category name', titlePlaceholder: 'Title', details: 'Details', description: 'Description', addDescription: 'Add description', links: 'Links',
   inlineHelp: 'Edit in place. Press Control+Enter or Escape, or click away, to save, or Enter in a title. Enter in a description starts a new line.',
   taskMoveHelp: 'Press Space or Enter to pick up this task. Use Up or Down to reorder and Left or Right to change lists. Use Shift and Left or Right to change indentation. Press Enter to place or Escape to cancel.',

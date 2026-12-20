@@ -11,8 +11,8 @@ import { ensureAccountKeyPairs, readRecoveryEnvelope } from './account-keys.js';
 import { accountDeleteSharedHTML, categoryDeleteOnlyHTML, categoryDeleteSharedHTML, categoryDeletedHTML, categoryHandOverScope, categoryInviteAnswer, categoryLeaveHTML, categoryListDeleteHTML, clashReviewHTML, listDeleteOwnedHTML, listLeaveHTML, shareCategoryDialogHTML, shareDeleteHTML, shareDialogHTML, shareRemoveHTML, sharingError } from './sharing.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
-  button, iconButton, compactDialogHTML, taskHTML, taskDraftHTML, taskToggleLabel, workspaceHTML, listHTML, completedCards, COMPLETED_BATCH,
-  categoryPanelHTML, firstTaskHint, noteHTML, resizeTaskInput, showTaskTitleRequired,
+  attachKindToggle, button, iconButton, compactDialogHTML, showDraftKind, taskHTML, taskDraftHTML, taskToggleLabel, workspaceHTML, listHTML, completedCards, COMPLETED_BATCH,
+  categoryPanelHTML, firstTaskHint, resizeTaskInput, showTaskTitleRequired,
   storageWarningHTML, reorderHandleHTML, watchUntitledDraftUnload, workspaceLimitHTML, categoryIconHTML,
 } from './view.js';
 import { icon } from './icons.js';
@@ -47,7 +47,7 @@ import {
   animateSavedTaskDraft, animateTaskRows, captureListTabs, collapseInlinePanel, inlineDetailsLayout, listFadeDuration,
   listSlideTiming, reduce, slideListTabs, taskDeleteAfterPage, taskDeleteFade, taskDeleteGap, taskDeleteSlide, taskMoveTiming,
 } from './board-motion.js';
-import { captureNoteCard, captureNoteField, glideNoteIntoCard, glideNoteIntoField } from './note-motion.js';
+import { captureNoteCard, captureNoteField, glideNoteIntoCard, glideNoteIntoField, glideTextAcross } from './note-motion.js';
 import { captureConvertingCard, conversionTiming, morphConvertedCard } from './conversion-motion.js';
 import { workspaceChanges } from './sync-changes.js';
 import { animateSyncChanges, captureSyncLayout } from './sync-motion.js';
@@ -240,9 +240,8 @@ let overlayHistoryTimer;
 const expandedCompleted = new Map();
 const narrow = matchMedia(phoneLayout);
 watchPointerTypes();
-// Phones add tasks from one floating button for the list on screen instead of each list's header.
-const addTaskSelector = (listId, note = false) => narrow.matches ? (note ? '.add-note-fab' : '.add-task-fab:not(.add-note-fab)')
-  : `[data-list="${listId}"] ${note ? '.note-add-button' : '.task-add-button:not(.note-add-button)'}`;
+// Phones add from one floating button for the list on screen instead of each list's header.
+const addTaskSelector = listId => narrow.matches ? '.add-task-fab' : `[data-list="${listId}"] .task-add-button`;
 // Phones also show List options beside the list tabs, for the list on screen, instead of a header row in each list.
 const listMenuSelector = listId => narrow.matches ? '.list-navigation>[data-action="list.menu"]'
   : `[data-list="${listId}"] [data-action="list.menu"]`;
@@ -3757,6 +3756,8 @@ function followOpeningDraft(draft, card, open) {
   };
   requestAnimationFrame(follow);
 }
+// A new task or note, typed into a draft in the list. It starts as the kind last added, and its switch makes it the
+// other, keeping what was typed: a note hides the subtasks and reminder, which wait in case it becomes a task again.
 // `after` is the task Enter just saved: the next one opens below it, so a run of tasks reads top to bottom, as typed,
 // at the top of the list. A sorted list places each task by its order instead, so its new task opens at the top.
 function addTask(listId, { after = '' } = {}) {
@@ -3770,7 +3771,7 @@ function addTask(listId, { after = '' } = {}) {
   let anchor = after && !isSortedList(list) ? activeTasks.querySelector(`:scope>[data-task="${after}"]`) : null;
   while (anchor?.nextElementSibling?.matches(`[data-parent-task="${after}"]`)) anchor = anchor.nextElementSibling;
   if (anchor) anchor.insertAdjacentHTML('afterend', taskDraftHTML());
-  // Reopen a collapsing draft in place when Add task is clicked again.
+  // Reopen a collapsing draft in place when Add is clicked again.
   // A row still ticking off is inert too, but it isn't a draft.
   else if (!activeTasks.firstElementChild?.matches('.task-draft[inert]')) activeTasks.insertAdjacentHTML('afterbegin', taskDraftHTML());
   const draft = anchor ? anchor.nextElementSibling : activeTasks.firstElementChild;
@@ -3785,6 +3786,8 @@ function addTask(listId, { after = '' } = {}) {
   const imageButton = draft.querySelector('.image-field-add');
   const imageStrip = draft.querySelector('.task-draft-images');
   const imageError = draft.querySelector('.image-field-error');
+  const kindToggle = draft.querySelector('.task-kind-toggle');
+  let noteDraft = !after && lastKind(ADD_KIND) === 'note';
   let reminder = null;
   // Images picked for the new task are kept on this device and saved with it.
   let pictures = [];
@@ -3792,77 +3795,95 @@ function addTask(listId, { after = '' } = {}) {
   // Once Noticas refuses the new task, leaving it asks whether to discard it; Enter tries again.
   let refused = false, savedDraft = false;
   renderReminderButton(reminderButton, reminder, reminderClear);
+  const showKind = () => {
+    draft.classList.toggle('is-note', noteDraft);
+    draftCard.setAttribute('aria-label', noteDraft ? t.newNote : t.newTask);
+    titleInput.required = !noteDraft;
+    showDraftKind(kindToggle, noteDraft, savedDraft);
+  };
+  // What would be saved now. A note needs no title, and one with only pictures needs no words.
+  const draftFields = () => {
+    const details = detailsInput.value.trim();
+    if (noteDraft) return { title: titleInput.value.trim(), details, subtasks: [], reminder: null };
+    return { title: newTaskTitle(titleInput.value, pictures.length > 0), details, subtasks: readSubtasks(), reminder };
+  };
+  const canSave = ({ title, details }) => Boolean(title || (noteDraft && (details || pictures.length)));
+  function addDraft({ title, details, subtasks, reminder: at }) {
+    const kind = noteDraft ? 'note' : 'task';
+    const added = noteDraft ? { kind, title, details } : { title, details, subtasks, ...(at ? { reminder: at } : {}) };
+    if (!dispatch({ type: 'task.add', categoryId, listId, id, ...added, ...(pictures.length ? { images: pictures } : {}), ...placement() },
+      { render: false, message: noteDraft ? t.noteAdded : 'Task added.' })) return false;
+    rememberKind(ADD_KIND, kind);
+    return true;
+  }
+  // The draft was saved while something kept it open, and may have been typed in since.
+  function updateDraft(saved, { title, details, subtasks }) {
+    if (title === saved.title && details === saved.details && !subtasks.length) return true;
+    const added = noteDraft ? {} : { subtasks: subtasks.map(fields => ({ ...fields, id: uid() })), subtaskParentId: id };
+    return dispatch({ type: 'task.edit', categoryId, listId, taskId: id, title, details, ...added },
+      { render: false, message: noteDraft ? t.noteSaved : 'Task updated.' });
+  }
   function finish({ cancel = false, focus = false, submit = false, escape = false, flush = false } = {}) {
     if (activeInlineEdit !== finish) return;
     // Choosing a reminder or images moves focus away; the draft stays open until that's done.
     const keepingOpen = reminderPickerOpen() || pickingImages || imageViewerOpen();
     if (!flush && keepingOpen) return;
+    const findSaved = () => (savedDraft ? current()?.lists.find(list => list.id === listId)?.tasks.find(task => task.id === id) : null);
     if (flush && keepingOpen) {
-      const title = newTaskTitle(titleInput.value, pictures.length > 0), details = detailsInput.value.trim();
-      const subtasks = cancel ? [] : readSubtasks();
-      if (!cancel && !refused && title) {
-        if (!savedDraft) {
-          if (!dispatch({ type: 'task.add', categoryId, listId, id, title, details, subtasks, ...(reminder ? { reminder } : {}),
-            ...(pictures.length ? { images: pictures } : {}), ...placement() }, { render: false, message: 'Task added.' })) {
-            refused = true;
-            return false;
-          }
-          savedDraft = true;
-          readSubtasks.clear();
-        } else {
-          const existingTask = current()?.lists.find(list => list.id === listId)?.tasks.find(task => task.id === id);
-          if (existingTask && (title !== existingTask.title || details !== existingTask.details || subtasks.length)) {
-            const newSubtasks = subtasks.map(fields => ({ ...fields, id: uid() }));
-            if (!dispatch({ type: 'task.edit', categoryId, listId, taskId: id, title, details, subtasks: newSubtasks, subtaskParentId: id },
-              { render: false, message: 'Task updated.' })) {
-              refused = true;
-              return false;
-            }
-            readSubtasks.clear();
-          }
+      const fields = draftFields();
+      if (!cancel && !refused && canSave(fields)) {
+        const saved = findSaved();
+        if (savedDraft ? saved && !updateDraft(saved, fields) : !addDraft(fields)) {
+          refused = true;
+          return false;
         }
+        savedDraft = true;
+        showKind();
+        readSubtasks.clear();
       }
       return false;
     }
     if (draftDiscardOpen()) return false;
-    const title = newTaskTitle(titleInput.value, pictures.length > 0), details = detailsInput.value.trim();
-    const subtasks = cancel ? [] : readSubtasks();
+    const fields = draftFields(), { title, details, subtasks } = fields;
     // Escape on an untitled draft closes it, as there is nothing to save without a title, and so does Enter on one
     // left empty: that ends a run of tasks added one after another.
-    const empty = !title && !details && !subtasks.length && !reminder;
-    if (!cancel && !escape && !title && !(submit && empty) && (submit || details || subtasks.length)) {
+    const empty = !title && !details && !subtasks.length && !fields.reminder;
+    if (!noteDraft && !cancel && !escape && !title && !(submit && empty) && (submit || details || subtasks.length)) {
       showTaskTitleRequired(titleInput, announce);
       return false;
     }
-    const existingSaved = savedDraft ? current()?.lists.find(list => list.id === listId)?.tasks.find(task => task.id === id) : null;
-    const saveDraft = !cancel && Boolean(title);
+    const existingSaved = findSaved();
+    const saveDraft = !cancel && canSave(fields);
     if (saveDraft && refused && !submit) {
       askToDiscardDraft(events, {
-        title: t.discardTaskTitle, discard: () => finish({ cancel: true, focus: true }), keep: () => titleInput.focus({ preventScroll: true }),
+        title: noteDraft ? t.discardNoteTitle : t.discardTaskTitle, discard: () => finish({ cancel: true, focus: true }),
+        keep: () => titleInput.focus({ preventScroll: true }),
       });
       return false;
     }
-    if (saveDraft) {
-      if (!savedDraft) {
-        if (!dispatch({ type: 'task.add', categoryId, listId, id, title, details, subtasks, ...(reminder ? { reminder } : {}),
-          ...(pictures.length ? { images: pictures } : {}), ...placement() }, { render: false, message: 'Task added.' })) {
-          refused = true;
-          return false;
-        }
-      } else if (existingSaved && (title !== existingSaved.title || details !== existingSaved.details || subtasks.length)) {
-        const newSubtasks = subtasks.map(fields => ({ ...fields, id: uid() }));
-        if (!dispatch({ type: 'task.edit', categoryId, listId, taskId: id, title, details, subtasks: newSubtasks, subtaskParentId: id },
-          { render: false, message: 'Task updated.' })) {
-          refused = true;
-          return false;
-        }
-      }
+    if (saveDraft && (savedDraft ? existingSaved && !updateDraft(existingSaved, fields) : !addDraft(fields))) {
+      refused = true;
+      return false;
     }
     if (saveDraft) { pulse('confirm'); playSound('add'); }
     activeInlineEdit = null;
     taskDraftImages = null;
     events.abort();
-    if (saveDraft || existingSaved) {
+    if (noteDraft && (saveDraft || existingSaved)) {
+      const fieldText = captureNoteField(draftCard, detailsInput.parentElement, detailsInput);
+      const textLeft = fieldText && detailsInput.getBoundingClientRect().left;
+      renderApp(null, { listIds: [listId] });
+      const saved = app.querySelector(`[data-task="${CSS.escape(id)}"]`);
+      glideNoteIntoCard(saved, fieldText);
+      if (saved) {
+        // Its mark goes, and the words move into the card's own margin.
+        if (fieldText) glideTextAcross(saved, textLeft);
+        revealTask(saved);
+        markAddedTasks([id], { saved: true });
+        if (escape) focusQuietly(saved);
+        else if (focus || submit) saved.focus({ preventScroll: true });
+      }
+    } else if (saveDraft || existingSaved) {
       const { tasks } = current().lists.find(list => list.id === listId);
       const task = tasks.find(added => added.id === id);
       const children = tasks.filter(child => child.parentId === id);
@@ -3908,8 +3929,14 @@ function addTask(listId, { after = '' } = {}) {
   }
   activeInlineEdit = finish;
   draftCard.classList.add('task-editing', 'task-edit-panel');
+  showKind();
   const inputs = [titleInput, detailsInput];
-  const events = watchInlineEdit(inputs, finish);
+  const events = watchInlineEdit(inputs, finish, () => {
+    // A note's title moves on to its text, where Enter starts new lines.
+    if (!noteDraft || document.activeElement !== titleInput) return false;
+    focusSubtaskInput(detailsInput, { preventScroll: true });
+    return true;
+  });
   attachBullets(detailsInput, events.signal);
   titleInput.removeAttribute('aria-invalid');
   titleInput.addEventListener('input', () => {
@@ -4070,6 +4097,16 @@ function addTask(listId, { after = '' } = {}) {
       },
     });
   }, { signal: events.signal });
+  attachKindToggle(kindToggle, (note, keyboard) => {
+    if (note === noteDraft || activeInlineEdit !== finish) return;
+    noteDraft = note;
+    titleInput.removeAttribute('aria-invalid');
+    showKind();
+    updateUnloadGuard?.();
+    // The caret stays where it is, unless that was in a subtask, which a note hides.
+    if (!keyboard) (inputs.includes(lastField) ? lastField : detailsInput).focus({ preventScroll: true });
+  }, events.signal);
+  events.addControl(kindToggle);
   events.addControl(imageStrip);
   events.addControl(imageButton);
   imageButton.addEventListener('keydown', event => {
@@ -4081,9 +4118,9 @@ function addTask(listId, { after = '' } = {}) {
   imageButton.addEventListener('blur', () => setTimeout(() => {
     if (!pickingImages && !imageViewerOpen() && !draft.contains(document.activeElement)) finish();
   }, 0), { signal: events.signal });
-  // One with a picture can be saved without a title, so it needs no warning.
+  // A note, or one with a picture, can be saved without a title, so it needs no warning.
   updateUnloadGuard = watchUntitledDraftUnload(draft, titleInput,
-    () => !pictures.length && (detailsInput.value.trim() || readSubtasks().length || reminder), events.signal);
+    () => !noteDraft && !pictures.length && (detailsInput.value.trim() || readSubtasks().length || reminder), events.signal);
   // Measure the collapsed layout before starting the first transition.
   if (!reduce.matches) draft.getBoundingClientRect();
   draft.inert = false;
@@ -4094,7 +4131,7 @@ function addTask(listId, { after = '' } = {}) {
   draftCard.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
   if (anchor) followOpeningDraft(draft, draftCard, () => activeInlineEdit === finish);
   // The open card is highlighted, so its title needs no focus ring as well, after Enter saved the last task included.
-  focusSubtaskInput(titleInput, { preventScroll: true });
+  focusSubtaskInput(noteDraft ? detailsInput : titleInput, { preventScroll: true });
 }
 // Copies a category's tab before it is deleted. The returned function shows the copy where the tab was and fades it
 // out, so the tab doesn't vanish in one frame while the others slide over its place. The copy sits above the page,
@@ -5000,7 +5037,7 @@ function trackTaskHistory(taskId) {
   window.history[method]({ ...entry, noticasTask: taskId }, '');
 }
 
-// A new task opens from an Add task button, or prefilled from text shared to Noticas.
+// A new item opens from an Add button, or prefilled from text shared to Noticas.
 function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = false } = {}) {
   // A saved task's page shows a frame after it is opened, so one being opened counts as open.
   if ((!card && !addButton && !prefill) || taskScreen.open || activeTaskScreen) return false;
@@ -5015,8 +5052,8 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
   let list = category?.lists.find(list => list.id === requestedListId) ?? (prefill ? category?.lists[0] : undefined);
   // With no list yet, a shared task offers a default one that is only created when the task is saved.
   let pendingList = null;
-  // Add note opens the sheet for a new note. A saved note opens on its own page instead.
-  const noteDraft = addButton?.dataset.kind === 'note' || prefill?.kind === 'note';
+  // A new item starts as the kind last added, or last shared. A saved note opens on its own page instead.
+  const noteDraft = isNew && (prefill ? prefill.kind : lastKind(ADD_KIND)) === 'note';
   if (card && isNote(list?.tasks.find(item => item.id === card.dataset.task))) return false;
   if (!list && prefill) list = pendingList = { id: uid(), name: t.defaultList, tasks: [] };
   if (!list) return false;
@@ -5047,7 +5084,7 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
     // A task can be added or moved to a list in another category; its sheet lists every category in the workspace's order.
     listGroups: !pendingList ? destinationListGroups(categoryId, activeListId)
       .map(({ id, name, lists }) => ({ id, name, lists })) : null,
-    reminderHint: reminderHint(), onReminderSet: reminderSaved, note: noteDraft, chooseKind: Boolean(prefill), library: images, addImages: prefill?.images,
+    reminderHint: reminderHint(), onReminderSet: reminderSaved, note: noteDraft, library: images, addImages: prefill?.images,
     card: () => (categoryId === state.selectedId ? app.querySelector(`[data-task="${CSS.escape(taskId)}"]`) : null),
     place: () => positionFullScreenDialog(taskScreen),
     create: isNew && ((destination, fields) => {
@@ -5059,6 +5096,7 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
       addedNote = asNote;
       if (!dispatch({ type: 'task.add', categoryId, listId: destination.id, id, ...added },
         { render: false, message: asNote ? t.noteAdded : 'Task added.' })) return false;
+      if (!prefill) rememberKind(ADD_KIND, asNote ? 'note' : 'task');
       // What another app sent into a shared list is now everyone's on it.
       if (prefill && destination.sharedId) toasts.show({ message: p.addedToShared(destination.name), wrap: true, timed: true });
       // The sound and haptic answer the Save tap at once; waiting for the sheet to slide away and the task to pop
@@ -5147,7 +5185,7 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
           revealTask(restored);
           markAddedTasks([addedId], { saved: true });
         }
-        (addButton?.isConnected ? addButton : app.querySelector(addTaskSelector(restored?.dataset.listId ?? listId, noteDraft)))
+        (addButton?.isConnected ? addButton : app.querySelector(addTaskSelector(restored?.dataset.listId ?? listId)))
           ?.focus({ preventScroll: true });
       } else restored?.querySelector(taskOpenSelector())?.focus({ preventScroll: true });
       if (!android && !historyBackPending) {
@@ -5211,39 +5249,29 @@ function noteInput(name, value, label, limit) {
 
 let editedNoteField = () => null;
 
-// A note's title and text become fields in its card, or in a new card at the top of the list from Add note. Leaving
-// them saves the note, as the note editor does when it closes: an emptied note is deleted, with Undo, and a new one
-// left empty is dropped. Enter in the title moves on to the text, where it starts a new line; Escape saves.
-function editNoteInline({ card, listId: newListId, atTitle = false }) {
+// A saved note's title and text become fields in its card. Leaving them saves the note, as the note editor does when it
+// closes: an emptied note is deleted, with Undo. A new note is typed into addTask's draft. Enter in the title moves on to the text, where it starts a new line; Escape saves.
+function editNoteInline({ card, atTitle = false }) {
   if (activeNote || taskScreen.open) return false;
   activeInlineEdit?.();
   if (activeInlineEdit) return false;
   closeMenu(false);
   // A click on this note that also ended the edit of another has redrawn the list under it: open the card that
   // took its place.
-  if (card && !card.isConnected) {
+  if (!card.isConnected) {
     card = app.querySelector(`[data-task="${CSS.escape(card.dataset.task)}"]`);
     if (!card) return false;
   }
   const categoryId = state.selectedId;
-  const listId = card?.dataset.listId ?? newListId;
+  const listId = card.dataset.listId;
   const findList = () => state.categories.find(c => c.id === categoryId)?.lists.find(list => list.id === listId);
-  const existing = card ? findList()?.tasks.find(item => item.id === card.dataset.task) : null;
-  if (!findList() || (card && !existing)) return false;
-  const id = existing?.id ?? uid();
-  // A new note opens at the top of the list and grows into place, moving the notes below down, like a new task.
-  let draft = null;
-  if (!card) {
-    const notes = app.querySelector(`[data-list="${CSS.escape(listId)}"] .task-list`);
-    if (!notes) return false;
-    notes.insertAdjacentHTML('afterbegin', `<div class="task-draft note-draft" inert>${noteHTML({ id, title: '', details: '' }, listId)}</div>`);
-    draft = notes.firstElementChild;
-    card = draft.firstElementChild;
-  }
-  const cardText = existing ? captureNoteCard(card) : null;
-  const titleInput = noteInput('title', existing?.title ?? '', t.noteTitle, TITLE_LIMIT);
+  const existing = findList()?.tasks.find(item => item.id === card.dataset.task);
+  if (!existing) return false;
+  const { id } = existing;
+  const cardText = captureNoteCard(card);
+  const titleInput = noteInput('title', existing.title, t.noteTitle, TITLE_LIMIT);
   // Lines written as Markdown lists show as bullets here too, as on the card; left untouched, the note isn't saved again.
-  const shownDetails = showBullets(existing?.details ?? '');
+  const shownDetails = showBullets(existing.details);
   const detailsInput = noteInput('details', shownDetails, t.addDescription, 10000);
   detailsInput.setAttribute('aria-label', t.description);
   detailsInput.setAttribute('data-multiline', '');
@@ -5260,7 +5288,7 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
   tools.innerHTML = imageAddHTML;
   card.querySelector('.task-text').replaceChildren(titleField, detailsField, ...(strip ? [strip] : []), tools);
   card.classList.add('task-editing', 'note-editing');
-  if (existing?.images?.length) refreshCardImages(id, existing);
+  if (existing.images?.length) refreshCardImages(id, existing);
   const imageButton = /** @type {HTMLButtonElement} */ (tools.firstElementChild);
   const showImageButton = () => {
     imageButton.hidden = (findList()?.tasks.find(item => item.id === id)?.images?.length ?? 0) >= MAX_IMAGES_PER_ITEM;
@@ -5276,7 +5304,7 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
     const keepingOpen = pickingImages || imageViewerOpen();
     if (!flush && keepingOpen) return;
     const title = titleInput.value.trim(), details = detailsInput.value.trim();
-    // A picture pasted into a new note has already saved it. A note with images is kept without words.
+    // A note with images is kept without words. One deleted meanwhile, as on another device, is added again.
     const latest = findList()?.tasks.find(item => item.id === id);
     const empty = !title && !details && !latest?.images?.length;
     const changed = !discarded && !empty && (!latest || title !== latest.title || (details !== latest.details && details !== showBullets(latest.details)));
@@ -5294,7 +5322,7 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
     if (changed && refused) {
       askToDiscardDraft(events, {
         title: latest ? t.discardTitle : t.discardNoteTitle,
-        // Put back what the note held, or nothing for a new one, and close it as if nothing was typed.
+        // Put back what the note held, or nothing for one deleted meanwhile, and close it as if nothing was typed.
         discard: () => {
           discarded = true;
           titleInput.value = latest?.title ?? '';
@@ -5321,24 +5349,11 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
     // Measured with the tools still under the fields, so the space they leave closes up instead of going at once.
     const fieldText = empty ? null : captureNoteField(card, detailsField, detailsInput);
     tools.remove();
-    // A new note left empty folds away, and the notes below move back up.
-    if (draft && empty) {
-      card.classList.remove('task-editing');
-      collapseInlinePanel(draft, () => draft.remove());
-      if (escape) focusQuietly(app.querySelector(addTaskSelector(listId, true)));
-      return;
-    }
     renderApp(null, { listIds: [listId] });
     const restored = app.querySelector(`[data-task="${CSS.escape(id)}"]`);
     glideNoteIntoCard(restored, fieldText);
     if (latest && empty) deleteTask(restored);
-    else if (restored && !existing) {
-      revealTask(restored);
-      markAddedTasks([id], { saved: true });
-      pulse('confirm');
-      playSound('add');
-    }
-    if (escape) focusQuietly(restored ?? app.querySelector(addTaskSelector(listId, true)));
+    if (escape) focusQuietly(restored ?? app.querySelector(addTaskSelector(listId)));
     sync?.wake();
   }
   activeInlineEdit = finish;
@@ -5347,7 +5362,7 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
     focusSubtaskInput(detailsInput, { preventScroll: true });
     return true;
   });
-  const input = existing && existing.title && (atTitle || !existing.details) ? titleInput : detailsInput;
+  const input = existing.title && (atTitle || !existing.details) ? titleInput : detailsInput;
   let lastField = input;
   editedNoteField = target => target === card ? lastField : null;
   for (const field of [titleInput, detailsInput]) field.addEventListener('focus', () => { lastField = field; }, { signal: events.signal });
@@ -5364,14 +5379,13 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
       focused.focus({ preventScroll: true });
     }
   }, { signal: events.signal });
-  // A new note is saved with its first picture, as when one is pasted into it.
   imageButton.addEventListener('click', async () => {
     const focused = lastField;
     pickingImages = true;
     const files = await pickImages();
     pickingImages = false;
     if (activeInlineEdit !== finish) return;
-    if (files.length) await addImagesToNoteDraft(card, files);
+    await addImagesTo(categoryId, listId, id, files);
     if (activeInlineEdit !== finish) return;
     showImageButton();
     focused.focus({ preventScroll: true });
@@ -5381,25 +5395,15 @@ function editNoteInline({ card, listId: newListId, atTitle = false }) {
     resizeTaskInput(field);
     field.addEventListener('input', () => resizeTaskInput(field), { signal: events.signal });
   }
-  if (draft) {
-    // Measure the collapsed layout before starting the first transition.
-    if (!reduce.matches) draft.getBoundingClientRect();
-    draft.inert = false;
-    const body = draft.closest('.list-body');
-    if (body) body.scrollTop = 0;
-    card.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-  } else {
-    revealTask(card);
-    glideNoteIntoField(card, titleField, detailsField, detailsInput, cardText);
-  }
-  // A note picks up where its text ends, and a new one starts in its text, which is all most notes need. One with
-  // only a title opens at its title, as does one whose title was clicked.
+  revealTask(card);
+  glideNoteIntoField(card, titleField, detailsField, detailsInput, cardText);
+  // A note picks up where its text ends. One with only a title opens at its title, as does one whose title was clicked.
   input.focus({ preventScroll: true });
   input.setSelectionRange(input.value.length, input.value.length);
   return true;
 }
 
-// A note opens in its own editor, from its card or from Add note. It is saved as the editor closes.
+// A note opens in its own editor, from its card. It is saved as the editor closes.
 function openNoteScreen({ card, listId: newListId }) {
   if (activeNote || taskScreen.open) return false;
   activeInlineEdit?.();
@@ -5468,7 +5472,7 @@ function openNoteScreen({ card, listId: newListId }) {
         revealTask(restored);
         markAddedTasks([id], { saved: true });
       } else if (!saved && !existing) announce(t.noteDiscarded);
-      const focus = remove ? null : restored?.querySelector('[data-action="note.open"]') ?? app.querySelector(addTaskSelector(listId, true));
+      const focus = remove ? null : restored?.querySelector('[data-action="note.open"]') ?? app.querySelector(addTaskSelector(listId));
       focus?.focus({ preventScroll: true });
       releaseOverlayHistory();
       sync?.wake();
@@ -5742,12 +5746,8 @@ document.addEventListener('paste', event => {
   if (!card) return;
   const draft = card.closest('.task-draft');
   event.preventDefault();
-  // A new task keeps its pictures until it's saved; a new note is saved with its first one.
-  if (draft && !card.classList.contains('note-editing')) {
-    taskDraftImages?.(files);
-    return;
-  }
-  if (draft) void addImagesToNoteDraft(card, files);
+  // A new item keeps its pictures until it's saved.
+  if (draft) taskDraftImages?.(files);
   else void addImagesTo(state.selectedId, card.dataset.listId, card.dataset.task, files);
 });
 
@@ -5849,7 +5849,7 @@ function showImageDropPlace(place, moving = false) {
   const notes = imageDropMakesNote(place);
   const label = notes ? t.dropNewNote : t.dropNewTask;
   if (!place.gap) {
-    const add = place.list.querySelector(notes ? '.note-add-button' : '.task-add-button:not(.note-add-button)');
+    const add = place.list.querySelector('.task-add-button');
     return markImageDrop(add?.getClientRects().length ? add : place.list, label);
   }
   markImageDrop(null);
@@ -6125,37 +6125,6 @@ async function addImageItem(listId, notes, files, position = {}) {
     { message: notes ? t.noteAdded : 'Task added.' })) {
     playSound('image');
     sync?.wake();
-  }
-}
-
-function addImagesToNoteDraft(card, files) {
-  const { listId, task: id } = card.dataset;
-  return queueItemImages(listId, id, async () => {
-    const categoryId = state.categories.find(cat => cat.lists.some(list => list.id === listId))?.id ?? state.selectedId;
-    if (findTask(listId, id)) {
-      await appendImagesTo(categoryId, listId, id, files);
-      return;
-    }
-    await addImagesToNewNote(card, categoryId, listId, id, files);
-  });
-}
-
-async function addImagesToNewNote(card, categoryId, listId, id, files) {
-  refreshCardImages(id, null, imagesToPrepare(files));
-  const result = await addImageFiles(images, files, [], (list, waiting) => refreshCardImages(id, { images: list }, waiting));
-  const latest = findTask(listId, id);
-  refreshCardImages(id, latest);
-  if (result.error) showActionError(result.error);
-  if (!result.added || !card.isConnected || !activeInlineEdit) return;
-  if (latest) {
-    saveAddedTaskImages(categoryId, listId, id, latest, result);
-    return;
-  }
-  const field = name => card.querySelector(`[name="${name}"]`)?.value.trim() ?? '';
-  if (dispatch({ type: 'task.add', kind: 'note', categoryId, listId, id, title: field('title'), details: field('details'), images: result.images },
-    { render: false, message: t.noteAdded })) {
-    refreshCardImages(id, findTask(listId, id));
-    playSound('image');
   }
 }
 
@@ -6595,9 +6564,7 @@ document.addEventListener('click', event => {
     case 'task.add': {
       toasts.dismissUndo();
       playSound('addOpen');
-      // Add note and Add task each add their own kind; on a phone the sheet asks, starting from the one pressed.
       if (isAndroid || narrow.matches) openTaskScreen(null, { addButton: target });
-      else if (id && target.dataset.kind === 'note') editNoteInline({ listId: id });
       else if (id) addTask(id);
       break;
     }
@@ -8405,13 +8372,13 @@ function showSharedTask(text, finishShare, { listId: pickedListId, images: files
   const destination = state.categories.find(category => category.lists.some(list => list.id === listId))
     ?? (current()?.lists.length ? current() : state.categories.find(category => category.lists.length));
   if (destination && destination.id !== state.selectedId) selectCategory(destination.id);
-  const prefill = { ...sharedTask(text), listId, images: files, kind: lastShareKind() };
+  const prefill = { ...sharedTask(text), listId, images: files, kind: lastKind(SHARE_KIND) };
   if (!openTaskScreen(null, {
     prefill,
     onClosed(added) {
       if (added) {
         rememberShareList(added.listId);
-        rememberShareKind(added.kind);
+        rememberKind(SHARE_KIND, added.kind === 'note' ? 'note' : 'task');
       }
       finishShare(added);
     },
@@ -8431,13 +8398,17 @@ function rememberShareList(listId) {
   try { storage.setItem('noticas.share-lists', JSON.stringify(recent)); } catch { /* Keep the previous order. */ }
   updateShareTargets(state);
 }
-function lastShareKind() {
+// The kind last saved, which the next new item starts as, on this device. What is shared from other apps keeps its own:
+// saving links as notes says nothing about what is typed here.
+const ADD_KIND = 'noticas.add-kind', SHARE_KIND = 'noticas.share-kind';
+function lastKind(key) {
   try {
-    return storage.getItem('noticas.share-kind') === 'note' ? 'note' : 'task';
+    return storage.getItem(key) === 'note' ? 'note' : 'task';
   } catch { return 'task'; }
 }
-function rememberShareKind(kind) {
-  try { storage.setItem('noticas.share-kind', kind === 'note' ? 'note' : 'task'); } catch { /* Keep the previous kind. */ }
+function rememberKind(key, kind) {
+  if (lastKind(key) === kind) return;
+  try { storage.setItem(key, kind); } catch { /* Keep the previous kind. */ }
 }
 function updateShareTargets(workspace) {
   if (!android) return;

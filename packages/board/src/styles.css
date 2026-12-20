@@ -80,7 +80,7 @@
   --list-inset:var(--space-2);
   --list-scrollbar-width:10px;
   --list-action-width:36px;
-  /* A list's Add task row: a finger's 44px, and the sidebar's 40px rows beside it with a mouse (below). */
+  /* A list's Add row: a finger's 44px, and the sidebar's 40px rows beside it with a mouse (below). */
   --list-add-row-height:44px;
   --list-menu-overhang:0px;
   font-family:var(--font);
@@ -145,7 +145,7 @@
   --accent-text:var(--theme-accent-text,var(--theme-accent));
   --red-text:var(--theme-red-text,var(--theme-red));
   --green-text:var(--theme-green-text,var(--theme-green));
-  /* What should stand out from the tasks, such as Add task. */
+  /* What should stand out from the tasks, such as Add. */
   --highlight:var(--accent-text);
   --primary-ink:var(--theme-background);
   --danger:var(--red-text);
@@ -1532,7 +1532,7 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
   /* The title only moves the list (renaming is in the list's menu), so the pointer says it can be picked up. */
   text-align:start; font:inherit; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:grab; user-select:none
 }
-/* The name starts over the plus on Add task / Add note and the checkboxes below: past the ring's offset in the circle
+/* The name starts over the plus on Add and the checkboxes below: past the ring's offset in the circle
    column and the inset of its .84-scaled box (the 1px row border and the letters' ~1px sidebearing cancel out). */
 .list-head h2 {
   flex:1; min-width:0; margin:0;
@@ -1595,20 +1595,20 @@ input.list-title-input[type="text"] {
    far above its bottom. A task row hidden while its parent is dragged still counts as one of its card's tasks, so the
    card keeps its size around it and the list doesn't change height when the parent is put back. */
 .task-list:has(>:is([data-task]:not([hidden]),[data-held-task],.task-draft,.task-drop-child)) { background:var(--surface) }
-.task-list:has(>:not(.note,.note-draft,[hidden]):nth-child(1 of :not([hidden]))) { padding-block-start:var(--space-2) }
-.task-list:has(>:not(.note,.note-draft,[hidden]):nth-last-child(1 of :not([hidden]))) { padding-block-end:var(--space-2) }
+.task-list:has(>:not(.note,[hidden]):nth-child(1 of :not([hidden]))) { padding-block-start:var(--space-2) }
+.task-list:has(>:not(.note,[hidden]):nth-last-child(1 of :not([hidden]))) { padding-block-end:var(--space-2) }
 /* Tasks after a note start a card a gap below it, the gap being the note's. */
-.task-list>:not(.note,.note-draft,[hidden]):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*)):not(:nth-child(1 of :not([hidden]))) { margin-block-start:calc(2 * var(--space-2)) }
-.list .task-list>:is(.note,.note-draft) {
+.task-list>:not(.note,[hidden]):not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*)):not(:nth-child(1 of :not([hidden]))) { margin-block-start:calc(2 * var(--space-2)) }
+.list .task-list>:is(.note) {
   --gap-above:0 0 transparent; --gap-below:0 0 transparent;
   box-shadow:var(--gap-above),var(--gap-below)
 }
-.list .task-list>:is(.note,.note-draft):not(:nth-child(1 of :not([hidden]))) {
+.list .task-list>:is(.note):not(:nth-child(1 of :not([hidden]))) {
   margin-block-start:var(--space-2); --gap-above:0 calc(-1 * var(--space-2)) var(--paper)
 }
 /* After tasks, a note leaves their card its padding before its gap. */
-.list .task-list>:is(.note,.note-draft):is(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*)) { margin-block-start:calc(2 * var(--space-2)) }
-.list .task-list>:is(.note,.note-draft):has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden])) { --gap-below:0 var(--space-2) var(--paper) }
+.list .task-list>:is(.note):is(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*)) { margin-block-start:calc(2 * var(--space-2)) }
+.list .task-list>:is(.note):has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden])) { --gap-below:0 var(--space-2) var(--paper) }
 .task-draft {
   display:grid; grid-template-rows:minmax(0,1fr); overflow:clip;
   transition:grid-template-rows var(--duration-medium) var(--ease),opacity var(--duration-fast) ease
@@ -1617,15 +1617,15 @@ input.list-title-input[type="text"] {
 .task-draft>.task { align-self:start }
 /* A new task's highlight reaches up to its card's top edge when first, and down to its bottom edge when last.
    The draft clips its task while it opens and closes, letting only the active edge reach show past it. */
-.task-list>.task-draft:not(.note-draft):is(:not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*)),:not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden])))) {
+.task-list>.task-draft:is(:not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*)),:not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden])))) {
   overflow:visible; clip-path:inset(var(--draft-clip-top,0) -1px var(--draft-clip-bottom,0))
 }
-.task-list>.task-draft:not(.note-draft):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*)) { --draft-clip-top:calc(-1 * var(--space-2)) }
-.task-list>.task-draft:not(.note-draft):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden]))):not([inert]) { --draft-clip-bottom:calc(-1 * var(--space-2)) }
-.task-list>.task-draft:not(.note-draft):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*))>.task>.task-highlight::before {
+.task-list>.task-draft:not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*)) { --draft-clip-top:calc(-1 * var(--space-2)) }
+.task-list>.task-draft:not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden]))):not([inert]) { --draft-clip-bottom:calc(-1 * var(--space-2)) }
+.task-list>.task-draft:not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*))>.task>.task-highlight::before {
   content:''; position:absolute; inset-inline:0; bottom:100%; height:calc(var(--space-2) + 1px); background:inherit; pointer-events:none
 }
-.task-list>.task-draft:not(.note-draft):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden])))>.task>.task-highlight::after {
+.task-list>.task-draft:not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden])))>.task>.task-highlight::after {
   content:''; position:absolute; inset-inline:0; top:100%; height:var(--space-2); background:inherit; pointer-events:none
 }
 /* The list scrolls up to a new task's draft before it opens. Scroll anchoring would then keep the first task in
@@ -1634,11 +1634,8 @@ input.list-title-input[type="text"] {
 /* While a new list is named on a board, Create list sits above where its first card will be. */
 .new-list-setup { display:flex; flex-direction:column; align-items:stretch; gap:var(--space-2-5); margin:0 0 var(--space-3) }
 .new-list-create { width:100%; min-height:32px; padding-block:0; padding-inline:var(--space-3); font-size:var(--text-sm) }
-/* Until the new list is named, it offers no Add task or Add note. */
+/* Until the new list is named, it offers no Add. */
 .list:has(.new-list-setup) .list-head>.task-add-button { display:none }
-/* Phones add from one button, whose sheet asks whether it is a task or a note; wider screens show Add note beside
-   Add task. */
-.list-head>.note-add-button { display:none }
 .list-head {
   --task-highlight-inset:var(--space-1-5);
   --task-highlight-block-padding:var(--space-2);
@@ -1698,20 +1695,20 @@ body.category-manager-open #desktop-category-manage,
 /* The first open task's highlight reaches up to its card's top edge, and the last open or completed task's down to
    its card's bottom edge, across the card's padding. The reach is drawn beside the highlight, which keeps the row's
    own size, because a dropped task lands on its highlight's box. */
-.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*))>.task-highlight::before,
-:is(.task-list>.task:not(.note):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])))>.task-highlight::after {
+.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*))>.task-highlight::before,
+:is(.task-list>.task:not(.note):not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])))>.task-highlight::after {
   content:''; position:absolute; inset-inline:0; height:var(--space-2); background:inherit; pointer-events:none
 }
-.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*))>.task-highlight::before { bottom:100% }
-:is(.task-list>.task:not(.note):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])))>.task-highlight::after { top:100% }
+.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*))>.task-highlight::before { bottom:100% }
+:is(.task-list>.task:not(.note):not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])))>.task-highlight::after { top:100% }
 /* The row also takes the pointer across that reach, so hovering or clicking the card's edge is hovering or clicking
    the row the highlight shows there. Rows keep their boxes, so nothing moves when another task becomes first or last. */
-.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*))::before,
-:is(.task-list>.task:not(.note):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])))::after {
+.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*))::before,
+:is(.task-list>.task:not(.note):not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])))::after {
   content:''; position:absolute; inset-inline:-1px; height:calc(var(--space-2) + 1px)
 }
-.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*))::before { bottom:100% }
-:is(.task-list>.task:not(.note):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])))::after { top:100% }
+.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*))::before { bottom:100% }
+:is(.task-list>.task:not(.note):not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])))::after { top:100% }
 /* Switch mouse hover highlights at once in both directions, so moving between rows never fades the new row in after the old one is gone. */
 :where(.mouse-hover) .task:not(.task-editing,.task-menu-open,.task-delete-held) .task-highlight { transition:none }
 .task-highlight,.task-drag-ghost { border-radius:0 }
@@ -1768,7 +1765,7 @@ body.category-manager-open #desktop-category-manage,
   color:var(--quiet-icon); font-size:var(--text-md); cursor:pointer;
   transition:color var(--duration-fast)
 }
-/* As quiet as List options and Add task so the open tasks lead the list; the card keeps its colour, and pointing at
+/* As quiet as List options and Add so the open tasks lead the list; the card keeps its colour, and pointing at
    or focusing the heading lights its triangle and label. */
 :where(.mouse-hover) .completed-toggle:hover { color:var(--task-ink) }
 :where(.mouse-hover :is(.scrolling,.layout-settling)) .completed-toggle:hover { color:var(--quiet-icon) }
@@ -1876,9 +1873,9 @@ body.category-manager-open #desktop-category-manage,
   --slot-above:0 0 transparent; --slot-below:0 0 transparent;
   background:var(--paper); box-shadow:var(--slot-above),var(--slot-below)
 }
-.list .task-list>.task.task-drop-placeholder.task-drop-alone:not(.note):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*)),
+.list .task-list>.task.task-drop-placeholder.task-drop-alone:not(.note):not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*)),
 .list .completed-task-list>.task.task-drop-placeholder.task-drop-alone:nth-child(1 of :not([hidden])) { --slot-above:0 calc(-1 * var(--space-2)) var(--paper) }
-.list .task-list>.task.task-drop-placeholder.task-drop-alone:not(.note):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden]))),
+.list .task-list>.task.task-drop-placeholder.task-drop-alone:not(.note):not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden]))),
 .list .completed-task-list>.task.task-drop-placeholder.task-drop-alone:nth-last-child(1 of :not([hidden])) { --slot-below:0 var(--space-2) var(--paper) }
 .task.task-drag-ghost {
   padding-inline:calc(var(--list-inset) + var(--task-indent,0px) + var(--task-drag-gutter-start))
@@ -2255,22 +2252,22 @@ body.category-manager-open #desktop-category-manage,
     var(--edit-stroke-top),var(--edit-stroke-bottom)
 }
 .task:is(.task-editing,.task-edit-panel):not(.task-edit-panel+.task-edit-panel)>.task-highlight,
-:is(.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*)),.task-list>.task-draft:not(.note-draft):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*))>.task):is(.task-editing,.task-edit-panel)
+:is(.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*)),.task-list>.task-draft:not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*))>.task):is(.task-editing,.task-edit-panel)
   >.task-highlight::before {
   --edit-stroke-top:inset 0 var(--edit-stroke) var(--accent)
 }
-:is(.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*)),.task-list>.task-draft:not(.note-draft):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*))>.task):is(.task-editing,.task-edit-panel)
+:is(.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*)),.task-list>.task-draft:not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*))>.task):is(.task-editing,.task-edit-panel)
   >.task-highlight {
   --edit-stroke-top:0 0 transparent
 }
 .task:is(.task-editing,.task-edit-panel):not(:has(+.task-edit-panel,+.task-inline-subtasks:not([inert],.task-inline-subtasks-apart))
   )>.task-highlight,
-:is(.task-list>.task:not(.note):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])),.task-list>.task-draft:not(.note-draft):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden])))>.task):is(.task-editing,.task-edit-panel)
+:is(.task-list>.task:not(.note):not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])),.task-list>.task-draft:not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden])))>.task):is(.task-editing,.task-edit-panel)
   >.task-highlight::after,
 .task-inline-subtasks:not([inert],.task-inline-subtasks-apart) .task-subtask-editor::before {
   --edit-stroke-bottom:inset 0 calc(-1 * var(--edit-stroke)) var(--accent)
 }
-:is(.task-list>.task:not(.note):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])),.task-list>.task-draft:not(.note-draft):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden])))>.task):is(.task-editing,.task-edit-panel)
+:is(.task-list>.task:not(.note):not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])),.task-list>.task-draft:not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden])))>.task):is(.task-editing,.task-edit-panel)
   >.task-highlight {
   --edit-stroke-bottom:0 0 transparent
 }
@@ -2293,7 +2290,7 @@ body.category-manager-open #desktop-category-manage,
 :is(.task h3,.list-head>.task-add-button) {
   font-size:var(--task-title-size); line-height:var(--task-title-line-height); font-weight:400; color:var(--ink)
 }
-/* Add task carries the highlight colour, usually the accent that outlines floating menus, so it stands out from the tasks below. */
+/* Add carries the highlight colour, usually the accent that outlines floating menus, so it stands out from the tasks below. */
 .list-head>.task-add-button { color:var(--highlight) }
 .task h3 { margin:0; white-space:pre-wrap }
 .task p { font-size:var(--task-detail-size); color:var(--task-detail-ink); line-height:var(--task-detail-line-height); white-space:pre-wrap; margin:var(--task-detail-spacing) 0 0 }
@@ -2475,9 +2472,9 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 }
 .task-screen-details:has(textarea:not(:placeholder-shown)) { color:var(--ink) }
 .task-screen-details>svg { width:20px; height:20px; margin-top:var(--space-2-5) }
-/* A new note has no circle or icons, so its title and description share one column. */
-.task-sheet-note :is(.task-screen-title,.task-screen-details) { grid-template-columns:minmax(0,1fr) }
-.task-sheet-note :is(.task-screen-title>.task-check,.task-screen-details>svg) { display:none }
+/* A new note keeps a task's layout, with its mark in place of the box and the subtasks' room left empty, so the sheet
+   holds still when the other kind is picked. */
+.task-sheet-note .task-screen-subtask-group { visibility:hidden }
 /* Each subtask's box starts where the title's text does, less the inset of the box drawn at .84 of its 20px. */
 .task-screen-subtask-group { margin-inline-start:calc(var(--task-screen-indent) - 20px * .08) }
 /* A task's or note's links, as buttons under its text, which is being edited there and can't open them. */
@@ -2552,6 +2549,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 /* The box's middle meets the middle of the title's capitals: the first line's middle, less the pixel JetBrains Mono's
    capitals ride above it at this size. */
 .task-screen-title .task-check > span { align-self:start; margin-top:calc((var(--text-xl) * 1.3 - 20px) / 2 - 1px) }
+.task-screen-title .draft-note-mark { align-self:start; margin-top:calc((var(--text-xl) * 1.3 - 20px) / 2 - 1px) }
 /* The description, reminder and subtasks drop a pixel to sit level with the icons and boxes beside them, as a card's
    title does. */
 #task-screen :is(textarea[name="details"],.task-screen-reminder-label,:is(.task-screen-subtask,.task-screen-subtask-draft) textarea,.task-screen-add-subtask>span:not(.task-check)) {
@@ -2791,6 +2789,24 @@ dialog.account-panel-dialog[open].dialog-closing {
   color:var(--muted); font-size:var(--text-sm); font-weight:500; cursor:pointer
 }
 .task-kind-toggle>button[aria-checked="true"] { background:var(--primary-fill); color:var(--primary-ink) }
+/* In a list's draft it ends the row of tools, as small as they are. A set reminder's date takes the rest of that
+   row, beside Add image, and the switch goes under it. */
+.task-edit-tools:has(>.task-kind-toggle) { flex-wrap:wrap }
+.task-edit-tools:has(>.task-kind-toggle)>.task-reminder-row:has(>.has-value) { flex:1 1 calc(100% - 28px - var(--space-1)) }
+.task-edit-tools>.task-kind-toggle { margin-inline-start:auto }
+.task-edit-tools>.task-kind-toggle>button { min-height:24px; padding:0 var(--space-2) }
+/* A new note's draft is the new task's, its mark in place of the box. The subtasks come last, so nothing above them
+   moves as they fold away. */
+.task-check>.draft-note-mark { display:none; width:var(--task-mark-size,var(--task-circle-size)); height:var(--task-mark-size,var(--task-circle-size)) }
+.task-check>.draft-note-mark path { opacity:1 }
+:is(.task-draft.is-note,.task-sheet-note) .task-check:has(>.draft-note-mark)>span { display:none }
+:is(.task-draft.is-note,.task-sheet-note) .task-check>.draft-note-mark { display:block; color:var(--quiet-icon) }
+.task-draft .task-subtask-inputs {
+  overflow-y:clip; interpolate-size:allow-keywords;
+  transition:height var(--duration-medium) var(--ease),opacity var(--duration-fast) ease,visibility var(--duration-fast)
+}
+.task-draft.is-note .task-subtask-inputs { height:0; opacity:0; visibility:hidden }
+.task-draft.is-note .task-reminder-row { visibility:hidden }
 #task-screen.task-sheet .task-screen-panel {
   flex:0 1 auto; padding:var(--space-3) var(--space-5) 0; border-radius:inherit; scroll-padding-top:0; background:transparent
 }
@@ -2818,12 +2834,14 @@ dialog.account-panel-dialog[open].dialog-closing {
 #task-screen.task-sheet-full header>.task-screen-list>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 /* With the list in the header, the title starts a little below it. */
 #task-screen.task-sheet-full .task-screen-panel>header:has(>.task-screen-list)+.task-screen-title { margin-top:var(--space-3) }
-#task-screen.task-sheet[data-short-viewport] :is(.task-screen-sheet-header,.task-screen-panel>header,.task-screen-list,.task-screen-details,.task-sheet-tools,.task-screen-reminder,.task-screen-subtask-group) {
+#task-screen.task-sheet[data-short-viewport] :is(.task-screen-panel>header,.task-screen-list,.task-screen-details,.task-sheet-tools,.task-screen-reminder,.task-screen-subtask-group) {
   display:none
 }
 #task-screen.task-sheet[data-short-viewport] > .task-screen-surface {
   flex-direction:row; align-items:center; max-height:calc(100% - var(--keyboard-lift,0px)); border-radius:0
 }
+/* The switch stays, as it says which kind Save adds. */
+#task-screen.task-sheet[data-short-viewport] .task-screen-sheet-header { padding:0 0 0 var(--space-5) }
 #task-screen.task-sheet[data-short-viewport] .task-screen-panel { flex:1; padding:var(--space-1) var(--space-2) var(--space-1) var(--space-5) }
 /* A new task or note: a compact Save on the right of the bottom row. */
 #task-screen.task-sheet .task-screen-footer {
@@ -3139,7 +3157,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 }
 :where(.mouse-hover) .theme-card:not(:has(input:checked)):hover { color:var(--ink) }
 :where(:root:not(.pointer-focus)) .theme-card:has(input:focus-visible) { outline:var(--focus-ring); outline-offset:1px }
-/* A board in the theme's own colours: a list holding Add task in the theme's highlight and two tasks. */
+/* A board in the theme's own colours: a list holding Add in the theme's highlight and two tasks. */
 .theme-preview { display:block; padding:var(--space-1-5); background:var(--paper) }
 .theme-preview-list {
   display:grid; gap:var(--space-1-5); padding:var(--space-1-5); border:1px solid var(--panel-line); background:var(--surface)
@@ -3362,10 +3380,10 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
 }
 :root[data-platform="android"] .category-panel:has(>.list-navigation)>#share-invite { top:calc(var(--space-1) + 44px + var(--space-3)) }
 .list-empty-hint { margin:var(--space-1) var(--space-4) var(--space-3); color:var(--muted); font-size:var(--text-md); line-height:1.5 }
-/* After the workspace's first task, an empty list on a wider screen already shows its header with Add task. */
+/* After the workspace's first task, an empty list on a wider screen already shows its header with Add. */
 .list-empty-hint:not([data-first-task]) { display:none }
 /* Phones hide that header, so an empty list says so, naming the list, in a card tall enough not to read as a stray line.
-   Add task floats nearby. */
+   Add floats nearby. */
 @media (width <= 720px), ((pointer:coarse) and (height <= 540px)) {
   main:has(.add-task-fab) .list-empty-hint {
     display:grid; place-items:center; min-height:120px; margin:0; padding:var(--space-4) var(--space-5); text-align:center
@@ -3485,7 +3503,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   :root:not([data-platform="android"]) { --list-inset:17px; --list-menu-overhang:8px }
   :root:not([data-platform="android"]) .list-head:not(:has(.list-title-input)) { cursor:grab }
   /* The name's row lights under the pointer, as a button does, so it reads as the handle that moves the list. Not
-     over Add task or the menu, which light up themselves and don't move it. */
+     over Add or the menu, which light up themselves and don't move it. */
   :root:not([data-platform="android"]) .list-head { isolation:isolate }
   :root:not([data-platform="android"]) .list-head::before {
     content:''; position:absolute; grid-row:1 / 2; inset:0; z-index:-1; pointer-events:none;
@@ -3509,7 +3527,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .board { --board-side-padding:var(--board-gutter) }
 }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) {
-  /* On wider screens, Android tablets included, each list names itself in its header, and Add task (or Add note)
+  /* On wider screens, Android tablets included, each list names itself in its header, and Add
      is a labelled row of its own under the name, so new users read what it does instead of guessing at a plus.
      It is a card of its own, as wide as the cards below it, so even an empty list stands on the page as a column.
      It sits right under the name's row, whose own height still parts them a little more than the cards are parted,
@@ -3520,18 +3538,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     margin-inline:calc(-1 * var(--list-inset)); padding-inline:calc(var(--list-inset) + 1px);
     background:var(--surface)
   }
-  /* Add task and Add note share the row as two cards of one width side by side, parted as the header's own items
-     are. The name's row keeps List options at its end, past the name. */
-  .list-head:has(>.note-add-button) { grid-template-columns:minmax(0,1fr) minmax(0,1fr) }
-  .list-head:has(>.note-add-button)>h2 { grid-area:1 / 1 / auto / -1; padding-inline-end:calc(var(--list-action-width) + var(--list-head-gap)) }
-  .list-head:has(>.note-add-button)>[data-action="list.menu"] { grid-area:1 / 2; justify-self:end }
-  /* A shared list's people button comes just before List options, and the name stops short of both. */
-  .list-head:has(>.note-add-button)>.list-share-button {
-    grid-area:1 / 2; justify-self:end; margin-inline-end:calc(var(--list-action-width) + var(--list-head-gap) - var(--list-menu-overhang))
-  }
-  .list-head:has(>.note-add-button):has(>.list-share-button)>h2 { padding-inline-end:calc(2 * (var(--list-action-width) + var(--list-head-gap))) }
-  .list-head>.task-add-button:has(+.note-add-button) { grid-area:2 / 1; margin-inline-end:0 }
-  .list-head>.note-add-button { grid-area:2 / 2; margin-inline-start:0 }
   /* Its label and plus are as quiet as List options beside the name, so the tasks below lead the list; the card
      keeps its colour, and hovering or focusing it lights the label in the highlight colour. */
   .list-head>.task-add-button { color:var(--quiet-icon) }
@@ -3631,21 +3637,19 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 /* Phones add from two floating buttons at the bottom right, where the thumb rests, for the list on screen: + Task at
    the bottom and + Note above it, one width. Wider screens keep them in each list's header, where it's clear which
    list they add to. */
-.add-fabs { display:none }
+.add-task-fab { display:none }
 .list-navigation>[data-action="list.menu"] { display:none }
 @media (width <= 720px), ((pointer:coarse) and (height <= 540px)) {
   body {
     --fab-height:var(--control-md);
-    /* Both buttons and the gap between them. */
-    --fabs-height:calc(2 * var(--fab-height) + var(--space-3));
     /* As far above the category bar as from the right edge. */
     --fab-bottom:calc(24px + max(var(--category-bar-space),var(--safe-area-bottom)));
     /* Measured from the bottom of the board, which ends at the category bar. */
-    --fab-clearance:calc(var(--fab-bottom) - var(--category-bar-space) + var(--fabs-height) + var(--space-3))
+    --fab-clearance:calc(var(--fab-bottom) - var(--category-bar-space) + var(--fab-height) + var(--space-3))
   }
   /* Banners sit above the floating add button, never below it. */
-  body:has(.add-task-fab) { --notice-bottom:calc(var(--fab-bottom) + var(--fabs-height) + 12px) }
-  /* With Add task floating and List options beside the tabs, each list's header row is left empty,
+  body:has(.add-task-fab) { --notice-bottom:calc(var(--fab-bottom) + var(--fab-height) + 12px) }
+  /* With Add floating and List options beside the tabs, each list's header row is left empty,
      so it only shows while the list is being renamed. */
   main:has(.add-task-fab) .list-head:not(:has(.list-title-input)) { display:none }
   main:has(.add-task-fab) .list-head>[data-action="list.menu"] { display:none }
@@ -3654,28 +3658,20 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   main:has(.add-task-fab) .list-navigation>[data-action="list.menu"] {
     display:inline-flex; width:var(--control-lg); min-width:var(--control-lg); margin-inline-start:var(--space-2)
   }
-  .add-fabs {
-    position:fixed; z-index:3; display:grid; gap:var(--space-3);
-    inset-inline-end:max(24px,env(safe-area-inset-right)); bottom:var(--fab-bottom)
-  }
   .add-task-fab {
-    position:relative; display:flex; align-items:center; justify-content:center; gap:var(--space-2);
+    position:fixed; z-index:3; inset-inline-end:max(24px,env(safe-area-inset-right)); bottom:var(--fab-bottom);
+    display:flex; align-items:center; justify-content:center; gap:var(--space-2);
     height:var(--fab-height); padding:0 var(--space-3-5) 0 var(--space-2-5);
     border:0; border-radius:0; background:var(--primary-fill); color:var(--primary-ink);
     font:inherit; font-size:var(--text-lg); white-space:nowrap;
     transition:opacity var(--duration-fast) var(--ease), translate var(--duration-fast) var(--ease)
   }
-  /* Tasks scroll under the buttons, so a tap that only just misses one would open a task. An unseen margin around
-     them takes those taps as their own; between the two, each keeps its own half of the gap. */
-  .add-task-fab::before { content:""; position:absolute; inset:calc(-1 * var(--space-1-5)) -12px }
-  .add-note-fab::before { inset-block-start:-12px }
-  .add-task-fab:not(.add-note-fab)::before { inset-block-end:-12px }
+  /* Tasks scroll under the button, so a tap that only just misses it would open a task. An unseen margin around it
+     takes those taps as its own. */
+  .add-task-fab::before { content:""; position:absolute; inset:-12px }
   .add-task-fab svg { width:16px; height:16px; stroke-width:2.2 }
   .add-task-fab:focus-visible { outline:var(--focus-ring); outline-offset:3px }
   .add-task-fab:active { background:var(--primary-fill-pressed) }
-  /* + Note is the second choice: the theme's selection colour with an edge, under the solid + Task. */
-  .add-note-fab { background:var(--selected); color:var(--ink); box-shadow:inset 0 0 0 1px var(--field-line) }
-  .add-note-fab:active { background:var(--surface) }
   /* Out of the way while something is typed, so it never covers a field. While something is dragged it stays in sight
      but lets the drag pass through it. */
   main:has(:is(input:not([type="checkbox"],[type="radio"],[type="range"]),textarea):focus) .add-task-fab {
@@ -3694,7 +3690,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     scroll-padding-bottom:calc(max(var(--fab-clearance),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px))
   }
   /* Messages show above the button (and above any banner sitting over it). */
-  body:has(.add-task-fab) :is(body > .toast-stack,#category-manager .toast-stack) { bottom:calc(var(--fab-bottom) + var(--fabs-height) + 12px) }
+  body:has(.add-task-fab) :is(body > .toast-stack,#category-manager .toast-stack) { bottom:calc(var(--fab-bottom) + var(--fab-height) + 12px) }
   body:has(.add-task-fab):has(#board-notices>:not([hidden])) > .toast-stack { bottom:calc(var(--notice-bottom) + var(--notice-height,0px) + 12px) }
 }
 @media(forced-colors:active) { .add-task-fab { border:1px solid ButtonText } }
@@ -3774,7 +3770,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .category-bar-end { position:relative; flex:1 1 0; min-width:0; height:var(--category-bar-height); padding:var(--space-2) var(--space-0-5) }
   .category-bar-end svg { width:24px; height:24px }
   .category-bar-end>.overdue-dot { inset-block-start:var(--space-3); inset-inline-start:var(--space-3) }
-  /* Out of the way while typing, like Add task, so the keyboard keeps the most room for the field. */
+  /* Out of the way while typing, like Add, so the keyboard keeps the most room for the field. */
   main:has(:is(input:not([type="checkbox"],[type="radio"],[type="range"]),textarea):focus) .category-bar { display:none }
   .workspace-loading .category-bar>* { visibility:hidden }
   /* As Manage categories slides up from the bottom bar, it pushes the category bar up ahead of it and brings it back
@@ -4318,7 +4314,7 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
     /* On the root, not the sidebar, so a dragged category tab, which floats outside it, keeps its icon column. */
     --sidebar-control-size:40px;
   }
-  /* With a mouse, a list's Add task row is as tall as the sidebar's rows, so the first category matches it beside it;
+  /* With a mouse, a list's Add row is as tall as the sidebar's rows, so the first category matches it beside it;
      a touch screen keeps the finger's 44px. */
   @media (hover:hover) and (pointer:fine) and (not (any-pointer:coarse)) {
     :root:not([data-platform="android"]) { --list-add-row-height:var(--sidebar-control-size) }
@@ -4680,7 +4676,6 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   display:flex; align-items:center; gap:var(--space-1);
   margin:var(--space-2-5) 0 var(--space-2) calc(var(--task-screen-indent) - (var(--control-lg) - 20px) / 2)
 }
-.task-sheet-note .task-sheet-tools { margin-inline-start:calc(-1 * (var(--control-lg) - 20px) / 2) }
 .task-sheet-tools>.image-field-add { width:var(--control-lg); height:var(--control-lg) }
 .task-sheet-tools>.image-field-add svg { width:20px; height:20px }
 .task-sheet-tools>.task-screen-reminder { margin:0 }

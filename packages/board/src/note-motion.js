@@ -178,6 +178,14 @@ export function glideNoteIntoField(card, titleField, field, input, before) {
   void Promise.all(glides.map(animation => animation.finished)).then(end, () => {});
 }
 
+// A new note's words start at the left edge its draft showed them at.
+export function glideTextAcross(card, left) {
+  if (reduce.matches) return;
+  const text = card.querySelector('.task-text');
+  const shift = left - text.getBoundingClientRect().left;
+  if (Math.abs(shift) >= .5) text.animate({ translate: [`${shift}px 0`, '0 0'] }, inlineEditCloseTiming);
+}
+
 // The fields have gone back to the card: its paragraphs glide together from where the field showed them, the text
 // shrinks to the lines the card shows, and the space of a field left empty, a title or a description, closes up
 // above the note's images.

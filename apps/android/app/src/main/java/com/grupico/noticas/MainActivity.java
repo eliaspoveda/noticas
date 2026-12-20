@@ -67,7 +67,7 @@ import java.util.function.Consumer;
  * Native Android Activity for Noticas — zero WebView, zero Chromium runtime overhead.
  * Faithfully matches Noticas's Omarchy phone & tablet UX (`packages/board/`):
  * - Phone mode: active category heading top-left, Search/Settings icons top-right, horizontal list tab bar
- *   with live sliding 3dp accent indicator, horizontal swipe paging between lists, sharp 48dp '+' FABs,
+ *   with live sliding 3dp accent indicator, horizontal swipe paging between lists, sharp 48dp '+ Add' FAB,
  *   and thumb-friendly bottom category icon bar (hidden when there is only 1 category).
  * - Tablet mode: solid 68dp topbar with horizontal category icon+name tabs, list tab bar, and side-by-side
  *   316dp list columns.
@@ -152,14 +152,9 @@ public final class MainActivity extends Activity
     private FrameLayout fabView;
     private NoticasIcons.IconView fabIcon;
     // The smaller button beside the + that adds a note to the list on screen, as the + adds a task.
-    private FrameLayout noteFabView;
-    private NoticasIcons.IconView noteFabIcon;
     private TextView fabLabel;
-    private TextView noteFabLabel;
     private static final int ADD_FAB_WIDTH = 100;
     private static final int ADD_FAB_HEIGHT = 48;
-    /** Between + Note and + Task. */
-    private static final int ADD_FAB_GAP = 12;
     private CategoryBarView categoryBar;
 
     private BoardAdapter boardAdapter;
@@ -308,13 +303,11 @@ public final class MainActivity extends Activity
         }
         if (typing == typingOnBoard) return;
         typingOnBoard = typing;
-        for (View fab : new View[]{fabView, noteFabView}) {
-            if (fab == null) continue;
-            fab.animate().cancel();
-            fab.setClickable(!typing);
-            fab.animate().alpha(typing ? 0f : 1f).translationY(typing ? UiStyle.dp(this, 8) : 0f)
-                    .setDuration(150).setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start();
-        }
+        if (fabView == null) return;
+        fabView.animate().cancel();
+        fabView.setClickable(!typing);
+        fabView.animate().alpha(typing ? 0f : 1f).translationY(typing ? UiStyle.dp(this, 8) : 0f)
+                .setDuration(150).setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start();
     }
 
     private boolean categoryBarHiddenForTyping;
@@ -1021,10 +1014,8 @@ public final class MainActivity extends Activity
         boardOverlay.setClipChildren(false);
         listTabBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> placeInviteBanner());
 
-        // Two sharp 48dp floating buttons, + Task at the bottom and + Note above it, one width (.add-fabs): 0dp corners,
-        // 0 elevation, for the list on screen.
-        fabView = buildAddFab(false);
-        noteFabView = buildAddFab(true);
+        // The sharp 48dp floating + Add button (.add-task-fab): 0dp corners, 0 elevation, for the list on screen.
+        fabView = buildAddFab();
         toasts = new ToastStack(this, boardOverlay);
         toasts.setTheme(palette, fonts);
 
@@ -1032,36 +1023,35 @@ public final class MainActivity extends Activity
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-    private FrameLayout buildAddFab(boolean note) {
+    private FrameLayout buildAddFab() {
         FrameLayout fab = new FrameLayout(this);
         fab.setClickable(true);
         fab.setFocusable(true);
         fab.setElevation(0f);
-        fab.setContentDescription(note ? "Add note" : "Add task");
+        fab.setContentDescription("Add task or note");
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER);
-        NoticasIcons.IconView plus = new NoticasIcons.IconView(this, "plus", 20f, palette.primaryInk);
-        plus.setBaseStrokeWidth(2.2f);
+        fabIcon = new NoticasIcons.IconView(this, "plus", 20f, palette.primaryInk);
+        fabIcon.setBaseStrokeWidth(2.2f);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(this, 20), UiStyle.dp(this, 20));
         ilp.rightMargin = UiStyle.dp(this, 8);
-        row.addView(plus, ilp);
-        TextView label = new TextView(this);
-        label.setText(note ? "Note" : "Task");
-        label.setTypeface(fonts.regular);
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        label.setTextColor(palette.primaryInk);
-        label.setSingleLine(true);
-        row.addView(label);
+        row.addView(fabIcon, ilp);
+        fabLabel = new TextView(this);
+        fabLabel.setText("Add");
+        fabLabel.setTypeface(fonts.regular);
+        fabLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        fabLabel.setTextColor(palette.primaryInk);
+        fabLabel.setSingleLine(true);
+        row.addView(fabLabel);
         fab.addView(row, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
-        if (note) { noteFabIcon = plus; noteFabLabel = label; } else { fabIcon = plus; fabLabel = label; }
         fab.setOnClickListener(v -> {
             if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             if (toasts != null) toasts.clearUndo();
             Sounds.play("addOpen");
             JSONObject activeList = getCurrentVisibleList();
-            if (activeList != null) onQuickAdd(activeList.optString("id"), note);
+            if (activeList != null) onQuickAdd(activeList.optString("id"));
         });
         boardOverlay.addView(fab, new FrameLayout.LayoutParams(
                 UiStyle.dp(this, ADD_FAB_WIDTH), UiStyle.dp(this, ADD_FAB_HEIGHT), Gravity.BOTTOM | Gravity.END));
@@ -1243,18 +1233,6 @@ public final class MainActivity extends Activity
             fabView.setBackground(UiStyle.pressedFill(palette.primaryFill, palette.foreground));
             fabIcon.setTint(palette.primaryInk);
             fabLabel.setTextColor(palette.primaryInk);
-            // + Note is the second choice: the selection colour with a 1dp edge (.add-note-fab), under the solid + Task.
-            android.graphics.drawable.GradientDrawable noteFill = new android.graphics.drawable.GradientDrawable();
-            noteFill.setColor(palette.selection);
-            noteFill.setStroke(UiStyle.dp(this, 1), palette.fieldLine);
-            android.graphics.drawable.GradientDrawable notePressed = new android.graphics.drawable.GradientDrawable();
-            notePressed.setColor(palette.surface);
-            notePressed.setStroke(UiStyle.dp(this, 1), palette.fieldLine);
-            android.graphics.drawable.StateListDrawable noteStates = new android.graphics.drawable.StateListDrawable();
-            noteStates.addState(new int[]{android.R.attr.state_pressed}, notePressed);
-            noteStates.addState(new int[0], noteFill);
-            noteFabView.setBackground(noteStates);
-            noteFabIcon.setTint(palette.foreground);
         }
         boolean activeListUnavailable = false;
         if (!tabletMode && listCount > 0 && currentListIndex >= 0 && currentListIndex < lists.length()) {
@@ -1262,8 +1240,6 @@ public final class MainActivity extends Activity
             activeListUnavailable = activeL != null && !activeL.optString("unavailable").isEmpty();
         }
         fabView.setVisibility(!tabletMode && listCount > 0 && !activeListUnavailable ? View.VISIBLE : View.GONE);
-        noteFabLabel.setTextColor(palette.foreground);
-        noteFabView.setVisibility(fabView.getVisibility());
 
         applyCurrentInsets();
     }
@@ -1784,15 +1760,9 @@ public final class MainActivity extends Activity
         flp.rightMargin = UiStyle.dp(this, 24);
         flp.bottomMargin = baseBottom + UiStyle.dp(this, 24);
         fabView.setLayoutParams(flp);
-        if (noteFabView != null) {
-            FrameLayout.LayoutParams nlp = (FrameLayout.LayoutParams) noteFabView.getLayoutParams();
-            nlp.rightMargin = flp.rightMargin;
-            nlp.bottomMargin = flp.bottomMargin + UiStyle.dp(this, ADD_FAB_HEIGHT + ADD_FAB_GAP);
-            noteFabView.setLayoutParams(nlp);
-        }
 
         boolean fabVisible = fabView.getVisibility() == View.VISIBLE;
-        int fabTop = fabVisible ? (flp.bottomMargin + UiStyle.dp(this, 2 * ADD_FAB_HEIGHT + ADD_FAB_GAP) + UiStyle.dp(this, 12))
+        int fabTop = fabVisible ? (flp.bottomMargin + UiStyle.dp(this, ADD_FAB_HEIGHT) + UiStyle.dp(this, 12))
                 : (baseBottom + UiStyle.dp(this, catVisible ? 16 : 24));
 
         boolean bannerVisible = noticeBanner.getVisibility() == View.VISIBLE;
@@ -2418,7 +2388,7 @@ public final class MainActivity extends Activity
             String listId = intent.getStringExtra(ShareTargets.EXTRA_LIST);
             if (listId != null && !listId.isEmpty()) {
                 ShareTargets.reportUsed(this, listId);
-                onQuickAdd(listId, false);
+                onQuickAdd(listId);
             }
             return;
         }
@@ -2537,11 +2507,11 @@ public final class MainActivity extends Activity
         String categoryId = categoryIdOfList(listId);
         if (categoryId != null && board != null && !categoryId.equals(board.optString("selectedId"))) onSelectCategory(categoryId);
         TaskAndNoteScreens.showNewItemSheet(this, findCategoryNameForList(listId), list,
-                SharedTask.lastKindIsNote(this), this,
+                SharedTask.lastKindIsNote(this, SharedTask.SHARED_KIND), this,
                 SharedTask.fromText(text), images, (added, asNote) -> {
                     if (added != null) {
                         SharedTask.rememberList(this, added);
-                        SharedTask.rememberKind(this, asNote);
+                        SharedTask.rememberKind(this, SharedTask.SHARED_KIND, asNote);
                         if (board != null) {
                             ShareTargets.replace(this, orderedShareTargets(board, null));
                         }
@@ -2937,10 +2907,13 @@ public final class MainActivity extends Activity
     }
 
     @Override
-    public void onQuickAdd(String listId, boolean note) {
+    public void onQuickAdd(String listId) {
         JSONObject l = findListObj(listId);
         if (l != null) {
-            TaskAndNoteScreens.showNewItemSheet(this, findCategoryNameForList(listId), l, note, this);
+            TaskAndNoteScreens.showNewItemSheet(this, findCategoryNameForList(listId), l,
+                    SharedTask.lastKindIsNote(this, SharedTask.ADDED_KIND), this, null, null, (added, asNote) -> {
+                        if (added != null) SharedTask.rememberKind(this, SharedTask.ADDED_KIND, asNote);
+                    });
         }
     }
 

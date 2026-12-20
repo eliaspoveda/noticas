@@ -321,23 +321,61 @@ export function inlineDoneSubtaskHTML(task) {
   </div>`;
 }
 
+// A new item's draft says whether it is a task or a note, and either can be picked until it is saved.
+export function kindToggleHTML(note = false) {
+  const option = (kind, label, checked) => `<button type="button" role="radio" data-draft-kind="${kind}" aria-checked="${checked}" tabindex="${checked ? 0 : -1}">${label}</button>`;
+  return `<div class="task-kind-toggle" role="radiogroup" aria-label="${t.itemKind}">${option('task', t.kindTask, !note)}${option('note', t.kindNote, note)}</div>`;
+}
+// `locked` once the draft has been saved, as leaving the page does: from then on its card's menu turns it.
+export function showDraftKind(group, note, locked = false) {
+  for (const option of group.querySelectorAll('[data-draft-kind]')) {
+    const checked = (option.dataset.draftKind === 'note') === note;
+    option.setAttribute('aria-checked', String(checked));
+    option.tabIndex = checked ? 0 : -1;
+    option.disabled = locked && !checked;
+  }
+}
+// `pick` hears the kind picked and whether the keyboard picked it. A press leaves the focus, and a phone's keyboard,
+// with the field being typed in.
+export function attachKindToggle(group, pick, signal) {
+  group.addEventListener('pointerdown', event => event.preventDefault(), { signal });
+  group.addEventListener('mousedown', event => event.preventDefault(), { signal });
+  group.addEventListener('click', event => {
+    const option = event.target.closest('[data-draft-kind]');
+    if (option) pick(option.dataset.draftKind === 'note', event.detail === 0);
+  }, { signal });
+  group.addEventListener('keydown', event => {
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    event.preventDefault();
+    const next = group.querySelector('[aria-checked="false"]');
+    if (!next || next.disabled) return;
+    pick(next.dataset.draftKind === 'note', true);
+    next.focus({ preventScroll: true });
+  }, { signal });
+}
+
+// The mark before a new item's title: a task's box, or a page in the same place while it is a note, so picking the
+// other kind moves nothing.
+export const draftMarkHTML = () => taskCheckHTML().replace(/<\/span>$/, `${icon('file').replace('<svg', '<svg class="draft-note-mark"')}</span>`);
+
 export function taskDraftHTML() {
   return `<div class="task-draft" inert>
     <article class="task" aria-label="New task">
       <span class="task-highlight" aria-hidden="true"></span>
-      ${taskCheckHTML()}
+      ${draftMarkHTML()}
       <div class="task-text">
         ${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('details', t.addDescription, t.description)}
         <div class="task-draft-images"></div>
         <p class="danger-text image-field-error" role="alert" hidden></p>
-        <div class="task-subtask-inputs"></div>
         <div class="task-edit-tools">
           ${imageAddHTML}
           <div class="task-reminder-row">
             <button type="button" class="task-inline-reminder" aria-haspopup="dialog" aria-expanded="false">${icon('bell')}<span></span></button>
             <button type="button" class="icon-button task-inline-reminder-clear" aria-label="Remove reminder" hidden>${icon('close')}</button>
           </div>
+          ${kindToggleHTML()}
         </div>
+        <div class="task-subtask-inputs"></div>
       </div>
     </article>
   </div>`;
@@ -383,8 +421,7 @@ export function listHTML(list, expanded, emptyHint = '') {
     <header class="list-head">
       <h2><button type="button" class="list-title-drag" data-drag
         aria-label="${e(p.drag(list.name))}" aria-describedby="list-move-help">${e(list.name)}</button></h2>
-      ${button('task.add', t.kindTask, 'plus', 'task-add-button', `${attrs} aria-label="${t.addTask}"${unavailable ? ' disabled' : ''}`)}
-      ${button('task.add', t.kindNote, 'plus', 'task-add-button note-add-button', `${attrs} data-kind="note" aria-label="${t.addNote}"${unavailable ? ' disabled' : ''}`)}
+      ${button('task.add', t.addItem, 'plus', 'task-add-button', `${attrs} aria-label="${t.addItemLabel}"${unavailable ? ' disabled' : ''}`)}
       ${sharedButton}
       ${iconButton('list.menu', p.menu(list.name), 'dots', `${attrs} aria-haspopup="menu" aria-expanded="false"`, null)}
     </header>
@@ -484,10 +521,7 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
         tabindex="0"${loading ? ' aria-busy="true"' : ''}>
         ${contents}
       </div>
-      ${hasLists && !loading ? `<div class="add-fabs" role="group" aria-label="${t.addToList}">
-        <button type="button" data-action="task.add" data-kind="note" class="add-task-fab add-note-fab" aria-label="${t.addNote}">${icon('plus')}<span>${t.kindNote}</span></button>
-        <button type="button" data-action="task.add" class="add-task-fab" aria-label="${t.addTask}">${icon('plus')}<span>${t.kindTask}</span></button>
-      </div>` : ''}
+      ${hasLists && !loading ? `<button type="button" data-action="task.add" class="add-task-fab" aria-label="${t.addItemLabel}">${icon('plus')}<span>${t.addItem}</span></button>` : ''}
       ${lists.length > 1 ? `<div class="board-navigation" role="group" aria-label="${t.scrollLists}" hidden>
         ${iconButton('board.scroll', t.previousList, 'chevron-left', 'aria-controls="board" aria-describedby="board-navigation-help" aria-keyshortcuts="ArrowLeft" data-direction="-1"', p.listShortcut(t.previousList, '←'))}
         ${iconButton('board.scroll', t.nextList, 'chevron-right', 'aria-controls="board" aria-describedby="board-navigation-help" aria-keyshortcuts="ArrowRight" data-direction="1"', p.listShortcut(t.nextList, '→'))}

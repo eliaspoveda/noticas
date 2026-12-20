@@ -52,8 +52,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         void onListShare(String listId);
         /** The list named in place: name is null when cancelled, or the new name (maybe unchanged). */
         void onRenameFinished(String listId, String name);
-        /** The list's Add task (note false) or Add note (note true). */
-        void onQuickAdd(String listId, boolean note);
+        /** The list's Add button; its sheet says whether it adds a task or a note. */
+        void onQuickAdd(String listId);
         /** A box was ticked or unticked; its motion has started, and the last subtask ticks `lastTickMs` from now. */
         void onToggleTask(String taskId, boolean completing, long lastTickMs);
         void onOpenItem(String listId, String taskId, boolean note);
@@ -412,9 +412,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         } else {
             h.tabletHead.setVisibility(View.GONE);
             if (h.tabletHead.getChildCount() > 0) h.tabletHead.removeAllViews();
-            // 16dp top padding below list-tabs hairline, 12dp board gutter, 156dp bottom clearance above the two
-            // stacked add buttons (24dp + 48dp + 12dp + 48dp, then 24dp)
-            h.rv.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 156));
+            // 16dp top padding below list-tabs hairline, 12dp board gutter, 96dp bottom clearance above the add
+            // button (24dp + 48dp, then 24dp)
+            h.rv.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 96));
         }
 
         if (h.boundListId != null && !h.boundListId.equals(listId) && pagesByList.get(h.boundListId) == h.listAdapter) {
@@ -602,49 +602,37 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         titleRow.addView(menu, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
         head.addView(titleRow);
 
-        // Tablet Add task and Add note buttons (.list-add-row, sharp 44dp --surface cards side by side, 8dp apart)
-        LinearLayout addRow = new LinearLayout(ctx);
-        addRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout taskBtn = addButton(ctx, listId, "plus", "Task", false);
-        LinearLayout noteBtn = addButton(ctx, listId, "plus", "Note", true);
+        // Tablet Add button (.task-add-button, a sharp 44dp --surface card as wide as the cards below it)
+        LinearLayout addBtn = addButton(ctx, listId);
         if (unavailable) {
-            taskBtn.setEnabled(false);
-            taskBtn.setClickable(false);
-            taskBtn.setAlpha(0.35f);
-            noteBtn.setEnabled(false);
-            noteBtn.setClickable(false);
-            noteBtn.setAlpha(0.35f);
+            addBtn.setEnabled(false);
+            addBtn.setClickable(false);
+            addBtn.setAlpha(0.35f);
         }
-        addRow.addView(taskBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        nlp.leftMargin = UiStyle.dp(ctx, 8);
-        addRow.addView(noteBtn, nlp);
-
-        head.addView(addRow, new LinearLayout.LayoutParams(
+        head.addView(addBtn, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 44)));
     }
 
-    private LinearLayout addButton(Context ctx, String listId, String icon, String label, boolean note) {
+    private LinearLayout addButton(Context ctx, String listId) {
         LinearLayout button = new LinearLayout(ctx);
         button.setOrientation(LinearLayout.HORIZONTAL);
         button.setGravity(Gravity.CENTER_VERTICAL);
         button.setBackgroundColor(palette.surface);
         button.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 12), 0);
         button.setMinimumHeight(UiStyle.dp(ctx, 44));
-        // The label is the kind alone, beside a plus; screen readers hear what it does.
-        button.setContentDescription(note ? "Add note" : "Add task");
+        button.setContentDescription("Add task or note");
         button.setOnClickListener(v -> {
             if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            listener.onQuickAdd(listId, note);
+            listener.onQuickAdd(listId);
         });
 
-        NoticasIcons.IconView plus = new NoticasIcons.IconView(ctx, icon, 18f, palette.quietIcon);
+        NoticasIcons.IconView plus = new NoticasIcons.IconView(ctx, "plus", 18f, palette.quietIcon);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
         ilp.rightMargin = UiStyle.dp(ctx, 12);
         button.addView(plus, ilp);
 
         TextView addLabel = new TextView(ctx);
-        addLabel.setText(label);
+        addLabel.setText("Add");
         addLabel.setTypeface(fonts.regular);
         addLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         addLabel.setTextColor(palette.quietIcon);

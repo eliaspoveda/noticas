@@ -29,16 +29,16 @@ function markLoneSlot(element, group) {
   const sharesCard = step => {
     for (let next = element[step]; next; next = next[step]) {
       if (next.hidden || skip.has(next)) continue;
-      return Boolean(next.matches?.('.task:not(.note),.task-draft:not(.note-draft)'));
+      return Boolean(next.matches?.('.task:not(.note),.task-draft'));
     }
     return false;
   };
   const alone = !sharesCard('previousElementSibling') && !sharesCard('nextElementSibling');
   for (const slot of group) slot?.classList?.toggle('task-drop-alone', alone);
 }
-const ROW_REACHES_START = '.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note,.note-draft))+*,:is(.task-list>:not(.note,.note-draft))+.note[hidden]+*))';
+const ROW_REACHES_START = '.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*))';
 // As styles.css's reach rules: keep the two in step.
-const ROW_REACHES_END = ':is(.task-list>.task:not(.note):not(:has(+:not(.note,.note-draft,[hidden]),+[hidden]+:not(.note,.note-draft,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])))';
+const ROW_REACHES_END = ':is(.task-list>.task:not(.note):not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])))';
 
 function copyTaskCard(element) {
   const card = element.cloneNode(true);

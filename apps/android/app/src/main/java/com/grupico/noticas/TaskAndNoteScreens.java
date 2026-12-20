@@ -120,13 +120,9 @@ final class TaskAndNoteScreens {
     // =========================================================================
     // 1. NEW TASK / NEW NOTE BOTTOM SHEET (`.task-sheet`, Section 2.1)
     // =========================================================================
-    static void showNewItemSheet(
-            Context ctx, String initialCategoryName, JSONObject initialList, boolean note, Host host) {
-        showNewItemSheet(ctx, initialCategoryName, initialList, note, host, null, null, null);
-    }
-
     /**
-     * The sheet filled in, as for something shared to Noticas (app.js showSharedTask: openTaskScreen with a prefill).
+     * The sheet for a new item, which starts as a note or a task and can be switched to the other until it is saved.
+     * It opens empty, or filled in for something shared to Noticas (app.js openTaskScreen, with or without a prefill).
      * {@code onClosed} gets the list the item was saved to and whether it was saved as a note, or null when discarded.
      */
     static void showNewItemSheet(
@@ -142,7 +138,7 @@ final class TaskAndNoteScreens {
 
         final String[] destCatName = {initialCategoryName != null ? initialCategoryName : "Category"};
         final JSONObject[] destList = {initialList};
-        // A list holds tasks and notes alike: the draft stays what it was opened as, whichever list it goes to.
+        // A list holds tasks and notes alike: the draft stays the kind picked, whichever list it goes to.
         final boolean[] noteDraft = {note};
         final JSONObject[] draftReminder = {null};
         final List<ImageShrinker.Shrunk> stagedImages = new ArrayList<>();
@@ -333,10 +329,8 @@ final class TaskAndNoteScreens {
         placeBtn.addView(placeChev, pclp);
         topRow.addView(placeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        final boolean showKindToggle = prefill != null || (prefillImages != null && !prefillImages.isEmpty());
         final TextView[] kindBtns = new TextView[2];
         Runnable syncKindButtons = () -> {
-            if (!showKindToggle) return;
             for (int i = 0; i < 2; i++) {
                 boolean active = (i == 1) == noteDraft[0];
                 kindBtns[i].setBackgroundColor(active ? p.primaryFill : 0x00000000);
@@ -344,33 +338,30 @@ final class TaskAndNoteScreens {
                 kindBtns[i].setSelected(active);
             }
         };
-        if (showKindToggle) {
-            LinearLayout kindGroup = new LinearLayout(ctx);
-            kindGroup.setOrientation(LinearLayout.HORIZONTAL);
-            kindGroup.setBackground(UiStyle.sharpBox(0x00000000, p.line, UiStyle.dp(ctx, 1)));
-            int pad1 = UiStyle.dp(ctx, 1);
-            kindGroup.setPadding(pad1, pad1, pad1, pad1);
-            String[] labels = {"Task", "Note"};
-            for (int i = 0; i < 2; i++) {
-                final boolean isNoteOption = i == 1;
-                TextView btn = new TextView(ctx);
-                btn.setText(labels[i]);
-                btn.setTypeface(fonts.medium);
-                btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-                btn.setGravity(Gravity.CENTER);
-                btn.setMinHeight(UiStyle.dp(ctx, 32));
-                btn.setPadding(UiStyle.dp(ctx, 10), 0, UiStyle.dp(ctx, 10), 0);
-                btn.setClickable(true);
-                btn.setFocusable(true);
-                kindBtns[i] = btn;
-                kindGroup.addView(btn, new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 32)));
-            }
-            LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            klp.leftMargin = UiStyle.dp(ctx, 8);
-            topRow.addView(kindGroup, klp);
+        LinearLayout kindGroup = new LinearLayout(ctx);
+        kindGroup.setOrientation(LinearLayout.HORIZONTAL);
+        kindGroup.setBackground(UiStyle.sharpBox(0x00000000, p.line, UiStyle.dp(ctx, 1)));
+        int pad1 = UiStyle.dp(ctx, 1);
+        kindGroup.setPadding(pad1, pad1, pad1, pad1);
+        String[] labels = {"Task", "Note"};
+        for (int i = 0; i < 2; i++) {
+            TextView btn = new TextView(ctx);
+            btn.setText(labels[i]);
+            btn.setTypeface(fonts.medium);
+            btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            btn.setGravity(Gravity.CENTER);
+            btn.setMinHeight(UiStyle.dp(ctx, 32));
+            btn.setPadding(UiStyle.dp(ctx, 10), 0, UiStyle.dp(ctx, 10), 0);
+            btn.setClickable(true);
+            btn.setFocusable(true);
+            kindBtns[i] = btn;
+            kindGroup.addView(btn, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 32)));
         }
+        LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        klp.leftMargin = UiStyle.dp(ctx, 8);
+        topRow.addView(kindGroup, klp);
 
         topRow.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 4));
         surface.addView(topRow, new LinearLayout.LayoutParams(
@@ -391,6 +382,12 @@ final class TaskAndNoteScreens {
         dclp.leftMargin = UiStyle.dp(ctx, 2);
         dclp.rightMargin = UiStyle.dp(ctx, 19);
         titleRow.addView(decoCheck, dclp);
+        // A note's page mark in the same place, so picking the other kind moves nothing (view.js draftMarkHTML).
+        NoticasIcons.IconView noteMark = new NoticasIcons.IconView(ctx, "file", 20f, p.quietIcon);
+        LinearLayout.LayoutParams nmlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
+        nmlp.topMargin = UiStyle.dp(ctx, 2);
+        nmlp.rightMargin = UiStyle.dp(ctx, 18);
+        titleRow.addView(noteMark, nmlp);
 
         EditText titleInput = borderlessInput(ctx, p, fonts, "Title", 17, true);
         // #task-screen textarea[name="title"]::placeholder: --muted, darker than the prompts below it.
@@ -428,7 +425,7 @@ final class TaskAndNoteScreens {
         islp.topMargin = UiStyle.dp(ctx, 8);
         panel.addView(imgStrip, islp);
 
-        // Tools row: Add image aligned with Add subtask's checkbox, followed by the reminder icon (hidden in noteDraft)
+        // Tools row: Add image aligned with Add subtask's checkbox, followed by the reminder icon
         LinearLayout toolsRow = new LinearLayout(ctx);
         toolsRow.setOrientation(LinearLayout.HORIZONTAL);
         toolsRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -451,7 +448,7 @@ final class TaskAndNoteScreens {
         toolsRow.addView(remRow, rrlp);
         panel.addView(toolsRow, trToolsLp);
 
-        // Subtasks draft container (hidden in noteDraft)
+        // Subtasks draft container (its room stays empty in noteDraft)
         LinearLayout subtasksCol = new LinearLayout(ctx);
         subtasksCol.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams sclp = new LinearLayout.LayoutParams(
@@ -513,7 +510,7 @@ final class TaskAndNoteScreens {
                 return;
             }
             imgStrip.setVisibility(View.VISIBLE);
-            imgStrip.setPadding(noteDraft[0] ? 0 : UiStyle.dp(ctx, 34), 0, 0, 0);
+            imgStrip.setPadding(UiStyle.dp(ctx, 34), 0, 0, 0);
             addImgBtn.setVisibility(stagedImages.size() + preparing[0] >= 10 ? View.GONE : View.VISIBLE);
             int size = UiStyle.dp(ctx, 84);
             for (int i = 0; i < stagedImages.size(); i++) {
@@ -611,27 +608,23 @@ final class TaskAndNoteScreens {
                 if (imm != null && titleInput.hasFocus()) imm.restartInput(titleInput);
             }
             decoCheck.setVisibility(isNote ? View.GONE : View.VISIBLE);
-            notesIcon.setVisibility(isNote ? View.GONE : View.VISIBLE);
-            remRow.setVisibility(isNote ? View.GONE : View.VISIBLE);
-            subtasksCol.setVisibility(isNote ? View.GONE : View.VISIBLE);
-            trToolsLp.leftMargin = UiStyle.dp(ctx, isNote ? -12 : 26);
-            toolsRow.setLayoutParams(trToolsLp);
+            noteMark.setVisibility(isNote ? View.VISIBLE : View.GONE);
+            // What a note doesn't have keeps its room, so the sheet holds still.
+            remRow.setVisibility(isNote ? View.INVISIBLE : View.VISIBLE);
+            subtasksCol.setVisibility(isNote ? View.INVISIBLE : View.VISIBLE);
             renderStagedImages[0].run();
             if (!isNote) renderReminderRow[0].run();
             syncKindButtons.run();
             syncSaveEnabled.run();
         };
-        if (showKindToggle) {
-            kindBtns[0].setOnClickListener(v -> {
-                if (!noteDraft[0]) return;
-                noteDraft[0] = false;
+        for (int i = 0; i < 2; i++) {
+            final boolean toNote = i == 1;
+            kindBtns[i].setOnClickListener(v -> {
+                if (noteDraft[0] == toNote) return;
+                noteDraft[0] = toNote;
                 if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                syncMode.run();
-            });
-            kindBtns[1].setOnClickListener(v -> {
-                if (noteDraft[0]) return;
-                noteDraft[0] = true;
-                if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                // A subtask's field goes with the task, so its focus, and the keyboard, pass to the description.
+                if (toNote && subtasksCol.hasFocus()) detailsInput.requestFocus();
                 syncMode.run();
             });
         }

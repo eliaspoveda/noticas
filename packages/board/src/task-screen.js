@@ -12,14 +12,14 @@ import { attachImageField, imageAddHTML, imageFieldHTML } from './image-views.js
 import { attachSheetSwipe } from './sheet-swipe.js';
 import { describeRepeat, formatReminder, isOverdue } from './reminder-format.js';
 import {
-  button, compactDialogHTML, iconButton, placeHTML, reorderHandleHTML, resizeTaskInput, showTaskTitleRequired,
+  attachKindToggle, button, compactDialogHTML, draftMarkHTML, iconButton, kindToggleHTML, placeHTML, showDraftKind, reorderHandleHTML, resizeTaskInput, showTaskTitleRequired,
   storageWarningHTML, taskCheckHTML, taskToggleLabel, watchUntitledDraftUnload, workspaceLimitHTML,
 } from './view.js';
 import { prefersReducedMotion } from './motion.js';
 
 export function showTaskScreen({
   dialog, list, task, lists, listGroups, create, update, move, restoreBoard, onClose, dismissOnBackdrop,
-  reminderHint = '', onReminderSet, note = false, chooseKind = false, reorderSubtask, dragFeedback, library, addImages = [], card, place,
+  reminderHint = '', onReminderSet, note = false, reorderSubtask, dragFeedback, library, addImages = [], card, place,
 }) {
   const isDraft = Boolean(create);
   // A new note: a title that may be left empty and a description, with no completion, reminder or subtasks. A new
@@ -57,11 +57,7 @@ export function showTaskScreen({
   const listPicker = button('task.pick-list', list.name, 'chevron-down', 'task-screen-list',
     'aria-haspopup="dialog" aria-controls="task-list-picker" aria-expanded="false"')
     .replace(`<span>${e(list.name)}</span>`, `<span>${placeOf(list)}</span>`);
-  const kindToggle = isDraft && chooseKind && !parent ? `<div class="task-kind-toggle" role="radiogroup" aria-label="Item type">
-    <button type="button" role="radio" data-draft-kind="task" aria-checked="${!noteDraft}">Task</button>
-    <button type="button" role="radio" data-draft-kind="note" aria-checked="${noteDraft}">Note</button>
-  </div>` : '';
-  const sheetHeader = isDraft && !parent ? `<div class="task-screen-sheet-header">${listPicker}${kindToggle}</div>` : '';
+  const sheetHeader = isDraft ? `<div class="task-screen-sheet-header">${listPicker}${kindToggleHTML(noteDraft)}</div>` : '';
   dialog.innerHTML = `
     <div class="task-screen-surface">
       ${sheetHeader}
@@ -75,7 +71,7 @@ export function showTaskScreen({
     ? button('task.open-parent', p.subtaskOf(parent.title), 'chevron-left', 'task-screen-list task-screen-parent')
     : ''}
         <div class="task-screen-title">
-          ${taskCheckHTML(isDraft ? null : task)}
+          ${isDraft ? draftMarkHTML() : taskCheckHTML(task)}
           <textarea name="title" aria-label="Title" rows="1" maxlength="${TITLE_LIMIT}" enterkeyhint="${noteDraft ? 'next' : 'done'}"${noteDraft ? '' : ' required'}${isDraft ? ` placeholder="Title"${noteDraft ? '' : ' autofocus'}` : ''}></textarea>
         </div>
         <label class="task-screen-details">
@@ -85,7 +81,7 @@ export function showTaskScreen({
         ${isDraft ? '' : `<ul class="item-links" aria-label="${t.links}" hidden></ul>`}
         ${imageFieldHTML}
         <div class="task-sheet-tools">${imageAddHTML}${reminderHTML}</div>
-        <div class="task-screen-subtask-group"${parent || noteDraft ? ' hidden' : ''}>
+        <div class="task-screen-subtask-group"${parent ? ' hidden' : ''}>
           <ul class="task-screen-subtasks${reorderable ? '' : ' is-sorted'}" aria-label="${t.subtasks}"></ul>
           <p class="sr-only" id="task-screen-subtask-help">${t.reorderSubtasksHelp}</p>
           <label class="task-screen-subtask-draft" hidden>
@@ -132,20 +128,18 @@ export function showTaskScreen({
   const draftSubtasks = [];
   const reminderButton = dialog.querySelector('.task-screen-reminder-button');
   const subtaskGroup = dialog.querySelector('.task-screen-subtask-group');
+  let draftSaved = false;
   // Shows the sheet as a new note's or a new task's; a saved task's page is always a task's.
   const showKind = () => {
     dialog.classList.toggle('task-sheet-note', noteDraft);
-    dialog.setAttribute('aria-label', noteDraft ? t.addNote : isDraft ? t.newTask : task.title);
+    dialog.setAttribute('aria-label', noteDraft ? t.newNote : isDraft ? t.newTask : task.title);
     const discardTitle = dialog.querySelector('#task-discard-title');
     if (discardTitle) discardTitle.textContent = noteDraft ? t.discardNoteTitle : t.discardTaskTitle;
     if (!isDraft) return;
     dialog.querySelector('.task-screen-reminder').hidden = noteDraft;
-    if (!parent) subtaskGroup.hidden = noteDraft;
     title.enterKeyHint = noteDraft ? 'next' : 'done';
     title.required = !noteDraft;
-    for (const button of dialog.querySelectorAll('[data-draft-kind]')) {
-      button.setAttribute('aria-checked', String((button.dataset.draftKind === 'note') === noteDraft));
-    }
+    showDraftKind(dialog.querySelector('.task-kind-toggle'), noteDraft, draftSaved);
   };
   showKind();
   const removeReminder = dialog.querySelector('[data-action="task.remove-reminder"]');
@@ -154,7 +148,6 @@ export function showTaskScreen({
   title.value = task.title;
   details.value = task.details;
   let saved = { title: task.title, details: task.details };
-  let draftSaved = false;
   const persistedSubtasks = new Set();
   const persisted = () => !isDraft || draftSaved;
   let edited = false;
@@ -191,8 +184,8 @@ export function showTaskScreen({
   // Pictures shared to Noticas start a new task or note holding them.
   if (isDraft && addImages.length) void imageField.add(addImages);
 
-  // One with a picture can be saved without a title, so it needs no warning.
-  const updateUnloadGuard = isDraft ? watchUntitledDraftUnload(dialog, title, () => !closing && !draftSaved && !imageField.images().length && (
+  // A note, or one with a picture, can be saved without a title, so it needs no warning.
+  const updateUnloadGuard = isDraft ? watchUntitledDraftUnload(dialog, title, () => !closing && !draftSaved && !noteDraft && !imageField.images().length && (
     details.value.trim() || draft.value.trim() || [...subtasks.querySelectorAll('textarea')].some(field => field.value.trim())
     || reminder
   ), signal) : null;
@@ -473,6 +466,7 @@ export function showTaskScreen({
     const fields = draftFields();
     if (!create(list, fields)) return false;
     draftSaved = true;
+    showKind();
     saved = { title: fields.title, details: fields.details };
     for (const sub of fields.subtasks) persistedSubtasks.add(sub.id);
     edited = true;
@@ -633,16 +627,16 @@ export function showTaskScreen({
       focusQuietly(addSubtask);
     }
   }, { signal });
-  for (const button of dialog.querySelectorAll('[data-draft-kind]')) {
-    button.addEventListener('click', () => {
-      const nextNote = button.dataset.draftKind === 'note';
-      if (nextNote === noteDraft) return;
-      noteDraft = nextNote;
-      if (noteDraft) clearTitleError();
-      showKind();
-      updateSaveButton();
-    }, { signal });
-  }
+  if (isDraft) attachKindToggle(dialog.querySelector('.task-kind-toggle'), (nextNote, keyboard) => {
+    if (nextNote === noteDraft) return;
+    noteDraft = nextNote;
+    // A field the other kind doesn't have passes the focus on, so the phone's keyboard stays up.
+    if (!keyboard && noteDraft && subtaskGroup.contains(document.activeElement)) details.focus({ preventScroll: true });
+    if (noteDraft) clearTitleError();
+    showKind();
+    updateSaveButton();
+    updateUnloadGuard?.();
+  }, signal);
   parentLink?.addEventListener('click', () => { close('parent'); }, { signal });
   reminderButton.addEventListener('click', () => {
     showReminderPicker({

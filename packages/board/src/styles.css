@@ -1369,46 +1369,6 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
   background:linear-gradient(var(--panel-line),var(--panel-line)) no-repeat
     left bottom / 100% 1px,var(--paper)
 }
-.board-navigation {
-  --board-chevron-size:36px; --board-chevron-padding:var(--space-0-5);
-  display:none; position:absolute; z-index:2;
-  inset-inline-end:var(--board-bottom-inset); inset-block-end:calc(var(--board-bottom-inset) + var(--android-bottom-inset,0px));
-  padding:var(--board-chevron-padding); border-radius:var(--board-surface-radius);
-  /* Float above the lists: they use --surface, so the panel tier and a muted edge keep the chevrons visible over them,
-     without a shadow, as in Omarchy. */
-  background:var(--panel); border:1px solid var(--line)
-}
-@media (min-width:721px) {
-  .board-navigation:not([hidden]) { display:flex }
-}
-@media (any-pointer:coarse) and (not (any-pointer:fine)) {
-  .board-navigation:not([hidden]) { display:none }
-}
-.board-navigation>.icon-button {
-  /* Release springs back with a small overshoot; the press itself snaps down fast. */
-  --chevron-scale-transition:scale 240ms cubic-bezier(.3,1.7,.55,1);
-  position:relative; width:var(--board-chevron-size); min-width:var(--board-chevron-size);
-  height:var(--board-chevron-size); border-radius:0
-}
-.board-navigation>.icon-button:is(.pointer-pressed,.key-pressed) {
-  color:var(--ink); --hover-highlight:var(--selected); --hover-highlight-opacity:1;
-  --chevron-scale:.78; --highlight-scale:.9;
-  --chevron-scale-transition:scale 70ms cubic-bezier(.3,0,.6,1); --hover-highlight-transition:50ms ease-out;
-  transition:color 50ms ease-out
-}
-.board-navigation>.icon-button[aria-disabled="true"]:not(.pointer-pressed,.key-pressed) {
-  opacity:.4; cursor:default; color:var(--muted)
-}
-.board-navigation>.icon-button>svg {
-  /* The chevron path is narrow, so draw it larger and heavier than other 20px icons. */
-  position:relative; width:24px; height:24px; stroke-width:1.8; transition:var(--chevron-scale-transition)
-}
-@media (prefers-reduced-motion:no-preference) {
-  /* Composite the scale: repainting the thin stroke each frame snaps it to whole pixels, so it hops up and down. */
-  .board-navigation>.icon-button::after,.board-navigation>.icon-button>svg { will-change:scale }
-  .board-navigation>.icon-button>svg { scale:var(--chevron-scale,1) }
-  .board-navigation>.icon-button::after { scale:var(--highlight-scale,1) }
-}
 .list {
   flex:0 0 var(--list-width,316px); width:var(--list-width,316px); max-height:100%; position:relative;
   display:flex; flex-direction:column; overflow:clip;
@@ -1712,9 +1672,6 @@ body.category-manager-open #desktop-category-manage,
 }
 .completed-toggle::after,.search-history-row::after { border-radius:0 }
 :where(.primary-button,.secondary-button,.danger-button)::after { inset:0 }
-.board-navigation>.icon-button::after {
-  transition:opacity var(--hover-highlight-transition),var(--chevron-scale-transition)
-}
 :where(.mouse-hover) :where(
   button:enabled:not([aria-disabled="true"],.task-field-trigger,.list-reorder-handle,.list-title-drag,
     .drag-ghost,.list-drop-target,.list-drop-arrival),
@@ -3468,7 +3425,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 @keyframes account-panel-from-sidebar { from { translate:-100% 0 } to { translate:none } }
 @media(hover:none) {
   :root { --list-action-width:48px }
-  .board-navigation { --board-chevron-size:48px }
   .icon-button,.category-actions>[data-action="search"] { width:var(--control-xl); min-width:var(--control-xl); min-height:var(--control-xl) }
   .compact-dialog>.dialog-actions>button,.settings-actions button { min-height:var(--control-lg) }
   .task,.task-subtask-prompt {

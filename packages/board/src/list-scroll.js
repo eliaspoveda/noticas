@@ -127,7 +127,7 @@ export function restoreListScroll(board, offsets) {
 // Keeps each list clear of the floating notice and in step with its scrollbar while the board resizes. `narrow` is the
 // phone layout's media query. The notice's height goes on the page, so the toast and the phone's add-task button can sit
 // above it.
-export function observeListPadding(board, { onResize, narrow }) {
+export function observeListPadding(board, { narrow }) {
   const notices = document.querySelector('#board-notices');
   if (!notices) return;
   const floatingNotices = notices;
@@ -266,7 +266,6 @@ export function observeListPadding(board, { onResize, narrow }) {
         list.style.setProperty('--list-scroll-remaining', `${Math.max(0, limit - scrollTop)}px`);
       }
     }
-    onResize?.();
   }
   const observer = new ResizeObserver(updatePadding);
   for (const element of [board, ...contents, ...board.querySelectorAll('.list-head,.list-body')]) {

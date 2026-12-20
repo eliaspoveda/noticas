@@ -9,37 +9,30 @@ const repeatInterval = 25;
 const isEditing = target => target?.isContentEditable || target?.closest('input, textarea, select, #task-search');
 const hasModifier = event => event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
 
-export function attachBoardNavigation(board, controls, reducedMotion, canUseArrowKeys) {
-  const [previous, next] = controls.children;
-  const keyButtons = new Map([['ArrowLeft', previous], ['ArrowRight', next]]);
+export function attachBoardNavigation(board, reducedMotion, canUseArrowKeys) {
+  const keyDirections = new Map([['ArrowLeft', -1], ['ArrowRight', 1]]);
   const pressEvents = new AbortController();
   const { signal } = pressEvents;
-  let pointerPress;
   let repeatInput;
   let repeatTimer;
   const scrollLimit = () => board.scrollWidth - board.clientWidth;
   const canScroll = () => board.clientWidth > 0 && scrollLimit() > 0;
   const clamp = position => Math.max(0, Math.min(scrollLimit(), position));
-  let motion;
-
-  function sync() {
-    if (board.classList.contains('drag-active')) return;
-    const limit = scrollLimit();
+  const atEdge = direction => {
     const position = motion?.destination ?? board.scrollLeft;
-    controls.hidden = limit <= 0;
-    previous.setAttribute('aria-disabled', position <= .5);
-    next.setAttribute('aria-disabled', position >= limit - .5);
-  }
+    return direction < 0 ? position <= .5 : position >= scrollLimit() - .5;
+  };
+  let motion;
 
   function cancel() {
     if (!motion) return;
     cancelAnimationFrame(motion.frame);
     motion = null;
-    sync();
   }
 
   function move(direction) {
     const first = board.firstElementChild;
+    if (!first?.nextElementSibling) return;
     const step = first.nextElementSibling.offsetLeft - first.offsetLeft;
     // Count repeated steps from the pending destination, even while the board is moving.
     const from = motion?.destination ?? board.scrollLeft;
@@ -58,7 +51,6 @@ export function attachBoardNavigation(board, controls, reducedMotion, canUseArro
     cancel();
     if (reducedMotion() || destination === start) {
       board.scrollLeft = destination;
-      sync();
       return;
     }
 
@@ -73,22 +65,15 @@ export function attachBoardNavigation(board, controls, reducedMotion, canUseArro
       else motion.frame = requestAnimationFrame(animate);
     }
     motion = { destination, frame: requestAnimationFrame(animate) };
-    sync();
   }
 
   function handleKey(event) {
-    const button = keyButtons.get(event.key);
-    if (!button || event.defaultPrevented || event.isComposing || hasModifier(event) || isEditing(event.target)
+    const direction = keyDirections.get(event.key);
+    if (!direction || event.defaultPrevented || event.isComposing || hasModifier(event) || isEditing(event.target)
         || !canScroll() || board.classList.contains('drag-active')) return;
     event.preventDefault();
-    if (event.repeat || button.getAttribute('aria-disabled') === 'true') return;
-    button.classList.add('key-pressed');
-    startRepeat(button, event.key);
-  }
-
-  function handleClick(event, button) {
-    // Pointer presses already scroll on pointerdown. Keep keyboard and assistive activation.
-    if (!event.detail) move(Number(button.dataset.direction));
+    if (event.repeat || atEdge(direction)) return;
+    startRepeat(direction, event.key);
   }
 
   function stopRepeat(input = repeatInput) {
@@ -97,72 +82,31 @@ export function attachBoardNavigation(board, controls, reducedMotion, canUseArro
     repeatInput = undefined;
   }
 
-  function startRepeat(button, input) {
+  function startRepeat(direction, input) {
     stopRepeat();
     repeatInput = input;
-    const direction = Number(button.dataset.direction);
     function repeat() {
-      const canRepeat = keyButtons.has(input)
-        ? canScroll() && canUseArrowKeys() && !isEditing(document.activeElement)
-        : controls.clientWidth;
+      const canRepeat = canScroll() && canUseArrowKeys() && !isEditing(document.activeElement);
       if (!canRepeat || board.classList.contains('drag-active')) {
         stopRepeat(input);
         return;
       }
       move(direction);
-      if (button.getAttribute('aria-disabled') === 'true') stopRepeat(input);
+      if (atEdge(direction)) stopRepeat(input);
       else repeatTimer = setTimeout(repeat, repeatInterval);
     }
     move(direction);
     repeatTimer = setTimeout(repeat, repeatDelay);
   }
 
-  function releasePointer() {
-    if (!pointerPress) return;
-    stopRepeat(pointerPress.id);
-    pointerPress.button.classList.remove('pointer-pressed');
-    pointerPress = null;
-  }
-
-  function releaseKeys() {
-    if (keyButtons.has(repeatInput)) stopRepeat();
-    previous.classList.remove('key-pressed');
-    next.classList.remove('key-pressed');
-  }
-
-  function releasePresses() {
-    releasePointer();
-    releaseKeys();
-  }
-
-  controls.addEventListener('pointerdown', event => {
-    const button = event.target.closest('[data-direction]');
-    if (!event.isPrimary || event.button !== 0 || !button
-        || board.classList.contains('drag-active')) return;
-    releasePointer();
-    if (button.getAttribute('aria-disabled') === 'true') return;
-
-    pointerPress = { button, id: event.pointerId };
-    button.classList.add('pointer-pressed');
-    startRepeat(button, event.pointerId);
-  }, { signal });
-  for (const type of ['pointerup', 'pointercancel']) {
-    window.addEventListener(type, event => {
-      if (event.pointerId === pointerPress?.id) releasePointer();
-    }, { capture: true, signal });
-  }
   window.addEventListener('keyup', event => {
     stopRepeat(event.key);
-    keyButtons.get(event.key)?.classList.remove('key-pressed');
   }, { capture: true, signal });
   window.addEventListener('keydown', event => {
-    if (hasModifier(event) || event.isComposing) releaseKeys();
+    if (hasModifier(event) || event.isComposing) stopRepeat();
   }, { capture: true, signal });
-  window.addEventListener('blur', releasePresses, { signal });
+  window.addEventListener('blur', () => stopRepeat(), { signal });
 
-  board.addEventListener('scroll', () => {
-    if (!motion) sync();
-  }, { passive: true, signal });
   board.addEventListener('pointerdown', cancel, { capture: true, passive: true });
   board.addEventListener('wheel', event => {
     if (event.deltaX || event.shiftKey) cancel();
@@ -200,7 +144,6 @@ export function attachBoardNavigation(board, controls, reducedMotion, canUseArro
       window.addEventListener('click', swallow, { capture: true, once: true, signal });
       setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0);
     }
-    sync();
   }
   board.addEventListener('pointerdown', event => {
     if (!isPanBackground(event) || event.pointerType !== 'mouse' || event.button !== 0 || !event.isPrimary
@@ -230,11 +173,11 @@ export function attachBoardNavigation(board, controls, reducedMotion, canUseArro
 
   function dispose() {
     pressEvents.abort();
-    releasePresses();
+    stopRepeat();
     cancel();
   }
 
-  return { cancel, dispose, reveal, sync, handleClick, handleKey };
+  return { cancel, dispose, reveal, handleKey };
 }
 
 // onStep runs when a swipe lands on another list, a tapped tab's list comes into view (show with step), or carrying a

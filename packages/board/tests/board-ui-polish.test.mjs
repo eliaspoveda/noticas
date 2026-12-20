@@ -249,18 +249,7 @@ test('board background drag-pan works on list padding and gaps while ignoring ca
       hasPointerCapture: id => captured.has(id),
       releasePointerCapture: id => captured.delete(id),
     };
-    const makeControl = () => ({
-      classList: makeClassList(),
-      setAttribute() {},
-      getAttribute: () => 'false',
-    });
-    const controls = {
-      ...makeEventTarget(),
-      children: [makeControl(), makeControl()],
-      hidden: false,
-    };
-
-    const nav = attachBoardNavigation(board, controls, () => false, () => true);
+    const nav = attachBoardNavigation(board, () => false, () => true);
 
     function drag(target, { startX = 200, endX = 140 } = {}) {
       const before = board.scrollLeft;

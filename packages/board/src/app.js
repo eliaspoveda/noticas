@@ -2568,12 +2568,11 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
       return true;
     },
   });
-  const boardControls = document.querySelector('.board-navigation');
   if (!partialLists) {
-    boardNavigation = !isAndroid && boardControls
-      ? attachBoardNavigation(board, boardControls, () => reduce.matches, canUseBoardArrowKeys) : null;
+    boardNavigation = !isAndroid && board
+      ? attachBoardNavigation(board, () => reduce.matches, canUseBoardArrowKeys) : null;
   }
-  listPadding = observeListPadding(board, { onResize: boardNavigation?.sync, narrow });
+  listPadding = observeListPadding(board, { narrow });
   if (!switchingCategory) {
     // Keep the starting position even if the previous add was still scrolling between lists.
     if (addingList && previousList && (isAndroid || narrow.matches) && !reduce.matches) board.classList.add('list-switching');
@@ -6719,7 +6718,6 @@ document.addEventListener('click', event => {
     case 'list.undo-archive': undoArchiveList(toasts.forTarget(target)); break;
     case 'category.manage-close': closeCategoryManager(); break;
     case 'category.rename': categoryNameDialog(id, target); break;
-    case 'board.scroll': boardNavigation?.handleClick(event, target); break;
     case 'list.select': showList(id, { animate: true, step: true }); break;
     case 'list.add':
       toasts.dismissUndo();

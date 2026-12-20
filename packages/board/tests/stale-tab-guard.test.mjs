@@ -19,7 +19,7 @@ test('clicks on actions that change the workspace are blocked; reading and setti
     const button = element({ '[data-action]': 'self' }, { action });
     assert.equal(blocksStaleEdit({ type: 'click', target: button }), true, action);
   }
-  for (const action of ['search', 'search.open', 'settings', 'category.select', 'list.select', 'board.scroll', 'workspace.reload', 'backup.export']) {
+  for (const action of ['search', 'search.open', 'settings', 'category.select', 'list.select', 'workspace.reload', 'backup.export']) {
     const button = element({ '[data-action]': 'self' }, { action });
     assert.equal(blocksStaleEdit({ type: 'click', target: button }), false, action);
   }

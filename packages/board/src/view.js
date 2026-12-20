@@ -537,11 +537,6 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
         ${contents}
       </div>
       ${hasLists && !loading ? `<button type="button" data-action="task.add" class="add-task-fab" aria-label="${t.addItemLabel}">${icon('plus')}</button>` : ''}
-      ${lists.length > 1 ? `<div class="board-navigation" role="group" aria-label="${t.scrollLists}" hidden>
-        ${iconButton('board.scroll', t.previousList, 'chevron-left', 'aria-controls="board" aria-describedby="board-navigation-help" aria-keyshortcuts="ArrowLeft" data-direction="-1"', p.listShortcut(t.previousList, '←'))}
-        ${iconButton('board.scroll', t.nextList, 'chevron-right', 'aria-controls="board" aria-describedby="board-navigation-help" aria-keyshortcuts="ArrowRight" data-direction="1"', p.listShortcut(t.nextList, '→'))}
-        <span id="board-navigation-help" class="sr-only">${t.listArrowKeys}</span>
-      </div>` : ''}
     </div>`;
 }
 

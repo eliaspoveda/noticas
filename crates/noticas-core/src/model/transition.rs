@@ -452,7 +452,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             }
             check_item_limits(&title, &details, notes)?;
             let reminder: Option<Reminder> = match action.get("reminder") {
-                Some(v) if !v.is_null() && !notes => {
+                Some(v) if !v.is_null() => {
                     let parsed: Reminder = serde_json::from_value(v.clone())
                         .map_err(|_| CoreError::InvalidInput("Invalid reminder.".to_string()))?;
                     let norm = normalize_reminder(&parsed)
@@ -639,9 +639,6 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
         "task.reminder" => {
             let task_id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
             let (list, tidx) = find_task_mut(&mut next, task_id)?;
-            if is_note(&list.tasks[tidx]) {
-                return Err(CoreError::InvalidInput("Notes have no reminders.".to_string()));
-            }
             let shared = is_shared_list(list);
             let rem = match action.get("reminder") {
                 Some(v) if !v.is_null() => {
@@ -676,13 +673,20 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             }
             let (list, tidx) = find_task_mut(&mut next, task_id)?;
             ensure_available(list)?;
-            if is_note(&list.tasks[tidx]) {
-                return Err(CoreError::InvalidInput("Notes have no reminders.".to_string()));
-            }
             if !list.tasks[tidx].done {
                 if let Some(ref existing) = list.tasks[tidx].reminder {
                     list.tasks[tidx].reminder = Some(later_reminder(existing, date, time));
                 }
+            }
+        }
+        // A note can't be completed, so Done on its reminder takes it off, or moves a repeating one on to its next time.
+        "task.reminder-done" => {
+            let task_id = action.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let (list, tidx) = find_task_mut(&mut next, task_id)?;
+            if is_note(&list.tasks[tidx]) {
+                let local_now_ms = action.get("localNowMs").and_then(|v| v.as_i64()).unwrap_or(now_ms);
+                let item = &mut list.tasks[tidx];
+                item.reminder = item.reminder.as_ref().and_then(|r| next_reminder(r, local_now_ms));
             }
         }
         "task.toggle" => {

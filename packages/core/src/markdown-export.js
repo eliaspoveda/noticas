@@ -96,10 +96,11 @@ function noteName(note) {
   return note.details.trim().split('\n')[0].replace(/^\s*• /, '').trim();
 }
 
-function noteFile(note) {
+function noteFile(note, describeReminder) {
   const lines = [
     ...(note.title.trim() ? [`# ${inline(note.title.trim())}`, ''] : []),
     ...(note.details.trim() ? [...paragraphs(note.details), ''] : []),
+    ...(note.reminder ? [`Reminder: ${describeReminder(note.reminder)}`, ''] : []),
     ...imageLines(note, '../../').flatMap(line => [line, '']),
   ];
   return `${lines.join('\n').trimEnd()}\n`;
@@ -140,7 +141,7 @@ export function markdownFiles({ categories }, { describeReminder = plainReminder
       if (!notes.length) continue;
       const notesFolder = base;
       const name = namer();
-      for (const note of notes) files.push({ name: `${folder}/${notesFolder}/${name(fileName(noteName(note), 'Note'), '.md')}.md`, text: noteFile(note) });
+      for (const note of notes) files.push({ name: `${folder}/${notesFolder}/${name(fileName(noteName(note), 'Note'), '.md')}.md`, text: noteFile(note, describeReminder) });
     }
   }
   return files;

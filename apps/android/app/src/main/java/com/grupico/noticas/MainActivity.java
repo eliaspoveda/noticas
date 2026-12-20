@@ -3383,12 +3383,14 @@ public final class MainActivity extends Activity
                     JSONObject restore = new JSONObject().put("type", "list.unarchive").put("id", id);
                     return () -> toasts.showUndoWrapped(message, () -> undoWith(restore));
                 }
-                case "task.reminder": {
+                case "task.reminder":
+                case "task.reminder-done": {
                     JSONObject task = findTaskObj(id, null);
                     JSONObject previous = task != null ? task.optJSONObject("reminder") : null;
                     if (previous == null || action.optJSONObject("reminder") != null) return null;
                     JSONObject restore = new JSONObject().put("type", "task.reminder").put("id", id).put("reminder", previous);
-                    return () -> toasts.showUndo("Reminder removed.", () -> undoWith(restore));
+                    boolean movesOn = "task.reminder-done".equals(type) && previous.optJSONObject("repeat") != null;
+                    return () -> toasts.showUndo(movesOn ? "Reminder done." : "Reminder removed.", () -> undoWith(restore));
                 }
                 case "task.images": {
                     if (action.has("add")) return null;
@@ -3533,19 +3535,15 @@ public final class MainActivity extends Activity
             if (close != null) close.accept(turnCard);
             else turnCard.run();
         };
-        // A task's reminder and subtasks don't stay with a note, so turning one that has either asks first
+        // A task's subtasks don't stay with a note, so turning one that has some asks first
         // (app.js turnItemKind, text.js turnIntoNoteBody).
-        boolean hasReminder = toNote && item.optJSONObject("reminder") != null;
         int subtasks = toNote ? subtaskCount(taskId) : 0;
-        if (!hasReminder && subtasks == 0) {
+        if (subtasks == 0) {
             turn.run();
             return;
         }
-        List<String> parts = new ArrayList<>();
-        if (hasReminder) parts.add("its reminder is removed");
-        if (subtasks > 0) parts.add("its " + subtasks + (subtasks == 1 ? " subtask becomes an ordinary task" : " subtasks become ordinary tasks"));
-        String body = String.join(", and ", parts);
-        body = Character.toUpperCase(body.charAt(0)) + body.substring(1) + ". Undo puts it back as it was.";
+        String body = "Its " + subtasks + (subtasks == 1 ? " subtask becomes an ordinary task" : " subtasks become ordinary tasks")
+                + ". Undo puts it back as it was.";
         UiStyle.showConfirmDialog(this, palette, fonts, "Turn into note?", body, "Cancel", "Turn into note", false, turn);
     }
 

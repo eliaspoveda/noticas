@@ -184,9 +184,14 @@ test('a list holds tasks and notes, each marked with its kind', async t => {
   assert.equal((await run('show', note)).json.title, 'Monday');
   assert.equal((await run('show', note)).json.kind, 'note');
   assert.match((await run('task', 'done', note)).err, /Notes cannot be completed/);
-  assert.match((await run('task', 'remind', note, '2027-01-01')).err, /Notes have no reminders/);
+  // A note can have a reminder of its own, set as it is added or later.
+  const later = (await run('note', 'add', journal, 'Later', '--date', '2027-01-01')).json.id;
+  assert.equal((await run('show', later)).json.reminder.date, '2027-01-01');
+  assert.equal((await run('note', 'remind', later, '2027-02-01')).code, 0);
+  assert.equal((await run('show', later)).json.reminder.date, '2027-02-01');
+  assert.equal((await run('note', 'remind', later, '--clear')).code, 0);
+  assert.equal((await run('show', later)).json.reminder, undefined);
   assert.match((await run('task', 'add', '--subtask-of', note, 'Inside')).err, /Notes have no subtasks/);
-  assert.match((await run('note', 'add', journal, 'Later', '--date', '2027-01-01')).err, /Notes have no reminders/);
   assert.match((await run('note', 'add', journal, 'Inside', '--subtask-of', errand)).err, /Notes have no subtasks/);
   assert.match((await run('note', 'add')).err, /noticas note add <list>/);
   assert.match((await run('note', 'move', note, '--subtask-of', errand)).err, /Notes have no subtasks/);
@@ -205,7 +210,7 @@ test('a list holds tasks and notes, each marked with its kind', async t => {
   const items = readState().categories.flatMap(c => c.lists).find(l => l.name === 'Journal').tasks;
   const turned = items.find(item => item.title === 'Post the letter');
   assert.equal(turned.kind, 'note');
-  assert.equal(turned.reminder, undefined);
+  assert.equal(turned.reminder.date, '2027-01-01');
   assert.equal(items.find(item => item.title === 'Buy a stamp').parentId, undefined);
   assert.equal((await run('note', 'edit', note, '--title', '', '--details', 'First line\nSecond line')).code, 0);
   assert.equal((await run('note', 'to-task', note)).code, 0);

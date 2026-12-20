@@ -873,8 +873,8 @@ pub(crate) fn workspace_key_of(acc: &AccountState) -> Result<Zeroizing<[u8; 32]>
 #[derive(Serialize)]
 struct PendingReminderItem<'a> {
     id: &'a str,
-    title: &'a str,
-    details: &'a str,
+    title: String,
+    details: String,
     date: &'a str,
     time: &'a str,
 }
@@ -927,10 +927,11 @@ fn pending_reminders_list(ws: &Workspace) -> Vec<PendingReminderItem<'_>> {
                     continue;
                 }
                 let Some(ref rem) = task.reminder else { continue };
+                let (title, details) = noticas_core::model::reminder_text(task);
                 out.push(PendingReminderItem {
                     id: &task.id,
-                    title: &task.title,
-                    details: &task.details,
+                    title,
+                    details,
                     date: &rem.date,
                     time: rem.time.as_deref().unwrap_or(""),
                 });
@@ -1312,7 +1313,7 @@ pub(crate) fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64)
         return ok_board_response(&dir, &store, acc.as_ref(), "pending");
     }
     stamp_replay_ids(&store.workspace, &mut action);
-    if action.get("type").and_then(|v| v.as_str()) == Some("task.toggle")
+    if matches!(action.get("type").and_then(|v| v.as_str()), Some("task.toggle" | "task.reminder-done"))
         && action.get("localNowMs").is_none()
     {
         if let Some(obj) = action.as_object_mut() {
@@ -1369,6 +1370,7 @@ fn action_may_add_or_move_images(kind: &str) -> bool {
             | "task.toggle"
             | "task.later"
             | "task.reminder"
+            | "task.reminder-done"
             | "task.delete"
             | "list.rename"
             | "list.sort"
@@ -1421,7 +1423,11 @@ pub(crate) fn apply_reminder_action_impl(storage_dir: &str, action_type: &str, t
         if current_task.is_some_and(|t| t.done) {
             return ok_board_response(&dir, &store, read_account(&dir).as_ref(), "local");
         }
-        json!({ "type": "task.toggle", "id": task_id })
+        if current_task.is_some_and(is_note) {
+            json!({ "type": "task.reminder-done", "id": task_id, "localNowMs": crate::sync::local_wall_clock_ms(now) })
+        } else {
+            json!({ "type": "task.toggle", "id": task_id })
+        }
     } else if kind == "later" && parts.len() >= 3 && !parts[1].is_empty() {
         let next_date = parts[1].to_string();
         let next_time = if parts[2].is_empty() { Value::Null } else { Value::String(parts[2].to_string()) };

@@ -94,8 +94,8 @@ final class TaskAndNoteScreens {
                 Consumer<List<ImageShrinker.Shrunk>> onPicked);
         void openTaskById(String taskId);
         /**
-         * Turns a task into a note ("note") or a note into a task ("task"), asking first when a task would lose a
-         * reminder or subtasks (app.js turnItemKind). Once confirmed, {@code close} closes the item's page and runs
+         * Turns a task into a note ("note") or a note into a task ("task"), asking first when a task would lose its
+         * subtasks (app.js turnItemKind). Once confirmed, {@code close} closes the item's page and runs
          * the runnable it is given when the page is gone; the card then changes form on the board, with Undo.
          */
         default void turnItemInto(String taskId, String kind, Consumer<Runnable> close) {}
@@ -610,10 +610,9 @@ final class TaskAndNoteScreens {
             decoCheck.setVisibility(isNote ? View.GONE : View.VISIBLE);
             noteMark.setVisibility(isNote ? View.VISIBLE : View.GONE);
             // What a note doesn't have keeps its room, so the sheet holds still.
-            remRow.setVisibility(isNote ? View.INVISIBLE : View.VISIBLE);
             subtasksCol.setVisibility(isNote ? View.INVISIBLE : View.VISIBLE);
             renderStagedImages[0].run();
-            if (!isNote) renderReminderRow[0].run();
+            renderReminderRow[0].run();
             syncKindButtons.run();
             syncSaveEnabled.run();
         };
@@ -685,7 +684,7 @@ final class TaskAndNoteScreens {
                         .put("title", t)
                         .put("details", d);
                 if (noteDraft[0]) addAct.put("kind", "note");
-                if (!noteDraft[0] && draftReminder[0] != null) {
+                if (draftReminder[0] != null) {
                     addAct.put("reminder", draftReminder[0]);
                 }
                 host.addItem(addAct, new ArrayList<>(stagedImages));
@@ -1494,7 +1493,7 @@ final class TaskAndNoteScreens {
                 () -> pickImages(host, true, curImages[0].length(), preparing, refreshImages[0], attachPicked),
                 () -> pickImages(host, false, curImages[0].length(), preparing, refreshImages[0], attachPicked)));
 
-        menuBtn.setOnClickListener(v -> PopoverMenus.showItemMenu(v, false, p, fonts, () -> {
+        menuBtn.setOnClickListener(v -> PopoverMenus.showItemMenu(v, false, null, p, fonts, () -> {
             // The page closes into its card, which then turns into a note on the board (app.js turnCardWhenShown).
             flushEdits.run();
             host.turnItemInto(taskId, "note", turn -> {
@@ -1598,6 +1597,11 @@ final class TaskAndNoteScreens {
 
         NoticasIcons.IconView menuBtn = new NoticasIcons.IconView(ctx, "dots-vertical", 20f, p.muted);
         menuBtn.setContentDescription("Note options");
+        // A bell beside Add image until a reminder is set; then the reminder shows under the text.
+        NoticasIcons.IconView addReminderBtn = new NoticasIcons.IconView(ctx, "bell", 20f, p.muted);
+        addReminderBtn.setContentDescription("Add reminder");
+        header.addView(addReminderBtn, header.indexOfChild(addImgBtn),
+                new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
         header.addView(menuBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
         root.addView(header);
 
@@ -1650,6 +1654,43 @@ final class TaskAndNoteScreens {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lrlp.topMargin = UiStyle.dp(ctx, 8);
         body.addView(linksRow, lrlp);
+
+        final JSONObject[] curReminder = {noteObj.optJSONObject("reminder")};
+        LinearLayout remRow = new LinearLayout(ctx);
+        remRow.setOrientation(LinearLayout.HORIZONTAL);
+        remRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rrlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rrlp.topMargin = UiStyle.dp(ctx, 16);
+        // The bell's own room starts 12px in, so its icon lines up with the text.
+        rrlp.leftMargin = -UiStyle.dp(ctx, 12);
+        body.addView(remRow, rrlp);
+        final Runnable[] refreshReminder = new Runnable[1];
+        Consumer<JSONObject> setReminder = chosen -> {
+            curReminder[0] = chosen;
+            try {
+                host.dispatch(new JSONObject()
+                        .put("type", "task.reminder")
+                        .put("id", noteId)
+                        .put("reminder", chosen != null ? chosen : JSONObject.NULL));
+            } catch (JSONException ignored) {}
+            refreshReminder[0].run();
+        };
+        Runnable pickReminder = () -> ReminderPickerDialog.show(ctx, curReminder[0],
+                !curList[0].optString("sharedId").isEmpty(), host.weekStartsMonday(), host.is24Hour(),
+                host.hapticsEnabled(), p, fonts, setReminder::accept);
+        refreshReminder[0] = () -> {
+            boolean has = curReminder[0] != null;
+            addReminderBtn.setVisibility(has ? View.GONE : View.VISIBLE);
+            remRow.setVisibility(has ? View.VISIBLE : View.GONE);
+            remRow.removeAllViews();
+            if (has) {
+                buildReminderRowContent(ctx, remRow, p, fonts, curReminder[0], false, host.is24Hour(), true,
+                        pickReminder, () -> setReminder.accept(null));
+            }
+        };
+        refreshReminder[0].run();
+        addReminderBtn.setOnClickListener(v -> pickReminder.run());
 
         Runnable refreshLinks = () -> populateLinkPills(ctx, linksRow, p, fonts,
                 titleInput.getText().toString() + "\n" + detailsInput.getText().toString());
@@ -1791,6 +1832,11 @@ final class TaskAndNoteScreens {
                         curCatName[0] = catName;
                         curList[0] = pickedList;
                         placeText.setText(formatPlaceSpan(catName, pickedList.optString("name", "List"), p, fonts, true));
+                        // A reminder on a shared list's item can't repeat.
+                        if (!pickedList.optString("sharedId").isEmpty() && curReminder[0] != null) {
+                            curReminder[0].remove("repeat");
+                        }
+                        refreshReminder[0].run();
                     }
                 }));
 
@@ -1804,7 +1850,28 @@ final class TaskAndNoteScreens {
                 () -> pickImages(host, true, curImages[0].length(), preparing, refreshImages[0], attachPicked),
                 () -> pickImages(host, false, curImages[0].length(), preparing, refreshImages[0], attachPicked)));
 
-        menuBtn.setOnClickListener(v -> PopoverMenus.showItemMenu(v, true, p, fonts, () -> {
+        // A due reminder on a note is marked done here, or from its notification. The page closes into its card,
+        // where the change shows.
+        Runnable reminderDone = () -> {
+            flushOrDelete.run();
+            boolean deleted = deletedOrClosed[0];
+            deletedOrClosed[0] = true;
+            Runnable finish = () -> {
+                dialog.dismiss();
+                // Done on its notification may have moved it on already.
+                JSONObject live = findTaskInBoard(host.currentBoard(), noteId);
+                JSONObject now = live != null ? live.optJSONObject("reminder") : null;
+                if (deleted || now == null || !now.optString("date").equals(curReminder[0].optString("date"))
+                        || !now.optString("time").equals(curReminder[0].optString("time"))) return;
+                try {
+                    host.dispatch(new JSONObject().put("type", "task.reminder-done").put("id", noteId));
+                } catch (JSONException ignored) {}
+            };
+            if (deleted) finish.run();
+            else UiStyle.shrinkIntoCard(dialog, finish);
+        };
+        menuBtn.setOnClickListener(v -> PopoverMenus.showItemMenu(v, true,
+                ReminderFormatter.isOverdue(curReminder[0], false, System.currentTimeMillis()) ? reminderDone : null, p, fonts, () -> {
             // The page closes into its card, which then turns into a task on the board. One left empty is simply
             // deleted.
             flushOrDelete.run();

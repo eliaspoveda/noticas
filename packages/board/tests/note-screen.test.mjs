@@ -17,6 +17,7 @@ function domDouble() {
       this.style = {};
       this.children = [];
       this.hidden = false;
+      this.classList = { add() {}, remove() {}, toggle() {}, contains: () => false };
       this.disabled = false;
       this.open = false;
       this.parentElement = null;
@@ -86,6 +87,11 @@ function domDouble() {
   const addButton = new MockElement('BUTTON');
   const errorEl = new MockElement('P');
   const removeButtons = [];
+  const addReminder = new MockElement('BUTTON'), removeReminder = new MockElement('BUTTON');
+  const reminderRow = new MockElement('DIV'), reminderButton = new MockElement('BUTTON'), reminderLabel = new MockElement('SPAN');
+  const repeatIcon = Object.assign(new MockElement('SVG'), { style: {} });
+  reminderRow.querySelector = () => reminderButton;
+  reminderButton.querySelector = selector => selector === 'span' ? reminderLabel : repeatIcon;
 
   Object.defineProperty(tiles, 'innerHTML', {
     get: () => '',
@@ -113,13 +119,16 @@ function domDouble() {
     ['.image-field-images', tiles],
     ['.image-field-add', addButton],
     ['.image-field-error', errorEl],
+    ['.task-screen-reminder', reminderRow],
+    ['header [data-action="note.reminder"]', addReminder],
+    ['[data-action="note.remove-reminder"]', removeReminder],
   ]);
   surface.querySelector = selector => map.get(selector) ?? null;
   dialog.querySelector = selector => map.get(selector) ?? null;
   Object.defineProperty(dialog, 'innerHTML', { get: () => '', set() {} });
 
   return {
-    dialog, title, details, tiles, removeButtons, closeBtn,
+    dialog, title, details, tiles, removeButtons, closeBtn, addReminder, removeReminder, reminderRow, reminderButton, reminderLabel,
     cleanup() {
       for (const k of globals) {
         if (previous[k] === undefined) delete globalThis[k];
@@ -203,4 +212,34 @@ test('removing the last image from a note that has no typed text still removes t
   } finally {
     dom.cleanup();
   }
+});
+
+test('a note\'s page sets, changes and removes its reminder', async () => {
+  const dom = domDouble();
+  try {
+    const { showNoteScreen } = await import('../src/note-screen.js');
+    const saved = [];
+    let picked, closed;
+    const screen = showNoteScreen({
+      dialog: /** @type {any} */ (dom.dialog), listName: 'Ideas', note: { title: 'Read', details: '' }, isNew: false, focusText: true,
+      library: { url: async () => null }, save: () => true, saveImages: () => true,
+      saveReminder(reminder) { saved.push(reminder); return true; },
+      pickReminder(options) { picked = options; },
+      onClose(result) { closed = result; },
+    });
+    assert.equal(dom.reminderRow.hidden, true);
+    dom.addReminder.emit('click');
+    assert.equal(picked.reminder, null);
+    assert.equal(picked.save({ date: '2999-01-01', repeat: { every: 1, unit: 'week' } }), true);
+    assert.equal(dom.reminderRow.hidden, false);
+    assert.equal(dom.addReminder.hidden, true, 'the reminder itself changes it now');
+    assert.match(dom.reminderLabel.textContent, /2999/);
+    dom.reminderButton.emit('click');
+    assert.equal(picked.reminder.date, '2999-01-01');
+    dom.removeReminder.emit('click');
+    assert.equal(dom.reminderRow.hidden, true);
+    assert.deepEqual(saved.map(each => each?.date ?? null), ['2999-01-01', null]);
+    screen.close();
+    assert.equal(closed.edited, true, 'the board redraws the card');
+  } finally { dom.cleanup(); }
 });

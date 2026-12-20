@@ -467,7 +467,10 @@ fn note_name(note: &Item) -> String {
     rest.strip_prefix("• ").unwrap_or(first).trim().to_string()
 }
 
-fn note_file(note: &Item) -> String {
+fn note_file<F>(note: &Item, describe_reminder: &F) -> String
+where
+    F: Fn(&Reminder) -> String,
+{
     let mut lines = Vec::new();
     if !note.title.trim().is_empty() {
         lines.push(format!("# {}", inline(note.title.trim())));
@@ -475,6 +478,10 @@ fn note_file(note: &Item) -> String {
     }
     if !note.details.trim().is_empty() {
         lines.extend(paragraphs(&note.details));
+        lines.push(String::new());
+    }
+    if let Some(ref rem) = note.reminder {
+        lines.push(format!("Reminder: {}", describe_reminder(rem)));
         lines.push(String::new());
     }
     for line in image_lines(note, "../../") {
@@ -552,7 +559,7 @@ where
                 let n = note_namer.next(&file_name(&note_name(note), "Note"), &[".md"]);
                 files.push(MarkdownFile {
                     name: format!("{folder}/{base}/{n}.md"),
-                    text: note_file(note),
+                    text: note_file(note, &describe_reminder),
                 });
             }
         }

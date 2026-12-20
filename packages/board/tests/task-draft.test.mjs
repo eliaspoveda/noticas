@@ -358,6 +358,11 @@ async function fixture(initialWorkspace = exampleWorkspace(), options = {}) {
           element.firstElementChild = btn;
           element.children = [btn];
         }
+        if (value.includes('task-inline-reminder')) {
+          const button = node(), label = node(), clear = node();
+          button.querySelector = () => label;
+          element.querySelector = selector => ({ '.task-inline-reminder': button, '.task-inline-reminder-clear': clear })[selector] ?? null;
+        }
       },
     });
     return element;

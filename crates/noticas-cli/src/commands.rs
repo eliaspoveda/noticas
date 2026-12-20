@@ -592,7 +592,7 @@ pub fn execute(state: &Workspace, argv: &[String], ctx: &mut ExecContext) -> Res
         "category add" | "category edit" | "category move" | "category archive" | "category unarchive" | "category delete"
         | "list add" | "list edit" | "list move" | "list archive" | "list unarchive" | "list delete" | "list clear-completed"
         | "task add" | "task edit" | "task done" | "task reopen" | "task remind" | "task move"
-        | "task delete" | "task to-note" | "note add" | "note edit" | "note move" | "note delete"
+        | "task delete" | "task to-note" | "note add" | "note remind" | "note edit" | "note move" | "note delete"
         | "note to-task" => {
             (two.as_str(), &argv[2..])
         }
@@ -1333,9 +1333,6 @@ pub fn execute(state: &Workspace, argv: &[String], ctx: &mut ExecContext) -> Res
                     || p.values.contains_key("until")
                     || p.values.contains_key("count");
                 if notes {
-                    if has_rem_opts {
-                        return Err("Notes have no reminders.".to_string());
-                    }
                     if title.trim().is_empty() && details.trim().is_empty() {
                         return Err("Give the note a title or --details.".to_string());
                     }
@@ -1446,7 +1443,7 @@ pub fn execute(state: &Workspace, argv: &[String], ctx: &mut ExecContext) -> Res
                 changed: true,
             })
         }
-        "task remind" => {
+        "task remind" | "note remind" => {
             let p = parse_args(
                 rest,
                 &["clear"],
@@ -1462,10 +1459,7 @@ pub fn execute(state: &Workspace, argv: &[String], ctx: &mut ExecContext) -> Res
                 return Err("Give a date as YYYY-MM-DD, or --clear to remove the reminder.".to_string());
             }
             let r = resolve_ref(&p.positionals[0], &ctx.names)?;
-            let (tid, (_, list, item)) = pick(&all_items, r, "task or note")?;
-            if is_note(item) {
-                return Err("Notes have no reminders.".to_string());
-            }
+            let (tid, (_, list, _)) = pick(&all_items, r, "task or note")?;
             if is_shared_list(list) {
                 check_shared_list_editable(list, &ids, &ctx.about, true)?;
             }
@@ -1495,8 +1489,8 @@ pub fn execute(state: &Workspace, argv: &[String], ctx: &mut ExecContext) -> Res
                 changed: true,
             })
         }
-        // Turns a task into a note, or a note into a task, where it is. A task's reminder goes and its subtasks stay
-        // as tasks of their own; an untitled note takes the first line of its text as its title.
+        // Turns a task into a note, or a note into a task, where it is. An open one's reminder stays, and a task's
+        // subtasks stay as tasks of their own; an untitled note takes the first line of its text as its title.
         "task to-note" | "note to-task" => {
             let p = parse_args(rest, &[], &[], usage)?;
             if p.positionals.len() != 1 {
@@ -1570,7 +1564,7 @@ pub fn execute(state: &Workspace, argv: &[String], ctx: &mut ExecContext) -> Res
                 })
                 .unwrap_or(false);
             let out = if had_repeat && landed_shared_no_repeat {
-                json!({ "ok": true, "note": "Its reminder no longer repeats: a reminder on a task in a shared list is yours alone." })
+                json!({ "ok": true, "note": "Its reminder no longer repeats: a reminder in a shared list is yours alone." })
             } else {
                 json!({ "ok": true })
             };

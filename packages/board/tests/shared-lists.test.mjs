@@ -311,7 +311,7 @@ test('a pointer is checked like the rest of the workspace, and a shared list is 
   assert.throws(() => his.act({ type: 'category.delete', categoryId: category }), /shared lists/);
 });
 
-test('an editor can turn an item of a shared list into a note, clearing its reminder and syncing to everyone', async t => {
+test('an editor can turn an item of a shared list into a note, which syncs to everyone and keeps their own reminders', async t => {
   const server = sharedListsServer();
   const [pat, sam] = await Promise.all([server.account('pat@example.com'), server.account('sam@example.com')]);
   const list = await makeSharedList(server, pat, [sam], { tasks: [task('milk', { done: true, completedOrder: 1 }), task('eggs')] });
@@ -335,7 +335,8 @@ test('an editor can turn an item of a shared list into a note, clearing its remi
   await hers.round();
   const eggs = hers.list('Groceries').tasks.find(item => item.id === 'eggs');
   assert.equal(eggs.kind, 'note');
-  assert.equal(eggs.reminder, undefined, 'a personal reminder doesn’t show on a note');
+  assert.deepEqual(eggs.reminder, { date: '2027-05-01' }, 'Pat’s own reminder stays on it');
+  assert.equal(his.list('Groceries').tasks.find(item => item.id === 'eggs').reminder, undefined, 'and is nobody else’s');
   assert.equal(hers.list('Groceries').tasks.find(item => item.id === 'milk').kind, 'note');
   // Any list can be sorted by reminder, so Pat's choice stays.
   assert.equal(hers.list('Groceries').sortOrder, 'reminder');

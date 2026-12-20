@@ -234,15 +234,8 @@ pub(super) fn own_reminders_map(tasks: &[Item]) -> Option<Map<String, Value>> {
         if t.done {
             continue;
         }
-        if let Some(ref rem) = t.reminder {
-            let mut ro = Map::new();
-            ro.insert("date".to_string(), Value::String(rem.date.clone()));
-            if let Some(ref tm) = rem.time {
-                if !tm.is_empty() {
-                    ro.insert("time".to_string(), Value::String(tm.clone()));
-                }
-            }
-            map.insert(t.id.clone(), Value::Object(ro));
+        if let Some(value) = noticas_core::model::pointer_reminder(t) {
+            map.insert(t.id.clone(), value);
         }
     }
     if map.is_empty() {

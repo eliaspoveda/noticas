@@ -50,8 +50,8 @@ final class TaskOrder {
         return notes > 0 ? n : t;
     }
 
-    // Sorted, a list shows its tasks first and its notes after them: by name both are sorted; by reminder notes
-    // have none to sort by and keep their own order. Notes are never done, so they are all among the open items.
+    // Sorted, a list shows its tasks first and its notes after them, each sorted the same way. Notes are never
+    // done, so they are all among the open items.
     static Groups sortedTaskGroups(JSONObject list) {
         Groups g = new Groups();
         for (JSONObject t : items(list)) {
@@ -69,7 +69,7 @@ final class TaskOrder {
         List<JSONObject> notes = new ArrayList<>();
         for (JSONObject t : g.active) (isNote(t) ? notes : tasks).add(t);
         List<JSONObject> active = sortBlocks(tasks, g.parents, compare);
-        if ("name".equals(order)) notes.sort(BY_NAME);
+        notes.sort(compare);
         g.active.clear();
         g.active.addAll(active);
         g.active.addAll(notes);

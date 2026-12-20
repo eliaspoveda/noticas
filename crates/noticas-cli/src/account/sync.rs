@@ -61,10 +61,11 @@ fn pending_reminder_signature(ws: &Workspace) -> Vec<(String, String, String, St
                 if due <= now {
                     continue;
                 }
+                let (title, details) = noticas_core::model::reminder_text(task);
                 out.push((
                     task.id.clone(),
-                    task.title.clone(),
-                    task.details.clone(),
+                    title,
+                    details,
                     rem.date.clone(),
                     rem.time.clone().unwrap_or_default(),
                 ));
@@ -1519,9 +1520,10 @@ impl OpenWorkspace {
                     }
                     let time_str = rem.time.as_deref().unwrap_or("");
                     let eid = reminder_entry_id(&task.id, &rem.date, time_str);
+                    let (title, details) = noticas_core::model::reminder_text(task);
                     let payload_json = serde_json::to_vec(&json!({
-                        "title": task.title,
-                        "body": task.details.chars().take(120).collect::<String>(),
+                        "title": title,
+                        "body": details.chars().take(120).collect::<String>(),
                         "task": task.id,
                         "date": rem.date,
                         "time": time_str,

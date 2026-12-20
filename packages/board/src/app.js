@@ -3,7 +3,7 @@ import {
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, WorkspaceLimitError, hasListTitleText, importGoogleKeep, importGoogleTasks, isNote, itemCounts, itemName, listTabLabel, newTaskTitle, prepareGoogleKeepImages,
   createImageFiles, hasImages, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, MAX_IMAGE_FILES, MAX_IMAGES_PER_ITEM, workspaceFill, workspaceSpace, WORKSPACE_NEARLY_FULL,
   archivedCategories, archivedLists, isArchivedCategory, isArchivedList, shownCategories,
-  createSharedLists, deviceKey, isSharedList, isSharedCategory, inSharedCategory, listFromCopy, ownWorkspace, parseBackup, restoredWorkspace, sharedListsForBackup, withBackupSharedLists, isReminderDate, isReminderTime,
+  createSharedLists, deviceKey, isSharedList, isSharedCategory, inSharedCategory, listFromCopy, ownWorkspace, parseBackup, restoredWorkspace, sharedListsForBackup, withBackupSharedLists, isReminderDate, isReminderTime, nextReminder,
 } from './core.js';
 import { createRecordStore } from './list-records.js';
 import { LISTS_PER_CATEGORY, accountSharedCategories, accountSharedLists, clearSharedLists, moveWithoutRoom, ownedUnseen, sharedListChoices, takeOverUnderWay } from './category-delete.js';
@@ -26,7 +26,7 @@ import { animateAccountPanelNavigation, confirmOver, dismissOnBackdrop, position
 import { createUndoHistory } from './undo-history.js';
 import { createTaskSearch } from './task-search.js';
 import {
-  createInlineEditing, foldSavedReminderRow, renderReminderButton, updateTaskLabels, watchInlineEdit, watchSubtaskInputs,
+  createInlineEditing, foldSavedReminderRow, reminderToolHTML, renderReminderButton, updateTaskLabels, watchInlineEdit, watchSubtaskInputs,
 } from './inline-edit.js';
 import { rideKeyboard } from './keyboard-sheet.js';
 import { attachBoardNavigation, attachListNavigation } from './list-navigation.js';
@@ -67,7 +67,7 @@ import { attachBullets, showBullets } from './bullets.js';
 import { count, createBackups } from './backups.js';
 import { createToasts } from './toasts.js';
 import { closeReminderPicker, reminderPickerOpen, setReminderPickerHaptics, showReminderPicker } from './reminder-picker.js';
-import { isOverdue, refreshReminderChips } from './reminder-format.js';
+import { formatReminder, isOverdue, refreshReminderChips } from './reminder-format.js';
 import { attachStaleTabGuard } from './stale-tab-guard.js';
 import { dismissNotificationPrompt, notificationPromptDue, notificationsBlocked, notificationsUnsupported, requestReminderPermission, startReminderAlerts, takeReminderActions, updateReminderAlerts } from './reminder-alerts.js';
 import { createReminderPush, webPushSupported } from './reminder-push.js';
@@ -708,7 +708,7 @@ function dispatch(action, { render = true, message = '', focus = null, banner, d
   }
 }
 // The lists in the open category that an action changes, when it changes nothing else.
-const listActions = new Set(['task.add', 'task.edit', 'task.toggle', 'task.reminder', 'task.delete', 'task.move', 'task.subtask.add',
+const listActions = new Set(['task.add', 'task.edit', 'task.toggle', 'task.reminder', 'task.reminder-done', 'task.delete', 'task.move', 'task.subtask.add',
   'list.sort', 'list.delete-completed', 'list.restore-completed']);
 function changedLists(action) {
   if (action.type === 'task.move' && action.toCategoryId) {
@@ -1732,7 +1732,7 @@ function taskDrop(taskId, listId, toListId, index, done, parentId) {
   const destination = lists.find(list => list.id === toListId);
   const source = lists.find(list => list.id === listId);
   const task = source?.tasks.find(task => task.id === taskId);
-  if (!destination || !task || sortsItem(source, task) || sortsItem(destination, task)) return null;
+  if (!destination || !task || isSortedList(source) || isSortedList(destination)) return null;
   const childIds = new Set(taskChildren(source.tasks, taskId).map(child => child.id));
   const changesStatus = task.done !== done;
   // The order the list shows: in a list sorted by reminder, its notes come after its tasks.
@@ -1762,13 +1762,8 @@ function previewTaskChildren(taskId, listId, toListId, index, done, children) {
   return true;
 }
 
-// Whether a list keeps an item from being put in place by hand: a sorted list does, except that one sorted by reminder
-// keeps its notes in their own order.
-const sortsItem = (list, item) => isSortedList(list) && !(isNote(item) && sortOrderOf(list) === 'reminder');
-
 function moveTask(taskId, listId, toListId, index, done, parentId, batch = []) {
-  const moving = [taskId, ...batch].map(id => locateTask(id)?.task).filter(Boolean);
-  if (current()?.lists.some(list => (list.id === listId || list.id === toListId) && moving.some(item => sortsItem(list, item)))) {
+  if (current()?.lists.some(list => (list.id === listId || list.id === toListId) && isSortedList(list))) {
     announce('Choose My order to move tasks.');
     pulse('reject');
     return false;
@@ -1860,7 +1855,7 @@ function dropTaskFromCategory(carried, toListId, index, done, parentId) {
   const target = current();
   const destination = target?.lists.find(list => list.id === toListId);
   if (!task || !destination || source === target) return null;
-  if (sortsItem(destination, task)) {
+  if (isSortedList(destination)) {
     announce('Choose My order to move tasks.');
     pulse('reject');
     return null;
@@ -2709,15 +2704,17 @@ function showMenu(kind, id, trigger, point) {
     // Any task can become a note, and any note a task, where it is. A completed task is reopened as a note.
     const list = item && current()?.lists.find(each => each.id === card.dataset.listId);
     const turn = item && list && !list.unavailable && !trigger.closest('dialog') && !(isSharedList(list) && shared?.role(list.sharedId) === 'viewer')
-      ? button('task.menu-kind', note ? t.turnIntoTask : t.turnIntoNote, note ? 'checkbox' : 'notes', '', `role="menuitem"${!note && (item.reminder || taskChildren(list.tasks, item.id).length) ? ' aria-haspopup="dialog"' : ''}`) : '';
+      ? button('task.menu-kind', note ? t.turnIntoTask : t.turnIntoNote, note ? 'checkbox' : 'notes', '', `role="menuitem"${!note && taskChildren(list.tasks, item.id).length ? ' aria-haspopup="dialog"' : ''}`) : '';
     // On a task's or note's own page, the item turns once the page has gone back into its card.
     const screenId = trigger.closest('#task-screen') ? activeTaskScreen?.taskId : trigger.closest('#note-screen') ? activeNoteId : null;
     const onScreen = !card && screenId ? locateTask(screenId) : null;
     const screenTurn = onScreen && onScreen.category.id === state.selectedId && !onScreen.list.unavailable
       && !(isSharedList(onScreen.list) && shared?.role(onScreen.list.sharedId) === 'viewer')
       ? button('task.menu-kind', note ? t.turnIntoTask : t.turnIntoNote, note ? 'checkbox' : 'notes', '', 'role="menuitem"') : '';
-    const itemActions = !item ? screenTurn : note ? addImage + moveTo + turn
-      : button('task.menu-reminder', item.reminder ? t.editReminder : t.addReminder, 'bell', '', 'role="menuitem" aria-haspopup="dialog"')
+    // A due reminder on a task goes as the task is completed; a note's is marked done here, or from its notification.
+    const reminderDone = item && note && isOverdue(item) ? button('task.menu-reminder-done', t.reminderDone, 'check', '', 'role="menuitem"') : '';
+    const itemActions = !item ? screenTurn
+      : reminderDone + button('task.menu-reminder', item.reminder ? t.editReminder : t.addReminder, 'bell', '', 'role="menuitem" aria-haspopup="dialog"')
         + addImage + moveTo + turn;
     el.innerHTML = (itemActions ? itemActions + divider : '')
       + button('task.delete', note ? t.deleteNote : t.deleteTask, 'trash', 'danger-text', 'role="menuitem"');
@@ -3757,7 +3754,7 @@ function followOpeningDraft(draft, card, open) {
   requestAnimationFrame(follow);
 }
 // A new task or note, typed into a draft in the list. It starts as the kind last added, and its switch makes it the
-// other, keeping what was typed: a note hides the subtasks and reminder, which wait in case it becomes a task again.
+// other, keeping what was typed: a note hides the subtasks, which wait in case it becomes a task again.
 // `after` is the task Enter just saved: the next one opens below it, so a run of tasks reads top to bottom, as typed,
 // at the top of the list. A sorted list places each task by its order instead, so its new task opens at the top.
 function addTask(listId, { after = '' } = {}) {
@@ -3804,14 +3801,14 @@ function addTask(listId, { after = '' } = {}) {
   // What would be saved now. A note needs no title, and one with only pictures needs no words.
   const draftFields = () => {
     const details = detailsInput.value.trim();
-    if (noteDraft) return { title: titleInput.value.trim(), details, subtasks: [], reminder: null };
+    if (noteDraft) return { title: titleInput.value.trim(), details, subtasks: [], reminder };
     return { title: newTaskTitle(titleInput.value, pictures.length > 0), details, subtasks: readSubtasks(), reminder };
   };
   const canSave = ({ title, details }) => Boolean(title || (noteDraft && (details || pictures.length)));
   function addDraft({ title, details, subtasks, reminder: at }) {
     const kind = noteDraft ? 'note' : 'task';
-    const added = noteDraft ? { kind, title, details } : { title, details, subtasks, ...(at ? { reminder: at } : {}) };
-    if (!dispatch({ type: 'task.add', categoryId, listId, id, ...added, ...(pictures.length ? { images: pictures } : {}), ...placement() },
+    const added = noteDraft ? { kind, title, details } : { title, details, subtasks };
+    if (!dispatch({ type: 'task.add', categoryId, listId, id, ...added, ...(at ? { reminder: at } : {}), ...(pictures.length ? { images: pictures } : {}), ...placement() },
       { render: false, message: noteDraft ? t.noteAdded : 'Task added.' })) return false;
     rememberKind(ADD_KIND, kind);
     return true;
@@ -3952,7 +3949,7 @@ function addTask(listId, { after = '' } = {}) {
   let updateUnloadGuard = null;
   reminderButton.addEventListener('click', () => {
     showReminderPicker({
-      trigger: reminderButton, title: titleInput.value.trim() || t.newTask, reminder, hint: reminderHint(),
+      trigger: reminderButton, title: titleInput.value.trim() || (noteDraft ? t.newNote : t.newTask), reminder, hint: reminderHint(),
       save(next) {
         if (savedDraft && !dispatch({ type: 'task.reminder', categoryId, listId, taskId: id, reminder: next }, { render: false })) return false;
         reminder = next;
@@ -5092,7 +5089,7 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
       const id = addedId ? uid() : taskId;
       categoryId = state.categories.find(cat => cat.lists.some(item => item.id === destination.id))?.id ?? categoryId;
       const asNote = fields.kind === 'note';
-      const added = asNote ? { kind: 'note', title: fields.title, details: fields.details, images: fields.images } : fields;
+      const added = asNote ? { kind: 'note', title: fields.title, details: fields.details, images: fields.images, reminder: fields.reminder } : fields;
       addedNote = asNote;
       if (!dispatch({ type: 'task.add', categoryId, listId: destination.id, id, ...added },
         { render: false, message: asNote ? t.noteAdded : 'Task added.' })) return false;
@@ -5281,11 +5278,11 @@ function editNoteInline({ card, atTitle = false }) {
   titleField.append(titleInput);
   detailsField.append(detailsInput);
   // The note's images stay under its fields, and its tools under them, as a task's sit at the foot of its edit: Add
-  // image, as an icon. Its menu stays out of the way until the edit closes, so the fields take the card's full width.
+  // image and Add reminder, as icons. Its menu stays out of the way until the edit closes, so the fields take the card's full width.
   const strip = card.querySelector('.task-images');
   const tools = document.createElement('div');
   tools.className = 'task-edit-tools';
-  tools.innerHTML = imageAddHTML;
+  tools.innerHTML = imageAddHTML + reminderToolHTML;
   card.querySelector('.task-text').replaceChildren(titleField, detailsField, ...(strip ? [strip] : []), tools);
   card.classList.add('task-editing', 'note-editing');
   if (existing.images?.length) refreshCardImages(id, existing);
@@ -5294,14 +5291,18 @@ function editNoteInline({ card, atTitle = false }) {
     imageButton.hidden = (findList()?.tasks.find(item => item.id === id)?.images?.length ?? 0) >= MAX_IMAGES_PER_ITEM;
   };
   showImageButton();
+  const reminderButton = tools.querySelector('.task-inline-reminder');
+  const reminderClear = tools.querySelector('.task-inline-reminder-clear');
+  const savedReminder = () => findList()?.tasks.find(item => item.id === id)?.reminder ?? null;
+  renderReminderButton(reminderButton, existing.reminder, reminderClear);
   let pickingImages = false;
   // Once Noticas refuses the note, leaving it asks whether to discard it.
   let refused = false, discarded = false;
 
   function finish({ escape = false, flush = false } = {}) {
     if (activeInlineEdit !== finish) return;
-    // The file picker and image viewer take focus from the fields; the edit stays open until they close.
-    const keepingOpen = pickingImages || imageViewerOpen();
+    // The file picker, image viewer and reminder picker take focus from the fields; the edit stays open until they close.
+    const keepingOpen = pickingImages || imageViewerOpen() || reminderPickerOpen();
     if (!flush && keepingOpen) return;
     const title = titleInput.value.trim(), details = detailsInput.value.trim();
     // A note with images is kept without words. One deleted meanwhile, as on another device, is added again.
@@ -5390,6 +5391,40 @@ function editNoteInline({ card, atTitle = false }) {
     showImageButton();
     focused.focus({ preventScroll: true });
   }, { signal: events.signal });
+  // A reminder is saved at once, as an image is, and the edit stays open.
+  const saveReminder = reminder => {
+    if (!dispatch({ type: 'task.reminder', categoryId, listId, taskId: id, reminder }, reminderOptions(id, reminder, { render: false }))) return false;
+    renderReminderButton(reminderButton, reminder, reminderClear);
+    return true;
+  };
+  reminderButton.addEventListener('click', event => {
+    // The board's own reminder action would end the edit first.
+    event.stopPropagation();
+    showReminderPicker({
+      trigger: reminderButton, title: titleInput.value.trim() || itemName(existing), reminder: savedReminder(), hint: reminderHint(),
+      save(next) {
+        if (!saveReminder(next)) return false;
+        reminderSaved(next);
+        return true;
+      },
+    });
+  }, { signal: events.signal });
+  reminderClear.addEventListener('click', event => {
+    event.stopPropagation();
+    if (saveReminder(null)) reminderButton.focus({ preventScroll: true });
+  }, { signal: events.signal });
+  for (const control of [reminderButton, reminderClear]) {
+    control.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      finish({ escape: true });
+    }, { signal: events.signal });
+    // Tabbing away from the reminder finishes the edit like leaving its fields.
+    control.addEventListener('blur', () => setTimeout(() => {
+      if (!card.contains(document.activeElement)) finish();
+    }, 0), { signal: events.signal });
+  }
   attachBullets(detailsInput, events.signal);
   for (const field of [titleInput, detailsInput]) {
     resizeTaskInput(field);
@@ -5450,6 +5485,16 @@ function openNoteScreen({ card, listId: newListId }) {
     save: (fields, { create }) => dispatch(create ? { type: 'task.add', kind: 'note', categoryId, listId, id, ...fields }
       : { type: 'task.edit', categoryId, listId, taskId: id, ...fields }, { render: false, message: create ? t.noteAdded : t.noteSaved }),
     saveImages: next => dispatch({ type: 'task.images', categoryId, listId, taskId: id, images: next }, { render: false, message: t.noteSaved }),
+    saveReminder: reminder => dispatch({ type: 'task.reminder', categoryId, listId, taskId: id, reminder },
+      reminderOptions(id, reminder, { render: false, host: noteScreen })),
+    pickReminder: ({ save, ...options }) => showReminderPicker({
+      ...options, hint: reminderHint(),
+      save(next) {
+        if (!save(next)) return false;
+        reminderSaved(next);
+        return true;
+      },
+    }),
     // A new note sounds as its page starts closing, not once the page has gone back into its card.
     closing({ saved, remove }) {
       if (!saved || remove || existing) return;
@@ -5482,8 +5527,8 @@ function openNoteScreen({ card, listId: newListId }) {
   return true;
 }
 
-// Turns a task into a note, or a note into a task, where it is. A task's reminder and subtasks don't stay with a
-// note, so turning one that has either asks first. Undo puts the item, and any subtasks, back as they were.
+// Turns a task into a note, or a note into a task, where it is. A task's subtasks don't stay with a note, so
+// turning one that has some asks first. Undo puts the item, and any subtasks, back as they were.
 function turnItemKind(card, returnTo, confirmed = false) {
   const listId = card.dataset.listId;
   const list = current()?.lists.find(each => each.id === listId);
@@ -5491,10 +5536,10 @@ function turnItemKind(card, returnTo, confirmed = false) {
   if (!item) return;
   const kind = isNote(item) ? 'task' : 'note';
   const subtasks = kind === 'note' ? taskChildren(list.tasks, item.id).length : 0;
-  if (kind === 'note' && !confirmed && (item.reminder || subtasks)) {
+  if (kind === 'note' && !confirmed && subtasks) {
     const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
       <button type="button" class="primary-button" id="confirm-turn">${t.turnIntoNote}</button>`;
-    openDialog(compactDialogHTML(`${t.turnIntoNote}?`, `<p class="dialog-description">${e(p.turnIntoNoteBody(Boolean(item.reminder), subtasks))}</p>`, actions), returnTo);
+    openDialog(compactDialogHTML(`${t.turnIntoNote}?`, `<p class="dialog-description">${e(p.turnIntoNoteBody(subtasks))}</p>`, actions), returnTo);
     dialog.querySelector('[data-action="dialog.close"]').focus();
     dialog.querySelector('#confirm-turn').onclick = () => {
       closeDialog(true);
@@ -6167,7 +6212,7 @@ function openReminderPicker(card, trigger) {
   const task = findTask(listId, taskId);
   if (!task) return;
   showReminderPicker({
-    trigger, title: task.title, reminder: task.reminder, hint: reminderHint(),
+    trigger, title: itemName(task), reminder: task.reminder, hint: reminderHint(),
     save(reminder) {
       const removed = !reminder ? captureReminderRemoval(app.querySelector(`[data-task="${CSS.escape(taskId)}"]`)) : null;
       const focus = `[data-task="${taskId}"] ${reminder ? '.reminder-chip' : '[data-action="task.menu"]'}`;
@@ -6193,6 +6238,22 @@ function clearReminder(card) {
   animateReminderRemoval(taskId, removed);
 }
 
+// Marks a note's due reminder done: one that repeats moves on to its next time, and another goes, with Undo.
+function finishNoteReminder(card) {
+  const { task: taskId, listId } = card.dataset;
+  const reminder = findTask(listId, taskId)?.reminder;
+  if (!reminder) return;
+  const now = Date.now();
+  const next = nextReminder(reminder, new Date(now));
+  const removed = next ? null : captureReminderRemoval(card);
+  const options = next ? { message: p.nextReminder(formatReminder(next)) } : reminderOptions(taskId, null, { focus: '.toast-undo' });
+  if (!dispatch({ type: 'task.reminder-done', listId, taskId, now }, options)) return;
+  if (next) {
+    markAddedReminder(taskId);
+    toasts.show({ message: options.message, timed: true });
+  } else animateReminderRemoval(taskId, removed);
+}
+
 // A removed reminder is offered back with Undo, as one tap or click can take it off.
 function reminderOptions(taskId, reminder, options = {}) {
   const previous = locateTask(taskId)?.task.reminder;
@@ -6206,17 +6267,18 @@ function restoreReminder(banner) {
   const restore = banner?.reminderRestore;
   if (!restore) return;
   const found = locateTask(restore.taskId);
-  if (!found || found.task.reminder || isNote(found.task)) {
+  if (!found || found.task.reminder) {
     toasts.dismiss(banner);
     return;
   }
   activeInlineEdit?.();
   // With the task's page open, or still closing, the page shows it at once and the board once nothing is open.
-  const render = !activeTaskScreen;
+  const render = !activeTaskScreen && !activeNote;
   if (!dispatch({ type: 'task.reminder', categoryId: found.category.id, listId: found.list.id, taskId: restore.taskId, reminder: restore.reminder },
     { render, message: 'Reminder put back.', dismissBanner: banner })) return;
   if (!render) {
-    if (activeTaskScreen.taskId === restore.taskId) activeTaskScreen.showReminder(restore.reminder);
+    if (activeTaskScreen?.taskId === restore.taskId) activeTaskScreen.showReminder(restore.reminder);
+    else if (activeNoteId === restore.taskId) activeNote?.showReminder(restore.reminder);
     boardBehind = true;
     scheduleCatchUp();
   } else {
@@ -6596,6 +6658,12 @@ document.addEventListener('click', event => {
       const trigger = menu?.trigger;
       closeMenu(true);
       if (card?.isConnected) openReminderPicker(card, trigger);
+      break;
+    }
+    case 'task.menu-reminder-done': {
+      const card = menu && taskMenuCard(menu.trigger);
+      closeMenu(true);
+      if (card?.isConnected) finishNoteReminder(card);
       break;
     }
     case 'task.menu-image': {
@@ -8320,7 +8388,7 @@ function applyReminderActions(actions) {
     }
     if (activeInlineEdit?.() === false) continue;
     const where = { categoryId: found.category.id, listId: found.list.id, taskId: found.task.id };
-    if (action.type === 'done') dispatch({ type: 'task.toggle', ...where, ...(Number.isSafeInteger(action.at) ? { now: action.at } : {}) });
+    if (action.type === 'done') dispatch({ type: isNote(found.task) ? 'task.reminder-done' : 'task.toggle', ...where, ...(Number.isSafeInteger(action.at) ? { now: action.at } : {}) });
     else if (action.type === 'later' && isReminderDate(action.laterDate) && isReminderTime(action.laterTime)) {
       dispatch({ type: 'task.later', ...where, date: action.laterDate, time: action.laterTime });
     }

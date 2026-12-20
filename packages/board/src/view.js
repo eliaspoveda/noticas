@@ -290,6 +290,7 @@ export function noteHTML(note, listId) {
       </div>
       ${note.title ? text : ''}
       ${imagesHTML(note.images)}
+      ${reminderChipHTML(note)}
     </div>
   </article>`;
 }

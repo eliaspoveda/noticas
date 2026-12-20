@@ -10,7 +10,7 @@ export const copy = {
   scrollLists: 'Scroll lists', scrollTasks: 'Scroll tasks', previousList: 'Previous list', nextList: 'Next list',
   listArrowKeys: 'Use the Left and Right keys on your keyboard.',
   taskOptions: 'Task Options', noteOptions: 'Note options',
-  addReminder: 'Add reminder', editReminder: 'Change reminder', deleteTask: 'Delete task', moveToList: 'Move to', moveTo: 'Move to…', addTo: 'Add to',
+  addReminder: 'Add reminder', editReminder: 'Change reminder', reminderDone: 'Reminder done', deleteTask: 'Delete task', moveToList: 'Move to', moveTo: 'Move to…', addTo: 'Add to',
   showMore: 'Show more', moreCompletedShown: 'More completed tasks shown.',
   deleteCompleted: 'Delete completed tasks', deleteCompletedTitle: 'Delete completed tasks?',
   searchTasks: 'Search tasks and notes', searchPlaceholder: 'Search',
@@ -765,9 +765,9 @@ export const phrases = {
   openTask: title => `Open task: ${title}`,
   openNote: name => `Open note: ${name}`, dragNote: name => `Move note: ${name}`,
   nowNote: name => `“${name}” is now a note.`, nowTask: name => `“${name}” is now a task.`,
-  // Turning a task into a note, when it has what a note can't keep.
-  turnIntoNoteBody: (reminder, subtasks) => `${[reminder && 'Its reminder is removed', subtasks && `its ${phrases.subtaskCount(subtasks)} ${subtasks === 1 ? 'becomes an ordinary task' : 'become ordinary tasks'}`]
-    .filter(Boolean).join(', and ').replace(/^i/, 'I')}. Undo puts it back as it was.`,
+  // Turning a task into a note, when it has subtasks, which a note can't keep.
+  turnIntoNoteBody: subtasks => `Its ${phrases.subtaskCount(subtasks)} ${subtasks === 1 ? 'becomes an ordinary task' : 'become ordinary tasks'}. Undo puts it back as it was.`,
+  nextReminder: when => `Next reminder: ${when}.`,
   complete: title => `Complete task: ${title}`, reopen: title => `Reopen task: ${title}`,
   menu: name => `Options for ${name}`, drag: name => `Drag ${name} to reorder`,
   dragTask: title => `Move task: ${title}`,

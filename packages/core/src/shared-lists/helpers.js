@@ -1,4 +1,4 @@
-import { convertNotesLists, emptyState, fillSharedList, isSharedCategory, isSharedList, stampVersion, uid } from '../model.js';
+import { convertNotesLists, emptyState, fillSharedList, isSharedCategory, isSharedList, pointerReminder, stampVersion, uid } from '../model.js';
 import { unsharingIn } from '../shared-categories.js';
 import { parseBackup } from '../storage.js';
 
@@ -66,8 +66,7 @@ export const changeListById = (workspace, id, change) => ({
   categories: workspace.categories.map(category => !category.lists.some(list => list.id === id) ? category
     : { ...category, lists: category.lists.map(list => list.id === id ? change(list) : list) }),
 });
-export const ownReminder = ({ date, time }) => (time ? { date, time } : { date });
-export const ownReminders = tasks => Object.fromEntries(tasks.filter(item => item.reminder && !item.done).map(item => [item.id, ownReminder(item.reminder)]));
+export const ownReminders = tasks => Object.fromEntries(tasks.filter(item => item.reminder && !item.done).map(item => [item.id, pointerReminder(item)]));
 export const pointersOf = workspace => workspace.categories.flatMap(category => category.lists.filter(isSharedList).map(list => ({ category, list })));
 export const pointerOf = (workspace, sharedId) => pointersOf(workspace).find(({ list }) => list.sharedId === sharedId)?.list ?? null;
 export const changeList = (workspace, sharedId, change) => ({

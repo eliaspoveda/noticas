@@ -43,10 +43,9 @@ export function showTaskScreen({
   // and a full-height one for a saved task.
   dialog.classList.add('task-sheet');
   dialog.classList.toggle('task-sheet-full', !isDraft);
-  // The reminder sits under the description after Add image, on a new task's sheet as on a saved task's page; a new
-  // note has none.
+  // The reminder sits under the description after Add image, on a new item's sheet as on a saved task's page.
   const reminderHTML = `
-        <div class="task-screen-reminder"${noteDraft ? ' hidden' : ''}>
+        <div class="task-screen-reminder">
           <button type="button" class="task-screen-reminder-button" aria-haspopup="dialog" aria-expanded="false">
             ${icon('bell')}<span class="task-screen-reminder-label"></span>${icon('repeat')}
           </button>
@@ -136,7 +135,6 @@ export function showTaskScreen({
     const discardTitle = dialog.querySelector('#task-discard-title');
     if (discardTitle) discardTitle.textContent = noteDraft ? t.discardNoteTitle : t.discardTaskTitle;
     if (!isDraft) return;
-    dialog.querySelector('.task-screen-reminder').hidden = noteDraft;
     title.enterKeyHint = noteDraft ? 'next' : 'done';
     title.required = !noteDraft;
     showDraftKind(dialog.querySelector('.task-kind-toggle'), noteDraft, draftSaved);
@@ -442,12 +440,13 @@ export function showTaskScreen({
   function draftFields() {
     commitSubtasks();
     const images = imageField.images().length ? { images: imageField.images() } : {};
-    // A note keeps what is typed in its title and text; the reminder and subtasks wait in case it becomes a task again.
-    if (noteDraft) return { kind: 'note', title: title.value.trim(), details: details.value.trim(), subtasks: [], ...images };
+    // A note keeps what is typed in its title and text, and its reminder; the subtasks wait in case it becomes a task again.
+    const at = reminder ? { reminder } : {};
+    if (noteDraft) return { kind: 'note', title: title.value.trim(), details: details.value.trim(), subtasks: [], ...at, ...images };
     return {
       title: newTaskTitle(title.value, imageField.images().length > 0), details: details.value.trim(),
       subtasks: draftSubtasks.filter(subtask => subtask.title),
-      ...(reminder ? { reminder } : {}),
+      ...at,
       ...images,
     };
   }

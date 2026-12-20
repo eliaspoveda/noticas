@@ -146,15 +146,17 @@ function taskEditInput(task, field) {
   return input;
 }
 
+export const reminderToolHTML = `<div class="task-reminder-row">
+      <button type="button" class="task-inline-reminder" data-action="task.reminder" aria-haspopup="dialog" aria-expanded="false">
+        ${icon('bell')}<span></span></button>
+      <button type="button" class="icon-button task-inline-reminder-clear" aria-label="Remove reminder" hidden>${icon('close')}</button></div>`;
+
 // While a card is edited, a row of its tools sits at the foot of the edit, under Add subtask when it has one: Add image
 // and Add reminder, as icons, the reminder's date beside its bell once one is set.
 function showInlineReminderRow(card, task) {
   let row = card.querySelector(':scope>.task-reminder-prompt');
   if (!row) {
-    card.insertAdjacentHTML('beforeend', `<div class="task-reminder-prompt"><div><div class="task-edit-tools">${imageAddHTML}<div class="task-reminder-row">
-      <button type="button" class="task-inline-reminder" data-action="task.reminder" aria-haspopup="dialog" aria-expanded="false">
-        ${icon('bell')}<span></span></button>
-      <button type="button" class="icon-button task-inline-reminder-clear" aria-label="Remove reminder" hidden>${icon('close')}</button></div></div></div></div>`);
+    card.insertAdjacentHTML('beforeend', `<div class="task-reminder-prompt"><div><div class="task-edit-tools">${imageAddHTML}${reminderToolHTML}</div></div></div>`);
     row = card.lastElementChild;
   }
   renderReminderButton(row.querySelector('.task-inline-reminder'), task.reminder, row.querySelector('.task-inline-reminder-clear'));

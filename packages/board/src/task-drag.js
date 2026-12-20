@@ -304,9 +304,6 @@ export function attachTaskDrag({
     // A parent moves as a group. Skip slots between another parent and its children.
     const topLevel = staysTopLevel(drag, completed);
     while (topLevel && index > 0 && others[index]?.dataset.parentTask) index += direction;
-    if (isNoteCard(drag.element) && !completed && list.dataset.sortOrder === 'reminder') {
-      index = Math.max(index, others.filter(element => !isNoteCard(element)).length);
-    }
     const above = others[index - 1];
     const below = others[index];
     // Nothing nests under a note.

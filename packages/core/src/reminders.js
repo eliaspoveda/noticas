@@ -56,8 +56,16 @@ export function reminderMoment({ date, time = DEFAULT_REMINDER_TIME }) {
   return new Date(year, month - 1, day, hours, minutes);
 }
 
+// What a reminder's notification says. A note without a title goes by the first line of its text, as it does elsewhere
+// (itemName), with the rest under it.
+function reminderText({ title, details }) {
+  if (title) return { title, details };
+  const [first, ...rest] = details.trim().split('\n');
+  return { title: first.trim() || 'Image', details: rest.join('\n').trim() };
+}
+
 /**
- * Upcoming reminders for open tasks, soonest first, leaving out archived categories' and archived lists'.
+ * Upcoming reminders for open tasks and for notes, soonest first, leaving out archived categories' and archived lists'.
  * @param {{ categories: { archivedAt?: number, lists: { archivedAt?: number, tasks: any[] }[] }[] }} state
  * @returns {{ id: string, title: string, details: string, date: string, time: string, at: number }[]}
  */
@@ -72,7 +80,7 @@ export function pendingReminders(state) {
       for (const task of list.tasks) {
         if (task.done || !task.reminder) continue;
         const { date, time } = task.reminder;
-        reminders.push({ id: task.id, title: task.title, details: task.details, date, time: time ?? '', at: reminderMoment(task.reminder).getTime() });
+        reminders.push({ id: task.id, ...reminderText(task), date, time: time ?? '', at: reminderMoment(task.reminder).getTime() });
       }
     }
   }

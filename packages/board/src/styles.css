@@ -2806,7 +2806,6 @@ dialog.account-panel-dialog[open].dialog-closing {
   transition:height var(--duration-medium) var(--ease),opacity var(--duration-fast) ease,visibility var(--duration-fast)
 }
 .task-draft.is-note .task-subtask-inputs { height:0; opacity:0; visibility:hidden }
-.task-draft.is-note .task-reminder-row { visibility:hidden }
 #task-screen.task-sheet .task-screen-panel {
   flex:0 1 auto; padding:var(--space-3) var(--space-5) 0; border-radius:inherit; scroll-padding-top:0; background:transparent
 }
@@ -4208,6 +4207,9 @@ button.note-screen-list {
   padding:0 var(--space-2); text-align:start
 }
 button.note-screen-list>span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.note-screen-surface>header .icon-button[hidden] { display:none }
+.note-screen-body>.task-screen-reminder { flex:none; margin:var(--space-4) 0 0 }
+.note-screen-body .task-screen-reminder-button { gap:var(--space-2-5) }
 button.note-screen-list svg { flex:none; width:16px; height:16px }
 .note-screen-body {
   display:flex; flex:1; flex-direction:column; min-height:240px; overflow:auto;
@@ -4219,6 +4221,8 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 }
 #note-screen textarea[name="title"] { flex:none; margin-block-end:var(--space-3); font-size:var(--text-xl); font-weight:600; line-height:1.3 }
 #note-screen textarea[name="details"] { flex:1 0 auto; font-size:var(--text-lg); line-height:1.6 }
+/* A reminder follows the text, so the text takes no more room than it needs. */
+#note-screen .note-screen-body:has(>.task-screen-reminder:not([hidden])) textarea[name="details"] { flex-grow:0 }
 #note-screen [data-workspace-limit] { margin:0 var(--space-6) var(--space-4) }
 @media (width <= 720px), ((pointer:coarse) and (height <= 540px)) {
   #note-screen {

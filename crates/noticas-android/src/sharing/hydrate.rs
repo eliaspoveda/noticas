@@ -275,18 +275,14 @@ fn show_shared_content(list: &mut List, content: &Value) {
     if let Some(tv) = content.get("tasks") {
         if let Ok(mut tasks) = serde_json::from_value::<Vec<Item>>(tv.clone()) {
             if let Some(ref mut rems) = list.reminders {
-                // Drop personal reminders for tasks that were removed, completed, or converted to notes remotely.
+                // Drop personal reminders for tasks that were removed or completed remotely.
                 let active_task_ids: HashSet<&str> = tasks
                     .iter()
-                    .filter(|t| !t.done && !noticas_core::model::is_note(t))
+                    .filter(|t| !t.done)
                     .map(|t| t.id.as_str())
                     .collect();
                 rems.retain(|id, _| active_task_ids.contains(id.as_str()));
                 for t in &mut tasks {
-                    // A note has no reminder (model.js fillSharedList).
-                    if noticas_core::model::is_note(t) {
-                        continue;
-                    }
                     if let Some(rv) = rems.get(&t.id) {
                         if let Ok(r) = serde_json::from_value(rv.clone()) {
                             t.reminder = Some(r);

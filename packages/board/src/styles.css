@@ -4313,7 +4313,7 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
     grid-area:sidebar; flex:none; width:var(--sidebar-width); min-height:0;
     padding:var(--sidebar-padding); overflow:visible;
     display:grid; align-items:center; gap:0; container-type:inline-size;
-    grid-template:"tabs" minmax(0,auto) "add" auto "." 1fr "archived" auto / minmax(0,1fr);
+    grid-template:"tabs" minmax(0,auto) "add" auto "." 1fr "archived" auto "manage" auto / minmax(0,1fr);
     background:var(--paper); box-shadow:inset -1px 0 var(--panel-line);
     user-select:none; --tooltip-side:end
   }
@@ -4340,6 +4340,7 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   :root.sidebar-resizing,:root.sidebar-resizing * { cursor:col-resize !important; user-select:none }
   :root:not([data-platform="android"]) .sidebar .desktop-category-navigation { display:contents }
   :root:not([data-platform="android"]) .sidebar>.category-archived-row { grid-area:archived; display:flex; margin-block-start:var(--space-0-5) }
+  :root:not([data-platform="android"]) .sidebar>.category-manage-row { grid-area:manage; display:flex; margin-block-start:var(--space-0-5) }
   /* Above the lists: the open category's name on the left (with its shared icon when shared), and Search and Settings
      on the right, matching the mobile order. Its bottom edge lines up with the bottom of the first category's highlight
      in the sidebar, with its title and controls centred inside the bar. */
@@ -4456,20 +4457,17 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   }
   /* Manage categories is in each category's menu, which a right-click opens, so the sidebar has no pencil. */
   :root:not([data-platform="android"]) #desktop-category-manage { display:none }
-  /* New category is its plus alone, lined up with the categories' icons, so the categories above it lead. Pointed at,
-     reached with the keyboard, or with its dialog open, it writes "New category" beside the plus; collapsed, where
-     there is no room for that, it names itself in a tooltip instead. */
-  :root:not([data-platform="android"]) #desktop-category-add .category-name,
-  :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-archived-row .category-name { opacity:0 }
-  :root.mouse-hover:not([data-platform="android"]):not([data-sidebar="collapsed"]) #desktop-category-add:hover .category-name,
-  :root:not([data-platform="android"]):not([data-sidebar="collapsed"]) :is(#desktop-category-add[data-pointer-over],#desktop-category-add:focus-visible,body.category-editor-picker #desktop-category-add) .category-name {
+  /* New category, Archived and Manage categories show their icon alone at rest, lined up with the categories' icons,
+     so the categories lead. Pointed at or reached with the keyboard, each writes its name beside its icon; collapsed,
+     where there is no room for that, it names itself in a tooltip instead. */
+  :root:not([data-platform="android"]) .category-add-row .category-name { opacity:0 }
+  :root.mouse-hover:not([data-platform="android"]):not([data-sidebar="collapsed"]) .category-add-row:hover .category-name,
+  :root:not([data-platform="android"]):not([data-sidebar="collapsed"]) :is(.category-add-row[data-pointer-over],.category-add-row:focus-visible,body.category-editor-picker #desktop-category-add) .category-name {
     opacity:1
   }
-  /* It reads in the quiet colour of the lists' options; pointed at, pressed, or with its dialog open, it lights fully,
-     as the categories do. It keeps its full name for screen readers. The rows at the bottom light the same way, and always show
-     their names, so they are only as quiet as text can be read; the categories still stand out above them. */
+  /* All sidebar utility rows read in the quiet colour of the lists' options at rest, and light fully on hover/focus. */
   :where(:root:not([data-platform="android"])) .category-add-row { color:var(--quiet-icon) }
-  :where(:root:not([data-platform="android"])) :is(.category-archived-row,.category-actions>[data-action="search"],.category-navigation>[data-action="settings"]) { color:var(--quiet-text) }
+  :where(:root:not([data-platform="android"])) :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"]) { color:var(--quiet-text) }
 
   /* Search unfolds to the left of its icon in the top bar, and its results drop straight down below the field,
      framed in one accent ring. */
@@ -4492,8 +4490,12 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
     border:2px solid var(--accent); border-block-start:0; background:var(--surface); box-shadow:none
   }
 
-  /* Each list header already has top padding of its own, so the board only adds a small gap below the top bar. */
+  /* On desktop, Manage categories lives at the bottom of the sidebar beside the categories it manages. */
+  :root:not([data-platform="android"]) .settings-page [data-action="category.manage"] { display:none }
+  /* Each list header already has top padding of its own, so the board only adds a small gap below the top bar;
+     the empty-category Add list slot adds the same top offset so it aligns with where the first list starts. */
   :root:not([data-platform="android"]) .board { padding-block-start:var(--space-1) }
+  :root:not([data-platform="android"]) .board>:is(.empty-list-slot,.board-end-empty) { margin-block-start:var(--space-2-5) }
   /* Beside the sidebar, the corner starts at the lists' left edge and rests on the same line as the list arrows. */
   :root:not([data-platform="android"]) body { --notice-bottom:calc(var(--board-bottom-inset) + var(--safe-area-bottom)) }
   :root:not([data-platform="android"]) #board-notices { --notice-left:var(--sidebar-width) }
@@ -4511,8 +4513,8 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   :root:not([data-platform="android"])[data-sidebar="collapsed"] :is(.category-tab .category-name,.category-add-row .category-name) {
     transition:opacity var(--duration-fast) var(--ease)
   }
-  /* New category's name fades in and out with the pointer at once, rather than waiting on the sidebar's width. */
-  :root:not([data-platform="android"]):not([data-sidebar="collapsed"]) #desktop-category-add .category-name {
+  /* Utility row names fade in and out with the pointer at once, rather than waiting on the sidebar's width. */
+  :root:not([data-platform="android"]):not([data-sidebar="collapsed"]) .category-add-row .category-name {
     transition:opacity var(--duration-fast) var(--ease)
   }
 }
@@ -4816,7 +4818,7 @@ body.picture-dragging, body.picture-dragging * { cursor:grabbing !important }
 .category-tab-archived .category-name,.category-tab-archived .category-icon,.list-tab-archived .list-tab-name { opacity:.7 }
 .category-bar-tab-archived .category-icon { opacity:.6 }
 /* The sidebar's Archived row lives only in the desktop sidebar, above Settings. */
-.category-archived-row { display:none }
+.category-archived-row,.category-manage-row { display:none }
 /* Manage categories leads to the archived categories from a quiet row at its foot. */
 .archived-categories-link {
   display:flex; align-items:center; gap:var(--space-2); width:100%; min-height:44px; margin-top:var(--space-3);

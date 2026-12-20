@@ -108,33 +108,6 @@ export function createTaskSearch({
     /** @type {HTMLElement} */ (next ?? inputOf(form)).focus({ preventScroll: true });
     next?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
-  // In the desktop sidebar Search is a row near the bottom, and the field opens beside it, level with it. The results
-  // open above the field, or below it where they fit or have more room there, up to styles.css's min(55dvh, 480px);
-  // either way they take no more than the room they have. Elsewhere --search-field-height is unset and the field keeps
-  // its place.
-  /** @param {HTMLFormElement} form @param {HTMLElement} trigger */
-  function placeBesideTrigger(form, trigger) {
-    const fieldHeight = parseFloat(getComputedStyle(form).getPropertyValue('--search-field-height'));
-    const sidebar = /** @type {HTMLElement | null} */ (form.offsetParent);
-    if (!fieldHeight || !sidebar) {
-      form.style.removeProperty('--search-top');
-      form.style.removeProperty('--search-results-room');
-      delete form.dataset.results;
-      return;
-    }
-    const box = sidebar.getBoundingClientRect();
-    const row = trigger.getBoundingClientRect();
-    const edge = parseFloat(getComputedStyle(sidebar).paddingBlockEnd || '0');
-    const top = Math.round(Math.max(0, row.top - box.top + (row.height - fieldHeight) / 2));
-    const below = box.height - top - fieldHeight - edge;
-    const above = top - edge;
-    const upward = below < Math.min(window.innerHeight * 0.55, 480) && above > below;
-    form.style.setProperty('--search-top', `${top}px`);
-    form.style.setProperty('--search-results-room', `${Math.floor(Math.max(above, below))}px`);
-    if (upward) form.dataset.results = 'above';
-    else delete form.dataset.results;
-  }
-
   /** @param {HTMLElement} trigger */
   function showTaskSearch(trigger) {
     if (finishSearchClose) return;
@@ -164,7 +137,6 @@ export function createTaskSearch({
     form.reset();
     recentSearches = readRecentSearches();
     renderTaskSearch(form);
-    if (!fullScreen()) placeBesideTrigger(form, trigger);
     form.inert = false;
     trigger.setAttribute('aria-expanded', 'true');
     if (fullScreen()) {

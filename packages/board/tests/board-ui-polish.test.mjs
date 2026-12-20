@@ -147,7 +147,7 @@ test('workspace renders categories and Archived in the sidebar and title, Search
 
   assert.match(
     html,
-    /<div class="sidebar">.*?<div class="desktop-category-navigation">.*?id="desktop-category-archived".*?class="sidebar-resize".*?<\/div>\s*<div class="category-navigation">/s,
+    /<div class="sidebar">.*?<div class="desktop-category-navigation">.*?id="desktop-category-archived".*?id="sidebar-category-manage".*?class="sidebar-resize".*?<\/div>\s*<div class="category-navigation">/s,
   );
   assert.match(
     html,

@@ -1703,6 +1703,7 @@ body:is(.category-manager-open,.category-editor-picker) #active-category,
 body.category-manager-open #desktop-category-manage,
 .category-tab[aria-expanded="true"],
 #category-bar-more[aria-expanded="true"],
+.category-navigation>.category-menu-button[aria-expanded="true"],
 .list-head>[data-action="list.menu"][aria-expanded="true"],
 [data-action="task.screen-menu"][aria-expanded="true"],
 [data-action="task.pick-list"][aria-expanded="true"],
@@ -4402,7 +4403,7 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
     height:28px; color:var(--quiet-icon)
   }
   :root:not([data-platform="android"]) .category-navigation>.category-menu-button:is(:focus-visible,[aria-expanded="true"]),
-  :where(.mouse-hover) :root:not([data-platform="android"]) .category-navigation>.category-menu-button:hover { color:var(--ink) }
+  :root:where(.mouse-hover):not([data-platform="android"]) .category-navigation>.category-menu-button:hover { color:var(--ink) }
   :root:not([data-platform="android"]) .category-share-button svg,
   :root:not([data-platform="android"]) .category-menu-button svg { width:18px; height:18px }
   :root:not([data-platform="android"]) .category-actions {

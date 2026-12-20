@@ -322,7 +322,7 @@ export function inlineDoneSubtaskHTML(task) {
   </div>`;
 }
 
-// Beside Add image and Add reminder, a button shows or hides the checkbox before an item's title: an item with one is
+// First in the row of an item's tools, before Add image and Add reminder, where it never moves, a button shows or hides the checkbox before an item's title: an item with one is
 // a task, and one without a note.
 export function checkboxToolHTML(on) {
   return `<button type="button" class="icon-button checkbox-tool" aria-label="${t.checkbox}" aria-pressed="${on}"
@@ -377,7 +377,7 @@ export function taskDraftHTML() {
         <div class="task-draft-images"></div>
         <p class="danger-text image-field-error" role="alert" hidden></p>
         <div class="task-edit-tools">
-          ${imageAddHTML}${checkboxToolHTML(true)}
+          ${checkboxToolHTML(true)}${imageAddHTML}
           <div class="task-reminder-row">
             <button type="button" class="task-inline-reminder" aria-haspopup="dialog" aria-expanded="false">${icon('bell')}<span></span></button>
             <button type="button" class="icon-button task-inline-reminder-clear" aria-label="Remove reminder" hidden>${icon('close')}</button>

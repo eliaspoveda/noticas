@@ -4575,17 +4575,16 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 .task-image-frame>.task-image { flex:1 1 auto }
 .task-draft-images:empty { display:none }
 .task-draft .image-field-error { margin:var(--space-1) 0 0 }
-/* A task or note being edited on the board has a row of its tools under its text and pictures, as icons: Add image, its
-   checkbox, and Add reminder, whose date shows beside the bell once one is set. Like Add description they are prompts, so they take the
+/* A task or note being edited on the board has a row of its tools under its text and pictures, as icons: its checkbox, Add
+   image, and Add reminder, whose date shows beside the bell once one is set. Like Add description they are prompts, so they take the
    quiet colour of New category until pointed at, and a set reminder's date reads as the description does. The icons line up with the text above them, their 28px press reaching a little past it. */
 .task-edit-tools { --tool-pad:5px; display:flex; align-items:center; gap:var(--space-1); min-width:0; margin-block-start:var(--space-1) }
 .task-edit-tools>:is(.image-field-add,.checkbox-tool),.task-edit-tools .task-inline-reminder {
   width:auto; min-width:28px; height:28px; min-height:0; margin:0; padding:0 var(--tool-pad); border-radius:0;
   color:var(--quiet-icon); justify-content:center
 }
-.task-edit-tools>.image-field-add { margin-inline-start:calc(-1 * var(--tool-pad)) }
+.task-edit-tools>:first-child { margin-inline-start:calc(-1 * var(--tool-pad)) }
 .task-edit-tools>:is(.image-field-add,.checkbox-tool)[hidden] { display:none }
-.task-edit-tools>.image-field-add[hidden]+* { margin-inline-start:calc(-1 * var(--tool-pad)) }
 .mouse-hover .task-edit-tools>:is(.image-field-add,.checkbox-tool):hover { color:var(--ink) }
 /* Here the bell is a small icon beside Add image, so it lights the same box Add image does on hover. */
 .task-edit-tools .task-inline-reminder::after { display:block }
@@ -4631,7 +4630,7 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 .image-field-add[hidden] { display:none }
 .image-field-error { margin:0 }
 .note-screen-body>.image-field-error { flex:none; margin-block-end:var(--space-4) }
-/* A task's or note's page keeps its tools in one row under the text: Add image, its checkbox and Add reminder, whose
+/* A task's or note's page keeps its tools in one row under the text: its checkbox, Add image and Add reminder, whose
    bell stays icon-only until a reminder is set. */
 .task-sheet-tools {
   display:flex; align-items:center; gap:var(--space-1);

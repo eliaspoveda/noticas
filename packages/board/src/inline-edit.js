@@ -151,12 +151,12 @@ export const reminderToolHTML = `<div class="task-reminder-row">
         ${icon('bell')}<span></span></button>
       <button type="button" class="icon-button task-inline-reminder-clear" aria-label="Remove reminder" hidden>${icon('close')}</button></div>`;
 
-// While a card is edited, a row of its tools sits under its description: Add image, its checkbox and Add reminder, as
+// While a card is edited, a row of its tools sits under its description: its checkbox, Add image and Add reminder, as
 // icons, the reminder's date beside its bell once one is set.
 function showInlineReminderRow(card, task) {
   let row = card.querySelector(':scope>.task-reminder-prompt');
   if (!row) {
-    card.insertAdjacentHTML('beforeend', `<div class="task-reminder-prompt"><div><div class="task-edit-tools">${imageAddHTML}${checkboxToolHTML(true)}${reminderToolHTML}</div></div></div>`);
+    card.insertAdjacentHTML('beforeend', `<div class="task-reminder-prompt"><div><div class="task-edit-tools">${checkboxToolHTML(true)}${imageAddHTML}${reminderToolHTML}</div></div></div>`);
     row = card.lastElementChild;
   }
   renderReminderButton(row.querySelector('.task-inline-reminder'), task.reminder, row.querySelector('.task-inline-reminder-clear'));

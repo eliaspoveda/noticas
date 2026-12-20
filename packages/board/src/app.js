@@ -5260,16 +5260,16 @@ function editNoteInline({ card, atTitle = false }) {
   titleField.className = detailsField.className = 'task-field is-editing';
   titleField.append(titleInput);
   detailsField.append(detailsInput);
-  // The note's images stay under its fields, and its tools under them, as a task's do: Add image, its checkbox and Add
+  // The note's images stay under its fields, and its tools under them, as a task's do: its checkbox, Add image and Add
   // reminder, as icons. Its menu stays out of the way until the edit closes, so the fields take the card's full width.
   const strip = card.querySelector('.task-images');
   const tools = document.createElement('div');
   tools.className = 'task-edit-tools';
-  tools.innerHTML = imageAddHTML + checkboxToolHTML(false) + reminderToolHTML;
+  tools.innerHTML = checkboxToolHTML(false) + imageAddHTML + reminderToolHTML;
   card.querySelector('.task-text').replaceChildren(titleField, detailsField, ...(strip ? [strip] : []), tools);
   card.classList.add('task-editing', 'note-editing');
   if (existing.images?.length) refreshCardImages(id, existing);
-  const imageButton = /** @type {HTMLButtonElement} */ (tools.firstElementChild);
+  const imageButton = /** @type {HTMLButtonElement} */ (tools.querySelector('.image-field-add'));
   const showImageButton = () => {
     imageButton.hidden = (findList()?.tasks.find(item => item.id === id)?.images?.length ?? 0) >= MAX_IMAGES_PER_ITEM;
   };

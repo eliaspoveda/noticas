@@ -55,7 +55,7 @@ export function showNoteScreen({
         <textarea name="title" rows="1" maxlength="${TITLE_LIMIT}" placeholder="${t.noteTitle}" aria-label="${t.noteTitle}" enterkeyhint="next"></textarea>
         <textarea name="details" rows="1" maxlength="10000" placeholder="${t.addDescription}" aria-label="${t.description}"></textarea>
         <ul class="item-links" aria-label="${t.links}" hidden></ul>
-        <div class="task-sheet-tools">${imageAddHTML}${isNew ? '' : checkboxToolHTML(false) + pageReminderHTML}</div>
+        <div class="task-sheet-tools">${isNew ? '' : checkboxToolHTML(false)}${imageAddHTML}${isNew ? '' : pageReminderHTML}</div>
       </div>
       ${workspaceLimitHTML}
     </div>

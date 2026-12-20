@@ -356,7 +356,7 @@ async function fixture(initialWorkspace = exampleWorkspace(), options = {}) {
           const button = node(), label = node(), clear = node();
           button.querySelector = () => label;
           const checkboxTool = Object.assign(node(), { dataset: {} });
-          element.querySelector = selector => ({ '.task-inline-reminder': button, '.task-inline-reminder-clear': clear, '.checkbox-tool': checkboxTool })[selector] ?? null;
+          element.querySelector = selector => ({ '.task-inline-reminder': button, '.task-inline-reminder-clear': clear, '.checkbox-tool': checkboxTool, '.image-field-add': element.firstElementChild })[selector] ?? null;
         }
       },
     });

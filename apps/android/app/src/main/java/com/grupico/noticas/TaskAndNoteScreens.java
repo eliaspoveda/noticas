@@ -384,7 +384,7 @@ final class TaskAndNoteScreens {
         islp.topMargin = UiStyle.dp(ctx, 8);
         panel.addView(imgStrip, islp);
 
-        // Tools row, as on a saved task's page: Add image, the item's checkbox and the reminder.
+        // Tools row, as on a saved task's page: the item's checkbox, Add image and the reminder.
         LinearLayout toolsRow = toolsRow(ctx);
         LinearLayout.LayoutParams trToolsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -964,7 +964,7 @@ final class TaskAndNoteScreens {
         };
         refreshImages[0].run();
 
-        // Tools row, as on a new item's sheet: Add image aligned with Add subtask's box, the task's checkbox, then the
+        // Tools row, as on a new item's sheet: the task's checkbox, Add image, then the
         // reminder, its bell icon-only until one is set.
         LinearLayout toolsRow = toolsRow(ctx);
         LinearLayout.LayoutParams trToolsLp = new LinearLayout.LayoutParams(
@@ -2261,7 +2261,7 @@ final class TaskAndNoteScreens {
         return span;
     }
 
-    /** The row of an item's tools under its text: Add image, its checkbox and its reminder. */
+    /** The row of an item's tools under its text: its checkbox, Add image and its reminder. */
     private static LinearLayout toolsRow(Context ctx) {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -2275,8 +2275,9 @@ final class TaskAndNoteScreens {
         NoticasIcons.IconView tool = new NoticasIcons.IconView(ctx, "checkbox", 20f, p.quietIcon);
         showCheckboxTool(tool, on, p);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44));
-        lp.leftMargin = UiStyle.dp(ctx, 4);
-        row.addView(tool, lp);
+        lp.rightMargin = UiStyle.dp(ctx, 4);
+        // First in the row, where it never moves: Add image can go and the reminder grows.
+        row.addView(tool, 0, lp);
         return tool;
     }
 

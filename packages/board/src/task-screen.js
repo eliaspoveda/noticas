@@ -68,7 +68,7 @@ export function showTaskScreen({
         </label>
         ${isDraft ? '' : `<ul class="item-links" aria-label="${t.links}" hidden></ul>`}
         ${imageFieldHTML}
-        <div class="task-sheet-tools">${imageAddHTML}${checkboxToolHTML(!noteDraft)}${pageReminderHTML}</div>
+        <div class="task-sheet-tools">${checkboxToolHTML(!noteDraft)}${imageAddHTML}${pageReminderHTML}</div>
         <div class="task-screen-subtask-group"${parent || isDraft ? ' hidden' : ''}>
           <ul class="task-screen-subtasks${reorderable ? '' : ' is-sorted'}" aria-label="${t.subtasks}"></ul>
           <p class="sr-only" id="task-screen-subtask-help">${t.reorderSubtasksHelp}</p>

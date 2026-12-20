@@ -2,7 +2,25 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { account } from '../src/account.js';
 import { syncCategoryManagerActions } from '../src/category-dialog-position.js';
-import { categoryPanelHTML, workspaceHTML } from '../src/view.js';
+import { categoryPanelHTML, listHTML, workspaceHTML } from '../src/view.js';
+
+test('lists in a shared category omit the shared icon while individually shared lists keep it', () => {
+  const ownShared = { id: 'list-1', name: 'Groceries', sharedId: 'sl-1', shared: { owner: 'owner-1' }, tasks: [] };
+  const ownHtml = listHTML(ownShared, 0);
+  assert.match(ownHtml, /data-shared/);
+  assert.match(ownHtml, /data-action="list\.share".*?class="icon-button list-share-button"/);
+
+  const inSharedCategory = {
+    id: 'list-2',
+    name: 'Trips',
+    sharedId: 'sl-2',
+    shared: { owner: 'owner-1', category: 'sc-1' },
+    tasks: [],
+  };
+  const catListHtml = listHTML(inSharedCategory, 0);
+  assert.match(catListHtml, /data-shared/);
+  assert.doesNotMatch(catListHtml, /list-share-button/);
+});
 
 test('shared categories show a clickable shared-category indicator below Add list when signed in', () => {
   const previousId = account.id;

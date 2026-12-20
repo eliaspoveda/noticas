@@ -582,9 +582,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         title.setEllipsize(TextUtils.TruncateAt.END);
         titleRow.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        if (isShared) {
+        if (isShared && !inSharedCategory) {
             NoticasIcons.IconView people = new NoticasIcons.IconView(ctx, "people", 16f, palette.muted);
-            people.setContentDescription(inSharedCategory ? "Shared category" : "Shared list");
+            people.setContentDescription("Shared list");
             people.setEnabled(!unavailable);
             people.setAlpha(unavailable ? 0.35f : 1f);
             if (!unavailable) people.setOnClickListener(v -> listener.onListShare(listId));

@@ -168,8 +168,21 @@ export function attachBoardNavigation(board, controls, reducedMotion, canUseArro
     if (event.deltaX || event.shiftKey) cancel();
   }, { passive: true });
 
-  // Pressing the board's background with a mouse, below the lists or between them, and dragging sideways scrolls the
-  // board, as a sideways wheel does. A press that doesn't move stays a plain click.
+  // Pressing the board's background with a mouse—on the board itself or the transparent padding and gaps of its
+  // lists—and dragging sideways scrolls the board, as a sideways wheel does. A press that doesn't move stays a click.
+  const panBackground = '.list, .list-body, .list-content, .task-list, .board-end-actions';
+  function onNativeScrollbar(element, event) {
+    if (element.scrollHeight <= element.clientHeight) return false;
+    const rect = element.getBoundingClientRect();
+    if (getComputedStyle(element).direction === 'rtl') return event.clientX < rect.left + element.clientLeft;
+    return event.clientX >= rect.left + element.clientLeft + element.clientWidth;
+  }
+  function isPanBackground(event) {
+    const { target } = event;
+    if (target === board) return true;
+    if (!target?.matches?.(panBackground)) return false;
+    return !(target.classList?.contains('list-body') && onNativeScrollbar(target, event));
+  }
   let pan;
   function endPan(event) {
     if (!pan || event.pointerId !== pan.id) return;
@@ -190,7 +203,7 @@ export function attachBoardNavigation(board, controls, reducedMotion, canUseArro
     sync();
   }
   board.addEventListener('pointerdown', event => {
-    if (event.target !== board || event.pointerType !== 'mouse' || event.button !== 0 || !event.isPrimary
+    if (!isPanBackground(event) || event.pointerType !== 'mouse' || event.button !== 0 || !event.isPrimary
         || !canScroll() || board.classList.contains('drag-active')) return;
     pan = { id: event.pointerId, x: event.clientX, scroll: board.scrollLeft, moved: false };
   }, { signal });

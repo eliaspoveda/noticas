@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { account } from '../src/account.js';
 import { syncCategoryManagerActions } from '../src/category-dialog-position.js';
+import { attachBoardNavigation } from '../src/list-navigation.js';
 import { categoryPanelHTML, listHTML, workspaceHTML } from '../src/view.js';
 
 test('lists in a shared category omit the shared icon while individually shared lists keep it', () => {
@@ -174,4 +175,152 @@ test('workspace renders categories and Archived in the sidebar and title, Search
   );
   const sidebarHtml = html.slice(html.indexOf('<div class="sidebar">'), html.indexOf('<div class="category-navigation">'));
   assert.doesNotMatch(sidebarHtml, /data-action="(?:search|settings)"/);
+});
+
+test('board background drag-pan works on list padding and gaps while ignoring cards and native scrollbars', async () => {
+  const previousWindow = globalThis.window;
+  const previousDocument = globalThis.document;
+  const previousGetComputedStyle = globalThis.getComputedStyle;
+  const styles = new WeakMap();
+
+  function makeEventTarget() {
+    const listeners = new Map();
+    return {
+      addEventListener(type, fn, options) {
+        const list = listeners.get(type) ?? [];
+        const entry = { fn, once: Boolean(options?.once) };
+        list.push(entry);
+        listeners.set(type, list);
+        options?.signal?.addEventListener('abort', () => {
+          const current = listeners.get(type);
+          if (current) listeners.set(type, current.filter(item => item !== entry));
+        });
+      },
+      removeEventListener(type, fn) {
+        const current = listeners.get(type);
+        if (current) listeners.set(type, current.filter(item => item.fn !== fn));
+      },
+      dispatch(type, event) {
+        const current = [...(listeners.get(type) ?? [])];
+        for (const entry of current) {
+          if (entry.once) this.removeEventListener(type, entry.fn);
+          entry.fn(event);
+        }
+      },
+    };
+  }
+
+  function makeClassList(initial = []) {
+    const set = new Set(initial);
+    return {
+      add: name => set.add(name),
+      remove: name => set.delete(name),
+      contains: name => set.has(name),
+    };
+  }
+
+  function makeElement(classes = [], extra = {}) {
+    const classList = makeClassList(classes);
+    return {
+      classList,
+      matches: selector => selector.split(',').some(part => {
+        const name = part.trim();
+        return name.startsWith('.') && classList.contains(name.slice(1));
+      }),
+      ...extra,
+    };
+  }
+
+  const fakeWindow = makeEventTarget();
+  const fakeDocument = makeEventTarget();
+  globalThis.window = fakeWindow;
+  globalThis.document = fakeDocument;
+  globalThis.getComputedStyle = element => styles.get(element) ?? { direction: 'ltr' };
+
+  try {
+    const captured = new Set();
+    const board = {
+      ...makeEventTarget(),
+      classList: makeClassList(['board']),
+      scrollWidth: 1200,
+      clientWidth: 600,
+      scrollLeft: 100,
+      setPointerCapture: id => captured.add(id),
+      hasPointerCapture: id => captured.has(id),
+      releasePointerCapture: id => captured.delete(id),
+    };
+    const makeControl = () => ({
+      classList: makeClassList(),
+      setAttribute() {},
+      getAttribute: () => 'false',
+    });
+    const controls = {
+      ...makeEventTarget(),
+      children: [makeControl(), makeControl()],
+      hidden: false,
+    };
+
+    const nav = attachBoardNavigation(board, controls, () => false, () => true);
+
+    function drag(target, { startX = 200, endX = 140 } = {}) {
+      const before = board.scrollLeft;
+      board.dispatch('pointerdown', { target, pointerType: 'mouse', button: 0, isPrimary: true, pointerId: 1, clientX: startX });
+      board.dispatch('pointermove', { target, pointerType: 'mouse', pointerId: 1, clientX: endX });
+      board.dispatch('pointerup', { type: 'pointerup', target, pointerType: 'mouse', pointerId: 1, clientX: endX });
+      return board.scrollLeft - before;
+    }
+
+    // Direct board background and transparent list layout containers pan the board.
+    assert.equal(drag(board), 60);
+    assert.equal(drag(makeElement(['list'])), 60);
+    assert.equal(drag(makeElement(['list-content'])), 60);
+    assert.equal(drag(makeElement(['task-list'])), 60);
+    assert.equal(drag(makeElement(['board-end-actions'])), 60);
+
+    // Non-overflowing list-body (including its 64px bottom padding and empty gutter) pans the board.
+    const shortBody = makeElement(['list-body'], {
+      scrollHeight: 200,
+      clientHeight: 200,
+      clientLeft: 0,
+      clientWidth: 304,
+      getBoundingClientRect: () => ({ left: 100, width: 316 }),
+    });
+    assert.equal(drag(shortBody, { startX: 250, endX: 200 }), 50);
+    assert.equal(drag(shortBody, { startX: 410, endX: 360 }), 50);
+
+    // Overflowing list-body pans in its main area (e.g. 64px bottom padding), but not on its native scrollbar.
+    const longBody = makeElement(['list-body'], {
+      scrollHeight: 900,
+      clientHeight: 400,
+      clientLeft: 0,
+      clientWidth: 304,
+      getBoundingClientRect: () => ({ left: 100, width: 316 }),
+    });
+    assert.equal(drag(longBody, { startX: 250, endX: 200 }), 50);
+    assert.equal(drag(longBody, { startX: 404, endX: 350 }), 0);
+
+    // RTL overflowing list-body excludes the left-side native scrollbar.
+    const rtlBody = makeElement(['list-body'], {
+      scrollHeight: 900,
+      clientHeight: 400,
+      clientLeft: 12,
+      clientWidth: 304,
+      getBoundingClientRect: () => ({ left: 100, width: 316 }),
+    });
+    styles.set(rtlBody, { direction: 'rtl' });
+    assert.equal(drag(rtlBody, { startX: 106, endX: 60 }), 0);
+    assert.equal(drag(rtlBody, { startX: 200, endX: 160 }), 40);
+
+    // Cards, completed toggle, and Firefox custom scrollbar never start board panning.
+    assert.equal(drag(makeElement(['completed-toggle'])), 0);
+    assert.equal(drag(makeElement(['task'])), 0);
+    assert.equal(drag(makeElement(['list-scrollbar'])), 0);
+
+    nav.dispose();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  } finally {
+    globalThis.window = previousWindow;
+    globalThis.document = previousDocument;
+    globalThis.getComputedStyle = previousGetComputedStyle;
+  }
 });

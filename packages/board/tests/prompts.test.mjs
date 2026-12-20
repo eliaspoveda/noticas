@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { sampleBoard } from './fixtures.mjs';
 import { test } from 'node:test';
-import { initialState, reminderMoment, transition as act } from '../src/core.js';
+import { reminderMoment, transition as act } from '../src/core.js';
 import { recoveryReminderDelay, recoveryReminderDue } from '../src/recovery-reminder.js';
 import { dismissNotificationPrompt, notificationPromptDue } from '../src/reminder-alerts.js';
 import { changesHTML, markChangesSeen, unseenChanges } from '../src/whats-new.js';
@@ -33,7 +34,7 @@ test('a new browser is prompted once for a workspace with upcoming reminders', (
     try { run(); } finally { delete globalThis.localStorage; delete globalThis.Notification; }
   };
   const workspace = reminder => {
-    let state = initialState();
+    let state = sampleBoard();
     const listId = state.categories[0].lists[0].id;
     state = act(state, { type: 'task.add', listId, id: 'task-1', title: 'Water plants' });
     if (reminder) state = act(state, { type: 'task.reminder', listId, taskId: 'task-1', reminder });

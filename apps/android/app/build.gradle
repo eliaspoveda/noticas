@@ -27,6 +27,8 @@ def buildRustJni = tasks.register('buildRustJni', Exec) {
         '-o', generatedJniLibsDir.get().asFile.absolutePath,
         'build', '--release', '-p', 'noticas-android'
     inputs.dir(new File(repoRoot, 'crates/noticas-core/src'))
+    // Built into noticas-core.
+    inputs.file(new File(repoRoot, 'packages/core/src/starter.json'))
     inputs.dir(new File(repoRoot, 'crates/noticas-remote/src'))
     inputs.dir(new File(repoRoot, 'crates/noticas-android/src'))
     inputs.file(new File(repoRoot, 'crates/noticas-core/Cargo.toml'))
@@ -44,6 +46,8 @@ def buildHostRustJni = tasks.register('buildHostRustJni', Exec) {
     environment 'PATH', "${cargoBin}:${pathEnv}"
     commandLine 'cargo', 'build', '--release', '-p', 'noticas-android'
     inputs.dir(new File(repoRoot, 'crates/noticas-core/src'))
+    // Built into noticas-core.
+    inputs.file(new File(repoRoot, 'packages/core/src/starter.json'))
     inputs.dir(new File(repoRoot, 'crates/noticas-remote/src'))
     inputs.dir(new File(repoRoot, 'crates/noticas-android/src'))
     inputs.file(new File(repoRoot, 'crates/noticas-core/Cargo.toml'))

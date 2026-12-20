@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
-import { exampleWorkspace } from './fixtures.mjs';
+import { exampleWorkspace, sampleBoard } from './fixtures.mjs';
 import {
-  GoogleKeepFileError, WorkspaceLimitError, completedTasks, groupTasks, importGoogleKeep, initialState,
+  GoogleKeepFileError, WorkspaceLimitError, completedTasks, groupTasks, importGoogleKeep, 
   parseGoogleKeep, prepareGoogleKeepImages, readGoogleKeepFile, validateState,
 } from '../src/core.js';
 
@@ -96,7 +96,7 @@ test('Google Keep notes, checklists, labels, archive, pinning, timestamps and an
   ]);
 
   const parsed = parseGoogleKeep(await readGoogleKeepFile(zip));
-  const res = importGoogleKeep(initialState(), parsed);
+  const res = importGoogleKeep(sampleBoard(), parsed);
   assert.equal(validateState(res.workspace), true);
   assert.equal(res.categories.length, 1);
   assert.equal(res.categories[0].name, 'Google Keep');
@@ -155,7 +155,7 @@ test('Google Keep image attachments (including .jpeg/.jpg mismatch) are prepared
   assert.equal(prepared.importedImages, 1);
   assert.equal(prepared.pictures.size, 1);
 
-  const res = importGoogleKeep(initialState(), parsed, prepared.itemImages);
+  const res = importGoogleKeep(sampleBoard(), parsed, prepared.itemImages);
   assert.equal(validateState(res.workspace), true);
   assert.equal(res.notes, 1);
   assert.equal(res.images, 1);
@@ -184,7 +184,7 @@ test('Image-only note whose image fails to shrink is omitted cleanly instead of 
   assert.equal(prepared.importedImages, 0);
   assert.equal(prepared.skippedImages, 1);
 
-  const res = importGoogleKeep(initialState(), parsed, prepared.itemImages);
+  const res = importGoogleKeep(sampleBoard(), parsed, prepared.itemImages);
   assert.equal(validateState(res.workspace), true);
   assert.equal(res.notes, 1);
   assert.equal(res.categories[0].lists[0].tasks[0].title, 'Still here');
@@ -216,7 +216,7 @@ test('Non-Keep files and empty Keep exports throw GoogleKeepFileError', async ()
   assert.throws(() => parseGoogleKeep('{"not":"keep"}'), GoogleKeepFileError);
   assert.throws(() => parseGoogleKeep(keepJson({ title: 'Gone', isTrashed: true })), GoogleKeepFileError);
   assert.throws(() => {
-    const workspace = initialState();
+    const workspace = sampleBoard();
     const notes = Array.from({ length: 501 }, (_, i) => keepJson({ title: `N${i}`, textContent: 'x', isTrashed: false }));
     importGoogleKeep(workspace, parseGoogleKeep(notes));
   }, WorkspaceLimitError);

@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { transition as act, validateState, nextReminder, reminderMoment, isReminder } from '../src/core.js';
 import { formatDay, formatReminder } from '../src/reminder-format.js';
 import { takeReminderActions } from '../src/reminder-alerts.js';
-import { blankStarter } from './fixtures.mjs';
+import { blankBoard } from './fixtures.mjs';
 import { mergeWorkspace } from '../../core/src/workspace-merge.js';
 
 const at = (date, time = '12:00') => new Date(`${date}T${time}:00`);
 
 function workspaceWithTask(reminder) {
-  let state = blankStarter();
+  let state = blankBoard();
   const listId = state.categories[0].lists[0].id;
   state = act(state, { type: 'task.add', listId, id: 'task-1', title: 'Water plants' });
   if (reminder) state = act(state, { type: 'task.reminder', listId, taskId: 'task-1', reminder });

@@ -1,4 +1,11 @@
-import { emptyState, initialState } from '../../core/src/model.js';
+import { boardFromContent, emptyState, initialState } from '../../core/src/model.js';
+import sampleContent from './sample-board.json' with { type: 'json' };
+
+/**
+ * A board with content, for tests that need one but not the one new accounts start with: it stays the same when that
+ * changes. @param {string} [owner]
+ */
+export const sampleBoard = owner => boardFromContent(sampleContent, owner);
 
 // A new account's board starts with tasks and notes that show it in use. Tests that want an account's board as it is
 // before anything is added leave them out. Given the account's ID, by ID: the starter's titles, such as Milk and
@@ -12,9 +19,9 @@ export const withoutLessons = (items, owner) => {
   return items.filter(item => !ids.has(item.id));
 };
 
-/** The starter workspace with its lists emptied. */
-export function blankStarter(owner) {
-  const workspace = initialState(owner);
+/** The sample board with its lists emptied. */
+export function blankBoard(owner) {
+  const workspace = sampleBoard(owner);
   for (const category of workspace.categories) for (const list of category.lists) list.tasks = [];
   return workspace;
 }

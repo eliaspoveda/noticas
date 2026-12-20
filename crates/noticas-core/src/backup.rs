@@ -924,12 +924,12 @@ pub fn read_backup_file(bytes: &[u8]) -> CoreResult<RestoredBackupFile> {
 #[cfg(test)]
 mod backup_len_tests {
     use super::*;
-    use crate::model::{initial_state, transition};
+    use crate::model::{sample_board, transition};
     use serde_json::json;
 
     #[test]
     fn serialized_backup_len_matches_serialize_backup_exactly() {
-        let mut ws = initial_state(Some("me"));
+        let mut ws = sample_board(Some("me"));
         assert_eq!(serialized_backup_len(&ws).unwrap(), serialize_backup(&ws).unwrap().len());
 
         // Exercise task, list, and category trash entries as well

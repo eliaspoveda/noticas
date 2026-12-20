@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { sampleBoard } from './fixtures.mjs';
 import {
-  createBackupFile, FROM_BACKUP, initialState, ownWorkspace, parseBackup, parseBackupWithShared, readBackupFile, restoredWorkspace,
+  createBackupFile, FROM_BACKUP, ownWorkspace, parseBackup, parseBackupWithShared, readBackupFile, restoredWorkspace,
   serializeBackup, sharedListsForBackup, validateState, withBackupSharedLists, WorkspaceLimitError,
 } from '../src/core.js';
 
@@ -13,7 +14,7 @@ const item = (id, fields = {}) => ({ id, title: id, details: '', done: false, ..
 
 // A board with a list of its own and a shared category holding one shared list, as the app holds it.
 function board() {
-  const workspace = initialState(OWNER);
+  const workspace = sampleBoard(OWNER);
   const pointer = {
     id: 'pointer', name: 'Baby', sharedId: SHARED, shared: { owner: OWNER, signingKey: KEY, epoch: 1, category: CATEGORY },
     tasks: [item('a', { at: { _: 1 } }), item('b', { parentId: 'a' }), item('c', { done: true, completedOrder: 1 })],
@@ -131,7 +132,7 @@ test('a backup larger than 4 MiB with many shared lists exports and restores sym
 test('withBackupSharedLists stamps workspace version and restoredWorkspace preserves pre-sharing backup categories', () => {
   // 1. Version stamping when shared backup list introduces images (v1 -> >=2).
   const img = { id: '44444444-4444-4444-8444-444444444444', key: 'k'.repeat(43), width: 10, height: 10 };
-  const base = { ...initialState(OWNER), version: 1 };
+  const base = { ...sampleBoard(OWNER), version: 1 };
   const withImg = withBackupSharedLists(base, [{
     name: 'Photos', category: 'Family', tasks: [item('p1', { images: [img] })],
   }], base);
@@ -142,7 +143,7 @@ test('withBackupSharedLists stamps workspace version and restoredWorkspace prese
   // 2. Backup made before 'family' was shared has same category ID 'family', same list ID 'pointer',
   //    extra personal list 'extra', and trash pointing to 'family'/'pointer'.
   const preShareBackup = {
-    ...initialState(OWNER),
+    ...sampleBoard(OWNER),
     selectedId: 'family',
     categories: [{
       id: 'family',

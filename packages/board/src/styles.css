@@ -913,10 +913,11 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .topbar {
   min-height:68px; flex-shrink:0;
   padding-inline:var(--board-gutter);
-  display:flex; align-items:center; gap:var(--space-8);
+  display:flex; align-items:center; gap:var(--space-2);
   /* The bar is a solid band in the lists' colour, so the app's controls read as one strip above the board. */
   background:var(--surface)
 }
+.sidebar { display:contents }
 .sync-copy { display:flex; align-items:center; gap:var(--space-2); padding-block:var(--space-2-5); border-bottom:1px solid var(--line) }
 .sync-copy>div { flex:1; min-width:0 }
 .sync-copy small { display:block; margin-top:var(--space-1); color:var(--muted) }
@@ -960,7 +961,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .sync-recoveries { display:grid; gap:var(--space-2) }
 .sync-recoveries h3,.sync-recoveries .dialog-description { margin:0 }
 .sync-recoveries h3 { font-size:var(--text-lg) }
-.category-navigation { flex:1; min-width:0; display:flex; align-self:stretch; align-items:center; gap:var(--space-2) }
+.category-navigation { display:contents }
 .category-actions {
   --action-gap:var(--space-2);
   display:flex; min-width:0; max-width:100%; align-items:center; gap:var(--action-gap)
@@ -1225,8 +1226,8 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   visibility:hidden; font-weight:700; pointer-events:none; user-select:none
 }
 .category-picker { display:none; flex:1; min-width:0 }
-/* A shared category's people button before the title, on phones only (below). */
-.category-share-button { display:none }
+/* A shared category's people button before the title and the category options menu after it, where the title is shown. */
+.category-share-button,.category-menu-button { display:none }
 .category-picker-control {
   display:inline-flex; align-items:center; gap:var(--space-1); min-width:0; max-width:100%; min-height:var(--control-lg);
   padding:0; font-size:var(--text-md); font-weight:600; white-space:nowrap
@@ -1566,6 +1567,7 @@ input.list-title-input[type="text"] {
   grid-area:1 / 2; z-index:1; border-radius:0;
   margin-inline-end:calc(-1 * var(--list-menu-overhang))
 }
+.list-head>:is([data-action="list.menu"],.list-share-button)::after { width:28px; height:28px; margin:auto }
 .list-head [data-action="list.menu"] svg,.list-navigation>[data-action="list.menu"] svg { transform:rotate(90deg) }
 /* List options is a quiet icon, so the list's name leads its header; it never hides, as it is where a list is renamed,
    sorted and deleted. Its own hover and its open state still light it fully. */
@@ -2312,7 +2314,7 @@ body.category-manager-open #desktop-category-manage,
   max-width:360px; margin:0; color:var(--muted); font-size:var(--text-lg); line-height:1.5; text-align:center;
   visibility:hidden; animation:show-startup-status 1ms 500ms forwards
 }
-.workspace-loading :is(.desktop-category-navigation,.category-picker,[data-action="search"]) { visibility:hidden }
+.workspace-loading :is(.desktop-category-navigation,.category-picker,.category-menu-button,[data-action="search"]) { visibility:hidden }
 .popover-backdrop { position:fixed; inset:0; z-index:var(--layer-menu); touch-action:none }
 .popover-menu {
   position:fixed; z-index:calc(var(--layer-menu) + 1); width:max-content; max-width:calc(100vw - 16px); padding:var(--space-2) 0; background:var(--panel);
@@ -2358,6 +2360,7 @@ body.category-manager-open #desktop-category-manage,
 .category-picker-menu :is([data-action="category.add"],[data-action="category.manage"])>svg { flex:none; width:20px; height:20px }
 .category-picker-menu :is([data-action="category.select"],[data-action="list.move-to-category"])>svg { flex:none; width:18px; height:18px; margin-inline:1px }
 .category-picker-menu [data-action="category.manage"]>svg { width:17px; height:17px; margin-inline:1.5px }
+.category-options-menu button>svg { flex:none; width:18px; height:18px }
 .image-source-menu svg { flex:none; width:20px; height:20px }
 .menu-divider { height:1px; background:var(--panel-line); margin:var(--space-1) var(--space-4) }
 .danger-text { color:var(--danger) }
@@ -2614,7 +2617,7 @@ dialog.account-panel-dialog::backdrop { background:transparent }
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog {
     --compact-dialog-width:380px; --compact-dialog-height:100dvh;
     inset:0 0 0 auto; width:min(var(--compact-dialog-width),calc(100vw - 24px));
-    height:100dvh; max-height:none; padding:0; border-radius:0; box-shadow:-1px 0 var(--panel-line)
+    height:100dvh; max-height:none; padding:0; border-radius:0; background:var(--surface); box-shadow:-1px 0 var(--panel-line)
   }
   :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside {
     inset:0 auto 0 0;
@@ -2642,17 +2645,18 @@ dialog.account-panel-dialog::backdrop { background:transparent }
   :where(:root:not([data-platform="android"])) .account-panel-dialog>.toast-stack {
     position:absolute; bottom:var(--space-4); max-width:calc(100% - 2 * var(--space-4))
   }
-  /* On desktop the blade closes with a left-side back chevron matching its subpages, instead of the phone's close button. */
+  /* When opened beside the sidebar, the blade closes with a left-side back chevron matching its subpages;
+     at the right edge it keeps the close button on the right, under Settings. */
   :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading {
     padding-top:calc(var(--sidebar-padding,0px) + var(--space-2))
   }
-  :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading:has(>[data-dialog-control="blade-close"]) {
+  :where(:root:not([data-platform="android"])) .account-panel-dialog.beside .compact-dialog-heading:has(>[data-dialog-control="blade-close"]) {
     justify-content:flex-start; padding-inline-start:var(--space-2)
   }
-  :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading>[data-dialog-control="blade-close"] {
+  :where(:root:not([data-platform="android"])) .account-panel-dialog.beside .compact-dialog-heading>[data-dialog-control="blade-close"] {
     display:inline-flex
   }
-  :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading>[data-dialog-control="close"] {
+  :where(:root:not([data-platform="android"])) .account-panel-dialog.beside .compact-dialog-heading>[data-dialog-control="close"] {
     display:none
   }
   :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-body:has(>.settings-page) {
@@ -3574,7 +3578,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   main:has(.add-task-fab) .list-head:has(.list-title-input)+.list-body .list-content { padding-block-start:var(--space-2) }
   /* On phones the title sits on the page; the category bar along the bottom is the solid band instead. */
   .topbar { min-height:0; flex-wrap:wrap; gap:0 var(--space-3); background:none }
-  .category-navigation { order:3; flex-basis:100%; min-height:52px; margin-bottom:var(--space-3) }
+  .sidebar { display:none }
+  .category-navigation { display:flex; flex:1; min-width:0; align-self:stretch; align-items:center; gap:var(--space-2); order:3; flex-basis:100%; min-height:52px; margin-bottom:var(--space-3) }
   main:has(.list-navigation) .category-navigation { margin-bottom:0 }
   .list-navigation { display:flex }
   .desktop-category-navigation { display:none }
@@ -3721,7 +3726,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .category-picker { display:none }
   /* The heading is hidden wherever tabs or the picker name the category, and is the title here. */
   .category-heading {
-    position:static; flex:1; width:auto; height:auto; min-width:0; margin:0; padding:0 var(--space-3);
+    position:static; flex:0 1 auto; width:auto; height:auto; min-width:0; margin:0; padding:0 var(--space-1) 0 var(--space-3);
     clip:auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
     color:var(--ink); font-size:var(--text-xl); font-weight:700; line-height:44px
   }
@@ -3729,7 +3734,12 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .category-navigation>.category-share-button:not([hidden]) {
     display:inline-flex; flex:none; width:36px; min-width:36px; height:44px; margin-inline-start:var(--space-0-5); color:var(--quiet-icon)
   }
-  .category-share-button svg { width:18px; height:18px }
+  .category-navigation>.category-menu-button:not([hidden]) {
+    display:inline-flex; flex:none; width:36px; min-width:36px; height:44px; margin-inline-start:calc(-1 * var(--space-1)); color:var(--quiet-icon)
+  }
+  .category-navigation>.category-menu-button::after { width:28px; height:28px; margin:auto }
+  .category-navigation>.category-actions { margin-inline-start:auto }
+  .category-share-button svg,.category-menu-button svg { width:18px; height:18px }
   .category-share-button:not([hidden])+.category-heading { margin-inline-start:calc(-1 * var(--space-2)); padding-inline-start:var(--space-2) }
   .category-bar {
     --category-bar-slot:56px;
@@ -4324,18 +4334,29 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
     :root:not([data-platform="android"]) { --list-add-row-height:var(--sidebar-control-size) }
   }
   /* Only the board: the sign-in, startup and recovery pages stay a column. */
-  :root:not([data-platform="android"]) main:not(.signin-page,.app-status) { flex-direction:row }
-  /* Above the board, so the search field and its results can open over the lists. */
-  :where(:root:not([data-platform="android"])) .topbar { position:relative; z-index:3 }
-  :root:not([data-platform="android"]) .topbar {
-    flex:none; flex-direction:column; align-items:stretch; width:var(--sidebar-width); min-height:0;
-    padding:var(--sidebar-padding); gap:0; overflow:visible
+  :root:not([data-platform="android"]) main:not(.signin-page,.app-status) {
+    display:grid;
+    grid-template-columns:auto minmax(0,1fr);
+    grid-template-rows:auto minmax(0,1fr);
+    grid-template-areas:
+      "sidebar topbar"
+      "sidebar panel"
   }
-  :root:not([data-platform="android"])[data-sidebar="collapsed"] .topbar { width:var(--sidebar-collapsed-width) }
+  :root:not([data-platform="android"]) .topbar { display:contents }
+  :root:not([data-platform="android"]) #category-panel { grid-area:panel }
   /* The sidebar takes the page's colour, as the phone's category bar does, so it frames the lists instead of reading
      as one more of them, and the same line marks its edge, where lists scrolled sideways pass under it. The line is
      drawn inside the edge, so nothing in the sidebar moves. */
-  :root:not([data-platform="android"]) .topbar { background:var(--paper); box-shadow:inset -1px 0 var(--panel-line) }
+  :where(:root:not([data-platform="android"])) .sidebar { position:relative; z-index:3 }
+  :root:not([data-platform="android"]) .sidebar {
+    grid-area:sidebar; flex:none; width:var(--sidebar-width); min-height:0;
+    padding:var(--sidebar-padding); overflow:visible;
+    display:grid; align-items:center; gap:0; container-type:inline-size;
+    grid-template:"tabs" minmax(0,auto) "add" auto "." 1fr "archived" auto / minmax(0,1fr);
+    background:var(--paper); box-shadow:inset -1px 0 var(--panel-line);
+    user-select:none; --tooltip-side:end
+  }
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] .sidebar { width:var(--sidebar-collapsed-width) }
   /* The sidebar's edge, open or collapsed, is a handle a few pixels either side of its line. Pointed at for a moment,
      held, or focused, the line turns the focus colour, so it shows it can be moved without marking the edge the rest
      of the time. */
@@ -4354,45 +4375,55 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   .sidebar-resize:focus-visible { outline:none }
   /* While the edge is dragged, the sidebar follows the pointer at once rather than sliding, except as it collapses or
      opens, and the pointer keeps the resize cursor wherever it goes. */
-  :root.sidebar-resizing:not([data-platform="android"],.sidebar-snapping) .topbar { transition:none }
+  :root.sidebar-resizing:not([data-platform="android"],.sidebar-snapping) .sidebar { transition:none }
   :root.sidebar-resizing,:root.sidebar-resizing * { cursor:col-resize !important; user-select:none }
-  /* Double-clicking the sidebar collapses or expands it, and its names are controls, not text to copy, so a
-     double-click never selects them. The search field keeps its own selection. */
-  :root:not([data-platform="android"]) .topbar { user-select:none }
-  :root:not([data-platform="android"]) .topbar .task-search { user-select:text }
-  /* Tooltips for the sidebar's controls open to its right (tooltips.js reads this). */
-  :root:not([data-platform="android"]) .topbar { --tooltip-side:end }
-  /* The sidebar opens with the categories, level with the lists' titles: the first is a 40px row centred in their 60px
-     header. New category follows the last one, where the new category will be. What serves every category, Search,
-     Archived and Settings, rests at the bottom, so it stays put as categories come and go: the empty row above it gives
-     way first when the categories don't fit, and then the categories scroll. Collapsed, the same column shows only
-     icons. Its edge (sidebar-resize.js) and a double-click on its empty space collapse and open it. */
+  :root:not([data-platform="android"]) .sidebar .desktop-category-navigation { display:contents }
+  :root:not([data-platform="android"]) .sidebar>.category-archived-row { grid-area:archived; display:flex; margin-block-start:var(--space-0-5) }
+  /* Above the lists: the open category's name on the left (with its shared icon when shared), and Search and Settings
+     on the right, matching the mobile order. Its bottom edge lines up with the bottom of the first category's highlight
+     in the sidebar, with its title and controls centred inside the bar. */
   :root:not([data-platform="android"]) .category-navigation {
-    flex:1; min-height:0; display:grid; align-items:center; gap:0; container-type:inline-size;
-    grid-template:"tabs" minmax(0,auto) "add" auto "." 1fr "search" auto "archived" auto "settings" auto / minmax(0,1fr)
+    grid-area:topbar; position:relative; z-index:2;
+    display:flex; align-items:center; gap:var(--space-2);
+    min-width:0; height:calc(var(--sidebar-padding) + var(--sidebar-control-size));
+    padding:0 var(--board-gutter);
+    background:var(--paper); box-shadow:inset 0 -1px var(--panel-line)
   }
-  :root:not([data-platform="android"]) :is(.category-actions,.desktop-category-navigation) { display:contents }
-  :root:not([data-platform="android"]) .category-navigation>.category-archived-row { grid-area:archived; display:flex; margin-block-start:var(--space-0-5) }
-  /* Search and Settings are rows like the categories: the icon keeps its place in the first 40px and the name follows,
-     narrowing away and fading as the sidebar collapses, where a tooltip names the icon instead. Their hover fills the
-     row. */
-  :root:not([data-platform="android"]) .topbar :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"]) {
-    justify-self:stretch; display:grid; grid-template-columns:var(--sidebar-control-size) minmax(0,1fr);
-    align-items:center; justify-items:start; width:auto; min-width:0; height:var(--sidebar-control-size);
-    gap:0; padding:0; text-align:start
+  :root:not([data-platform="android"]) .category-heading {
+    position:static; flex:0 1 auto; width:auto; height:auto; min-width:0; margin:0; padding:0;
+    clip:auto; clip-path:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+    color:var(--ink); font-size:var(--text-lg); font-weight:700; line-height:1.2;
+    translate:0 1px
   }
-  :root:not([data-platform="android"]) .topbar .category-actions>[data-action="search"] { grid-area:search }
-  :root:not([data-platform="android"]) .topbar .category-navigation>[data-action="settings"] { grid-area:settings; margin-block-start:var(--space-0-5) }
-  :root:not([data-platform="android"]) .topbar :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])>svg { width:20px; height:20px; justify-self:center }
-  :root:not([data-platform="android"]) .topbar :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])>span {
-    position:static; width:auto; height:auto; margin:0; clip:auto; max-width:100%; padding-inline-end:var(--space-2-5);
-    overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--text-md); font-weight:500
+  :root:not([data-platform="android"]) .category-navigation>.category-share-button:not([hidden]) {
+    display:inline-flex; flex:none; width:28px; min-width:28px;
+    height:28px; margin-inline-start:calc(-1 * var(--space-1)); color:var(--quiet-icon)
   }
-  :root:not([data-platform="android"]) .topbar :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])::after { width:auto; height:auto; margin:0 }
-  :root:not([data-platform="android"]):not([data-sidebar="collapsed"]) .topbar :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"]) { --tooltip:none }
-  :root:not([data-platform="android"])[data-sidebar="collapsed"] .topbar :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])>span { opacity:0 }
+  :root:not([data-platform="android"]) .category-navigation>.category-menu-button:not([hidden]) {
+    display:inline-flex; flex:none; width:28px; min-width:28px;
+    height:28px; color:var(--quiet-icon)
+  }
+  :root:not([data-platform="android"]) .category-navigation>.category-menu-button:is(:focus-visible,[aria-expanded="true"]),
+  :where(.mouse-hover) :root:not([data-platform="android"]) .category-navigation>.category-menu-button:hover { color:var(--ink) }
+  :root:not([data-platform="android"]) .category-share-button svg,
+  :root:not([data-platform="android"]) .category-menu-button svg { width:18px; height:18px }
+  :root:not([data-platform="android"]) .category-actions {
+    display:flex; flex:none; align-items:center; gap:var(--action-gap); margin-inline-start:auto
+  }
+  :root:not([data-platform="android"]) :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"]) {
+    width:var(--control-sm); min-width:var(--control-sm); height:var(--control-sm)
+  }
+  :root:not([data-platform="android"]) .category-navigation>[data-action="settings"] {
+    margin-inline-start:var(--space-1)
+  }
+  :root:not([data-platform="android"]) :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])::after {
+    width:var(--control-sm); height:var(--control-sm)
+  }
+  :root:not([data-platform="android"]) :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])>svg {
+    width:20px; height:20px
+  }
   :root:not([data-platform="android"]) .category-tabs {
-    grid-area:tabs; flex-direction:column; align-self:stretch; min-height:0; margin:calc((60px - var(--sidebar-control-size)) / 2) 0 0; padding:0;
+    grid-area:tabs; flex-direction:column; align-self:stretch; min-height:0; margin:0; padding:0;
     gap:var(--space-0-5); overflow:hidden auto
   }
   /* When the categories scroll, their scrollbar is the lists' own: a thin square thumb that shows while the pointer is
@@ -4405,7 +4436,7 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
     margin-inline-end:calc(-1 * var(--sidebar-padding));
     padding-inline-end:max(0px,calc(var(--sidebar-padding) - var(--list-scrollbar-width)))
   }
-  :where(.mouse-hover) .topbar:hover .category-tabs,
+  :where(.mouse-hover) .sidebar:hover .category-tabs,
   :where(:root:not(.pointer-focus)) .category-tabs:has(:focus-visible) { --list-scrollbar-opacity:1 }
   @supports selector(::-webkit-scrollbar-thumb) {
     :root:not([data-platform="android"]) .category-tabs { scrollbar-width:auto; scrollbar-color:auto }
@@ -4444,7 +4475,7 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   :root:not([data-platform="android"]) .category-tab-content>svg { width:20px; height:20px; margin-inline-start:-1px }
   /* JetBrains Mono sits high in its line box: centred on the row, a name's capitals and x-height ride about a pixel
      above the middle of the icon beside it, so the names drop by that pixel to line up with the icons. */
-  :root:not([data-platform="android"]) :is(.category-tab-content>.category-name,.topbar :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])>span) {
+  :root:not([data-platform="android"]) .category-tab-content>.category-name {
     translate:0 1px
   }
   /* Collapsing keeps every icon where it was and lets the names narrow away and fade, so nothing jumps while the
@@ -4479,42 +4510,29 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   :where(:root:not([data-platform="android"])) .category-add-row { color:var(--quiet-icon) }
   :where(:root:not([data-platform="android"])) :is(.category-archived-row,.category-actions>[data-action="search"],.category-navigation>[data-action="settings"]) { color:var(--quiet-text) }
 
-  /* Search opens beside the sidebar, over the lists, level with its row (task-search.js sets --search-top), and
-     unfolds out of it; the results open upward from there, or downward in a window with more room below. */
+  /* Search unfolds to the left of its icon in the top bar, and its results drop straight down below the field,
+     framed in one accent ring. */
   :root:not([data-platform="android"]) .task-search {
-    position:absolute; inset-inline-start:calc(100% + var(--space-2)); margin:0;
-    --search-field-height:44px;
-    inset-block-start:var(--search-top,calc(var(--sidebar-padding) + (60px - var(--search-field-height)) / 2))
+    --search-width:min(320px,max(160px,calc(100vw - var(--sidebar-width) - 220px)))
   }
-  /* Search opens as one window over the lists: the field on top and, once there are recent searches or results,
-     those right below it, inside one accent ring, as the app's other floating panels have. The field is a little taller than the
-     Search row it opens from and centred on it, on the open category's selection colour, and what it found sits below on the cards' colour, with a
-     thin line between. Left to the page's colour, the field would vanish on it. */
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] .task-search {
+    --search-width:min(320px,max(160px,calc(100vw - var(--sidebar-collapsed-width) - 220px)))
+  }
   :root:not([data-platform="android"]) .category-actions .search-field input {
-    width:100%; height:var(--search-field-height); padding-inline:var(--space-3);
+    width:100%; height:var(--control-sm); padding-inline:var(--space-2-5);
     background:var(--selected); box-shadow:inset 0 0 0 2px var(--accent)
   }
   :root:not([data-platform="android"]) .task-search:has(>.search-panel:not([hidden])) .search-field input {
     box-shadow:inset 2px 0 var(--accent),inset -2px 0 var(--accent),inset 0 2px var(--accent),inset 0 -1px var(--panel-line)
   }
   :root:not([data-platform="android"]) .category-actions .search-field input:focus-visible { outline:none }
-  /* Beside an open sidebar the Search row already names the field, so it shows no placeholder; collapsed, where the
-     row is only its lens, it keeps it. */
-  :root:not([data-platform="android"]):not([data-sidebar="collapsed"]) .category-actions .search-field input::placeholder { color:transparent }
   :root:not([data-platform="android"]) .search-panel:not([hidden]) {
-    inset:100% auto auto 0; max-height:min(55dvh,480px,var(--search-results-room,480px));
+    inset:100% 0 auto 0; width:100%; max-height:min(55dvh,480px);
     border:2px solid var(--accent); border-block-start:0; background:var(--surface); box-shadow:none
   }
-  /* From a Search row low in the sidebar, what it found opens above the field instead (task-search.js). */
-  :root:not([data-platform="android"]) .task-search[data-results="above"] .search-panel:not([hidden]) {
-    inset:auto auto 100% 0; border-block-start:2px solid var(--accent); border-block-end:0
-  }
-  :root:not([data-platform="android"]) .task-search[data-results="above"]:has(>.search-panel:not([hidden])) .search-field input {
-    box-shadow:inset 2px 0 var(--accent),inset -2px 0 var(--accent),inset 0 -2px var(--accent),inset 0 1px var(--panel-line)
-  }
 
-  /* The lists start a step below the screen's top edge, level with the sidebar's first row. */
-  :root:not([data-platform="android"]) .board { padding-block-start:var(--sidebar-padding) }
+  /* Each list header already has top padding of its own, so the board only adds a small gap below the top bar. */
+  :root:not([data-platform="android"]) .board { padding-block-start:var(--space-1) }
   /* Beside the sidebar, the corner starts at the lists' left edge and rests on the same line as the list arrows. */
   :root:not([data-platform="android"]) body { --notice-bottom:calc(var(--board-bottom-inset) + var(--safe-area-bottom)) }
   :root:not([data-platform="android"]) #board-notices { --notice-left:var(--sidebar-width) }
@@ -4524,23 +4542,18 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   }
 }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) and (prefers-reduced-motion:no-preference) {
-  :root:not([data-platform="android"]) .topbar { transition:width var(--duration-medium) var(--ease) }
+  :root:not([data-platform="android"]) .sidebar { transition:width var(--duration-medium) var(--ease) }
   /* Names fade out as the sidebar starts to narrow and back in once it has nearly opened. */
-  :root:not([data-platform="android"]) :is(.category-tab .category-name,.category-add-row .category-name,.topbar :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])>span) {
+  :root:not([data-platform="android"]) :is(.category-tab .category-name,.category-add-row .category-name) {
     transition:opacity var(--duration-fast) var(--ease) calc(var(--duration-medium) - var(--duration-fast))
   }
-  :root:not([data-platform="android"])[data-sidebar="collapsed"] :is(.category-tab .category-name,.category-add-row .category-name,.topbar :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])>span) {
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] :is(.category-tab .category-name,.category-add-row .category-name) {
     transition:opacity var(--duration-fast) var(--ease)
   }
   /* New category's name fades in and out with the pointer at once, rather than waiting on the sidebar's width. */
   :root:not([data-platform="android"]):not([data-sidebar="collapsed"]) #desktop-category-add .category-name {
     transition:opacity var(--duration-fast) var(--ease)
   }
-  /* The field and what it found are one window, which pops in beside the Search row and out again, as menus do, so
-     typing can start at once and nothing moves while it does. */
-  :root:not([data-platform="android"]) .task-search,:root:not([data-platform="android"]) .task-search.search-closing { transition:none }
-  :root:not([data-platform="android"]) .task-search .search-field { clip-path:none; translate:none; transition:none }
-  :root:not([data-platform="android"]) .task-search:not([inert]) .search-panel:not([hidden]) { animation:none }
 }
 /* Recently deleted: one row per deletion, newest first, each with its own Restore. */
 .trash-entries { display:grid; margin:0; padding:0; list-style:none }

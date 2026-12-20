@@ -139,3 +139,20 @@ test('category manager New category button stays below the last category until t
     globalThis.getComputedStyle = previousGetComputedStyle;
   }
 });
+
+test('workspace renders categories and Archived in the sidebar and title, Search, and Settings in the top bar', () => {
+  const active = { id: 'cat-1', name: 'Personal', icon: 'home', lists: [{ id: 'list-1', name: 'Tasks', tasks: [] }] };
+  const archived = { id: 'cat-2', name: 'Old', icon: 'archive', archivedAt: 1700000000000, lists: [] };
+  const html = workspaceHTML({ categories: [active, archived], selectedId: active.id }, active, new Map());
+
+  assert.match(
+    html,
+    /<div class="sidebar">.*?<div class="desktop-category-navigation">.*?id="desktop-category-archived".*?class="sidebar-resize".*?<\/div>\s*<div class="category-navigation">/s,
+  );
+  assert.match(
+    html,
+    /<div class="category-navigation">.*?id="category-heading"[^>]*>Personal<\/h1>.*?id="category-menu"[^>]*data-id="cat-1".*?data-action="search".*?data-action="settings".*?<\/div>/s,
+  );
+  const sidebarHtml = html.slice(html.indexOf('<div class="sidebar">'), html.indexOf('<div class="category-navigation">'));
+  assert.doesNotMatch(sidebarHtml, /data-action="(?:search|settings)"/);
+});

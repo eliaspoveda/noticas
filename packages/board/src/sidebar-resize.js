@@ -66,8 +66,8 @@ export function attachSidebarResize({ onCollapse, onChange = () => {} }) {
   // time.
   const snap = collapsed => {
     root.classList.add('sidebar-snapping');
-    const topbar = document.querySelector('.topbar');
-    const duration = topbar ? parseFloat(getComputedStyle(topbar).transitionDuration) * 1000 || 0 : 0;
+    const sidebar = document.querySelector('.sidebar');
+    const duration = sidebar ? parseFloat(getComputedStyle(sidebar).transitionDuration) * 1000 || 0 : 0;
     clearTimeout(snapTimer);
     snapTimer = setTimeout(() => root.classList.remove('sidebar-snapping'), duration);
     onCollapse(collapsed);

@@ -2441,6 +2441,11 @@ function updateSelectedCategory(previous, cat) {
   const share = document.querySelector('#category-share');
   share.hidden = !(account.id && isSharedCategory(cat));
   share.dataset.id = cat.id;
+  const categoryMenu = document.querySelector('#category-menu');
+  if (categoryMenu) {
+    categoryMenu.hidden = false;
+    categoryMenu.dataset.id = cat.id;
+  }
   const heading = document.querySelector('#category-heading');
   heading.textContent = cat.name;
   categoryBar?.select(cat.id, { animate: !reduce.matches });
@@ -2476,7 +2481,6 @@ function animateCategorySwitch(previousId, nextId, board, listTabs) {
     ? { opacity: [.4, 1], translate: [`${direction * 14}px 0`, '0 0'] }
     : { opacity: [.4, 1] }, timing);
   listTabs?.animate({ opacity: [.4, 1] }, timing);
-  if (!categoryBar?.shown()) return;
   for (const part of document.querySelectorAll('#category-share,#category-heading')) part.animate({ opacity: [.4, 1] }, timing);
 }
 
@@ -2744,7 +2748,9 @@ function showMenu(kind, id, trigger, point) {
   } else if (id) {
     const attrs = `role="menuitem" data-id="${id}"`;
     const list = kind === 'list' ? current()?.lists.find(list => list.id === id) : null;
+    const isCategory = kind === 'category';
     if (list) el.classList.add('list-sort-menu');
+    if (isCategory) el.classList.add('category-options-menu');
     const sortOptions = list ? `<div class="menu-divider" role="separator"></div>
       <div class="menu-section-label" role="presentation">Sort by</div>
       <div role="group" aria-label="Sort by">${[['manual', 'My order'], ['name', 'By name'], ['reminder', 'By reminder']].map(([order, label]) => {
@@ -2757,13 +2763,13 @@ function showMenu(kind, id, trigger, point) {
     // Actions on the list come first, then sorting as a section of its own, then the deletes.
     // A category's own menu also leads to Manage categories, where they're reordered and given icons: the sidebar
     // keeps that behind its pencil, which shows only on hover.
-    const manage = kind === 'category' ? button('category.manage', t.manageCategories, null, '',
+    const manage = isCategory ? button('category.manage', t.manageCategories, 'folder', '',
       'role="menuitem" aria-haspopup="dialog"') : '';
     // A category is shared from its own menu, and a shared one keeps its deleted lists for anyone in it to restore.
-    const menuCategory = kind === 'category' ? state.categories.find(each => each.id === id) : null;
+    const menuCategory = isCategory ? state.categories.find(each => each.id === id) : null;
     const shareCategory = menuCategory && shared && account.id
-      ? button('category.share', isSharedCategory(menuCategory) ? t.sharing : t.shareCategory, null, '', `${attrs} aria-haspopup="dialog"`)
-        + (isSharedCategory(menuCategory) ? button('category.deleted-lists', t.categoryDeletedLists, null, '', `${attrs} aria-haspopup="dialog"`) : '')
+      ? button('category.share', isSharedCategory(menuCategory) ? t.sharing : t.shareCategory, 'people', '', `${attrs} aria-haspopup="dialog"`)
+        + (isSharedCategory(menuCategory) ? button('category.deleted-lists', t.categoryDeletedLists, 'trash', '', `${attrs} aria-haspopup="dialog"`) : '')
       : '';
     // Only a shared list's owner deletes its completed tasks for good. Someone it was shared with deletes it for
     // themself alone, which takes them off the list. Its owner is asked which: for themself, which passes the list
@@ -2771,17 +2777,17 @@ function showMenu(kind, id, trigger, point) {
     // A list in a shared category is deleted for everyone in it, and is shared with the category, not on its own.
     const sharedList = isSharedList(list) && !inSharedCategory(list);
     const deleteCompleted = list && canDeleteCompleted(list) ? deleteCompletedButton(list, attrs) : '';
-    const deletes = deleteCompleted + (!sharedList ? button(`${kind}.delete`, `Delete ${kind}`, null, 'danger-text', attrs)
+    const deletes = deleteCompleted + (!sharedList ? button(`${kind}.delete`, `Delete ${kind}`, isCategory ? 'trash' : null, 'danger-text', attrs)
       : shared ? button('list.leave', t.listLeave, null, 'danger-text', `${attrs} aria-haspopup="dialog"`) : '');
     // A category or list is archived from its own menu, and an archived one, open, unarchived from it too.
     const archive = menuCategory
-      ? (isArchivedCategory(menuCategory) ? button('category.unarchive', t.unarchive, null, '', attrs)
-        : shownCategories(state).filter(cat => !isArchivedCategory(cat)).length > 1 ? button('category.archive', t.archiveCategory, null, '', attrs) : '')
+      ? (isArchivedCategory(menuCategory) ? button('category.unarchive', t.unarchive, 'unarchive', '', attrs)
+        : shownCategories(state).filter(cat => !isArchivedCategory(cat)).length > 1 ? button('category.archive', t.archiveCategory, 'archive', '', attrs) : '')
       : list && !isArchivedCategory(current())
         ? (isArchivedList(list) ? button('list.unarchive', t.unarchive, null, '', attrs)
           : button('list.archive', t.archiveList, null, '', attrs))
         : '';
-    el.innerHTML = (list?.unavailable ? '' : button(`${kind}.rename`, kind === 'list' ? 'Rename list' : t.renameCategory, null, '', attrs))
+    el.innerHTML = (list?.unavailable ? '' : button(`${kind}.rename`, kind === 'list' ? 'Rename list' : t.renameCategory, isCategory ? 'edit' : null, '', attrs))
       + manage + archive + shareCategory
       + (list && shared && !list.unavailable && !inSharedCategory(list)
         ? button('list.share', sharedList ? t.sharing : t.shareList, null, '', `${attrs} aria-haspopup="dialog"`) : '')
@@ -2809,7 +2815,7 @@ function showMenu(kind, id, trigger, point) {
   const openAbove = !point && el.offsetHeight > spaceBelow && spaceAbove > spaceBelow;
   el.style.maxHeight = `${point ? viewportBottom - 2 * margin : Math.max(0, openAbove ? spaceAbove : spaceBelow)}px`;
   const width = el.offsetWidth, height = el.offsetHeight;
-  const anchorLeft = fromTab || (choosingCategory && !id && !fromBar) ? rect.left : rect.right - width;
+  const anchorLeft = fromTab || trigger.id === 'category-menu' || (choosingCategory && !id && !fromBar) ? rect.left : rect.right - width;
   const anchorTop = openAbove ? rect.top - height - gap : rect.bottom + gap;
   const left = Math.max(margin, Math.min(innerWidth - width - margin, point?.x ?? anchorLeft));
   const top = Math.max(margin, Math.min(viewportBottom - height - margin, point?.y ?? anchorTop));
@@ -6441,7 +6447,7 @@ document.addEventListener('dblclick', event => {
     editListTitle(listId);
     return;
   }
-  const sidebar = event.target.closest('.topbar');
+  const sidebar = event.target.closest('.sidebar');
   if (!sidebar || getComputedStyle(sidebar).getPropertyValue('--tooltip-side').trim() !== 'end') return;
   if (event.target.closest('button,a,input,textarea,[role="tab"],[role="menu"],.task-search,.sidebar-resize')) return;
   window.getSelection()?.removeAllRanges();
@@ -6525,6 +6531,7 @@ document.addEventListener('click', event => {
     case 'search.remove-recent':
     case 'search.clear-recent': taskSearch.deleteRecent(target); break;
     case 'category.picker': showMenu('category-picker', null, target); break;
+    case 'category.menu': showMenu('category', id || state.selectedId, target); break;
     case 'category.select': selectCategory(id); break;
     case 'category.add':
       toasts.dismissUndo();

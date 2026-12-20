@@ -259,7 +259,7 @@ export function storagePageHTML({ space, imageUsage = undefined, completed = 0, 
 /** The desktop sidebar `trigger` sits in, when the account panel opens over it from the left edge. */
 export function sidebarOf(trigger) {
   return trigger && getComputedStyle(trigger).getPropertyValue('--tooltip-side').trim() === 'end'
-    ? trigger.closest('.topbar') : null;
+    ? trigger.closest('.sidebar') : null;
 }
 
 export function positionAccountPanel(dialog, trigger) {

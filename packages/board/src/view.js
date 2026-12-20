@@ -76,13 +76,9 @@ function categoryNavigationHTML(state, cat, loading = false) {
   const shared = Boolean(cat && account.id && isSharedCategory(cat));
   const shareButton = button('category.share', t.sharedCategory, 'people', 'icon-button category-share-button',
     `id="category-share" data-id="${cat?.id ?? ''}" aria-label="${t.sharedCategory}" data-tooltip="${t.sharedCategory}" aria-haspopup="dialog"${shared ? '' : ' hidden'}`);
-  return `<div class="category-navigation">
-    ${shareButton}<h1 id="category-heading" class="category-heading sr-only">${e(cat?.name ?? t.categories)}</h1>
-    <div class="category-picker"${waiting}>
-      <button type="button" id="active-category" ${pickerAttrs}><span class="category-picker-label">
-        ${cat ? categoryIconHTML(cat) : ''}<span class="category-name">${e(cat?.name ?? t.categories)}</span>${icon('chevron-down')}
-      </span></button>
-    </div>
+  const categoryMenuButton = button('category.menu', t.categoryOptions, 'dots', 'icon-button category-menu-button',
+    `id="category-menu" data-id="${cat?.id ?? ''}" aria-label="${t.categoryOptions}" data-tooltip="${t.categoryOptions}" aria-haspopup="menu" aria-expanded="false"${waiting}${cat ? '' : ' hidden'}`);
+  return `<div class="sidebar">
     <div class="desktop-category-navigation"${waiting}>
       <div id="category-tabs" class="category-tabs" role="tablist" aria-label="Categories" aria-orientation="vertical">${tabs}</div>
       <div class="category-tab-actions">
@@ -90,6 +86,17 @@ function categoryNavigationHTML(state, cat, loading = false) {
           aria-label="${t.newCategory}" aria-haspopup="dialog"><span class="category-tab-content">${icon('plus')}<span class="category-name" aria-hidden="true">${t.newCategory}</span></span></button>
         ${iconButton('category.manage', t.manageCategories, 'edit', 'id="desktop-category-manage" aria-haspopup="dialog"')}
       </div>
+    </div>
+    ${archivedRow}
+    <div class="sidebar-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="${t.resizeSidebar}"
+      aria-controls="category-tabs" aria-valuemin="${sidebarWidths.collapsed}"></div>
+  </div>
+  <div class="category-navigation">
+    ${shareButton}<h1 id="category-heading" class="category-heading sr-only">${e(cat?.name ?? t.categories)}</h1>${categoryMenuButton}
+    <div class="category-picker"${waiting}>
+      <button type="button" id="active-category" ${pickerAttrs}><span class="category-picker-label">
+        ${cat ? categoryIconHTML(cat) : ''}<span class="category-name">${e(cat?.name ?? t.categories)}</span>${icon('chevron-down')}
+      </span></button>
     </div>
     <div class="category-actions">
       ${button('search', t.searchPlaceholder, 'search', 'icon-button', `aria-label="${t.searchTasks}" data-tooltip="${t.searchPlaceholder}" aria-controls="task-search" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"${waiting}`)}
@@ -109,7 +116,6 @@ function categoryNavigationHTML(state, cat, loading = false) {
         </div>
       </form>
     </div>
-    ${archivedRow}
     ${iconButton('settings', t.settings, 'gear', dialogAttrs)}
   </div>`;
 }
@@ -498,9 +504,7 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
 
 export function workspaceHTML(state, cat, expandedCompleted, loading = '', openArchivedListId = null) {
   return `<main id="main" tabindex="-1" aria-label="Noticas, tasks and ideas"${loading ? ' class="workspace-loading"' : ''}>
-    <header class="topbar">${categoryNavigationHTML(state, cat, Boolean(loading))}
-      <div class="sidebar-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="${t.resizeSidebar}"
-        aria-controls="category-tabs" aria-valuemin="${sidebarWidths.collapsed}"></div></header>
+    <header class="topbar">${categoryNavigationHTML(state, cat, Boolean(loading))}</header>
     ${categoryPanelHTML(cat, expandedCompleted, loading, firstTaskHint(state), openArchivedListId)}
     ${categoryBarHTML(state, cat, Boolean(loading))}
   </main>`;

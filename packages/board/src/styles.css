@@ -2459,19 +2459,18 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   display:block; field-sizing:content; max-height:none; width:100%; min-width:0; margin:0;
   resize:none; padding:0; border:0; border-radius:0; overflow-wrap:anywhere
 }
-/* Each row of an item's sheet is a 44px band with its text centred, and the bands sit an even step apart: the list,
-   the title, the description and the tools. */
+/* Each row of an item's sheet is a 44px band with its text centred, and the bands sit an even 12px apart, so a tap
+   meant for one row doesn't land on the next: the list, the title, the description and the tools. */
 #task-screen textarea[name="title"] {
   min-height:var(--control-lg); padding-block:calc((var(--control-lg) - var(--text-xl) * 1.3) / 2); font-size:var(--text-xl); line-height:1.3;
   color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--ink))
 }
-/* The description starts where the title's text does, with no icon of its own, as on a note's page. */
-.task-screen-details { display:block; margin:var(--space-1) 0 0 var(--task-screen-indent) }
+/* The description, its links and images start at the panel's edge, under the checkbox, as on a note's page. */
+.task-screen-details { display:block; margin:var(--space-3) 0 0 }
 /* Each subtask's box starts where the title's text does, less the inset of the box drawn at .84 of its 20px. */
 .task-screen-subtask-group { margin-inline-start:calc(var(--task-screen-indent) - 20px * .08) }
 /* A task's or note's links, as buttons under its text, which is being edited there and can't open them. */
 .item-links:not([hidden]) { display:flex; flex-wrap:wrap; gap:0 var(--space-4); margin:var(--space-1) 0 0; padding:0; list-style:none }
-.task-screen-panel>.item-links { margin-inline-start:var(--task-screen-indent) }
 .item-link {
   display:inline-flex; align-items:center; gap:var(--space-2); min-height:var(--control-lg); max-width:100%;
   color:var(--accent-text); font-weight:600; text-decoration:none; overflow-wrap:anywhere
@@ -2770,12 +2769,19 @@ dialog.account-panel-dialog[open].dialog-closing {
   display:flex; align-items:center; justify-content:space-between; gap:var(--space-2);
   flex:none; padding:var(--space-3) var(--space-5) 0
 }
-#task-screen.task-sheet .task-screen-sheet-header>.task-screen-list { margin:var(--space-1-5) 0 0; min-width:0 }
-/* A new item without a checkbox keeps the place of its box, so showing or hiding it moves nothing. */
+#task-screen.task-sheet .task-screen-sheet-header>.task-screen-list { margin:var(--space-1-5) 0 var(--space-2); min-width:0 }
+/* A new item without a checkbox keeps the place of its box on the board, so showing or hiding it moves nothing there.
+   In the sheet the title starts at the edge, and slides over to make room when the checkbox is shown. */
 .task-draft .task-check,.task-sheet:not(.task-sheet-full) .task-screen-title .task-check {
   transition:opacity var(--duration-fast) ease,visibility var(--duration-fast)
 }
 :is(.task-draft.is-note,.task-sheet-note) .task-check { opacity:0; visibility:hidden }
+.task-sheet-note .task-screen-title { grid-template-columns:0 minmax(0,1fr); column-gap:0 }
+@media(prefers-reduced-motion:no-preference) {
+  .task-sheet:not(.task-sheet-full) .task-screen-title {
+    transition:grid-template-columns var(--duration-medium) var(--ease),column-gap var(--duration-medium) var(--ease)
+  }
+}
 #task-screen.task-sheet .task-screen-panel {
   flex:0 1 auto; padding:var(--space-3) var(--space-5) 0; border-radius:inherit; scroll-padding-top:0; background:transparent
 }
@@ -2802,7 +2808,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 #task-screen.task-sheet-full header>.task-screen-list { flex:0 1 auto; min-width:0; margin:0 auto 0 0; padding-inline:var(--space-2) }
 #task-screen.task-sheet-full header>.task-screen-list>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 /* With the list in the header, the title's band starts one step below it. */
-#task-screen.task-sheet-full .task-screen-panel>header:has(>.task-screen-list)+.task-screen-title { margin-top:var(--space-1) }
+#task-screen.task-sheet-full .task-screen-panel>header:has(>.task-screen-list)+.task-screen-title { margin-top:var(--space-3) }
 #task-screen.task-sheet[data-short-viewport] :is(.task-screen-panel>header,.task-screen-list,.task-screen-details,.task-sheet-tools,.task-screen-reminder,.task-screen-subtask-group) {
   display:none
 }
@@ -4607,8 +4613,8 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 /* A task's or note's page keeps its tools in one row under the text: its checkbox, Add image and Add reminder, whose
    bell stays icon-only until a reminder is set. */
 .task-sheet-tools {
-  display:flex; align-items:center; gap:var(--space-1);
-  margin:var(--space-0-5) 0 var(--space-2) calc(var(--task-screen-indent) - (var(--control-lg) - 20px) / 2)
+  display:flex; align-items:center; gap:var(--space-3);
+  margin:var(--space-2-5) 0 var(--space-2) calc((var(--control-lg) - 20px) / -2)
 }
 .task-sheet-tools>:is(.image-field-add,.checkbox-tool) { width:var(--control-lg); height:var(--control-lg) }
 .task-sheet-tools>:is(.image-field-add,.checkbox-tool) svg { width:20px; height:20px }
@@ -4716,7 +4722,6 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 .image-editor-crop-handle[data-crop="sw"]::after { bottom:-3px; left:-3px }
 .image-editor-crop-handle[data-crop="se"] { inset:auto 0 0 auto; border-width:0 3px 3px 0; margin:0; cursor:nwse-resize }
 .image-editor-crop-handle[data-crop="se"]::after { bottom:-3px; right:-3px }
-.task-screen-panel .image-field-images { margin-inline-start:var(--task-screen-indent) }
 /* A note that is only images wraps them evenly. The control that opens it and its menu button lie over them. */
 .note:not(.note-editing):has(.task-images):has(.note-text-lines:empty) {
   padding-block:min(var(--list-inset),var(--space-4));

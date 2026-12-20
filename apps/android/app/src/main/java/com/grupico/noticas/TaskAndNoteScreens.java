@@ -339,8 +339,9 @@ final class TaskAndNoteScreens {
         titleRow.setGravity(Gravity.TOP);
         LinearLayout.LayoutParams trlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        // Each row is a 44dp band with its text centred, the bands an even 4dp apart (styles.css #task-screen).
-        trlp.topMargin = UiStyle.dp(ctx, 4);
+        // Each row is a 44dp band with its text centred, the bands an even 12dp apart so a tap meant for one row
+        // doesn't land on the next (styles.css #task-screen).
+        trlp.topMargin = UiStyle.dp(ctx, 12);
 
         View decoCheck = new View(ctx);
         decoCheck.setBackground(UiStyle.sharpBox(0x00000000, p.foreground, UiStyle.dp(ctx, 1.6f)));
@@ -363,10 +364,9 @@ final class TaskAndNoteScreens {
         detailsRow.setGravity(Gravity.TOP);
         LinearLayout.LayoutParams drlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        drlp.topMargin = UiStyle.dp(ctx, 4);
+        drlp.topMargin = UiStyle.dp(ctx, 12);
 
-        // The description starts where the title's text does, with no icon of its own, as on a note's page.
-        detailsRow.setPadding(UiStyle.dp(ctx, 38), 0, 0, 0);
+        // The description, its links and images start at the panel's edge, under the checkbox, as on a note's page.
 
         EditText detailsInput = borderlessInput(ctx, p, fonts, "Add description", 15, false);
         fieldLines(ctx, detailsInput, 24f, 10, 10, 44);
@@ -386,8 +386,8 @@ final class TaskAndNoteScreens {
         LinearLayout toolsRow = toolsRow(ctx);
         LinearLayout.LayoutParams trToolsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        trToolsLp.topMargin = UiStyle.dp(ctx, 2);
-        trToolsLp.leftMargin = UiStyle.dp(ctx, 26);
+        trToolsLp.topMargin = UiStyle.dp(ctx, 12);
+        trToolsLp.leftMargin = -UiStyle.dp(ctx, 12);
 
         NoticasIcons.IconView addImgBtn = new NoticasIcons.IconView(ctx, "image", 20f, p.quietIcon);
         addImgBtn.setContentDescription("Add image");
@@ -449,7 +449,7 @@ final class TaskAndNoteScreens {
                 return;
             }
             imgStrip.setVisibility(View.VISIBLE);
-            imgStrip.setPadding(UiStyle.dp(ctx, 34), 0, 0, 0);
+            imgStrip.setPadding(0, 0, 0, 0);
             addImgBtn.setVisibility(stagedImages.size() + preparing[0] >= 10 ? View.GONE : View.VISIBLE);
             int size = UiStyle.dp(ctx, 84);
             for (int i = 0; i < stagedImages.size(); i++) {
@@ -499,8 +499,7 @@ final class TaskAndNoteScreens {
                         ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
                 if (imm != null && titleInput.hasFocus()) imm.restartInput(titleInput);
             }
-            // Its place stays, so the sheet holds still.
-            decoCheck.setVisibility(isNote ? View.INVISIBLE : View.VISIBLE);
+            slideDecoCheck(decoCheck, !isNote);
             showCheckboxTool(checkboxBtn, !isNote, p);
             renderStagedImages[0].run();
             renderReminderRow[0].run();
@@ -859,8 +858,8 @@ final class TaskAndNoteScreens {
         titleRow.setGravity(Gravity.TOP);
         LinearLayout.LayoutParams trlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        // As on the sheet, the title is a 44dp band with its text centred, one 4dp step under the header's band.
-        trlp.topMargin = -UiStyle.dp(ctx, 4);
+        // As on the sheet, the title is a 44dp band with its text centred, one 12dp step under the header's band.
+        trlp.topMargin = UiStyle.dp(ctx, 4);
 
         TaskCheckboxView cb = new TaskCheckboxView(ctx, isSubtask);
         cb.bind(taskObj.optBoolean("done"), p, false, host.hapticsEnabled());
@@ -886,10 +885,9 @@ final class TaskAndNoteScreens {
         detailsRow.setGravity(Gravity.TOP);
         LinearLayout.LayoutParams drlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        drlp.topMargin = UiStyle.dp(ctx, 4);
+        drlp.topMargin = UiStyle.dp(ctx, 12);
 
-        // The description starts where the title's text does, with no icon of its own, as on a note's page.
-        detailsRow.setPadding(UiStyle.dp(ctx, 38), 0, 0, 0);
+        // The description, its links and images start at the panel's edge, under the checkbox, as on a note's page.
 
         EditText detailsInput = borderlessInput(ctx, p, fonts, "Add description", 15, false);
         detailsInput.setText(savedDetails[0]);
@@ -905,7 +903,6 @@ final class TaskAndNoteScreens {
         LinearLayout linksRow = new WrapRow(ctx, UiStyle.dp(ctx, 16), 0);
         LinearLayout.LayoutParams lrlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lrlp.leftMargin = UiStyle.dp(ctx, 34);
         lrlp.topMargin = UiStyle.dp(ctx, 4);
         panel.addView(linksRow, lrlp);
 
@@ -921,7 +918,6 @@ final class TaskAndNoteScreens {
         LinearLayout imgRow = new WrapRow(ctx, UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 8));
         LinearLayout.LayoutParams irlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        irlp.leftMargin = UiStyle.dp(ctx, 34);
         irlp.topMargin = UiStyle.dp(ctx, 8);
         panel.addView(imgRow, irlp);
 
@@ -958,8 +954,8 @@ final class TaskAndNoteScreens {
         LinearLayout toolsRow = toolsRow(ctx);
         LinearLayout.LayoutParams trToolsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        trToolsLp.topMargin = UiStyle.dp(ctx, 2);
-        trToolsLp.leftMargin = UiStyle.dp(ctx, 22);
+        trToolsLp.topMargin = UiStyle.dp(ctx, 12);
+        trToolsLp.leftMargin = -UiStyle.dp(ctx, 12);
         toolsRow.addView(addImgBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
 
         NoticasIcons.IconView checkboxBtn = addCheckboxTool(toolsRow, true, p);
@@ -2250,6 +2246,32 @@ final class TaskAndNoteScreens {
     }
 
     /** The row of an item's tools under its text: its checkbox, Add image and its reminder. */
+    /** Shows or hides a new item's box, the title sliding over to make room for it (styles.css .task-sheet-note). */
+    private static void slideDecoCheck(View box, boolean show) {
+        Context ctx = box.getContext();
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) box.getLayoutParams();
+        float from = lp.width / (float) UiStyle.dp(ctx, 17);
+        float to = show ? 1f : 0f;
+        if (box.getTag() instanceof android.animation.ValueAnimator running) running.cancel();
+        java.util.function.Consumer<Float> set = f -> {
+            lp.width = Math.round(UiStyle.dp(ctx, 17) * f);
+            lp.leftMargin = Math.round(UiStyle.dp(ctx, 2) * f);
+            lp.rightMargin = Math.round(UiStyle.dp(ctx, 19) * f);
+            box.setAlpha(f);
+            box.setLayoutParams(lp);
+        };
+        if (from == to || !box.isLaidOut() || !android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            set.accept(to);
+            return;
+        }
+        android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofFloat(from, to);
+        anim.setDuration(200);
+        anim.setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f));
+        anim.addUpdateListener(a -> set.accept((float) a.getAnimatedValue()));
+        box.setTag(anim);
+        anim.start();
+    }
+
     private static LinearLayout toolsRow(Context ctx) {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -2263,7 +2285,7 @@ final class TaskAndNoteScreens {
         NoticasIcons.IconView tool = new NoticasIcons.IconView(ctx, "checkbox", 20f, p.quietIcon);
         showCheckboxTool(tool, on, p);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44));
-        lp.rightMargin = UiStyle.dp(ctx, 4);
+        lp.rightMargin = UiStyle.dp(ctx, 12);
         // First in the row, where it never moves: Add image can go and the reminder grows.
         row.addView(tool, 0, lp);
         return tool;
@@ -2282,7 +2304,7 @@ final class TaskAndNoteScreens {
         reminder.setMinimumHeight(UiStyle.dp(ctx, 44));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.leftMargin = UiStyle.dp(ctx, 4);
+        lp.leftMargin = UiStyle.dp(ctx, 12);
         row.addView(reminder, lp);
         return reminder;
     }

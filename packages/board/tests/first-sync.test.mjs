@@ -5,8 +5,9 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { initialState, transition, validateState } from '../../core/src/model.js';
 import { createSync } from '../../core/src/sync.js';
+import { mergeWorkspace } from '../../core/src/workspace-merge.js';
 import { decryptWorkspaceSnapshot, encryptWorkspace, newWorkspaceKey } from '../../core/src/workspace-crypto.js';
-import { starterLessons, withoutLessons } from './fixtures.mjs';
+import { sampleBoard, starterLessons, withoutLessons } from './fixtures.mjs';
 
 const owner = 'c0ffee00-1111-4222-8333-444455556666';
 const uuid = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/;
@@ -14,22 +15,23 @@ const ids = workspace => workspace.categories.flatMap(category => [category.id, 
 // What the person wrote, leaving out the tasks a new account's board starts with.
 const titles = workspace => workspace.categories.flatMap(category => category.lists.flatMap(list => withoutLessons(list.tasks).map(task => task.title))).sort();
 const lessons = workspace => workspace.categories.flatMap(category => category.lists.flatMap(list => list.tasks.filter(task => starterLessons.has(task.title))));
+const names = workspace => workspace.categories.map(category => category.name);
 const add = (workspace, listId, title) => transition(workspace, { type: 'task.add', listId, title });
 
 test('an account’s starter workspace has the same IDs on every device, and other IDs for another account', () => {
   const [first, second] = [initialState(owner), initialState(owner)];
   assert.deepEqual(first, second);
   assert.ok(validateState(first));
-  assert.equal(new Set(ids(first)).size, 11);
+  assert.equal(new Set(ids(first)).size, ids(first).length);
   for (const id of ids(first)) assert.match(id, uuid);
   const other = initialState('c0ffee00-1111-4222-8333-444455556667');
-  assert.equal(new Set([...ids(first), ...ids(other)]).size, 22);
+  assert.equal(new Set([...ids(first), ...ids(other)]).size, 2 * ids(first).length);
   // Its starter tasks too, so one device's ticking or deleting one is the same task on the others.
-  assert.equal(new Set([...lessons(first), ...lessons(other)].map(task => task.id)).size, 70);
+  assert.equal(new Set([...lessons(first), ...lessons(other)].map(task => task.id)).size, 2 * lessons(first).length);
   // A workspace kept on one device only has new IDs each time.
-  assert.equal(new Set([...ids(initialState()), ...ids(initialState())]).size, 22);
-  // The IDs are part of what devices on different versions agree on, so they are pinned here.
-  assert.deepEqual(ids(first).slice(0, 2), ['9caf1600-6db2-4cc2-a265-9b09edb860b6', '7f487ea1-9732-4f8f-9d61-f08fb84f7881']);
+  assert.equal(new Set([...ids(initialState()), ...ids(initialState())]).size, 2 * ids(first).length);
+  // The IDs are part of what devices on different versions agree on, so they are pinned here: numbers 1 and 2.
+  assert.deepEqual(ids(sampleBoard(owner)).slice(0, 2), ['9caf1600-6db2-4cc2-a265-9b09edb860b6', '7f487ea1-9732-4f8f-9d61-f08fb84f7881']);
 });
 
 // One account's row on the server, and devices that share nothing else.
@@ -109,7 +111,7 @@ test('two devices that each start before the cloud has a workspace end with one,
   await synced(first);
   assert.equal(first.conflict, null);
   assert.deepEqual(titles(first.workspace), ['From the first device', 'From the second device']);
-  assert.deepEqual(first.workspace.categories.map(category => category.name), ['Personal', 'Work', 'Trip']);
+  assert.deepEqual(names(first.workspace), names(initialState(owner)));
   // The starter tasks are there once each, less the one the first device deleted.
   assert.deepEqual(lessons(first.workspace).map(task => task.id), lessons(initialState(owner)).filter(task => task.id !== lesson.id).map(task => task.id));
   assert.deepEqual(first.recoveries(), []);
@@ -182,7 +184,7 @@ test('a starter workspace that was used and a cloud workspace that began as some
 test('a device that started blank while locked does not delete cloud starter categories on first merge', async t => {
   const { key, cloud, device, until, synced } = await setup(t);
   await cloud.write(initialState(owner));
-  assert.deepEqual((await cloud.read()).categories.map(c => c.name), ['Personal', 'Work', 'Trip']);
+  assert.deepEqual(names(await cloud.read()), names(initialState(owner)));
 
   // First open: key is unavailable (`password` needed), so the device remains at blankRecord() (`emptyState()`, revision: null).
   let unlocked = false;
@@ -204,10 +206,30 @@ test('a device that started blank while locked does not delete cloud starter cat
   await synced(fresh);
   assert.equal(fresh.conflict, null);
   const categoryNames = fresh.workspace.categories.map(c => c.name);
-  assert.ok(categoryNames.includes('Personal'), `expected Personal to survive first merge, got: ${categoryNames}`);
-  assert.ok(categoryNames.includes('Work'), `expected Work to survive first merge, got: ${categoryNames}`);
-  assert.ok(categoryNames.includes('Trip'), `expected Trip to survive first merge, got: ${categoryNames}`);
+  for (const name of names(initialState(owner))) assert.ok(categoryNames.includes(name), `expected ${name} to survive first merge, got: ${categoryNames}`);
   assert.ok(categoryNames.includes('Urgent'), `expected Urgent to be kept, got: ${categoryNames}`);
   assert.ok(titles(fresh.workspace).includes('Buy charger'));
   assert.deepEqual((await cloud.read()).categories.map(c => c.name), categoryNames);
+});
+
+// The sample board is the one versions up to 1.4.0 started with.
+for (const [name, mine, theirs] of [
+  ['a newer version joins an older one’s board', initialState, sampleBoard],
+  ['an older version joins a newer one’s board', sampleBoard, initialState],
+]) test(`two devices on different versions that both start an account end with one board: ${name}`, () => {
+  const base = mine(owner), cloud = theirs(owner);
+  const item = base.categories[0].lists[0].tasks[0];
+  const listId = base.categories[0].lists[0].id;
+  for (const [change, device, kept] of [
+    ['nothing', base, []],
+    ['an added task', add(base, listId, 'Mine'), ['Mine']],
+    ['a ticked starter task', transition(base, { type: 'task.toggle', listId, taskId: item.id }), []],
+  ]) {
+    const { workspace } = mergeWorkspace(base, device, cloud);
+    assert.ok(workspace && validateState(workspace), `${change}: merges without asking`);
+    assert.deepEqual(ids(workspace), ids(cloud), change);
+    const all = workspace.categories.flatMap(category => category.lists.flatMap(list => list.tasks));
+    assert.equal(new Set(all.map(each => each.id)).size, all.length, change);
+    for (const title of kept) assert.ok(all.some(each => each.title === title), `${change} is kept`);
+  }
 });

@@ -160,8 +160,8 @@ export const landingDemoHTML = () => `<div class="landing-demo">
 </div>`;
 
 let lastId = 0;
-// A task with subtasks is followed by its open ones. A list with `notes` holds only notes.
-const sampleBoard = () => t.landingDemo.categories.map(({ lists }) => lists.map(({ name, tasks = [], notes, done = 0 }) => ({
+// A task with subtasks is followed by its open ones. A list's `notes` come after its tasks.
+const sampleBoard = () => t.landingDemo.categories.map(({ lists }) => lists.map(({ name, tasks = [], notes = [], done = 0 }) => ({
   name, done, notes, tasks: tasks.flatMap(item => {
     if (typeof item === 'string') return [{ id: ++lastId, title: item }];
     const parent = { id: ++lastId, title: item.title };
@@ -176,16 +176,12 @@ const taskHTML = task => `<li class="landing-demo-task${task.parent ? ' landing-
 // A note shows its title and the start of its text on a card of its own, as on the board.
 const noteHTML = note => `<li class="landing-demo-note"><h4>${e(note.title)}</h4><p>${e(note.text)}</p></li>`;
 
-const notesListHTML = (list, index) => `<section class="landing-demo-list landing-demo-notes" data-demo-list="${index}">
+// As on the board, every list offers both: the kind a list holds is never set.
+const listHTML = (list, index) => `<section class="landing-demo-list" data-demo-list="${index}">
   <header><h3>${e(list.name)}</h3>${icon('dots')}</header>
-  <p class="landing-demo-add">${icon('plus')}<span>${t.addNote}</span></p>
-  <ul>${list.notes.map(noteHTML).join('')}</ul>
-</section>`;
-
-const listHTML = (list, index) => list.notes ? notesListHTML(list, index) : `<section class="landing-demo-list" data-demo-list="${index}">
-  <header><h3>${e(list.name)}</h3>${icon('dots')}</header>
-  <p class="landing-demo-add">${icon('plus')}<span>${t.addTask}</span></p>
-  <ul>${list.tasks.map(taskHTML).join('')}</ul>
+  <div class="landing-demo-adds">${[t.kindTask, t.kindNote].map(kind => `<p class="landing-demo-add">${icon('plus')}<span>${kind}</span></p>`).join('')}</div>
+  <ul class="landing-demo-tasks">${list.tasks.map(taskHTML).join('')}</ul>
+  ${list.notes.length ? `<ul class="landing-demo-notes">${list.notes.map(noteHTML).join('')}</ul>` : ''}
   <p class="landing-demo-completed"${list.done ? '' : ' hidden'}>${icon('chevron-right')}<span>${p.completed(list.done)}</span></p>
 </section>`;
 

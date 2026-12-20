@@ -1,17 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { exampleWorkspace } from './fixtures.mjs';
+import { exampleWorkspace, sampleBoard } from './fixtures.mjs';
 import { initialState, transition as act, validateState, serializeBackup, parseBackup } from '../src/core.js';
 import { mergeWorkspace } from '../../core/src/workspace-merge.js';
 import { CATEGORY_ICONS, DEFAULT_CATEGORY_ICON, categoryIcon, suggestCategoryIcon } from '../src/category-icons.js';
 import { icon } from '../src/icons.js';
 
-test('the starter category comes with the home icon', () => {
-  assert.equal(initialState().categories[0].icon, 'home');
+test('the starter categories come with icons Noticas has', () => {
+  for (const { name, icon } of initialState().categories) assert.ok(CATEGORY_ICONS.includes(icon), name);
 });
 
 test('a new category keeps the icon it was given, and one added without an icon has none', () => {
-  let state = act(initialState(), { type: 'category.add', name: 'Gym', icon: 'dumbbell' });
+  let state = act(sampleBoard(), { type: 'category.add', name: 'Gym', icon: 'dumbbell' });
   assert.equal(state.categories.at(-1).icon, 'dumbbell');
   state = act(state, { type: 'category.add', name: 'Later' });
   assert.equal(Object.hasOwn(state.categories.at(-1), 'icon'), false);
@@ -19,7 +19,7 @@ test('a new category keeps the icon it was given, and one added without an icon 
 });
 
 test('editing a category changes its icon only when one is given', () => {
-  let state = initialState();
+  let state = sampleBoard();
   state = act(state, { type: 'category.rename', name: 'Home', icon: 'smile' });
   assert.equal(state.categories[0].icon, 'smile');
   state = act(state, { type: 'category.rename', name: 'Family' });
@@ -27,8 +27,8 @@ test('editing a category changes its icon only when one is given', () => {
 });
 
 test('an icon must be a plain name, but one this version lacks still loads', () => {
-  assert.throws(() => act(initialState(), { type: 'category.add', name: 'Bad', icon: '<svg>' }));
-  const newer = initialState();
+  assert.throws(() => act(sampleBoard(), { type: 'category.add', name: 'Bad', icon: '<svg>' }));
+  const newer = sampleBoard();
   newer.categories[0].icon = 'spaceship';
   assert.ok(validateState(newer));
   assert.equal(categoryIcon(newer.categories[0]), DEFAULT_CATEGORY_ICON);

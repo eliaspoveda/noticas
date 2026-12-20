@@ -5,10 +5,10 @@ import {
   transition as act, validateState,
 } from '../src/core.js';
 import { categoryPanelHTML } from '../src/view.js';
-import { blankStarter } from './fixtures.mjs';
+import { blankBoard } from './fixtures.mjs';
 
 test('tasks, subtasks, and notes accept emojis in titles and details', () => {
-  let state = blankStarter();
+  let state = blankBoard();
   const categoryId = state.categories[0].id;
   const listId = state.categories[0].lists[0].id;
 
@@ -67,7 +67,7 @@ test('tasks, subtasks, and notes accept emojis in titles and details', () => {
 });
 
 test('converting a long untitled note with emojis to a task does not split a surrogate pair', () => {
-  let state = blankStarter();
+  let state = blankBoard();
   const categoryId = state.categories[0].id;
   state = act(state, { type: 'list.add', categoryId, id: 'notes-long', name: 'Notes' });
   const details = `${'a'.repeat(TITLE_LIMIT - 1)}😀tail`;
@@ -83,7 +83,7 @@ test('converting a long untitled note with emojis to a task does not split a sur
 });
 
 test('list titles allow emojis when paired with at least one non-emoji character, and reject emoji-only titles', () => {
-  let state = blankStarter();
+  let state = blankBoard();
   const categoryId = state.categories[0].id;
   const listId = state.categories[0].lists[0].id;
 

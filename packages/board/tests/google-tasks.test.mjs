@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
-import { exampleWorkspace } from './fixtures.mjs';
+import { exampleWorkspace, sampleBoard } from './fixtures.mjs';
 import {
-  emptyState, GoogleTasksFileError, WorkspaceLimitError, completedTasks, groupTasks, importGoogleTasks, initialState, parseGoogleTasks,
+  emptyState, GoogleTasksFileError, WorkspaceLimitError, completedTasks, groupTasks, importGoogleTasks, parseGoogleTasks,
   readGoogleTasksFile, validateState,
 } from '../src/core.js';
 
 const exportOf = lists => JSON.stringify({ kind: 'tasks#taskLists', items: lists.map(([title, items]) => ({ kind: 'tasks#tasks', title, items })) });
-const importOf = (lists, workspace = initialState()) => importGoogleTasks(workspace, parseGoogleTasks(exportOf(lists)));
+const importOf = (lists, workspace = sampleBoard()) => importGoogleTasks(workspace, parseGoogleTasks(exportOf(lists)));
 const titles = tasks => tasks.map(task => task.title);
 const open = (title, extra = {}) => ({ id: title, title, status: 'needsAction', ...extra });
 const done = (title, completed, extra = {}) => ({ id: title, title, status: 'completed', completed, ...extra });
@@ -55,7 +55,7 @@ test('Google Tasks lists arrive in a new category, in Google’s order, with sub
     ['A list name that runs well over forty characters long', []],
   ]);
   assert.equal(validateState(workspace), true);
-  assert.equal(workspace.categories.length, initialState().categories.length + 1);
+  assert.equal(workspace.categories.length, sampleBoard().categories.length + 1);
   assert.equal(workspace.selectedId, categories[0].id);
   const [category] = categories;
   assert.equal(category.name, 'Google Tasks');

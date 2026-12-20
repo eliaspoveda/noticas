@@ -4,6 +4,7 @@ import { DEFAULT_REMINDER_TIME, isReminder, isReminderDate, isReminderTime, late
 import { areImages, IMAGE_NAME, imagesValue } from './images.js';
 import { seededUuid, seededWords } from './seeded.js';
 import { starterImage } from './starter-image.js';
+import starter from './starter.json' with { type: 'json' };
 import { MAX_LIST_EPOCH, MAX_SHARED_LIST_BYTES, SHARED_LIST_SIZE_ERROR } from './shared-list-crypto.js';
 import { isAccountPublicKey } from './workspace-crypto.js';
 import { trustedStamp, trustedTime } from './trusted-time.js';
@@ -826,101 +827,43 @@ export function emptyState() {
   return { version: 1, categories: [], selectedId: null, haptics: true, trash: [] };
 }
 
-// The IDs of an account's starter workspace are worked out from the account's ID, so every device of the account
-// starts the same one. Two devices that each started before either reached the cloud then hold copies of one
-// workspace, which merge like any others; two unrelated ones could only be chosen between. The IDs look like any
-// other and differ from account to account, so nothing of one account's ever meets its like in a shared list.
-// The words come from seeded.js: the IDs have to be spread out, not secret.
-function starterIds(owner) {
-  const word = seededWords(`noticas.starter.v1:${owner}`);
-  return () => seededUuid(word);
+/**
+ * Builds a board from content in the form of starter.json. The IDs of an account's starter board are worked out from
+ * the account's ID and each item's number, so every device of the account starts the same one. Two devices that each
+ * started before either reached the cloud then hold copies of one workspace, which merge like any others; two
+ * unrelated ones could only be chosen between. The IDs look like any other and differ from account to account, so
+ * nothing of one account's ever meets its like in a shared list. The words come from seeded.js: the IDs have to be
+ * spread out, not secret. Number n takes the nth ID, so a number no longer used needs nothing here.
+ * @param {typeof starter} content
+ * @param {string} [owner]
+ */
+export function boardFromContent(content, owner) {
+  const word = typeof owner === 'string' && owner ? seededWords(`noticas.starter.v1:${owner}`) : null;
+  const ids = Array.from({ length: content.nextId - 1 }, () => word ? seededUuid(word) : uid());
+  const idOf = number => ids[number - 1];
+  const itemsOf = item => {
+    const id = idOf(item.id);
+    return [
+      {
+        id, title: item.title, details: item.details ?? '', done: false,
+        ...(item.note ? { kind: 'note' } : {}), ...(item.picture ? { images: [starterImage(owner)] } : {}),
+      },
+      ...(item.subtasks ?? []).map(child => ({ id: idOf(child.id), title: child.title, details: child.details ?? '', done: false, parentId: id })),
+    ];
+  };
+  const categories = content.categories.map(({ id, name, icon, lists }) => ({
+    id: idOf(id), name, icon, lists: lists.map(list => createList(list.name, list.items.flatMap(itemsOf), idOf(list.id))),
+  }));
+  return stampVersion({ ...emptyState(), categories, selectedId: categories[0]?.id ?? null });
 }
 
 /**
- * The workspace a new account starts with. Given the account's ID, its categories and lists have the same IDs on
+ * The workspace a new account starts with, whose content is starter.json. Its lists are named after what they are
+ * about and most mix tasks and notes, since a list can hold both. Given the account's ID, it has the same IDs on
  * every device; without one, as for a workspace kept on one device only, they are new each time.
  * @param {string} [owner]
  */
-export function initialState(owner) {
-  // A new workspace starts small: Personal, whose lists show that a category holds more than one and that notes sit
-  // beside tasks, Work, so the category bar shows what it is for, filled the way a category in use looks, and Trip,
-  // whose lists are the kind that are used up and cleared, and whose notes keep details to look up on the way.
-  // Personal's first list holds one task whose subtasks teach the board by being done, in words that fit a phone and
-  // a computer alike, since the workspace syncs to both. It is the list's only task, so ticking it shows off what completing does: its subtasks tick in a run of chimes,
-  // and the list, now cleared, celebrates. With it on the board, the first-task hint waits until the person has
-  // emptied it. Shopping List shows a list in use, one item with its ingredients as subtasks.
-  //
-  // The IDs come in a fixed order from the account's ID. The first nine are the first starter workspace's, in its
-  // order: Personal, To-Do, Shopping, Work, Tasks, Waiting on, Ideas, Inbox, Side project. What is kept of it keeps
-  // its ID, renamed where it was; what was dropped still takes its turn, unused, so that every later ID stays where
-  // it was. Then come Notes and the five lessons of the second starter workspace, all set out on To do, which are
-  // dropped the same way, then the lessons of the third, now reworded, then Work's Notes list and its tasks and notes
-  // in their order, then Personal's note with a picture, then Shopping List's items and Personal's other note, then
-  // Trip, its lists and their tasks and notes in their order. Take IDs for anything new after all of these, and never
-  // reorder them, so devices on two versions agree.
-  const id = typeof owner === 'string' && owner ? starterIds(owner) : uid;
-  const [personal, personalTodo, shopping, work, workTodo] = Array.from({ length: 9 }, id);
-  const notes = createList('Notes', [], id());
-  Array.from({ length: 5 }, id);
-  const task = (title, details = '') => ({ id: id(), title, details, done: false });
-  const note = (title, details = '') => ({ ...task(title, details), kind: 'note' });
-  const withParent = (parent, children) => children.map(child => ({ ...child, parentId: parent.id }));
-  const tour = task('Tick this task to mark it as completed');
-  const lessons = [
-    tour,
-    ...withParent(tour, [
-      task('Drag and drop any list or task to reorder it'),
-      task('Add reminders or images to any task or note'),
-      task('Delete these when you’re done'),
-    ]),
-  ];
-  // Work shows a category in use: tasks, one with steps, and notes beside them. Its notes carry no times, so every
-  // device of the account starts with the same ones.
-  const workNotesId = id();
-  const review = task('Prepare the quarterly review');
-  const workTasks = [
-    review,
-    ...withParent(review, [task('Gather this quarter’s numbers'), task('Draft the slides'), task('Book a meeting room')]),
-    task('Reply to Sam about the budget'),
-    task('Order a new laptop charger'),
-  ];
-  const workNotes = [
-    note('Kickoff with the design team', '- Launch moves to spring\n- Sam owns the budget\n- Next check-in on Thursday'),
-    note('Visitor Wi-Fi', 'Network: Office-Guest\nThe password is on the reception desk.'),
-  ];
-  // Personal's notes hold one with a picture, to show that a note can.
-  const flowers = { ...note('Grandma’s favourite flowers', 'Michaelmas daisy'), images: [starterImage(owner)] };
-  const cake = task('Cake');
-  const groceries = [
-    cake,
-    ...withParent(cake, [task('Flour'), task('Sugar'), task('Milk'), task('Eggs'), task('Chocolate')]),
-    task('Bread'),
-    task('Beer'),
-    task('Pizzas'),
-  ];
-  notes.tasks = [note('Sherlock Holmes address', '221B Baker Street, London'), flowers];
-  // Trip has no reminders: every device of the account starts the same workspace, and a reminder would need a date.
-  const [trip, packingId, bookingId, tripNotesId] = Array.from({ length: 4 }, id);
-  const toiletries = task('Toiletries');
-  const packing = [
-    toiletries,
-    ...withParent(toiletries, [task('Toothbrush'), task('Sunscreen'), task('Shampoo')]),
-    task('Passport'),
-    task('Phone charger'),
-    task('Travel adapter'),
-  ];
-  const booking = [task('Flights'), task('Hotel'), task('Airport transfer')];
-  const tripNotes = [
-    note('Flight details', 'Flight NT 482, seat 14A\nCheck-in closes 45 minutes before departure.'),
-    note('Hotel Miramar', '12 Harbour Road\nCheck-in from 3 pm.'),
-  ];
-  const categories = [
-    { id: personal, name: 'Personal', icon: 'home', lists: [createList('Tasks', lessons, personalTodo), createList('Shopping List', groceries, shopping), notes] },
-    { id: work, name: 'Work', icon: 'briefcase', lists: [createList('Tasks', workTasks, workTodo), createList('Notes', workNotes, workNotesId)] },
-    { id: trip, name: 'Trip', icon: 'plane', lists: [createList('Packing', packing, packingId), createList('To book', booking, bookingId), createList('Notes', tripNotes, tripNotesId)] },
-  ];
-  return stampVersion({ ...emptyState(), categories, selectedId: categories[0].id });
-}
+export const initialState = owner => boardFromContent(starter, owner);
 // A category's icon is the name of one in the app's set. Only its form is checked here, so a workspace saved by a
 // newer version with icons this one lacks still loads; the interface shows its default icon for those.
 const isCategoryIcon = value => typeof value === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(value);

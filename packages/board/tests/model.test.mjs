@@ -1,80 +1,78 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { blankStarter, exampleWorkspace } from './fixtures.mjs';
+import starter from '../../core/src/starter.json' with { type: 'json' };
+import sampleContent from './sample-board.json' with { type: 'json' };
+import { blankBoard, exampleWorkspace, sampleBoard } from './fixtures.mjs';
 import {
-  emptyState, initialState, starterImage, transition as act, validateState, completedTasks, groupTasks, sortedTaskGroups, isSortedList, sortOrderOf, previewTaskGroupMove, searchTasks, load, save, serializeBackup, parseBackup, createSync, STORAGE_CONFLICT, STORAGE_KEY,
+  emptyState, starterImage, transition as act, validateState, completedTasks, groupTasks, sortedTaskGroups, isSortedList, sortOrderOf, previewTaskGroupMove, searchTasks, load, save, serializeBackup, parseBackup, createSync, STORAGE_CONFLICT, STORAGE_KEY,
 } from '../src/core.js';
 import { linkify, linkLabel } from '../src/text.js';
 const memory = () => { const data = new Map(); return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), data }; };
 
+// What the starter board says is free to change in starter.json. These are the rules it has to keep.
 function checkStarterWorkspace(workspace, owner) {
-  // Lists have no kind: each starter list holds only tasks or only notes.
-  for (const list of workspace.categories.flatMap(c => c.lists)) assert.equal(list.kind, undefined);
-  const holds = list => [...new Set(list.tasks.map(item => item.kind === 'note' ? 'notes' : 'tasks'))].join(' and ');
-  const shape = workspace.categories.map(c => [c.name, c.icon, c.lists.map(l => [l.name, holds(l)])]);
-  assert.deepEqual(shape, [
-    ['Personal', 'home', [['Tasks', 'tasks'], ['Shopping List', 'tasks'], ['Notes', 'notes']]],
-    ['Work', 'briefcase', [['Tasks', 'tasks'], ['Notes', 'notes']]],
-    ['Trip', 'plane', [['Packing', 'tasks'], ['To book', 'tasks'], ['Notes', 'notes']]],
-  ]);
+  assert.ok(validateState(workspace));
   assert.equal(workspace.selectedId, workspace.categories[0].id);
-  // Personal's first list teaches the board by being done: its only task holds the lessons as subtasks, so ticking it
-  // ticks them in a run and clears the list. Shopping List shows a list in use, and Notes holds two notes, one with a
-  // picture.
-  const [lessons, shopping, notes] = workspace.categories[0].lists;
-  const { parents } = groupTasks(lessons.tasks);
-  assert.deepEqual(lessons.tasks.map(task => [task.title, parents.has(task.id), task.done]), [
-    ['Tick this task to mark it as completed', false, false],
-    ['Drag and drop any list or task to reorder it', true, false],
-    ['Add reminders or images to any task or note', true, false],
-    ['Delete these when you’re done', true, false],
-  ]);
-  const groceries = groupTasks(shopping.tasks);
-  assert.deepEqual(shopping.tasks.map(task => [task.title, groceries.parents.has(task.id), task.done]), [
-    ['Cake', false, false],
-    ...['Flour', 'Sugar', 'Milk', 'Eggs', 'Chocolate'].map(title => [title, true, false]),
-    ['Bread', false, false],
-    ['Beer', false, false],
-    ['Pizzas', false, false],
-  ]);
-  assert.deepEqual(notes.tasks.map(note => [note.title, note.details, note.images?.length]), [
-    ['Sherlock Holmes address', '221B Baker Street, London', undefined],
-    ['Grandma’s favourite flowers', 'Michaelmas daisy', 1],
-  ]);
+  const lists = workspace.categories.flatMap(category => category.lists);
+  const items = lists.flatMap(list => list.tasks);
+  assert.deepEqual(workspace.categories.map(category => [category.name, category.icon]), starter.categories.map(({ name, icon }) => [name, icon]));
+  assert.deepEqual(lists.map(list => list.name), starter.categories.flatMap(category => category.lists.map(list => list.name)));
+  // New people see from the first board that a list can hold both tasks and notes.
+  const [first] = lists;
+  assert.deepEqual(new Set(first.tasks.map(item => item.kind ?? 'task')), new Set(['task', 'note']));
+  // Its only task holds the lessons as subtasks, so ticking it ticks them in a run and clears the list's tasks.
+  const tasks = first.tasks.filter(item => item.kind !== 'note');
+  assert.deepEqual(tasks.map(task => task.parentId), [undefined, ...tasks.slice(1).map(() => tasks[0].id)]);
+  // Nothing is done, and nothing has a time, so every device of the account starts with the same board.
+  for (const item of items) assert.deepEqual([item.done, item.reminder, item.created, item.edited], [false, undefined, undefined, undefined]);
   // The picture ships with the apps, so its reference is the same on every device of the account.
-  assert.deepEqual(notes.tasks[1].images[0], starterImage(owner));
+  assert.deepEqual(items.flatMap(item => item.images ?? []), [starterImage(owner)]);
   // It holds notes, which an older Noticas would turn into tasks, so it is version 8.
   assert.equal(workspace.version, 8);
-  // Work shows a category in use: a few tasks, one with steps, and notes beside them, none of them done.
-  const [workTasks, workNotes] = workspace.categories[1].lists;
-  const work = groupTasks(workTasks.tasks);
-  assert.deepEqual(workTasks.tasks.map(task => [task.title, work.parents.has(task.id), task.done]), [
-    ['Prepare the quarterly review', false, false],
-    ['Gather this quarter’s numbers', true, false],
-    ['Draft the slides', true, false],
-    ['Book a meeting room', true, false],
-    ['Reply to Sam about the budget', false, false],
-    ['Order a new laptop charger', false, false],
-  ]);
-  assert.deepEqual(workNotes.tasks.map(note => note.title), ['Kickoff with the design team', 'Visitor Wi-Fi']);
-  // Notes without times, so every device of the account starts the same ones.
-  for (const note of workNotes.tasks) assert.equal(note.created ?? note.edited, undefined);
-  // Trip's lists are the kind that are used up, and its notes hold details to look up on the way. Nothing has a
-  // reminder, which would need a date.
-  const [packing, booking, tripNotes] = workspace.categories[2].lists;
-  const packed = groupTasks(packing.tasks);
-  assert.deepEqual(packing.tasks.map(task => [task.title, packed.parents.has(task.id), task.done]), [
-    ['Toiletries', false, false],
-    ...['Toothbrush', 'Sunscreen', 'Shampoo'].map(title => [title, true, false]),
-    ...['Passport', 'Phone charger', 'Travel adapter'].map(title => [title, false, false]),
-  ]);
-  assert.deepEqual(booking.tasks.map(task => task.title), ['Flights', 'Hotel', 'Airport transfer']);
-  assert.deepEqual(tripNotes.tasks.map(note => note.title), ['Flight details', 'Hotel Miramar']);
-  for (const item of workspace.categories.flatMap(category => category.lists.flatMap(list => list.tasks))) assert.equal(item.reminder, undefined);
-  assert.ok(validateState(workspace));
 }
 
-test('a fresh offline workspace starts with Personal and Work, and a few tasks that teach the board', () => {
+test('every starter number below nextId is either in use once or retired', () => {
+  const entriesOf = content => content.categories.flatMap(category => [
+    ['category', category.id],
+    ...category.lists.flatMap(list => [
+      ['list', list.id],
+      ...list.items.flatMap(item => [
+        ['item', item.id],
+        ...(item.subtasks ?? []).map(child => ['item', child.id]),
+      ]),
+    ]),
+  ]);
+  const entries = entriesOf(starter);
+  const numbers = entries.map(([, id]) => id);
+  // nextId never goes down, or numbers already given out would be given out again.
+  assert.ok(starter.nextId >= 58, `nextId (${starter.nextId}) must never drop below 58`);
+  assert.equal(new Set(numbers).size, numbers.length, 'a number is used twice');
+  for (const number of [...numbers, ...starter.retired]) assert.ok(Number.isInteger(number) && number >= 1 && number < starter.nextId, `number ${number} must be from 1 up to nextId`);
+  // Numbers dropped from earlier starter boards stay retired, so devices on older versions never mix up two things.
+  const used = new Set(numbers), retired = new Set(starter.retired);
+  for (let number = 1; number < starter.nextId; number++) {
+    assert.ok(!(used.has(number) && retired.has(number)), `number ${number} is retired and must not be used again`);
+    assert.ok(used.has(number) || retired.has(number), `number ${number} is no longer used: add it to retired in starter.json`);
+  }
+  // Any number kept from the 1.4.0 starter board must keep its kind (category, list, or item).
+  const priorKinds = new Map(entriesOf(sampleContent));
+  for (const [kind, number] of entries) {
+    if (priorKinds.has(number)) assert.equal(kind, priorKinds.get(number), `number ${number}`);
+  }
+  // Subtasks only carry id, title, and optional details (matching Rust's SubtaskContent).
+  const subtaskKeys = new Set(['id', 'title', 'details']);
+  for (const category of starter.categories) {
+    for (const list of category.lists) {
+      for (const item of list.items) {
+        for (const child of item.subtasks ?? []) {
+          for (const key of Object.keys(child)) assert.ok(subtaskKeys.has(key), `unexpected subtask key ${key}`);
+        }
+      }
+    }
+  }
+});
+
+test('a fresh offline workspace starts with the starter board', () => {
   const result = load(memory());
   assert.equal(result.fresh, true);
   checkStarterWorkspace(result.state);
@@ -235,7 +233,7 @@ test('list transfers move the whole list and keep older deleted tasks recoverabl
   assert.deepEqual(act(browsingPersonal, { ...transfer, categoryId: personal.id, toCategoryId: work.id, index: 1, selectDestination: true }), original);
 });
 test('tasks can be added, edited, completed, reopened, deleted, and restored', () => {
-  let s = initialState(); const listId = s.categories[0].lists[0].id;
+  let s = sampleBoard(); const listId = s.categories[0].lists[0].id;
   const previousTasks = structuredClone(s.categories[0].lists[0].tasks);
   s = act(s, { type: 'task.add', listId, id: 'new', title: 'Draft', details: 'https://example.org' });
   assert.equal(s.categories[0].lists[0].tasks[0].id, 'new');
@@ -253,7 +251,7 @@ test('tasks can be added, edited, completed, reopened, deleted, and restored', (
   assert.deepEqual(act(deleted, { type: 'undo' }), s);
 });
 test('a title is one line: line breaks in task, subtask and note titles become spaces, and details keep theirs', () => {
-  let s = initialState();
+  let s = sampleBoard();
   const [tasks, , notes] = s.categories[0].lists;
   s = act(s, { type: 'task.add', listId: tasks.id, id: 'trip', title: 'Pack\nfor trip', details: 'Bag\nShoes' });
   const trip = () => s.categories[0].lists[0].tasks.find(task => task.id === 'trip');
@@ -268,7 +266,7 @@ test('a title is one line: line breaks in task, subtask and note titles become s
 });
 
 test('individual deletions can be undone out of order without changing the original task order', () => {
-  const workspace = initialState();
+  const workspace = sampleBoard();
   const [list] = workspace.categories[0].lists;
   const ids = ['a', 'b', 'c', 'd', 'e'];
   list.tasks = ids.map(id => ({ id, title: id, details: '', done: false }));
@@ -508,14 +506,14 @@ test('a stale workspace cannot overwrite a newer save or recreate a cleared one'
   assert.equal(storage.getItem(STORAGE_KEY), null);
 });
 test('empty saved workspace is never reseeded', () => {
-  let s = initialState(); while(s.categories.length) s = act(s,{type:'category.delete'});
+  let s = sampleBoard(); while(s.categories.length) s = act(s,{type:'category.delete'});
   const storage = memory(); save(storage,s,null); const result=load(storage);
   assert.equal(result.state.categories.length,0); assert.equal(result.fresh,undefined); assert.equal(result.state.selectedId,null);
 });
 test('blocked storage and malformed content preserve existing raw data', () => {
   const storage = memory(); storage.setItem(STORAGE_KEY,'{broken');
   const result=load(storage); assert.equal(result.readOnly,true); assert.equal(storage.getItem(STORAGE_KEY),'{broken');
-  assert.equal(save({ getItem: () => null, setItem() { throw new Error('QuotaExceeded'); } }, initialState(), null).ok,false);
+  assert.equal(save({ getItem: () => null, setItem() { throw new Error('QuotaExceeded'); } }, sampleBoard(), null).ok,false);
   assert.equal(load({ getItem(){throw new Error('Security');}}).readOnly,true);
   const s=exampleWorkspace(); s.categories[0].lists[0].tasks[0].done='yes'; assert.equal(validateState(s),false);
 });
@@ -541,13 +539,13 @@ test('links show a short label and keep the full address', () => {
   assert.equal(linkLabel(new URL('https://example.com/caf%C3%A9')),'example.com/café');
 });
 test('invalid blank names/titles cannot corrupt state', () => {
-  const s=initialState(); assert.throws(()=>act(s,{type:'category.add',name:'  '}));
+  const s=sampleBoard(); assert.throws(()=>act(s,{type:'category.add',name:'  '}));
   assert.throws(()=>act(s,{type:'task.add',listId:s.categories[0].lists[0].id,title:'  '}));
   assert.ok(validateState(s));
 });
 
 test('completing and reopening a parent also updates its subtasks, and Undo restores their prior status', () => {
-  let workspace = blankStarter();
+  let workspace = blankBoard();
   const list = workspace.categories[0].lists[0];
   const parentId = 'parent';
   workspace = act(workspace, { type: 'task.add', listId: list.id, id: parentId, title: 'Parent' });
@@ -581,7 +579,7 @@ test('completing and reopening a parent also updates its subtasks, and Undo rest
 });
 
 test('a task whose subtasks are all completed becomes a subtask, and they go to its new parent', () => {
-  let workspace = blankStarter();
+  let workspace = blankBoard();
   const listId = workspace.categories[0].lists[0].id;
   const tasks = state => state.categories[0].lists[0].tasks;
   workspace = act(workspace, { type: 'task.add', listId, id: 'repo', title: 'Make the repository public' });
@@ -608,7 +606,7 @@ test('a task whose subtasks are all completed becomes a subtask, and they go to 
 });
 
 test('completing the last open subtask leaves its parent open, and reopening a subtask of a done parent reopens the parent', () => {
-  let workspace = blankStarter();
+  let workspace = blankBoard();
   const listId = workspace.categories[0].lists[0].id;
   workspace = act(workspace, { type: 'task.add', listId, id: 'parent', title: 'Parent' });
   for (const id of ['one', 'two', 'three']) {
@@ -850,7 +848,7 @@ test('list sorting preserves manual order and keeps subtasks with their parents'
   assert.deepEqual(sortedTaskGroups(tasks, 'name').completed.map(t => t.id), ['b', 'd']);
   assert.deepEqual(sortedTaskGroups(tasks, 'manual').active.map(t => t.id), ['z', 'zc', 'a']);
   assert.deepEqual(tasks.map(t => t.id), ['z', 'zc', 'a', 'd', 'b']);
-  const state = initialState();
+  const state = sampleBoard();
   const list = state.categories[0].lists[0];
   const changed = act(state, { type: 'list.sort', listId: list.id, sortOrder: 'name' });
   assert.equal(changed.categories[0].lists[0].sortOrder, 'name');
@@ -870,21 +868,21 @@ test('a list sorted by reminder shows the soonest first, then tasks without one 
   // Completed tasks keep the order they were completed in.
   assert.deepEqual(groups.completed.map(t => t.id), sortedTaskGroups(tasks, 'manual').completed.map(t => t.id));
 
-  const state = initialState();
+  const state = sampleBoard();
   const [list, other] = state.categories[0].lists;
   const sorted = act(state, { type: 'list.sort', listId: list.id, sortOrder: 'reminder' });
   assert.equal(sorted.categories[0].lists[0].sortOrder, 'reminder');
   assert.ok(isSortedList(sorted.categories[0].lists[0]));
   assert.ok(!isSortedList(other));
-  // Older Noticas would refuse this sort order as damaged, so the workspace asks them to update. Without the starter
-  // workspace's notes, that is version 5; its picture alone makes it version 2.
+  // Older Noticas would refuse this sort order as damaged, so the workspace asks them to update. Without the sample
+  // board's notes, that is version 5; its picture alone makes it version 2.
   const plain = structuredClone(state);
   for (const category of plain.categories) category.lists = category.lists.filter(each => !each.tasks.some(item => item.kind === 'note'));
   const plainSorted = act(plain, { type: 'list.sort', listId: list.id, sortOrder: 'reminder' });
   assert.equal(act(plain, { type: 'list.rename', listId: list.id, name: 'Tasks' }).version, 1);
   assert.equal(plainSorted.version, 5);
   assert.equal(act(plainSorted, { type: 'list.sort', listId: list.id, sortOrder: 'manual' }).version, 1);
-  // With its notes, the starter workspace is version 8 either way.
+  // With its notes, the sample board is version 8 either way.
   assert.equal(state.version, 8);
   assert.equal(sorted.version, 8);
   assert.ok(validateState(sorted));
@@ -946,7 +944,7 @@ test('a tab takes up another tab’s save and keeps working from it', () => {
   const owner = 'test-owner';
   const storage = memory();
   const key = `noticas.account.${owner}.sync.v1`;
-  storage.setItem(key, JSON.stringify({ workspace: initialState(), revision: null, generation: 0, pending: null, sent: null }));
+  storage.setItem(key, JSON.stringify({ workspace: sampleBoard(), revision: null, generation: 0, pending: null, sent: null }));
   const first = createSync({ owner, storage, changed() {} });
   const second = createSync({ owner, storage, changed() {} });
   try {
@@ -982,7 +980,7 @@ test('a tab takes up another tab’s save and keeps working from it', () => {
 
 test('save() validates workspace state before persisting and refuses invalid states without overwriting storage', () => {
   const storage = memory();
-  const initial = blankStarter();
+  const initial = blankBoard();
   const seeded = save(storage, initial, null);
   assert.equal(seeded.ok, true);
 

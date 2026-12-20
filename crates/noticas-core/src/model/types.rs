@@ -740,324 +740,120 @@ pub fn stamp_version(workspace: &mut Workspace) {
 }
 
 
-/// Exact port of `packages/core/src/model.js:initialState(owner)` preserving all 55 historical UUID draws!
-pub fn initial_state(owner: Option<&str>) -> Workspace {
+/// The board a new account starts with, shared with the web app.
+const STARTER_CONTENT: &str = include_str!("../../../../packages/core/src/starter.json");
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BoardContent {
+    next_id: usize,
+    categories: Vec<CategoryContent>,
+}
+
+#[derive(Deserialize)]
+struct CategoryContent {
+    id: usize,
+    name: String,
+    icon: String,
+    lists: Vec<ListContent>,
+}
+
+#[derive(Deserialize)]
+struct ListContent {
+    id: usize,
+    name: String,
+    items: Vec<ItemContent>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ItemContent {
+    id: usize,
+    #[serde(default)]
+    note: bool,
+    title: String,
+    #[serde(default)]
+    details: String,
+    #[serde(default)]
+    picture: bool,
+    #[serde(default)]
+    subtasks: Vec<SubtaskContent>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SubtaskContent {
+    id: usize,
+    title: String,
+    #[serde(default)]
+    details: String,
+}
+
+/// Exact port of `packages/core/src/model.js:boardFromContent(content, owner)`: an item's number says which of the
+/// owner's seeded IDs it takes. The content ships with the app, so one that can't be read is a mistake in the build.
+pub fn board_from_content(content: &str, owner: Option<&str>) -> Workspace {
+    let content: BoardContent = serde_json::from_str(content).expect("board content");
     let mut seeded = owner
         .filter(|s| !s.is_empty())
         .map(|o| SeededWords::new(&format!("noticas.starter.v1:{o}")));
-    let mut id = || -> String {
-        match seeded.as_mut() {
-            Some(gen) => gen.next_uuid(),
-            None => random_uuid(),
-        }
+    let ids: Vec<String> = (1..content.next_id)
+        .map(|_| seeded.as_mut().map_or_else(random_uuid, |words| words.next_uuid()))
+        .collect();
+    let id_of = |number: usize| ids[number - 1].clone();
+    let items_of = |item: &ItemContent| -> Vec<Item> {
+        let parent_id = id_of(item.id);
+        std::iter::once(Item {
+            id: parent_id.clone(),
+            kind: item.note.then(|| "note".to_string()),
+            title: item.title.clone(),
+            details: item.details.clone(),
+            images: item.picture.then(|| vec![starter_image(owner)]),
+            ..Default::default()
+        })
+        .chain(item.subtasks.iter().map(|child| Item {
+            id: id_of(child.id),
+            title: child.title.clone(),
+            details: child.details.clone(),
+            parent_id: Some(parent_id.clone()),
+            ..Default::default()
+        }))
+        .collect()
     };
-
-    // Draws 1..=9
-    let personal = id();
-    let personal_todo = id();
-    let shopping = id();
-    let work = id();
-    let work_todo = id();
-    let _6 = id();
-    let _7 = id();
-    let _8 = id();
-    let _9 = id();
-    // Draw 10
-    let personal_notes_id = id();
-    // Draws 11..=15 (discarded historical lesson UUIDs)
-    for _ in 0..5 {
-        let _ = id();
-    }
-    // Draws 16..=19
-    let tour = id();
-    let tour_s1 = id();
-    let tour_s2 = id();
-    let tour_s3 = id();
-    // Draw 20
-    let work_notes_id = id();
-    // Draws 21..=26
-    let review = id();
-    let review_s1 = id();
-    let review_s2 = id();
-    let review_s3 = id();
-    let reply_sam = id();
-    let order_charger = id();
-    // Draws 27..=28
-    let kickoff = id();
-    let wifi = id();
-    // Draw 29
-    let flowers = id();
-    // Draws 30..=38
-    let cake = id();
-    let cake_s1 = id();
-    let cake_s2 = id();
-    let cake_s3 = id();
-    let cake_s4 = id();
-    let cake_s5 = id();
-    let bread = id();
-    let beer = id();
-    let pizzas = id();
-    // Draw 39
-    let sherlock = id();
-    // Draws 40..=43
-    let trip = id();
-    let packing_id = id();
-    let booking_id = id();
-    let trip_notes_id = id();
-    // Draws 44..=50
-    let toiletries = id();
-    let toil_s1 = id();
-    let toil_s2 = id();
-    let toil_s3 = id();
-    let passport = id();
-    let phone_charger = id();
-    let travel_adapter = id();
-    // Draws 51..=53
-    let flights = id();
-    let hotel = id();
-    let airport = id();
-    // Draws 54..=55
-    let flight_details = id();
-    let hotel_miramar = id();
-
-    let mk_task = |tid: String, title: &str, parent_id: Option<&str>| Item {
-        id: tid,
-        title: title.to_string(),
-        details: String::new(),
-        done: false,
-        created: None,
-        edited: None,
-        completed_order: None,
-        parent_id: parent_id.map(|s| s.to_string()),
-        reminder: None,
-        images: None,
-        at: None,
-        ..Default::default()
-    };
-    let mk_note = |nid: String, title: &str, details: &str, images: Option<Vec<ImageRef>>| Item {
-        id: nid,
-        kind: Some("note".to_string()),
-        title: title.to_string(),
-        details: details.to_string(),
-        done: false,
-        created: None,
-        edited: None,
-        completed_order: None,
-        parent_id: None,
-        reminder: None,
-        images,
-        at: None,
-        ..Default::default()
-    };
-
+    let categories: Vec<Category> = content
+        .categories
+        .iter()
+        .map(|category| Category {
+            id: id_of(category.id),
+            name: category.name.clone(),
+            icon: Some(category.icon.clone()),
+            lists: category
+                .lists
+                .iter()
+                .map(|list| List {
+                    id: id_of(list.id),
+                    name: list.name.clone(),
+                    tasks: list.items.iter().flat_map(&items_of).collect(),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        })
+        .collect();
     let mut ws = Workspace {
         version: 2,
-        categories: vec![
-            Category {
-                id: personal.clone(),
-                name: "Personal".to_string(),
-                icon: Some("home".to_string()),
-                lists: vec![
-                    List {
-                        id: personal_todo,
-                        name: "Tasks".to_string(),
-                        sort_order: None,
-                        tasks: vec![
-                            mk_task(tour.clone(), "Tick this task to mark it as completed", None),
-                            mk_task(tour_s1, "Drag and drop any list or task to reorder it", Some(&tour)),
-                            mk_task(tour_s2, "Add reminders or images to any task or note", Some(&tour)),
-                            mk_task(tour_s3, "Delete these when you’re done", Some(&tour)),
-                        ],
-                        shared_id: None,
-                        shared: None,
-                        reminders: None,
-                        sharing: None,
-                        unavailable: None,
-                        ..Default::default()
-                    },
-                    List {
-                        id: shopping,
-                        name: "Shopping List".to_string(),
-                        sort_order: None,
-                        tasks: vec![
-                            mk_task(cake.clone(), "Cake", None),
-                            mk_task(cake_s1, "Flour", Some(&cake)),
-                            mk_task(cake_s2, "Sugar", Some(&cake)),
-                            mk_task(cake_s3, "Milk", Some(&cake)),
-                            mk_task(cake_s4, "Eggs", Some(&cake)),
-                            mk_task(cake_s5, "Chocolate", Some(&cake)),
-                            mk_task(bread, "Bread", None),
-                            mk_task(beer, "Beer", None),
-                            mk_task(pizzas, "Pizzas", None),
-                        ],
-                        shared_id: None,
-                        shared: None,
-                        reminders: None,
-                        sharing: None,
-                        unavailable: None,
-                        ..Default::default()
-                    },
-                    List {
-                        id: personal_notes_id,
-                        name: "Notes".to_string(),
-                        sort_order: None,
-                        tasks: vec![
-                            mk_note(sherlock, "Sherlock Holmes address", "221B Baker Street, London", None),
-                            mk_note(
-                                flowers,
-                                "Grandma’s favourite flowers",
-                                "Michaelmas daisy",
-                                Some(vec![starter_image(owner)]),
-                            ),
-                        ],
-                        shared_id: None,
-                        shared: None,
-                        reminders: None,
-                        sharing: None,
-                        unavailable: None,
-                        ..Default::default()
-                    },
-                ],
-                shared_category_id: None,
-                shared_category: None,
-                sharing: None,
-                ..Default::default()
-            },
-            Category {
-                id: work,
-                name: "Work".to_string(),
-                icon: Some("briefcase".to_string()),
-                lists: vec![
-                    List {
-                        id: work_todo,
-                        name: "Tasks".to_string(),
-                        sort_order: None,
-                        tasks: vec![
-                            mk_task(review.clone(), "Prepare the quarterly review", None),
-                            mk_task(review_s1, "Gather this quarter’s numbers", Some(&review)),
-                            mk_task(review_s2, "Draft the slides", Some(&review)),
-                            mk_task(review_s3, "Book a meeting room", Some(&review)),
-                            mk_task(reply_sam, "Reply to Sam about the budget", None),
-                            mk_task(order_charger, "Order a new laptop charger", None),
-                        ],
-                        shared_id: None,
-                        shared: None,
-                        reminders: None,
-                        sharing: None,
-                        unavailable: None,
-                        ..Default::default()
-                    },
-                    List {
-                        id: work_notes_id,
-                        name: "Notes".to_string(),
-                        sort_order: None,
-                        tasks: vec![
-                            mk_note(
-                                kickoff,
-                                "Kickoff with the design team",
-                                "- Launch moves to spring\n- Sam owns the budget\n- Next check-in on Thursday",
-                                None,
-                            ),
-                            mk_note(
-                                wifi,
-                                "Visitor Wi-Fi",
-                                "Network: Office-Guest\nThe password is on the reception desk.",
-                                None,
-                            ),
-                        ],
-                        shared_id: None,
-                        shared: None,
-                        reminders: None,
-                        sharing: None,
-                        unavailable: None,
-                        ..Default::default()
-                    },
-                ],
-                shared_category_id: None,
-                shared_category: None,
-                sharing: None,
-                ..Default::default()
-            },
-            Category {
-                id: trip,
-                name: "Trip".to_string(),
-                icon: Some("plane".to_string()),
-                lists: vec![
-                    List {
-                        id: packing_id,
-                        name: "Packing".to_string(),
-                        sort_order: None,
-                        tasks: vec![
-                            mk_task(toiletries.clone(), "Toiletries", None),
-                            mk_task(toil_s1, "Toothbrush", Some(&toiletries)),
-                            mk_task(toil_s2, "Sunscreen", Some(&toiletries)),
-                            mk_task(toil_s3, "Shampoo", Some(&toiletries)),
-                            mk_task(passport, "Passport", None),
-                            mk_task(phone_charger, "Phone charger", None),
-                            mk_task(travel_adapter, "Travel adapter", None),
-                        ],
-                        shared_id: None,
-                        shared: None,
-                        reminders: None,
-                        sharing: None,
-                        unavailable: None,
-                        ..Default::default()
-                    },
-                    List {
-                        id: booking_id,
-                        name: "To book".to_string(),
-                        sort_order: None,
-                        tasks: vec![
-                            mk_task(flights, "Flights", None),
-                            mk_task(hotel, "Hotel", None),
-                            mk_task(airport, "Airport transfer", None),
-                        ],
-                        shared_id: None,
-                        shared: None,
-                        reminders: None,
-                        sharing: None,
-                        unavailable: None,
-                        ..Default::default()
-                    },
-                    List {
-                        id: trip_notes_id,
-                        name: "Notes".to_string(),
-                        sort_order: None,
-                        tasks: vec![
-                            mk_note(
-                                flight_details,
-                                "Flight details",
-                                "Flight NT 482, seat 14A\nCheck-in closes 45 minutes before departure.",
-                                None,
-                            ),
-                            mk_note(
-                                hotel_miramar,
-                                "Hotel Miramar",
-                                "12 Harbour Road\nCheck-in from 3 pm.",
-                                None,
-                            ),
-                        ],
-                        shared_id: None,
-                        shared: None,
-                        reminders: None,
-                        sharing: None,
-                        unavailable: None,
-                        ..Default::default()
-                    },
-                ],
-                shared_category_id: None,
-                shared_category: None,
-                sharing: None,
-                ..Default::default()
-            },
-        ],
-        selected_id: Some(personal),
+        selected_id: categories.first().map(|category| category.id.clone()),
+        categories,
         haptics: true,
         trash: Vec::new(),
         ..Default::default()
     };
     stamp_version(&mut ws);
     ws
+}
+
+/// The workspace a new account starts with, whose content is `packages/core/src/starter.json`.
+pub fn initial_state(owner: Option<&str>) -> Workspace {
+    board_from_content(STARTER_CONTENT, owner)
 }
 
 pub struct GroupedTasks<'a> {

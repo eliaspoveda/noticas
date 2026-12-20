@@ -3,7 +3,7 @@ import { icon } from './icons.js';
 
 // English copy lives here so another locale can be added without changing the data model.
 export const copy = {
-  newCategory: 'New category', addList: 'Add list', newList: 'New list', defaultCategory: 'Inbox', defaultList: 'To do', listName: 'List name', addTask: 'Add task',
+  newCategory: 'New category', addList: 'Add list', newList: 'New list', defaultCategory: 'Inbox', defaultList: 'My list', listName: 'List name', addTask: 'Add task',
   addNote: 'Add note', addToList: 'Add to this list', deleteNote: 'Delete note', noteTitle: 'Title', noteText: 'Description',
   kindTask: 'Task', kindNote: 'Note', createList: 'Create list', completedRestored: 'Completed tasks put back.', turnIntoNote: 'Turn into note', turnIntoTask: 'Turn into task',
   noteAdded: 'Note added.', noteSaved: 'Note saved.', noteDiscarded: 'Empty note discarded.',
@@ -130,7 +130,7 @@ export const copy = {
   taskCompleted: 'Task completed.', taskReopened: 'Task reopened.',
   subtasks: 'Subtasks', addSubtask: 'Add subtask', subtaskTitle: 'Subtask title', subtaskAdded: 'Subtask added.', subtaskMoved: 'Subtask moved.', subtasksAdded: 'Subtasks added.',
   subtaskInputHelp: 'Press Enter to move to the next subtask. Press Enter on the last empty row, Escape, or click away to save the task.',
-  firstTaskHint: 'Nothing here yet. Add a task to get started.',
+  firstTaskHint: 'Nothing here yet. Add a task or note to get started.',
   undo: 'Undo', dismiss: 'Dismiss notification', delete: 'Delete', settings: 'Settings',
   undoLatestListMove: 'Undo the most recent move for this list first.',
   undoListMoveMissingCategory: 'Restore the original category before undoing this move.',
@@ -313,8 +313,8 @@ export const copy = {
     // ticked, which completes its two open subtasks with it, Renew passport and Buy travel insurance are
     // selected and carried together from Home to Trip, a packing item is deleted, and Work's Today list is cleared in a
     // quick run. A task with subtasks lists the open ones; `done` counts every completed task in the list, subtasks
-    // included, such as the birthday's Book a table. A list with `notes` holds only notes, which shows that Noticas keeps
-    // notes and ideas as well as tasks; the board only looks at its notes.
+    // included, such as the birthday's Book a table. Garden and Ideas have `notes` too, which the script leaves alone:
+    // lists are named after what they are about, and one can hold tasks, notes or both.
     typed: ['Pick up dry cleaning', 'Book airport taxi'],
     categories: [
       { name: 'Home', icon: 'home', lists: [
@@ -323,10 +323,9 @@ export const copy = {
           { title: 'Plan Ana’s birthday', subtasks: ['Order the cake', 'Buy a card'] },
           'Buy travel insurance',
         ] },
-        { name: 'Ideas', notes: [
-          { title: 'Gift ideas for Ana', text: 'She mentioned a pottery class. Or the blue scarf from the market.' },
-          { title: 'Garden plan', text: 'Tomatoes along the south wall, herbs by the kitchen door.' },
-          { title: 'Story idea', text: 'A lighthouse keeper starts getting letters meant for someone who lived there a century ago.' },
+        { name: 'Garden', tasks: ['Buy tomato seedlings', 'Fix the hose', 'Sharpen the shears'], notes: [
+          { title: 'Planting plan', text: 'Tomatoes along the south wall, herbs by the kitchen door.' },
+          { title: 'From Grandma', text: 'Water early in the morning, never at noon.' },
         ] },
         { name: 'Errands', tasks: ['Return library books', 'Call Grandma', 'Drop off parcel', 'Fix the leaky tap'] },
       ] },

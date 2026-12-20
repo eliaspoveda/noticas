@@ -9,13 +9,19 @@ pub use validation::*;
 #[cfg(test)]
 use crate::seeded::ImageRef;
 
+/// A board with content for tests that need one, which stays the same when the starter board changes.
+#[cfg(test)]
+pub(crate) fn sample_board(owner: Option<&str>) -> Workspace {
+    board_from_content(include_str!("../../../../packages/board/tests/sample-board.json"), owner)
+}
+
 #[cfg(test)]
 mod replaced_undo_tests {
     use super::*;
     use serde_json::json;
 
     fn with_replaced(field: &str, lost: &str) -> (Workspace, String) {
-        let mut ws = initial_state(Some("me"));
+        let mut ws = sample_board(Some("me"));
         let cat = ws.categories[0].id.clone();
         let list = ws.categories[0].lists[0].id.clone();
         let task = ws.categories[0].lists[0].tasks[0].clone();
@@ -62,7 +68,7 @@ mod toggle_parent_tests {
 
     #[test]
     fn a_parent_ticks_and_reopens_with_all_its_subtasks() {
-        let ws = initial_state(Some("me"));
+        let ws = sample_board(Some("me"));
         let parent = ws.categories[0].lists[0].tasks[0].id.clone();
         let children: Vec<String> = ws.categories[0].lists[0].tasks.iter()
             .filter(|t| t.parent_id.as_deref() == Some(parent.as_str())).map(|t| t.id.clone()).collect();
@@ -86,7 +92,7 @@ mod toggle_parent_tests {
         });
         let repeat = json!({ "every": 1, "unit": "week" });
         let make_done = || {
-            let mut ws = initial_state(Some("me"));
+            let mut ws = sample_board(Some("me"));
             let list_id = ws.categories[0].lists[0].id.clone();
             ws.categories[0].lists[0].tasks.clear();
             ws = transition(&ws, &json!({
@@ -147,7 +153,7 @@ mod wave4_core_tests {
         let now = 1_800_000_000_000i64;
         let sid = "11111111-1111-4111-8111-111111111111";
         let owner = "22222222-2222-4222-8222-222222222222";
-        let mut ws = initial_state(Some(owner));
+        let mut ws = sample_board(Some(owner));
         let cat_id = ws.categories[0].id.clone();
         let personal_list_id = ws.categories[0].lists[0].id.clone();
 
@@ -231,7 +237,7 @@ mod wave4_core_tests {
         let now = 1_800_000_000_000i64;
         let sid = "11111111-1111-4111-8111-111111111111";
         let owner = "22222222-2222-4222-8222-222222222222";
-        let mut ws = initial_state(Some(owner));
+        let mut ws = sample_board(Some(owner));
         let cat_id = ws.categories[0].id.clone();
         let personal_list_id = ws.categories[0].lists[0].id.clone();
 
@@ -311,7 +317,7 @@ mod wave4_core_tests {
         let now = 1_800_000_000_000i64;
         let owner = "22222222-2222-4222-8222-222222222222";
         let sc_id = "33333333-3333-4333-8333-333333333333";
-        let mut ws = initial_state(Some(owner));
+        let mut ws = sample_board(Some(owner));
         // Make categories[0] a shared category
         ws.categories[0].shared_category_id = Some(sc_id.to_string());
         ws.categories[0].shared_category = Some(json!({
@@ -333,7 +339,7 @@ mod wave4_core_tests {
     #[test]
     fn a_task_with_an_image_needs_no_title() {
         let now = 1_700_000_000_000;
-        let ws = initial_state(Some("22222222-2222-4222-8222-222222222222"));
+        let ws = sample_board(Some("22222222-2222-4222-8222-222222222222"));
         let list_id = ws.categories[0].lists[0].id.clone();
         let image = json!({ "id": "00000000-0000-4000-8000-000000000001", "key": "k".repeat(43), "width": 200, "height": 100 });
         let added = transition(&ws, &json!({ "type": "task.add", "id": "photo", "listId": list_id, "title": " ", "images": [image] }), now).unwrap();
@@ -356,7 +362,7 @@ mod wave4_core_tests {
     #[test]
     fn undo_restores_an_untitled_note_as_a_note_in_any_list() {
         let now = 1_800_000_000_000i64;
-        let mut ws = initial_state(Some("me"));
+        let mut ws = sample_board(Some("me"));
         let tasks_id = ws.categories[0].lists[0].id.clone();
         ws = transition(&ws, &json!({
             "type": "task.add",
@@ -380,7 +386,7 @@ mod wave4_core_tests {
     #[test]
     fn emptying_the_trash_takes_a_shared_lists_deletions_only_when_it_is_named_as_owned() {
         let now = 1_800_000_000_000i64;
-        let mut ws = initial_state(Some("me"));
+        let mut ws = sample_board(Some("me"));
         let list_id = ws.categories[0].lists[0].id.clone();
         ws.trash.clear();
         for id in ["own", "mine", "theirs"] {
@@ -401,7 +407,7 @@ mod wave4_core_tests {
     #[test]
     fn task_kind_turns_items_into_each_other_in_place() {
         let now = 1_800_000_000_000i64;
-        let ws = initial_state(Some("me"));
+        let ws = sample_board(Some("me"));
         let list = &ws.categories[0].lists[0];
         let (list_id, parent, child) = (list.id.clone(), list.tasks[0].id.clone(), list.tasks[1].id.clone());
         let ws = transition(&ws, &json!({ "type": "task.reminder", "id": parent, "reminder": { "date": "2027-01-01" } }), now).unwrap();
@@ -435,7 +441,7 @@ mod wave4_core_tests {
     #[test]
     fn moving_a_note_between_a_task_and_its_subtasks_puts_it_after_them() {
         let now = 1_800_000_000_000i64;
-        let ws = initial_state(Some("me"));
+        let ws = sample_board(Some("me"));
         let list_id = ws.categories[0].lists[0].id.clone();
         let parent = ws.categories[0].lists[0].tasks[0].id.clone();
         let ws = transition(&ws, &json!({ "type": "task.add", "listId": list_id, "kind": "note", "id": "n1", "title": "Note", "last": true }), now).unwrap();
@@ -455,7 +461,7 @@ mod wave4_core_tests {
     #[test]
     fn a_subtask_moved_under_its_own_parent_stays_its_subtask() {
         let now = 1_800_000_000_000i64;
-        let ws = initial_state(Some("me"));
+        let ws = sample_board(Some("me"));
         let list_id = ws.categories[0].lists[0].id.clone();
         let mut ws = transition(&ws, &json!({ "type": "task.add", "listId": list_id, "id": "p", "title": "Parent", "first": true }), now).unwrap();
         for action in [
@@ -483,7 +489,7 @@ mod wave4_core_tests {
     #[test]
     fn undoing_a_turn_into_a_note_gives_back_completed_subtasks() {
         let now = 1_800_000_000_000i64;
-        let start = initial_state(Some("me"));
+        let start = sample_board(Some("me"));
         let l = start.categories[0].lists[0].id.clone();
         let run = |ws: &Workspace, actions: &[serde_json::Value]| {
             actions.iter().fold(ws.clone(), |ws, action| transition(&ws, action, now).unwrap())
@@ -517,7 +523,7 @@ mod wave4_core_tests {
 
     #[test]
     fn old_notes_lists_are_converted_on_load() {
-        let ws = initial_state(Some("me"));
+        let ws = sample_board(Some("me"));
         let mut raw = serde_json::to_value(&ws).unwrap();
         raw["version"] = json!(7);
         let list = &mut raw["categories"][0]["lists"][2];
@@ -547,7 +553,7 @@ mod wave4_core_tests {
     #[test]
     fn task_add_edit_subtask_reject_oversized_text_and_invalid_reminder() {
         let now = 1_800_000_000_000i64;
-        let ws = initial_state(Some("me"));
+        let ws = sample_board(Some("me"));
         let list_id = ws.categories[0].lists[0].id.clone();
         let task_id = ws.categories[0].lists[0].tasks[0].id.clone();
         let long_title = "t".repeat(TITLE_LIMIT + 1);
@@ -578,7 +584,7 @@ mod wave4_core_tests {
     #[test]
     fn unknown_fields_survive_serde_and_transition() {
         let now = 1_800_000_000_000i64;
-        let base = initial_state(Some("me"));
+        let base = sample_board(Some("me"));
         let mut raw = serde_json::to_value(&base).unwrap();
         raw["futureWorkspaceFlag"] = json!(true);
         raw["categories"][0]["futureCatTag"] = json!("vip");
@@ -611,7 +617,7 @@ mod wave4_core_tests {
     #[test]
     fn task_images_remove_id_preserves_concurrently_added_images() {
         let now = 1_800_000_000_000i64;
-        let ws = initial_state(Some("me"));
+        let ws = sample_board(Some("me"));
         let task_id = ws.categories[0].lists[0].tasks[0].id.clone();
         let img1 = ImageRef {
             id: "11111111-1111-4111-8111-111111111111".into(),
@@ -665,7 +671,7 @@ mod archived_category_tests {
     #[test]
     fn archiving_keeps_a_category_in_place_moves_the_selection_and_asks_for_version_9() {
         let now = 1_800_000_000_000i64;
-        let ws = initial_state(Some("me"));
+        let ws = sample_board(Some("me"));
         let ids: Vec<String> = ws.categories.iter().map(|c| c.id.clone()).collect();
         let archived = transition(&ws, &json!({ "type": "category.archive", "id": ids[0] }), now).unwrap();
         assert_eq!(archived.categories[0].archived_at, Some(now));
@@ -684,7 +690,7 @@ mod archived_category_tests {
     #[test]
     fn the_last_category_in_use_cannot_be_archived_and_a_deleted_one_comes_back_in_use() {
         let now = 1_800_000_000_000i64;
-        let mut ws = initial_state(Some("me"));
+        let mut ws = sample_board(Some("me"));
         let ids: Vec<String> = ws.categories.iter().map(|c| c.id.clone()).collect();
         ws = transition(&ws, &json!({ "type": "category.archive", "id": ids[1] }), now).unwrap();
         ws = transition(&ws, &json!({ "type": "category.archive", "id": ids[2] }), now).unwrap();
@@ -700,7 +706,7 @@ mod archived_category_tests {
     #[test]
     fn archiving_a_list_asks_for_version_10_and_category_archive_absorbs_it() {
         let now = 1_800_000_000_000i64;
-        let ws = initial_state(Some("me"));
+        let ws = sample_board(Some("me"));
         let cat_id = ws.categories[1].id.clone();
         let list_id = ws.categories[1].lists[0].id.clone();
 

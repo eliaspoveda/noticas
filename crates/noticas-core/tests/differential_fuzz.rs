@@ -7,7 +7,7 @@ use noticas_core::crypto::{
 };
 use noticas_core::error::CoreError;
 use noticas_core::model::{
-    initial_state, normalize_search_query, normalize_workspace, search_tasks, strip_emojis,
+    board_from_content, initial_state, normalize_search_query, normalize_workspace, search_tasks, strip_emojis,
     Workspace,
 };
 use noticas_core::reminders::{next_reminder, Reminder};
@@ -94,7 +94,10 @@ fn canonicalize_json(v: &Value) -> Value {
 fn differential_old_notes_lists_convert_the_same() {
     let mut js = JsOracle::spawn();
     let now = 1_800_000_000_000i64;
-    let mut raw = serde_json::to_value(initial_state(Some("conv-owner"))).unwrap();
+    let mut raw = serde_json::to_value(board_from_content(
+        include_str!("../../../packages/board/tests/sample-board.json"),
+        Some("conv-owner"),
+    )).unwrap();
     raw["version"] = json!(7);
     let cat_id = raw["categories"][0]["id"].clone();
     for cat in raw["categories"].as_array_mut().unwrap() {

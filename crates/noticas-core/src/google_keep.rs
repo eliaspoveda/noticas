@@ -1031,7 +1031,7 @@ pub fn import_google_keep(
 mod tests {
     use super::*;
     use crate::backup::zip_files;
-    use crate::model::initial_state;
+    use crate::model::sample_board;
 
     fn make_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
         zip_files(entries, 1_700_000_000_000).unwrap()
@@ -1095,7 +1095,7 @@ mod tests {
         assert_eq!(parsed.skipped_attachments, 1);
         assert_eq!(parsed.image_entries, vec!["Takeout/Keep/photo.jpg"]);
 
-        let ws = initial_state(None);
+        let ws = sample_board(None);
         let mut stored = HashMap::new();
         stored.insert(
             "Takeout/Keep/photo.jpg".to_string(),

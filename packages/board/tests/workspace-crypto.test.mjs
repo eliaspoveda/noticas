@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { exampleWorkspace } from './fixtures.mjs';
+import { exampleWorkspace, sampleBoard } from './fixtures.mjs';
 import {
-  initialState, newWorkspaceKey, encryptWorkspace, decryptWorkspaceSnapshot,
+  newWorkspaceKey, encryptWorkspace, decryptWorkspaceSnapshot,
   deriveAccountKeys, importRecoveryCode, newRecoveryCode, openWorkspaceKey, sealWorkspaceKey,
   prepareDeviceKey, unwrapDeviceKey,
 } from '../src/core.js';
@@ -28,7 +28,7 @@ test('one password signs in and unlocks a workspace without exposing its key in 
 
   const owner = crypto.randomUUID();
   const revision = crypto.randomUUID();
-  const workspace = initialState();
+  const workspace = sampleBoard();
   const ciphertext = await encryptWorkspace(workspaceKey, owner, revision, workspace);
   const recoveryContext = `noticas.recovery.v1:${owner}`;
   const recoveryCode = await importRecoveryCode(newRecoveryCode());
@@ -66,7 +66,7 @@ test('encrypted workspaces reject another key, account, revision, or modified pa
   const wrongKey = await newWorkspaceKey();
   const owner = crypto.randomUUID();
   const revision = crypto.randomUUID();
-  const ciphertext = await encryptWorkspace(key, owner, revision, initialState());
+  const ciphertext = await encryptWorkspace(key, owner, revision, sampleBoard());
   const row = { revision, ciphertext };
   await assert.rejects(decryptWorkspace(wrongKey, owner, row));
   await assert.rejects(decryptWorkspace(key, crypto.randomUUID(), row));

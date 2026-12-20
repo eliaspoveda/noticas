@@ -828,7 +828,7 @@ pub fn import_google_tasks(
 mod tests {
     use super::*;
     use crate::backup::zip_files;
-    use crate::model::{group_tasks, initial_state, validate_state};
+    use crate::model::{group_tasks, sample_board, validate_state};
 
     fn export_of(lists: Vec<(&str, Vec<Value>)>) -> String {
         let items: Vec<Value> = lists
@@ -878,7 +878,7 @@ mod tests {
             ("A list name that runs well over forty characters long", vec![]),
         ]);
 
-        let ws = initial_state(None);
+        let ws = sample_board(None);
         let parsed = parse_google_tasks(&raw, 0).unwrap();
         let res = import_google_tasks(&ws, &parsed).unwrap();
         assert!(validate_state(&res.workspace));
@@ -918,7 +918,7 @@ mod tests {
                 }),
             )],
         )]);
-        let res = import_google_tasks(&initial_state(None), &parse_google_tasks(&raw, 0).unwrap()).unwrap();
+        let res = import_google_tasks(&sample_board(None), &parse_google_tasks(&raw, 0).unwrap()).unwrap();
         let task = &res.categories[0].lists[0].tasks[0];
         assert_eq!(utf16_len(&task.title), 1024);
         assert_eq!(task.details, format!("{long}\n\nNote\n\nRe: invoice: https://mail.google.com/mail/#all/1"));
@@ -941,7 +941,7 @@ mod tests {
             ));
         }
         let raw = export_of(vec![("Big", tasks)]);
-        let res = import_google_tasks(&initial_state(None), &parse_google_tasks(&raw, 0).unwrap()).unwrap();
+        let res = import_google_tasks(&sample_board(None), &parse_google_tasks(&raw, 0).unwrap()).unwrap();
         assert!(res.left_out > 0);
         let imported = &res.categories[0].lists[0].tasks;
         assert!(!imported.iter().any(|t| t.title == "Old"));
@@ -985,7 +985,7 @@ mod tests {
         })
         .to_string();
 
-        let res = import_google_tasks(&initial_state(None), &parse_google_tasks(&payload, 0).unwrap()).unwrap();
+        let res = import_google_tasks(&sample_board(None), &parse_google_tasks(&payload, 0).unwrap()).unwrap();
         let imported = &res.categories[0].lists[0].tasks;
         let rescued_id = imported[0].id.as_str();
         let top_id = imported[2].id.as_str();

@@ -327,8 +327,14 @@ test('shared-to-personal move preserves shared task when workspace limit throws 
   };
   const ws = hers.board;
   const targetList = ws.categories[1].lists[0];
-  while (encodeWorkspaceData(serializeBackup(ownWorkspace(ws))).byteLength < MAX_WORKSPACE_BYTES - 7000) {
-    targetList.tasks.push({ id: `pad-${targetList.tasks.length}`, title: `P${targetList.tasks.length}`, details: randomChars(9000), done: false });
+  const fits = () => {
+    try { return encodeWorkspaceData(serializeBackup(ownWorkspace(ws))).byteLength <= MAX_WORKSPACE_BYTES; } catch { return false; }
+  };
+  // Ever smaller pads fill it to the brim, however much the starter board holds.
+  for (const length of [9000, 1000, 100, 1]) {
+    do targetList.tasks.push({ id: `pad-${targetList.tasks.length}`, title: `P${targetList.tasks.length}`, details: randomChars(length), done: false });
+    while (fits());
+    targetList.tasks.pop();
   }
   assert.ok(hers.shared.save(ws));
   await hers.round();

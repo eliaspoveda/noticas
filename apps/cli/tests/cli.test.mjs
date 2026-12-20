@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createBackupFile, decryptWorkspaceSnapshot, encryptWorkspace, newImage, parseBackup, readBackupFile } from '../../../packages/core/src/core.js';
+import { createBackupFile, decryptWorkspaceSnapshot, encryptWorkspace, initialState, newImage, parseBackup, readBackupFile } from '../../../packages/core/src/core.js';
 import { withoutLessons } from '../../../packages/board/tests/fixtures.mjs';
 import { sharedListsServer } from '../../../packages/board/tests/shared-lists-server.mjs';
 import { device as jsDevice } from '../../../packages/board/tests/shared-lists-devices.mjs';
@@ -20,6 +20,7 @@ function device(t, cloud) {
   return { folder, run, login: () => run(['login', '--email', email], `${password}\n`) };
 }
 
+const starterNames = initialState().categories.map(category => category.name);
 const taskTitles = shown => withoutLessons(shown.tasks).map(task => task.title);
 
 test('signing in downloads the workspace, and a change reaches another device', async t => {
@@ -30,7 +31,7 @@ test('signing in downloads the workspace, and a change reaches another device', 
   assert.equal(signedIn.signedIn, email);
   assert.match(signedIn.canSee, /whole workspace.*noticas scope set/);
   const { categories } = (await first.run(['show'])).json;
-  assert.deepEqual(categories.map(category => category.name), ['Personal', 'Work', 'Trip']);
+  assert.deepEqual(categories.map(category => category.name), starterNames);
   const list = categories[0].lists[1].id;
   assert.equal((await first.run(['task', 'add', list, 'Buy milk', '--details', 'Two litres'])).code, 0);
 
@@ -265,17 +266,17 @@ test('limiting the CLI to a category hides the others until it is lifted', async
   assert.match((await computer.run(['status'])).json.canSee, /^The whole workspace\. .*noticas scope set/);
   assert.match((await computer.run(['scope'])).json.how, /noticas scope set/);
   const limited = (await computer.run(['scope', 'set', work.id])).json;
-  assert.deepEqual(limited.limitedTo, [{ id: work.id, name: 'Work' }]);
+  assert.deepEqual(limited.limitedTo, [{ id: work.id, name: work.name }]);
   assert.match(limited.how, /noticas scope all/);
-  assert.deepEqual(limited.otherCategories.map(category => category.name), ['Personal', 'Trip']);
-  assert.match((await computer.run(['status'])).json.canSee, /^Only these categories: Work\. .*noticas scope all/);
-  assert.deepEqual((await computer.run(['show'])).json.categories.map(category => category.name), ['Work']);
+  assert.deepEqual(limited.otherCategories.map(category => category.name), starterNames.filter(name => name !== work.name));
+  assert.match((await computer.run(['status'])).json.canSee, new RegExp(`^Only these categories: ${work.name}\\. .*noticas scope all`));
+  assert.deepEqual((await computer.run(['show'])).json.categories.map(category => category.name), [work.name]);
   assert.equal((await computer.run(['show', personal.id])).code, 1);
   assert.match((await computer.run(['backup'])).err, /scope all/);
   await computer.run(['category', 'add', 'Travel']);
-  assert.deepEqual((await computer.run(['show'])).json.categories.map(category => category.name), ['Work', 'Travel']);
+  assert.deepEqual((await computer.run(['show'])).json.categories.map(category => category.name), [work.name, 'Travel']);
   assert.equal((await computer.run(['scope', 'all'])).json.limitedTo, null);
-  assert.equal((await computer.run(['show'])).json.categories.length, 4);
+  assert.equal((await computer.run(['show'])).json.categories.length, starterNames.length + 1);
 });
 
 test('a stale lock left by a stopped command is taken over', async t => {
@@ -658,7 +659,7 @@ test('write_private_bytes supports bare relative filenames and status/sync/scope
   await second.login();
   const shown = (await first.run(['show'])).json;
   const list = shown.categories[0].lists[1].id;
-  const imgTask = (await first.run(['show', shown.categories[0].lists[2].id])).json.tasks[1].id;
+  const imgTask = initialState(cloud.user.id).categories.flatMap(category => category.lists.flatMap(each => each.tasks)).find(item => item.images).id;
   const kvPath = join(first.folder, 'workspace', `noticas.account.${cloud.user.id}.sync.v1`);
   const rawKey = new Uint8Array(Buffer.from(JSON.parse(readFileSync(join(first.folder, 'secrets.json'), 'utf8'))['workspace-key'], 'base64url'));
   const cryptoKey = await crypto.subtle.importKey('raw', rawKey, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);

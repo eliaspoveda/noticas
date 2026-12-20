@@ -1123,7 +1123,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
                     if (open.isEmpty() && completed.isEmpty()) {
                         String emptyMsg;
-                        if (!workspaceHasAnyTasks) emptyMsg = "Nothing here yet. Add a task to get started.";
+                        if (!workspaceHasAnyTasks) emptyMsg = "Nothing here yet. Add a task or note to get started.";
                         else emptyMsg = "No tasks or notes in “" + listName + "” yet.";
                         next.add(new Row(ITEM_EMPTY, "empty:" + listId, listId, listSharedId, isViewer,
                                 true, true, false, "", emptyMsg, "", false, false, "", false, false, null, 0, false));

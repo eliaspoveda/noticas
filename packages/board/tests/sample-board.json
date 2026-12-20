@@ -1,0 +1,239 @@
+{
+  "about": [
+    "A board for tests that need one with content, in the form of packages/core/src/starter.json.",
+    "It stays as it is when the starter board changes. It is the starter board of versions up to 1.4.0, so it also stands for a device on an older version."
+  ],
+  "nextId": 56,
+  "categories": [
+    {
+      "id": 1,
+      "name": "Personal",
+      "icon": "home",
+      "lists": [
+        {
+          "id": 2,
+          "name": "Tasks",
+          "items": [
+            {
+              "id": 16,
+              "title": "Tick this task to mark it as completed",
+              "subtasks": [
+                {
+                  "id": 17,
+                  "title": "Drag and drop any list or task to reorder it"
+                },
+                {
+                  "id": 18,
+                  "title": "Add reminders or images to any task or note"
+                },
+                {
+                  "id": 19,
+                  "title": "Delete these when you’re done"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "name": "Shopping List",
+          "items": [
+            {
+              "id": 30,
+              "title": "Cake",
+              "subtasks": [
+                {
+                  "id": 31,
+                  "title": "Flour"
+                },
+                {
+                  "id": 32,
+                  "title": "Sugar"
+                },
+                {
+                  "id": 33,
+                  "title": "Milk"
+                },
+                {
+                  "id": 34,
+                  "title": "Eggs"
+                },
+                {
+                  "id": 35,
+                  "title": "Chocolate"
+                }
+              ]
+            },
+            {
+              "id": 36,
+              "title": "Bread"
+            },
+            {
+              "id": 37,
+              "title": "Beer"
+            },
+            {
+              "id": 38,
+              "title": "Pizzas"
+            }
+          ]
+        },
+        {
+          "id": 10,
+          "name": "Notes",
+          "items": [
+            {
+              "id": 39,
+              "note": true,
+              "title": "Sherlock Holmes address",
+              "details": "221B Baker Street, London"
+            },
+            {
+              "id": 29,
+              "note": true,
+              "title": "Grandma’s favourite flowers",
+              "details": "Michaelmas daisy",
+              "picture": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Work",
+      "icon": "briefcase",
+      "lists": [
+        {
+          "id": 5,
+          "name": "Tasks",
+          "items": [
+            {
+              "id": 21,
+              "title": "Prepare the quarterly review",
+              "subtasks": [
+                {
+                  "id": 22,
+                  "title": "Gather this quarter’s numbers"
+                },
+                {
+                  "id": 23,
+                  "title": "Draft the slides"
+                },
+                {
+                  "id": 24,
+                  "title": "Book a meeting room"
+                }
+              ]
+            },
+            {
+              "id": 25,
+              "title": "Reply to Sam about the budget"
+            },
+            {
+              "id": 26,
+              "title": "Order a new laptop charger"
+            }
+          ]
+        },
+        {
+          "id": 20,
+          "name": "Notes",
+          "items": [
+            {
+              "id": 27,
+              "note": true,
+              "title": "Kickoff with the design team",
+              "details": "- Launch moves to spring\n- Sam owns the budget\n- Next check-in on Thursday"
+            },
+            {
+              "id": 28,
+              "note": true,
+              "title": "Visitor Wi-Fi",
+              "details": "Network: Office-Guest\nThe password is on the reception desk."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "name": "Trip",
+      "icon": "plane",
+      "lists": [
+        {
+          "id": 41,
+          "name": "Packing",
+          "items": [
+            {
+              "id": 44,
+              "title": "Toiletries",
+              "subtasks": [
+                {
+                  "id": 45,
+                  "title": "Toothbrush"
+                },
+                {
+                  "id": 46,
+                  "title": "Sunscreen"
+                },
+                {
+                  "id": 47,
+                  "title": "Shampoo"
+                }
+              ]
+            },
+            {
+              "id": 48,
+              "title": "Passport"
+            },
+            {
+              "id": 49,
+              "title": "Phone charger"
+            },
+            {
+              "id": 50,
+              "title": "Travel adapter"
+            }
+          ]
+        },
+        {
+          "id": 42,
+          "name": "To book",
+          "items": [
+            {
+              "id": 51,
+              "title": "Flights"
+            },
+            {
+              "id": 52,
+              "title": "Hotel"
+            },
+            {
+              "id": 53,
+              "title": "Airport transfer"
+            }
+          ]
+        },
+        {
+          "id": 43,
+          "name": "Notes",
+          "items": [
+            {
+              "id": 54,
+              "note": true,
+              "title": "Flight details",
+              "details": "Flight NT 482, seat 14A\nCheck-in closes 45 minutes before departure."
+            },
+            {
+              "id": 55,
+              "note": true,
+              "title": "Hotel Miramar",
+              "details": "12 Harbour Road\nCheck-in from 3 pm."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

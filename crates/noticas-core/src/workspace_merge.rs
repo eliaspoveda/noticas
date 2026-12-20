@@ -1640,7 +1640,7 @@ pub fn merge_workspace(
 #[cfg(test)]
 mod repeat_merge_tests {
     use super::*;
-    use crate::model::{initial_state, transition};
+    use crate::model::{sample_board, transition};
     use serde_json::json;
 
     #[test]
@@ -1653,7 +1653,7 @@ mod repeat_merge_tests {
             "width": 100,
             "height": 100
         });
-        let mut base = initial_state(Some("me"));
+        let mut base = sample_board(Some("me"));
         let list0 = base.categories[0].lists[0].id.clone();
         let list1 = base.categories[0].lists[1].id.clone();
         base.categories[0].lists[0].tasks.clear();
@@ -1699,7 +1699,7 @@ mod repeat_merge_tests {
     #[test]
     fn merge_workspace_preserves_deleted_task_from_moved_out_list_and_fits_notes_conversion() {
         let now_ms = crate::reminders::ymd_hm_to_epoch_ms(2026, 12, 6, 10, 0);
-        let base = initial_state(None);
+        let base = sample_board(None);
         let c0 = base.categories[0].id.clone();
         let c1 = base.categories[1].id.clone();
         let l0 = base.categories[0].lists[0].id.clone();

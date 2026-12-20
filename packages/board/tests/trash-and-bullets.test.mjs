@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { transition as act } from '../src/core.js';
-import { blankStarter } from './fixtures.mjs';
+import { blankBoard } from './fixtures.mjs';
 import { shownTrash, trashEntryDetails, trashHTML } from '../src/trash.js';
 import { showBullets } from '../src/bullets.js';
 import { copy as t } from '../src/text.js';
 import { CATEGORY_ICONS } from '../src/category-icons.js';
 
 function workspace() {
-  let state = blankStarter();
+  let state = blankBoard();
   const category = state.categories[0];
   const list = category.lists[0];
   state = act(state, { type: 'task.add', categoryId: category.id, listId: list.id, id: 'task-1', title: 'Buy milk',

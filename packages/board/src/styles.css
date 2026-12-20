@@ -1615,7 +1615,15 @@ input.list-title-input[type="text"] {
   transition:grid-template-rows var(--duration-medium) var(--ease),opacity var(--duration-fast) ease
 }
 .task-draft[inert] { grid-template-rows:minmax(0,0fr); opacity:0 }
-.task-draft>.task { align-self:start }
+.task-draft>.task { align-self:start; grid-template-columns:minmax(0,1fr); --task-row-padding:var(--space-3) }
+.task-draft-title {
+  display:grid; grid-template-columns:var(--task-circle-size) minmax(0,1fr); column-gap:var(--task-circle-gap)
+}
+/* Give the draft's title, description and tools room to breathe so each row and icon is easy to target. */
+.task-draft p.task-field { margin-block-start:var(--space-3) }
+.task-draft .task-edit-tools { --tool-pad:7px; gap:var(--space-2); margin-block-start:var(--space-3) }
+.task-draft .task-edit-tools>:is(.image-field-add,.checkbox-tool),
+.task-draft .task-edit-tools .task-inline-reminder { min-width:var(--control-sm); height:var(--control-sm) }
 /* A new task's highlight reaches up to its card's top edge when first, and down to its bottom edge when last.
    The draft clips its task while it opens and closes, letting only the active edge reach show past it. */
 .task-list>.task-draft:is(:not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*)),:not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden])))) {
@@ -2776,15 +2784,18 @@ dialog.account-panel-dialog[open].dialog-closing {
   flex:none; padding:var(--space-3) var(--space-5) 0
 }
 #task-screen.task-sheet .task-screen-sheet-header>.task-screen-list { margin:var(--space-1-5) 0 var(--space-2); min-width:0 }
-/* A new item without a checkbox keeps the place of its box on the board, so showing or hiding it moves nothing there.
-   In the sheet the title starts at the edge, and slides over to make room when the checkbox is shown. */
+/* On the board and in the new-item sheet alike, a note's title starts at the edge and slides over to make room when
+   the checkbox is shown. */
+.task-draft .task-check { pointer-events:none }
 .task-draft .task-check,.task-sheet:not(.task-sheet-full) .task-screen-title .task-check {
   transition:opacity var(--duration-fast) ease,visibility var(--duration-fast)
 }
 :is(.task-draft.is-note,.task-sheet-note) .task-check { opacity:0; visibility:hidden }
-.task-sheet-note .task-screen-title { grid-template-columns:0 minmax(0,1fr); column-gap:0 }
+.task-draft.is-note .task-draft-title,.task-sheet-note .task-screen-title {
+  grid-template-columns:0 minmax(0,1fr); column-gap:0
+}
 @media(prefers-reduced-motion:no-preference) {
-  .task-sheet:not(.task-sheet-full) .task-screen-title {
+  .task-draft-title,.task-sheet:not(.task-sheet-full) .task-screen-title {
     transition:grid-template-columns var(--duration-medium) var(--ease),column-gap var(--duration-medium) var(--ease)
   }
 }

@@ -377,9 +377,12 @@ export function taskDraftHTML() {
   return `<div class="task-draft" inert>
     <article class="task" aria-label="New task">
       <span class="task-highlight" aria-hidden="true"></span>
-      ${taskCheckHTML()}
       <div class="task-text">
-        ${taskPromptFieldHTML('title', 'Title')}${taskPromptFieldHTML('details', t.addDescription, t.description)}
+        <div class="task-draft-title">
+          ${taskCheckHTML()}
+          ${taskPromptFieldHTML('title', 'Title')}
+        </div>
+        ${taskPromptFieldHTML('details', t.addDescription, t.description)}
         <div class="task-draft-images"></div>
         <p class="danger-text image-field-error" role="alert" hidden></p>
         <div class="task-edit-tools">

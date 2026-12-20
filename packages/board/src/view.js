@@ -69,6 +69,8 @@ function categoryNavigationHTML(state, cat, loading = false) {
   const hasArchived = archivedCategories(state).length || archivedLists(state).length;
   const archivedRow = hasArchived ? `<button type="button" id="desktop-category-archived" class="category-add-row category-archived-row" data-action="category.archived"
       aria-label="${t.archivedCategoriesTitle}" aria-haspopup="dialog"><span class="category-tab-content">${icon('archive')}<span class="category-name" aria-hidden="true">${t.archivedCategories}</span></span></button>` : '';
+  const manageRow = `<button type="button" id="sidebar-category-manage" class="category-add-row category-manage-row" data-action="category.manage"
+      aria-label="${t.manageCategories}" aria-haspopup="dialog"${waiting}><span class="category-tab-content">${icon('edit')}<span class="category-name" aria-hidden="true">${t.categories}</span></span></button>`;
   const dialogAttrs = 'aria-haspopup="dialog" aria-controls="editor"';
   const pickerAttrs = 'class="category-picker-control" data-action="category.picker" aria-haspopup="menu" aria-expanded="false"';
   // On phones a shared category says so with the people icon before its name, which opens who it is shared with. It
@@ -88,6 +90,7 @@ function categoryNavigationHTML(state, cat, loading = false) {
       </div>
     </div>
     ${archivedRow}
+    ${manageRow}
     <div class="sidebar-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="${t.resizeSidebar}"
       aria-controls="category-tabs" aria-valuemin="${sidebarWidths.collapsed}"></div>
   </div>

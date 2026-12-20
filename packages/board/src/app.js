@@ -60,7 +60,7 @@ import { accountNameFieldHTML, showAccountName, showChangeEmail, showChangePassw
 import { shareListId, sharedTask } from './shared-task.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid, phoneLayout } from './platform.js';
-import { accountMenuHTML, backupsHTML, blockedPeopleHTML, storagePageHTML, dateTimeHTML, imageUsageText, positionAccountPanel, settingsHTML, storageSummary, appearanceHTML, attachThemePicker, attachWeekStartPicker, attachTimeFormatPicker, attachListWidthPicker, updateSettingsTheme } from './settings.js';
+import { accountMenuHTML, backupsHTML, blockedPeopleHTML, storagePageHTML, dateTimeHTML, imageUsageText, positionAccountPanel, settingsHTML, sidebarOf, storageSummary, appearanceHTML, attachThemePicker, attachWeekStartPicker, attachTimeFormatPicker, attachListWidthPicker, updateSettingsTheme } from './settings.js';
 import { aboutHTML, aboutWhatsNewHTML } from './about.js';
 import { trashEntryDetails, shownTrash, trashHTML } from './trash.js';
 import { attachBullets, showBullets } from './bullets.js';
@@ -309,7 +309,7 @@ function observeCategoryManagerLayout() {
   syncCategoryManagerActions(categoryManager);
 }
 const fullScreenManager = () => categoryManager.hasAttribute('data-full-screen');
-const categoryManagerFromSettings = () => categoryManager.classList.contains('account-panel-dialog');
+const categoryManagerFromSettings = () => categoryManager.classList.contains('account-panel-dialog') && !categoryManager.classList.contains('beside');
 // Done at the manager's foot, or the close/back button at its head where it fills the screen or sits in Settings.
 const managerCloseButton = () => [...categoryManager.querySelectorAll('[data-action="category.manage-close"], [data-action="dialog.back"]')]
   .find(button => button.checkVisibility());
@@ -2410,7 +2410,11 @@ function syncSidebar() {
   }
   // New category and Archived show their names beside their icons; collapsed, the icons name themselves the way the
   // tabs do. Their accessible names stay the same either way.
-  for (const [selector, name] of [['#desktop-category-add', t.newCategory], ['#desktop-category-archived', t.archivedCategories]]) {
+  for (const [selector, name] of [
+    ['#desktop-category-add', t.newCategory],
+    ['#desktop-category-archived', t.archivedCategories],
+    ['#sidebar-category-manage', t.manageCategories],
+  ]) {
     const row = document.querySelector(selector);
     if (!row) continue;
     if (collapsed) row.dataset.tooltip = name;
@@ -2477,11 +2481,14 @@ function animateCategorySwitch(previousId, nextId, board, listTabs) {
   const direction = Math.sign(ids.indexOf(nextId) - ids.indexOf(previousId)) || 1;
   const slide = !isAndroid && !narrow.matches;
   const timing = { duration: 180, easing: ease };
+  const motion = slide
+    ? { opacity: [.4, 1], transform: [`translateX(${direction * 14}px)`, 'none'] }
+    : { opacity: [.4, 1] };
   board.animate(slide
     ? { opacity: [.4, 1], translate: [`${direction * 14}px 0`, '0 0'] }
     : { opacity: [.4, 1] }, timing);
   listTabs?.animate({ opacity: [.4, 1] }, timing);
-  for (const part of document.querySelectorAll('#category-share,#category-heading')) part.animate({ opacity: [.4, 1] }, timing);
+  for (const part of document.querySelectorAll('#category-share,#category-heading,#category-menu')) part.animate(motion, timing);
 }
 
 function renderApp(focus = null, { addingList = false, switchingCategory = false, nextListId, listIds } = {}) {
@@ -2761,10 +2768,6 @@ function showMenu(kind, id, trigger, point) {
     // List options holds only what acts on the list itself. On phones New list is the plus beside the tabs, and
     // the lists are reordered by holding a tab, so nothing here acts on the whole category.
     // Actions on the list come first, then sorting as a section of its own, then the deletes.
-    // A category's own menu also leads to Manage categories, where they're reordered and given icons: the sidebar
-    // keeps that behind its pencil, which shows only on hover.
-    const manage = isCategory ? button('category.manage', t.manageCategories, 'folder', '',
-      'role="menuitem" aria-haspopup="dialog"') : '';
     // A category is shared from its own menu, and a shared one keeps its deleted lists for anyone in it to restore.
     const menuCategory = isCategory ? state.categories.find(each => each.id === id) : null;
     const shareCategory = menuCategory && shared && account.id
@@ -2788,7 +2791,7 @@ function showMenu(kind, id, trigger, point) {
           : button('list.archive', t.archiveList, null, '', attrs))
         : '';
     el.innerHTML = (list?.unavailable ? '' : button(`${kind}.rename`, kind === 'list' ? 'Rename list' : t.renameCategory, isCategory ? 'edit' : null, '', attrs))
-      + manage + archive + shareCategory
+      + archive + shareCategory
       + (list && shared && !list.unavailable && !inSharedCategory(list)
         ? button('list.share', sharedList ? t.sharing : t.shareList, null, '', `${attrs} aria-haspopup="dialog"`) : '')
       + (kind === 'list' && destinationCategories(null).filter(cat => cat.id !== state.selectedId).length && compactCategories()
@@ -2918,8 +2921,9 @@ function cancelCategoryManagerMotion() {
   categoryManager.classList.remove('page-moving');
   categoryManager.querySelector(':scope > .account-panel-outgoing')?.remove();
 }
-function manageCategories({ slideUp = false, archived = false } = {}) {
+function manageCategories({ slideUp = false, archived = false, trigger = null } = {}) {
   const fromSettings = dialog.open && isSettingsPanel();
+  const fromSidebar = !fromSettings && Boolean(sidebarOf(trigger));
   let outgoing = null;
   if (fromSettings) {
     const settingsPage = dialog.querySelector('.settings-page');
@@ -2930,12 +2934,13 @@ function manageCategories({ slideUp = false, archived = false } = {}) {
   closeMenu();
   cancelCategoryManagerMotion();
   categoryManager.classList.remove('category-manager-closing', 'dialog-closing', 'dialog-navigating', 'account-panel-dialog', 'beside');
-  if (fromSettings) {
+  if (fromSettings || fromSidebar) {
     categoryManager.removeAttribute('data-category-positioned');
     categoryManager.removeAttribute('data-full-screen');
     categoryManager.removeAttribute('data-slide-up');
-    categoryManager.classList.add('account-panel-dialog', 'dialog-navigating');
-    positionAccountPanel(categoryManager, settingsTrigger());
+    categoryManager.classList.add('account-panel-dialog');
+    if (fromSettings) categoryManager.classList.add('dialog-navigating');
+    positionAccountPanel(categoryManager, fromSettings ? settingsTrigger() : trigger);
   } else {
     categoryDialogPosition.prepare();
     categoryManager.toggleAttribute('data-slide-up', Boolean(slideUp && fullScreenManager()));
@@ -2952,7 +2957,7 @@ function manageCategories({ slideUp = false, archived = false } = {}) {
     void Promise.allSettled(motion.map(animation => animation.finished)).then(() => {
       if (categoryManagerMotion === motion) categoryManager.classList.remove('page-moving');
     });
-  } else if (!fromSettings && fullScreenManager()) playSound('bladeOpen');
+  } else if (fromSidebar || (!fromSettings && fullScreenManager())) playSound('bladeOpen');
   toasts.render();
   categoryManager.querySelector('#category-manager-title').focus({ preventScroll: true });
   trackOverlayHistory();
@@ -2960,6 +2965,7 @@ function manageCategories({ slideUp = false, archived = false } = {}) {
 // The manager's frame: its title, its header's Back or Close, and its footer, for the view it shows.
 function renderCategoryManagerShell() {
   const fromSettings = categoryManagerFromSettings();
+  const fromSidebar = categoryManager.classList.contains('beside');
   const back = managerShowsArchived ? archivedFromManager || fromSettings : fromSettings;
   categoryManager.innerHTML = compactDialogHTML(managerShowsArchived ? t.archivedCategoriesTitle : t.manageCategories, `
     ${managerShowsArchived ? '' : storageWarningHTML('category-manager-warning')}
@@ -2968,7 +2974,7 @@ function renderCategoryManagerShell() {
     <div class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>`,
   (managerShowsArchived ? '' : button('category.add', t.newCategory, 'plus', 'secondary-button category-manager-add', 'aria-haspopup="dialog"'))
     + button('category.manage-close', t.done, null, 'primary-button'),
-  { wide: true, titleId: 'category-manager-title', headerBack: back, headerClose: !back, closeAction: 'category.manage-close' });
+  { wide: true, titleId: 'category-manager-title', headerBack: back, headerClose: !back, headerBladeClose: fromSidebar && !back, closeAction: 'category.manage-close' });
   const backButton = categoryManager.querySelector('[data-action="dialog.back"]');
   if (backButton) {
     backButton.onclick = managerShowsArchived && archivedFromManager
@@ -2999,11 +3005,25 @@ function returnToSettingsFromCategoryManager() {
 }
 // When opened by holding a category icon on the bottom bar, it slides back down unless `animate` is false.
 function closeCategoryManager({ animate = true } = {}) {
-  if (!categoryManager.open || categoryManager.classList.contains('category-manager-closing')) return;
+  if (!categoryManager.open || categoryManager.classList.contains('category-manager-closing') || categoryManager.classList.contains('dialog-closing')) return;
   categoryManagerDrag?.cancel();
   const fullScreen = fullScreenManager();
+  const blade = categoryManager.classList.contains('account-panel-dialog');
   const slideUp = categoryManager.hasAttribute('data-slide-up');
-  if (fullScreen || categoryManagerFromSettings()) playSound('bladeClose');
+  if (fullScreen || blade) playSound('bladeClose');
+  if (blade && animate && !reduce.matches) {
+    categoryManager.classList.add('dialog-closing');
+    categoryManager.firstElementChild.inert = true;
+    const finish = () => {
+      if (categoryManager.classList.contains('dialog-closing')) categoryManager.close();
+    };
+    requestAnimationFrame(() => {
+      const motion = categoryManager.getAnimations({ subtree: true });
+      if (motion.length) Promise.all(motion.map(animation => animation.finished)).then(finish, finish);
+      else finish();
+    });
+    return;
+  }
   if (!slideUp || !animate) return categoryManager.close();
   categoryManager.classList.add('category-manager-closing');
   categoryManager.firstElementChild.inert = true;
@@ -6537,8 +6557,8 @@ document.addEventListener('click', event => {
       toasts.dismissUndo();
       categoryNameDialog(null, target);
       break;
-    case 'category.manage': manageCategories(); break;
-    case 'category.archived': manageCategories({ archived: true }); break;
+    case 'category.manage': manageCategories({ trigger: target }); break;
+    case 'category.archived': manageCategories({ archived: true, trigger: target }); break;
     case 'category.archived-view': switchCategoryManagerView(true); break;
     case 'category.archive': archiveCategory(id); break;
     case 'category.unarchive': closeMenu(false); unarchiveCategory(id); break;
@@ -6968,7 +6988,9 @@ window.addEventListener('resize', () => {
 });
 function repositionAccountPanel() {
   if (dialog.open && dialog.classList.contains('account-panel-dialog')) positionAccountPanel(dialog, settingsTrigger());
-  if (categoryManager.open && categoryManagerFromSettings()) positionAccountPanel(categoryManager, settingsTrigger());
+  if (categoryManager.open && categoryManager.classList.contains('account-panel-dialog')) {
+    positionAccountPanel(categoryManager, categoryManager.classList.contains('beside') ? app.querySelector('#sidebar-category-manage') : settingsTrigger());
+  }
 }
 window.addEventListener('resize', positionFullScreenDialogs);
 window.visualViewport?.addEventListener('resize', positionFullScreenDialogs);

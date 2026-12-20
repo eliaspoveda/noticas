@@ -329,7 +329,7 @@ final class TaskAndNoteScreens {
         placeBtn.addView(placeChev, pclp);
         topRow.addView(placeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        topRow.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 4));
+        topRow.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 20), 0);
         surface.addView(topRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -339,19 +339,20 @@ final class TaskAndNoteScreens {
         titleRow.setGravity(Gravity.TOP);
         LinearLayout.LayoutParams trlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        trlp.topMargin = UiStyle.dp(ctx, 10);
+        // Each row is a 44dp band with its text centred, the bands an even 4dp apart (styles.css #task-screen).
+        trlp.topMargin = UiStyle.dp(ctx, 4);
 
         View decoCheck = new View(ctx);
         decoCheck.setBackground(UiStyle.sharpBox(0x00000000, p.foreground, UiStyle.dp(ctx, 1.6f)));
         LinearLayout.LayoutParams dclp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 17), UiStyle.dp(ctx, 17));
-        dclp.topMargin = UiStyle.dp(ctx, 3);
+        dclp.topMargin = UiStyle.dp(ctx, 14);
         dclp.leftMargin = UiStyle.dp(ctx, 2);
         dclp.rightMargin = UiStyle.dp(ctx, 19);
         titleRow.addView(decoCheck, dclp);
         EditText titleInput = borderlessInput(ctx, p, fonts, "Title", 17, true);
         // #task-screen textarea[name="title"]::placeholder: --muted, darker than the prompts below it.
         titleInput.setHintTextColor(p.muted);
-        fieldLines(ctx, titleInput, 22.1f, 0, 0, 44);
+        fieldLines(ctx, titleInput, 22.1f, 11, 11, 44);
         titleInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
         titleRow.addView(titleInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         panel.addView(titleRow, trlp);
@@ -362,13 +363,13 @@ final class TaskAndNoteScreens {
         detailsRow.setGravity(Gravity.TOP);
         LinearLayout.LayoutParams drlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        drlp.topMargin = UiStyle.dp(ctx, 8);
+        drlp.topMargin = UiStyle.dp(ctx, 4);
 
         // The description starts where the title's text does, with no icon of its own, as on a note's page.
         detailsRow.setPadding(UiStyle.dp(ctx, 38), 0, 0, 0);
 
         EditText detailsInput = borderlessInput(ctx, p, fonts, "Add description", 15, false);
-        fieldLines(ctx, detailsInput, 24f, 8, 12, 44);
+        fieldLines(ctx, detailsInput, 24f, 10, 10, 44);
         attachBulletContinuation(detailsInput);
         detailsRow.addView(detailsInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         panel.addView(detailsRow, drlp);
@@ -385,7 +386,7 @@ final class TaskAndNoteScreens {
         LinearLayout toolsRow = toolsRow(ctx);
         LinearLayout.LayoutParams trToolsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        trToolsLp.topMargin = UiStyle.dp(ctx, 10);
+        trToolsLp.topMargin = UiStyle.dp(ctx, 2);
         trToolsLp.leftMargin = UiStyle.dp(ctx, 26);
 
         NoticasIcons.IconView addImgBtn = new NoticasIcons.IconView(ctx, "image", 20f, p.quietIcon);
@@ -858,15 +859,15 @@ final class TaskAndNoteScreens {
         titleRow.setGravity(Gravity.TOP);
         LinearLayout.LayoutParams trlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        // main's task page: the title row 12px under the header, its box centred 16.5px down the row, the title at 58px.
-        trlp.topMargin = UiStyle.dp(ctx, 4);
+        // As on the sheet, the title is a 44dp band with its text centred, one 4dp step under the header's band.
+        trlp.topMargin = -UiStyle.dp(ctx, 4);
 
         TaskCheckboxView cb = new TaskCheckboxView(ctx, isSubtask);
         cb.bind(taskObj.optBoolean("done"), p, false, host.hapticsEnabled());
         LinearLayout.LayoutParams cblp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cblp.leftMargin = -UiStyle.dp(ctx, 10);
-        cblp.topMargin = -UiStyle.dp(ctx, 9f);
+        cblp.topMargin = UiStyle.dp(ctx, 2f);
         cblp.rightMargin = UiStyle.dp(ctx, 8);
         titleRow.addView(cb, cblp);
 
@@ -874,10 +875,8 @@ final class TaskAndNoteScreens {
         // #task-screen textarea[name="title"]::placeholder: --muted, darker than the prompts below it.
         titleInput.setHintTextColor(p.muted);
         titleInput.setText(savedTitle[0]);
-        // The title: 17px on 22.1px lines, no padding, at least 44px tall; it wraps with no line cap.
-        titleInput.setPadding(0, 0, 0, 0);
-        titleInput.setMinHeight(UiStyle.dp(ctx, 44));
-        if (android.os.Build.VERSION.SDK_INT >= 28) titleInput.setLineHeight(Math.round(UiStyle.dp(ctx, 1) * 22.1f));
+        // The title: 17px on 22.1px lines, centred in a band at least 44px tall; it wraps with no line cap.
+        fieldLines(ctx, titleInput, 22.1f, 11, 11, 44);
         titleRow.addView(titleInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         panel.addView(titleRow, trlp);
 
@@ -887,18 +886,16 @@ final class TaskAndNoteScreens {
         detailsRow.setGravity(Gravity.TOP);
         LinearLayout.LayoutParams drlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        drlp.topMargin = UiStyle.dp(ctx, 8);
+        drlp.topMargin = UiStyle.dp(ctx, 4);
 
         // The description starts where the title's text does, with no icon of its own, as on a note's page.
         detailsRow.setPadding(UiStyle.dp(ctx, 38), 0, 0, 0);
 
         EditText detailsInput = borderlessInput(ctx, p, fonts, "Add description", 15, false);
         detailsInput.setText(savedDetails[0]);
-        // One 44px line (24px lines, 8/12 padding) that grows with the text.
+        // One 44px line (24px lines, 10px above and below) that grows with the text.
         detailsInput.setMinLines(1);
-        detailsInput.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 12));
-        detailsInput.setMinHeight(UiStyle.dp(ctx, 44));
-        if (android.os.Build.VERSION.SDK_INT >= 28) detailsInput.setLineHeight(UiStyle.dp(ctx, 24));
+        fieldLines(ctx, detailsInput, 24f, 10, 10, 44);
         attachBulletContinuation(detailsInput);
         detailsRow.addView(detailsInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         panel.addView(detailsRow, drlp);
@@ -961,7 +958,7 @@ final class TaskAndNoteScreens {
         LinearLayout toolsRow = toolsRow(ctx);
         LinearLayout.LayoutParams trToolsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        trToolsLp.topMargin = UiStyle.dp(ctx, 10);
+        trToolsLp.topMargin = UiStyle.dp(ctx, 2);
         trToolsLp.leftMargin = UiStyle.dp(ctx, 22);
         toolsRow.addView(addImgBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
 

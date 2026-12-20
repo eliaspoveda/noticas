@@ -1406,13 +1406,13 @@ final class TaskAndNoteScreens {
                 ? UiStyle.sharpBox(p.surface, p.accent, UiStyle.dp(ctx, 2))
                 : new ColorDrawable(p.surface));
 
-        // Sticky Header
+        // Sticky Header (matches showTaskScreen so turning the checkbox on or off keeps every row in place)
         LinearLayout header = new LinearLayout(ctx);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4));
+        header.setPadding(UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 3), 0);
 
-        NoticasIcons.IconView backBtn = new NoticasIcons.IconView(ctx, "back", 20f, p.muted);
+        NoticasIcons.IconView backBtn = new NoticasIcons.IconView(ctx, "back", 22f, p.muted);
         backBtn.setContentDescription("Back");
         header.addView(backBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
 
@@ -1420,60 +1420,54 @@ final class TaskAndNoteScreens {
         placeBtn.setOrientation(LinearLayout.HORIZONTAL);
         placeBtn.setGravity(Gravity.CENTER_VERTICAL);
         placeBtn.setMinimumHeight(UiStyle.dp(ctx, 44));
-        placeBtn.setPadding(UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8), 0);
+        placeBtn.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 6), 0);
         TextView placeText = new TextView(ctx);
         placeText.setTypeface(fonts.regular);
         placeText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         placeText.setSingleLine(true);
         placeText.setEllipsize(TextUtils.TruncateAt.END);
-        placeText.setText(formatPlaceSpan(curCatName[0], curList[0].optString("name", "List"), p, fonts, true));
+        placeText.setText(formatPlaceSpan(curCatName[0], curList[0].optString("name", "List"), p, fonts, false));
         placeBtn.addView(placeText);
         NoticasIcons.IconView placeChev = new NoticasIcons.IconView(ctx, "chevron-down", 16f, p.muted);
         LinearLayout.LayoutParams pclp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16));
-        pclp.leftMargin = UiStyle.dp(ctx, 4);
+        pclp.leftMargin = UiStyle.dp(ctx, 8);
         placeBtn.addView(placeChev, pclp);
         header.addView(placeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        NoticasIcons.IconView menuBtn = new NoticasIcons.IconView(ctx, "dots-vertical", 20f, p.muted);
+        NoticasIcons.IconView menuBtn = new NoticasIcons.IconView(ctx, "dots-vertical", 22f, p.muted);
         menuBtn.setContentDescription("Note options");
         header.addView(menuBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
         root.addView(header);
 
-        // Scrollable Body: 1) 120dp Image Gallery ABOVE Title, 2) 17sp semibold Title, 3) 15sp Body, 4) URL links
-        ScrollView scroll = new ScrollView(ctx);
+        // Scrollable Body: shares bands and spacing with showTaskScreen so only the title moves for the checkbox.
+        ScrollView scroll = UiStyle.bottomFadeScroll(ctx);
         scroll.setFillViewport(true);
         LinearLayout body = new LinearLayout(ctx);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 28));
+        body.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 32));
         scroll.addView(body);
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // .image-field-images: wraps with an 8px gap.
-        LinearLayout imgRow = new WrapRow(ctx, UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 8));
-        LinearLayout.LayoutParams irlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        irlp.bottomMargin = UiStyle.dp(ctx, 16);
-        body.addView(imgRow, irlp);
-
         EditText titleInput = borderlessInput(ctx, p, fonts, "Title", 17, true);
-        // A note's page keeps the plain placeholder colour (input::placeholder, --subtle) for both its fields.
-        titleInput.setHintTextColor(p.subtle);
-        titleInput.setTypeface(fonts.semiBold);
+        titleInput.setHintTextColor(p.muted);
         titleInput.setText(savedTitle[0]);
+        fieldLines(ctx, titleInput, 22.1f, 11, 11, 44);
         titleInput.setImeOptions(EditorInfo.IME_ACTION_NEXT);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tlp.bottomMargin = UiStyle.dp(ctx, 10);
+        tlp.topMargin = UiStyle.dp(ctx, 4);
         body.addView(titleInput, tlp);
 
         EditText detailsInput = borderlessInput(ctx, p, fonts, "Add description", 15, false);
-        detailsInput.setHintTextColor(p.subtle);
-        detailsInput.setLineSpacing(UiStyle.dp(ctx, 6), 1f);
         savedDetails[0] = normalizeBulletsForDisplay(savedDetails[0]);
         detailsInput.setText(savedDetails[0]);
+        detailsInput.setMinLines(1);
+        fieldLines(ctx, detailsInput, 24f, 10, 10, 44);
         attachBulletContinuation(detailsInput);
-        body.addView(detailsInput, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams drlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        drlp.topMargin = UiStyle.dp(ctx, 12);
+        body.addView(detailsInput, drlp);
         body.setOnClickListener(v -> {
             detailsInput.requestFocus();
             detailsInput.setSelection(detailsInput.getText().length());
@@ -1486,8 +1480,15 @@ final class TaskAndNoteScreens {
         LinearLayout linksRow = new WrapRow(ctx, UiStyle.dp(ctx, 16), 0);
         LinearLayout.LayoutParams lrlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lrlp.topMargin = UiStyle.dp(ctx, 8);
+        lrlp.topMargin = UiStyle.dp(ctx, 4);
         body.addView(linksRow, lrlp);
+
+        // .image-field-images: wraps with an 8px gap.
+        LinearLayout imgRow = new WrapRow(ctx, UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 8));
+        LinearLayout.LayoutParams irlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        irlp.topMargin = UiStyle.dp(ctx, 8);
+        body.addView(imgRow, irlp);
 
         // Tools row, as on a task's page. The first icon's own room starts 12px in, so it lines up with the text.
         final JSONObject[] curReminder = {noteObj.optJSONObject("reminder")};
@@ -1499,7 +1500,7 @@ final class TaskAndNoteScreens {
         LinearLayout remRow = addReminderTool(toolsRow);
         LinearLayout.LayoutParams ntlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ntlp.topMargin = UiStyle.dp(ctx, 8);
+        ntlp.topMargin = UiStyle.dp(ctx, 12);
         ntlp.leftMargin = -UiStyle.dp(ctx, 12);
         body.addView(toolsRow, ntlp);
         final Runnable[] refreshReminder = new Runnable[1];
@@ -1576,7 +1577,7 @@ final class TaskAndNoteScreens {
         final Runnable[] refreshImages = new Runnable[1];
         refreshImages[0] = () -> {
             String shId = curList[0].optString("sharedId", "");
-            populateImageGallery(ctx, imgRow, shId, curImages[0], preparing[0], 120, p, host, (idx, onRestored) -> {
+            populateImageGallery(ctx, imgRow, shId, curImages[0], preparing[0], 88, p, host, (idx, onRestored) -> {
                 JSONObject removeAction = null;
                 try {
                     removeAction = buildImageRemoveAction(noteId, curImages[0], idx);
@@ -1662,7 +1663,7 @@ final class TaskAndNoteScreens {
                         } catch (JSONException ignored) {}
                         curCatName[0] = catName;
                         curList[0] = pickedList;
-                        placeText.setText(formatPlaceSpan(catName, pickedList.optString("name", "List"), p, fonts, true));
+                        placeText.setText(formatPlaceSpan(catName, pickedList.optString("name", "List"), p, fonts, false));
                         // A reminder on a shared list's item can't repeat.
                         if (!pickedList.optString("sharedId").isEmpty() && curReminder[0] != null) {
                             curReminder[0].remove("repeat");

@@ -9,7 +9,7 @@ import {
 import { attachListPicker, listPickerHTML } from './list-picker.js';
 import { TITLE_LIMIT } from './core.js';
 import { dismissOnBackdrop } from './dialogs.js';
-import { attachImageField, imageAddHTML, imageErrorHTML, imageTilesHTML } from './image-views.js';
+import { attachImageField, imageAddHTML, imageFieldHTML } from './image-views.js';
 import { moveCardPage, onScreen } from './card-page-motion.js';
 import { isOverdue } from './reminder-format.js';
 
@@ -52,10 +52,10 @@ export function showNoteScreen({
         ${iconButton('note.screen-menu', t.noteOptions, 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
       </header>
       <div class="note-screen-body">
-        ${imageTilesHTML}${imageErrorHTML}
         <textarea name="title" rows="1" maxlength="${TITLE_LIMIT}" placeholder="${t.noteTitle}" aria-label="${t.noteTitle}" enterkeyhint="next"></textarea>
         <textarea name="details" rows="1" maxlength="10000" placeholder="${t.addDescription}" aria-label="${t.description}"></textarea>
         <ul class="item-links" aria-label="${t.links}" hidden></ul>
+        ${imageFieldHTML}
         <div class="task-sheet-tools">${isNew ? '' : checkboxToolHTML(false)}${imageAddHTML}${isNew ? '' : pageReminderHTML}</div>
       </div>
       ${workspaceLimitHTML}

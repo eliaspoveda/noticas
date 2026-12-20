@@ -3530,19 +3530,22 @@ public final class MainActivity extends Activity
         JSONObject item = findTaskObj(taskId, null);
         if (item == null) return;
         boolean toNote = "note".equals(kind);
-        // The card changes form where it is, with Undo, and the other kind's page takes the place of this one, as on the web.
-        Runnable turn = () -> {
-            try {
-                dispatch(new JSONObject().put("type", "task.kind").put("id", taskId).put("kind", toNote ? "note" : "task"),
-                        null, null, page == null ? null : () -> {
-                            if (stop != null) stop.run();
-                            swapPage(taskId, page);
-                        });
-            } catch (JSONException ignored) {}
-        };
         // A task's subtasks don't stay with a note, so turning one that has some asks first
         // (app.js turnItemKind, text.js removeCheckboxBody).
         int subtasks = toNote ? subtaskCount(taskId) : 0;
+        Runnable afterTurn = page == null ? null : () -> {
+            if (stop != null) stop.run();
+            swapPage(taskId, page);
+        };
+        // The card changes form where it is, and the other kind's page takes the place of this one, as on the web.
+        // Toggling on the page without detaching subtasks is directly reversible, so skip the Undo toast.
+        Runnable turn = () -> {
+            try {
+                JSONObject action = new JSONObject().put("type", "task.kind").put("id", taskId).put("kind", toNote ? "note" : "task");
+                if (page != null && subtasks == 0) dispatchQuietly(action, afterTurn);
+                else dispatch(action, null, null, afterTurn);
+            } catch (JSONException ignored) {}
+        };
         if (subtasks == 0) {
             turn.run();
             return;

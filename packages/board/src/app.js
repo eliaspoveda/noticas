@@ -5529,9 +5529,10 @@ function openNoteScreen({ card, listId: newListId, swap = false }) {
 }
 
 // Turns a task into a note, or a note into a task, where it is. A task's subtasks don't stay with a note, so
-// turning one that has some asks first. Undo puts the item, and any subtasks, back as they were. `before` runs once
-// the turn is settled, and can stop it; `after` hears the kind the item has become, and the banner with its Undo.
-function turnItemKind(card, returnTo, { confirmed = false, before, after } = {}) {
+// turning one that has some asks first. Undo puts the item, and any subtasks, back as they were; toggling the
+// checkbox button directly (`quiet`) skips the Undo banner unless subtasks were detached. `before` runs once
+// the turn is settled, and can stop it; `after` hears the kind the item has become, and the banner with its Undo, if any.
+function turnItemKind(card, returnTo, { confirmed = false, before, after, quiet = false } = {}) {
   const listId = card.dataset.listId;
   const itemId = card.dataset.task;
   const find = () => {
@@ -5549,7 +5550,7 @@ function turnItemKind(card, returnTo, { confirmed = false, before, after } = {})
     dialog.querySelector('[data-action="dialog.close"]').focus();
     dialog.querySelector('#confirm-turn').onclick = () => {
       closeDialog(true);
-      turnItemKind(card, returnTo, { confirmed: true, before, after });
+      turnItemKind(card, returnTo, { confirmed: true, before, after, quiet });
     };
     return;
   }
@@ -5558,11 +5559,14 @@ function turnItemKind(card, returnTo, { confirmed = false, before, after } = {})
   if (!item) return;
   const name = itemName(item);
   const message = kind === 'note' ? p.checkboxRemoved(name) : p.checkboxAdded(name);
-  const banner = { message, undoAction: 'note.undo-convert', undoMessage: 'Put back.', wrap: true, restore: { categoryId: state.selectedId, listId, ...savedItems(list, item) } };
+  const banner = quiet && !subtasks
+    ? null
+    : { message, undoAction: 'note.undo-convert', undoMessage: 'Put back.', wrap: true, restore: { categoryId: state.selectedId, listId, ...savedItems(list, item) } };
   if (!dispatch({ type: 'task.kind', listId, taskId: item.id, kind }, { render: false, message: '' })) return;
-  // The card changes into its new form where it is, with an Undo.
+  // The card changes into its new form where it is, with an Undo when turned from the menu or when subtasks were detached.
   pendingConversion = { taskId: item.id, listIds: [listId], banner };
   finishConversion();
+  if (!banner) announce(message);
   after?.(kind, banner);
 }
 
@@ -5618,14 +5622,14 @@ function turnOpenItem(id) {
   if (!page || !card) return;
   let places = null;
   turnItemKind(card, page.querySelector('.checkbox-tool') ?? card, {
+    quiet: true,
     before() {
       places = turnedPagePlaces(page);
       return closePageForTurn(page);
     },
     after(kind, banner) {
-      // The Undo shows on the page that took this one's place.
       const opened = openTurnedPage(id, kind, places);
-      if (!opened) return;
+      if (!opened || !banner) return;
       banner.host = opened;
       toasts.render();
     },
@@ -5635,7 +5639,7 @@ function turnOpenItem(id) {
 // Turns an item whose page just closed, once its card is back on the board.
 function turnCardWhenShown(taskId) {
   const card = app.querySelector(`[data-task="${CSS.escape(taskId)}"]`);
-  if (card) turnItemKind(card, card.querySelector(taskOpenSelector()) ?? card);
+  if (card) turnItemKind(card, card.querySelector(taskOpenSelector()) ?? card, { quiet: true });
 }
 
 function restoreTaskScreen() {

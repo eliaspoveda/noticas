@@ -3731,6 +3731,45 @@ function editListTitle(listId, { added = false } = {}) {
   input.setSelectionRange(input.value.length, input.value.length);
 }
 
+function editCategoryTitle() {
+  activeInlineEdit?.();
+  const cat = current();
+  const heading = document.querySelector('#category-heading');
+  if (!cat || !heading) return;
+  closeMenu(false);
+  const original = cat.name;
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'category-title-input';
+  input.maxLength = CATEGORY_NAME_LIMIT;
+  input.value = original;
+  input.placeholder = t.categoryName;
+  input.autocapitalize = 'sentences';
+  input.autocomplete = 'off';
+  input.enterKeyHint = 'done';
+  input.setAttribute('aria-label', t.categoryName);
+  input.setAttribute('aria-describedby', 'inline-edit-help');
+
+  function finish({ cancel = false, escape = false } = {}) {
+    if (activeInlineEdit !== finish) return;
+    const name = input.value.trim();
+    activeInlineEdit = null;
+    editedNoteField = () => null;
+    events.abort();
+    if (!cancel && name && name !== original) {
+      if (dispatch({ type: 'category.rename', categoryId: cat.id, name, icon: categoryIcon(cat) }, { message: p.renamed(name) })) return;
+    }
+    input.replaceWith(heading);
+    if (escape) focusQuietly(document.querySelector('#category-menu'));
+  }
+
+  activeInlineEdit = finish;
+  heading.replaceWith(input);
+  const events = watchInlineEdit([input], finish);
+  input.focus({ preventScroll: true });
+  input.setSelectionRange(input.value.length, input.value.length);
+}
+
 // A full-width Create list button sits under the name, so it is clear how to finish naming the list without knowing
 // that Enter or clicking away does it. `picker` is the block holding it; leaving it and the name finishes too.
 function newListSetup(list, input, events, finish) {
@@ -6568,6 +6607,12 @@ document.addEventListener('contextmenu', event => {
 // Double-clicking the desktop sidebar's empty space collapses or expands it, as dragging its edge does; its controls
 // keep their own double-clicks.
 document.addEventListener('dblclick', event => {
+  // Double-clicking the open category's name in the top bar renames it in place, like a list's name.
+  if (event.target.closest('#category-heading') && state.selectedId && !dragController?.isDragging()) {
+    window.getSelection()?.removeAllRanges();
+    editCategoryTitle();
+    return;
+  }
   // Double-clicking a list's name on a board renames it, as Rename list in its menu does; a single click only drags it.
   const listTitle = event.target.closest('.board .list-title-drag');
   const listId = listTitle?.closest('[data-list]')?.dataset.list;

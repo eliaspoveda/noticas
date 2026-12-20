@@ -18,11 +18,13 @@ import { prefersReducedMotion } from './motion.js';
 
 export function showTaskScreen({
   dialog, list, task, lists, listGroups, create, update, move, restoreBoard, onClose, dismissOnBackdrop,
-  reminderHint = '', onReminderSet, note = false, canTurn = () => false, reorderSubtask, dragFeedback, library, addImages = [], card, place,
+  reminderHint = '', onReminderSet, note = false, canTurn = () => false, turn, swap = false, reorderSubtask, dragFeedback, library, addImages = [], card, place,
 }) {
   const isDraft = Boolean(create);
   // A new item without a checkbox is a note, whose title may be left empty. `canTurn` says whether a saved task's
-  // checkbox can be taken off here. Subtasks are added once a task is saved.
+  // checkbox can be taken off here, and `turn` does it, putting a note's page in place of this one. A page opened by
+  // `swap` takes the place of the other kind's page at once, without growing out of its row. Subtasks are added once
+  // a task is saved.
   let noteDraft = isDraft && note;
   // A task can go to a list in any category, so its picker groups every list under its category.
   const groups = listGroups?.length ? listGroups : null;
@@ -411,7 +413,7 @@ export function showTaskScreen({
     return true;
   }
 
-  function close(action, { fromHistory = false } = {}) {
+  function close(action, { fromHistory = false, swap: swapping = false } = {}) {
     if (closing) return true;
     closeReminderPicker();
     if (picker.open && fromHistory) {
@@ -455,7 +457,8 @@ export function showTaskScreen({
       dialog.replaceChildren();
       onClose({ restored, action, fromHistory });
     };
-    if (prefersReducedMotion()) {
+    // A page giving way to the other kind's page goes at once, as that one takes its place.
+    if (prefersReducedMotion() || swapping) {
       finish();
       return true;
     }
@@ -564,10 +567,10 @@ export function showTaskScreen({
       focusQuietly(addSubtask);
     }
   }, { signal });
-  // On a new item's sheet the button turns it at once; a saved task turns on the board, once its page has closed.
+  // On a new item's sheet the button turns it at once; a saved task's page gives way to its note's page.
   attachCheckboxTool(checkboxTool, () => {
     if (!isDraft) {
-      close('kind');
+      turn?.();
       return;
     }
     noteDraft = !noteDraft;
@@ -641,7 +644,7 @@ export function showTaskScreen({
   };
   // A saved task's page grows out of its row a frame later, once the row has been captured; a new task's sheet slides
   // up at once. Closed before then, the page never shows.
-  if (isDraft) open();
+  if (isDraft || swap) open();
   else moveCardPage(open, onScreen(card?.()), () => surface, { closing: false, under: () => card?.() ?? null });
   // Undo of a reminder removed here puts it back on the open page too.
   const showReminder = next => {

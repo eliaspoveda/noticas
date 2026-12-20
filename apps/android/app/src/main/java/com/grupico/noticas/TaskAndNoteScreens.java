@@ -95,10 +95,10 @@ final class TaskAndNoteScreens {
         void openTaskById(String taskId);
         /**
          * Turns a task into a note ("note") or a note into a task ("task"), asking first when a task would lose its
-         * subtasks (app.js turnItemKind). Once confirmed, {@code close} closes the item's page and runs
-         * the runnable it is given when the page is gone; the card then changes form on the board, with Undo.
+         * subtasks (app.js turnItemKind, turnOpenItem). Once it has turned, {@code stop} winds down the item's
+         * {@code page}, and the other kind's page takes its place, with Undo on it; the card changes form on the board.
          */
-        default void turnItemInto(String taskId, String kind, Consumer<Runnable> close) {}
+        default void turnItemInto(String taskId, String kind, Dialog page, Runnable stop) {}
         /** Keeps an edited picture on this device as a new image and hands back its reference, or null if it couldn't. */
         void storeEditedImage(Bitmap edited, Consumer<JSONObject> onStored);
         default void registerOpenDialog(Dialog dialog, Runnable flushBeforeClose) {}
@@ -1339,15 +1339,11 @@ final class TaskAndNoteScreens {
                 () -> pickImages(host, false, curImages[0].length(), preparing, refreshImages[0], attachPicked)));
 
         Runnable turnTask = () -> {
-            // The page closes into its card, which then turns into a note on the board (app.js turnCardWhenShown).
+            // The note's page takes this one's place, its title and text sliding over from here (app.js turnOpenItem).
             flushEdits.run();
-            host.turnItemInto(taskId, "note", turn -> {
+            host.turnItemInto(taskId, "note", dialog, () -> {
                 autoSaveHandler.removeCallbacksAndMessages(null);
                 deletedOrClosed[0] = true;
-                UiStyle.shrinkIntoCard(dialog, () -> {
-                    dialog.dismiss();
-                    turn.run();
-                });
             });
         };
         checkboxBtn.setOnClickListener(v -> turnTask.run());
@@ -1706,20 +1702,16 @@ final class TaskAndNoteScreens {
             else UiStyle.shrinkIntoCard(dialog, finish);
         };
         Runnable turnNote = () -> {
-            // The page closes into its card, which then turns into a task on the board. One left empty is simply
-            // deleted.
+            // The task's page takes this one's place, its title and text sliding over from here. A note left empty
+            // is simply deleted.
             flushOrDelete.run();
             if (deletedOrClosed[0]) {
                 dialog.dismiss();
                 return;
             }
-            host.turnItemInto(noteId, "task", turn -> {
+            host.turnItemInto(noteId, "task", dialog, () -> {
                 autoSaveHandler.removeCallbacksAndMessages(null);
                 deletedOrClosed[0] = true;
-                UiStyle.shrinkIntoCard(dialog, () -> {
-                    dialog.dismiss();
-                    turn.run();
-                });
             });
         };
         checkboxBtn.setOnClickListener(v -> turnNote.run());
@@ -1763,7 +1755,7 @@ final class TaskAndNoteScreens {
             UiStyle.cardPageParts(dialog, null, titleInput, detailsInput);
             UiStyle.growFromCard(dialog);
         }
-        else UiStyle.pendingCard = null;
+        else UiStyle.forgetPendingCard();
         UiStyle.show(dialog);
     }
 

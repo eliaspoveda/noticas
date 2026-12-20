@@ -572,7 +572,7 @@ test('attachImageField serializes concurrent image additions so neither photo is
   }
 });
 
-test('a saved task\'s page renames and reorders its existing subtasks, and turns it with the checkbox button', async () => {
+test('a saved task\'s page renames and reorders its existing subtasks, and turns it in place with the checkbox button', async () => {
   const dom = createDomDouble();
   try {
     const { showTaskScreen } = await import('../src/task-screen.js');
@@ -581,9 +581,10 @@ test('a saved task\'s page renames and reorders its existing subtasks, and turns
     const list = { id: 'home', name: 'Home', tasks: [trip, subtask('a', 'Tickets'), subtask('b', 'Hotel')] };
     const actions = [];
     let closedWith = null;
+    let turned = 0;
     showTaskScreen({
       dialog: /** @type {any} */ (dom.dialog), list, task: trip, lists: [list],
-      update: action => Boolean(actions.push(action)), move: () => true, restoreBoard: () => null, canTurn: () => true,
+      update: action => Boolean(actions.push(action)), move: () => true, restoreBoard: () => null, canTurn: () => true, turn: () => { turned += 1; },
       onClose({ action }) { closedWith = action; }, dismissOnBackdrop: () => {}, library: { url: async () => null },
     });
     const field = dom.dialog.querySelector('.task-screen-subtasks textarea');
@@ -593,6 +594,8 @@ test('a saved task\'s page renames and reorders its existing subtasks, and turns
     const tool = dom.dialog.querySelector('.checkbox-tool');
     assert.equal(tool.hidden, false);
     tool.emit('click');
-    assert.equal(closedWith, 'kind');
+    // The app puts the note's page in its place; the button itself leaves the page open.
+    assert.equal(turned, 1);
+    assert.equal(closedWith, null);
   } finally { dom.cleanup(); }
 });

@@ -313,6 +313,11 @@ final class UiStyle {
     }
 
     static void revealHiddenCard() {
+        // A page that took the place of the item's other page keeps its card hidden as that one goes.
+        for (java.util.Map.Entry<Dialog, String> page : pageTaskIds.entrySet()) {
+            if (page.getValue().equals(hiddenCardTaskId) && page.getKey().isShowing()
+                    && !Boolean.TRUE.equals(closingDialogs.get(page.getKey()))) return;
+        }
         hiddenCardTaskId = null;
         if (hiddenCardView != null) {
             View v = hiddenCardView.get();
@@ -321,15 +326,67 @@ final class UiStyle {
         }
     }
 
+    // Where the title and text of a page giving way to the other kind's page were on screen, or null if none is.
+    private static float[][] pendingSwapFrom;
+
+    /**
+     * Readies the item's page that is about to give way to the other kind's page: that one, shown next, takes over its
+     * card, appears at once, and slides its title and text over from where these were.
+     */
+    static void passPageOn(Dialog from) {
+        pendingCard = pageCards.remove(from);
+        pendingTaskId = pageTaskIds.remove(from);
+        pendingCardView = pageCardViews.remove(from);
+        java.util.Map<String, float[]> onCard = cardParts.remove(from);
+        pendingParts = onCard != null ? onCard : new java.util.HashMap<>();
+        View[] parts = pageParts.get(from);
+        pendingSwapFrom = new float[][]{screenAt(parts != null ? parts[1] : null), screenAt(parts != null ? parts[2] : null)};
+    }
+
+    /** Drops the card a page was to grow out of, for a page that shows without one. */
+    static void forgetPendingCard() {
+        pendingCard = null;
+        pendingTaskId = null;
+        pendingCardView = null;
+        pendingSwapFrom = null;
+    }
+
+    /** Takes a page off the screen at once, without its closing motion. */
+    static void dismissAtOnce(Dialog d) {
+        closingDialogs.put(d, Boolean.TRUE);
+        Window w = d.getWindow();
+        if (w != null) w.setWindowAnimations(0);
+        d.dismiss();
+    }
+
+    /** The showing item's page that a card's item is open on, or null. */
+    static Dialog openPageOf(String taskId) {
+        for (java.util.Map.Entry<Dialog, String> page : pageTaskIds.entrySet()) {
+            if (page.getValue().equals(taskId) && page.getKey().isShowing()
+                    && !Boolean.TRUE.equals(closingDialogs.get(page.getKey()))) return page.getKey();
+        }
+        return null;
+    }
+
+    private static float[] screenAt(View v) {
+        if (v == null || !v.isShown()) return null;
+        int[] loc = new int[2];
+        v.getLocationOnScreen(loc);
+        return new float[]{loc[0], loc[1]};
+    }
+
     /** Call before show(): the page grows out of the card noted last, if one was. */
     static void growFromCard(Dialog d) {
         android.graphics.Rect card = pendingCard;
         String taskId = pendingTaskId;
         java.lang.ref.WeakReference<View> cardViewRef = pendingCardView;
+        float[][] swapFrom = pendingSwapFrom;
         pendingCard = null;
         pendingTaskId = null;
         pendingCardView = null;
+        pendingSwapFrom = null;
         Window w = d.getWindow();
+        if (w != null && swapFrom != null) w.setWindowAnimations(0);
         if (w == null || card == null) return;
         pageCards.put(d, card);
         if (taskId != null) pageTaskIds.put(d, taskId);
@@ -339,6 +396,11 @@ final class UiStyle {
         w.setWindowAnimations(0);
         w.setFormat(android.graphics.PixelFormat.TRANSLUCENT);
         View decor = w.getDecorView();
+        if (swapFrom != null) {
+            hideCard(taskId, cardViewRef != null ? cardViewRef.get() : null);
+            slideInPlace(d, decor, swapFrom);
+            return;
+        }
         decor.setAlpha(0f);
         hideCard(taskId, cardViewRef != null ? cardViewRef.get() : null);
         decor.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
@@ -350,6 +412,34 @@ final class UiStyle {
             }
         });
     }
+
+    // The title and text of a page that took the other kind's place slide over from where they were there, and its
+    // checkbox fades in (app.js openTurnedPage).
+    private static void slideInPlace(Dialog d, View decor, float[][] from) {
+        decor.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                decor.getViewTreeObserver().removeOnPreDrawListener(this);
+                View[] parts = pageParts.get(d);
+                if (parts == null || !android.animation.ValueAnimator.areAnimatorsEnabled()) return true;
+                for (int i = 0; i < 2; i++) {
+                    View part = parts[i + 1];
+                    float[] at = screenAt(part);
+                    if (at == null || from[i] == null) continue;
+                    part.setTranslationX(from[i][0] - at[0]);
+                    part.setTranslationY(from[i][1] - at[1]);
+                    part.animate().translationX(0).translationY(0).setDuration(200).setInterpolator(TURN_EASE).start();
+                }
+                if (parts[0] != null) {
+                    parts[0].setAlpha(0f);
+                    parts[0].animate().alpha(1f).setDuration(150).start();
+                }
+                return true;
+            }
+        });
+    }
+    private static final android.view.animation.Interpolator TURN_EASE =
+            new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f);
 
     private static void prepareDialogClose(Dialog d, Window w) {
         w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);

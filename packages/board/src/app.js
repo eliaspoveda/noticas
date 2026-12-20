@@ -317,7 +317,6 @@ const noteScreen = document.querySelector('#note-screen');
 // The open note editor, if any, the note it shows, and whether it turns into a task once it has closed.
 let activeNote = null;
 let activeNoteId = null;
-let turnNoteAfterClose = false;
 // A drag that turned a task into a note, or a note into a task, waiting for its card to land before the lists
 // are drawn again in their new form.
 let pendingConversion = null;
@@ -1836,7 +1835,13 @@ function finishConversion() {
 }
 function undoConversion(banner) {
   if (!banner?.restore) return;
+  // An item whose page is open goes back to its old kind's page there.
+  const id = banner.restore.items?.[0]?.id;
+  const page = id ? openPageOf(id) : null;
+  const places = page ? turnedPagePlaces(page) : null;
+  if (page && !closePageForTurn(page)) return;
   if (!dispatch({ type: 'task.restore', ...banner.restore }, { dismissBanner: banner, message: banner.undoMessage ?? 'Moved back.' })) return;
+  if (page && places) openTurnedPage(id, page === taskScreen ? 'note' : 'task', places);
   pulse('confirm');
   playSound('undo');
 }
@@ -5018,7 +5023,7 @@ function trackTaskHistory(taskId) {
 }
 
 // A new item opens from an Add button, or prefilled from text shared to Noticas.
-function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = false } = {}) {
+function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = false, swap = false } = {}) {
   // A saved task's page shows a frame after it is opened, so one being opened counts as open.
   if ((!card && !addButton && !prefill) || taskScreen.open || activeTaskScreen) return false;
   activeInlineEdit?.();
@@ -5064,7 +5069,7 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
     // A task can be added or moved to a list in another category; its sheet lists every category in the workspace's order.
     listGroups: !pendingList ? destinationListGroups(categoryId, activeListId)
       .map(({ id, name, lists }) => ({ id, name, lists })) : null,
-    reminderHint: reminderHint(), onReminderSet: reminderSaved, note: noteDraft, canTurn: () => canTurnOnScreen(taskId), library: images, addImages: prefill?.images,
+    reminderHint: reminderHint(), onReminderSet: reminderSaved, note: noteDraft, canTurn: () => canTurnOnScreen(taskId), turn: () => turnOpenItem(taskId), swap, library: images, addImages: prefill?.images,
     card: () => (categoryId === state.selectedId ? app.querySelector(`[data-task="${CSS.escape(taskId)}"]`) : null),
     place: () => positionFullScreenDialog(taskScreen),
     create: isNew && ((destination, fields) => {
@@ -5156,7 +5161,7 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
           playSound(moved.done ? 'reopen' : 'complete');
         }
       } else if (action === 'delete') afterCardPage(() => deleteTask(restored));
-      else if (action === 'kind') void cardPageSettled().then(() => turnCardWhenShown(taskId));
+      else if (action === 'kind') { /* The note's page takes this one's place. */ }
       else if (action === 'toggle' && restored) toggleTask(restored, !task.done);
       else if (parentId) { /* The parent opens below. */ }
       else if (isNew) {
@@ -5169,8 +5174,13 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
           ?.focus({ preventScroll: true });
       } else restored?.querySelector(taskOpenSelector())?.focus({ preventScroll: true });
       if (!android && !historyBackPending) {
+        // The note's page that takes this one's place keeps its step in history.
+        if (action === 'kind' && window.history.state?.noticasTask === taskId) {
+          const { noticasTask: _turned, ...entry } = window.history.state;
+          window.history.replaceState({ ...entry, noticasOverlay: true }, '');
+          releaseOverlayHistory();
         // History may change again while the dialog is animating out.
-        if (!fromHistory && window.history.state?.noticasTask === taskId) backFromScreen();
+        } else if (!fromHistory && window.history.state?.noticasTask === taskId) backFromScreen();
         else restoreTaskScreen();
       }
       // Open the parent after the history step above so Back from it returns to the board.
@@ -5428,7 +5438,7 @@ function editNoteInline({ card, atTitle = false }) {
 }
 
 // A note opens in its own editor, from its card. It is saved as the editor closes.
-function openNoteScreen({ card, listId: newListId }) {
+function openNoteScreen({ card, listId: newListId, swap = false }) {
   if (activeNote || taskScreen.open) return false;
   activeInlineEdit?.();
   if (activeInlineEdit) return false;
@@ -5485,18 +5495,17 @@ function openNoteScreen({ card, listId: newListId }) {
       },
     }),
     canTurn: () => canTurnOnScreen(id),
-    turn: turnOpenNote,
+    turn: () => turnOpenItem(id),
+    swap,
     // A new note sounds as its page starts closing, not once the page has gone back into its card.
     closing({ saved, remove }) {
       if (!saved || remove || existing) return;
       pulse('confirm');
       playSound('add');
     },
-    onClose({ saved, edited, remove }) {
+    onClose({ saved, edited, remove, swap: swapping }) {
       activeNote = null;
       activeNoteId = null;
-      if (turnNoteAfterClose && !remove) void cardPageSettled().then(() => turnCardWhenShown(id));
-      turnNoteAfterClose = false;
       const moved = listId !== homeListId;
       if (moved) renderApp();
       else if (edited && categoryId === state.selectedId) renderApp(null, { listIds: [listId] });
@@ -5508,7 +5517,8 @@ function openNoteScreen({ card, listId: newListId }) {
         revealTask(restored);
         markAddedTasks([id], { saved: true });
       } else if (!saved && !existing) announce(t.noteDiscarded);
-      const focus = remove ? null : restored?.querySelector('[data-action="note.open"]') ?? app.querySelector(addTaskSelector(listId));
+      // A task's page taking this one's place takes the focus too.
+      const focus = remove || swapping ? null : restored?.querySelector('[data-action="note.open"]') ?? app.querySelector(addTaskSelector(listId));
       focus?.focus({ preventScroll: true });
       releaseOverlayHistory();
       sync?.wake();
@@ -5519,11 +5529,16 @@ function openNoteScreen({ card, listId: newListId }) {
 }
 
 // Turns a task into a note, or a note into a task, where it is. A task's subtasks don't stay with a note, so
-// turning one that has some asks first. Undo puts the item, and any subtasks, back as they were.
-function turnItemKind(card, returnTo, confirmed = false) {
+// turning one that has some asks first. Undo puts the item, and any subtasks, back as they were. `before` runs once
+// the turn is settled, and can stop it; `after` hears the kind the item has become, and the banner with its Undo.
+function turnItemKind(card, returnTo, { confirmed = false, before, after } = {}) {
   const listId = card.dataset.listId;
-  const list = current()?.lists.find(each => each.id === listId);
-  const item = list?.tasks.find(each => each.id === card.dataset.task);
+  const itemId = card.dataset.task;
+  const find = () => {
+    const list = current()?.lists.find(each => each.id === listId);
+    return { list, item: list?.tasks.find(each => each.id === itemId) };
+  };
+  let { list, item } = find();
   if (!item) return;
   const kind = isNote(item) ? 'task' : 'note';
   const subtasks = kind === 'note' ? taskChildren(list.tasks, item.id).length : 0;
@@ -5534,10 +5549,13 @@ function turnItemKind(card, returnTo, confirmed = false) {
     dialog.querySelector('[data-action="dialog.close"]').focus();
     dialog.querySelector('#confirm-turn').onclick = () => {
       closeDialog(true);
-      turnItemKind(card, returnTo, true);
+      turnItemKind(card, returnTo, { confirmed: true, before, after });
     };
     return;
   }
+  if (before && !before()) return;
+  ({ list, item } = find());
+  if (!item) return;
   const name = itemName(item);
   const message = kind === 'note' ? p.checkboxRemoved(name) : p.checkboxAdded(name);
   const banner = { message, undoAction: 'note.undo-convert', undoMessage: 'Put back.', wrap: true, restore: { categoryId: state.selectedId, listId, ...savedItems(list, item) } };
@@ -5545,6 +5563,7 @@ function turnItemKind(card, returnTo, confirmed = false) {
   // The card changes into its new form where it is, with an Undo.
   pendingConversion = { taskId: item.id, listIds: [listId], banner };
   finishConversion();
+  after?.(kind, banner);
 }
 
 // Whether a list's items can gain or lose their checkbox, and whether the one on its own page can: it turns on the
@@ -5554,10 +5573,63 @@ function canTurnOnScreen(id) {
   const place = locateTask(id);
   return place?.category.id === state.selectedId && canTurnItems(place.list);
 }
-// Closes a note's page and then gives the note a checkbox.
-function turnOpenNote() {
-  turnNoteAfterClose = true;
-  if (!activeNote?.close()) turnNoteAfterClose = false;
+// The page an item is open on, if any: a saved task's, or a note's.
+function openPageOf(id) {
+  if (activeTaskScreen && !activeTaskScreen.isDraft && activeTaskScreen.taskId === id) return taskScreen;
+  return activeNote && activeNoteId === id ? noteScreen : null;
+}
+// The parts of an item's page that both kinds of page show, which slide from one page's places to the other's.
+const turnedPageParts = ['textarea[name="title"]', 'textarea[name="details"]', '.task-sheet-tools'];
+function turnedPagePlaces(page) {
+  const focused = page.contains(document.activeElement) && document.activeElement instanceof HTMLTextAreaElement
+    ? document.activeElement.name : '';
+  return { focused, rects: turnedPageParts.map(selector => page.querySelector(selector)?.getBoundingClientRect() ?? null) };
+}
+// Closes an item's page at once, saving what was typed, for the other kind's page to take its place.
+function closePageForTurn(page) {
+  return page === taskScreen ? Boolean(activeTaskScreen?.close('kind', { swap: true })) : Boolean(activeNote?.close({ swap: true }));
+}
+// Opens the page of the kind an item has become where its other page was, its title, text and tools sliding over
+// from where they were there, and the focus staying in the field it was in.
+function openTurnedPage(id, kind, { focused, rects }) {
+  const card = app.querySelector(`#board [data-task="${CSS.escape(id)}"]`);
+  if (!card) return null;
+  const page = kind === 'note' ? noteScreen : taskScreen;
+  if (!(kind === 'note' ? openNoteScreen({ card, swap: true }) : openTaskScreen(card, { swap: true }))) return null;
+  const field = focused && page.querySelector(`textarea[name="${focused}"]`);
+  /** @type {HTMLElement | null} */ (field || page.querySelector('.checkbox-tool'))?.focus({ preventScroll: true });
+  if (prefersReducedMotion()) return page;
+  turnedPageParts.forEach((selector, index) => {
+    const part = page.querySelector(selector);
+    const from = rects[index];
+    if (!part || !from) return;
+    const to = part.getBoundingClientRect();
+    const dx = from.left - to.left;
+    const dy = from.top - to.top;
+    if (dx || dy) part.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0 0' }], { duration: 200, easing: ease });
+  });
+  page.querySelector('.task-screen-title .task-check')?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: 'ease' });
+  return page;
+}
+// Gives the item on an open page a checkbox, or takes it away, and puts the other kind's page in place of this one.
+function turnOpenItem(id) {
+  const page = openPageOf(id);
+  const card = app.querySelector(`#board [data-task="${CSS.escape(id)}"]`);
+  if (!page || !card) return;
+  let places = null;
+  turnItemKind(card, page.querySelector('.checkbox-tool') ?? card, {
+    before() {
+      places = turnedPagePlaces(page);
+      return closePageForTurn(page);
+    },
+    after(kind, banner) {
+      // The Undo shows on the page that took this one's place.
+      const opened = openTurnedPage(id, kind, places);
+      if (!opened) return;
+      banner.host = opened;
+      toasts.render();
+    },
+  });
 }
 
 // Turns an item whose page just closed, once its card is back on the board.
@@ -6688,12 +6760,12 @@ document.addEventListener('click', event => {
       const trigger = menu?.trigger;
       if (trigger?.closest('#task-screen')) {
         closeMenu(false);
-        activeTaskScreen?.close('kind');
+        if (activeTaskScreen) turnOpenItem(activeTaskScreen.taskId);
         break;
       }
       if (trigger?.closest('#note-screen')) {
         closeMenu(false);
-        turnOpenNote();
+        if (activeNoteId) turnOpenItem(activeNoteId);
         break;
       }
       const card = trigger && taskMenuCard(trigger);

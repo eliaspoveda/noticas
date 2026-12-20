@@ -20,25 +20,26 @@ import { isOverdue } from './reminder-format.js';
  *   saveImages: (images: any[]) => boolean, library: any,
  *   saveReminder?: (reminder: any) => boolean,
  *   pickReminder?: (options: { trigger: HTMLElement, title: string, reminder: any, save: (reminder: any) => boolean }) => void,
- *   canTurn?: () => boolean, turn?: () => void,
+ *   canTurn?: () => boolean, turn?: () => void, swap?: boolean,
  *   closing?: (result: { saved: boolean, edited: boolean, remove: boolean }) => void,
- *   onClose: (result: { saved: boolean, edited: boolean, remove: boolean }) => void,
+ *   onClose: (result: { saved: boolean, edited: boolean, remove: boolean, swap?: boolean }) => void,
  *   card?: () => Element | null, place?: () => void,
  *   listId?: string, listGroups?: () => { id: string, name: string, lists: any[] }[], move?: (list: any) => boolean,
  * }} options
  * `save` stores the note and says whether it could; `create` is true until the note exists, and a new note is
  * created with the images added so far. `saveImages` stores the images of a note that exists, and `saveReminder` its
  * reminder, or null for none; `pickReminder` opens the panel that chooses one.
- * `canTurn` says whether the note can be given a checkbox here, and `turn` closes the page and does it. `closing` hears the same
+ * `canTurn` says whether the note can be given a checkbox here, and `turn` does it, putting its task's page in place of
+ * this one; a page opened by `swap` shows at once in place of a task's page, and `swap` in `onClose` says this one is
+ * giving way to one. `closing` hears the same
  * as `onClose`, as the page starts closing rather than once it has gone. `onClose` hears
  * whether the note exists (`saved`), whether this editor changed it (`edited`), and whether it should now be deleted
  * (`remove`): it was emptied, or Delete was pressed. `card` finds the note's card on the board, which the page grows
  * out of and shrinks back into. `place` fits the page to the screen once it shows. A saved note's page names its list
- * in a button that opens the lists it can go to, from `listGroups`, and `move` takes it to the one chosen. In a task
- * list it becomes a task, which this page can't show, so the page closes.
+ * in a button that opens the lists it can go to, from `listGroups`, and `move` takes it to the one chosen.
  */
 export function showNoteScreen({
-  dialog, categoryName, listName, note, isNew, focusText, save, saveImages, library, saveReminder, pickReminder, canTurn, turn, closing, onClose, card, place, listId, listGroups, move,
+  dialog, categoryName, listName, note, isNew, focusText, save, saveImages, library, saveReminder, pickReminder, canTurn, turn, swap = false, closing, onClose, card, place, listId, listGroups, move,
 }) {
   const movable = !isNew && Boolean(listGroups && move);
   const where = placeHTML(categoryName, listName);
@@ -143,20 +144,26 @@ export function showNoteScreen({
     return true;
   }
 
-  function close({ remove = false } = {}) {
+  function close({ remove = false, swap: swapping = false } = {}) {
     if (closed) return true;
     if (!remove && !flush()) return false;
     const next = fields();
     closed = true;
     events.abort();
-    const result = { saved: Boolean(stored), edited, remove: Boolean(stored) && (remove || empty(next)) };
+    // A page giving way to its task's page keeps the note, emptied or not, and goes at once as that one takes its place.
+    const result = { saved: Boolean(stored), edited, remove: Boolean(stored) && (remove || (!swapping && empty(next))), ...(swapping ? { swap: true } : {}) };
     closing?.(result);
-    // The page goes back into its card as the board shows the note as saved. A note about to be deleted has its own way out.
-    moveCardPage(() => {
+    const finish = () => {
       dialog.close();
       dialog.replaceChildren();
       onClose(result);
-    }, dialog, () => (result.remove ? null : onScreen(card?.())), { closing: true, under: () => card?.() ?? null });
+    };
+    if (swapping) {
+      finish();
+      return true;
+    }
+    // The page goes back into its card as the board shows the note as saved. A note about to be deleted has its own way out.
+    moveCardPage(finish, dialog, () => (result.remove ? null : onScreen(card?.())), { closing: true, under: () => card?.() ?? null });
     return true;
   }
 
@@ -220,7 +227,8 @@ export function showNoteScreen({
   }
 
   // The page shows a frame later, once the card has been captured to open out of. Closed before then, it never shows.
-  moveCardPage(() => {
+  // In place of its task's page it shows at once.
+  const show = () => {
     if (closed) return;
     dialog.showModal();
     place?.();
@@ -229,7 +237,9 @@ export function showNoteScreen({
       details.focus({ preventScroll: true });
       details.setSelectionRange(details.value.length, details.value.length);
     } else /** @type {HTMLElement | null} */ (dialog.querySelector('[data-note-close]'))?.focus({ preventScroll: true });
-  }, onScreen(card?.()), () => dialog, { closing: false, under: () => card?.() ?? null });
+  };
+  if (swap) show();
+  else moveCardPage(show, onScreen(card?.()), () => dialog, { closing: false, under: () => card?.() ?? null });
 
   return { close, save: flush, showReminder };
 }

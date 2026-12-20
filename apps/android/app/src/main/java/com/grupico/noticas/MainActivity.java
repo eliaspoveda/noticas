@@ -3220,17 +3220,17 @@ public final class MainActivity extends Activity
 
     @Override
     public void dispatch(JSONObject action) {
-        dispatch(action, null, null);
+        dispatch(action, null, null, null);
     }
 
     @Override
     public void addItem(JSONObject add, List<ImageShrinker.Shrunk> images) {
-        dispatch(add, images, null);
+        dispatch(add, images, null, null);
     }
 
     @Override
     public void removeImage(JSONObject action, Consumer<JSONArray> onRestored) {
-        dispatch(action, null, onRestored);
+        dispatch(action, null, onRestored, null);
     }
 
     // Keeps new pictures on this device and names them in the action that adds their item. Returns how many couldn't be.
@@ -3247,7 +3247,8 @@ public final class MainActivity extends Activity
         return images.size() - refs.length();
     }
 
-    private void dispatch(JSONObject action, List<ImageShrinker.Shrunk> newImages, Consumer<JSONArray> onImageRestored) {
+    // {@code then}, which may be null, runs once the change is on the board.
+    private void dispatch(JSONObject action, List<ImageShrinker.Shrunk> newImages, Consumer<JSONArray> onImageRestored, Runnable then) {
         playActionSound(action);
         requestNotificationsForReminder(action);
         Runnable toast = undoToastFor(action, onImageRestored);
@@ -3259,6 +3260,7 @@ public final class MainActivity extends Activity
             JSONObject obj = coreResult(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
             mainHandler.post(() -> {
                 applyCoreResponse(obj);
+                if (then != null) then.run();
                 if (lost > 0 && obj != null && obj.optBoolean("ok") && toasts != null) {
                     toasts.showError(lost == 1 ? "An image couldn’t be saved." : lost + " images couldn’t be saved.");
                 }
@@ -3428,7 +3430,7 @@ public final class MainActivity extends Activity
                     List<JSONObject> restore = kindRestore(item, in[0], toNote);
                     String name = TaskOrder.itemName(item);
                     String message = (toNote ? "Checkbox removed from “" : "Checkbox added to “") + name + "”.";
-                    return () -> toasts.showUndo(message, () -> undoWithAll(restore));
+                    return () -> toasts.showUndo(message, () -> undoKind(id, restore));
                 }
                 default:
                     return null;
@@ -3491,31 +3493,52 @@ public final class MainActivity extends Activity
     }
 
     private void undoWithAll(List<JSONObject> restore) {
+        undoWithAll(restore, null);
+    }
+
+    // {@code then}, which may be null, runs once the last change is on the board.
+    private void undoWithAll(List<JSONObject> restore, Runnable then) {
         if (restore.isEmpty()) return;
-        undoWith(restore.get(0));
+        undoWith(restore.get(0), restore.size() == 1 ? then : null);
         // In order, after the first: the core takes changes one at a time, in the order they are sent.
-        for (int i = 1; i < restore.size(); i++) dispatchQuietly(restore.get(i));
+        for (int i = 1; i < restore.size(); i++) dispatchQuietly(restore.get(i), i == restore.size() - 1 ? then : null);
+    }
+
+    // Undo of a turn puts the item back as it was, and an open page of it back to its old kind's page (app.js undoConversion).
+    private void undoKind(String id, List<JSONObject> restore) {
+        Dialog page = UiStyle.openPageOf(id);
+        Runnable flush = page != null ? openDialogs.get(page) : null;
+        if (flush != null) flush.run();
+        undoWithAll(restore, page == null ? null : () -> swapPage(id, page));
+    }
+
+    // Shows the page of the kind an item has become in place of its other page, which goes at once underneath it.
+    private void swapPage(String taskId, Dialog page) {
+        UiStyle.passPageOn(page);
+        openTaskById(taskId);
+        UiStyle.dismissAtOnce(page);
+        showToastsOverPage();
     }
 
     @Override
-    public void turnItemInto(String taskId, String kind, java.util.function.Consumer<Runnable> close) {
+    public void turnItemInto(String taskId, String kind, Dialog page, Runnable stop) {
         // Once the edits the screen has just saved are on the board, so the question and Undo see them.
-        ioPool.execute(() -> mainHandler.post(() -> turnItemIntoNow(taskId, kind, close)));
+        ioPool.execute(() -> mainHandler.post(() -> turnItemIntoNow(taskId, kind, page, stop)));
     }
 
-    private void turnItemIntoNow(String taskId, String kind, java.util.function.Consumer<Runnable> close) {
+    private void turnItemIntoNow(String taskId, String kind, Dialog page, Runnable stop) {
         JSONObject item = findTaskObj(taskId, null);
         if (item == null) return;
         boolean toNote = "note".equals(kind);
-        // The page closes into its card first, and the card then changes form where it is, with Undo, as on the web.
-        Runnable turnCard = () -> {
-            try {
-                dispatch(new JSONObject().put("type", "task.kind").put("id", taskId).put("kind", toNote ? "note" : "task"));
-            } catch (JSONException ignored) {}
-        };
+        // The card changes form where it is, with Undo, and the other kind's page takes the place of this one, as on the web.
         Runnable turn = () -> {
-            if (close != null) close.accept(turnCard);
-            else turnCard.run();
+            try {
+                dispatch(new JSONObject().put("type", "task.kind").put("id", taskId).put("kind", toNote ? "note" : "task"),
+                        null, null, page == null ? null : () -> {
+                            if (stop != null) stop.run();
+                            swapPage(taskId, page);
+                        });
+            } catch (JSONException ignored) {}
         };
         // A task's subtasks don't stay with a note, so turning one that has some asks first
         // (app.js turnItemKind, text.js removeCheckboxBody).

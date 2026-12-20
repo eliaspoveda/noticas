@@ -580,7 +580,27 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         title.setTextColor(palette.foreground);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
-        titleRow.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final int menuSize = UiStyle.dp(ctx, 44);
+        LinearLayout titleGroup = new LinearLayout(ctx) {
+            @Override protected void onMeasure(int wSpec, int hSpec) {
+                int maxW = MeasureSpec.getSize(wSpec);
+                if (maxW > menuSize) title.setMaxWidth(maxW - menuSize);
+                super.onMeasure(wSpec, hSpec);
+            }
+        };
+        titleGroup.setOrientation(LinearLayout.HORIZONTAL);
+        titleGroup.setGravity(Gravity.CENTER_VERTICAL);
+        titleGroup.addView(title, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        NoticasIcons.IconView menu = new NoticasIcons.IconView(ctx, "dots-vertical", 20f, palette.quietIcon);
+        menu.setContentDescription("List options");
+        menu.setOnClickListener(v -> {
+            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            listener.onListMenu(v, listId, listName, isShared);
+        });
+        titleGroup.addView(menu, new LinearLayout.LayoutParams(menuSize, menuSize));
+        titleRow.addView(titleGroup, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         if (isShared && !inSharedCategory) {
             NoticasIcons.IconView people = new NoticasIcons.IconView(ctx, "people", 16f, palette.muted);
@@ -592,14 +612,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             plp.leftMargin = UiStyle.dp(ctx, 4);
             titleRow.addView(people, plp);
         }
-
-        NoticasIcons.IconView menu = new NoticasIcons.IconView(ctx, "dots-vertical", 20f, palette.quietIcon);
-        menu.setContentDescription("List options");
-        menu.setOnClickListener(v -> {
-            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            listener.onListMenu(v, listId, listName, isShared);
-        });
-        titleRow.addView(menu, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
         head.addView(titleRow);
 
         // Tablet Add button (.task-add-button, a sharp 44dp --surface card as wide as the cards below it)
@@ -617,7 +629,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         LinearLayout button = new LinearLayout(ctx);
         button.setOrientation(LinearLayout.HORIZONTAL);
         button.setGravity(Gravity.CENTER_VERTICAL);
-        button.setBackgroundColor(palette.surface);
+        button.setBackgroundColor(palette.surfaceQuiet);
         button.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 12), 0);
         button.setMinimumHeight(UiStyle.dp(ctx, 44));
         button.setContentDescription("Add task or note");
@@ -1666,7 +1678,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 mh.more.setText(row.title);
                 mh.more.setTypeface(fonts.regular);
                 mh.more.setTextColor(palette.muted);
-                mh.more.setBackgroundColor(palette.surface);
+                mh.more.setBackgroundColor(palette.surfaceQuiet);
                 mh.more.setOnClickListener(v -> {
                     completedShown.put(row.listId, row.completedCount + COMPLETED_BATCH);
                     rebuild();
@@ -1678,7 +1690,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
         private void bindTaskRow(Context ctx, TaskRowHolder h, Row row) {
             LinearLayout slice = h.slice;
-            slice.setBackgroundColor(palette.surface);
+            slice.setBackgroundColor(row.done ? palette.surfaceQuiet : palette.surface);
             int padTop = UiStyle.dp(ctx, row.firstInGroup ? 10 : (row.isSubtask ? 0 : 2));
             int padBot = UiStyle.dp(ctx, row.lastInGroup ? 10 : (row.isSubtask ? 0 : 2));
             int padStart = UiStyle.dp(ctx, row.isSubtask ? 42 : 4);
@@ -1864,7 +1876,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         }
 
         private void bindCompletedHeader(Context ctx, CompletedHeaderHolder h, Row row) {
-            h.hdr.setBackgroundColor(palette.surface);
+            h.hdr.setBackgroundColor(palette.surfaceQuiet);
             int topMargin = row.topGap ? UiStyle.dp(ctx, 8) : 0;
             if (h.hdrLp.topMargin != topMargin) {
                 h.hdrLp.topMargin = topMargin;

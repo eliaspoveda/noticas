@@ -15,6 +15,7 @@ public final class ThemePalette {
     public final boolean dark;
     public final int background;      // --paper / --panel / --theme-background
     public final int surface;         // --surface / --theme-dark-background
+    public final int surfaceQuiet;    // --surface-quiet (45% surface over background)
     public final int card;            // --hover / --theme-lighter-background
     public final int selection;       // --selected / --panel-line / --theme-selection
     public final int line;            // --line / --theme-muted
@@ -49,6 +50,7 @@ public final class ThemePalette {
         this.dark = dark;
         this.background = background;
         this.surface = surface;
+        this.surfaceQuiet = mix(surface, background, 45);
         this.card = card;
         this.selection = selection;
         this.line = line;

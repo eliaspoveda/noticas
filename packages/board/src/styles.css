@@ -1574,9 +1574,15 @@ input.list-title-input[type="text"] {
 :where(.menus-on-hover) .list-head>[data-action="list.menu"]:not([aria-expanded="true"]) {
   opacity:0; pointer-events:none
 }
-:where(.menus-on-hover.mouse-hover) .list-head:hover:not(:has(>.task-add-button:hover))>[data-action="list.menu"],
-:where(.menus-on-hover:not(.pointer-focus)) .list-head:focus-within>[data-action="list.menu"] {
+:where(.menus-on-hover.mouse-hover body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
+  .list-head:hover:not(:has(>.task-add-button:hover))>[data-action="list.menu"],
+:where(.menus-on-hover:not(.pointer-focus) body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
+  .list-head:focus-within>[data-action="list.menu"] {
   opacity:1; pointer-events:auto
+}
+:where(body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
+  .list-head>[data-action="list.menu"] {
+  visibility:hidden; opacity:0; transition:none
 }
 .list-head [data-action="list.menu"] svg,.list-navigation>[data-action="list.menu"] svg { transform:rotate(90deg) }
 /* A shared list's people button sits at the end of the header row, as quiet as List options. */

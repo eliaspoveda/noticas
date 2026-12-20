@@ -436,9 +436,9 @@ export function listHTML(list, expanded, emptyHint = '') {
     <header class="list-head">
       <h2><button type="button" class="list-title-drag" data-drag
         aria-label="${e(p.drag(list.name))}" aria-describedby="list-move-help">${e(list.name)}</button></h2>
-      ${button('task.add', t.addItem, 'plus', 'task-add-button', `${attrs} aria-label="${t.addItemLabel}"${unavailable ? ' disabled' : ''}`)}
-      ${sharedButton}
       ${iconButton('list.menu', p.menu(list.name), 'dots', `${attrs} aria-haspopup="menu" aria-expanded="false"`, null)}
+      ${sharedButton}
+      ${button('task.add', t.addItem, 'plus', 'task-add-button', `${attrs} aria-label="${t.addItemLabel}"${unavailable ? ' disabled' : ''}`)}
     </header>
     <div class="list-body">
       <div class="list-scrollbar-track">

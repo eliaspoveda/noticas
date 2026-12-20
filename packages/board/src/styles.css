@@ -101,6 +101,8 @@
   --paper:var(--theme-background);
   --panel:var(--theme-background);
   --surface:var(--theme-dark-background);
+  /* A softer fill for a list's chrome cards (Add and Completed), so active tasks and notes lead. */
+  --surface-quiet:color-mix(in srgb,var(--surface) 45%,var(--paper));
   --hover:var(--theme-lighter-background);
   --control-hover:var(--theme-selection);
   --panel-line:var(--theme-selection);
@@ -1428,7 +1430,7 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
 .empty-list-slot[hidden] { visibility:hidden }
 .list-head {
   --list-head-gap:var(--space-0-5);
-  position:relative; display:flex; align-items:center;
+  position:relative; display:grid; grid-template-columns:minmax(0,max-content) auto minmax(0,1fr) auto; align-items:center;
   /* No space under the title row: the cards' own gap below is all that parts a header from its list. */
   flex-shrink:0; padding:var(--space-2-5) var(--list-inset) 0; column-gap:var(--list-head-gap);
   /* It ends where the cards below it do, beside the scrollbar's gutter (list-scroll.js measures it). */
@@ -1535,9 +1537,11 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
 /* The name starts over the plus on Add and the checkboxes below: past the ring's offset in the circle
    column and the inset of its .84-scaled box (the 1px row border and the letters' ~1px sidebearing cancel out). */
 .list-head h2 {
-  flex:1; min-width:0; margin:0;
+  grid-area:1 / 1; flex:1; min-width:0; margin:0;
+  padding-inline-start:calc(var(--task-circle-size) - var(--task-ring-size,var(--task-circle-size)) * .92);
   font-size:16px; line-height:1.4; font-weight:700
 }
+.list-head:has(.list-title-input) h2 { grid-column:1 / -1 }
 .list-head h2:has(>.list-title-drag) { display:none }
 .list-head:has(.list-title-input) { cursor:default; touch-action:auto }
 input.list-title-input[type="text"] {
@@ -1545,22 +1549,40 @@ input.list-title-input[type="text"] {
   font:inherit; background:transparent; caret-color:var(--ink)
 }
 .list-head>.icon-button {
-  flex:none; height:36px; width:var(--list-action-width); min-width:var(--list-action-width); color:var(--quiet-icon)
+  height:36px; width:var(--list-action-width); min-width:var(--list-action-width); color:var(--quiet-icon)
 }
 .list-head>.icon-button svg { width:20px; height:20px }
 .list-head>.icon-button::after { width:28px; height:28px; margin:auto }
-/* Add sits at the end of the header in the theme's highlight colour so it stands out from the quieter chrome. */
-.list-head>.task-add-button,
-.mouse-hover .list-head>.task-add-button:hover:where(:enabled:not([aria-disabled="true"])) { color:var(--highlight) }
-.list-head>.task-add-button { margin-inline-end:calc(-1 * var(--list-menu-overhang)) }
-.list-head>.task-add-button svg { stroke-width:2.25 }
-.list-head:where(:has(.list-title-input))>.task-add-button { display:none }
+.list-head>.task-add-button {
+  display:grid; grid-template-columns:var(--task-circle-size) 1fr; gap:var(--task-circle-gap);
+  position:relative; isolation:isolate; width:auto; height:auto; min-height:var(--list-add-row-height); outline-offset:-2px;
+  border-radius:var(--board-surface-radius); text-align:start; white-space:nowrap;
+  font-family:var(--font); font-size:var(--task-title-size); line-height:var(--task-title-line-height); font-weight:400
+}
+.list-head>.task-add-button svg {
+  /* Enlarge the path within its viewBox while keeping it just smaller than the completion ring. */
+  justify-self:end; width:var(--task-ring-size,var(--task-circle-size)); height:var(--task-ring-size,var(--task-circle-size)); scale:1.35
+}
+.list-head:where(:has(.list-title-input))>:is(.task-add-button,[data-action="list.menu"]) { display:none }
 .list-head>[data-action="list.menu"] {
-  z-index:1; border-radius:0;
-  margin-inline-start:calc(-1 * var(--list-menu-overhang))
+  grid-area:1 / 2; z-index:1; border-radius:0; color:var(--quiet-icon)
+}
+/* List options sits right beside the title and hides until the title row is hovered or focused while a mouse is in use. */
+:where(.menus-on-hover) .list-head>[data-action="list.menu"] {
+  transition:background var(--duration-fast),box-shadow var(--duration-fast),color var(--duration-fast),opacity var(--hover-highlight-transition)
+}
+:where(.menus-on-hover) .list-head>[data-action="list.menu"]:not([aria-expanded="true"]) {
+  opacity:0; pointer-events:none
+}
+:where(.menus-on-hover.mouse-hover) .list-head:hover:not(:has(>.task-add-button:hover))>[data-action="list.menu"],
+:where(.menus-on-hover:not(.pointer-focus)) .list-head:focus-within>[data-action="list.menu"] {
+  opacity:1; pointer-events:auto
 }
 .list-head [data-action="list.menu"] svg,.list-navigation>[data-action="list.menu"] svg { transform:rotate(90deg) }
-/* A shared list's people button sits before Add, as quiet as List options. */
+/* A shared list's people button sits at the end of the header row, as quiet as List options. */
+.list-head>.list-share-button {
+  grid-area:1 / 4; color:var(--quiet-icon); margin-inline-end:calc(-1 * var(--list-menu-overhang))
+}
 .list-head>.list-share-button svg { width:18px; height:18px }
 .control-tooltip { position:fixed; z-index:var(--layer-tooltip); width:max-content; max-width:min(320px,calc(100vw - 16px)); padding-block:var(--space-3) 0 }
 .control-tooltip.above { padding-block:0 var(--space-3) }
@@ -1742,7 +1764,7 @@ body.category-manager-open #desktop-category-manage,
 /* The Completed section shows while it has completed tasks: cards, or ones a closed section has not drawn. */
 .completed-section-container:not(:has(.completed-section[data-undrawn],.completed-drag-source,.completed-task-list>:is([data-task]:not([hidden]),.task-drop-child,.task-reopening))),
 .task[hidden] { display:none }
-.completed-section-container { display:grid; grid-template-rows:minmax(0,1fr); background:var(--surface) }
+.completed-section-container { display:grid; grid-template-rows:minmax(0,1fr); background:var(--surface-quiet) }
 .completed-section-container.is-moving { overflow:clip }
 .task-list:has(>:is([data-task]:not([hidden]),[data-held-task],.task-draft,.task-drop-child)) + .completed-section-container { margin-top:var(--space-2) }
 .completed-toggle {
@@ -3476,7 +3498,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
      over Add or the menu, which light up themselves and don't move it. */
   :root:not([data-platform="android"]) .list-head { isolation:isolate }
   :root:not([data-platform="android"]) .list-head::before {
-    content:''; position:absolute; inset:var(--space-2-5) 0 0; z-index:-1; pointer-events:none;
+    content:''; position:absolute; grid-row:1 / 2; inset:0; z-index:-1; pointer-events:none;
     background:var(--hover-highlight); opacity:0; transition:opacity var(--hover-highlight-transition)
   }
   :root:not([data-platform="android"]).mouse-hover
@@ -3497,9 +3519,16 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .board { --board-side-padding:var(--board-gutter) }
 }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) {
-  /* On wider screens, Android tablets included, each list names itself in its header, with Add beside List options
-     so no vertical space is spent on a separate Add row. */
+  /* On wider screens, Android tablets included, each list names itself in its header, and Add
+     is a compact labelled row under the name, as wide as the cards below it. */
   .list-head h2:has(>.list-title-drag) { display:block }
+  .list-head>.task-add-button {
+    grid-area:2 / 1 / auto / -1;
+    margin-inline:calc(-1 * var(--list-inset)); padding-inline:calc(var(--list-inset) + 1px);
+    background:var(--surface-quiet); color:var(--quiet-icon)
+  }
+  .list-head>.task-add-button:focus-visible,.mouse-hover .list-head>.task-add-button:hover { color:var(--highlight) }
+  .list-head>.task-add-button::after { inset:0; block-size:auto; margin:0 }
 }
 /* The List width setting (list-width.js); phones always show one full-width list, so they skip it. */
 @media (min-width:721px) {
@@ -4269,10 +4298,10 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
     /* On the root, not the sidebar, so a dragged category tab, which floats outside it, keeps its icon column. */
     --sidebar-control-size:40px;
   }
-  /* With a mouse, a list's Add row is as tall as the sidebar's rows, so the first category matches it beside it;
+  /* With a mouse, a list's Add row is a compact 36px so it keeps the full-width target while giving more room to tasks;
      a touch screen keeps the finger's 44px. */
   @media (hover:hover) and (pointer:fine) and (not (any-pointer:coarse)) {
-    :root:not([data-platform="android"]) { --list-add-row-height:var(--sidebar-control-size) }
+    :root:not([data-platform="android"]) { --list-add-row-height:36px }
   }
   /* Only the board: the sign-in, startup and recovery pages stay a column. */
   :root:not([data-platform="android"]) main:not(.signin-page,.app-status) {

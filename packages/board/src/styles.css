@@ -903,7 +903,7 @@ a { color:inherit; text-underline-offset:3px }
 .mouse-hover .credential-forgot:hover { color:var(--ink) }
 .delete-account-export { display:inline; padding:0; color:var(--accent-text); text-decoration:underline; text-underline-offset:3px }
 .icon-button { width:var(--control-md); min-width:var(--control-md); height:var(--control-md); border-radius:0; color:var(--muted) }
-.mouse-hover :is(.icon-button,.task-add-button):hover:where(:enabled:not([aria-disabled="true"])),
+.mouse-hover .icon-button:hover:where(:enabled:not([aria-disabled="true"])),
 .mouse-hover [data-action="search.clear-recent"]:enabled:hover {
   color:var(--ink)
 }
@@ -1428,7 +1428,7 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
 .empty-list-slot[hidden] { visibility:hidden }
 .list-head {
   --list-head-gap:var(--space-0-5);
-  position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
+  position:relative; display:flex; align-items:center;
   /* No space under the title row: the cards' own gap below is all that parts a header from its list. */
   flex-shrink:0; padding:var(--space-2-5) var(--list-inset) 0; column-gap:var(--list-head-gap);
   /* It ends where the cards below it do, beside the scrollbar's gutter (list-scroll.js measures it). */
@@ -1536,7 +1536,6 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
    column and the inset of its .84-scaled box (the 1px row border and the letters' ~1px sidebearing cancel out). */
 .list-head h2 {
   flex:1; min-width:0; margin:0;
-  padding-inline-start:calc(var(--task-circle-size) - var(--task-ring-size,var(--task-circle-size)) * .92);
   font-size:16px; line-height:1.4; font-weight:700
 }
 .list-head h2:has(>.list-title-drag) { display:none }
@@ -1545,37 +1544,24 @@ input.list-title-input[type="text"] {
   min-height:var(--control-md); border:1px solid transparent; border-inline:0; border-radius:0; padding:var(--space-1) 0;
   font:inherit; background:transparent; caret-color:var(--ink)
 }
-.list-head>:is(.icon-button,.task-add-button) {
-  height:36px; width:var(--list-action-width); min-width:var(--list-action-width); color:var(--subtle)
+.list-head>.icon-button {
+  flex:none; height:36px; width:var(--list-action-width); min-width:var(--list-action-width); color:var(--quiet-icon)
 }
 .list-head>.icon-button svg { width:20px; height:20px }
-.list-head>.task-add-button {
-  --task-add-menu-space:calc(var(--list-action-width) + var(--list-head-gap) + var(--list-inset) - var(--task-highlight-inset));
-  grid-area:1 / 1; display:grid; grid-template-columns:var(--task-circle-size) 1fr; gap:var(--task-circle-gap);
-  position:relative; isolation:isolate; width:auto; min-height:var(--list-add-row-height); outline-offset:-2px;
-  margin-inline-start:calc(var(--task-highlight-inset) - var(--list-inset));
-  padding:0 calc(var(--list-inset) - var(--task-highlight-inset) + 1px);
-  border-radius:var(--board-surface-radius); text-align:start; white-space:nowrap
-}
-.list-head>.task-add-button svg {
-  /* Enlarge the path within its viewBox while keeping it just smaller than the completion ring. */
-  justify-self:end; width:var(--task-ring-size,var(--task-circle-size)); height:var(--task-ring-size,var(--task-circle-size)); scale:1.35
-}
+.list-head>.icon-button::after { width:28px; height:28px; margin:auto }
+/* Add sits at the end of the header in the theme's highlight colour so it stands out from the quieter chrome. */
+.list-head>.task-add-button,
+.mouse-hover .list-head>.task-add-button:hover:where(:enabled:not([aria-disabled="true"])) { color:var(--highlight) }
+.list-head>.task-add-button { margin-inline-end:calc(-1 * var(--list-menu-overhang)) }
+.list-head>.task-add-button svg { stroke-width:2.25 }
 .list-head:where(:has(.list-title-input))>.task-add-button { display:none }
 .list-head>[data-action="list.menu"] {
-  grid-area:1 / 2; z-index:1; border-radius:0;
-  margin-inline-end:calc(-1 * var(--list-menu-overhang))
+  z-index:1; border-radius:0;
+  margin-inline-start:calc(-1 * var(--list-menu-overhang))
 }
-.list-head>:is([data-action="list.menu"],.list-share-button)::after { width:28px; height:28px; margin:auto }
 .list-head [data-action="list.menu"] svg,.list-navigation>[data-action="list.menu"] svg { transform:rotate(90deg) }
-/* List options is a quiet icon, so the list's name leads its header; it never hides, as it is where a list is renamed,
-   sorted and deleted. Its own hover and its open state still light it fully. */
-.list-head>[data-action="list.menu"] { color:var(--quiet-icon) }
-/* A shared list's people button sits just before List options, as quiet as it is. */
-.list-head:has(>.list-share-button) { grid-template-columns:minmax(0,1fr) auto auto }
-.list-head>.list-share-button { grid-area:1 / 2; color:var(--quiet-icon) }
+/* A shared list's people button sits before Add, as quiet as List options. */
 .list-head>.list-share-button svg { width:18px; height:18px }
-.list-head:has(>.list-share-button)>[data-action="list.menu"] { grid-area:1 / 3 }
 .control-tooltip { position:fixed; z-index:var(--layer-tooltip); width:max-content; max-width:min(320px,calc(100vw - 16px)); padding-block:var(--space-3) 0 }
 .control-tooltip.above { padding-block:0 var(--space-3) }
 .control-tooltip.beside { padding:0 0 0 var(--space-3) }
@@ -1615,12 +1601,15 @@ input.list-title-input[type="text"] {
   transition:grid-template-rows var(--duration-medium) var(--ease),opacity var(--duration-fast) ease
 }
 .task-draft[inert] { grid-template-rows:minmax(0,0fr); opacity:0 }
-.task-draft>.task { align-self:start; grid-template-columns:minmax(0,1fr); --task-row-padding:var(--space-3) }
+.task-draft>.task {
+  align-self:start; grid-template-columns:minmax(0,1fr);
+  --task-row-padding:var(--space-4); padding-block-end:calc(var(--task-row-padding) - 7px)
+}
 .task-draft-title {
   display:grid; grid-template-columns:var(--task-circle-size) minmax(0,1fr); column-gap:var(--task-circle-gap)
 }
 /* Give an edited item's title, description and tools room to breathe so each row and icon is easy to target. */
-.task.task-editing p.task-field { margin-block-start:var(--space-3) }
+.task.task-editing p.task-field { margin-block-start:var(--space-4) }
 /* A new task's highlight reaches up to its card's top edge when first, and down to its bottom edge when last.
    The draft clips its task while it opens and closes, letting only the active edge reach show past it. */
 .task-list>.task-draft:is(:not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*)),:not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden])))) {
@@ -1675,14 +1664,6 @@ body.category-manager-open #desktop-category-manage,
 .category-actions>[data-action="search"]:is(:active,[aria-expanded="true"]) {
   --hover-highlight:var(--hover); --hover-highlight-opacity:1; color:var(--ink)
 }
-.list-head>.task-add-button::after {
-  --task-add-highlight-outset:calc(var(--task-highlight-inset) + var(--task-add-border-width,0px));
-  block-size:calc(var(--task-title-line-height) + 2 * var(--task-highlight-block-padding));
-  margin-block:auto; border-radius:0;
-  inset-inline:calc(-1 * var(--task-add-highlight-outset))
-    calc(-1 * (var(--task-add-menu-space) + var(--task-add-highlight-outset)))
-}
-.mouse-hover .list-head>.task-add-button:hover { color:var(--highlight) }
 .completed-toggle::after,.search-history-row::after { border-radius:0 }
 :where(.primary-button,.secondary-button,.danger-button)::after { inset:0 }
 .board-navigation>.icon-button::after {
@@ -1755,7 +1736,7 @@ body.category-manager-open #desktop-category-manage,
   .board :is(.completed-toggle,.list-head>.task-add-button)::after {
   visibility:hidden
 }
-:where(body.has-category-tab-drag-ghost) .board .list-head>:is(.icon-button,.task-add-button):hover {
+:where(body.has-category-tab-drag-ghost) .board .list-head>.icon-button:hover {
   background:none; color:var(--subtle); transition:none
 }
 /* The Completed section shows while it has completed tasks: cards, or ones a closed section has not drawn. */
@@ -2224,9 +2205,11 @@ body.category-manager-open #desktop-category-manage,
 @starting-style {
   .task-inline-subtasks:not([inert]) { grid-template-rows:0fr; opacity:0 }
 }
-.task.task-subtask-editor { min-height:0; padding-block:0 var(--space-2); border-block:0 }
+.task.task-editing:has(+.task[data-parent-task],+.task-inline-subtasks:not([inert])) { padding-block-end:var(--space-1) }
+.task.task-subtask-editor { min-height:0; padding-block:0 var(--space-3); border-block:0 }
 .task-subtask-editor>:is(.task-text,.task-done-subtasks) { grid-column:2 }
 .task-subtask-prompt {
+  --task-row-padding:var(--space-1);
   margin-inline-start:calc(var(--task-child-indent) - var(--task-circle-size) - var(--task-circle-gap));
   padding-inline:0; border-inline:0;
   color:var(--ink); font-size:var(--task-title-size); line-height:var(--task-title-line-height)
@@ -2292,12 +2275,10 @@ body.category-manager-open #desktop-category-manage,
 .note-editing h3.task-field>textarea::placeholder { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--quiet-icon)) }
 .task h3.task-field>.task-input-hint { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--muted)) }
 .task p.task-field>.task-inline-input::placeholder { color:var(--quiet-icon); opacity:1 }
-.task-text,#task-screen textarea,.list-head>.task-add-button { font-family:var(--font) }
-:is(.task h3,.list-head>.task-add-button) {
+.task-text,#task-screen textarea { font-family:var(--font) }
+.task h3 {
   font-size:var(--task-title-size); line-height:var(--task-title-line-height); font-weight:400; color:var(--ink)
 }
-/* Add carries the highlight colour, usually the accent that outlines floating menus, so it stands out from the tasks below. */
-.list-head>.task-add-button { color:var(--highlight) }
 .task h3 { margin:0; white-space:pre-wrap }
 .task p { font-size:var(--task-detail-size); color:var(--task-detail-ink); line-height:var(--task-detail-line-height); white-space:pre-wrap; margin:var(--task-detail-spacing) 0 0 }
 /* An address that doesn't fit beside the text before it moves to the next line whole, its icon with it, and breaks
@@ -3495,7 +3476,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
      over Add or the menu, which light up themselves and don't move it. */
   :root:not([data-platform="android"]) .list-head { isolation:isolate }
   :root:not([data-platform="android"]) .list-head::before {
-    content:''; position:absolute; grid-row:1 / 2; inset:0; z-index:-1; pointer-events:none;
+    content:''; position:absolute; inset:var(--space-2-5) 0 0; z-index:-1; pointer-events:none;
     background:var(--hover-highlight); opacity:0; transition:opacity var(--hover-highlight-transition)
   }
   :root:not([data-platform="android"]).mouse-hover
@@ -3516,22 +3497,9 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .board { --board-side-padding:var(--board-gutter) }
 }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) {
-  /* On wider screens, Android tablets included, each list names itself in its header, and Add
-     is a labelled row of its own under the name, so new users read what it does instead of guessing at a plus.
-     It is a card of its own, as wide as the cards below it, so even an empty list stands on the page as a column.
-     It sits right under the name's row, whose own height still parts them a little more than the cards are parted,
-     so the name reads as the heading of all of them while as much of the list as possible stays in view. */
+  /* On wider screens, Android tablets included, each list names itself in its header, with Add beside List options
+     so no vertical space is spent on a separate Add row. */
   .list-head h2:has(>.list-title-drag) { display:block }
-  .list-head>.task-add-button {
-    display:grid; grid-area:2 / 1 / auto / -1;
-    margin-inline:calc(-1 * var(--list-inset)); padding-inline:calc(var(--list-inset) + 1px);
-    background:var(--surface)
-  }
-  /* Its label and plus are as quiet as List options beside the name, so the tasks below lead the list; the card
-     keeps its colour, and hovering or focusing it lights the label in the highlight colour. */
-  .list-head>.task-add-button { color:var(--quiet-icon) }
-  .list-head>.task-add-button:focus-visible,.mouse-hover .list-head>.task-add-button:hover { color:var(--highlight) }
-  .list-head>.task-add-button::after { inset:0; block-size:auto; margin:0 }
 }
 /* The List width setting (list-width.js); phones always show one full-width list, so they skip it. */
 @media (min-width:721px) {
@@ -3980,7 +3948,6 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 @media(forced-colors:active) {
   :root { --search-target-cue-fill:transparent }
   button,.list,dialog,.toast,.category-actions .search-panel { border:1px solid ButtonText }
-  .list-head>.task-add-button { --task-add-border-width:1px }
   #active-category,.category-tab.drag-ghost { border:0 }
   .settings-switch::before { border:1px solid ButtonText }
   .settings-toggle input:checked+.settings-switch { border-color:Highlight }
@@ -4623,7 +4590,7 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 /* A task or note being edited on the board has a row of its tools under its text and pictures, as icons: its checkbox, Add
    image, and Add reminder, whose date shows beside the bell once one is set. Like Add description they are prompts, so they take the
    quiet colour of New category until pointed at, and a set reminder's date reads as the description does. The icons line up with the text above them, their 32px press reaching a little past it. */
-.task-edit-tools { --tool-pad:7px; display:flex; align-items:center; gap:var(--space-2); min-width:0; margin-block-start:var(--space-3) }
+.task-edit-tools { --tool-pad:7px; display:flex; align-items:center; gap:var(--space-2); min-width:0; margin-block-start:calc(var(--space-4) - var(--tool-pad)) }
 .task-edit-tools>:is(.image-field-add,.checkbox-tool),.task-edit-tools .task-inline-reminder {
   width:auto; min-width:var(--control-sm); height:var(--control-sm); min-height:0; margin:0; padding:0 var(--tool-pad); border-radius:0;
   color:var(--quiet-icon); justify-content:center

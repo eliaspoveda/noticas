@@ -3830,8 +3830,8 @@ function followOpeningDraft(draft, card, open) {
   };
   requestAnimationFrame(follow);
 }
-// A new task or note, typed into a draft in the list. It starts with a checkbox or without one, as the item last added,
-// and a button shows or hides it: with one it is a task, without one a note.
+// A new task or note, typed into a draft in the list. It starts with a checkbox or without one, as the item last added
+// to this list, and a button shows or hides it: with one it is a task, without one a note.
 // `after` is the task Enter just saved: the next one opens below it, so a run of tasks reads top to bottom, as typed,
 // at the top of the list. A sorted list places each task by its order instead, so its new task opens at the top.
 function addTask(listId, { after = '' } = {}) {
@@ -3861,7 +3861,7 @@ function addTask(listId, { after = '' } = {}) {
   const imageError = draft.querySelector('.image-field-error');
   const checkboxTool = draft.querySelector('.checkbox-tool');
   const tools = draft.querySelector('.task-edit-tools');
-  let noteDraft = !after && lastKind(ADD_KIND) === 'note';
+  let noteDraft = !after && lastKind(addKindKey(listId)) === 'note';
   let reminder = null;
   // Images picked for the new task are kept on this device and saved with it.
   let pictures = [];
@@ -3887,7 +3887,7 @@ function addTask(listId, { after = '' } = {}) {
     const added = noteDraft ? { kind, title, details } : { title, details };
     if (!dispatch({ type: 'task.add', categoryId, listId, id, ...added, ...(at ? { reminder: at } : {}), ...(pictures.length ? { images: pictures } : {}), ...placement() },
       { render: false, message: noteDraft ? t.noteAdded : 'Task added.' })) return false;
-    rememberKind(ADD_KIND, kind);
+    rememberKind(addKindKey(listId), kind);
     return true;
   }
   // The draft was saved while something kept it open, and may have been typed in since.
@@ -5109,12 +5109,12 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
   let list = category?.lists.find(list => list.id === requestedListId) ?? (prefill ? category?.lists[0] : undefined);
   // With no list yet, a shared task offers a default one that is only created when the task is saved.
   let pendingList = null;
-  // A new item starts as the kind last added, or last shared. A saved note opens on its own page instead.
-  const noteDraft = isNew && (prefill ? prefill.kind : lastKind(ADD_KIND)) === 'note';
   if (card && isNote(list?.tasks.find(item => item.id === card.dataset.task))) return false;
   if (!list && prefill) list = pendingList = { id: uid(), name: t.defaultList, tasks: [] };
   if (!list) return false;
   const listId = list.id;
+  // A new item starts as the kind last added to this list, or last shared. A saved note opens on its own page instead.
+  const noteDraft = isNew && (prefill ? prefill.kind : lastKind(addKindKey(listId))) === 'note';
   // The sheet offers every list.
   const task = isNew ? { id: uid(), title: prefill?.title ?? '', details: prefill?.details ?? '' }
     : list.tasks.find(item => item.id === card.dataset.task);
@@ -5141,7 +5141,9 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
     // A task can be added or moved to a list in another category; its sheet lists every category in the workspace's order.
     listGroups: !pendingList ? destinationListGroups(categoryId, activeListId)
       .map(({ id, name, lists }) => ({ id, name, lists })) : null,
-    reminderHint: reminderHint(), onReminderSet: reminderSaved, note: noteDraft, canTurn: () => canTurnOnScreen(taskId), turn: () => turnOpenItem(taskId), swap, library: images, addImages: prefill?.images,
+    reminderHint: reminderHint(), onReminderSet: reminderSaved, note: noteDraft,
+    defaultNoteForList: isNew && !prefill ? id => lastKind(addKindKey(id)) === 'note' : null,
+    canTurn: () => canTurnOnScreen(taskId), turn: () => turnOpenItem(taskId), swap, library: images, addImages: prefill?.images,
     card: () => (categoryId === state.selectedId ? app.querySelector(`[data-task="${CSS.escape(taskId)}"]`) : null),
     place: () => positionFullScreenDialog(taskScreen),
     create: isNew && ((destination, fields) => {
@@ -5153,7 +5155,7 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
       addedNote = asNote;
       if (!dispatch({ type: 'task.add', categoryId, listId: destination.id, id, ...added },
         { render: false, message: asNote ? t.noteAdded : 'Task added.' })) return false;
-      if (!prefill) rememberKind(ADD_KIND, asNote ? 'note' : 'task');
+      if (!prefill) rememberKind(addKindKey(destination.id), asNote ? 'note' : 'task');
       // What another app sent into a shared list is now everyone's on it.
       if (prefill && destination.sharedId) toasts.show({ message: p.addedToShared(destination.name), wrap: true, timed: true });
       // The sound and haptic answer the Save tap at once; waiting for the sheet to slide away and the task to pop
@@ -8623,9 +8625,10 @@ function rememberShareList(listId) {
   try { storage.setItem('noticas.share-lists', JSON.stringify(recent)); } catch { /* Keep the previous order. */ }
   updateShareTargets(state);
 }
-// The kind last saved, which the next new item starts as, on this device. What is shared from other apps keeps its own:
-// saving links as notes says nothing about what is typed here.
-const ADD_KIND = 'noticas.add-kind', SHARE_KIND = 'noticas.share-kind';
+// The kind last saved to each list, which the next new item in that list starts as, on this device. What is shared from
+// other apps keeps its own: saving links as notes says nothing about what is typed here.
+const SHARE_KIND = 'noticas.share-kind';
+const addKindKey = listId => `noticas.add-kind.${listId}`;
 function lastKind(key) {
   try {
     return storage.getItem(key) === 'note' ? 'note' : 'task';

@@ -135,9 +135,13 @@ final class SharedTask {
         prefs(context).edit().putString("lists", a.toString()).apply();
     }
 
-    // The kind last saved, which the next new item starts as (app.js lastKind). What is shared from other apps keeps its
-    // own: saving links as notes says nothing about what is typed here.
-    static final String ADDED_KIND = "addedKind", SHARED_KIND = "kind";
+    // The kind last saved to each list, which the next new item in that list starts as (app.js lastKind). What is
+    // shared from other apps keeps its own: saving links as notes says nothing about what is typed here.
+    static final String SHARED_KIND = "kind";
+
+    static String addedKindKey(String listId) {
+        return "addedKind." + listId;
+    }
 
     static boolean lastKindIsNote(Context context, String key) {
         return "note".equals(prefs(context).getString(key, "task"));

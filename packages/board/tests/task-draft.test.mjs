@@ -1055,7 +1055,7 @@ test('a note saved from a draft needs no title', async () => {
   } finally { f.cleanup(); }
 });
 
-test('the next draft starts as the kind last saved, not one only switched to', async () => {
+test('the next draft starts as the kind last saved to that list, not one only switched to', async () => {
   const f = await fixture();
   try {
     f.add();
@@ -1067,15 +1067,26 @@ test('the next draft starts as the kind last saved, not one only switched to', a
     f.pickKind(f.list.firstElementChild, 'note');
     f.list.firstElementChild.querySelector('[name="details"]').value = 'A thought';
     f.key(f.list.firstElementChild.querySelector('[name="details"]'), 'Escape');
-    f.add('ideas');
-    const next = f.listFor('ideas').firstElementChild;
-    assert.equal(f.kindOf(next), 'note', 'remembered across lists');
-    assert.equal(f.doc.activeElement, next.querySelector('[name="title"]'), 'a note starts at its title, as a task does');
-    f.pickKind(next, 'task');
-    next.querySelector('[name="title"]').value = 'Back to tasks';
-    f.key(next.querySelector('[name="title"]'), 'Escape');
     f.add();
-    assert.equal(f.kindOf(f.list.firstElementChild), 'task');
+    const again = f.list.firstElementChild;
+    assert.equal(f.kindOf(again), 'note', 'remembered for the same list');
+    assert.equal(f.doc.activeElement, again.querySelector('[name="title"]'), 'a note starts at its title, as a task does');
+    f.key(again.querySelector('[name="title"]'), 'Escape');
+    f.add('ideas');
+    const other = f.listFor('ideas').firstElementChild;
+    assert.equal(f.kindOf(other), 'task', 'another list keeps its own default');
+    f.pickKind(other, 'note');
+    other.querySelector('[name="details"]').value = 'An idea';
+    f.key(other.querySelector('[name="details"]'), 'Escape');
+    f.add();
+    f.pickKind(f.list.firstElementChild, 'task');
+    f.list.firstElementChild.querySelector('[name="title"]').value = 'Back to tasks';
+    f.key(f.list.firstElementChild.querySelector('[name="title"]'), 'Escape');
+    f.add();
+    assert.equal(f.kindOf(f.list.firstElementChild), 'task', 'first list switched back to tasks');
+    f.key(f.list.firstElementChild.querySelector('[name="title"]'), 'Escape');
+    f.add('ideas');
+    assert.equal(f.kindOf(f.listFor('ideas').firstElementChild), 'note', 'second list still remembers notes');
   } finally { f.cleanup(); }
 });
 

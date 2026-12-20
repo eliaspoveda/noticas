@@ -2893,8 +2893,8 @@ public final class MainActivity extends Activity
         JSONObject l = findListObj(listId);
         if (l != null) {
             TaskAndNoteScreens.showNewItemSheet(this, findCategoryNameForList(listId), l,
-                    SharedTask.lastKindIsNote(this, SharedTask.ADDED_KIND), this, null, null, (added, asNote) -> {
-                        if (added != null) SharedTask.rememberKind(this, SharedTask.ADDED_KIND, asNote);
+                    SharedTask.lastKindIsNote(this, SharedTask.addedKindKey(listId)), this, null, null, (added, asNote) -> {
+                        if (added != null) SharedTask.rememberKind(this, SharedTask.addedKindKey(added), asNote);
                     });
         }
     }

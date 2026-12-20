@@ -287,6 +287,7 @@ function createDomDouble() {
     animate() { return { finished: Promise.resolve(), cancel() {} }; }
     focus() { doc.activeElement = this; }
     blur() { if (doc.activeElement === this) doc.activeElement = doc.body; }
+    scrollIntoView() {}
     setSelectionRange() {}
     showModal() { this.open = true; }
     close() { this.open = false; }
@@ -597,5 +598,38 @@ test('a saved task\'s page renames and reorders its existing subtasks, and turns
     // The app puts the note's page in its place; the button itself leaves the page open.
     assert.equal(turned, 1);
     assert.equal(closedWith, null);
+  } finally { dom.cleanup(); }
+});
+
+test('a new-item sheet adopts the chosen list\'s remembered kind until the checkbox is toggled manually', async () => {
+  const dom = createDomDouble();
+  try {
+    const { showTaskScreen } = await import('../src/task-screen.js');
+    const tasksList = { id: 'tasks', name: 'Tasks', tasks: [] };
+    const notesList = { id: 'notes', name: 'Notes', tasks: [] };
+    showTaskScreen({
+      dialog: /** @type {any} */ (dom.dialog), list: tasksList, task: { id: 'draft', title: '', details: '' },
+      lists: [tasksList, notesList], create: () => true, restoreBoard: () => null, onClose() {},
+      dismissOnBackdrop: () => {}, note: false, defaultNoteForList: id => id === 'notes', library: { url: async () => null },
+    });
+    const tool = dom.dialog.querySelector('.checkbox-tool');
+    const trigger = dom.dialog.querySelector('[data-action="task.pick-list"]');
+    const choices = dom.dialog.querySelector('.task-list-choices');
+    const chooseList = id => {
+      trigger.emit('click');
+      choices.emit('click', {
+        target: { closest: selector => (selector === '[data-action="task.choose-list"]' ? { getAttribute: () => id } : null) },
+      });
+    };
+    assert.equal(tool.attributes.get('aria-pressed'), 'true', 'starts as a task in the tasks list');
+    chooseList('notes');
+    assert.equal(tool.attributes.get('aria-pressed'), 'false', 'switches to a note when picking the notes list');
+    chooseList('tasks');
+    assert.equal(tool.attributes.get('aria-pressed'), 'true', 'switches back to a task when picking the tasks list');
+    tool.emit('click');
+    assert.equal(tool.attributes.get('aria-pressed'), 'false', 'manual toggle switches to a note');
+    chooseList('notes');
+    chooseList('tasks');
+    assert.equal(tool.attributes.get('aria-pressed'), 'false', 'manual choice stays when switching lists afterward');
   } finally { dom.cleanup(); }
 });

@@ -139,8 +139,9 @@ final class TaskAndNoteScreens {
 
         final String[] destCatName = {initialCategoryName != null ? initialCategoryName : "Category"};
         final JSONObject[] destList = {initialList};
-        // A list holds tasks and notes alike: the draft stays the kind picked, whichever list it goes to.
+        // A new item starts as the kind last saved to its list; switching lists adopts that list's kind until toggled.
         final boolean[] noteDraft = {note};
+        final boolean[] kindPicked = {false};
         final JSONObject[] draftReminder = {null};
         final List<ImageShrinker.Shrunk> stagedImages = new ArrayList<>();
         final int[] preparing = {0};
@@ -507,6 +508,7 @@ final class TaskAndNoteScreens {
         };
         checkboxBtn.setOnClickListener(v -> {
             noteDraft[0] = !noteDraft[0];
+            kindPicked[0] = true;
             if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             syncMode.run();
         });
@@ -517,6 +519,9 @@ final class TaskAndNoteScreens {
                 (catName, pickedList) -> {
                     destCatName[0] = catName;
                     destList[0] = pickedList;
+                    if (prefill == null && !kindPicked[0]) {
+                        noteDraft[0] = SharedTask.lastKindIsNote(ctx, SharedTask.addedKindKey(pickedList.optString("id")));
+                    }
                     syncMode.run();
                 }));
 

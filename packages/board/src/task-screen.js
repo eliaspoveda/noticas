@@ -18,7 +18,7 @@ import { prefersReducedMotion } from './motion.js';
 
 export function showTaskScreen({
   dialog, list, task, lists, listGroups, create, update, move, restoreBoard, onClose, dismissOnBackdrop,
-  reminderHint = '', onReminderSet, note = false, canTurn = () => false, turn, swap = false, reorderSubtask, dragFeedback, library, addImages = [], card, place,
+  reminderHint = '', onReminderSet, note = false, defaultNoteForList = null, canTurn = () => false, turn, swap = false, reorderSubtask, dragFeedback, library, addImages = [], card, place,
 }) {
   const isDraft = Boolean(create);
   // A new item without a checkbox is a note, whose title may be left empty. `canTurn` says whether a saved task's
@@ -26,6 +26,7 @@ export function showTaskScreen({
   // `swap` takes the place of the other kind's page at once, without growing out of its row. Subtasks are added once
   // a task is saved.
   let noteDraft = isDraft && note;
+  let kindPicked = false;
   // A task can go to a list in any category, so its picker groups every list under its category.
   const groups = listGroups?.length ? listGroups : null;
   const choosable = groups ? groups.flatMap(group => group.lists) : lists;
@@ -574,6 +575,7 @@ export function showTaskScreen({
       return;
     }
     noteDraft = !noteDraft;
+    kindPicked = true;
     if (noteDraft) clearTitleError();
     showKind();
     updateSaveButton();
@@ -622,6 +624,13 @@ export function showTaskScreen({
         showTurnable();
       }
       list = destination;
+      if (isDraft && !persisted() && !kindPicked && defaultNoteForList) {
+        noteDraft = Boolean(defaultNoteForList(destination.id));
+        if (noteDraft) clearTitleError();
+        showKind();
+        updateSaveButton();
+        updateUnloadGuard?.();
+      }
       trigger.querySelector('span').innerHTML = placeOf(list);
       return true;
     },

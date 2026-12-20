@@ -2484,7 +2484,19 @@ function animateCategorySwitch(previousId, nextId, board, listTabs) {
     ? { opacity: [.4, 1], translate: [`${direction * 14}px 0`, '0 0'] }
     : { opacity: [.4, 1] }, timing);
   listTabs?.animate({ opacity: [.4, 1] }, timing);
-  for (const part of document.querySelectorAll('#category-share,#category-heading,#category-menu')) part.animate(motion, timing);
+  const rootClasses = document.documentElement.classList;
+  for (const part of document.querySelectorAll('#category-share,#category-heading,#category-menu')) {
+    if (part.id === 'category-menu' && rootClasses.contains('menus-on-hover') && part.getAttribute('aria-expanded') !== 'true') {
+      const nav = part.closest('.category-navigation');
+      const shown = (rootClasses.contains('mouse-hover') && nav?.matches(':hover'))
+        || (!rootClasses.contains('pointer-focus') && nav?.matches(':focus-within'));
+      if (!shown) {
+        if (slide) part.animate({ transform: motion.transform }, timing);
+        continue;
+      }
+    }
+    part.animate(motion, timing);
+  }
 }
 
 function renderApp(focus = null, { addingList = false, switchingCategory = false, nextListId, listIds } = {}) {

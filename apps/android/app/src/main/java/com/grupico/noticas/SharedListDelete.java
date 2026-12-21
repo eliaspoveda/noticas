@@ -30,12 +30,12 @@ final class SharedListDelete {
     static void leave(Context ctx, SharingDialogs.Host host, String listName, String sharedId) {
         ThemePalette p = host.palette();
         UiStyle.Fonts fonts = new UiStyle.Fonts(host.monoFont());
-        UiStyle.showConfirmDialog(ctx, p, fonts, "Delete “" + listName + "” for you?",
+        UiStyle.showConfirmDialog(ctx, p, fonts, "Leave “" + listName + "”?",
                 "The list goes from your board on all your devices, and nothing of it is kept. Everyone else keeps it. You would need a new invite to get it back.",
-                "Cancel", "Delete for me", true, () -> {
+                "Cancel", "Leave list", true, () -> {
                     try {
                         host.runShareAction(new JSONObject().put("type", "leave_list").put("sharedId", sharedId), r -> {
-                            if (r.optBoolean("ok")) host.notice("List deleted for you. Everyone else still has it.");
+                            if (r.optBoolean("ok")) host.notice("You left the list. Everyone else still has it.");
                             else host.notice(r.optString("error", "Couldn’t reach Noticas. Check your connection and try again."));
                         });
                     } catch (JSONException ignored) {}
@@ -161,7 +161,10 @@ final class SharedListDelete {
         void renderHeirs(JSONArray heirs) {
             body.removeAllViews();
             actions.removeAllViews();
-            text("You shared this list. To delete it for you alone, ask someone on it to take it over. Once they say yes, it goes from your board on all your devices, nothing of it is kept, and it is theirs: everyone else keeps it. Until then it stays yours.", 0);
+            TextView handOverHead = text("Hand over and leave", 0);
+            handOverHead.setTextColor(p.foreground);
+            handOverHead.setTypeface(fonts.semiBold);
+            text("You shared this list. To delete it for you alone, ask someone on it to take it over. Once they say yes, it goes from your board on all your devices, nothing of it is kept, and it is theirs: everyone else keeps it. Until then it stays yours.", 4);
             TextView legend = text("Who to ask", 12);
             legend.setTextColor(p.foreground);
             legend.setTypeface(fonts.semiBold);
@@ -195,14 +198,23 @@ final class SharedListDelete {
             LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(.625f)));
             rl.topMargin = dp(12);
             body.addView(rule, rl);
-            text("Or delete it for everyone it is shared with.", 12);
+            TextView delHead = text("Or delete for everyone", 12);
+            delHead.setTextColor(p.foreground);
+            delHead.setTypeface(fonts.semiBold);
+            text("Or delete it for everyone it is shared with.", 4);
 
             LinearLayout first = row(0);
             first.addView(quiet());
             first.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
             first.addView(secondary("Cancel", v -> dialog.dismiss()));
             LinearLayout second = row(8);
-            second.addView(danger("Ask to take over", v -> {
+            Button askBtn = new Button(ctx);
+            askBtn.setText("Ask to take over");
+            UiStyle.stylePrimaryButton(askBtn, ctx, p, fonts);
+            askBtn.setPadding(dp(20), 0, dp(20), 0);
+            askBtn.setMinHeight(dp(43));
+            askBtn.setMinimumHeight(dp(43));
+            askBtn.setOnClickListener(v -> {
                 View picked = group.findViewById(group.getCheckedRadioButtonId());
                 int i = picked != null ? (int) picked.getTag() : 0;
                 try {
@@ -221,7 +233,8 @@ final class SharedListDelete {
                         host.notice("Asked " + names[i] + ". The list stays yours until they say yes.");
                     });
                 } catch (JSONException ignored) {}
-            }));
+            });
+            second.addView(askBtn);
         }
 
         void renderRequest(JSONObject req, long expires) {

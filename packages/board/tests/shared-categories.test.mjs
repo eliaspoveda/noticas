@@ -1106,7 +1106,8 @@ test('the Share category dialog names a list that is too large and says what sha
   const { shareCategoryDialogHTML } = await import('../src/sharing.js');
   const dialog = () => shareCategoryDialogHTML({ category: hers.category('Home'), shared: false, owner: true, people: null, check: hers.shared.categoryShareCheck('home') });
   assert.deepEqual(hers.shared.categoryShareCheck('home'), { tooLarge: [] });
-  assert.match(dialog(), /Repeating reminders in it stop repeating, and its lists can no longer change between tasks and notes\./);
+  assert.match(dialog(), /Repeating reminders in it stop repeating\./);
+  assert.match(dialog(), /Its lists can no longer change between tasks and notes\./);
   assert.doesNotMatch(dialog(), /share-category-too-large|id="share-submit" disabled/);
   // A list of about 400 KiB is too large for a shared list.
   hers.act({ type: 'list.add', categoryId: 'home', name: 'Huge <1>', id: 'huge' });

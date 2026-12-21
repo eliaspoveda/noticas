@@ -279,7 +279,8 @@ final class SharingDialogs {
         }
 
         boolean isOwner = sharedId.isEmpty() || (shared != null && host.accountId().equals(shared.optString("owner")));
-        ShareListDialog.show(ctx, host, listId, listName, sharedId, isOwner);
+        Runnable onLeave = !sharedId.isEmpty() && !isOwner ? () -> SharedListDelete.leave(ctx, host, listName, sharedId) : null;
+        ShareListDialog.show(ctx, host, listId, listName, sharedId, isOwner, onLeave);
     }
 
     static void showCategorySharingDialog(Context ctx, JSONObject catObj, Host host) {
@@ -287,7 +288,8 @@ final class SharingDialogs {
         String sharedCatId = catObj.optString("sharedCategoryId", "");
         JSONObject sc = catObj.optJSONObject("sharedCategory");
         boolean owner = sharedCatId.isEmpty() || (sc != null && host.accountId().equals(sc.optString("owner")));
-        ShareListDialog.showCategory(ctx, host, catObj.optString("id"), catObj.optString("name", "Category"), sharedCatId, owner);
+        Runnable onLeave = !sharedCatId.isEmpty() && !owner ? () -> showSharedCategoryDeleteDialog(ctx, catObj, host, null) : null;
+        ShareListDialog.showCategory(ctx, host, catObj.optString("id"), catObj.optString("name", "Category"), sharedCatId, owner, onLeave);
     }
 
     /** Shows recently deleted lists in a shared category (matching web categoryDeletedHTML / showCategoryDeleted). */
@@ -481,11 +483,11 @@ final class SharingDialogs {
         ThemePalette p = host.palette();
         UiStyle.Fonts fonts = new UiStyle.Fonts(host.monoFont());
 
-        String title = isOwner ? "Delete “" + catName + "” for everyone?" : "Delete “" + catName + "” for me?";
+        String title = isOwner ? "Delete “" + catName + "” for everyone?" : "Leave “" + catName + "”?";
         String msg = isOwner
                 ? "“" + catName + "” and every list in it will be gone for everyone it is shared with, and they keep no copy. For 30 days you can restore it from Recently deleted, as a category of your own."
-                : "“" + catName + "” and its lists will go from your board. Everyone else keeps it.";
-        String actionLabel = isOwner ? "Delete for everyone" : "Delete for me";
+                : "“" + catName + "” and its lists will go from your board. Everyone else still has them, and you can come back only if you are invited again.";
+        String actionLabel = isOwner ? "Delete for everyone" : "Leave category";
 
         UiStyle.showConfirmDialog(ctx, p, fonts, title, msg, "Cancel", actionLabel, true, () -> {
             try {
@@ -498,7 +500,7 @@ final class SharingDialogs {
                     }
                     host.notice(isOwner
                             ? "Category deleted for everyone. You can restore it from Recently deleted."
-                            : "“" + catName + "” removed from your board.");
+                            : "You left the category. Everyone else still has it.");
                     if (onDone != null) onDone.run();
                 });
             } catch (JSONException ignored) {}

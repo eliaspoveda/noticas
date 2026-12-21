@@ -4472,6 +4472,7 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   }
   :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-tab { min-width:0 }
   :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-tab .category-name { opacity:0 }
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-tab .category-shared-badge { display:none }
   :root:not([data-platform="android"]) .category-tab-actions { justify-content:flex-start }
   :root:not([data-platform="android"]) .category-add-row { display:flex; flex:1; min-width:0 }
   :root:not([data-platform="android"]) .category-add-row .category-tab-content { display:grid; justify-content:start }
@@ -4827,14 +4828,31 @@ body.picture-dragging, body.picture-dragging * { cursor:grabbing !important }
 /* Shared lists */
 .share-people { margin:0 0 var(--space-3); padding:0; list-style:none }
 /* The address stays on one line while it fits: what doesn't fit beside it goes to a second line with Remove. */
-.share-person { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:flex-end; gap:var(--space-1) var(--space-3); padding-block:var(--space-2); border-bottom:1px solid var(--line) }
+.share-person { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:var(--space-1) var(--space-2-5); padding-block:var(--space-2); border-bottom:1px solid var(--line) }
 .share-person span { flex:1 0 auto; max-width:100%; overflow-wrap:anywhere }
 .share-person small { flex-shrink:0; margin-left:auto; color:var(--muted) }
+.share-person .share-status {
+  padding:2px var(--space-2); border:1px solid var(--line); border-radius:0;
+  font-size:var(--text-xs); line-height:1.3; color:var(--muted); background:var(--paper)
+}
+.share-person-owner span { font-weight:600 }
 /* Someone with a name: the address they were invited at sits under it. */
 .share-person .share-address { display:block; color:var(--muted); font-size:var(--text-sm) }
 .share-person .text-button { flex-shrink:0; text-decoration:underline }
 .share-invite { display:grid; gap:var(--space-2); margin-bottom:var(--space-3) }
 .share-invite input { width:100% }
+.share-invite-row { display:flex; align-items:stretch; gap:var(--space-2) }
+.share-invite-row input { flex:1 1 auto; min-width:0 }
+.share-invite-row button { flex:none; white-space:nowrap }
+.share-caveat {
+  margin:0 0 var(--space-3); padding:var(--space-2-5) var(--space-3);
+  border:1px solid var(--line); background:var(--paper); color:var(--ink); font-size:var(--text-sm)
+}
+.share-caveat-title { margin:0 0 var(--space-1); font-weight:600 }
+.share-caveat ul { margin:0; padding-inline-start:1.2em; color:var(--muted) }
+.share-caveat li + li { margin-top:2px }
+.share-option-section + .share-option-section { margin-top:var(--space-3); padding-top:var(--space-3); border-top:1px solid var(--line) }
+.share-option-heading { margin:0 0 var(--space-1); font-weight:600; color:var(--ink) }
 .share-error { margin:var(--space-2) 0 0 }
 .share-notice { margin:var(--space-2) 0 0; font-weight:600 }
 .share-removing-banner:not([hidden]) {
@@ -4852,6 +4870,8 @@ body.picture-dragging, body.picture-dragging * { cursor:grabbing !important }
   .share-person-highlight { animation:opened-blink 480ms steps(1,end) forwards }
 }
 .share-delete { margin-inline-end:auto }
+.category-shared-badge { display:inline-flex; align-items:center; flex:none; margin-inline-start:auto; color:var(--quiet-icon) }
+.category-shared-badge svg { width:14px; height:14px }
 
 /* Archived categories. One shows in the sidebar or the bar only while it is open, at the end, quieter than the rest.
    Its board carries a floating notice that says so, with Unarchive, the last of the notices that take turns. The

@@ -23,7 +23,7 @@ test('lists in a shared category omit the shared icon while individually shared 
   assert.doesNotMatch(catListHtml, /list-share-button/);
 });
 
-test('shared categories show a clickable shared-category indicator below Add list when signed in', () => {
+test('shared categories show a sidebar shared badge when signed in and omit the duplicate board-end button', () => {
   const previousId = account.id;
   account.id = 'owner-1';
   try {
@@ -33,24 +33,15 @@ test('shared categories show a clickable shared-category indicator below Add lis
       sharedCategoryId: 'sc-1',
       lists: [{ id: 'list-1', name: 'Tasks', tasks: [] }],
     };
-    const withListsHtml = categoryPanelHTML(sharedWithLists, new Map());
-    assert.match(
-      withListsHtml,
-      /<div class="board-end-actions">.*?class="board-add-list".*?data-action="category\.share" class="board-shared-category" data-id="cat-shared" aria-haspopup="dialog".*?<\/div>/s,
-    );
-
-    const sharedEmpty = { id: 'cat-empty', name: 'Empty Shared', sharedCategoryId: 'sc-2', lists: [] };
-    const emptyHtml = categoryPanelHTML(sharedEmpty, new Map());
-    assert.match(
-      emptyHtml,
-      /<div class="board-end-empty">.*?class="empty-list-slot".*?data-action="category\.share" class="board-shared-category" data-id="cat-empty" aria-haspopup="dialog".*?<\/div>/s,
-    );
-
     const ownCategory = { id: 'cat-own', name: 'Own', lists: [{ id: 'list-2', name: 'Tasks', tasks: [] }] };
-    assert.doesNotMatch(categoryPanelHTML(ownCategory, new Map()), /board-shared-category/);
+    const ws = workspaceHTML({ categories: [sharedWithLists, ownCategory], selectedId: sharedWithLists.id }, sharedWithLists, new Map());
+    assert.match(ws, /id="category-tab-cat-shared"[\s\S]*?class="category-shared-badge"/);
+    assert.doesNotMatch(ws, /id="category-tab-cat-own"[\s\S]*?class="category-shared-badge"[\s\S]*?<\/button>/);
+    assert.doesNotMatch(categoryPanelHTML(sharedWithLists, new Map()), /board-shared-category/);
 
     account.id = null;
-    assert.doesNotMatch(categoryPanelHTML(sharedWithLists, new Map()), /board-shared-category/);
+    const signedOutWs = workspaceHTML({ categories: [sharedWithLists, ownCategory], selectedId: sharedWithLists.id }, sharedWithLists, new Map());
+    assert.doesNotMatch(signedOutWs, /category-shared-badge/);
   } finally {
     account.id = previousId;
   }

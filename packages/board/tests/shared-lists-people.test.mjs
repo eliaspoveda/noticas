@@ -222,7 +222,7 @@ test('the screens for removing someone and for deleting a list for yourself say 
   // Someone who is already being removed is not offered for removal again.
   assert.deepEqual([...share.matchAll(/data-remove-person="(\w+)"/g)].map(match => match[1]), ['a']);
   assert.match(share, /Being removed…/);
-  assert.match(leave, /Delete for me/);
+  assert.match(leave, /Leave list/);
   assert.match(leave, /Everyone else keeps it/);
   assert.match(remove, /sam@example\.com will lose access to “Groceries”/);
   // Deleting for everyone says the owner can get the list back, unless this device can't read it to keep it.

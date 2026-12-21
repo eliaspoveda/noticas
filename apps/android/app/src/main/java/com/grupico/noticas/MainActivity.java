@@ -984,8 +984,10 @@ public final class MainActivity extends Activity
                 MainActivity.this.runShareAction(action, onResult);
             }
             @Override public void showList(String categoryId, String listId) {
-                activeListByCategory.put(categoryId, listId);
-                uiPrefs.edit().putString("active_list_" + categoryId, listId).apply();
+                if (listId != null && !listId.isEmpty()) {
+                    activeListByCategory.put(categoryId, listId);
+                    uiPrefs.edit().putString("active_list_" + categoryId, listId).apply();
+                }
                 if (board != null && categoryId.equals(board.optString("selectedId"))) {
                     renderBoard();
                 } else {
@@ -1472,17 +1474,6 @@ public final class MainActivity extends Activity
         });
         emptyCategoryView.addView(slot, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(this, 120)));
 
-        if (currentCategory != null && !currentCategory.optString("sharedCategoryId").isEmpty()) {
-            JSONObject sharedCat = currentCategory;
-            Button sharedBtn = new Button(this);
-            sharedBtn.setText("Shared category");
-            UiStyle.styleSecondaryButton(sharedBtn, this, palette, fonts);
-            sharedBtn.setOnClickListener(v -> openCategorySharing(sharedCat));
-            LinearLayout.LayoutParams sblp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            sblp.topMargin = UiStyle.dp(this, 12);
-            emptyCategoryView.addView(sharedBtn, sblp);
-        }
     }
 
 
@@ -2800,7 +2791,10 @@ public final class MainActivity extends Activity
                                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb);
                     }
                 },
-                () -> openListSharing(listId),
+                () -> {
+                    if (!inCat.isEmpty() && currentCategory != null) openCategorySharing(currentCategory);
+                    else openListSharing(listId);
+                },
                 targetCatId -> moveListToCategory(l, curCatId, targetCatId),
                 order -> {
                     try {
@@ -3259,7 +3253,7 @@ public final class MainActivity extends Activity
         boolean archived = ArchivedCategories.isArchived(cat);
         boolean canArchive = !archived && unarchivedCount > 1;
         PopoverMenus.showCategoryOptionsMenu(
-                anchor, cat, canArchive, signedIn, listWidthForCategory(categoryId), palette, fonts,
+                anchor, cat, canArchive, signedIn, accountId, listWidthForCategory(categoryId), palette, fonts,
                 () -> SettingsAndScreens.showCategoryEditorDialog(this, this, cat, null, null),
                 () -> {
                     try {

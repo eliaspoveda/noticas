@@ -56,12 +56,13 @@ function categoryNavigationHTML(state, cat, loading = false) {
     const selected = id === cat?.id;
     const label = e(name);
     const archived = isArchivedCategory(category);
+    const sharedTab = Boolean(account.id && isSharedCategory(category));
     return `<button type="button" id="category-tab-${id}" class="category-tab${archived ? ' category-tab-archived' : ''}" role="tab"
       aria-selected="${selected}" aria-controls="category-panel" aria-haspopup="menu" aria-expanded="false"
       aria-keyshortcuts="Shift+Space Shift+F10 ContextMenu" tabindex="${selected ? 0 : -1}"
       data-action="category.select" data-id="${id}" data-category="${id}"><span class="category-tab-content">
         ${selected ? '<span class="category-tab-indicator" aria-hidden="true"></span>' : ''}
-        ${categoryIconHTML(category)}<span class="category-name" data-label="${label}">${label}</span>${archived ? `<span class="sr-only">, ${t.searchArchived}</span>` : ''}
+        ${categoryIconHTML(category)}<span class="category-name" data-label="${label}">${label}</span>${sharedTab ? `<span class="category-shared-badge" aria-hidden="true">${icon('people')}</span><span class="sr-only">, ${t.sharedCategory}</span>` : ''}${archived ? `<span class="sr-only">, ${t.searchArchived}</span>` : ''}
       </span></button>`;
   }).join('');
   // A row between Search and Settings opens the archived categories and lists, when there are any. It is as quiet as
@@ -471,20 +472,15 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
   const openArchivedList = !isArchivedCategory(cat) && openArchivedListId
     ? lists.find(list => list.id === openArchivedListId && isArchivedList(list)) ?? null : null;
   const hasLists = Boolean(lists.length);
-  const sharedCategoryButton = cat && account.id && isSharedCategory(cat)
-    ? button('category.share', t.sharedCategory, 'people', 'board-shared-category', `data-id="${cat.id}" aria-haspopup="dialog"`)
-    : '';
   let contents;
   if (loading) {
     contents = `<p class="board-loading" role="status">${e(loading)}</p>`;
   } else if (hasLists) {
     contents = lists.map(list => listHTML(list, expandedCompleted.get(list.id) ?? 0, emptyHint)).join('')
-      + `<div class="board-end-actions">${button('list.add', t.addList, 'plus', 'board-add-list')}${sharedCategoryButton}</div>`;
+      + `<div class="board-end-actions">${button('list.add', t.addList, 'plus', 'board-add-list')}</div>`;
   } else if (cat) {
     // Sits where the first list will appear, so the new list lands under the pointer.
-    contents = sharedCategoryButton
-      ? `<div class="board-end-empty">${button('list.add', t.addList, 'plus', 'empty-list-slot')}${sharedCategoryButton}</div>`
-      : button('list.add', t.addList, 'plus', 'empty-list-slot');
+    contents = button('list.add', t.addList, 'plus', 'empty-list-slot');
   } else {
     contents = button('category.add', t.newCategory, 'plus', 'primary-button empty-board-button');
   }

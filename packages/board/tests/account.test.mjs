@@ -157,8 +157,8 @@ test('the sign-out screen warns when changes or pictures on this device have not
   }
 });
 
-test('the board opens Settings with the gear button called Settings, while the user entry in Settings keeps the avatar', async t => {
-  const { account, accountInitial } = await import('../src/account.js');
+test('the board opens Settings with the gear button called Settings, and Settings shows Account with the name or email on the right', async t => {
+  const { account } = await import('../src/account.js');
   const { icon } = await import('../src/icons.js');
   const { workspaceHTML } = await import('../src/view.js');
   const { accountMenuHTML, settingsHTML } = await import('../src/settings.js');
@@ -166,17 +166,23 @@ test('the board opens Settings with the gear button called Settings, while the u
   t.after(() => Object.assign(account, before));
 
   Object.assign(account, {
-    id: owner, email: 'owner@noticas.test', name: 'Pat Smith', initial: accountInitial('Pat Smith', 'owner@noticas.test'),
+    id: owner, email: 'owner@noticas.test', name: 'Pat Smith', initial: 'P',
   });
   const workspace = exampleWorkspace();
   const board = workspaceHTML(workspace, workspace.categories[0], new Map());
   assert.ok(!board.includes('account-avatar'));
   assert.ok(board.includes(`aria-label="Settings" data-tooltip="Settings" aria-haspopup="dialog" aria-controls="editor">${icon('gear')}<span>Settings</span></button>`));
 
-  const settings = settingsHTML({ haptics: false });
-  assert.match(settings, /<div class="settings-page">\s*<section class="settings-actions">\s*<button type="button" class="settings-profile"[\s\S]*?<span class="account-avatar" aria-hidden="true"><span>P<\/span><\/span>\s*<strong>Pat Smith<\/strong>[\s\S]*?data-action="settings\.appearance"/);
-  assert.match(settings, /data-action="category\.manage"[^>]*aria-haspopup="dialog"[^>]*><span>Manage categories<\/span><\/button>/);
+  const settingsWithName = settingsHTML({ haptics: false });
+  assert.ok(!settingsWithName.includes('account-avatar'));
+  assert.match(settingsWithName, /<div class="settings-page">\s*<section class="settings-actions">\s*<button type="button" data-action="account\.menu" aria-haspopup="dialog">\s*<span>Account<\/span><span class="settings-value">Pat Smith<\/span>\s*<\/button>\s*<\/section>[\s\S]*?data-action="settings\.appearance"/);
+  assert.match(settingsWithName, /data-action="category\.manage"[^>]*aria-haspopup="dialog"[^>]*><span>Manage categories<\/span><\/button>/);
 
+  account.name = '';
+  const settingsWithEmail = settingsHTML({ haptics: false });
+  assert.match(settingsWithEmail, /<button type="button" data-action="account\.menu" aria-haspopup="dialog">\s*<span>Account<\/span><span class="settings-value">owner@noticas\.test<\/span>\s*<\/button>/);
+
+  account.name = 'Pat Smith';
   const accountMenu = accountMenuHTML({ recoveryCodeSetUp: true });
   assert.match(accountMenu, /<span>Name<\/span><span class="settings-value">Pat Smith<\/span>/);
   assert.match(accountMenu, /<span>Email<\/span><span class="settings-value">owner@noticas\.test<\/span>/);

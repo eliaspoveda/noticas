@@ -626,39 +626,19 @@ final class SettingsAndScreens {
         LinearLayout body = settingsBody(ctx);
         scroll.addView(body);
 
-        // The account, as its avatar and name (or email), when signed in (.settings-profile).
+        // The account, showing its name (or email) on the right, when signed in.
         if (host.isAuthenticated() && host.isSignedIn()) {
             String name = host.accountName();
             String email = host.accountEmail();
             String display = (name != null && !name.trim().isEmpty()) ? name.trim() : email;
-            LinearLayout profileRow = settingsRow(ctx, p, fonts, "", null, true,
-                    () -> pushPage(ctx, host, container, stack, dlg, "account"));
-            profileRow.setMinimumHeight(UiStyle.dp(ctx, 64));
-            profileRow.removeViewAt(0);
-            View avatar;
+            TextView accountValue = null;
             if (display != null && !display.isEmpty()) {
-                TextView initial = new TextView(ctx);
-                initial.setText(display.substring(0, 1).toUpperCase(Locale.ROOT));
-                initial.setTypeface(fonts.regular);
-                initial.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28 * 0.6f);
-                initial.setTextColor(p.muted);
-                initial.setGravity(Gravity.CENTER);
-                initial.setIncludeFontPadding(false);
-                avatar = initial;
-            } else {
-                avatar = new NoticasIcons.IconView(ctx, "person", 22f, p.muted);
+                accountValue = settingsValue(ctx, p, fonts, display);
+                accountValue.setSingleLine(true);
+                accountValue.setEllipsize(TextUtils.TruncateAt.END);
             }
-            avatar.setBackground(UiStyle.sharpBox(0, p.line, UiStyle.dp(ctx, 1)));
-            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 28), UiStyle.dp(ctx, 28));
-            alp.rightMargin = UiStyle.dp(ctx, 12);
-            profileRow.addView(avatar, 0, alp);
-            TextView primary = new TextView(ctx);
-            primary.setText(display != null && !display.isEmpty() ? display : "Account");
-            primary.setTypeface(fonts.semiBold);
-            primary.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-            primary.setTextColor(p.foreground);
-            profileRow.addView(primary, 1, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            body.addView(profileRow);
+            body.addView(settingsRow(ctx, p, fonts, "Account", accountValue, true,
+                    () -> pushPage(ctx, host, container, stack, dlg, "account")));
             settingsBreak(ctx, p, body);
         }
 

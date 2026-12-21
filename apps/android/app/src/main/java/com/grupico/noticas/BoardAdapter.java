@@ -391,6 +391,33 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         return holder;
     }
 
+    int[] getListScrollState(String listId) {
+        if (listId == null) return new int[] { 0, 0 };
+        for (PageHolder h : activePages) {
+            if (listId.equals(h.boundListId) && h.rv != null) {
+                int offset = h.rv.computeVerticalScrollOffset();
+                int extent = h.rv.computeVerticalScrollExtent();
+                int range = h.rv.computeVerticalScrollRange();
+                return new int[] { offset, Math.max(0, range - extent) };
+            }
+        }
+        return new int[] { 0, 0 };
+    }
+
+    boolean smoothScrollListToTop(String listId) {
+        if (listId == null) return false;
+        for (PageHolder h : activePages) {
+            if (listId.equals(h.boundListId) && h.rv != null) {
+                if (h.rv.computeVerticalScrollOffset() > 0) {
+                    h.rv.smoothScrollToPosition(0);
+                    return true;
+                }
+                return false;
+            }
+        }
+        return false;
+    }
+
     @Override
     public void onBindViewHolder(@NonNull PageHolder h, int position, @NonNull List<Object> payloads) {
         if (payloads.isEmpty()) {
@@ -1451,13 +1478,14 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     continue;
                 }
                 int card = UiStyle.dp(ctx, 32) + (row.topGap ? UiStyle.dp(ctx, 8) : 0);
-                if (!row.title.isEmpty()) card += layoutHeight(Links.linkify(ctx, row.title, titlePaint.getTextSize(), 0), titlePaint, w, UiStyle.dp(ctx, 3));
+                if (!row.title.isEmpty()) card += layoutHeight(Links.plainLinkify(row.title), titlePaint, w, UiStyle.dp(ctx, 3));
                 if (row.images != null && row.images.length() > 0) card += UiStyle.dp(ctx, 128);
+                if (!Links.distinct(row.title, row.details).isEmpty()) card += UiStyle.dp(ctx, 34);
                 if (row.details.isEmpty()) {
                     total += card;
                     continue;
                 }
-                int h = layoutHeight(Links.linkify(ctx, formatBullets(row.details), bodyPaint.getTextSize(), 0), bodyPaint, w, UiStyle.dp(ctx, 2));
+                int h = layoutHeight(Links.plainLinkify(formatBullets(row.details)), bodyPaint, w, UiStyle.dp(ctx, 2));
                 card += h + (row.title.isEmpty() ? 0 : UiStyle.dp(ctx, 4));
                 total += card;
                 totalText += h;
@@ -1794,7 +1822,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 h.title.setVisibility(View.VISIBLE);
                 h.title.setTypeface(fonts.regular);
                 h.title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-                h.title.setText(Links.linkify(ctx, primary, h.title.getTextSize(), palette.foreground));
+                h.title.setText(Links.plainLinkify(primary));
                 android.graphics.Paint.FontMetrics fm = h.title.getPaint().getFontMetrics();
                 float content = fm.descent - fm.ascent;
                 float pitch = Math.max(UiStyle.dp(ctx, 22), content);
@@ -1817,7 +1845,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             if (!row.details.isEmpty() && !row.title.isEmpty()) {
                 h.det.setVisibility(View.VISIBLE);
                 h.det.setTypeface(fonts.regular);
-                h.det.setText(Links.linkify(ctx, formatBullets(row.details), h.det.getTextSize(), palette.detailInk));
+                h.det.setText(Links.plainLinkify(formatBullets(row.details)));
                 h.det.setTextColor(palette.detailInk);
             } else {
                 h.det.setVisibility(View.GONE);
@@ -1842,6 +1870,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 h.imageSlot.setVisibility(View.GONE);
             }
 
+            h.links.bind(ctx, row);
             h.reminder.bind(ctx, row);
 
             UiStyle.applyCardHiddenState(row.taskId, slice);
@@ -1873,7 +1902,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             if (!row.title.isEmpty()) {
                 h.title.setVisibility(View.VISIBLE);
                 h.title.setTypeface(fonts.semiBold);
-                h.title.setText(Links.linkify(ctx, row.title, h.title.getTextSize(), palette.foreground));
+                h.title.setText(Links.plainLinkify(row.title));
                 h.title.setTextColor(palette.foreground);
             } else {
                 h.title.setVisibility(View.GONE);
@@ -1885,7 +1914,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 // With no title the text names the note, in the title's ink but at the text's size (13px).
                 boolean promoted = row.title.isEmpty();
                 int bodyColor = promoted ? palette.foreground : palette.detailInk;
-                h.body.setText(Links.linkify(ctx, formatBullets(row.details), h.body.getTextSize(), bodyColor));
+                h.body.setText(Links.plainLinkify(formatBullets(row.details)));
                 Integer lines = noteLines.get(row.taskId);
                 h.body.setMaxLines(lines == null ? 6 : lines < 0 ? Integer.MAX_VALUE : lines);
                 h.body.setTextColor(bodyColor);
@@ -1917,6 +1946,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 h.imageSlot.setVisibility(View.GONE);
             }
 
+            h.links.bind(ctx, row);
             h.reminder.bind(ctx, row);
 
             UiStyle.applyCardHiddenState(row.taskId, card);
@@ -2672,6 +2702,65 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             }
         }
 
+        /** Compact clickable link pills under a task's or note's text (cardLinkPillsHTML). */
+        final class LinkPills {
+            private static final int LIMIT = 3;
+            final WrapRow rowView;
+            private String boundKey;
+
+            LinkPills(Context ctx, LinearLayout column) {
+                rowView = new WrapRow(ctx, UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 6));
+                rowView.setPadding(0, UiStyle.dp(ctx, 8), 0, 0);
+                rowView.setVisibility(View.GONE);
+                column.addView(rowView, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+
+            void bind(Context ctx, Row row) {
+                List<Links.Found> found = Links.distinct(row.title, row.details);
+                if (found.isEmpty()) {
+                    if (boundKey != null) {
+                        boundKey = null;
+                        rowView.removeAllViews();
+                    }
+                    rowView.setVisibility(View.GONE);
+                    return;
+                }
+                int shownCount = Math.min(LIMIT, found.size());
+                int extra = found.size() - shownCount;
+                int ink = row.done ? palette.subtle : palette.detailInk;
+                StringBuilder sig = new StringBuilder();
+                sig.append(palette.selection).append('|').append(palette.hoverHighlight).append('|')
+                        .append(ink).append('|').append(palette.muted).append('|').append(extra);
+                for (int i = 0; i < shownCount; i++) sig.append('\n').append(found.get(i).href);
+                String key = sig.toString();
+                rowView.setVisibility(View.VISIBLE);
+                if (key.equals(boundKey)) return;
+                boundKey = key;
+                rowView.removeAllViews();
+
+                int minH = UiStyle.dp(ctx, 28);
+                for (int i = 0; i < shownCount; i++) {
+                    View pill = Links.createPill(ctx, found.get(i).href, palette, fonts, ink, 28);
+                    rowView.addView(pill, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                }
+                if (extra > 0) {
+                    TextView more = new TextView(ctx);
+                    UiStyle.applyExactText(more);
+                    more.setText("+" + extra);
+                    more.setTypeface(fonts.regular);
+                    more.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                    more.setTextColor(palette.muted);
+                    more.setGravity(Gravity.CENTER_VERTICAL);
+                    more.setMinimumHeight(minH);
+                    more.setPadding(UiStyle.dp(ctx, 2), 0, UiStyle.dp(ctx, 2), 0);
+                    rowView.addView(more, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                }
+            }
+        }
+
         /** The reminder under a task's or a note's text (reminderChipHTML); pressing it opens the reminder picker. */
         final class ReminderChip {
             final LinearLayout remRow;
@@ -2742,6 +2831,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             final TextView title;
             final TextView det;
             final FrameLayout imageSlot;
+            final LinkPills links;
             final ReminderChip reminder;
             String boundImageKey;
 
@@ -2769,7 +2859,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 title.setIncludeFontPadding(false);
                 title.setMaxLines(6);
                 title.setEllipsize(TextUtils.TruncateAt.END);
-                Links.attachTaps(title);
                 textCol.addView(title);
 
                 det = new TextView(ctx);
@@ -2780,7 +2869,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 det.setMaxLines(6);
                 det.setEllipsize(TextUtils.TruncateAt.END);
                 det.setPadding(0, UiStyle.dp(ctx, 2), 0, 0);
-                Links.attachTaps(det);
                 det.setVisibility(View.GONE);
                 textCol.addView(det);
 
@@ -2789,6 +2877,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 textCol.addView(imageSlot, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+                links = new LinkPills(ctx, textCol);
                 reminder = new ReminderChip(ctx, textCol);
 
                 slice.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -2804,6 +2893,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             final TextView title;
             final TextView body;
             final FrameLayout imageSlot;
+            final LinkPills links;
             final ReminderChip reminder;
             String boundImageKey;
 
@@ -2818,7 +2908,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
                 title.setLineSpacing(UiStyle.dp(ctx, 3), 1f);
                 title.setTag(UiStyle.PART_TITLE);
-                Links.attachTaps(title);
                 title.setVisibility(View.GONE);
                 card.addView(title);
 
@@ -2827,7 +2916,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
                 body.setLineSpacing(UiStyle.dp(ctx, 2), 1f);
                 body.setEllipsize(TextUtils.TruncateAt.END);
-                Links.attachTaps(body);
                 body.setVisibility(View.GONE);
                 card.addView(body);
 
@@ -2835,6 +2923,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 imageSlot.setVisibility(View.GONE);
                 card.addView(imageSlot, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                links = new LinkPills(ctx, card);
                 reminder = new ReminderChip(ctx, card);
 
                 cardLp = new LinearLayout.LayoutParams(

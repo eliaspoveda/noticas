@@ -901,11 +901,11 @@ final class TaskAndNoteScreens {
         panel.addView(detailsRow, drlp);
 
         // URL links row
-        // .item-links: wraps, 16px between links, no gap between lines.
-        LinearLayout linksRow = new WrapRow(ctx, UiStyle.dp(ctx, 16), 0);
+        // .item-links: wraps compact domain-only pills with a 6px gap.
+        LinearLayout linksRow = new WrapRow(ctx, UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 6));
         LinearLayout.LayoutParams lrlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lrlp.topMargin = UiStyle.dp(ctx, 4);
+        lrlp.topMargin = UiStyle.dp(ctx, 8);
         panel.addView(linksRow, lrlp);
 
         Runnable refreshLinks = () -> populateLinkPills(ctx, linksRow, p, fonts,
@@ -1479,11 +1479,11 @@ final class TaskAndNoteScreens {
             if (imm != null) imm.showSoftInput(detailsInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
         });
 
-        // .item-links: wraps, 16px between links, no gap between lines.
-        LinearLayout linksRow = new WrapRow(ctx, UiStyle.dp(ctx, 16), 0);
+        // .item-links: wraps compact domain-only pills with a 6px gap.
+        LinearLayout linksRow = new WrapRow(ctx, UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 6));
         LinearLayout.LayoutParams lrlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lrlp.topMargin = UiStyle.dp(ctx, 4);
+        lrlp.topMargin = UiStyle.dp(ctx, 8);
         body.addView(linksRow, lrlp);
 
         // .image-field-images: wraps with an 8px gap.
@@ -2381,10 +2381,11 @@ final class TaskAndNoteScreens {
 
     private static void populateLinkPills(
             Context ctx, LinearLayout container, ThemePalette p, UiStyle.Fonts fonts, String text) {
-        // linkButtonsHTML: each website address in the texts once, by its site and path.
+        // linkButtonsHTML: each website address in the texts once, as a compact domain-only pill.
         List<Links.Found> found = Links.distinct(text != null ? text : "");
         StringBuilder sig = new StringBuilder();
-        for (Links.Found link : found) sig.append(link.href).append('\n');
+        sig.append(p.selection).append('|').append(p.hoverHighlight).append('|').append(p.detailInk);
+        for (Links.Found link : found) sig.append('\n').append(link.href);
         String key = sig.toString();
         if (key.equals(container.getTag())) return;
         container.setTag(key);
@@ -2395,34 +2396,9 @@ final class TaskAndNoteScreens {
         }
         container.setVisibility(View.VISIBLE);
         for (Links.Found link : found) {
-            Uri hrefUri = link.href;
-            String label = Links.label(hrefUri);
-
-            LinearLayout pill = new LinearLayout(ctx);
-            pill.setOrientation(LinearLayout.HORIZONTAL);
-            pill.setGravity(Gravity.CENTER_VERTICAL);
-            pill.setMinimumHeight(UiStyle.dp(ctx, 44));
-            NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, "link", 18f, p.accentText);
-            ic.setBaseStrokeWidth(2f);
-            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 18), UiStyle.dp(ctx, 18));
-            ilp.rightMargin = UiStyle.dp(ctx, 8);
-            pill.addView(ic, ilp);
-
-            TextView tv = new TextView(ctx);
-            tv.setText(label);
-            tv.setTypeface(fonts.semiBold);
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            tv.setTextColor(p.accentText);
-            tv.setSingleLine(true);
-            tv.setEllipsize(TextUtils.TruncateAt.END);
-            pill.addView(tv);
-
-            pill.setOnClickListener(v -> {
-                try {
-                    ctx.startActivity(new Intent(Intent.ACTION_VIEW, hrefUri));
-                } catch (RuntimeException ignored) {}
-            });
-            container.addView(pill);
+            View pill = Links.createPill(ctx, link.href, p, fonts, p.detailInk, 30);
+            container.addView(pill, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
     }
 

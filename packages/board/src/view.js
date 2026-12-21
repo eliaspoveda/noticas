@@ -1,4 +1,4 @@
-import { copy as t, phrases as p, escapeHTML as e, linkify } from './text.js';
+import { copy as t, phrases as p, escapeHTML as e, plainLinkify, cardLinkPillsHTML } from './text.js';
 import { icon } from './icons.js';
 import { account } from './account.js';
 import { TITLE_LIMIT, archivedCategories, archivedLists, isArchivedCategory, isArchivedList, isNote, isSharedCategory, itemName, shownCategories, shownLists, listTabLabel, sortOrderOf, sortedTaskGroups, taskCount } from './core.js';
@@ -160,7 +160,7 @@ export function taskFieldHTML(task, field) {
     return `<div class="task-details-prompt" inert><div>${taskPromptFieldHTML('details', t.addDescription, t.description)}</div></div>`;
   }
   const tag = field === 'title' ? 'h3' : 'p';
-  const content = linkify(task[field]);
+  const content = plainLinkify(task[field]);
   // A long title or description shows its first lines on the card, as a note's text does; editing shows all of it.
   const text = `<span class="${field === 'title' ? 'task-title-text' : 'note-text-lines'}">${content}</span>`;
   const open = field === 'title'
@@ -258,6 +258,7 @@ export function taskHTML(task, listId, parentId) {
       </div>
       ${taskFieldHTML(task, 'details')}
       ${imagesHTML(task.images)}
+      ${cardLinkPillsHTML(task.title, task.details)}
       ${reminderChipHTML(task)}
     </div>
   </article>`;
@@ -278,7 +279,7 @@ export function noteTextHTML(details) {
     if (!part.trim()) continue;
     const text = part.replace(/^(?:[ \t]*\n)+|(?:\n[ \t]*)+$/g, '');
     const style = html.length && pendingBlankLines > 1 ? ` style="--blank-lines:${pendingBlankLines}"` : '';
-    html.push(`<span class="note-paragraph"${style}>${linkify(showBullets(text))}</span>`);
+    html.push(`<span class="note-paragraph"${style}>${plainLinkify(showBullets(text))}</span>`);
     pendingBlankLines = 0;
   }
   return html.join('');
@@ -295,11 +296,12 @@ export function noteHTML(note, listId) {
     <span class="task-highlight" aria-hidden="true"></span>
     <div class="task-text">
       <div class="task-title">
-        ${note.title ? `<h3 class="task-field"><span class="task-title-text">${linkify(note.title)}</span>${open}</h3>` : text}
+        ${note.title ? `<h3 class="task-field"><span class="task-title-text">${plainLinkify(note.title)}</span>${open}</h3>` : text}
         ${iconButton('task.menu', p.menu(name), 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
       </div>
       ${note.title ? text : ''}
       ${imagesHTML(note.images)}
+      ${cardLinkPillsHTML(note.title, note.details)}
       ${reminderChipHTML(note)}
     </div>
   </article>`;

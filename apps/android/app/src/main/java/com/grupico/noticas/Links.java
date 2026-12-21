@@ -108,6 +108,54 @@ final class Links {
         return SharedTask.linkLabel(href);
     }
 
+    /** Just the website's main host without a leading www., for compact link pills. */
+    static String domain(Uri href) {
+        if (href == null) return "";
+        String host = href.getHost();
+        if (host == null || host.isEmpty()) return label(href);
+        String lower = host.toLowerCase(Locale.ROOT);
+        return lower.startsWith("www.") ? lower.substring(4) : lower;
+    }
+
+    /** Compact domain-only link pill shared by list-view cards and full-screen task/note views. */
+    static View createPill(
+            Context ctx, Uri href, ThemePalette palette, UiStyle.Fonts fonts, int ink, int minHeightDp) {
+        String text = domain(href);
+        android.widget.LinearLayout pill = new android.widget.LinearLayout(ctx);
+        pill.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        pill.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        pill.setMinimumHeight(UiStyle.dp(ctx, minHeightDp));
+        int padH = UiStyle.dp(ctx, 8);
+        pill.setPadding(padH, 0, padH, 0);
+        android.graphics.drawable.StateListDrawable bg = new android.graphics.drawable.StateListDrawable();
+        bg.addState(new int[]{android.R.attr.state_pressed},
+                new android.graphics.drawable.ColorDrawable(palette.hoverHighlight));
+        bg.addState(new int[0], new android.graphics.drawable.ColorDrawable(palette.selection));
+        pill.setBackground(bg);
+        pill.setContentDescription(text);
+        pill.setOnClickListener(v -> open(ctx, href));
+
+        int iconSize = UiStyle.dp(ctx, 13);
+        NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, "link", 13f, ink);
+        android.widget.LinearLayout.LayoutParams ilp =
+                new android.widget.LinearLayout.LayoutParams(iconSize, iconSize);
+        ilp.rightMargin = UiStyle.dp(ctx, 5);
+        pill.addView(ic, ilp);
+
+        TextView tv = new TextView(ctx);
+        UiStyle.applyExactText(tv);
+        tv.setText(text);
+        tv.setTypeface(fonts.regular);
+        tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);
+        tv.setTextColor(ink);
+        tv.setSingleLine(true);
+        tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        pill.addView(tv, new android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
+        return pill;
+    }
+
     /** Each address in the texts once, for an item's page (linkButtonsHTML). */
     static List<Found> distinct(CharSequence... texts) {
         Set<String> seen = new LinkedHashSet<>();
@@ -142,6 +190,26 @@ final class Links {
         // .task :is(h3,p) a: the link reads as the text around it.
         @Override
         public void updateDrawState(TextPaint ds) {}
+    }
+
+    /**
+     * Replaces each explicit website address with its shortened label as plain, non-clickable text, for list-view
+     * cards where tapping the card opens the item and dedicated link pills open each address.
+     */
+    static CharSequence plainLinkify(CharSequence text) {
+        List<Found> found = find(text);
+        boolean any = false;
+        for (Found f : found) any |= f.href != null;
+        if (!any) return text;
+        StringBuilder out = new StringBuilder();
+        int cursor = 0;
+        for (Found f : found) {
+            out.append(text, cursor, f.start);
+            out.append(f.href == null ? f.written : label(f.href));
+            cursor = f.end;
+        }
+        out.append(text, cursor, text.length());
+        return out.toString();
     }
 
     /**

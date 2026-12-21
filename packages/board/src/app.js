@@ -1109,6 +1109,18 @@ function selectCategory(id, onSelected = () => focusCategory(id), { keepArchived
   }
   if (id === state.selectedId) {
     pulseSidebarTab(id);
+    if (narrow.matches) {
+      const listTabs = document.querySelector('.list-tabs');
+      const activeTab = listTabs?.querySelector('.list-tab[aria-current]');
+      const activeListId = activeTab?.dataset.id;
+      const body = activeListId ? document.querySelector(`#board-list-${CSS.escape(activeListId)} > .list-body`) : null;
+      if (body && body.scrollTop > 0) {
+        body.scrollTo({ top: 0, behavior: reduce.matches ? 'auto' : 'smooth' });
+      } else {
+        const firstTab = listTabs?.querySelector('.list-tab');
+        if (firstTab && firstTab !== activeTab) listNavigation?.show(firstTab, { animate: true });
+      }
+    }
     return onSelected();
   }
   const cat = state.categories.find(c => c.id === id);
@@ -2646,8 +2658,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     listNavigation = listTabs ? attachListNavigation(board, listTabs, () => reduce.matches, openListReorder,
       id => {
         rememberList(cat.id, id);
-        scrollBars.show();
-        scrollBars.sync(document.querySelector(`#board-list-${CSS.escape(id)} > .list-body`));
+        scrollBars.switchList(document.querySelector(`#board-list-${CSS.escape(id)} > .list-body`), { animate: true });
       }, () => pulse('step')) : null;
     dragController = attachBoardDrags(board, tabs, listTabs, keepNavigation);
   }
@@ -2900,7 +2911,8 @@ function showMenu(kind, id, trigger, point) {
     closeMenu();
   });
   (trigger.closest('dialog') || document.body).append(backdrop, el);
-  const rect = trigger.getBoundingClientRect();
+  const anchor = (trigger.id === 'category-menu' && narrow.matches ? trigger.closest('.category-title-trigger') : null) || trigger;
+  const rect = anchor.getBoundingClientRect();
   const margin = 8, gap = 6;
   const bottomInset = parseFloat(document.documentElement.style.getPropertyValue('--android-bottom-inset')) || 0;
   const viewportBottom = innerHeight - bottomInset;

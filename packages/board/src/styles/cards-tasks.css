@@ -707,6 +707,30 @@ body.category-manager-open #desktop-category-manage,
 .link-start { white-space:nowrap }
 /* A link reads as the text around it, with a link icon before its first character to say it opens a page. */
 .task :is(h3,p) a svg { width:1em; height:1em; stroke-width:2; vertical-align:-0.15em; margin-inline-end:0.3em }
+/* Compact clickable link pills on a task or note card in list view, so tapping the card opens the item while
+   tapping a pill goes straight to the address. */
+.task-links {
+  display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-1-5);
+  margin:var(--space-2) 0 0; padding:0; list-style:none
+}
+.task-links>li { display:flex; max-width:100%; min-width:0 }
+.task-link-pill {
+  display:inline-flex; align-items:center; gap:var(--space-1-5); max-width:100%; min-height:26px;
+  padding:0 var(--space-2); background:var(--selected); color:var(--task-detail-ink);
+  font-size:var(--text-xs); line-height:1; text-decoration:none;
+  transition:background-color var(--hover-highlight-transition),color var(--hover-highlight-transition)
+}
+.task-link-pill>svg { flex:none; width:13px; height:13px; stroke-width:2 }
+.task-link-pill>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.task-link-pill:active,
+:where(.mouse-hover) .task-link-pill:hover { background:var(--hover-highlight); color:var(--ink) }
+.task-link-pill:focus-visible { outline:var(--focus-ring); outline-offset:1px }
+.task-link-more {
+  display:inline-flex; align-items:center; min-height:26px; padding:0 var(--space-1);
+  color:var(--muted); font-size:var(--text-xs); line-height:1
+}
+.task.completed .task-link-pill { color:var(--subtle) }
+@media(forced-colors:active) { .task-link-pill { border:1px solid ButtonBorder; color:LinkText } }
 .board-empty { align-items:center; justify-content:center; padding-block:0 }
 .empty-board-button { min-height:56px; padding:var(--space-3-5) var(--space-7); gap:var(--space-2-5); border-radius:0; font-size:var(--text-lg) }
 .empty-board-button svg { width:22px; height:22px }
@@ -898,16 +922,10 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .task-screen-details { display:block; margin:var(--space-3) 0 0 }
 /* Each subtask's box starts where the title's text does, less the inset of the box drawn at .84 of its 20px. */
 .task-screen-subtask-group { margin-inline-start:calc(var(--task-screen-indent) - 20px * .08) }
-/* A task's or note's links, as buttons under its text, which is being edited there and can't open them. */
-.item-links:not([hidden]) { display:flex; flex-wrap:wrap; gap:0 var(--space-4); margin:var(--space-1) 0 0; padding:0; list-style:none }
-.item-link {
-  display:inline-flex; align-items:center; gap:var(--space-2); min-height:var(--control-lg); max-width:100%;
-  color:var(--accent-text); font-weight:600; text-decoration:none; overflow-wrap:anywhere
-}
-.item-link>svg { flex:none; width:18px; height:18px; stroke-width:2 }
-.mouse-hover .item-link:hover { text-decoration:underline; text-underline-offset:3px }
-.item-link:focus-visible { outline:var(--focus-ring); outline-offset:2px }
-@media(forced-colors:active) { .item-link { color:LinkText } }
+/* A task's or note's links, as compact domain pills under its text, matching list-view cards. */
+.item-links:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-1-5); margin:var(--space-2) 0 0; padding:0; list-style:none }
+.item-links>li { display:flex; max-width:100%; min-width:0 }
+.item-link { min-height:30px }
 #task-screen textarea[name="details"] {
   min-height:var(--control-lg); padding-block:var(--space-2-5); color:var(--ink); font-size:var(--text-lg); line-height:24px
 }

@@ -144,7 +144,7 @@
 .task-inline-reminder::after { display:none }
 .task-inline-reminder { transition:color var(--hover-highlight-transition) }
 .mouse-hover .task-inline-reminder:hover,.task-inline-reminder[aria-expanded="true"] { color:var(--ink) }
-.task-editing .reminder-chip-row { display:none }
+.task-editing :is(.reminder-chip-row,.task-links) { display:none }
 /* In the new-task card the reminder row sits inside the text column, so it reaches back under the circle. */
 .task-text>.task-reminder-row {
   width:calc(100% + var(--task-circle-size) + var(--task-circle-gap));

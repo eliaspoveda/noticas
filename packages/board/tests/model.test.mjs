@@ -6,7 +6,7 @@ import { blankBoard, exampleWorkspace, sampleBoard } from './fixtures.mjs';
 import {
   emptyState, starterImage, transition as act, validateState, completedTasks, groupTasks, sortedTaskGroups, isSortedList, sortOrderOf, previewTaskGroupMove, searchTasks, load, save, serializeBackup, parseBackup, createSync, STORAGE_CONFLICT, STORAGE_KEY,
 } from '../src/core.js';
-import { linkify, linkLabel } from '../src/text.js';
+import { linkify, plainLinkify, cardLinkPillsHTML, linkButtonsHTML, linkLabel, linkDomain } from '../src/text.js';
 const memory = () => { const data = new Map(); return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), data }; };
 
 // What the starter board says is free to change in starter.json. These are the rules it has to keep.
@@ -540,6 +540,23 @@ test('links show a short label and keep the full address', () => {
   const long=linkLabel(new URL('https://en.wikipedia.org/wiki/List_of_the_longest_article_titles_ever'));
   assert.ok(long.length<=40 && long.endsWith('…'));
   assert.equal(linkLabel(new URL('https://example.com/caf%C3%A9')),'example.com/café');
+  const plain=plainLinkify(`Pixel case ${url}`);
+  assert.equal(plain,'Pixel case uk.webuy.com/product-detail…');
+  assert.ok(!plain.includes('<a '));
+  const pills=cardLinkPillsHTML(
+    'See https://www.x.com/user/status/123 and https://b.example.com/path',
+    'More https://www.x.com/user/status/123 https://c.example.com/x https://d.example.com/y',
+  );
+  assert.equal((pills.match(/class="task-link-pill"/g)||[]).length,3);
+  assert.match(pills,/<span>x\.com<\/span>/);
+  assert.match(pills,/<span>b\.example\.com<\/span>/);
+  assert.match(pills,/class="task-link-more"[^>]*>\+1<\/li>/);
+  assert.equal(cardLinkPillsHTML('No links here',''), '');
+  assert.equal(linkDomain(new URL('https://www.x.com/user/status/123')),'x.com');
+  const detailPills=linkButtonsHTML('https://www.x.com/a/b','https://github.com/org/repo');
+  assert.equal((detailPills.match(/class="task-link-pill item-link"/g)||[]).length,2);
+  assert.match(detailPills,/<span>x\.com<\/span>/);
+  assert.match(detailPills,/<span>github\.com<\/span>/);
 });
 test('invalid blank names/titles cannot corrupt state', () => {
   const s=sampleBoard(); assert.throws(()=>act(s,{type:'category.add',name:'  '}));

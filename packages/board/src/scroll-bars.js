@@ -32,6 +32,25 @@ export function createScrollBarController({
     lastScrollTop = body ? Math.max(0, body.scrollTop) : 0;
   }
 
+  function switchList(body, { animate = true } = {}) {
+    activeBody = body || null;
+    if (!body || !isActive()) {
+      lastScrollTop = body ? Math.max(0, body.scrollTop) : 0;
+      setOffset(0, { animate });
+      return;
+    }
+    const maxScroll = Math.max(0, body.scrollHeight - body.clientHeight);
+    const clampedTop = Math.max(0, Math.min(maxScroll, body.scrollTop));
+    lastScrollTop = clampedTop;
+    if (maxScroll < SCROLL_BARS_MIN_OVERFLOW) {
+      setOffset(0, { animate });
+      return;
+    }
+    if (clampedTop < offset) {
+      setOffset(clampedTop, { animate });
+    }
+  }
+
   function onScroll(body) {
     if (!body || !isActive()) {
       show({ animate: true });
@@ -71,5 +90,6 @@ export function createScrollBarController({
     onScroll,
     show,
     sync,
+    switchList,
   };
 }

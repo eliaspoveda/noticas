@@ -72,4 +72,32 @@ public class ScrollBarChromeTest {
         assertEquals(0f, chrome.getProgress(), 0.0001f);
         assertFalse(chrome.show());
     }
+
+    @Test
+    public void onListSwitchedRespectsDestinationScroll() {
+        ScrollBarChrome chrome = new ScrollBarChrome(1f);
+
+        // Scroll down list-1 to hide bars completely.
+        assertFalse(chrome.onScrolled("list-1", 0, 500, 0));
+        assertTrue(chrome.onScrolled("list-1", 100, 500, 100));
+        assertTrue(chrome.isHidden());
+
+        // Swiping to a list already scrolled past travel keeps bars hidden.
+        assertFalse(chrome.onListSwitched("list-2", 160, 500));
+        assertEquals(1f, chrome.getProgress(), 0.0001f);
+
+        // Swiping to a partially scrolled list clamps to scrollTop / travel.
+        assertTrue(chrome.onListSwitched("list-3", 26, 500));
+        assertEquals(0.5f, chrome.getProgress(), 0.0001f);
+
+        // Swiping to a list at the top reveals bars fully.
+        assertTrue(chrome.onListSwitched("list-4", 0, 500));
+        assertEquals(0f, chrome.getProgress(), 0.0001f);
+
+        // Hide again, then swipe to a short list: bars reveal fully.
+        assertTrue(chrome.onScrolled("list-1", 100, 500, 100));
+        assertTrue(chrome.isHidden());
+        assertTrue(chrome.onListSwitched("short", 40, 60));
+        assertEquals(0f, chrome.getProgress(), 0.0001f);
+    }
 }

@@ -36,6 +36,27 @@ final class ScrollBarChrome {
     }
 
     /**
+     * Adjusts chrome visibility after switching to another list: keeps bars hidden if the destination list is
+     * already scrolled down, and reveals them if it is at the top or too short to scroll.
+     * Returns true if progress changed.
+     */
+    boolean onListSwitched(String listId, int scrollTop, int maxScroll) {
+        if (listId == null || listId.isEmpty()) {
+            activeListId = null;
+            return show();
+        }
+        activeListId = listId;
+        if (maxScroll < minOverflowPx) {
+            return show();
+        }
+        int clampedTop = Math.max(0, Math.min(maxScroll, scrollTop));
+        int next = Math.min(offsetPx, clampedTop);
+        if (next == offsetPx) return false;
+        offsetPx = next;
+        return true;
+    }
+
+    /**
      * Feeds a scroll delta from a vertical list.
      * Returns true if progress changed.
      */

@@ -107,3 +107,47 @@ test('clamps hidden offset to scrollTop near top and animates on explicit show()
   assert.equal(controller.progress, 0);
   assert.equal(lastAnimate, true);
 });
+
+test('switchList keeps bars hidden on scrolled lists and reveals them on top or short lists', () => {
+  const events = [];
+  const controller = createScrollBarController({
+    travel: 52,
+    onChange: (progress, opts) => events.push({ progress, animate: Boolean(opts?.animate) }),
+  });
+
+  const listA = makeBody({ scrollTop: 0 });
+  controller.onScroll(listA);
+  listA.scrollTop = 120;
+  controller.onScroll(listA);
+  assert.equal(controller.progress, 1);
+
+  // Switching to a list that is already scrolled past travel keeps bars hidden without firing onChange.
+  events.length = 0;
+  const scrolledB = makeBody({ scrollTop: 180 });
+  controller.switchList(scrolledB, { animate: true });
+  assert.equal(controller.progress, 1);
+  assert.equal(events.length, 0);
+
+  // Switching to a partially scrolled list clamps smoothly to scrollTop / travel.
+  const partialC = makeBody({ scrollTop: 26 });
+  controller.switchList(partialC, { animate: true });
+  assert.equal(controller.progress, 0.5);
+  assert.equal(events.at(-1)?.animate, true);
+
+  // Switching to a list at the top reveals bars smoothly.
+  const topD = makeBody({ scrollTop: 0 });
+  controller.switchList(topD, { animate: true });
+  assert.equal(controller.progress, 0);
+  assert.equal(events.at(-1)?.animate, true);
+
+  // Switching from a hidden state to a short list reveals bars smoothly.
+  scrolledB.scrollTop = 180;
+  controller.onScroll(scrolledB);
+  scrolledB.scrollTop = 240;
+  controller.onScroll(scrolledB);
+  assert.equal(controller.progress, 1);
+  const shortE = makeBody({ scrollTop: 60, scrollHeight: 660, clientHeight: 600 });
+  controller.switchList(shortE, { animate: true });
+  assert.equal(controller.progress, 0);
+  assert.equal(events.at(-1)?.animate, true);
+});

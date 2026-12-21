@@ -947,7 +947,7 @@ public final class MainActivity extends Activity
                         if (pos >= 0 && pos < boardAdapter.getItemCount()) {
                             if (pos != currentListIndex) {
                                 if (hapticsEnabled) rv.performHapticFeedback(UiStyle.haptic("list"));
-                                showScrollBars(true);
+                                syncScrollBarsForList(pos, true);
                             }
                             currentListIndex = pos;
                             saveActiveListForCurrentCategory();
@@ -1258,6 +1258,17 @@ public final class MainActivity extends Activity
         }
     }
 
+    private void syncScrollBarsForList(int listIndex, boolean animate) {
+        if (scrollBarChrome == null) return;
+        JSONObject list = currentCategory != null ? currentCategory.optJSONArray("lists") != null
+                ? currentCategory.optJSONArray("lists").optJSONObject(listIndex) : null : null;
+        String listId = list != null ? list.optString("id") : null;
+        int[] state = (boardAdapter != null && listId != null) ? boardAdapter.getListScrollState(listId) : new int[] { 0, 0 };
+        if (scrollBarChrome.onListSwitched(listId, state[0], state[1])) {
+            applyBarsHidden(animate);
+        }
+    }
+
     private void syncPhoneChromeInsets() {
         if (boardArea == null || boardAdapter == null || topChrome == null) return;
         boolean tablet = isTabletMode();
@@ -1557,15 +1568,9 @@ public final class MainActivity extends Activity
             heading.setSingleLine(true);
             heading.setEllipsize(TextUtils.TruncateAt.END);
             heading.setGravity(Gravity.CENTER_VERTICAL);
-            heading.setPadding(UiStyle.dp(this, 12), 0, UiStyle.dp(this, hasCategory ? 2 : 8), 0);
+            heading.setPadding(UiStyle.dp(this, 12), 0, UiStyle.dp(this, hasCategory ? 12 : 8), 0);
             titleTrigger.addView(heading, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-
-            if (hasCategory) {
-                NoticasIcons.IconView catMenu = new NoticasIcons.IconView(this, "dots-vertical", 18f, palette.quietIcon);
-                catMenu.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-                titleTrigger.addView(catMenu, new LinearLayout.LayoutParams(UiStyle.dp(this, 28), UiStyle.dp(this, 44)));
-            }
 
             titleArea.addView(titleTrigger, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(this, 44)));
@@ -2060,7 +2065,7 @@ public final class MainActivity extends Activity
 
     @Override
     public void onSelectList(int index, String listId) {
-        showScrollBars(true);
+        syncScrollBarsForList(index, true);
         currentListIndex = index;
         saveActiveListForCurrentCategory();
         if (!isTabletMode()) {
@@ -2433,7 +2438,19 @@ public final class MainActivity extends Activity
             dispatch(action);
             return;
         }
-        if (categoryId.equals(board.optString("selectedId"))) return;
+        if (categoryId.equals(board.optString("selectedId"))) {
+            if (!isTabletMode() && boardAdapter != null) {
+                JSONObject active = getCurrentVisibleList();
+                String activeId = active != null ? active.optString("id") : null;
+                boolean scrolled = activeId != null && boardAdapter.smoothScrollListToTop(activeId);
+                if (!scrolled && currentListIndex > 0 && currentCategory != null) {
+                    JSONArray lists = currentCategory.optJSONArray("lists");
+                    JSONObject first = lists != null ? lists.optJSONObject(0) : null;
+                    if (first != null) onSelectList(0, first.optString("id"));
+                }
+            }
+            return;
+        }
         // The category shows at once, drawn from the board in hand, and the choice is saved behind it. It is a
         // preference, so it starts no sync (app.js persist(preferenceOnly)): the next sync carries it.
         selectingCategoryId = categoryId;

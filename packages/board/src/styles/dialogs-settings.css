@@ -847,7 +847,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .category-title-trigger:has(>input.category-title-input)::after { content:none }
   /* The heading is hidden wherever tabs or the picker name the category, and is the title here. */
   .category-heading {
-    position:static; flex:0 1 auto; width:auto; height:auto; min-width:0; margin:0; padding:0 var(--space-1) 0 var(--space-3);
+    position:static; flex:0 1 auto; width:auto; height:auto; min-width:0; margin:0; padding:0 var(--space-3);
     clip:auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
     color:var(--ink); font-size:var(--text-xl); font-weight:700; line-height:44px; cursor:pointer; user-select:none
   }
@@ -860,8 +860,11 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .category-navigation>.category-share-button:not([hidden]) {
     display:inline-flex; flex:none; width:36px; min-width:36px; height:44px; margin-inline-start:calc(-1 * var(--space-1)); color:var(--quiet-icon)
   }
+  /* On phones, tapping the category title opens its menu without showing a kebab icon beside it;
+     keep the button in the accessibility tree for screen readers and keyboard focus. */
   .category-title-trigger>.category-menu-button:not([hidden]) {
-    display:inline-flex; flex:none; width:36px; min-width:36px; height:44px; color:var(--quiet-icon)
+    position:absolute; width:1px; height:1px; min-width:0; padding:0; overflow:hidden;
+    clip-path:inset(50%); opacity:0; pointer-events:none
   }
   .category-title-trigger>.category-menu-button::after { content:none }
   .category-navigation>.category-actions { margin-inline-start:auto }

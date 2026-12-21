@@ -859,10 +859,55 @@ export function linkify(value) {
   return output + escapeHTML(value.slice(cursor));
 }
 
-// The links in an item's texts as buttons, once each, for its page, where its text is being edited and can't open
-// them.
+// Replaces explicit website addresses with their shortened label as plain text (non-clickable), for list-view cards
+// where tapping the card opens the item and dedicated link pills open each address.
+export function plainLinkify(value) {
+  let output = '', cursor = 0;
+  for (const { index, url, parsed } of findLinks(value)) {
+    output += escapeHTML(value.slice(cursor, index)) + escapeHTML(parsed ? linkLabel(parsed) : url);
+    cursor = index + url.length;
+  }
+  return output + escapeHTML(value.slice(cursor));
+}
+
+// Just the website's main host without a leading www., for compact link pills.
+export function linkDomain(parsed) {
+  return parsed.hostname.replace(/^www\./i, '');
+}
+
+const CARD_LINK_PILL_LIMIT = 3;
+
+const linkPillHTML = (parsed, url, extraClass = '') => {
+  const domain = linkDomain(parsed);
+  const cls = extraClass ? `task-link-pill ${extraClass}` : 'task-link-pill';
+  return `<li><a class="${cls}" href="${escapeHTML(parsed.href)}" title="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHTML(domain)} (opens in ${isAndroid ? 'your browser' : 'a new tab'})">${icon('link')}<span>${escapeHTML(domain)}</span></a></li>`;
+};
+
+// Compact clickable link pills for a task or note card in list view (up to 3 distinct addresses, plus +N when more).
+export function cardLinkPillsHTML(...values) {
+  const seen = new Set();
+  const links = [];
+  for (const value of values) {
+    if (!value) continue;
+    for (const { url, parsed } of findLinks(value)) {
+      if (parsed && !seen.has(parsed.href)) {
+        seen.add(parsed.href);
+        links.push({ parsed, url });
+      }
+    }
+  }
+  if (!links.length) return '';
+  const shown = links.slice(0, CARD_LINK_PILL_LIMIT);
+  const extra = links.length - shown.length;
+  const items = shown.map(({ parsed, url }) => linkPillHTML(parsed, url)).join('');
+  const more = extra > 0 ? `<li class="task-link-more" aria-hidden="true">+${extra}</li>` : '';
+  return `<ul class="task-links" aria-label="${copy.links}">${items}${more}</ul>`;
+}
+
+// The links in an item's texts as compact domain pills, once each, for its full-screen page, where its text is being
+// edited and can't open them.
 export function linkButtonsHTML(...values) {
   const seen = new Set();
   return values.flatMap(value => [...findLinks(value)]).filter(({ parsed }) => parsed && !seen.has(parsed.href) && seen.add(parsed.href))
-    .map(({ parsed, url }) => `<li>${linkHTML(parsed, url, 'item-link')}</li>`).join('');
+    .map(({ parsed, url }) => linkPillHTML(parsed, url, 'item-link')).join('');
 }

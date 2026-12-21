@@ -20,6 +20,7 @@ Use [Noticas on the web](https://noticas.org) or install the Android APK (Androi
 From the repository root:
 
 ```sh
+cargo clippy --workspace --all-targets -- -D warnings
 cargo build --release -p noticas-cli
 cargo test --release
 npm ci
@@ -111,7 +112,7 @@ See [its README](apps/cli/README.md) for scopes, shared lists and categories, an
 
 Production is the `noticas` Cloudflare Worker and Supabase project `yvvuhiqhqhaafekhdxvv`.
 
-Pushes to `main` that touch `apps/web/`, `packages/` or `VERSION` are deployed by the [Deploy workflow](.github/workflows/deploy.yml). Run it from the Actions tab to redeploy; roll back from the Worker's Deployments tab. It uses the GitHub `production` environment: secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, variable `SUPABASE_PUBLISHABLE_KEY`.
+Pushes to `main` that touch `apps/web/`, `packages/`, `VERSION` or `.github/workflows/deploy.yml` are deployed by the [Deploy workflow](.github/workflows/deploy.yml). Run it from the Actions tab to redeploy; roll back from the Worker's Deployments tab. It uses the GitHub `production` environment: secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, variable `SUPABASE_PUBLISHABLE_KEY`.
 
 Database and edge functions are deployed by hand from the repository root. Before a `db push`, run `gh workflow run backup.yml` and wait for it to succeed (`gh run watch`), so there is a [backup](#backups) from just before the migration. Review the dry run first, and deploy a function together with any migration it depends on:
 
@@ -154,7 +155,7 @@ Until then invites still work, without the email.
 
 ### Backups
 
-The Free plan has no Supabase backups, so [`backup.yml`](.github/workflows/backup.yml) makes one every night at 02:17 UTC with [`supabase/backup/backup.sh`](supabase/backup/backup.sh). It covers the database (roles, schema, data), the Storage policies and Noticas triggers on `auth` and `storage` tables, the `pg_cron` jobs and every picture. The file is encrypted with [age](https://age-encryption.org) and uploaded to Cloudflare R2: under `daily/`, and on the first of the month under `monthly/` too. Vault entries and edge function secrets are not in it.
+The Free plan has no Supabase backups, so [`backup.yml`](.github/workflows/backup.yml) makes one every night at 02:17 UTC with [`supabase/backup/backup.sh`](supabase/backup/backup.sh). It covers the database (roles, schema, data), the Storage policies and Noticas triggers on `auth` and `storage` tables, the Realtime publication, the `pg_cron` jobs and every picture. The file is encrypted with [age](https://age-encryption.org) and uploaded to Cloudflare R2: under `daily/`, and on the first of the month under `monthly/` too. Vault entries and edge function secrets are not in it.
 
 One-time setup:
 

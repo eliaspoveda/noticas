@@ -47,7 +47,12 @@ final class PopoverMenus {
 
     private static PopupWindow showAnchored(
             View anchor, View content, int minWidthDp, ThemePalette palette, boolean alignRight) {
-        return showAnchored(anchor, content, minWidthDp, palette, alignRight, false);
+        return showAnchored(anchor, content, minWidthDp, palette, alignRight, false, false);
+    }
+
+    private static PopupWindow showAnchored(
+            View anchor, View content, int minWidthDp, ThemePalette palette, boolean alignRight, boolean keepKeyboard) {
+        return showAnchored(anchor, content, minWidthDp, palette, alignRight, keepKeyboard, false);
     }
 
     /**
@@ -56,7 +61,8 @@ final class PopoverMenus {
      * web's menu leaves the focus in the field (image-views.js chooseImageSource).
      */
     private static PopupWindow showAnchored(
-            View anchor, View content, int minWidthDp, ThemePalette palette, boolean alignRight, boolean keepKeyboard) {
+            View anchor, View content, int minWidthDp, ThemePalette palette,
+            boolean alignRight, boolean keepKeyboard, boolean centerHorizontal) {
         Context ctx = anchor.getContext();
         int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
         int screenH = ctx.getResources().getDisplayMetrics().heightPixels;
@@ -84,8 +90,8 @@ final class PopoverMenus {
         int spaceAbove = loc[1] - edgeMargin;
         boolean flipUp = menuH > spaceBelow && spaceAbove > spaceBelow;
 
-        boolean pinRight = alignRight && isInListTabBar(anchor);
-        int x = pinRight ? (screenW - menuW - edgeMargin)
+        boolean inTabBar = isInListTabBar(anchor);
+        int x = centerHorizontal ? (loc[0] + (anchor.getWidth() - menuW) / 2)
                 : alignRight ? (loc[0] + anchor.getWidth() - menuW) : loc[0];
         x = Math.max(edgeMargin, Math.min(x, screenW - menuW - edgeMargin));
         int y = flipUp ? Math.max(edgeMargin, loc[1] - menuH - gap) : (loc[1] + anchor.getHeight() + gap);
@@ -96,7 +102,7 @@ final class PopoverMenus {
         final int padL = anchor.getPaddingLeft(), padT = anchor.getPaddingTop(),
                 padR = anchor.getPaddingRight(), padB = anchor.getPaddingBottom();
         int lit = UiStyle.dp(ctx, 36);
-        int insetX = pinRight ? 0 : Math.max(0, (anchor.getWidth() - lit) / 2);
+        int insetX = inTabBar ? 0 : Math.max(0, (anchor.getWidth() - lit) / 2);
         int insetY = Math.max(0, (anchor.getHeight() - lit) / 2);
         anchor.setBackground(new android.graphics.drawable.InsetDrawable(
                 new ColorDrawable(palette.card), insetX, insetY, insetX, insetY));
@@ -136,7 +142,10 @@ final class PopoverMenus {
         pw.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y);
 
         // The menu grows out of its trigger's side and edge (transform-origin at the anchor), 165ms --ease.
-        content.setPivotX(alignRight ? menuW : 0);
+        float pivotX = centerHorizontal
+                ? Math.max(0f, Math.min(menuW, (loc[0] + anchor.getWidth() / 2f) - x))
+                : (alignRight ? menuW : 0);
+        content.setPivotX(pivotX);
         content.setPivotY(flipUp ? menuH : 0);
         content.setAlpha(0f);
         content.setScaleX(0.97f);
@@ -358,7 +367,7 @@ final class PopoverMenus {
             }));
         }
 
-        holder[0] = showAnchored(anchor, scroll, 200, p, true);
+        holder[0] = showAnchored(anchor, scroll, 200, p, true, false, true);
     }
 
     /** Tablet category options menu (`.category-options-menu`), matching web's category dropdown. */
@@ -482,7 +491,7 @@ final class PopoverMenus {
             if (full) { row.setEnabled(false); row.setAlpha(.5f); row.setOnClickListener(null); }
             col.addView(row);
         }
-        holder[0] = showAnchored(anchor, scroll, 200, p, true);
+        holder[0] = showAnchored(anchor, scroll, 200, p, true, false, true);
     }
 
     /** Category `⋯` overflow menu anchored above `#category-bar-more` (Section 1.2c). */

@@ -2872,8 +2872,7 @@ function showMenu(kind, id, trigger, point) {
   const available = point ? viewportBottom - 2 * margin : Math.max(0, openAbove ? spaceAbove : spaceBelow);
   el.style.maxHeight = `${Math.min(available, heightCap)}px`;
   const width = el.offsetWidth, height = el.offsetHeight;
-  const fromListTab = trigger.matches('.list-tab');
-  const anchorLeft = fromListTab ? innerWidth - width - margin
+  const anchorLeft = kind === 'list' ? rect.left + (rect.width - width) / 2
     : fromTab || trigger.id === 'category-menu' || (choosingCategory && !id && !fromBar) ? rect.left
     : rect.right - width;
   const anchorTop = openAbove ? rect.top - height - gap : rect.bottom + gap;

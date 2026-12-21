@@ -213,6 +213,8 @@ final class UiStyle {
 
         PageDialog(Context ctx) { super(ctx, android.R.style.Theme_NoTitleBar); }
 
+        PageDialog(Context ctx, int themeResId) { super(ctx, themeResId); }
+
         @Override
         public void onBackPressed() {
             if (onBack != null) onBack.run();
@@ -711,6 +713,28 @@ final class UiStyle {
             w.setNavigationBarColor(bgColor);
         }
         fitSystemBars(d, bgColor);
+        return d;
+    }
+
+    /** Translucent full-screen Dialog so a sliding page reveals the live board underneath with no black flash. */
+    static Dialog createTranslucentFullScreenDialog(Context ctx, int bgColor, int softInputMode) {
+        Dialog d = new PageDialog(ctx, android.R.style.Theme_Translucent_NoTitleBar);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            w.setSoftInputMode(softInputMode);
+            w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            w.setStatusBarColor(0x00000000);
+            w.setNavigationBarColor(0x00000000);
+            android.view.WindowInsetsController ctrl = w.getInsetsController();
+            if (ctrl != null) {
+                boolean light = (bgColor >>> 24) > 0x80 && luminance(bgColor) > 0.5;
+                int flags = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                ctrl.setSystemBarsAppearance(light ? flags : 0, flags);
+            }
+        }
         return d;
     }
 

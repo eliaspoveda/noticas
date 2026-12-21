@@ -1,4 +1,4 @@
-import { easeMove, prefersReducedMotion } from './motion.js';
+import { prefersReducedMotion, pulseDuration, pulseOut, pulsePeak, pulseSettle } from './motion.js';
 
 const inlinePadding = element => {
   const style = getComputedStyle(element);
@@ -7,10 +7,10 @@ const inlinePadding = element => {
 // The selection pulse, on the tab's icon: a quick swell to its peak, then a slower settle back to rest. The haptic tick fires as the
 // swell starts and is over in a few tens of milliseconds, so the peak comes soon after (90ms in) and the eye reads
 // the tick and the swell as one beat; the settle that follows is what the finger no longer feels.
-const PULSE_DURATION = 340;
-const PULSE_PEAK = 90 / PULSE_DURATION;
-const PULSE_OUT = 'cubic-bezier(.2,.7,.3,1)';
-const PULSE_SETTLE = easeMove;
+const PULSE_DURATION = pulseDuration;
+const PULSE_PEAK = pulsePeak;
+const PULSE_OUT = pulseOut;
+const PULSE_SETTLE = pulseSettle;
 
 // Fits the phone category bar to its width. Each category gets an equal slot for its icon. When they don't all fit,
 // More takes the last slot and the rest go behind it, while the open one always keeps a place, in the last slot left

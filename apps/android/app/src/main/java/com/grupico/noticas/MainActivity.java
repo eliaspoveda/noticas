@@ -147,6 +147,10 @@ public final class MainActivity extends Activity
     private String noticeKey = "";
     private FrameLayout fabView;
     private NoticasIcons.IconView fabIcon;
+    private android.animation.ValueAnimator fabPulse;
+    private boolean fabPressed;
+    private boolean fabDipRunning;
+    private float fabScale = 1f;
     // The smaller button beside the + that adds a note to the list on screen, as the + adds a task.
     private static final int ADD_FAB_SIZE = 56;
     private CategoryBarView categoryBar;
@@ -500,6 +504,7 @@ public final class MainActivity extends Activity
 
     @Override
     protected void onDestroy() {
+        cancelFabPulse();
         if (Reminders.actionsListener == reminderListener) Reminders.actionsListener = null;
         mainHandler.removeCallbacksAndMessages(null);
         // Flush and close open editors before shutting down ioPool so pending disk writes finish cleanly.
@@ -1054,16 +1059,108 @@ public final class MainActivity extends Activity
         fab.setContentDescription("Add task or note");
         fabIcon = new NoticasIcons.IconView(this, "plus", 24f, palette.primaryInk);
         fab.addView(fabIcon, new FrameLayout.LayoutParams(UiStyle.dp(this, 24), UiStyle.dp(this, 24), Gravity.CENTER));
+        fab.setOnTouchListener((v, ev) -> {
+            switch (ev.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    pressFabDown();
+                    break;
+                case android.view.MotionEvent.ACTION_UP:
+                    fabPressed = false;
+                    if (!fabDipRunning) releaseFab();
+                    break;
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    fabPressed = false;
+                    releaseFab();
+                    break;
+            }
+            return false;
+        });
         fab.setOnClickListener(v -> {
             if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             if (toasts != null) toasts.clearUndo();
             Sounds.play("addOpen");
+            pulseFab();
             JSONObject activeList = getCurrentVisibleList();
             if (activeList != null) onQuickAdd(activeList.optString("id"));
         });
         boardOverlay.addView(fab, new FrameLayout.LayoutParams(
                 UiStyle.dp(this, ADD_FAB_SIZE), UiStyle.dp(this, ADD_FAB_SIZE), Gravity.BOTTOM | Gravity.END));
         return fab;
+    }
+
+    private void setFabScale(float scale) {
+        fabScale = scale;
+        if (fabView != null) {
+            fabView.setScaleX(scale);
+            fabView.setScaleY(scale);
+        }
+    }
+
+    private void cancelFabPulse() {
+        if (fabPulse != null) {
+            android.animation.ValueAnimator prev = fabPulse;
+            fabPulse = null;
+            prev.cancel();
+        }
+        fabDipRunning = false;
+    }
+
+    // Clicky press-down pulse matching web pressElement (motion.js): dips quickly to 0.88x (65ms), stays depressed
+    // while held, and snaps back through 1.02x to 1.0x (155ms) on release.
+    private void pressFabDown() {
+        if (fabView == null) return;
+        fabPressed = true;
+        cancelFabPulse();
+        fabDipRunning = true;
+        final android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofFloat(fabScale, .88f);
+        anim.setDuration(65);
+        anim.setInterpolator(new android.view.animation.PathInterpolator(.2f, .7f, .3f, 1f));
+        anim.addUpdateListener(a -> setFabScale((float) a.getAnimatedValue()));
+        anim.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                if (fabPulse != a) return;
+                fabPulse = null;
+                fabDipRunning = false;
+                setFabScale(.88f);
+                if (!fabPressed) releaseFab();
+            }
+        });
+        fabPulse = anim;
+        anim.start();
+    }
+
+    private void releaseFab() {
+        if (fabView == null) return;
+        cancelFabPulse();
+        final float from = fabScale;
+        final float overshoot = 1.02f;
+        final float peak = .55f;
+        final android.view.animation.Interpolator ease = new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f);
+        final android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        anim.setDuration(155);
+        anim.setInterpolator(new android.view.animation.LinearInterpolator());
+        anim.addUpdateListener(a -> {
+            float t = (float) a.getAnimatedValue();
+            float scale = t < peak
+                    ? from + (overshoot - from) * ease.getInterpolation(t / peak)
+                    : overshoot + (1f - overshoot) * ease.getInterpolation((t - peak) / (1f - peak));
+            setFabScale(scale);
+        });
+        anim.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                if (fabPulse != a) return;
+                fabPulse = null;
+                setFabScale(1f);
+            }
+        });
+        fabPulse = anim;
+        anim.start();
+    }
+
+    private void pulseFab() {
+        if (fabView == null || fabDipRunning || fabPulse != null) return;
+        fabPressed = false;
+        pressFabDown();
     }
 
     private void renderBoard() {

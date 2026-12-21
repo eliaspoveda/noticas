@@ -4,7 +4,7 @@ import { account } from '../src/account.js';
 import { syncCategoryManagerActions } from '../src/category-dialog-position.js';
 import { attachBoardNavigation } from '../src/list-navigation.js';
 import { revealOpenedCompleted } from '../src/list-scroll.js';
-import { revealScreen, screenRevealTiming } from '../src/motion.js';
+import { ease, pressDownDuration, pressElement, pressOvershoot, pressPulseDuration, pressReleaseDuration, pressScale, pulseOut, revealScreen, screenRevealTiming } from '../src/motion.js';
 import { categoryPanelHTML, listHTML, searchResultsHTML, workspaceHTML } from '../src/view.js';
 
 test('lists in a shared category omit the shared icon while individually shared lists keep it', () => {
@@ -379,6 +379,43 @@ test('revealScreen fades a newly loaded screen in and skips animation under redu
     reduced = false;
     assert.equal(revealScreen(null), null);
     assert.equal(revealScreen({}), null);
+  } finally {
+    globalThis.matchMedia = previousMatchMedia;
+  }
+});
+
+test('pressElement dips down quickly, snaps back past rest, and skips animation under reduced motion', () => {
+  const previousMatchMedia = globalThis.matchMedia;
+  let reduced = false;
+  globalThis.matchMedia = () => ({ matches: reduced });
+  try {
+    const calls = [];
+    const animation = { cancel() {} };
+    const button = {
+      animate(keyframes, options) {
+        calls.push({ keyframes, options });
+        return animation;
+      },
+    };
+
+    assert.equal(pressElement(button), animation);
+    assert.deepEqual(calls, [{
+      keyframes: [
+        { transform: 'scale(1)', easing: pulseOut },
+        { transform: `scale(${pressScale})`, offset: pressDownDuration / pressPulseDuration, easing: ease },
+        { transform: `scale(${pressOvershoot})`, offset: (pressDownDuration + pressReleaseDuration * 0.55) / pressPulseDuration, easing: ease },
+        { transform: 'scale(1)' },
+      ],
+      options: { duration: pressPulseDuration },
+    }]);
+
+    reduced = true;
+    assert.equal(pressElement(button), null);
+    assert.equal(calls.length, 1);
+
+    reduced = false;
+    assert.equal(pressElement(null), null);
+    assert.equal(pressElement({}), null);
   } finally {
     globalThis.matchMedia = previousMatchMedia;
   }

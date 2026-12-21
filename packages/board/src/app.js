@@ -87,7 +87,7 @@ import { androidUpdate, checkAndroidRelease, onAndroidUpdate } from './android-u
 import { createBannerMotion, pulseBanner, slideOut } from './banner-motion.js';
 import { changes } from './changelog.js';
 import { changesHTML, markChangesSeen, unseenChanges } from './whats-new.js';
-import { ease, easeMove, prefersReducedMotion, revealScreen } from './motion.js';
+import { ease, easeMove, prefersReducedMotion, pressDownDuration, pressElement, pressOvershoot, pressReleaseDuration, pressScale, pulseOut, revealScreen } from './motion.js';
 import { watchPointerTypes } from './mouse-hover.js';
 
 const android = isAndroid ? await import('./android-platform.js') : null;
@@ -397,6 +397,82 @@ async function refreshAndroidWorkspace() {
 // 'threshold' when a pull to refresh lets go, and 'tick' for anything lighter.
 // A light tick right after another pulse is the same tap felt twice, so it is skipped.
 let lastPulse = -Infinity;
+// Clicky press-down animation for the mobile FAB: depresses on pointerdown, stays down while held, guarantees the
+// full dip on quick taps, and snaps back through a subtle overshoot on release.
+let fabPress = null;
+let fabPressEl = null;
+let fabPressPointerId = null;
+let fabPressed = false;
+let fabDipRunning = false;
+function cancelFabPress() {
+  if (fabPress) {
+    const prev = fabPress;
+    fabPress = null;
+    prev.cancel();
+  }
+  fabDipRunning = false;
+}
+function releaseFabPress(target) {
+  const el = target ?? fabPressEl;
+  const from = el ? getComputedStyle(el).transform : '';
+  cancelFabPress();
+  fabPressEl = null;
+  if (!el || typeof el.animate !== 'function' || prefersReducedMotion()) return;
+  const anim = el.animate([
+    { transform: from && from !== 'none' ? from : `scale(${pressScale})`, easing: ease },
+    { transform: `scale(${pressOvershoot})`, offset: 0.55, easing: ease },
+    { transform: 'scale(1)' },
+  ], { duration: pressReleaseDuration });
+  fabPress = anim;
+  anim.onfinish = () => {
+    if (fabPress === anim) fabPress = null;
+  };
+}
+function pressFabDown(button, pointerId) {
+  if (typeof button.animate !== 'function' || prefersReducedMotion()) return;
+  fabPressPointerId = pointerId;
+  fabPressEl = button;
+  fabPressed = true;
+  const from = getComputedStyle(button).transform;
+  cancelFabPress();
+  fabDipRunning = true;
+  const anim = button.animate([
+    { transform: from && from !== 'none' ? from : 'scale(1)', easing: pulseOut },
+    { transform: `scale(${pressScale})` },
+  ], { duration: pressDownDuration, fill: 'forwards' });
+  fabPress = anim;
+  anim.onfinish = () => {
+    if (fabPress !== anim) return;
+    fabDipRunning = false;
+    if (!fabPressed) releaseFabPress(button);
+  };
+}
+function pulseFab(button) {
+  if (fabDipRunning || fabPress) return;
+  fabPressed = false;
+  fabPress = pressElement(button);
+  if (fabPress) {
+    const anim = fabPress;
+    anim.onfinish = () => {
+      if (fabPress === anim) fabPress = null;
+    };
+  }
+}
+document.addEventListener('pointerdown', event => {
+  if (!(event instanceof PointerEvent) || !(event.target instanceof Element)) return;
+  const fab = event.target.closest('.add-task-fab');
+  if (!fab || /** @type {HTMLButtonElement} */ (fab).disabled || document.body.classList.contains('tab-stale')) return;
+  if (event.pointerType === 'mouse' && event.button !== 0) return;
+  pressFabDown(fab, event.pointerId);
+}, { passive: true });
+const endFabPress = event => {
+  if (!fabPressed || (fabPressPointerId !== null && event.pointerId !== fabPressPointerId)) return;
+  fabPressed = false;
+  fabPressPointerId = null;
+  if (event.type === 'pointercancel' || !fabDipRunning) releaseFabPress();
+};
+document.addEventListener('pointerup', endFabPress, { passive: true });
+document.addEventListener('pointercancel', endFabPress, { passive: true });
 function pulse(kind = 'tick') {
   if (android && state.haptics && document.visibilityState === 'visible') {
     const now = performance.now();
@@ -6512,6 +6588,7 @@ document.addEventListener('click', event => {
     case 'task.add': {
       toasts.dismissUndo();
       playSound('addOpen');
+      if (target.classList.contains('add-task-fab')) pulseFab(target);
       if (isAndroid || narrow.matches) openTaskScreen(null, { addButton: target });
       else if (id) addTask(id);
       break;

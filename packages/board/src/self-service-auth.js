@@ -110,7 +110,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
 
   // `leave` replaces Back to sign in when the form was opened from somewhere other than the sign-in form.
   // `switchTo` instead shows the way back as a line under the button, such as "Already have an account? Sign in".
-  function render({ title, description = '', fields, submit, danger = false, action, email, resend, resendCooldown = false, back, leave, switchTo }) {
+  function render({ title, description = '', fields, submit, danger = false, action, email, resend, resendCooldown = false, back, leave, switchTo, footer = '' }) {
     const body = `
       ${description ? `<p class="signin-hint">${e(description)}</p>` : ''}
       <div class="signin-fields">
@@ -129,7 +129,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
       </div>`;
     panel.innerHTML = `<form class="signin-form self-service-form" aria-labelledby="auth-title">
       <h1 id="auth-title" tabindex="-1">${title}</h1>
-      ${body}${submitHTML}${leaveHTML}
+      ${body}${submitHTML}${leaveHTML}${footer}
     </form>`;
     const form = panel.querySelector('form');
     prepareAccountForm(form);
@@ -385,21 +385,22 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
       finished = true;
       void discardSession(auth);
     }
-    const recoveryFields = trusted ? '' : `
+    const recoveryField = trusted ? '' : `
       <label class="field-label" for="auth-recovery-code">${t.recoveryCode}</label>
-      <input id="auth-recovery-code" name="recoveryCode" type="password" autocomplete="off"
-        spellcheck="false" autocapitalize="off" autocorrect="off">
-      <label class="preference"><span>Reset sign-in only and leave my notes locked</span>
-        <input name="accountOnly" type="checkbox"></label>
-      <button type="button" class="text-button" id="start-over">Delete account and start over</button>`;
+      <input id="auth-recovery-code" name="recoveryCode" type="text" autocomplete="off"
+        spellcheck="false" autocapitalize="off" autocorrect="off" required>`;
+    const footer = trusted ? '' : `
+      <div class="signin-fallback">
+        <p class="signin-fallback-title">${t.noRecoveryCodeTitle}</p>
+        <p class="signin-hint">${t.noRecoveryCodeDetail}</p>
+        <button type="button" class="text-button" id="start-over">${t.deleteAccountStartOver}</button>
+      </div>`;
     const form = render({ title: t.newPassword,
-      description: trusted
-        ? 'This device can recover your notes when you reset your password.'
-        : 'Use your recovery code to keep access to your notes. You can also reset from a device that can still open them.',
+      description: trusted ? t.newPasswordTrustedIntro : t.newPasswordRecoveryIntro,
       fields: `<input type="email" name="email" autocomplete="username" value="${e(user.email || '')}" hidden readonly>`
-        + newPasswordFields({ id: 'auth-password', label: t.newPassword }) + recoveryFields,
+        + recoveryField + newPasswordFields({ id: 'auth-password', label: t.newPassword }),
       submit: t.savePassword, email: user.email,
-      back: finish,
+      back: finish, footer,
       async action(fields, isCurrent) {
         const password = fields.password.value;
         const mismatch = passwordMismatch(fields);
@@ -411,7 +412,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
           catch { return t.recoveryUnavailable; }
           if (!key) return t.recoveryCodeRejected;
         }
-        if (!key && !fields.accountOnly?.checked) return t.recoveryRequired;
+        if (!key) return t.recoveryRequired;
         const credentials = await changeAccountCredentials(user.email, password, key);
         if (!isCurrent()) return;
         const { error } = await auth.updateUser(credentials);
@@ -419,7 +420,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
           const expired = error.name === 'AuthSessionMissingError' || ['session_not_found', 'session_expired'].includes(error.code);
           return errorMessage(error, expired ? t.resetSessionExpired : undefined);
         }
-        if (isCurrent()) showSignIn({ email: user.email, notice: key ? t.passwordUpdated : t.passwordUpdatedNotesLocked });
+        if (isCurrent()) showSignIn({ email: user.email, notice: t.passwordUpdated });
         finish();
       },
     });

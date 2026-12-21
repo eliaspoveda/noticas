@@ -890,6 +890,10 @@ a { color:inherit; text-underline-offset:3px }
 .signin-hint:empty { margin:0 }
 .signin-auth-actions { display:flex; flex-wrap:wrap; justify-content:space-between; gap:var(--space-1) var(--space-3); margin-top:var(--space-2) }
 .signin-auth-actions button { min-height:var(--control-lg) }
+.signin-fallback { margin-top:var(--space-6); padding-top:var(--space-5); border-top:1px solid var(--line) }
+.signin-fallback-title { margin:0 0 var(--space-1); font-weight:600 }
+.signin-fallback .signin-hint { margin:0 0 var(--space-2) }
+.signin-fallback .text-button { min-height:var(--control-lg); padding-inline:0 }
 .compact-dialog .signin-fields input { min-height:var(--control-lg); font-size:var(--text-lg) }
 .compact-dialog .signin-fields>.signin-hint:first-child { margin:0 0 var(--space-1) }
 .compact-dialog .signin-fields .field-label { margin:0 0 var(--space-2) }

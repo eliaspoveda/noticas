@@ -1126,7 +1126,7 @@ final class SettingsAndScreens {
                     boolean matches = !typed.isEmpty() && typed.equals(first);
                     boolean wrong = !matches && !typed.isEmpty()
                             && typed.codePointCount(0, typed.length()) >= first.codePointCount(0, first.length());
-                    match.setText(matches ? "✓ The passwords match." : wrong ? "The passwords don’t match." : "");
+                    match.setText(matches ? "✓ The passwords match" : wrong ? "The passwords don’t match." : "");
                     match.setTextColor(matches ? p.success : wrong ? p.danger : p.muted);
                     match.setVisibility(matches || wrong ? View.VISIBLE : View.GONE);
                 }

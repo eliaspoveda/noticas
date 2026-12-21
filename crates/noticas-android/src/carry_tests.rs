@@ -1136,8 +1136,7 @@ fn keystore_wraps_account_key_migrates_legacy_retains_across_signout_and_clears_
             "email": "ks@noticas.test",
             "password": new_pw,
             "session": verified["session"],
-            "recoveryCode": "",
-            "accountOnly": false
+            "recoveryCode": ""
         })
         .to_string(),
     ))

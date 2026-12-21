@@ -409,20 +409,19 @@ pub(crate) fn auth_step_impl(storage_dir: &str, supabase_url: &str, pub_key: &st
                     Err(_) => return err_json("That recovery code couldn’t unlock your notes. Check the code and try again."),
                 }
             }
-            let account_only = step.get("accountOnly").and_then(|v| v.as_bool()).unwrap_or(false);
-            if key.is_none() && !account_only {
-                return err_json("Enter your recovery code or choose to reset sign-in only.");
-            }
+            let Some(k) = key else {
+                return err_json("Enter your recovery code.");
+            };
             let derived = derive_account_keys(&email, &password);
-            let mut payload = json!({ "password": derived.credential });
-            if let Some(k) = &key {
-                let ctx = format!("noticas.password.v1:{email}");
-                let sealed = match seal_workspace_key(k, &derived.wrapping_key, &ctx) {
-                    Ok(s) => s,
-                    Err(e) => return err_json(&e.to_string()),
-                };
-                payload["data"] = json!({ "noticas_password_key": sealed, "noticas_password_email": email });
-            }
+            let ctx = format!("noticas.password.v1:{email}");
+            let sealed = match seal_workspace_key(&k, &derived.wrapping_key, &ctx) {
+                Ok(s) => s,
+                Err(e) => return err_json(&e.to_string()),
+            };
+            let payload = json!({
+                "password": derived.credential,
+                "data": { "noticas_password_key": sealed, "noticas_password_email": email },
+            });
             if let Err(e) = client.update_user(&token, &payload) {
                 let code = e.json_body().and_then(|j| {
                     j.get("error_code").or_else(|| j.get("code")).and_then(|v| v.as_str()).map(str::to_string)
@@ -436,12 +435,7 @@ pub(crate) fn auth_step_impl(storage_dir: &str, supabase_url: &str, pub_key: &st
                 return auth_error(&e, "This password reset has expired. Return to sign in and request a new code.");
             }
             let _ = client.sign_out(&token);
-            let notice = if key.is_some() {
-                "Password updated. Sign in with your new password."
-            } else {
-                "Your sign-in password changed. To recover your notes, reset your password from a device that can still open them or use your recovery code."
-            };
-            json!({ "ok": true, "notice": notice, "email": email }).to_string()
+            json!({ "ok": true, "notice": "Password updated. Sign in with your new password.", "email": email }).to_string()
         }
         // sharedListsAtStake: what "Delete account and start over" takes with it, as the server counts it.
         "shared_stake" => {

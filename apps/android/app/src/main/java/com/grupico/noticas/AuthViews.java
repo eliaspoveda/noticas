@@ -568,7 +568,7 @@ final class AuthViews {
                 boolean matches = !typed.isEmpty() && typed.equals(first);
                 boolean wrong = !matches && !typed.isEmpty()
                         && typed.codePointCount(0, typed.length()) >= first.codePointCount(0, first.length());
-                match.setText(matches ? "✓ The passwords match." : wrong ? "The passwords don’t match." : "");
+                match.setText(matches ? "✓ The passwords match" : wrong ? "The passwords don’t match." : "");
                 match.setTextColor(matches ? p.success : wrong ? p.danger : p.muted);
                 match.setVisibility(matches || wrong ? View.VISIBLE : View.GONE);
             };
@@ -721,13 +721,14 @@ final class AuthViews {
             for (Object[] c : checked) {
                 EditText et = (EditText) c[0];
                 String kind = (String) c[1];
-                boolean isPassword = !"email".equals(kind) && !"code".equals(kind);
+                boolean isPassword = !"email".equals(kind) && !"code".equals(kind) && !"recoveryCode".equals(kind);
                 String raw = et.getText().toString();
                 String value = isPassword ? raw : "code".equals(kind) ? raw.replaceAll("\\s+", "") : raw.trim();
                 String problem = null;
                 if (value.isEmpty()) {
                     problem = "email".equals(kind) ? "Enter your email address."
                             : "code".equals(kind) ? "Enter the code from the email."
+                            : "recoveryCode".equals(kind) ? "Enter your recovery code."
                             : "confirm".equals(kind) ? "Enter the password again to confirm it." : "Enter your password.";
                 } else if ("email".equals(kind) && !android.util.Patterns.EMAIL_ADDRESS.matcher(value).matches()) {
                     problem = "Enter a valid email address, like name@example.com.";
@@ -1029,51 +1030,21 @@ final class AuthViews {
             heading("New password");
             description(trusted
                     ? "This device can recover your notes when you reset your password."
-                    : "Use your recovery code to keep access to your notes. You can also reset from a device that can still open them.");
-            EditText[] pw = newPasswords("New password");
+                    : "Your notes are encrypted, so this device needs your recovery code to unlock them with your new password.");
             EditText code = null;
-            SquareCheck check = null;
             if (!trusted) {
                 addLabel("Recovery code");
-                code = input(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                code = input(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
                 code.setAutofillHints((String[]) null);
                 code.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
                 fields().addView(code, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+                checked.add(new Object[]{code, "recoveryCode"});
                 lastField = code;
-                // .preference: a rule above, the text and its box 20px apart.
-                LinearLayout pref = new LinearLayout(ctx);
-                pref.setOrientation(LinearLayout.HORIZONTAL);
-                pref.setPadding(0, dp(12), 0, 0);
-                pref.setBackground(topRule(p.line));
-                TextView prefText = new TextView(ctx);
-                prefText.setText("Reset sign-in only and leave my notes locked");
-                prefText.setTypeface(fonts.regular);
-                prefText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-                prefText.setTextColor(p.foreground);
-                pref.addView(prefText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                check = new SquareCheck(ctx, p.foreground, p.fieldLine, p.background);
-                check.setContentDescription("Reset sign-in only and leave my notes locked");
-                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(20), dp(20));
-                clp.leftMargin = dp(20);
-                clp.topMargin = dp(3);
-                pref.addView(check, clp);
-                final SquareCheck checkRef = check;
-                pref.setOnClickListener(v -> checkRef.setChecked(!checkRef.isChecked()));
-                LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                plp.topMargin = dp(20);
-                fields().addView(pref, plp);
-                TextView startOver = textButton("Delete account and start over", p.foreground, false, false, dp(6));
-                LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
-                slp.leftMargin = -dp(6);
-                slp.topMargin = dp(8);
-                fields().addView(startOver, slp);
-                startOver.setOnClickListener(v -> run(startOver, "Please wait…", "step",
-                        json("type", "shared_stake", "session", session), r -> startOver(session, email, r.optJSONObject("stake"))));
             }
+            EditText[] pw = newPasswords("New password");
             messages();
             TextView[] submit = new TextView[1];
             final EditText codeRef = code;
-            final SquareCheck checkRef = check;
             Runnable go = () -> {
                 String problem = fieldProblem();
                 if (problem == null) problem = mismatch(pw);
@@ -1081,15 +1052,39 @@ final class AuthViews {
                 if (problem != null) return;
                 run(submit[0], "Please wait…", "step", json("type", "reset_password", "session", session,
                         "email", email, "password", pw[0].getText().toString(),
-                        "recoveryCode", codeRef != null ? codeRef.getText().toString().trim() : "",
-                        "accountOnly", checkRef != null && checkRef.isChecked()), r -> {
+                        "recoveryCode", codeRef != null ? codeRef.getText().toString().trim() : ""), r -> {
                     if (!r.optBoolean("ok")) { setAlert(r.optString("error")); return; }
                     signIn(r.optString("email", email), r.optString("notice"));
                 });
             };
             submit[0] = primary("Save new password", go);
-            if (trusted) submitOnDone(pw[1], go);
+            submitOnDone(pw[1], go);
             actions("Back to sign in", leave, null);
+            if (!trusted) {
+                LinearLayout fallback = new LinearLayout(ctx);
+                fallback.setOrientation(LinearLayout.VERTICAL);
+                fallback.setPadding(0, dp(20), 0, 0);
+                fallback.setBackground(topRule(p.line));
+                TextView title = new TextView(ctx);
+                title.setText("Don’t have your recovery code?");
+                title.setTypeface(fonts.semiBold);
+                title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                title.setTextColor(p.foreground);
+                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                tlp.bottomMargin = dp(4);
+                fallback.addView(title, tlp);
+                TextView detail = hintText("Reset your password on a device where you can already open Noticas, or delete your account and start over.", 13, p.muted);
+                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                dlp.bottomMargin = dp(8);
+                fallback.addView(detail, dlp);
+                TextView startOver = textButton("Delete account and start over", p.foreground, false, false, 0);
+                fallback.addView(startOver, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
+                startOver.setOnClickListener(v -> run(startOver, "Please wait…", "step",
+                        json("type", "shared_stake", "session", session), r -> startOver(session, email, r.optJSONObject("stake"))));
+                LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                flp.topMargin = dp(24);
+                form.addView(fallback, flp);
+            }
             finish();
         }
 

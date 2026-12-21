@@ -137,6 +137,7 @@ function problemWith(field) {
     if (!field.required) return '';
     if (field.type === 'email') return t.emailRequired;
     if (field.pattern) return t.codeRequired;
+    if (field.name === 'recoveryCode') return t.recoveryRequired;
     return field.name.endsWith('Confirm') ? t.confirmPasswordRequired : t.passwordRequired;
   }
   if (field.type === 'email' && field.validity.typeMismatch) return t.emailInvalid;

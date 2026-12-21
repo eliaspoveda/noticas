@@ -272,7 +272,7 @@ final class AccountSettingsScreens {
         boolean pending = host.hasPendingSync();
         String msg = pending
                 ? "Some changes on this device haven’t synced yet. They stay on this device and sync when you sign in here again. Until then your other devices won’t have them."
-                : "You’ll need to sign in again to see your tasks.";
+                : "You’ll need to sign in again to see your tasks and notes.";
         UiStyle.showDiscardDialog(ctx, p, host.fonts(), "Sign out?", msg, "Cancel",
                 pending ? "Sign out anyway" : "Sign out", () -> {
                     dlg.dismiss();
@@ -638,7 +638,7 @@ final class AccountSettingsScreens {
     static View buildChangePasswordPage(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
         AccountForm f = new AccountForm(ctx, host, "Change password", "Change password", false,
                 () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
-        f.hint("Your notes stay encrypted with the same key. Other devices will be signed out and need your new password.");
+        f.hint("Your tasks and notes stay encrypted with the same key. Other devices will be signed out and need your new password.");
         TextView forgot = forgotButton(ctx, f.p, f.fonts);
         forgot.setOnClickListener(v -> { if (!f.busy) pushPage(ctx, host, container, stack, dlg, "account.reset"); });
         EditText current = f.password("Current password", "password", forgot, f.dp(16));
@@ -666,7 +666,7 @@ final class AccountSettingsScreens {
                 () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
         f.hint("We’ll email a reset code to " + host.accountEmail() + " and sign you out on this device. Enter the code to choose a new password.");
         // This device keeps no key of its own once signed out, so the notes need the recovery code.
-        f.hint("To keep access to your notes, you’ll need your recovery code or a device that can still open them.");
+        f.hint("To keep access to your tasks and notes, you’ll need your recovery code or a device that can still open them.");
         f.action = () -> f.run("Please wait…", req("type", "account_reset_password"), res -> {
             if (!res.optBoolean("ok")) { f.setAlert(res.optString("error")); return; }
             AuthViews.rememberPendingCode(ctx, res.optString("pendingCode"), true);
@@ -773,7 +773,7 @@ final class AccountSettingsScreens {
         AccountForm f = new AccountForm(ctx, host, "Delete account?", "Delete account", true,
                 () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
         // The detail with its inline "Export a backup first" (.delete-account-export).
-        String detail = "Your account and tasks will be permanently deleted. ";
+        String detail = "Your account, tasks and notes will be permanently deleted. ";
         String export = "Export a backup first";
         android.text.SpannableString s = new android.text.SpannableString(detail + export);
         s.setSpan(new android.text.style.ClickableSpan() {
@@ -1080,7 +1080,7 @@ final class AccountSettingsScreens {
         saved.addView(copy, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         f.add(saved, ViewGroup.LayoutParams.WRAP_CONTENT, dp12);
         saved.setVisibility(View.GONE);
-        TextView intro = f.text("A recovery code can unlock your notes if you forget your password and lose access to your devices.", 13, p.muted, 1.45f);
+        TextView intro = f.text("A recovery code can unlock your tasks and notes if you forget your password and lose access to your devices.", 13, p.muted, 1.45f);
         f.add(intro, ViewGroup.LayoutParams.WRAP_CONTENT, dp12);
         TextView error = f.text("", 13, p.danger, 1.5f);
         f.add(error, ViewGroup.LayoutParams.WRAP_CONTENT, dp12);
@@ -1175,7 +1175,7 @@ final class AccountSettingsScreens {
             recoveryCodeSetUp = res.optBoolean("hasRecoveryCode");
             if (recoveryCodeSetUp) {
                 showSaved.accept(new String[]{"Recovery code is set up",
-                        "You can use your saved code to unlock your notes. Creating a new code replaces it."});
+                        "You can use your saved code to unlock your tasks and notes. Creating a new code replaces it."});
                 generate.setText("Replace recovery code");
             }
         });
@@ -1242,7 +1242,7 @@ final class AccountSettingsScreens {
                 generate.setText("Replace recovery code");
                 recoveryCodeSetUp = true;
                 showSaved.accept(new String[]{"Recovery code saved",
-                        "Keep it in your password manager. You’ll need it to unlock your notes if you forget your password."});
+                        "Keep it in your password manager. You’ll need it to unlock your tasks and notes if you forget your password."});
                 saved.setAlpha(0f);
                 saved.setTranslationY(f.dp(8));
                 saved.animate().alpha(1f).translationY(0).setDuration(320).setInterpolator(EASE).start();

@@ -290,7 +290,25 @@ final class SharingDialogs {
         JSONObject sc = catObj.optJSONObject("sharedCategory");
         boolean owner = sharedCatId.isEmpty() || (sc != null && host.accountId().equals(sc.optString("owner")));
         Runnable onLeave = !sharedCatId.isEmpty() && !owner ? () -> showSharedCategoryDeleteDialog(ctx, catObj, host, null) : null;
-        ShareListDialog.showCategory(ctx, host, catObj.optString("id"), catObj.optString("name", "Category"), sharedCatId, owner, onLeave);
+        ShareListDialog.showCategory(ctx, host, catObj.optString("id"), catObj.optString("name", "Category"),
+                sharedCatId, owner, hasRepeatingReminder(catObj), onLeave);
+    }
+
+    private static boolean hasRepeatingReminder(JSONObject catObj) {
+        JSONArray lists = catObj.optJSONArray("lists");
+        if (lists == null) return false;
+        for (int i = 0; i < lists.length(); i++) {
+            JSONObject list = lists.optJSONObject(i);
+            JSONArray tasks = list == null ? null : list.optJSONArray("tasks");
+            if (tasks == null) continue;
+            for (int j = 0; j < tasks.length(); j++) {
+                JSONObject task = tasks.optJSONObject(j);
+                if (task == null || task.optBoolean("done")) continue;
+                JSONObject reminder = task.optJSONObject("reminder");
+                if (reminder != null && reminder.optJSONObject("repeat") != null) return true;
+            }
+        }
+        return false;
     }
 
     /** Shows recently deleted lists in a shared category (matching web categoryDeletedHTML / showCategoryDeleted). */
@@ -713,7 +731,7 @@ final class SharingDialogs {
                 rg.addView(delAllRb);
                 if (targets.isEmpty()) delAllRb.setChecked(true);
             } else {
-                RadioButton leaveRb = styledRadio(ctx, p, fonts, "Delete for me");
+                RadioButton leaveRb = styledRadio(ctx, p, fonts, "Leave list");
                 leaveRb.setTag("leave");
                 rg.addView(leaveRb);
                 if (targets.isEmpty()) leaveRb.setChecked(true);

@@ -141,6 +141,6 @@ final class ArchivedCategories {
     static String archivedMessage(String name, int reminders) {
         String paused = reminders == 0 ? ""
                 : (reminders == 1 ? "1 reminder" : reminders + " reminders") + " won’t go off while it’s archived. ";
-        return "“" + name + "” archived. " + paused + "Find it in Manage categories.";
+        return "“" + name + "” archived. " + paused + "Find it in Archived.";
     }
 }

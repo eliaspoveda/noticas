@@ -64,7 +64,7 @@ test('the screen counts the lists an owner shares and the lists of others they a
   assert.deepEqual(await sharedListsAtStake(kim.client), { owned: 0, people: 0, joined: 2, categories: 0, categoryPeople: 0, joinedCategories: 0 });
   assert.deepEqual(text(startOverWarningHTML(await sharedListsAtStake(pat.client))), [
     'The 3 lists you share will be deleted for everyone on them: 2 people, who keep no copy.',
-    'Nobody can be asked to take them over from here. To do that, go back and reset your password with your recovery code, or reset it on a device that can still open your notes, then ask from Delete account in Settings.',
+    'Nobody can be asked to take them over from here. To do that, go back and reset your password with your recovery code, or reset it on a device that can still open your tasks and notes, then ask from Delete account in Settings.',
     'You will be taken off the list someone else shares with you.',
   ]);
   // Someone only on others' lists isn't told about passing anything on.

@@ -34,6 +34,7 @@ final class ShareListDialog {
     private final String listId;       // the category's id for a category
     private final String listName;
     private final boolean category;
+    private final boolean hasRepeatingReminder;
     private final Runnable onLeave;
     private String sharedId;
     private boolean owner;
@@ -54,9 +55,10 @@ final class ShareListDialog {
     private TextView error;
 
     private ShareListDialog(Context ctx, SharingDialogs.Host host, String listId, String listName, String sharedId, boolean owner,
-                            boolean category, Runnable onLeave) {
+                            boolean category, boolean hasRepeatingReminder, Runnable onLeave) {
         this.ctx = ctx;
         this.category = category;
+        this.hasRepeatingReminder = hasRepeatingReminder;
         this.onLeave = onLeave;
         this.host = host;
         this.p = host.palette();
@@ -120,12 +122,13 @@ final class ShareListDialog {
     }
 
     static void show(Context ctx, SharingDialogs.Host host, String listId, String listName, String sharedId, boolean owner, Runnable onLeave) {
-        open(new ShareListDialog(ctx, host, listId, listName, sharedId, owner, false, onLeave));
+        open(new ShareListDialog(ctx, host, listId, listName, sharedId, owner, false, false, onLeave));
     }
 
     /** The web's Share category page (shareCategoryDialogHTML): the same page, said of a category. */
-    static void showCategory(Context ctx, SharingDialogs.Host host, String categoryId, String name, String sharedCategoryId, boolean owner, Runnable onLeave) {
-        open(new ShareListDialog(ctx, host, categoryId, name, sharedCategoryId, owner, true, onLeave));
+    static void showCategory(Context ctx, SharingDialogs.Host host, String categoryId, String name, String sharedCategoryId, boolean owner,
+                             boolean hasRepeatingReminder, Runnable onLeave) {
+        open(new ShareListDialog(ctx, host, categoryId, name, sharedCategoryId, owner, true, hasRepeatingReminder, onLeave));
     }
 
     private static void open(ShareListDialog d) {
@@ -139,7 +142,7 @@ final class ShareListDialog {
 
     /** The web's offerAccountName dialog: "What’s your name?", Not now / Save. */
     static void offerName(Context ctx, SharingDialogs.Host host, java.util.function.Consumer<String> onSaved) {
-        ShareListDialog d = new ShareListDialog(ctx, host, "", "", "", true, false, null);
+        ShareListDialog d = new ShareListDialog(ctx, host, "", "", "", true, false, false, null);
         d.title.setText("What’s your name?");
         TextView hint = d.addText("Optional. It is shown in place of your email address.", 0);
         UiStyle.cssLines(hint, 13 * 1.5f);
@@ -199,8 +202,8 @@ final class ShareListDialog {
         if (category) {
             addText(shared() && !owner ? (from.isEmpty() ? "Someone" : from) + " shared this category with you."
                     : shared() ? "Everyone here sees every list in this category and can change them."
-                    : "Everyone you invite sees every list in this category, and can add, rename, reorder, delete and restore its lists.", 0);
-            if (!shared()) addCaveatBox();
+                    : "Everyone you invite can see and change every list in this category.", 0);
+            if (!shared() && hasRepeatingReminder) addCaveatBox();
         } else if (shared() && !owner) {
             addText(from.isEmpty() ? "This list was shared with you." : from, 0);
         } else {
@@ -311,19 +314,9 @@ final class ShareListDialog {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(12), dp(10), dp(12), dp(10));
         box.setBackground(UiStyle.sharpBox(p.surface, p.line, dp(1)));
-        TextView heading = text("Before you share", 13, p.foreground);
-        heading.setTypeface(fonts.semiBold);
-        box.addView(heading);
-        TextView b1 = text("• Repeating reminders in it stop repeating.", 12, p.muted);
-        UiStyle.cssLines(b1, 12 * 1.45f);
-        LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        l1.topMargin = dp(4);
-        box.addView(b1, l1);
-        TextView b2 = text("• Its lists can no longer change between tasks and notes.", 12, p.muted);
-        UiStyle.cssLines(b2, 12 * 1.45f);
-        LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        l2.topMargin = dp(2);
-        box.addView(b2, l2);
+        TextView note = text("Repeating reminders in it will stop repeating.", 12, p.muted);
+        UiStyle.cssLines(note, 12 * 1.45f);
+        box.addView(note);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         blp.topMargin = dp(12);
         body.addView(box, blp);

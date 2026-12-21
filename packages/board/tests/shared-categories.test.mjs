@@ -1106,9 +1106,13 @@ test('the Share category dialog names a list that is too large and says what sha
   const { shareCategoryDialogHTML } = await import('../src/sharing.js');
   const dialog = () => shareCategoryDialogHTML({ category: hers.category('Home'), shared: false, owner: true, people: null, check: hers.shared.categoryShareCheck('home') });
   assert.deepEqual(hers.shared.categoryShareCheck('home'), { tooLarge: [] });
-  assert.match(dialog(), /Repeating reminders in it stop repeating\./);
-  assert.match(dialog(), /Its lists can no longer change between tasks and notes\./);
+  assert.doesNotMatch(dialog(), /stop repeating/);
+  assert.doesNotMatch(dialog(), /change between tasks and notes/);
   assert.doesNotMatch(dialog(), /share-category-too-large|id="share-submit" disabled/);
+  // When an open item in the category has a repeating reminder, the dialog calls it out.
+  const firstTask = hers.category('Home').lists[0].tasks[0];
+  hers.act({ type: 'task.reminder', categoryId: 'home', listId: hers.category('Home').lists[0].id, taskId: firstTask.id, reminder: { date: '2026-06-01', repeat: { every: 1, unit: 'week' } } });
+  assert.match(dialog(), /Repeating reminders in it will stop repeating\./);
   // A list of about 400 KiB is too large for a shared list.
   hers.act({ type: 'list.add', categoryId: 'home', name: 'Huge <1>', id: 'huge' });
   assert.ok(hers.shared.edit(workspace => ({

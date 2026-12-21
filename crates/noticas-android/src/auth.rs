@@ -125,7 +125,7 @@ pub(crate) fn sign_in_impl(storage_dir: &str, supabase_url: &str, pub_key: &str,
         Ok(k) => k,
         Err(_) => {
             revoke_session(&client, &session);
-            return err_json("Could not unlock your notes with that password.");
+            return err_json("Could not unlock your tasks and notes with that password.");
         }
     };
     let wrapped_key = match crate::keystore::remember_device_key(&dir, user_id, &ws_key) {
@@ -394,17 +394,17 @@ pub(crate) fn auth_step_impl(storage_dir: &str, supabase_url: &str, pub_key: &st
             if !code.trim().is_empty() {
                 let wrap = match import_recovery_code(code.trim()) {
                     Ok(w) => w,
-                    Err(_) => return err_json("That recovery code couldn’t unlock your notes. Check the code and try again."),
+                    Err(_) => return err_json("That recovery code couldn’t unlock your tasks and notes. Check the code and try again."),
                 };
                 let env = match client.get_recovery_code(&token, &user_id) {
                     Ok(Some(w)) => w,
-                    Ok(None) => return err_json("That recovery code couldn’t unlock your notes. Check the code and try again."),
+                    Ok(None) => return err_json("That recovery code couldn’t unlock your tasks and notes. Check the code and try again."),
                     Err(_) => return err_json("Couldn’t check your recovery code. Check your connection and try again."),
                 };
                 let owner_ctx = format!("noticas.recovery.v1:{user_id}");
                 match open_workspace_key(&env, &wrap, &owner_ctx).or_else(|_| open_workspace_key(&env, &wrap, "noticas.recovery.v1")) {
                     Ok(k) => key = Some(k),
-                    Err(_) => return err_json("That recovery code couldn’t unlock your notes. Check the code and try again."),
+                    Err(_) => return err_json("That recovery code couldn’t unlock your tasks and notes. Check the code and try again."),
                 }
             }
             let Some(k) = key else {

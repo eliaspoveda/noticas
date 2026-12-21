@@ -15,7 +15,7 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner, on
         </div>
       </div>
     </div>
-    <p id="recovery-code-intro" class="dialog-description">A recovery code can unlock your notes if you forget your password and lose access to your devices.</p>
+    <p id="recovery-code-intro" class="dialog-description">A recovery code can unlock your tasks and notes if you forget your password and lose access to your devices.</p>
     <p id="recovery-code-error" class="danger-text" role="alert" hidden></p>
     <button type="button" id="generate-recovery-code" class="secondary-button" disabled>Create recovery code</button>
     <div id="recovery-code-fields" hidden>
@@ -81,7 +81,7 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner, on
   generate.disabled = false;
   if (previous) {
     onSaved?.(true);
-    showSaved('Recovery code is set up', 'You can use your saved code to unlock your notes. Creating a new code replaces it.');
+    showSaved('Recovery code is set up', 'You can use your saved code to unlock your tasks and notes. Creating a new code replaces it.');
     generate.textContent = 'Replace recovery code';
   } else {
     onSaved?.(false);
@@ -136,7 +136,7 @@ export async function showRecoveryCodeSettings({ dialog, open, client, owner, on
       fields.hidden = submit.hidden = true;
       generate.hidden = generate.disabled = false;
       generate.textContent = 'Replace recovery code';
-      showSaved('Recovery code saved', 'Keep it in your password manager. You’ll need it to unlock your notes if you forget your password.', true);
+      showSaved('Recovery code saved', 'Keep it in your password manager. You’ll need it to unlock your tasks and notes if you forget your password.', true);
       onSaved?.(true);
       generate.focus();
     } catch {

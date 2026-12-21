@@ -76,8 +76,13 @@ test('the share dialogs show You (Owner), inline invite row, Stop sharing for mu
   assert.match(memberList, /id="share-leave">Leave list…/);
 
   const unsharedCat = shareCategoryDialogHTML({ category: { name: 'Home' }, shared: false, owner: true, people: null, askName: true });
-  assert.match(unsharedCat, /class="share-caveat"/);
+  assert.doesNotMatch(unsharedCat, /class="share-caveat"/);
   assert.match(unsharedCat, /id="share-own-name"/);
+  const repeatingCat = shareCategoryDialogHTML({
+    category: { name: 'Home', lists: [{ tasks: [{ done: false, reminder: { date: '2026-06-01', repeat: { every: 1, unit: 'day' } } }] }] },
+    shared: false, owner: true, people: null,
+  });
+  assert.match(repeatingCat, /class="share-caveat"/);
 
   const memberCat = shareCategoryDialogHTML({ category: { name: 'Home' }, shared: true, owner: false, people: null, from: 'Pat' });
   assert.match(memberCat, /Only the owner can add or remove people\./);

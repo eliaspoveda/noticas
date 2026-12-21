@@ -273,6 +273,9 @@ export function categoryDeleteOnlyHTML({ category, entry, heir, failed = false, 
   return compactDialogHTML(p.deleteTitle('category', category.name), body, actions);
 }
 
+/** Whether any open item in a category has a repeating reminder that sharing will stop. */
+const hasRepeatingReminder = category => (category?.lists ?? []).some(list => (list.tasks ?? []).some(task => !task.done && task.reminder?.repeat));
+
 /**
  * The Share category page: sharing a category of the person's own, inviting someone to one they own and seeing who
  * is in it, and for a category shared with them, who shared it. `people` as shareDialogHTML takes them. `room` says
@@ -285,11 +288,9 @@ export function shareCategoryDialogHTML({ category, shared, owner, people, from 
   const labels = { ...stateLabels, accepted: t.shareInCategory, missing: t.shareNotInCategory };
   const peopleList = !shared || !owner ? '' : sharePeopleHTML({ people, labels, ariaLabel: t.sharePeopleCategory, highlight, removing });
   const invite = shared && !owner ? '' : shareInviteFieldsHTML({ shared, askName, disabled: Boolean(tooLarge) });
-  // Before a category is shared, the page calls out what sharing changes in it, and names any list too large to share.
-  const changes = shared ? '' : `<div class="share-caveat" role="note">
-      <p class="share-caveat-title">${t.shareCategoryChangesHeading}</p>
-      <ul><li>${t.shareCategoryChangeRepeat}</li><li>${t.shareCategoryChangeConvert}</li></ul>
-    </div>
+  // Before a category is shared, call out repeating reminders only when it has any, and name any list too large to share.
+  const repeatCaveat = !shared && hasRepeatingReminder(category) ? `<p class="share-caveat" role="note">${t.shareCategoryRepeatCaveat}</p>` : '';
+  const changes = shared ? '' : `${repeatCaveat}
     ${tooLarge ? `<p class="dialog-description danger-text" id="share-category-too-large">${e(p.shareCategoryTooLarge(tooLarge))}</p>` : ''}`;
   const body = `${shared && !owner
     ? `<p class="dialog-description" id="share-from">${e(p.shareCategoryOwnedBy(from || 'Someone'))}</p><p class="dialog-description">${t.shareOwnerOnly}</p>`

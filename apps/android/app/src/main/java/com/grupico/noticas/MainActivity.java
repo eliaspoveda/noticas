@@ -1533,7 +1533,7 @@ public final class MainActivity extends Activity
             });
         } else if (showingRecoveryReminder) {
             bindNotice("recovery", null, null,
-                    "Your notes are encrypted with your password. If you forget it, a recovery code is the only way to get them back.", null,
+                    "Your tasks and notes are encrypted with your password. If you forget it, a recovery code is the only way to get them back.", null,
                     new String[]{"Create recovery code"}, new Runnable[]{() -> {
                         // Opening the code's page counts as acting on it; it comes back next start if no code was saved.
                         showingRecoveryReminder = false;

@@ -945,11 +945,8 @@ body.picture-dragging, body.picture-dragging * { cursor:grabbing !important }
 .share-invite-row button { flex:none; white-space:nowrap }
 .share-caveat {
   margin:0 0 var(--space-3); padding:var(--space-2-5) var(--space-3);
-  border:1px solid var(--line); background:var(--paper); color:var(--ink); font-size:var(--text-sm)
+  border:1px solid var(--line); background:var(--paper); color:var(--muted); font-size:var(--text-sm)
 }
-.share-caveat-title { margin:0 0 var(--space-1); font-weight:600 }
-.share-caveat ul { margin:0; padding-inline-start:1.2em; color:var(--muted) }
-.share-caveat li + li { margin-top:2px }
 .share-option-section + .share-option-section { margin-top:var(--space-3); padding-top:var(--space-3); border-top:1px solid var(--line) }
 .share-option-heading { margin:0 0 var(--space-1); font-weight:600; color:var(--ink) }
 .share-error { margin:var(--space-2) 0 0 }

@@ -1029,8 +1029,8 @@ final class AuthViews {
             begin(() -> { leave.run(); return true; });
             heading("New password");
             description(trusted
-                    ? "This device can recover your notes when you reset your password."
-                    : "Your notes are encrypted, so this device needs your recovery code to unlock them with your new password.");
+                    ? "This device can recover your tasks and notes when you reset your password."
+                    : "Your tasks and notes are encrypted, so this device needs your recovery code to unlock them with your new password.");
             EditText code = null;
             if (!trusted) {
                 addLabel("Recovery code");
@@ -1093,7 +1093,7 @@ final class AuthViews {
             Runnable leave = leaving(session, email);
             begin(() -> { leave.run(); return true; });
             heading("Delete account?");
-            description("Your account and tasks will be permanently deleted.");
+            description("Your account, tasks and notes will be permanently deleted.");
             java.util.List<String> lines = new java.util.ArrayList<>();
             if (stake == null) {
                 lines.add("Any lists and categories you share with others will be deleted for everyone on them, and you will be taken off those others share with you.");
@@ -1103,7 +1103,7 @@ final class AuthViews {
                 if (owned > 0) lines.add((owned == 1 ? "The list you share" : "The " + owned + " lists you share") + " will be deleted"
                         + (people == 0 ? "." : " for everyone on " + (owned == 1 ? "it" : "them") + ": "
                         + (people == 1 ? "1 person" : people + " people") + ", who keep no copy."));
-                if (owned > 0 && people > 0) lines.add("Nobody can be asked to take them over from here. To do that, go back and reset your password with your recovery code, or reset it on a device that can still open your notes, then ask from Delete account in Settings.");
+                if (owned > 0 && people > 0) lines.add("Nobody can be asked to take them over from here. To do that, go back and reset your password with your recovery code, or reset it on a device that can still open your tasks and notes, then ask from Delete account in Settings.");
                 if (joined > 0) lines.add(joined == 1 ? "You will be taken off the list someone else shares with you."
                         : "You will be taken off the " + joined + " lists other people share with you.");
                 if (cats > 0) lines.add((cats == 1 ? "The category you share" : "The " + cats + " categories you share") + " will be deleted with "

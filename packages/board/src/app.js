@@ -2097,18 +2097,22 @@ function moveTasksToList(taskIds, toCategoryId, toListId) {
   const destination = target?.lists.find(list => list.id === toListId);
   if (!destination) return;
   const moves = [];
-  let tried = 0, refusal = null;
+  let tried = 0, movedNotes = 0, refusal = null;
   // The last goes first, so each lands above the ones after it.
   for (const taskId of [...taskIds].reverse()) {
     const from = locateTask(taskId);
     if (!from) continue;
     const origin = taskOrigin(from.category, from.list, from.task);
+    const note = isNote(from.task);
     const action = {
       type: 'task.move', categoryId: from.category.id, listId: from.list.id, taskId, toListId, index: 0, withSubtasks: true,
       ...(from.category !== target && { toCategoryId }),
     };
     tried++;
-    if (dispatch(action, { render: false, refused: (error, before) => { refusal ??= { error, action, before }; } })) moves.push(origin);
+    if (dispatch(action, { render: false, refused: (error, before) => { refusal ??= { error, action, before }; } })) {
+      moves.push(origin);
+      if (note) movedNotes++;
+    }
   }
   clearSelection();
   renderApp();
@@ -2118,9 +2122,10 @@ function moveTasksToList(taskIds, toCategoryId, toListId) {
     else if (refusal) showActionError(refusal.error.message);
     return;
   }
+  const movedTasks = moves.length - movedNotes;
   const message = refusal ? partialMoveMessage(moves.length, tried, refusal.error instanceof WorkspaceLimitError ? refusal.error : null, destination.name)
-    : target.id === state.selectedId ? p.tasksMoved(moves.length, destination.name)
-    : p.tasksMovedToCategory(moves.length, destination.name, target.name);
+    : target.id === state.selectedId ? p.tasksMoved(moves.length, destination.name, movedNotes, movedTasks)
+    : p.tasksMovedToCategory(moves.length, destination.name, target.name, movedNotes, movedTasks);
   const banner = { message, undoAction: 'task.undo-move', taskMoves: moves, wrap: true };
   toasts.stage(banner);
   toasts.reveal(banner);
@@ -2753,7 +2758,7 @@ function showMenu(kind, id, trigger, point) {
       : (allNotes ? button('task.menu-kind', t.addCheckboxes, 'checkbox', '', 'role="menuitem" data-kind="task"') : '')
         + (allTasks ? button('task.menu-kind', t.removeCheckboxes, 'checkbox', '', `role="menuitem" data-kind="note"${hasDetachedSubtasks ? ' aria-haspopup="dialog"' : ''}`) : '');
     el.setAttribute('aria-label', p.selectedItems(items.length, notes, tasks));
-    el.innerHTML = (movable ? button('task.menu-move', p.moveTasksTo(items.length), 'move', '', 'role="menuitem" aria-haspopup="menu"') : '')
+    el.innerHTML = (movable ? button('task.menu-move', p.moveTasksTo(items.length, notes, tasks), 'move', '', 'role="menuitem" aria-haspopup="menu"') : '')
       + checkboxActions
       + (movable || checkboxActions ? divider : '')
       + button('task.delete', p.deleteItems(items.length, notes, tasks), 'trash', 'danger-text', 'role="menuitem"');
@@ -2782,7 +2787,9 @@ function showMenu(kind, id, trigger, point) {
       : taskMoveGroups(card.dataset.listId);
     const choice = (category, list) => button('task.move-to', list.name, null, '',
       `role="menuitem" data-id="${e(list.id)}" data-category-id="${e(category.id)}"`);
-    const title = batch ? p.moveTasksTo(batch.length) : t.moveTo;
+    const batchItems = batch ? batch.map(locateTask).filter(Boolean) : [];
+    const batchNotes = batchItems.filter(({ task }) => isNote(task)).length;
+    const title = batch ? p.moveTasksTo(batch.length, batchNotes, batchItems.length - batchNotes) : t.moveTo;
     const body = groups.map(({ category, lists }, index) => (groups.length > 1
       ? `${index ? divider : ''}<div class="menu-section-label task-move-category" role="presentation">${categoryIconHTML(category)}<span>${e(category.name)}</span></div>
         <div role="group" aria-label="${e(category.name)}">${lists.map(list => choice(category, list)).join('')}</div>`
@@ -5990,7 +5997,7 @@ function findTask(listId, taskId) {
 
 function reminderHint() {
   if (android) return '';
-  if (notificationsUnsupported()) return 'This browser can’t show notifications, so reminders appear only on your tasks.';
+  if (notificationsUnsupported()) return 'This browser can’t show notifications, so reminders appear only on your tasks and notes.';
   if (notificationsBlocked()) return 'This browser blocks notifications from Noticas. Allow them in its site settings to get reminders here.';
   if (reminderPush?.available) return '';
   return 'Reminders arrive while Noticas is open.';

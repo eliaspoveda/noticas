@@ -2126,12 +2126,8 @@ body.category-manager-open #desktop-category-manage,
 }
 .task-title>.icon-button svg { width:18px; height:18px; transform:rotate(90deg) }
 .task-title { --task-title-buttons:1 }
-@media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) {
-  /* Keep the title field clear of the visible menu button while editing a task or note on desktop. */
-  .task-editing .task-title>.task-field {
-    padding-inline-end:max(0px,calc(var(--task-menu-inset) + var(--task-menu-size) * var(--task-title-buttons)))
-  }
-}
+/* A card being edited hides its menu, so its fields keep the width its text has when it isn't edited. */
+.task-editing .task-title>[data-action="task.menu"] { display:none }
 .task-title>[data-action="task.menu"]::after { background:var(--hover-highlight) }
 .task-title>[data-action="task.menu"][aria-expanded="true"] {
   --hover-highlight-opacity:1; color:var(--ink)

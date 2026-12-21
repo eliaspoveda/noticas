@@ -266,11 +266,9 @@ async function fixture(initialWorkspace = exampleWorkspace(), options = {}) {
             if (selector === '.task-edit-tools > .image-field-add') {
               return card.taskText.children.find(child => child?.className === 'task-edit-tools')?.firstElementChild ?? null;
             }
-            if (selector === '.task-title>[data-action="task.menu"]') return null;
             const name = selector.match(/^\[name="([^"]+)"\]$/)?.[1];
             if (name) {
-              const walk = list => list.flatMap(child => [child, ...(child?.children ? walk(child.children) : [])]);
-              const live = walk(card.taskText.children).find(input => input?.name === name);
+              const live = card.taskText.children.flatMap(child => child?.children ?? []).find(input => input?.name === name);
               return live ?? inputs[name];
             }
             if (selector === '.task-title>.task-field') return fields.title.container;

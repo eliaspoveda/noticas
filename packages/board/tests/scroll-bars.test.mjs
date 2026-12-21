@@ -6,88 +6,104 @@ function makeBody({ scrollTop = 0, scrollHeight = 1200, clientHeight = 600 } = {
   return { scrollTop, scrollHeight, clientHeight };
 }
 
-test('hides bars after downward scroll threshold and reveals on upward scroll', () => {
-  const states = [];
-  const controller = createScrollBarController({ onChange: hidden => states.push(hidden) });
+test('tracks scroll progress 1:1 on downward and upward scrolls', () => {
+  const events = [];
+  const controller = createScrollBarController({
+    travel: 52,
+    onChange: (progress, opts) => events.push({ progress, animate: Boolean(opts?.animate) }),
+  });
   const body = makeBody();
 
   // First event binds the active body at top.
   controller.onScroll(body);
+  assert.equal(controller.progress, 0);
   assert.equal(controller.hidden, false);
 
-  // Small downward scroll below threshold does not hide yet.
-  body.scrollTop = 20;
+  // Scrolling down 13px hides 25% of the bars without animation.
+  body.scrollTop = 13;
   controller.onScroll(body);
+  assert.equal(controller.progress, 0.25);
   assert.equal(controller.hidden, false);
 
-  // Crossing both threshold and minimum top offset hides bars.
-  body.scrollTop = 60;
+  // Scrolling down to 52px fully hides the bars.
+  body.scrollTop = 52;
   controller.onScroll(body);
+  assert.equal(controller.progress, 1);
   assert.equal(controller.hidden, true);
 
-  // Small upward jitter below show threshold stays hidden.
-  body.scrollTop = 50;
+  // Scrolling further down keeps progress clamped at 1.
+  body.scrollTop = 200;
   controller.onScroll(body);
-  assert.equal(controller.hidden, true);
+  assert.equal(controller.progress, 1);
 
-  // Further upward scroll crosses show threshold and reveals bars.
-  body.scrollTop = 35;
+  // Scrolling up 26px from 200 reveals 50% of the bars.
+  body.scrollTop = 174;
   controller.onScroll(body);
+  assert.equal(controller.progress, 0.5);
   assert.equal(controller.hidden, false);
-  assert.deepEqual(states, [true, false]);
+
+  // Scrolling up another 26px fully restores the bars.
+  body.scrollTop = 148;
+  controller.onScroll(body);
+  assert.equal(controller.progress, 0);
+  assert.equal(events.every(e => !e.animate), true);
 });
 
 test('never hides on short lists and ignores rubber-band overscroll', () => {
-  const controller = createScrollBarController();
+  const controller = createScrollBarController({ travel: 52 });
   const shortBody = makeBody({ scrollHeight: 650, clientHeight: 600 });
   controller.onScroll(shortBody);
   shortBody.scrollTop = 50;
   controller.onScroll(shortBody);
-  assert.equal(controller.hidden, false);
+  assert.equal(controller.progress, 0);
 
   const longBody = makeBody({ scrollHeight: 1200, clientHeight: 600 });
   controller.onScroll(longBody);
   longBody.scrollTop = 100;
   controller.onScroll(longBody);
-  assert.equal(controller.hidden, true);
+  assert.equal(controller.progress, 1);
 
   // Rubber-band bounce past bottom should not reveal bars.
   longBody.scrollTop = 640;
   controller.onScroll(longBody);
-  assert.equal(controller.hidden, true);
+  assert.equal(controller.progress, 1);
   longBody.scrollTop = 600;
   controller.onScroll(longBody);
-  assert.equal(controller.hidden, true);
+  assert.equal(controller.progress, 1);
 });
 
-test('reveals bars near top, when inactive, or on explicit show()', () => {
+test('clamps hidden offset to scrollTop near top and animates on explicit show()', () => {
+  let lastAnimate = false;
   let active = true;
-  const controller = createScrollBarController({ isActive: () => active });
+  const controller = createScrollBarController({
+    travel: 52,
+    isActive: () => active,
+    onChange: (_progress, opts) => { lastAnimate = Boolean(opts?.animate); },
+  });
   const body = makeBody();
 
   controller.onScroll(body);
   body.scrollTop = 120;
   controller.onScroll(body);
-  assert.equal(controller.hidden, true);
+  assert.equal(controller.progress, 1);
 
-  // Scrolling back into the top zone reveals even in a single jump.
-  body.scrollTop = 10;
-  controller.onScroll(body);
-  assert.equal(controller.hidden, false);
+  // Switching to another list body already near the top clamps progress to scrollTop / travel.
+  const nearTopBody = makeBody({ scrollTop: 13 });
+  controller.onScroll(nearTopBody);
+  assert.equal(controller.progress, 0.25);
 
-  body.scrollTop = 120;
-  controller.onScroll(body);
-  assert.equal(controller.hidden, true);
+  // Reaching 0 always restores progress to 0.
+  nearTopBody.scrollTop = 0;
+  controller.onScroll(nearTopBody);
+  assert.equal(controller.progress, 0);
 
-  // Becoming inactive (e.g. desktop width or open dialog) reveals bars.
+  nearTopBody.scrollTop = 100;
+  controller.onScroll(nearTopBody);
+  assert.equal(controller.progress, 1);
+
+  // Becoming inactive reveals with animation.
   active = false;
-  controller.onScroll(body);
-  assert.equal(controller.hidden, false);
-
-  active = true;
-  body.scrollTop = 200;
-  controller.onScroll(body);
-  assert.equal(controller.hidden, true);
-  controller.show();
-  assert.equal(controller.hidden, false);
+  controller.onScroll(nearTopBody);
+  assert.equal(controller.progress, 0);
+  assert.equal(lastAnimate, true);
 });

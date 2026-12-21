@@ -1300,13 +1300,14 @@ public final class MainActivity extends Activity
 
     private void applyBarsHidden(boolean animate) {
         if (topChrome == null || topBar == null) return;
-        boolean hidden = !isTabletMode() && !typingOnBoard && scrollBarChrome != null && scrollBarChrome.isHidden();
+        float progress = (!isTabletMode() && !typingOnBoard && scrollBarChrome != null)
+                ? scrollBarChrome.getProgress() : 0f;
         int topBarH = topBar.getHeight() > 0 ? topBar.getHeight() : UiStyle.dp(this, 52);
-        int topShift = hidden ? -topBarH : 0;
+        float topShift = -topBarH * progress;
         boolean catVisible = categoryBar != null && categoryBar.getVisibility() == View.VISIBLE;
         int catH = categoryBar != null && categoryBar.getHeight() > 0 ? categoryBar.getHeight() : (UiStyle.dp(this, 56) + insetBottom);
-        int catShift = (hidden && catVisible) ? catH : 0;
-        int fabShift = (hidden && catVisible) ? UiStyle.dp(this, 56) : 0;
+        float catShift = catVisible ? (catH * progress) : 0f;
+        float fabShift = catVisible ? (UiStyle.dp(this, 56) * progress) : 0f;
         long dur = animate ? 200L : 0L;
         android.view.animation.PathInterpolator ease = new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f);
 
@@ -1352,7 +1353,7 @@ public final class MainActivity extends Activity
         JSONObject active = getCurrentVisibleList();
         if (active == null || !listId.equals(active.optString("id"))) return;
         if (scrollBarChrome.onScrolled(listId, scrollTop, maxScroll, dy)) {
-            applyBarsHidden(true);
+            applyBarsHidden(false);
         }
     }
 

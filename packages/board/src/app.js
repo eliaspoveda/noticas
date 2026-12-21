@@ -2637,6 +2637,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
       id => {
         rememberList(cat.id, id);
         scrollBars.show();
+        scrollBars.sync(document.querySelector(`#board-list-${CSS.escape(id)} > .list-body`));
       }, () => pulse('step')) : null;
     dragController = attachBoardDrags(board, tabs, listTabs, keepNavigation);
   }
@@ -2646,6 +2647,8 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     const nextTab = listTab(nextListId);
     if (nextTab) listNavigation.show(nextTab);
     else restoreActiveList(cat.id, sameCategory ? previousList : null, { preserveScroll: addingList });
+    const activeListId = listTabs.querySelector('[aria-current]')?.dataset.id;
+    if (activeListId) scrollBars.sync(document.querySelector(`#board-list-${CSS.escape(activeListId)} > .list-body`));
   }
   if (keepNavigation) animateCategorySwitch(previousCategory, cat.id, board, listTabs);
   markOverdueReminders();
@@ -6838,6 +6841,7 @@ document.addEventListener('visibilitychange', () => {
     activeNote?.save();
   }
 });
+let barsSettleTimer = 0;
 const scrollBars = createScrollBarController({
   isActive: () => narrow.matches
     && !document.body.classList.contains('has-task-drag-ghost')
@@ -6850,8 +6854,14 @@ const scrollBars = createScrollBarController({
     && !noteScreen.open
     && !searchScreen.open
     && !document.activeElement?.matches?.('input:not([type="checkbox"],[type="radio"],[type="range"]),textarea'),
-  onChange: hidden => {
-    document.body.classList.toggle('bars-hidden', hidden);
+  onChange: (progress, { animate } = {}) => {
+    clearTimeout(barsSettleTimer);
+    document.body.classList.toggle('bars-settling', Boolean(animate));
+    document.body.style.setProperty('--bars-hide', progress ? progress.toFixed(4) : '0');
+    document.body.classList.toggle('bars-hidden', progress >= 0.999);
+    if (animate) {
+      barsSettleTimer = setTimeout(() => document.body.classList.remove('bars-settling'), 220);
+    }
   },
 });
 narrow.addEventListener?.('change', () => {

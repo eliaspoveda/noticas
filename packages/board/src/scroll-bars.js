@@ -1,49 +1,45 @@
-// Hides the phone's top bar and bottom category bar while scrolling down a list,
-// and brings them back on an upward scroll or when the user switches context.
+// Tracks vertical list scroll on phones so the top bar and bottom category bar
+// hide and reappear 1:1 with the scroll speed, rather than snapping on a threshold.
 
 export const SCROLL_BARS_MIN_OVERFLOW = 96;
-export const SCROLL_BARS_HIDE_THRESHOLD = 32;
-export const SCROLL_BARS_SHOW_THRESHOLD = 20;
-export const SCROLL_BARS_TOP_ZONE = 16;
-export const SCROLL_BARS_HIDE_MIN_TOP = 48;
+export const SCROLL_BARS_TRAVEL = 52;
 
 export function createScrollBarController({
+  travel = SCROLL_BARS_TRAVEL,
   isActive = () => true,
   onChange = () => {},
 } = {}) {
-  let hidden = false;
+  let offset = 0;
   let activeBody = null;
   let lastScrollTop = 0;
-  let delta = 0;
 
-  function setHidden(next) {
-    if (hidden === next) return;
-    hidden = next;
-    onChange(hidden);
+  function setOffset(next, { animate = false } = {}) {
+    const clamped = Math.max(0, Math.min(travel, next));
+    if (clamped === offset) return;
+    offset = clamped;
+    onChange(offset / travel, { animate });
   }
 
-  function show() {
-    delta = 0;
+  function show({ animate = true } = {}) {
     if (activeBody) {
       lastScrollTop = Math.max(0, activeBody.scrollTop);
     }
-    setHidden(false);
+    setOffset(0, { animate });
   }
 
   function sync(body) {
     activeBody = body || null;
     lastScrollTop = body ? Math.max(0, body.scrollTop) : 0;
-    delta = 0;
   }
 
   function onScroll(body) {
     if (!body || !isActive()) {
-      show();
+      show({ animate: true });
       return;
     }
     const maxScroll = Math.max(0, body.scrollHeight - body.clientHeight);
     if (maxScroll < SCROLL_BARS_MIN_OVERFLOW) {
-      if (body === activeBody) show();
+      if (body === activeBody) show({ animate: true });
       return;
     }
     const rawTop = body.scrollTop;
@@ -51,8 +47,7 @@ export function createScrollBarController({
     if (body !== activeBody) {
       activeBody = body;
       lastScrollTop = clampedTop;
-      delta = 0;
-      if (clampedTop <= SCROLL_BARS_TOP_ZONE) setHidden(false);
+      if (clampedTop < offset) setOffset(clampedTop, { animate: false });
       return;
     }
     // Ignore rubber-band overscroll outside [0, maxScroll].
@@ -60,33 +55,19 @@ export function createScrollBarController({
       lastScrollTop = clampedTop;
       return;
     }
-    if (clampedTop <= SCROLL_BARS_TOP_ZONE) {
-      lastScrollTop = clampedTop;
-      delta = 0;
-      setHidden(false);
-      return;
-    }
     const dy = clampedTop - lastScrollTop;
     lastScrollTop = clampedTop;
     if (dy === 0) return;
 
-    if (dy > 0) {
-      delta = delta < 0 ? dy : delta + dy;
-      if (!hidden && delta >= SCROLL_BARS_HIDE_THRESHOLD && clampedTop >= SCROLL_BARS_HIDE_MIN_TOP) {
-        delta = 0;
-        setHidden(true);
-      }
-    } else {
-      delta = delta > 0 ? dy : delta + dy;
-      if (hidden && delta <= -SCROLL_BARS_SHOW_THRESHOLD) {
-        delta = 0;
-        setHidden(false);
-      }
-    }
+    let next = Math.max(0, Math.min(travel, offset + dy));
+    // Never leave bars more hidden than the distance scrolled from the top of the list.
+    if (clampedTop < next) next = clampedTop;
+    setOffset(next, { animate: false });
   }
 
   return {
-    get hidden() { return hidden; },
+    get progress() { return offset / travel; },
+    get hidden() { return offset >= travel; },
     onScroll,
     show,
     sync,

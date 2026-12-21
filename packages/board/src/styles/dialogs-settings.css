@@ -666,6 +666,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     --bars-hide-duration:var(--duration-medium);
     --bars-hide-ease:var(--ease)
   }
+  body { --bars-hide:0 }
   main:has(.add-task-fab) .list-navigation { margin-block-end:0 }
   main:has(.add-task-fab) .list-body { margin-block-start:0 }
   main:has(.add-task-fab) .list-content { padding-block-start:calc(var(--topbar-height) + var(--list-nav-height) + var(--space-4)) }
@@ -678,10 +679,10 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     position:absolute; inset-block-start:0; inset-inline:0; z-index:3;
     height:var(--topbar-height); min-height:var(--topbar-height); flex-wrap:wrap; gap:0 var(--space-3); background:var(--paper);
     box-shadow:0 1px 0 var(--paper);
-    transition:translate var(--bars-hide-duration) var(--bars-hide-ease)
+    translate:0 calc(-1 * var(--topbar-height) * var(--bars-hide,0))
   }
   body:has(>.list-flight-ghost) .topbar { position:absolute }
-  body.bars-hidden .topbar { translate:0 calc(-1 * var(--topbar-height)); pointer-events:none }
+  body.bars-hidden .topbar { pointer-events:none }
   .sidebar { display:none }
   .category-navigation { display:flex; flex:1; min-width:0; align-self:stretch; align-items:center; gap:var(--space-2); order:3; flex-basis:100%; min-height:52px; margin-bottom:var(--space-3) }
   main:has(.list-navigation) .category-navigation { margin-bottom:0 }
@@ -689,9 +690,11 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     position:absolute; inset-block-start:var(--topbar-height); inset-inline:0; z-index:3;
     display:flex; margin-block:0; padding-block-start:var(--space-1);
     background:linear-gradient(var(--panel-line),var(--panel-line)) no-repeat left bottom / 100% 1px,var(--paper);
+    translate:0 calc(-1 * var(--topbar-height) * var(--bars-hide,0))
+  }
+  body.bars-settling :is(.topbar,.list-navigation,.category-bar,#board-notices,body > .toast-stack) {
     transition:translate var(--bars-hide-duration) var(--bars-hide-ease)
   }
-  body.bars-hidden .list-navigation { translate:0 calc(-1 * var(--topbar-height)) }
   .desktop-category-navigation { display:none }
   .category-picker { display:flex }
   .board>:is(.empty-list-slot,.board-end-empty) { margin-block-start:calc(var(--topbar-height) + var(--space-3)) }
@@ -731,9 +734,14 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .banner-question>.banner-action { grid-column:auto }
   /* On phones the invite spans the board below the list tabs. */
   #share-invite:not([hidden]) { left:var(--board-gutter); right:var(--board-gutter); inline-size:auto; max-inline-size:none }
-  .category-panel>#share-invite { top:calc(var(--topbar-height) + var(--space-3)); transition:transform var(--bars-hide-duration) var(--bars-hide-ease) }
-  .category-panel:has(>.list-navigation)>#share-invite { top:calc(var(--topbar-height) + var(--list-nav-height) + var(--space-3)) }
-  body.bars-hidden .category-panel:has(>.list-navigation)>#share-invite { transform:translateY(calc(-1 * var(--topbar-height))) }
+  .category-panel>#share-invite { top:calc(var(--topbar-height) + var(--space-3)) }
+  .category-panel:has(>.list-navigation)>#share-invite {
+    top:calc(var(--topbar-height) + var(--list-nav-height) + var(--space-3));
+    transform:translateY(calc(-1 * var(--topbar-height) * var(--bars-hide,0)))
+  }
+  body.bars-settling .category-panel:has(>.list-navigation)>#share-invite {
+    transition:transform var(--bars-hide-duration) var(--bars-hide-ease)
+  }
   #task-screen-warning:not([hidden]) { inline-size:auto; max-inline-size:none; margin:var(--space-3) var(--space-5) max(var(--space-4),env(safe-area-inset-bottom)) }
   .toast { gap:var(--space-2) }
   .toast>span { max-width:160px }
@@ -763,11 +771,13 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     position:fixed; z-index:3; inset-inline-end:max(24px,env(safe-area-inset-right)); bottom:var(--fab-bottom);
     display:flex; align-items:center; justify-content:center; width:var(--fab-height); height:var(--fab-height); padding:0;
     border:0; border-radius:0; background:var(--primary-fill); color:var(--primary-ink);
+    transition:opacity var(--duration-fast) var(--ease)
+  }
+  body.bars-settling .add-task-fab {
     transition:opacity var(--duration-fast) var(--ease), translate var(--bars-hide-duration,var(--duration-medium)) var(--bars-hide-ease,var(--ease))
   }
-  body.bars-hidden:has(.category-bar) .add-task-fab { translate:0 var(--category-bar-height) }
-  #board-notices,body > .toast-stack { transition:translate var(--bars-hide-duration,var(--duration-medium)) var(--bars-hide-ease,var(--ease)) }
-  body.bars-hidden:has(.category-bar) :is(#board-notices,body > .toast-stack) { translate:0 var(--category-bar-height) }
+  body:has(.category-bar) .add-task-fab { translate:0 calc(var(--category-bar-height) * var(--bars-hide,0)) }
+  body:has(.category-bar) :is(#board-notices,body > .toast-stack) { translate:0 calc(var(--category-bar-height) * var(--bars-hide,0)) }
   /* Tasks scroll under the button, so a tap that only just misses it would open a task. An unseen margin around it
      takes those taps as its own. */
   .add-task-fab::before { content:""; position:absolute; inset:-12px }
@@ -844,9 +854,9 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     /* The page's colour, like the bar across the top, so the two frame the lists instead of reading as more of them.
        The line that runs under the list tabs marks its top edge. */
     background:var(--paper); box-shadow:inset 0 1px var(--panel-line);
-    transition:translate var(--bars-hide-duration,var(--duration-medium)) var(--bars-hide-ease,var(--ease))
+    translate:0 calc(100% * var(--bars-hide,0))
   }
-  body.bars-hidden .category-bar { translate:0 100%; pointer-events:none }
+  body.bars-hidden .category-bar { pointer-events:none }
   .category-bar>[hidden] { display:none }
   .category-bar-tab {
     flex:1 1 0; min-width:0; height:var(--category-bar-height); padding:var(--space-2) var(--space-0-5); color:var(--quiet-icon)

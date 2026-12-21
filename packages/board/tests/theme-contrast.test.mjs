@@ -91,7 +91,9 @@ test('contrast and colour mixes are measured as WCAG and browsers define them', 
   assert.deepEqual(over(literal('color-mix(in srgb,#fff 10%,transparent)'), literal('#000')).map(part => Number(part.toFixed(4))), [.1, .1, .1, 1]);
 });
 
-const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const loadCss = url => readFileSync(url, 'utf8')
+  .replace(/@import\s+['"]([^'"]+)['"]\s*;/g, (_, rel) => loadCss(new URL(rel, url)));
+const css = loadCss(new URL('../src/styles.css', import.meta.url)).replace(/\/\*[\s\S]*?\*\//g, '');
 const palettes = Object.values(colorThemes).flat();
 const block = selector => css.match(new RegExp(`(?:^|\\n)${selector.replace(/[[\]()]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1];
 

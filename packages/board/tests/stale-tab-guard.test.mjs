@@ -82,3 +82,20 @@ test('the guard only steps in while the tab is out of date', () => {
   const blocked = click();
   assert.deepEqual([blocked.prevented, blocked.stopped, nudges], [true, true, 1]);
 });
+
+test('newly guarded actions, drag handles, paste/drop/dblclick, and undo/redo shortcuts are blocked when stale', () => {
+  for (const action of ['category.archive', 'category.share', 'list.share', 'list.leave', 'note.open', 'task.menu-delete', 'trash.restore', 'trash.purge']) {
+    const button = element({ '[data-action]': 'self' }, { action });
+    assert.equal(blocksStaleEdit({ type: 'click', target: button }), true, action);
+  }
+  assert.equal(blocksStaleEdit({ type: 'pointerdown', target: element({ '[data-drag]': 'self' }) }), true);
+  assert.equal(blocksStaleEdit({ type: 'pointerdown', target: element({ '.list-title-drag': 'self' }) }), true);
+  for (const type of ['paste', 'drop', 'dblclick']) {
+    assert.equal(blocksStaleEdit({ type, target: element() }), true, type);
+    assert.equal(blocksStaleEdit({ type, target: element({ '#editor': element() }) }), false, `${type} in editor`);
+  }
+  for (const shortcut of [{ ctrlKey: true, key: 'z' }, { metaKey: true, key: 'Z' }, { ctrlKey: true, key: 'y' }]) {
+    assert.equal(blocksStaleEdit({ type: 'keydown', target: element(), ...shortcut }), true);
+    assert.equal(blocksStaleEdit({ type: 'keydown', target: element({ '.task-search': element() }), ...shortcut }), false);
+  }
+});

@@ -107,7 +107,7 @@ export function createSharedListsProjection(ctx) {
     const { data, error } = await client.from('noticas_shared_lists')
       .select('id,owner_id,epoch,revision,rotation_due,category_id,deleted_at');
     if (error) throw error;
-    const rows = new Map(data.map(row => [row.id, row]));
+    const rows = new Map((data ?? []).map(row => [row.id, row]));
     if (round) round.listHeads = Promise.resolve(rows);
     return { at, rows };
   }

@@ -759,7 +759,7 @@ pub fn stamp_version(workspace: &mut Workspace) {
                         break;
                     }
                 }
-                "category" => {
+                "category"
                     if e.entity
                         .get("lists")
                         .and_then(|l| l.as_array())
@@ -770,11 +770,10 @@ pub fn stamp_version(workspace: &mut Workspace) {
                                     .is_some_and(|a| a.len() > LIST_ITEM_LIMIT)
                             })
                         })
-                    {
+                    => {
                         over_old_limit = true;
                         break;
                     }
-                }
                 _ => {}
             }
         }
@@ -848,56 +847,65 @@ struct SubtaskContent {
     details: String,
 }
 
-/// Exact port of `packages/core/src/model.js:boardFromContent(content, owner)`: an item's number says which of the
-/// owner's seeded IDs it takes. The content ships with the app, so one that can't be read is a mistake in the build.
-pub fn board_from_content(content: &str, owner: Option<&str>) -> Workspace {
-    let content: BoardContent = serde_json::from_str(content).expect("board content");
+/// Fallible version of `board_from_content`: validates JSON and ID indices instead of panicking.
+pub fn try_board_from_content(content: &str, owner: Option<&str>) -> crate::error::CoreResult<Workspace> {
+    let content: BoardContent = serde_json::from_str(content)
+        .map_err(|e| crate::error::CoreError::InvalidInput(format!("Invalid board content: {e}")))?;
+    if content.next_id < 1 {
+        return Err(crate::error::CoreError::InvalidInput("Board content next_id must be >= 1.".to_string()));
+    }
     let mut seeded = owner
         .filter(|s| !s.is_empty())
         .map(|o| SeededWords::new(&format!("noticas.starter.v1:{o}")));
     let ids: Vec<String> = (1..content.next_id)
         .map(|_| seeded.as_mut().map_or_else(random_uuid, |words| words.next_uuid()))
         .collect();
-    let id_of = |number: usize| ids[number - 1].clone();
-    let items_of = |item: &ItemContent| -> Vec<Item> {
-        let parent_id = id_of(item.id);
-        std::iter::once(Item {
-            id: parent_id.clone(),
-            kind: item.note.then(|| "note".to_string()),
-            title: item.title.clone(),
-            details: item.details.clone(),
-            images: item.picture.then(|| vec![starter_image(owner)]),
-            ..Default::default()
-        })
-        .chain(item.subtasks.iter().map(|child| Item {
-            id: id_of(child.id),
-            title: child.title.clone(),
-            details: child.details.clone(),
-            parent_id: Some(parent_id.clone()),
-            ..Default::default()
-        }))
-        .collect()
+    let id_of = |number: usize| -> crate::error::CoreResult<String> {
+        ids.get(number.wrapping_sub(1))
+            .filter(|_| number >= 1)
+            .cloned()
+            .ok_or_else(|| crate::error::CoreError::InvalidInput(format!("Board content ID {number} out of range.")))
     };
-    let categories: Vec<Category> = content
-        .categories
-        .iter()
-        .map(|category| Category {
-            id: id_of(category.id),
+    let mut categories = Vec::with_capacity(content.categories.len());
+    for category in &content.categories {
+        let mut lists = Vec::with_capacity(category.lists.len());
+        for list in &category.lists {
+            let mut tasks = Vec::new();
+            for item in &list.items {
+                let parent_id = id_of(item.id)?;
+                tasks.push(Item {
+                    id: parent_id.clone(),
+                    kind: item.note.then(|| "note".to_string()),
+                    title: item.title.clone(),
+                    details: item.details.clone(),
+                    images: item.picture.then(|| vec![starter_image(owner)]),
+                    ..Default::default()
+                });
+                for child in &item.subtasks {
+                    tasks.push(Item {
+                        id: id_of(child.id)?,
+                        title: child.title.clone(),
+                        details: child.details.clone(),
+                        parent_id: Some(parent_id.clone()),
+                        ..Default::default()
+                    });
+                }
+            }
+            lists.push(List {
+                id: id_of(list.id)?,
+                name: list.name.clone(),
+                tasks,
+                ..Default::default()
+            });
+        }
+        categories.push(Category {
+            id: id_of(category.id)?,
             name: category.name.clone(),
             icon: Some(category.icon.clone()),
-            lists: category
-                .lists
-                .iter()
-                .map(|list| List {
-                    id: id_of(list.id),
-                    name: list.name.clone(),
-                    tasks: list.items.iter().flat_map(&items_of).collect(),
-                    ..Default::default()
-                })
-                .collect(),
+            lists,
             ..Default::default()
-        })
-        .collect();
+        });
+    }
     let mut ws = Workspace {
         version: 2,
         selected_id: categories.first().map(|category| category.id.clone()),
@@ -907,7 +915,13 @@ pub fn board_from_content(content: &str, owner: Option<&str>) -> Workspace {
         ..Default::default()
     };
     stamp_version(&mut ws);
-    ws
+    Ok(ws)
+}
+
+/// Exact port of `packages/core/src/model.js:boardFromContent(content, owner)`: an item's number says which of the
+/// owner's seeded IDs it takes. The content ships with the app, so one that can't be read is a mistake in the build.
+pub fn board_from_content(content: &str, owner: Option<&str>) -> Workspace {
+    try_board_from_content(content, owner).expect("bundled board content")
 }
 
 /// The workspace a new account starts with, whose content is `packages/core/src/starter.json`.
@@ -924,7 +938,7 @@ pub struct GroupedTasks<'a> {
 pub fn group_tasks(tasks: &[Item]) -> GroupedTasks<'_> {
     let active: Vec<&Item> = tasks.iter().filter(|t| !t.done).collect();
     let mut completed: Vec<&Item> = tasks.iter().filter(|t| t.done).collect();
-    completed.sort_by(|a, b| b.completed_order.unwrap_or(0).cmp(&a.completed_order.unwrap_or(0)));
+    completed.sort_by_key(|a| std::cmp::Reverse(a.completed_order.unwrap_or(0)));
     let mut parents = HashMap::new();
     for section in [&active, &completed] {
         let mut root: Option<&str> = None;
@@ -1010,7 +1024,9 @@ pub fn sorted_task_groups<'a>(tasks: &'a [Item], sort_order: &str) -> GroupedTas
             units.push((*task, Vec::new()));
         }
     }
-    let mut keyed_units: Vec<(&Item, String, Vec<(&Item, String)>)> = units
+    type KeyedTask<'a> = (&'a Item, String);
+    type KeyedUnit<'a> = (&'a Item, String, Vec<KeyedTask<'a>>);
+    let mut keyed_units: Vec<KeyedUnit<'_>> = units
         .into_iter()
         .map(|(root, subs)| {
             let rk = item_name(root).to_lowercase();
@@ -1058,7 +1074,7 @@ pub fn sorted_task_groups<'a>(tasks: &'a [Item], sort_order: &str) -> GroupedTas
     }
     let completed = if sort_order == "name" {
         // Sort completed tasks by name as well, keeping subtask blocks under their parent (model.js).
-        let mut comp_units: Vec<(&Item, String, Vec<(&Item, String)>)> = Vec::new();
+        let mut comp_units: Vec<KeyedUnit<'_>> = Vec::new();
         for task in &grouped.completed {
             if grouped.parents.contains_key(&task.id) {
                 if let Some(last) = comp_units.last_mut() {

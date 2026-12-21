@@ -18,5 +18,7 @@ export async function sameSecret(given: string, expected: string): Promise<boole
   const digest = async (value: string) =>
     new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)));
   const [a, b] = await Promise.all([digest(given), digest(expected)]);
-  return a.every((byte, i) => byte === b[i]);
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
 }

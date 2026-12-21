@@ -157,7 +157,8 @@ test('a backup is kept before each change, and signing out removes everything', 
   assert.deepEqual(withoutLessons(before.categories[0].lists[1].tasks).map(task => task.title), ['First']);
 
   assert.deepEqual((await computer.run(['logout'])).json, { signedOut: true });
-  assert.deepEqual(readdirSync(computer.folder), []);
+  // Persistent flock(2) lock file stays in place to prevent unlink races between concurrent commands.
+  assert.deepEqual(readdirSync(computer.folder).filter(name => name !== 'lock'), []);
   assert.match((await computer.run(['show'])).err, /not signed in/);
 });
 

@@ -440,7 +440,7 @@ where
 {
     let grouped = group_tasks(tasks);
     let mut lines = vec![format!("# {}", inline(list.name.trim())), String::new()];
-    for task in grouped.active.into_iter().chain(grouped.completed.into_iter()) {
+    for task in grouped.active.into_iter().chain(grouped.completed) {
         let depth = if grouped.parents.contains_key(&task.id) {
             1
         } else {

@@ -250,7 +250,7 @@ pub fn encrypt_workspace(
     workspace: &Workspace,
     generation: u64,
 ) -> CoreResult<String> {
-    if generation < 1 || generation > MAX_WORKSPACE_GENERATION {
+    if !(1..=MAX_WORKSPACE_GENERATION).contains(&generation) {
         return Err(CoreError::InvalidInput(
             "Invalid workspace generation.".to_string(),
         ));
@@ -274,7 +274,7 @@ pub fn decrypt_workspace_snapshot(
     ciphertext: &str,
 ) -> CoreResult<(Workspace, u64)> {
     if ciphertext.len() > MAX_WORKSPACE_CIPHERTEXT_BYTES {
-        return Err(CoreError::WorkspaceLimit(WorkspaceLimitDetail::size()));
+        return Err(CoreError::workspace_limit(WorkspaceLimitDetail::size()));
     }
     let parts: Vec<&str> = ciphertext.split('.').collect();
     if let Some(v) = parts.first().and_then(|p| parse_envelope_version(p)) {

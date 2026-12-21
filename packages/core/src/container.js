@@ -64,6 +64,13 @@ export function createContainer({
   let settled = null, dirty = false;
   /** @type {Promise<void> | null} */
   let loading = null;
+  /** @type {Promise<void> | null} */
+  let checking = null;
+  /** @type {Promise<void> | null} */
+  let queuedCheck = null;
+  /** @type {any} */
+  let queuedContext = undefined;
+  let writeSeq = 0;
   let stopped = false;
   /** @type {ContainerStatus} */
   let status = { mode: 'waiting' };
@@ -83,15 +90,18 @@ export function createContainer({
 
   function set(next) {
     record = next;
+    writeSeq += 1;
     persist();
   }
 
   function persist() {
-    const saving = record;
+    const seq = writeSeq;
     writes = writes.then(async () => {
+      await load();
       // A later record is queued behind this one.
-      if (stopped || saving !== record || !record) return;
-      const next = await store.put(id, record, stamp);
+      if (stopped || seq !== writeSeq || !record) return;
+      const saving = record;
+      const next = await store.put(id, saving, stamp);
       if (next === false) return takeUp(true);
       stamp = next;
       storeFailed = false;
@@ -139,11 +149,37 @@ export function createContainer({
   function load() {
     loading ??= (async () => {
       const stored = await store.get(id);
-      if (stored && !record) {
+      if (stopped || !stored) return;
+      if (!record) {
         record = upgrade(stored.record);
         stamp = stored.stamp;
         settled = record.content;
         restStatus();
+        return;
+      }
+      if (stamp !== null) return;
+      const theirs = upgrade(stored.record);
+      stamp = stored.stamp;
+      if (!dirty) return;
+      const mine = record;
+      settled = theirs.content;
+      if (same(mine.content, theirs.content)) {
+        record = theirs;
+        dirty = false;
+        restStatus();
+        return;
+      }
+      const result = merge(mine.base?.content ?? theirs.content, mine.content, theirs.content);
+      const content = result.content ?? theirs.content;
+      const edited = !same(content, theirs.content);
+      const base = theirs.pending ? theirs.base
+        : theirs.revision ? { revision: theirs.revision, content: theirs.content } : mine.base;
+      record = edited ? { ...theirs, content, pending: mine.pending ?? crypto.randomUUID(), base } : theirs;
+      dirty = edited;
+      restStatus();
+      const { content: _, ...notes } = result;
+      if (!same(content, mine.content) || !result.content) {
+        tell({ content, previous: mine.content, notes, ...(result.content ? {} : { lost: mine.content }) });
       }
     })().catch(() => { loading = null; storeFailed = true; });
     return loading;
@@ -226,7 +262,7 @@ export function createContainer({
   }
 
   /** One round against the cloud. @param {any} [context] passed on to `remote` */
-  async function check(context) {
+  async function runCheck(context) {
     await load();
     await writes;
     if (stopped || storeFailed) {
@@ -265,6 +301,26 @@ export function createContainer({
       if (!online() || error?.status >= 500 || !permanent(error)) setStatus('waiting');
       else setStatus('error', error);
     }
+  }
+
+  /** Serialized round against the cloud; concurrent callers coalesce into one follow-up round. @param {any} [context] passed on to `remote` */
+  function check(context) {
+    if (!checking) {
+      checking = runCheck(context).finally(() => { checking = null; });
+      return checking;
+    }
+    queuedContext = context;
+    if (!queuedCheck) {
+      queuedCheck = checking.then(() => {
+        queuedCheck = null;
+        if (stopped) return;
+        const nextContext = queuedContext;
+        queuedContext = undefined;
+        checking = runCheck(nextContext).finally(() => { checking = null; });
+        return checking;
+      });
+    }
+    return queuedCheck;
   }
 
   return {

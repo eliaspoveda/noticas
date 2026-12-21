@@ -1,8 +1,9 @@
 import { uid } from '../model.js';
+import { pinnedMembers } from '../shared-common.js';
 import { encryptSharedList, makeListGrant, newListKey, verifyListGrant } from '../shared-list-crypto.js';
 import { isAccountPublicKey } from '../workspace-crypto.js';
 import {
-  changePinned, pinnedOf, pointerOf, pointersOf, RECORD_AGAIN, ROTATE_AGAIN, SharedListError, sharedListError,
+  changePinned, pinnedOf, pointerOf, RECORD_AGAIN, ROTATE_AGAIN, SharedListError, sharedListError,
 } from './helpers.js';
 
 /**
@@ -28,7 +29,7 @@ export function createSharedListsRotation(ctx) {
     const others = rows.filter(row => row.user_id !== owner && row.epoch === epoch && !known.has(row.user_id));
     if (!others.length) return [];
     const [found, keys] = await Promise.all([ctx.ask(client.rpc('noticas_list_people_keys', { p_list_id: sharedId })), accountKeys()]);
-    const pinned = pointersOf(sync.workspace).flatMap(({ list }) => list.shared.members ?? []).filter(member => !member.pending);
+    const pinned = pinnedMembers(sync.workspace);
     const people = [];
     for (const row of others) {
       const before = pinned.find(member => member.id === row.user_id);

@@ -23,6 +23,8 @@ export function accountProofs(row: { password_changed_at?: string | null } | nul
 // 'recent' when one of those sign-ins is from the last few minutes and is a proof: a password that has not just
 // changed, or a code sent to the account's address. 'password_changed' when the only recent sign-in is by a password
 // that changed too recently. 'none' otherwise.
+const MAILBOX_METHODS = new Set(['otp', 'magiclink', 'recovery', 'email', 'email/otp', 'email/signup']);
+
 export function signInProof(token: string, proofs: AccountProofs, now = Date.now() / 1000): SignInProof {
   let amr: unknown;
   try {
@@ -37,9 +39,12 @@ export function signInProof(token: string, proofs: AccountProofs, now = Date.now
   for (const entry of amr) {
     const time = entry?.timestamp;
     if (typeof time !== 'number' || time > now + 60 || now - time > RECENT_SIGN_IN_SECONDS) continue;
-    // Whatever is not a password is a code from the account's mailbox.
-    if (entry.method !== 'password' || passwordSettled) return 'recent';
-    passwordChanged = true;
+    const method = typeof entry?.method === 'string' ? entry.method : '';
+    if (MAILBOX_METHODS.has(method)) return 'recent';
+    if (method === 'password') {
+      if (passwordSettled) return 'recent';
+      passwordChanged = true;
+    }
   }
   return passwordChanged ? 'password_changed' : 'none';
 }

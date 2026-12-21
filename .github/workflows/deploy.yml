@@ -48,6 +48,7 @@ jobs:
           shared-key: rust-deploy
       - run: npm ci --ignore-scripts
       - run: cargo build --release -p noticas-cli
+      - run: cargo test --release
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test

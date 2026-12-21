@@ -1,5 +1,6 @@
 pub mod client;
 pub mod helpers;
+pub mod local_time;
 pub mod sync;
 pub mod wire;
 
@@ -8,8 +9,8 @@ pub use helpers::{
     check_cas_rpc, format_share_http_error, is_category_limit_error, is_not_allowed_error,
     is_retryable_rotation_error, open_account_key_bundle_from_session,
     open_category_grant_from_row, open_list_grant_from_row, open_member_category_grant,
-    open_member_list_grant, timestamp_ms, AccountKeyBundle, CategoryGrantOpen, ListGrantOpen,
-    MemberIdentity,
+    open_member_list_grant, revoke_session, timestamp_ms, AccountKeyBundle, CategoryGrantOpen,
+    ListGrantOpen, MemberIdentity,
 };
 pub use sync::{
     cas_save_shared_category, cas_save_shared_list, decrypt_and_read_category_row,

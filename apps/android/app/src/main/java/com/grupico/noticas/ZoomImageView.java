@@ -119,7 +119,8 @@ final class ZoomImageView extends ImageView {
     private void fitPicture() {
         Drawable d = getDrawable();
         fit.reset();
-        if (d == null || getWidth() == 0 || getHeight() == 0) return;
+        if (d == null || getWidth() == 0 || getHeight() == 0
+                || d.getIntrinsicWidth() <= 0 || d.getIntrinsicHeight() <= 0) return;
         fit.setRectToRect(new RectF(0, 0, d.getIntrinsicWidth(), d.getIntrinsicHeight()),
                 new RectF(0, 0, getWidth(), getHeight()), Matrix.ScaleToFit.CENTER);
     }
@@ -129,7 +130,7 @@ final class ZoomImageView extends ImageView {
         Drawable d = getDrawable();
         shown.set(fit);
         shown.postConcat(zoom);
-        if (d != null) {
+        if (d != null && d.getIntrinsicWidth() > 0 && d.getIntrinsicHeight() > 0) {
             RectF box = new RectF(0, 0, d.getIntrinsicWidth(), d.getIntrinsicHeight());
             shown.mapRect(box);
             float dx = box.width() <= getWidth() ? getWidth() / 2f - box.centerX()
@@ -157,5 +158,14 @@ final class ZoomImageView extends ImageView {
             apply();
         });
         settling.start();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        if (settling != null) {
+            settling.cancel();
+            settling = null;
+        }
+        super.onDetachedFromWindow();
     }
 }

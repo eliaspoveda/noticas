@@ -1,4 +1,5 @@
 import { uid } from '../model.js';
+import { pinnedMembers } from '../shared-common.js';
 import { encryptSharedCategory, exportListKey, makeCategoryGrant, newListKey, verifyCategoryGrant } from '../shared-list-crypto.js';
 import { isAccountPublicKey } from '../workspace-crypto.js';
 import { changePins } from './helpers.js';
@@ -26,9 +27,7 @@ export function createCategoryRotation(ctx) {
     const others = rows.filter(row => row.user_id !== owner && row.epoch === epoch && !known.has(row.user_id));
     if (!others.length) return [];
     const [found, keys] = await Promise.all([ctx.ask(client.rpc('noticas_category_people_keys', { p_category_id: categoryId })), accountKeys()]);
-    const pinned = sync.workspace.categories
-      .flatMap(category => [...category.sharedCategory?.members ?? [], ...category.lists.flatMap(list => list.shared?.members ?? [])])
-      .filter(member => !member.pending);
+    const pinned = pinnedMembers(sync.workspace);
     const people = [];
     for (const row of others) {
       const before = pinned.find(member => member.id === row.user_id);

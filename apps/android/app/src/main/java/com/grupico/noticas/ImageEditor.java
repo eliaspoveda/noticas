@@ -47,7 +47,9 @@ final class ImageEditor {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(0xFF000000);
 
-        EditorView editor = new EditorView(ctx, source.copy(Bitmap.Config.ARGB_8888, true));
+        Bitmap editable = source.copy(Bitmap.Config.ARGB_8888, true);
+        if (editable == null) return;
+        EditorView editor = new EditorView(ctx, editable);
 
         // Header: Cancel, the title, Undo and Save.
         LinearLayout hdr = new LinearLayout(ctx);
@@ -256,7 +258,10 @@ final class ImageEditor {
         }
 
         private void remember() {
-            history.push(bitmap.copy(Bitmap.Config.ARGB_8888, true));
+            if (bitmap == null) return;
+            Bitmap copy = bitmap.copy(Bitmap.Config.ARGB_8888, true);
+            if (copy == null) return;
+            history.push(copy);
             while (history.size() > UNDO_STEPS) history.removeLast().recycle();
         }
 

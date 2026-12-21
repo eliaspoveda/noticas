@@ -6,7 +6,7 @@ use super::{
     open_my_list_grant, push_notice, timestamp_ms, RemoteCtx, ShareCtx, MAX_CAS_RETRIES,
     ROTATE_AGAIN_MS,
 };
-use crate::http::SupabaseClient;
+use noticas_remote::SupabaseClient;
 use crate::{AccountState, LocalStore};
 use noticas_core::crypto::{is_account_public_key, normalize_account_email};
 use noticas_core::model::in_shared_category;
@@ -789,7 +789,7 @@ pub(super) fn rotate_shared_category_key(
                                 Some((ep, k.clone(), val))
                             })
                             .collect();
-                        prev_epochs.sort_by(|a, b| b.0.cmp(&a.0));
+                        prev_epochs.sort_by_key(|a| std::cmp::Reverse(a.0));
                         for (_, k, val) in prev_epochs.into_iter().take(2) {
                             next_km.entry(k).or_insert(Value::String(val));
                         }

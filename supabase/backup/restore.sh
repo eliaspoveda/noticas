@@ -52,6 +52,10 @@ bucket_dir=$dir/storage/noticas-images
 count=0
 while IFS= read -r object; do
   [ -n "$object" ] || continue
+  if [ ! -f "$bucket_dir/$object" ]; then
+    echo "Warning: skipped missing picture $object." >&2
+    continue
+  fi
   path=$(jq -rn --arg p "$object" '$p | split("/") | map(@uri) | join("/")')
   curl -fsS --retry 3 -o /dev/null -X POST \
     -H "apikey: $SUPABASE_SECRET_KEY" -H "Authorization: Bearer $SUPABASE_SECRET_KEY" \

@@ -60,8 +60,8 @@ pub(crate) fn build_large_fixture_workspace() -> (Workspace, Vec<String>, String
                 for ni in 0..50 {
                     global_item += 1;
                     let nid = alloc_id();
-                    let selective = if global_item % 83 == 0 { " quantum-ledger" } else { "" };
-                    let broad = if global_item % 4 == 0 { " roadmap" } else { "" };
+                    let selective = if global_item.is_multiple_of(83) { " quantum-ledger" } else { "" };
+                    let broad = if global_item.is_multiple_of(4) { " roadmap" } else { "" };
                     tasks.push(Item {
                         id: nid,
                         kind: Some("note".to_string()),
@@ -95,8 +95,8 @@ pub(crate) fn build_large_fixture_workspace() -> (Workspace, Vec<String>, String
                     if ci == 0 && li == 0 && gi == 1 {
                         move_task_id = pid.clone();
                     }
-                    let selective = if global_item % 83 == 0 { " quantum-ledger" } else { "" };
-                    let broad = if global_item % 4 == 0 { " roadmap" } else { "" };
+                    let selective = if global_item.is_multiple_of(83) { " quantum-ledger" } else { "" };
+                    let broad = if global_item.is_multiple_of(4) { " roadmap" } else { "" };
                     let reminder = if gi % 3 == 0 {
                         Some(Reminder {
                             date: format!("2031-06-{:02}", 10 + (gi % 18)),
@@ -136,7 +136,7 @@ pub(crate) fn build_large_fixture_workspace() -> (Workspace, Vec<String>, String
                     for si in 0..2 {
                         global_item += 1;
                         let sid = alloc_id();
-                        let sub_broad = if global_item % 4 == 0 { " roadmap" } else { "" };
+                        let sub_broad = if global_item.is_multiple_of(4) { " roadmap" } else { "" };
                         tasks.push(Item {
                             id: sid,
                             title: format!("Subtask {si} for group {gi}"),
@@ -156,8 +156,8 @@ pub(crate) fn build_large_fixture_workspace() -> (Workspace, Vec<String>, String
                 for di in 0..14 {
                     global_item += 1;
                     let did = alloc_id();
-                    let selective = if global_item % 83 == 0 { " quantum-ledger" } else { "" };
-                    let broad = if global_item % 4 == 0 { " roadmap" } else { "" };
+                    let selective = if global_item.is_multiple_of(83) { " quantum-ledger" } else { "" };
+                    let broad = if global_item.is_multiple_of(4) { " roadmap" } else { "" };
                     tasks.push(Item {
                         id: did,
                         title: format!("Completed {ci}-{li}-{di}: Archived item{selective}"),
@@ -357,7 +357,7 @@ fn bench_android_hot_paths() {
     // 7. search (selective: ~12 hits)
     let selective_resp: Value = serde_json::from_str(&search_impl(&dir_str, "quantum-ledger")).unwrap();
     let selective_hits = selective_resp["results"].as_array().unwrap().len();
-    assert!(selective_hits >= 5 && selective_hits <= 30, "unexpected selective hits: {selective_hits}");
+    assert!((5..=30).contains(&selective_hits), "unexpected selective hits: {selective_hits}");
     let (search_sel_med, search_sel_p95) = measure(warmup, iters, |_| {
         let resp = search_impl(&dir_str, "quantum-ledger");
         assert!(resp.starts_with("{\"ok\":true"));

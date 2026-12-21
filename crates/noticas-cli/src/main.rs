@@ -2,7 +2,6 @@ mod account;
 mod commands;
 mod files;
 mod format;
-mod local_time;
 mod mcp;
 mod secrets;
 mod supabase;
@@ -531,7 +530,8 @@ fn run(argv: &[String]) -> Result<(), String> {
             }
             let vis = opened.visible_workspace(&folder);
             let ids = short_ids(&vis);
-            let items: Vec<(String, (Option<String>, Vec<noticas_core::seeded::ImageRef>))> = vis
+            type ItemImages = (String, (Option<String>, Vec<noticas_core::seeded::ImageRef>));
+            let items: Vec<ItemImages> = vis
                 .categories
                 .iter()
                 .flat_map(|c| {

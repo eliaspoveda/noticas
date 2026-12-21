@@ -449,3 +449,66 @@ pub fn now_unix_ms() -> i64 {
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PlannedReminder {
+    pub due: i64,
+    pub id: String,
+    pub payload: Vec<u8>,
+}
+
+fn truncate_with_ellipsis(s: &str, max_chars: usize) -> String {
+    let mut chars = s.chars();
+    let mut out = String::new();
+    for _ in 0..max_chars {
+        match chars.next() {
+            Some(c) => out.push(c),
+            None => return out,
+        }
+    }
+    if chars.next().is_some() {
+        out.pop();
+        out.push('…');
+    }
+    out
+}
+
+/// Collects future pending reminders across non-archived categories/lists, serialized for
+/// `noticas_replace_reminder_schedule` and sorted deterministically by `(due, id)`.
+pub fn planned_reminders(
+    ws: &crate::model::Workspace,
+    now_ms: i64,
+    due_fn: impl Fn(&str, Option<&str>) -> Option<i64>,
+) -> Vec<PlannedReminder> {
+    let mut planned = Vec::new();
+    for cat in ws.categories.iter().filter(|c| c.archived_at.is_none()) {
+        for list in cat.lists.iter().filter(|l| l.archived_at.is_none()) {
+            for task in &list.tasks {
+                if task.done {
+                    continue;
+                }
+                let Some(ref rem) = task.reminder else { continue };
+                let Some(due) = due_fn(&rem.date, rem.time.as_deref()) else {
+                    continue;
+                };
+                if due <= now_ms {
+                    continue;
+                }
+                let tstr = rem.time.as_deref().unwrap_or("");
+                let id = crate::crypto::reminder_entry_id(&task.id, &rem.date, tstr);
+                let (title, body) = crate::model::reminder_text(task);
+                let payload = serde_json::to_vec(&serde_json::json!({
+                    "title": truncate_with_ellipsis(&title, 120),
+                    "body": truncate_with_ellipsis(&body, 120),
+                    "task": task.id,
+                    "date": rem.date,
+                    "time": tstr,
+                }))
+                .unwrap_or_default();
+                planned.push(PlannedReminder { due, id, payload });
+            }
+        }
+    }
+    planned.sort_by(|a, b| a.due.cmp(&b.due).then_with(|| a.id.cmp(&b.id)));
+    planned
+}

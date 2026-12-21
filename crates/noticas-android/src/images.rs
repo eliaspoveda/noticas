@@ -3,7 +3,7 @@
 //! until the server has it in that folder. Each sync works through the queue, so a picture added offline, or refused
 //! for a moment, goes up later instead of staying on this device alone.
 
-use crate::http::{HttpError, SupabaseClient};
+use noticas_remote::{HttpError, SupabaseClient};
 use crate::AccountState;
 use noticas_core::model::{Item, Workspace};
 use noticas_core::seeded::{is_starter_image, ImageRef};
@@ -175,8 +175,8 @@ fn has_non_starter_images(ws: &Workspace) -> bool {
             {
                 return true;
             }
-        } else if entry.kind == "category" {
-            if entry
+        } else if entry.kind == "category"
+            && entry
                 .entity
                 .get("lists")
                 .and_then(|v| v.as_array())
@@ -196,7 +196,6 @@ fn has_non_starter_images(ws: &Workspace) -> bool {
             {
                 return true;
             }
-        }
     }
     false
 }
@@ -254,6 +253,7 @@ enum Sent {
     Lost,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn send_one(
     dir: &Path,
     client: &SupabaseClient,
@@ -453,15 +453,12 @@ pub(crate) fn upload_pending(dir: &Path, acc: &AccountState, client: &SupabaseCl
 }
 
 fn is_image_name(name: &str) -> bool {
-    let b = name.as_bytes();
-    b.len() == 36
-        && b.iter().enumerate().all(|(i, c)| {
-            if matches!(i, 8 | 13 | 18 | 23) { *c == b'-' } else { c.is_ascii_digit() || (b'a'..=b'f').contains(c) }
-        })
+    noticas_core::crypto::is_uuid_lower(name)
 }
 
 /// Tidies a folder against what refers to it: files nothing refers to go once a day old, and files the server lost
 /// that this device holds are queued to go up again (image-library.js clearFolder). Errors leave it for next time.
+#[allow(clippy::too_many_arguments)]
 fn clear_folder(
     dir: &Path,
     client: &SupabaseClient,

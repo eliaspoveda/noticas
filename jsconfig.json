@@ -16,15 +16,22 @@
   },
   "include": [
     "packages/core/src/**/*.js",
+    "packages/board/src/account.js",
     "packages/board/src/account-keys.js",
+    "packages/board/src/backups.js",
     "packages/board/src/board-motion.js",
     "packages/board/src/dialogs.js",
     "packages/board/src/download.js",
+    "packages/board/src/image-library.js",
+    "packages/board/src/image-store.js",
+    "packages/board/src/list-records.js",
     "packages/board/src/list-scroll.js",
     "packages/board/src/motion.js",
     "packages/board/src/note-clamp.js",
     "packages/board/src/note-screen.js",
     "packages/board/src/reminder-push.js",
+    "packages/board/src/self-service-auth.js",
+    "packages/board/src/stale-tab-guard.js",
     "packages/board/src/task-search.js"
   ]
 }

@@ -116,18 +116,12 @@ public final class MainActivity extends Activity
     // server runs on netPool, so a slow server never holds up a tick or a picture (the core keeps the two apart).
     private final ExecutorService ioPool = Executors.newSingleThreadExecutor();
     private final ExecutorService netPool = Executors.newSingleThreadExecutor();
-    private final ExecutorService imagePool = Executors.newFixedThreadPool(2, r -> {
-        Thread t = new Thread(r, "noticas-img-io");
-        t.setDaemon(true);
-        return t;
-    });
-    // A result that comes once the activity is destroyed is dropped: there is nothing left to show it on, and the
-    // pools take no more work. What it says is saved already, and its reminders are set (coreResult).
     private final Handler mainHandler = new Handler(Looper.getMainLooper()) {
         @Override public void dispatchMessage(@NonNull android.os.Message msg) {
-            if (!isDestroyed()) super.dispatchMessage(msg);
+            if (!isDestroyed() && !isFinishing()) super.dispatchMessage(msg);
         }
     };
+    private final ImageRepository imageRepo = new ImageRepository(mainHandler);
     private String lastWindowThemeKey;
     private String lastBoardPaletteId;
     private final Runnable reminderListener = this::drainReminderActions;
@@ -170,7 +164,7 @@ public final class MainActivity extends Activity
     private boolean signedIn;
     // Back on the screens before signing in: a code screen steps back to Sign in, Sign in to the landing page.
     private java.util.function.BooleanSupplier authBack;
-    private String accountEmail = "";
+    private volatile String accountEmail = "";
     private String accountName = "";
     private String accountId = "";
     private String syncStatus = "local";
@@ -228,6 +222,12 @@ public final class MainActivity extends Activity
                     });
         }
         storageDir = getFilesDir().getAbsolutePath();
+        if (savedInstanceState != null) {
+            String photoPath = savedInstanceState.getString("pendingPhotoFile");
+            if (photoPath != null && !photoPath.isEmpty()) pendingPhotoFile = new File(photoPath);
+            String exportFmt = savedInstanceState.getString("pendingExportFormat");
+            if (exportFmt != null && !exportFmt.isEmpty()) pendingExportFormat = exportFmt;
+        }
         sweepPhotoCache();
         uiPrefs = getSharedPreferences("noticas_ui", MODE_PRIVATE);
         // Sound stays off until the person turns it on; with no choice yet the board asks once (sounds.js).
@@ -433,10 +433,10 @@ public final class MainActivity extends Activity
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
         if (level >= TRIM_MEMORY_MODERATE) {
-            imageBytes.evictAll();
+            imageRepo.clearAll();
             if (boardAdapter != null) boardAdapter.clearImageCache();
         } else if (level >= TRIM_MEMORY_RUNNING_LOW) {
-            imageBytes.trimToSize(imageBytes.maxSize() / 2);
+            imageRepo.trimBytesHalf();
             if (boardAdapter != null) boardAdapter.clearImageCache();
         }
     }
@@ -444,7 +444,7 @@ public final class MainActivity extends Activity
     @Override
     public void onLowMemory() {
         super.onLowMemory();
-        imageBytes.evictAll();
+        imageRepo.clearAll();
         if (boardAdapter != null) boardAdapter.clearImageCache();
     }
 
@@ -489,10 +489,16 @@ public final class MainActivity extends Activity
     }
 
     @Override
+    protected void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (pendingPhotoFile != null) outState.putString("pendingPhotoFile", pendingPhotoFile.getAbsolutePath());
+        if (pendingExportFormat != null) outState.putString("pendingExportFormat", pendingExportFormat);
+    }
+
+    @Override
     protected void onDestroy() {
         if (Reminders.actionsListener == reminderListener) Reminders.actionsListener = null;
-        mainHandler.removeCallbacks(showSyncBarRunnable);
-        mainHandler.removeCallbacks(editSync);
+        mainHandler.removeCallbacksAndMessages(null);
         // Flush and close open editors before shutting down ioPool so pending disk writes finish cleanly.
         flushPendingEditsNow();
         for (Dialog d : new ArrayList<>(openDialogs.keySet())) {
@@ -503,7 +509,7 @@ public final class MainActivity extends Activity
         openDialogs.clear();
         drainAndShutdown(ioPool, 1500L);
         netPool.shutdownNow();
-        imagePool.shutdownNow();
+        imageRepo.shutdown();
         super.onDestroy();
     }
 
@@ -3032,7 +3038,7 @@ public final class MainActivity extends Activity
             final JSONObject ref = stored;
             final byte[] shown = jpeg;
             mainHandler.post(() -> {
-                if (ref != null && shown != null) imageBytes.put(ref.optString("id"), shown);
+                if (ref != null && shown != null) imageRepo.putBytes(ref.optString("id"), shown);
                 else Toast.makeText(this, "The image couldn’t be saved. Try again.", Toast.LENGTH_SHORT).show();
                 onStored.accept(ref);
             });
@@ -3779,12 +3785,30 @@ public final class MainActivity extends Activity
             Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".photos", pendingPhotoFile);
             Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, uri);
             i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivityForResult(i, REQ_TAKE_PHOTO);
+            startPickerIntent(i, REQ_TAKE_PHOTO);
         } else {
             Intent i = new Intent(Intent.ACTION_GET_CONTENT)
                     .setType("image/*")
                     .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, pendingEditorImageMaxCount > 1);
-            startActivityForResult(i, REQ_PICK_IMAGE);
+            startPickerIntent(i, REQ_PICK_IMAGE);
+        }
+    }
+
+    private boolean runOnPool(ExecutorService pool, Runnable task) {
+        if (pool == null || pool.isShutdown()) return false;
+        try {
+            pool.execute(task);
+            return true;
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            return false;
+        }
+    }
+
+    private void startPickerIntent(Intent intent, int requestCode) {
+        try {
+            startActivityForResult(intent, requestCode);
+        } catch (android.content.ActivityNotFoundException e) {
+            if (toasts != null) toasts.showError("No app available to open this.");
         }
     }
 
@@ -3794,14 +3818,19 @@ public final class MainActivity extends Activity
             if (onDone != null) onDone.run();
             return;
         }
-        ioPool.execute(() -> {
+        runOnPool(ioPool, () -> {
             String lastRaw = null;
+            String firstErrRaw = null;
             for (ImageShrinker.Shrunk shrunk : images) {
                 lastRaw = NoticasCore.nativeAttachImage(
                         storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY,
                         taskId, shrunk.jpeg, shrunk.width, shrunk.height, System.currentTimeMillis());
+                JSONObject parsed = coreResult(lastRaw);
+                if (firstErrRaw == null && (parsed == null || !parsed.optBoolean("ok"))) {
+                    firstErrRaw = lastRaw;
+                }
             }
-            final JSONObject finalObj = coreResult(lastRaw);
+            final JSONObject finalObj = coreResult(firstErrRaw != null ? firstErrRaw : lastRaw);
             mainHandler.post(() -> {
                 if (finalObj != null) applyCoreResponse(finalObj);
                 if (onDone != null) onDone.run();
@@ -3854,7 +3883,7 @@ public final class MainActivity extends Activity
                 .addCategory(Intent.CATEGORY_OPENABLE)
                 .setType(mime)
                 .putExtra(Intent.EXTRA_TITLE, name);
-        startActivityForResult(i, REQ_SAVE_BACKUP);
+        startPickerIntent(i, REQ_SAVE_BACKUP);
     }
 
     @Override
@@ -3862,7 +3891,7 @@ public final class MainActivity extends Activity
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*");
-        startActivityForResult(i, REQ_OPEN_BACKUP);
+        startPickerIntent(i, REQ_OPEN_BACKUP);
     }
 
     @Override
@@ -3870,7 +3899,7 @@ public final class MainActivity extends Activity
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*");
-        startActivityForResult(i, REQ_OPEN_GOOGLE_TASKS);
+        startPickerIntent(i, REQ_OPEN_GOOGLE_TASKS);
     }
 
     @Override
@@ -3878,7 +3907,7 @@ public final class MainActivity extends Activity
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*");
-        startActivityForResult(i, REQ_OPEN_GOOGLE_KEEP);
+        startPickerIntent(i, REQ_OPEN_GOOGLE_KEEP);
     }
 
     private static final int MAX_IMPORT_FILE_BYTES = 64 * 1024 * 1024;
@@ -3930,8 +3959,9 @@ public final class MainActivity extends Activity
     private void confirmRestore(byte[] bytes) {
         JSONObject summary = parseCoreJson(NoticasCore.nativeBackupSummary(bytes));
         mainHandler.post(() -> {
-            if (!summary.optBoolean("ok")) {
-                applyCoreResponse(summary);
+            if (summary == null || !summary.optBoolean("ok")) {
+                if (summary != null) applyCoreResponse(summary);
+                else if (toasts != null) toasts.showError("Could not read backup.");
                 return;
             }
             List<String> parts = new ArrayList<>();
@@ -3963,8 +3993,9 @@ public final class MainActivity extends Activity
         int tzOffsetMinutes = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000;
         JSONObject plan = parseCoreJson(NoticasCore.nativePlanGoogleTasks(storageDir, bytes, tzOffsetMinutes));
         mainHandler.post(() -> {
-            if (!plan.optBoolean("ok")) {
-                applyCoreResponse(plan);
+            if (plan == null || !plan.optBoolean("ok")) {
+                if (plan != null) applyCoreResponse(plan);
+                else if (toasts != null) toasts.showError("Could not read Google Tasks file.");
                 return;
             }
             int lists = plan.optInt("lists");
@@ -3992,8 +4023,9 @@ public final class MainActivity extends Activity
     private void confirmGoogleKeepImport(byte[] bytes) {
         JSONObject plan = parseCoreJson(NoticasCore.nativePlanGoogleKeep(storageDir, bytes));
         mainHandler.post(() -> {
-            if (!plan.optBoolean("ok")) {
-                applyCoreResponse(plan);
+            if (plan == null || !plan.optBoolean("ok")) {
+                if (plan != null) applyCoreResponse(plan);
+                else if (toasts != null) toasts.showError("Could not read Google Keep file.");
                 return;
             }
             int lists = plan.optInt("lists");
@@ -4063,7 +4095,7 @@ public final class MainActivity extends Activity
                         JSONObject ref = res.optJSONObject("image");
                         if (ref != null) {
                             stored.put(name, ref);
-                            imageBytes.put(ref.optString("id"), shrunk.jpeg);
+                            imageRepo.putBytes(ref.optString("id"), shrunk.jpeg);
                             storedCount++;
                             usedBytes += shrunk.jpeg.length;
                         }
@@ -4287,8 +4319,9 @@ public final class MainActivity extends Activity
         File dir = new File(getCacheDir(), "photos");
         File[] files = dir.listFiles();
         if (files != null) {
+            String keepPath = pendingPhotoFile != null ? pendingPhotoFile.getAbsolutePath() : null;
             for (File f : files) {
-                if (f != null && f.isFile()) f.delete();
+                if (f != null && f.isFile() && !f.getAbsolutePath().equals(keepPath)) f.delete();
             }
         }
     }
@@ -4318,8 +4351,7 @@ public final class MainActivity extends Activity
                 mainHandler.removeCallbacks(showHeldSync);
                 pendingOffersCount = 0;
                 lastOffersCheck = 0;
-                imageBytes.evictAll();
-                imageFailedAt.clear();
+                imageRepo.clearAll();
                 showingRecoveryReminder = false;
                 recoveryReminderChecked = false;
                 if (inviteBanner != null) inviteBanner.clear();
@@ -4328,66 +4360,19 @@ public final class MainActivity extends Activity
         });
     }
 
-    // Pictures this session has opened, shared by the board and the task and note screens, and when each that
-    // couldn't be fetched last failed: it isn't asked for again within 30 s (image-library.js FAILED_RETRY_MS).
-    private final android.util.LruCache<String, byte[]> imageBytes = new android.util.LruCache<String, byte[]>(24 * 1024 * 1024) {
-        @Override protected int sizeOf(String key, byte[] value) { return value.length; }
-    };
-    private final java.util.Map<String, Long> imageFailedAt = new java.util.HashMap<>();
-    private final java.util.Map<String, List<Consumer<byte[]>>> imageInFlight = new java.util.HashMap<>();
-
     @Override
     public void loadImageAsync(String listSharedId, JSONObject imageRef, Consumer<byte[]> onLoaded) {
-        String id = imageRef.optString("id");
-        byte[] cached = id.isEmpty() ? null : imageBytes.get(id);
-        if (cached != null) {
-            onLoaded.accept(cached);
-            return;
-        }
-        Long failed = imageFailedAt.get(id);
-        if (failed != null && System.currentTimeMillis() - failed < 30_000L) {
-            onLoaded.accept(null);
-            return;
-        }
-        final String flightKey = listSharedId + ":" + id;
-        if (!id.isEmpty()) {
-            List<Consumer<byte[]>> waiters = imageInFlight.get(flightKey);
-            if (waiters != null) {
-                waiters.add(onLoaded);
-                return;
-            }
-            List<Consumer<byte[]>> list = new ArrayList<>(2);
-            list.add(onLoaded);
-            imageInFlight.put(flightKey, list);
-        }
-        final String refJson = imageRef.toString();
-        imagePool.execute(() -> {
-            byte[] bytes = NoticasCore.nativeLoadImage(
-                    storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY,
-                    listSharedId, refJson);
-            mainHandler.post(() -> {
-                if (!id.isEmpty()) {
-                    if (bytes != null && bytes.length > 0) {
-                        imageBytes.put(id, bytes);
-                        imageFailedAt.remove(id);
-                    } else {
-                        imageFailedAt.put(id, System.currentTimeMillis());
-                    }
-                    List<Consumer<byte[]>> waiters = imageInFlight.remove(flightKey);
-                    if (waiters != null) {
-                        for (Consumer<byte[]> cb : waiters) cb.accept(bytes);
-                    }
-                } else {
-                    onLoaded.accept(bytes);
-                }
-            });
-        });
+        imageRepo.loadImageAsync(
+                storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY,
+                listSharedId, imageRef, onLoaded);
     }
 
     @Override
     public JSONArray searchSync(String query) {
         try {
-            JSONObject resp = new JSONObject(NoticasCore.nativeSearch(storageDir, query));
+            String raw = NoticasCore.nativeSearch(storageDir, query);
+            if (raw == null) return new JSONArray();
+            JSONObject resp = new JSONObject(raw);
             return resp.optJSONArray("results");
         } catch (JSONException e) {
             return new JSONArray();
@@ -4485,6 +4470,7 @@ public final class MainActivity extends Activity
         netPool.execute(() -> {
             String raw = NoticasCore.nativeImageUsage(
                     storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY);
+            if (raw == null) return;
             try {
                 JSONObject obj = new JSONObject(raw);
                 if (!obj.optBoolean("ok")) return;
@@ -4619,6 +4605,10 @@ public final class MainActivity extends Activity
         if (requestCode == REQ_TAKE_PHOTO) pendingPhotoFile = null;
         if (resultCode != RESULT_OK) {
             if (takenPhoto != null) takenPhoto.delete();
+            if (requestCode == REQ_PICK_IMAGE || requestCode == REQ_TAKE_PHOTO) {
+                pendingEditorImageCallback = null;
+                pendingEditorImagePreparing = null;
+            }
             return;
         }
         if ((requestCode == REQ_PICK_IMAGE || requestCode == REQ_TAKE_PHOTO) && pendingEditorImageCallback != null) {
@@ -4678,11 +4668,23 @@ public final class MainActivity extends Activity
         } else if (requestCode == REQ_SAVE_BACKUP && data != null && data.getData() != null) {
             final Uri uri = data.getData();
             final String fmt = pendingExportFormat;
-            ioPool.execute(() -> {
+            runOnPool(netPool, () -> {
                 byte[] bytes = NoticasCore.nativeExportBackup(
                         storageDir, BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY, fmt);
+                if (bytes == null || bytes.length == 0) {
+                    mainHandler.post(() -> {
+                        if (toasts != null) toasts.showError("Export failed.");
+                    });
+                    return;
+                }
                 try (OutputStream out = getContentResolver().openOutputStream(uri)) {
-                    if (out != null && bytes != null) out.write(bytes);
+                    if (out == null) {
+                        mainHandler.post(() -> {
+                            if (toasts != null) toasts.showError("Export failed.");
+                        });
+                        return;
+                    }
+                    out.write(bytes);
                     if (!"markdown".equals(fmt) && !fmt.startsWith("recovery:") && !fmt.startsWith("conflict:")) uiPrefs.edit().putLong("last_export_ms", System.currentTimeMillis()).apply();
                     String toast = "markdown".equals(fmt) ? "Markdown exported." : "Backup exported.";
                     mainHandler.post(() -> {

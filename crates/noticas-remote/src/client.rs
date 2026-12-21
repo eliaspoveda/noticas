@@ -190,7 +190,7 @@ impl SupabaseClient {
             .body_mut()
             .read_to_string()
             .map_err(|e| HttpError::Unreachable(e.to_string()))?;
-        if status >= 400 {
+        if !(200..300).contains(&status) {
             return Err(HttpError::Status { status, body: text });
         }
         Ok((status, text))
@@ -261,7 +261,8 @@ impl SupabaseClient {
             "/rest/v1/noticas_workspaces?user_id=eq.{user_id}&select=user_id,revision,ciphertext"
         );
         let (_, text) = self.send_json("GET", &path, Some(token), None, &[])?;
-        let arr: Vec<Value> = serde_json::from_str(&text).unwrap_or_default();
+        let arr: Vec<Value> =
+            serde_json::from_str(&text).map_err(|e| HttpError::Unreachable(e.to_string()))?;
         Ok(arr.into_iter().next())
     }
 
@@ -277,7 +278,8 @@ impl SupabaseClient {
         }
         let path = format!("/rest/v1/noticas_workspaces?user_id=eq.{user_id}&select=revision");
         let (_, text) = self.send_json("GET", &path, Some(token), None, &[])?;
-        let arr: Vec<Value> = serde_json::from_str(&text).unwrap_or_default();
+        let arr: Vec<Value> =
+            serde_json::from_str(&text).map_err(|e| HttpError::Unreachable(e.to_string()))?;
         Ok(arr
             .into_iter()
             .next()
@@ -322,7 +324,8 @@ impl SupabaseClient {
             Some(&json!({ "revision": new_revision, "ciphertext": ciphertext })),
             &[("Prefer", "return=representation")],
         )?;
-        let arr: Vec<Value> = serde_json::from_str(&text).unwrap_or_default();
+        let arr: Vec<Value> =
+            serde_json::from_str(&text).map_err(|e| HttpError::Unreachable(e.to_string()))?;
         Ok(!arr.is_empty())
     }
 
@@ -342,7 +345,8 @@ impl SupabaseClient {
         let path =
             format!("/rest/v1/noticas_recovery_codes?user_id=eq.{user_id}&select=wrapped_key");
         let (_, text) = self.send_json("GET", &path, Some(token), None, &[])?;
-        let arr: Vec<Value> = serde_json::from_str(&text).unwrap_or_default();
+        let arr: Vec<Value> =
+            serde_json::from_str(&text).map_err(|e| HttpError::Unreachable(e.to_string()))?;
         Ok(arr
             .into_iter()
             .next()
@@ -375,6 +379,9 @@ impl SupabaseClient {
         wrapped_key: &str,
         previous: Option<&str>,
     ) -> Result<bool, HttpError> {
+        if !is_safe_segment(user_id) {
+            return Err(HttpError::Unreachable("Invalid user ID.".to_string()));
+        }
         if let Some(prev) = previous {
             let mut encoded = String::with_capacity(prev.len());
             for b in prev.bytes() {
@@ -394,7 +401,8 @@ impl SupabaseClient {
                 Some(&json!({ "wrapped_key": wrapped_key })),
                 &[("Prefer", "return=representation")],
             )?;
-            let arr: Vec<Value> = serde_json::from_str(&text).unwrap_or_default();
+            let arr: Vec<Value> =
+                serde_json::from_str(&text).map_err(|e| HttpError::Unreachable(e.to_string()))?;
             Ok(!arr.is_empty())
         } else {
             match self.send_json(
@@ -412,6 +420,9 @@ impl SupabaseClient {
     }
 
     pub fn rpc(&self, token: &str, name: &str, params: &Value) -> Result<Value, HttpError> {
+        if !is_safe_segment(name) {
+            return Err(HttpError::Unreachable("Invalid RPC name.".to_string()));
+        }
         let path = format!("/rest/v1/rpc/{name}");
         let (_, text) = self.send_json("POST", &path, Some(token), Some(params), &[])?;
         if text.trim().is_empty() {
@@ -442,7 +453,7 @@ impl SupabaseClient {
         if status == 400 || status == 404 {
             return Ok(None);
         }
-        if status >= 400 {
+        if !(200..300).contains(&status) {
             let body = resp.body_mut().read_to_string().unwrap_or_default();
             return Err(HttpError::Status { status, body });
         }
@@ -479,9 +490,9 @@ impl SupabaseClient {
         if status == 409 {
             return Ok(());
         }
-        if status >= 400 {
+        if !(200..300).contains(&status) {
             let body = resp.body_mut().read_to_string().unwrap_or_default();
-            if body.to_lowercase().contains("exists") {
+            if status == 400 && body.to_lowercase().contains("exists") {
                 return Ok(());
             }
             return Err(HttpError::Status { status, body });
@@ -495,6 +506,9 @@ impl SupabaseClient {
         name: &str,
         body: &Value,
     ) -> Result<Value, HttpError> {
+        if !is_safe_segment(name) {
+            return Err(HttpError::Unreachable("Invalid function name.".to_string()));
+        }
         let path = format!("/functions/v1/{name}");
         let (_, text) = self.send_json("POST", &path, Some(token), Some(body), &[])?;
         if text.trim().is_empty() {
@@ -544,36 +558,11 @@ impl SupabaseClient {
     }
 
     pub fn list_images(&self, token: &str, folder: &str) -> Result<Vec<String>, HttpError> {
-        let mut out = Vec::new();
-        let mut offset = 0usize;
-        loop {
-            let (_, text) = self.send_json(
-                "POST",
-                "/storage/v1/object/list/noticas-images",
-                Some(token),
-                Some(&json!({
-                    "prefix": folder,
-                    "limit": 1000,
-                    "offset": offset,
-                    "sortBy": { "column": "name", "order": "asc" }
-                })),
-                &[],
-            )?;
-            let arr: Vec<Value> = serde_json::from_str(&text).unwrap_or_default();
-            let count = arr.len();
-            for item in arr {
-                if let Some(name) = item.get("name").and_then(|v| v.as_str()) {
-                    if !name.is_empty() {
-                        out.push(name.to_string());
-                    }
-                }
-            }
-            if count < 1000 {
-                break;
-            }
-            offset += 1000;
-        }
-        Ok(out)
+        Ok(self
+            .list_image_files(token, folder)?
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect())
     }
 
     pub fn remove_images(&self, token: &str, paths: &[String]) -> Result<(), HttpError> {
@@ -621,6 +610,38 @@ mod security_tests {
         let client = SupabaseClient::new(&format!("http://{addr}"), "anon");
         let res = client.get_workspace_row("tok", "11111111-1111-4111-8111-111111111111");
         let _ = handle.join();
-        assert!(res.is_ok() || matches!(res, Err(HttpError::Status { status: 307, .. })));
+        assert!(matches!(res, Err(HttpError::Status { status: 307, .. })));
+    }
+
+    #[test]
+    fn rejects_invalid_path_segments_on_recovery_rpc_and_functions() {
+        let client = SupabaseClient::new("http://127.0.0.1:1", "anon");
+        assert!(client.save_recovery_code_cas("tok", "../evil", "wk", Some("p")).is_err());
+        assert!(client.rpc("tok", "../evil", &json!({})).is_err());
+        assert!(client.invoke_function("tok", "fn/sub", &json!({})).is_err());
+    }
+
+    #[test]
+    fn rejects_malformed_json_and_500_exists_body() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = std::thread::spawn(move || {
+            for body in [
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 10\r\nConnection: close\r\n\r\nnot-a-json",
+                "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 20\r\nConnection: close\r\n\r\nerror already exists",
+            ] {
+                if let Ok((mut stream, _)) = listener.accept() {
+                    let mut buf = [0u8; 1024];
+                    let _ = stream.read(&mut buf);
+                    let _ = stream.write_all(body.as_bytes());
+                }
+            }
+        });
+        let client = SupabaseClient::new(&format!("http://{addr}"), "anon");
+        let r1 = client.get_workspace_row("tok", "11111111-1111-4111-8111-111111111111");
+        let r2 = client.upload_image("tok", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", b"x");
+        let _ = handle.join();
+        assert!(matches!(r1, Err(HttpError::Unreachable(_))));
+        assert!(matches!(r2, Err(HttpError::Status { status: 500, .. })));
     }
 }

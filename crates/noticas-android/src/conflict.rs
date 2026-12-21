@@ -68,13 +68,12 @@ pub fn read(dir: &Path, account_id: &str) -> Option<Conflict> {
     (c.account_id == account_id).then_some(c)
 }
 
-pub fn write(dir: &Path, c: &Conflict) {
+pub fn write(dir: &Path, c: &Conflict) -> Result<(), String> {
     if c.account_id.is_empty() {
-        return;
+        return Ok(());
     }
-    if let Ok(s) = serde_json::to_string(c) {
-        let _ = crate::write_atomic(&path(dir, &c.account_id), s.as_bytes());
-    }
+    let s = serde_json::to_string(c).map_err(|e| e.to_string())?;
+    crate::write_atomic(&path(dir, &c.account_id), s.as_bytes())
 }
 
 pub fn clear(dir: &Path, account_id: &str) {

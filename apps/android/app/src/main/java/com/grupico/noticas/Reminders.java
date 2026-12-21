@@ -127,8 +127,9 @@ final class Reminders {
 
     // Snooze brings the notification back in a few minutes and leaves the task as it is, so it stays on this device
     // and needs nothing from the board. It lasts only while the reminder is the one the notification showed.
-    static void snooze(Context context, String id, String date, String time) {
-        context.getSystemService(NotificationManager.class).cancel(id, 1);
+    static synchronized void snooze(Context context, String id, String date, String time) {
+        NotificationManager nm = context.getSystemService(NotificationManager.class);
+        if (nm != null) nm.cancel(id, 1);
         SharedPreferences prefs = prefs(context);
         JSONObject snoozed = snoozed(prefs);
         try {
@@ -173,8 +174,13 @@ final class Reminders {
     // Done or Later on a reminder's notification. Noticas may be closed, so the press waits for the board, which
     // applies it to the task and syncs it. Until then the reminder here acts on it at once: Done drops it, and Later
     // moves it to its new time, so it comes back then even if Noticas isn't opened in between.
-    static void act(Context context, String type, String id, String date, String time) {
-        context.getSystemService(NotificationManager.class).cancel(id, 1);
+    static synchronized void act(Context context, String type, String id, String date, String time) {
+        act(context, type, id, date, time, false);
+    }
+
+    static synchronized void act(Context context, String type, String id, String date, String time, boolean syncCommit) {
+        NotificationManager nm = context.getSystemService(NotificationManager.class);
+        if (nm != null) nm.cancel(id, 1);
         JSONArray actions = actions(context);
         for (int i = 0; i < actions.length(); i++) {
             JSONObject queued = actions.optJSONObject(i);
@@ -216,7 +222,9 @@ final class Reminders {
         SharedPreferences prefs = prefs(context);
         JSONArray items = items(prefs);
         applyAction(items, action);
-        prefs.edit().putString(ACTIONS, kept.toString()).putString(ITEMS, items.toString()).apply();
+        SharedPreferences.Editor editor = prefs.edit().putString(ACTIONS, kept.toString()).putString(ITEMS, items.toString());
+        if (syncCommit) editor.commit();
+        else editor.apply();
         schedule(context);
         if (actionsListener != null) actionsListener.run();
     }
@@ -278,13 +286,27 @@ final class Reminders {
     }
 
     static void rescheduleAll(Context context) {
-        prefs(context).edit().remove(SCHEDULED_TIMES).apply();
+        SharedPreferences prefs = prefs(context);
+        prefs.edit().remove(SCHEDULED_TIMES).apply();
+        long now = System.currentTimeMillis();
+        long dayAgo = now - 86_400_000L;
+        JSONArray items = items(prefs);
+        JSONObject snoozed = snoozed(prefs);
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            Long at = item == null ? null : due(item, snoozed);
+            if (at != null && at >= dayAgo && at <= now) {
+                String id = item.optString("id");
+                if (!id.isEmpty()) show(context, id);
+            }
+        }
         schedule(context);
     }
 
     static void schedule(Context context) {
         SharedPreferences prefs = prefs(context);
         AlarmManager alarms = context.getSystemService(AlarmManager.class);
+        if (alarms == null) return;
         long now = System.currentTimeMillis();
         List<long[]> upcoming = new ArrayList<>();
         JSONArray items = items(prefs);
@@ -335,8 +357,15 @@ final class Reminders {
                     && alarm(context, id, PendingIntent.FLAG_NO_CREATE) != null;
             if (!unchanged) {
                 PendingIntent intent = alarm(context, id, PendingIntent.FLAG_UPDATE_CURRENT);
-                if (exact) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent);
-                else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent);
+                if (exact) {
+                    try {
+                        alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent);
+                    } catch (SecurityException revoked) {
+                        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent);
+                    }
+                } else {
+                    alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent);
+                }
             }
             scheduled.add(id);
             try { nextTimes.put(id, at); } catch (JSONException ignored) {}
@@ -359,6 +388,7 @@ final class Reminders {
             return;
         }
         NotificationManager notifications = context.getSystemService(NotificationManager.class);
+        if (notifications == null) return;
         notifications.createNotificationChannel(new NotificationChannel(
                 CHANNEL, "Task reminders", NotificationManager.IMPORTANCE_HIGH));
 

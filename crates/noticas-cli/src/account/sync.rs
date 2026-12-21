@@ -10,14 +10,14 @@ use crate::files::{
     write_workspace_kv, FileRecordStore,
 };
 use crate::format::{short_ids, short_of, FormatAbout};
-use crate::local_time::reminder_due_ms;
+use noticas_remote::local_time::reminder_due_ms;
 use crate::supabase::{HttpError, ServerConfig, SupabaseClient};
 use noticas_core::backup::{
     own_workspace, restored_workspace, serialize_backup, serialize_backup_with_shared,
     shared_lists_for_backup,
 };
 use noticas_core::crypto::{
-    decrypt_image, decrypt_workspace_snapshot, encrypt_image, encrypt_workspace, reminder_entry_id,
+    decrypt_image, decrypt_workspace_snapshot, encrypt_image, encrypt_workspace,
     seal_reminder, trusted_stamp,
 };
 use noticas_core::error::CoreError;
@@ -1497,50 +1497,15 @@ impl OpenWorkspace {
         let Some(ref rev) = self.sync_record.revision else {
             return;
         };
-        let mut entries = Vec::new();
-        for cat in &board.categories {
-            // An archived category's reminders wait until it is unarchived.
-            if cat.archived_at.is_some() {
-                continue;
-            }
-            for list in &cat.lists {
-                if list.archived_at.is_some() {
-                    continue;
-                }
-                for task in &list.tasks {
-                    if task.done {
-                        continue;
-                    }
-                    let Some(ref rem) = task.reminder else { continue };
-                    let Some(due) = reminder_due_ms(&rem.date, rem.time.as_deref()) else {
-                        continue;
-                    };
-                    if due <= now {
-                        continue;
-                    }
-                    let time_str = rem.time.as_deref().unwrap_or("");
-                    let eid = reminder_entry_id(&task.id, &rem.date, time_str);
-                    let (title, details) = noticas_core::model::reminder_text(task);
-                    let payload_json = serde_json::to_vec(&json!({
-                        "title": title,
-                        "body": details.chars().take(120).collect::<String>(),
-                        "task": task.id,
-                        "date": rem.date,
-                        "time": time_str,
-                    }))
-                    .unwrap_or_default();
-                    if let Ok(sealed) = seal_reminder(
-                        &self.workspace_key,
-                        &self.account.id,
-                        &eid,
-                        due,
-                        &payload_json,
-                    ) {
-                        entries.push(json!({ "id": eid, "due": due, "payload": sealed }));
-                    }
-                }
-            }
-        }
+        let planned = noticas_core::reminders::planned_reminders(board, now, reminder_due_ms);
+        let entries: Vec<Value> = planned
+            .iter()
+            .filter_map(|p| {
+                seal_reminder(&self.workspace_key, &self.account.id, &p.id, p.due, &p.payload)
+                    .ok()
+                    .map(|sealed| json!({ "id": p.id, "due": p.due, "payload": sealed }))
+            })
+            .collect();
         let _ = self.client.rpc(
             &self.access_token,
             "noticas_replace_reminder_schedule",

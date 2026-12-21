@@ -1,0 +1,389 @@
+/* JetBrains Mono, the font Omarchy uses everywhere, is bundled so Noticas looks the same on every device.
+   Each file covers one script, and the browser only downloads the ones a page uses. */
+@font-face {
+  font-family:"JetBrains Mono";
+  src:url("./jetbrains-mono-cyrillic-ext-wght-normal.woff2") format("woff2");
+  font-weight:100 800;
+  font-display:swap;
+  unicode-range:U+0460-052F,U+1C80-1C8A,U+20B4,U+2DE0-2DFF,U+A640-A69F,U+FE2E-FE2F
+}
+@font-face {
+  font-family:"JetBrains Mono";
+  src:url("./jetbrains-mono-cyrillic-wght-normal.woff2") format("woff2");
+  font-weight:100 800;
+  font-display:swap;
+  unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116
+}
+@font-face {
+  font-family:"JetBrains Mono";
+  src:url("./jetbrains-mono-greek-wght-normal.woff2") format("woff2");
+  font-weight:100 800;
+  font-display:swap;
+  unicode-range:U+0370-0377,U+037A-037F,U+0384-038A,U+038C,U+038E-03A1,U+03A3-03FF
+}
+@font-face {
+  font-family:"JetBrains Mono";
+  src:url("./jetbrains-mono-vietnamese-wght-normal.woff2") format("woff2");
+  font-weight:100 800;
+  font-display:swap;
+  unicode-range:U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB
+}
+@font-face {
+  font-family:"JetBrains Mono";
+  src:url("./jetbrains-mono-latin-ext-wght-normal.woff2") format("woff2");
+  font-weight:100 800;
+  font-display:swap;
+  unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF
+}
+@font-face {
+  font-family:"JetBrains Mono";
+  src:url("./jetbrains-mono-latin-wght-normal.woff2") format("woff2");
+  font-weight:100 800;
+  font-display:swap;
+  unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD
+}
+/* Omarchy's look: square corners, JetBrains Mono, and panels framed by the accent instead of shadowed,
+   the way Hyprland frames the active window. */
+:root {
+  color-scheme:light dark;
+  /* Type scale. JetBrains Mono's wide glyphs and tall x-height read about 1px larger than a proportional font at the same
+     size, so each step sits 1px below the usual one. The two smallest meet at 12px, the floor for readable text. */
+  --text-xs:12px; --text-sm:12px; --text-md:13px; --text-lg:15px; --text-xl:17px; --text-2xl:22px; --text-3xl:26px;
+  /* Spacing on a 4px grid, with half steps for tight spots: --space-2 is 8px and --space-1-5 is 6px. */
+  --space-0-5:2px; --space-1:4px; --space-1-5:6px; --space-2:8px; --space-2-5:10px; --space-3:12px; --space-3-5:14px;
+  --space-4:16px; --space-5:20px; --space-6:24px; --space-7:28px; --space-8:32px; --space-10:40px; --space-12:48px;
+  --space-14:56px; --space-16:64px;
+  /* Control sizes: the least a compact button takes, a control used with a mouse, a finger's target, and a roomy row
+     on a touch screen. */
+  --control-sm:32px; --control-md:40px; --control-lg:44px; --control-xl:48px;
+  /* Motion: quick fades, state changes, panels opening, larger moves, something arriving that should be noticed, and a
+     nudge that asks for attention. Celebrations, such as ticking a task or clearing a list, keep their own timings
+     beside their keyframes: each is a sequence tuned as a whole. */
+  --duration-quick:120ms; --duration-fast:150ms; --duration-medium:200ms; --duration-slow:260ms;
+  --duration-slower:320ms; --duration-emphasis:420ms;
+  /* Layers for what floats above the board. Dialogs use the browser's top layer instead. Small z-indexes inside a
+     component only order its own parts. */
+  --layer-toast:40; --layer-tooltip:41; --layer-drag:100; --layer-menu:102; --layer-skip-link:1000;
+  --font:"JetBrains Mono",ui-monospace,"Cascadia Mono","SF Mono",Menlo,Consolas,"Liberation Mono","Droid Sans Mono",monospace,"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji";
+  --panel-radius:0;
+  --hover-highlight-transition:var(--duration-quick) ease;
+  --scrollbar-thumb-size:3px;
+  /* Easing: what arrives settles into place, what leaves speeds away, and what moves between two places eases at both
+     ends. motion.js holds the same curves for animations run from JavaScript, and a test keeps the two in step. */
+  --ease:cubic-bezier(.2,.8,.2,1); --ease-exit:cubic-bezier(.4,0,1,1); --ease-move:cubic-bezier(.4,0,.2,1);
+  --board-gutter:18px;
+  --board-bottom-inset:var(--space-3);
+  --safe-area-bottom:var(--android-bottom-inset,env(safe-area-inset-bottom));
+  --board-surface-radius:0px;
+  --category-tab-min-height:32px;
+  --toolbar-highlight-size:36px;
+  --list-inset:var(--space-2);
+  --list-scrollbar-width:10px;
+  --list-action-width:36px;
+  /* A list's Add row: a finger's 44px, and the sidebar's 40px rows beside it with a mouse (below). */
+  --list-add-row-height:44px;
+  --list-menu-overhang:0px;
+  font-family:var(--font);
+  font-size:var(--text-md);
+  color:var(--ink);
+  background:var(--paper);
+  /* Every scrollbar takes the theme's faint thumb colour. Their size stays the browser's own, so they remain easy to grab. */
+  scrollbar-color:var(--scroll-thumb) transparent
+}
+/* Colour themes are Omarchy's, each light or dark as in Omarchy, with the values from its colors.toml. The app's
+   colours come only from those roles, so adding a theme is copying its file. Where Omarchy's accent, red or green is too
+   pale or dark to read as text, the theme adds a readable version (--theme-accent-text, --theme-red-text,
+   --theme-green-text): the same hue at a lightness that keeps 4.5:1 on panels, lists and highlighted rows. Where
+   Omarchy's red is not a red at all, as in its grey, green and blue themes, the readable version is a red, so Delete
+   and errors still read as a warning. A theme's
+   name also scopes its colours to an element, which the theme picker uses to preview each one. */
+:root,[data-palette] {
+  --paper:var(--theme-background);
+  --panel:var(--theme-background);
+  --surface:var(--theme-dark-background);
+  /* A softer fill for a list's chrome cards (Add and Completed), so active tasks and notes lead. */
+  --surface-quiet:color-mix(in srgb,var(--surface) 45%,var(--paper));
+  --hover:var(--theme-lighter-background);
+  --control-hover:var(--theme-selection);
+  --panel-line:var(--theme-selection);
+  --selected:var(--theme-selection);
+  --line:var(--theme-muted);
+  /* Field borders keep 3:1 on the background and on lists in every theme, so a field shows where it is. The theme's dark
+     foreground is too faint for that on light themes and Tokyo Night. */
+  --field-line:color-mix(in srgb,var(--theme-foreground) 71%,var(--theme-background));
+  /* Scrollbars sit well below the field borders so they don't draw the eye; a thumb being dragged takes the full
+     field border colour. */
+  --scroll-thumb:color-mix(in srgb,var(--theme-foreground) 32%,var(--theme-background));
+  --scroll-thumb-active:var(--field-line);
+  /* Empty task fields and their icons take subtle text, not the theme's dark foreground, which is too faint to read. */
+  --task-placeholder:var(--subtle);
+  --ink:var(--theme-foreground);
+  --task-ink:var(--theme-foreground);
+  /* Details sit below the title in colour, not only size: at 12px the line is too close to the title for size alone.
+     They take 70% of the foreground, which keeps 4.5:1 on lists and highlighted rows in most themes; themes whose text
+     is lower in contrast set a stronger --theme-detail-strength. */
+  --task-detail-ink:color-mix(in srgb,var(--theme-foreground) var(--theme-detail-strength,70%),var(--theme-background));
+  /* Secondary text is the foreground faded toward the background, so it always sits below the main text, and keeps
+     4.5:1 on panels, lists and highlighted rows. Subtle text, such as section labels and empty task fields, fades a
+     little further but keeps 4.5:1 on panels and lists. Themes whose text is low in contrast fade both less, with
+     --theme-muted-strength and --theme-subtle-strength. */
+  --muted:color-mix(in srgb,var(--theme-foreground) var(--theme-muted-strength,90%),var(--theme-background));
+  --subtle:color-mix(in srgb,var(--theme-foreground) var(--theme-subtle-strength,85%),var(--theme-background));
+  /* Quiet icons, such as List options, fade further still, to the least that keeps 3:1 against the page and lists. A
+     theme's text contrast sets how far that is, so themes whose text is stronger or softer than most set
+     --theme-quiet-strength. */
+  --quiet-icon:color-mix(in srgb,var(--theme-foreground) var(--theme-quiet-strength,52%),var(--theme-background));
+  /* Quiet text, the names at the sidebar's foot, sits between the two: the least that keeps 4.5:1 against the page in
+     every theme. */
+  --quiet-text:color-mix(in srgb,var(--subtle) 70%,var(--quiet-icon));
+  --hover-highlight:color-mix(in srgb,var(--theme-foreground) 10%,transparent);
+  --hover-highlight-solid:color-mix(in srgb,var(--theme-foreground) 10%,var(--surface));
+  /* Themes set readable versions only where they need them; resetting them here keeps a previewed theme from
+     inheriting the shown theme's. */
+  --theme-accent-text:initial; --theme-red-text:initial; --theme-green-text:initial; --theme-detail-strength:initial;
+  --theme-muted-strength:initial; --theme-subtle-strength:initial; --theme-quiet-strength:initial; --theme-yellow-text:initial;
+  --accent:var(--theme-accent);
+  /* Accent, red and green as text or behind text; frames, rings and swatch lines keep the theme's own colours. */
+  --accent-text:var(--theme-accent-text,var(--theme-accent));
+  --red-text:var(--theme-red-text,var(--theme-red));
+  --green-text:var(--theme-green-text,var(--theme-green));
+  /* What should stand out from the tasks, such as Add. */
+  --highlight:var(--accent-text);
+  --primary-ink:var(--theme-background);
+  --danger:var(--red-text);
+  --task-title-error:var(--red-text);
+  --danger-ink:var(--theme-background);
+  --success:var(--green-text);
+  --success-ink:var(--theme-background);
+  /* The accent as a fill behind the main text: faint under the main button, stronger when the button is pointed at or
+     an option is chosen, and over a list for selected tasks. A fill behind text takes one of these, so each theme's
+     contrast is checked against a short list. */
+  --accent-tint:color-mix(in srgb,var(--theme-accent) 8%,transparent);
+  --accent-tint-strong:color-mix(in srgb,var(--theme-accent) 16%,transparent);
+  --accent-selected:color-mix(in srgb,var(--theme-accent) 24%,var(--theme-dark-background));
+  --danger-tint:color-mix(in srgb,var(--red-text) 8%,transparent);
+  --search-match-fill:var(--theme-yellow);
+  /* A search match's words sit on the theme's yellow in a dark brown, which reads on every yellow so far; a theme whose
+     yellow is too dark for it sets --theme-yellow-text. */
+  --search-match-ink:var(--theme-yellow-text,#211600);
+  /* Notices take a tint of their colour behind the main text. */
+  --success-fill:color-mix(in srgb,var(--theme-green) 16%,var(--theme-background));
+  --warning:color-mix(in srgb,var(--theme-yellow) 20%,var(--theme-background));
+  --warning-ink:var(--theme-foreground);
+  /* What is built from the roles above sits here with them, so it follows a theme scoped to an element too. */
+  --panel-shadow:0 0 0 2px var(--accent);
+  /* The accent deepened toward the text, so the ring keeps 3:1 over lists and highlighted rows; Rosé Pine's pale teal
+     falls short on its own. */
+  --focus:color-mix(in srgb,var(--accent) 70%,var(--ink));
+  --focus-ring:2px solid var(--focus);
+  /* The search target's tint is about as strong as it can be while a task's title keeps 4.5:1 on it; Everforest is the closest. */
+  --search-target-cue-fill:color-mix(in srgb,var(--search-match-fill) 28%,transparent);
+  --sync-change-cue-fill:color-mix(in srgb,var(--accent) 22%,transparent);
+  --primary-fill:var(--accent-text);
+  --primary-fill-pressed:color-mix(in srgb,var(--primary-fill) 86%,var(--ink));
+  --toast:var(--panel);
+  --toast-ink:var(--ink);
+  --toast-control:var(--muted)
+}
+/* Until the saved theme loads, the defaults' background and text follow the system. */
+:root:not([data-palette]) {
+  --theme-background:light-dark(#eff1f5,#1a1b26);
+  --theme-foreground:light-dark(#4c4f69,#a9b1d6)
+}
+[data-palette="catppuccin-latte"] {
+  --theme-accent:#1e66f5; --theme-selection:#ccd0da; --theme-muted:#acb0be;
+  --theme-background:#eff1f5; --theme-dark-background:#e3e4e8; --theme-lighter-background:#dce0e8;
+  --theme-foreground:#4c4f69;
+  --theme-red:#d20f39; --theme-yellow:#df8e1d; --theme-green:#40a02b;
+  --theme-accent-text:#024edc; --theme-red-text:#b90a31; --theme-green-text:#1b6a03;
+  --theme-detail-strength:93%; --theme-muted-strength:93%; --theme-subtle-strength:87%; --theme-quiet-strength:69%
+}
+[data-palette="rose-pine"] {
+  --theme-accent:#56949f; --theme-selection:#dfdad9; --theme-muted:#cecacd;
+  --theme-background:#faf4ed; --theme-dark-background:#ede7e1; --theme-lighter-background:#f2e9e1;
+  --theme-foreground:#575279;
+  --theme-red:#b4637a; --theme-yellow:#ea9d34; --theme-green:#286983;
+  --theme-accent-text:#286772; --theme-red-text:#93465d; --theme-green-text:#256680;
+  --theme-detail-strength:95%; --theme-muted-strength:95%; --theme-subtle-strength:89%; --theme-quiet-strength:71%
+}
+[data-palette="flexoki-light"] {
+  --theme-accent:#205ea6; --theme-selection:#cecdc3; --theme-muted:#b7b5ac;
+  --theme-background:#fffcf0; --theme-dark-background:#f2efe4; --theme-lighter-background:#e6e4d9;
+  --theme-foreground:#100f0f;
+  --theme-red:#d14d41; --theme-yellow:#d0a215; --theme-green:#879a39;
+  --theme-red-text:#b02d25; --theme-green-text:#566506; --theme-quiet-strength:49%
+}
+[data-palette="tokyo-night"] {
+  --theme-accent:#7aa2f7; --theme-selection:#292e42; --theme-muted:#414868;
+  --theme-background:#1a1b26; --theme-dark-background:#13141c; --theme-lighter-background:#24283b;
+  --theme-foreground:#a9b1d6;
+  --theme-red:#f7768e; --theme-yellow:#e0af68; --theme-green:#9ece6a;
+  --theme-detail-strength:74%
+}
+[data-palette="gruvbox"] {
+  --theme-accent:#7daea3; --theme-selection:#504945; --theme-muted:#665c54;
+  --theme-background:#282828; --theme-dark-background:#1e1e1e; --theme-lighter-background:#3c3836;
+  --theme-foreground:#d4be98;
+  --theme-red:#ea6962; --theme-yellow:#d8a657; --theme-green:#a9b665;
+  --theme-red-text:#ef6e66; --theme-detail-strength:72%
+}
+/* Omarchy's Kanagawa uses the text colour as its accent. */
+[data-palette="kanagawa"] {
+  --theme-accent:#dcd7ba; --theme-selection:#363646; --theme-muted:#54546d;
+  --theme-background:#1f1f28; --theme-dark-background:#17171e; --theme-lighter-background:#223249;
+  --theme-foreground:#dcd7ba;
+  --theme-red:#c34043; --theme-yellow:#c0a36e; --theme-green:#76946a;
+  --theme-red-text:#ed6766; --theme-green-text:#83a277; --theme-quiet-strength:42%
+}
+[data-palette="lupine"] {
+  --theme-accent:#3264eb; --theme-selection:#d0d0d0; --theme-muted:#9e9e9e;
+  --theme-background:#fafafa; --theme-dark-background:#ececec; --theme-lighter-background:#f5f5f5;
+  --theme-foreground:#212121;
+  --theme-red:#c900c4; --theme-yellow:#026fde; --theme-green:#4a2fd0;
+  --theme-accent-text:#164ee5; --theme-red-text:#b6202d; --theme-yellow-text:#fafafa; --theme-detail-strength:72%;
+  --theme-quiet-strength:53%
+}
+[data-palette="white"] {
+  --theme-accent:#6e6e6e; --theme-selection:#c0c0c0; --theme-muted:#808080;
+  --theme-background:#ffffff; --theme-dark-background:#f5f5f5; --theme-lighter-background:#c0c0c0;
+  --theme-foreground:#000000;
+  --theme-red:#2a2a2a; --theme-yellow:#4a4a4a; --theme-green:#3a3a3a;
+  --theme-accent-text:#616161; --theme-red-text:#ba212e; --theme-yellow-text:#ffffff; --theme-quiet-strength:45%
+}
+[data-palette="anduril-bluechip"] {
+  --theme-accent:#3d7bff; --theme-selection:#12254d; --theme-muted:#4d4f52;
+  --theme-background:#0a0b0c; --theme-dark-background:#060707; --theme-lighter-background:#1a1c1e;
+  --theme-foreground:#d6d4cd;
+  --theme-red:#d8414f; --theme-yellow:#ba9f80; --theme-green:#8fa67a;
+  --theme-accent-text:#407dff; --theme-red-text:#dc5663; --theme-quiet-strength:41%
+}
+[data-palette="catppuccin"] {
+  --theme-accent:#89b4fa; --theme-selection:#45475a; --theme-muted:#585b70;
+  --theme-background:#1e1e2e; --theme-dark-background:#161622; --theme-lighter-background:#313244;
+  --theme-foreground:#cdd6f4;
+  --theme-red:#f38ba8; --theme-yellow:#f9e2af; --theme-green:#a6e3a1;
+  --theme-quiet-strength:41%
+}
+[data-palette="ethereal"] {
+  --theme-accent:#7d82d9; --theme-selection:#252e56; --theme-muted:#6d7db6;
+  --theme-background:#060b1e; --theme-dark-background:#040816; --theme-lighter-background:#131a3a;
+  --theme-foreground:#ffcead;
+  --theme-red:#ed5b5a; --theme-yellow:#e9bb4f; --theme-green:#92a593;
+  --theme-quiet-strength:41%
+}
+[data-palette="everforest"] {
+  --theme-accent:#7fbbb3; --theme-selection:#3d484d; --theme-muted:#475258;
+  --theme-background:#2d353b; --theme-dark-background:#21272c; --theme-lighter-background:#343f44;
+  --theme-foreground:#d3c6aa;
+  --theme-red:#e67e80; --theme-yellow:#dbbc7f; --theme-green:#a7c080;
+  --theme-red-text:#e78284; --theme-detail-strength:73%; --theme-quiet-strength:50%
+}
+[data-palette="hackerman"] {
+  --theme-accent:#82fb9c; --theme-selection:#1f253a; --theme-muted:#2d3450;
+  --theme-background:#0b0c16; --theme-dark-background:#080910; --theme-lighter-background:#151828;
+  --theme-foreground:#ddf7ff;
+  --theme-red:#50f872; --theme-yellow:#50f7d4; --theme-green:#4fe88f;
+  --theme-red-text:#e25a66; --theme-quiet-strength:36%
+}
+[data-palette="jade-horse"] {
+  --theme-accent:#8bcbb1; --theme-selection:#2b5147; --theme-muted:#64887b;
+  --theme-background:#142620; --theme-dark-background:#0f1e19; --theme-lighter-background:#203b31;
+  --theme-foreground:#dfede5;
+  --theme-red:#d88d91; --theme-yellow:#c5cc91; --theme-green:#8bcbb1;
+  --theme-quiet-strength:37%
+}
+[data-palette="last-horizon"] {
+  --theme-accent:#b59790; --theme-selection:#584e51; --theme-muted:#584e51;
+  --theme-background:#0c0b0c; --theme-dark-background:#090809; --theme-lighter-background:#0c0b0c;
+  --theme-foreground:#fafcfb;
+  --theme-red:#c38b7b; --theme-yellow:#6b5e73; --theme-green:#87a9b0;
+  --theme-yellow-text:#fafcfb; --theme-quiet-strength:35%
+}
+[data-palette="lumon"] {
+  --theme-accent:#8bc9eb; --theme-selection:#243d56; --theme-muted:#304860;
+  --theme-background:#16242d; --theme-dark-background:#101b21; --theme-lighter-background:#1b2d40;
+  --theme-foreground:#d6e2ee;
+  --theme-red:#4d86b0; --theme-yellow:#6fa4c9; --theme-green:#5e95bc;
+  --theme-red-text:#e6707a; --theme-green-text:#659abf; --theme-quiet-strength:39%
+}
+[data-palette="matte-black"] {
+  --theme-accent:#e68e0d; --theme-selection:#2a2a2a; --theme-muted:#333333;
+  --theme-background:#121212; --theme-dark-background:#0d0d0d; --theme-lighter-background:#1e1e1e;
+  --theme-foreground:#bebebe;
+  --theme-red:#d35f5f; --theme-yellow:#b91c1c; --theme-green:#ffc107;
+  --theme-red-text:#d46363; --theme-yellow-text:#ffffff; --theme-quiet-strength:46%
+}
+[data-palette="miasma"] {
+  --theme-accent:#78824b; --theme-selection:#383838; --theme-muted:#666666;
+  --theme-background:#222222; --theme-dark-background:#191919; --theme-lighter-background:#2c2c2c;
+  --theme-foreground:#c2c2b0;
+  --theme-red:#685742; --theme-yellow:#b36d43; --theme-green:#5f875f;
+  --theme-accent-text:#8b9757; --theme-red-text:#e56974; --theme-green-text:#719b71; --theme-yellow-text:#000000;
+  --theme-quiet-strength:47%
+}
+[data-palette="nord"] {
+  --theme-accent:#81a1c1; --theme-selection:#434c5e; --theme-muted:#4c566a;
+  --theme-background:#2e3440; --theme-dark-background:#222730; --theme-lighter-background:#3b4252;
+  --theme-foreground:#d8dee9;
+  --theme-red:#bf616a; --theme-yellow:#ebcb8b; --theme-green:#a3be8c;
+  --theme-accent-text:#88a6c4; --theme-red-text:#d39298; --theme-quiet-strength:43%
+}
+[data-palette="retro-82"] {
+  --theme-accent:#faa968; --theme-selection:#134e5a; --theme-muted:#2a6b78;
+  --theme-background:#05182e; --theme-dark-background:#031222; --theme-lighter-background:#0a2540;
+  --theme-foreground:#f6dcac;
+  --theme-red:#f85525; --theme-yellow:#e97b3c; --theme-green:#028391;
+  --theme-green-text:#029aaa; --theme-quiet-strength:39%
+}
+[data-palette="ristretto"] {
+  --theme-accent:#f38d70; --theme-selection:#403e41; --theme-muted:#72696a;
+  --theme-background:#2c2525; --theme-dark-background:#211b1b; --theme-lighter-background:#3d2f2a;
+  --theme-foreground:#e6d9db;
+  --theme-red:#fd6883; --theme-yellow:#f9cc6c; --theme-green:#adda78;
+  --theme-quiet-strength:41%
+}
+[data-palette="solitude"] {
+  --theme-accent:#798186; --theme-selection:#343d41; --theme-muted:#4b4e55;
+  --theme-background:#101315; --theme-dark-background:#0c0e10; --theme-lighter-background:#101315;
+  --theme-foreground:#cacccc;
+  --theme-red:#565d60; --theme-yellow:#d9dbdc; --theme-green:#9fa5a9;
+  --theme-accent-text:#81898d; --theme-red-text:#e25a66; --theme-quiet-strength:43%
+}
+[data-palette="starship"] {
+  --theme-accent:#ff9f0a; --theme-selection:#3a3a3c; --theme-muted:#8e8e93;
+  --theme-background:#1c1c1e; --theme-dark-background:#161618; --theme-lighter-background:#2c2c2e;
+  --theme-foreground:#f5f5f7;
+  --theme-red:#ff5f4a; --theme-yellow:#ffc27a; --theme-green:#ff9f0a;
+  --theme-quiet-strength:35%
+}
+[data-palette="vantablack"] {
+  --theme-accent:#8d8d8d; --theme-selection:#1a1a1a; --theme-muted:#7a7a7a;
+  --theme-background:#000000; --theme-dark-background:#090909; --theme-lighter-background:#1a1a1a;
+  --theme-foreground:#ffffff;
+  --theme-red:#a4a4a4; --theme-yellow:#cecece; --theme-green:#b6b6b6;
+  --theme-red-text:#e25c68; --theme-quiet-strength:37%
+}
+/* Rosa Miri is Noticas's own theme, not one of Omarchy's: blush pinks under plum text, with a rose accent. Its red
+   leans to orange so Delete stands apart from the accent. */
+[data-palette="miri-rosa"] {
+  --theme-accent:#ec4d8f; --theme-selection:#f6cadb; --theme-muted:#e4b3c7;
+  --theme-background:#fff5f9; --theme-dark-background:#fde8f0; --theme-lighter-background:#f9dbe7;
+  --theme-foreground:#5b2c4a;
+  --theme-red:#dd4a2f; --theme-yellow:#f7bd4f; --theme-green:#3aa888;
+  --theme-accent-text:#ba1459; --theme-red-text:#b0331d; --theme-green-text:#256b57; --theme-detail-strength:80%;
+  --theme-quiet-strength:59%
+}
+:root[data-theme="light"] { color-scheme:light }
+:root[data-theme="dark"] { color-scheme:dark }
+.theme-revealing::view-transition { pointer-events:none }
+.theme-revealing::view-transition-group(root),.theme-revealing::view-transition-old(root) { animation:none }
+.theme-revealing::view-transition-old(root),.theme-revealing::view-transition-new(root) { mix-blend-mode:normal }
+.theme-revealing::view-transition-new(root) { animation:theme-reveal 1200ms var(--ease-move) both } /* THEME_REVEAL_MS in sounds.js */
+@keyframes theme-reveal {
+  /* A square grows from the theme button, matching the app's square corners. */
+  from { clip-path:inset(var(--theme-reveal-y) calc(100% - var(--theme-reveal-x)) calc(100% - var(--theme-reveal-y)) var(--theme-reveal-x)) }
+  to {
+    clip-path:inset(calc(var(--theme-reveal-y) - var(--theme-reveal-radius)) calc(100% - var(--theme-reveal-x) - var(--theme-reveal-radius))
+      calc(100% - var(--theme-reveal-y) - var(--theme-reveal-radius)) calc(var(--theme-reveal-x) - var(--theme-reveal-radius)))
+  }
+}

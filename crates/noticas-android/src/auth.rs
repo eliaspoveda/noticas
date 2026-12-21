@@ -1,4 +1,4 @@
-use crate::http::{HttpError, SupabaseClient};
+use noticas_remote::{revoke_session, HttpError, SupabaseClient};
 use crate::runtime::{hold, runtime};
 use crate::store::{
     dir_path, err_json, invalidate_store_cache, local_unreadable, read_account, read_local_store,
@@ -14,14 +14,6 @@ use noticas_core::reminders::now_unix_ms;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
-
-fn revoke_session(client: &SupabaseClient, session: &Value) {
-    if let Some(tok) = session.get("access_token").and_then(|v| v.as_str()) {
-        if !tok.is_empty() {
-            let _ = client.sign_out(tok);
-        }
-    }
-}
 
 fn is_api_key_401(e: &HttpError) -> bool {
     matches!(e, HttpError::Status { status: 401, body } if body.to_ascii_lowercase().contains("api key"))
@@ -363,7 +355,13 @@ pub(crate) fn auth_step_impl(storage_dir: &str, supabase_url: &str, pub_key: &st
                 Err(e) => return auth_error(&e, FAILED),
             };
             let user_id = user.get("id").and_then(|v| v.as_str()).unwrap_or("");
-            let trusted = crate::keystore::read_trusted_device_key(&dir_path(storage_dir), user_id);
+            let trusted = match crate::keystore::lookup_trusted_device_key(&dir_path(storage_dir), user_id) {
+                crate::keystore::TrustedKeyLookup::Found(key) => Some(key),
+                crate::keystore::TrustedKeyLookup::Missing => None,
+                crate::keystore::TrustedKeyLookup::Failed => {
+                    return err_json("Could not unlock this device's saved key. Try again before resetting your password.");
+                }
+            };
             claim_and_sign_in(
                 storage_dir,
                 supabase_url,
@@ -669,15 +667,18 @@ pub(crate) fn remove_kept_paths(kept: &KeptPaths) {
 
 pub(crate) fn sign_out_impl(storage_dir: &str, supabase_url: &str, pub_key: &str) -> String {
     let dir = dir_path(storage_dir);
-    let _round = begin_long();
-    let _store = hold(&runtime().store_lock);
-    if let Some(acc) = read_account(&dir) {
-        if let Some(tok) = acc.session.get("access_token").and_then(|v| v.as_str()) {
-            if !supabase_url.is_empty() {
+    // Revoke the session over the network before taking store_lock so a slow timeout cannot freeze UI edits.
+    if !supabase_url.is_empty() {
+        if let Some(acc) = read_account(&dir) {
+            if let Some(tok) = acc.session.get("access_token").and_then(|v| v.as_str()) {
                 let client = SupabaseClient::new(supabase_url, pub_key);
                 let _ = client.sign_out(tok);
             }
         }
+    }
+    let _round = begin_long();
+    let _store = hold(&runtime().store_lock);
+    if let Some(acc) = read_account(&dir) {
         // Unsent changes, queued image uploads, or an unreadable copy are kept for the next sign-in to this account.
         let unsent = read_local_store(&dir).is_some_and(|s| s.pending)
             || local_unreadable().is_some()
@@ -734,6 +735,30 @@ pub(crate) fn valid_token(dir: &Path, client: &SupabaseClient, acc: &mut Account
         .or(jwt_exp)
         .unwrap_or(0);
     if force || (exp_sec > 0 && exp_sec <= now_sec + 90) {
+        let _refresh = hold(&runtime().refresh_lock);
+        // Another thread may have already rotated the single-use refresh token while we waited for the lock.
+        if let Some(latest) = read_account(dir) {
+            let latest_tok = latest
+                .session
+                .get("access_token")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let cur_tok = acc.session.get("access_token").and_then(|v| v.as_str()).unwrap_or("");
+            if !latest_tok.is_empty() && latest_tok != cur_tok {
+                acc.session = latest.session;
+                let fresh_exp = acc
+                    .session
+                    .get("expires_at")
+                    .and_then(|v| v.as_i64())
+                    .filter(|&e| e > 0)
+                    .unwrap_or(0);
+                if fresh_exp == 0 || fresh_exp > now_unix_ms() / 1000 + 90 {
+                    noticas_core::crypto::trust_session_token(&latest_tok);
+                    return Ok(latest_tok);
+                }
+            }
+        }
         if let Some(rt) = acc.session.get("refresh_token").and_then(|v| v.as_str()).map(|s| s.to_string()) {
             match client.refresh_token(&rt) {
                 Ok(refreshed) => {

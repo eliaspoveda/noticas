@@ -57,7 +57,10 @@ psql "$SUPABASE_DB_URL" -X -q -At -v ON_ERROR_STOP=1 -c "set search_path = ''" -
   join pg_proc p on p.oid = t.tgfoid
   where not t.tgisinternal
     and c.relnamespace::regnamespace::text in ('auth', 'storage')
-    and p.pronamespace::regnamespace::text not in ('auth', 'storage')" > "$dir/supabase-schemas.sql"
+    and p.pronamespace::regnamespace::text not in ('auth', 'storage')
+  union all
+  select format('alter publication supabase_realtime add table %I.%I;', schemaname, tablename)
+  from pg_publication_tables where pubname = 'supabase_realtime' order by 1" > "$dir/supabase-schemas.sql"
 
 # Pictures. The database holds only their metadata. They are already
 # encrypted on the device, so they are kept as they are.
@@ -67,10 +70,21 @@ count=0
 while IFS= read -r object; do
   [ -n "$object" ] || continue
   path=$(jq -rn --arg p "$object" '$p | split("/") | map(@uri) | join("/")')
-  mkdir -p "$dir/storage/$bucket/$(dirname "$object")"
-  curl -fsS --retry 3 -o "$dir/storage/$bucket/$object" \
+  target=$dir/storage/$bucket/$object
+  mkdir -p "$(dirname "$target")"
+  http_code=$(curl -sS --retry 3 -o "$target" -w '%{http_code}' \
     -H "apikey: $SUPABASE_SECRET_KEY" -H "Authorization: Bearer $SUPABASE_SECRET_KEY" \
-    "$SUPABASE_URL/storage/v1/object/$bucket/$path"
+    "$SUPABASE_URL/storage/v1/object/$bucket/$path")
+  if [ "$http_code" = "404" ]; then
+    rm -f "$target"
+    echo "Warning: skipped deleted storage object $object." >&2
+    continue
+  fi
+  if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then
+    rm -f "$target"
+    echo "Failed to download storage object $object (HTTP $http_code)." >&2
+    exit 1
+  fi
   count=$((count + 1))
 done < "$dir/storage/index.txt"
 

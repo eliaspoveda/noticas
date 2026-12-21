@@ -1,46 +1,9 @@
 // This device's copies of images, in IndexedDB beside the workspace's copy in browser storage. An image added here
 // waits in the store until it is uploaded; one seen here stays, so it shows again without a connection.
 
-const DATABASE = 'noticas-images';
-const STORE = 'images';
+import { createIdbStore } from './core.js';
 
-/** @type {IDBFactory | null} */
-let cachedFactory = null;
-/** @type {IDBDatabase | null} */
-let cachedDb = null;
-
-/** @returns {Promise<any>} */
-function transaction(mode, run) {
-  const runOn = (db, resolve, reject) => {
-    const tx = db.transaction(STORE, mode);
-    const request = run(tx.objectStore(STORE));
-    tx.onabort = () => reject(tx.error);
-    tx.oncomplete = () => resolve(request?.result);
-  };
-  if (cachedDb && cachedFactory === indexedDB) {
-    try {
-      return new Promise((resolve, reject) => runOn(cachedDb, resolve, reject));
-    } catch (error) {
-      if (!(error instanceof Error) || error.name !== 'InvalidStateError') return Promise.reject(error);
-      cachedDb = null;
-    }
-  }
-  const factory = indexedDB;
-  return new Promise((resolve, reject) => {
-    const open = factory.open(DATABASE, 1);
-    open.onupgradeneeded = () => open.result.createObjectStore(STORE);
-    open.onerror = () => reject(open.error);
-    open.onblocked = () => reject(new Error('Image storage is busy.'));
-    open.onsuccess = () => {
-      const db = open.result;
-      cachedFactory = factory;
-      cachedDb = db;
-      db.onversionchange = () => { db.close(); if (cachedDb === db) cachedDb = null; };
-      db.onclose = () => { if (cachedDb === db) cachedDb = null; };
-      runOn(db, resolve, reject);
-    };
-  });
-}
+const { transaction } = createIdbStore({ database: 'noticas-images', storeName: 'images', busyMessage: 'Image storage is busy.' });
 
 /**
  * The store for one account's images; `owner` is the account's ID, or 'local' for a workspace kept only here.

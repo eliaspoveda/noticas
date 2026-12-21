@@ -3,7 +3,7 @@ import { copy as t } from './text.js';
 // The authenticated entry point sets this when opening the active account.
 export const account = {
   id: null, email: '', name: '', initial: '', client: null, verifySession: null, signOut: null, deleteAccount: null, closeWorkspace: null, beforeSignOut: null,
-  prepareToLeave: null, changePassword: null, resetPassword: null, canRecoverNotes: null, requestEmailChange: null, confirmEmailChange: null, finishEmailChange: null, emailChangeUnfinished: false,
+  prepareToLeave: null, hasUnsyncedWork: null, changePassword: null, resetPassword: null, canRecoverNotes: null, requestEmailChange: null, confirmEmailChange: null, finishEmailChange: null, emailChangeUnfinished: false,
   setName: null,
 };
 

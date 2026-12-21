@@ -166,10 +166,14 @@ const bundleResult = await esbuild.build({
   metafile: true,
 });
 
-// Minify CSS directly so modern selectors/color-mix and relative .woff2 URLs stay intact.
-const rawCss = await readFile(join(stageDir, 'styles.css'), 'utf8');
-const minCss = await esbuild.transform(rawCss, { loader: 'css', minify: true });
-await writeFile(join(output, 'src', 'styles.css'), minCss.code);
+// Bundle and minify CSS @imports so modern selectors/color-mix and relative .woff2 URLs stay intact.
+await esbuild.build({
+  entryPoints: [join(stageDir, 'styles.css')],
+  bundle: true,
+  minify: true,
+  external: ['*.woff2'],
+  outfile: join(output, 'src', 'styles.css'),
+});
 
 // Copy static non-JS/CSS assets needed at runtime (fonts, license, starter image).
 for (const file of await readdir(stageDir)) {

@@ -1,3 +1,4 @@
+#![allow(clippy::missing_safety_doc)]
 use crate::auth::{
     auth_step_impl, generate_recovery_code_impl, sign_in_impl, sign_out_impl,
     sign_up_impl,
@@ -20,16 +21,26 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use zeroize::Zeroizing;
 
 unsafe fn jni_str(env: JniEnv, f: impl FnOnce() -> String) -> JString {
-    match catch_unwind(AssertUnwindSafe(f)) {
-        Ok(s) => make_jstring(env, &s),
-        Err(_) => make_jstring(env, r#"{"ok":false,"error":"Internal error."}"#),
+    match catch_unwind(AssertUnwindSafe(|| {
+        let s = f();
+        make_jstring(env, &s)
+    })) {
+        Ok(jstr) => jstr,
+        Err(_) => catch_unwind(AssertUnwindSafe(|| {
+            make_jstring(env, r#"{"ok":false,"error":"Internal error."}"#)
+        }))
+        .unwrap_or(std::ptr::null_mut()),
     }
 }
 
 unsafe fn jni_bytes(env: JniEnv, f: impl FnOnce() -> Vec<u8>) -> JByteArray {
-    match catch_unwind(AssertUnwindSafe(f)) {
-        Ok(b) => make_jbytes(env, &b),
-        Err(_) => make_jbytes(env, &[]),
+    match catch_unwind(AssertUnwindSafe(|| {
+        let b = f();
+        make_jbytes(env, &b)
+    })) {
+        Ok(jbytes) => jbytes,
+        Err(_) => catch_unwind(AssertUnwindSafe(|| make_jbytes(env, &[])))
+            .unwrap_or(std::ptr::null_mut()),
     }
 }
 

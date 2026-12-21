@@ -68,6 +68,7 @@ final class SharingDialogs {
 
         try {
             host.runShareAction(new JSONObject().put("type", "offers"), resp -> {
+                if (!dialog.isShowing()) return;
                 box.removeAllViews();
                 if (!resp.optBoolean("ok")) {
                     box.addView(errorLabel(ctx, host.palette(), resp.optString("error", "Could not load offers.")));

@@ -3,6 +3,7 @@ package com.grupico.noticas;
 import android.os.Build;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
+import android.util.Log;
 
 import java.security.KeyStore;
 
@@ -47,6 +48,9 @@ public final class DeviceKeyStore {
                 cachedAndroidKey = ((KeyStore.SecretKeyEntry) entry).getSecretKey();
                 return cachedAndroidKey;
             }
+            // Never overwrite an existing alias: regenerating would orphan all wrapped keys.
+            Log.w("DeviceKeyStore", "Existing Keystore alias is not a SecretKeyEntry");
+            return null;
         }
         if (!create) return null;
         KeyGenerator kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE);
@@ -69,38 +73,48 @@ public final class DeviceKeyStore {
     /** Wraps `plaintext` under the device Keystore key, returning `iv (12B) || ciphertext || tag (16B)`, or null. */
     public static byte[] wrapKey(byte[] plaintext, byte[] aad) {
         if (plaintext == null || plaintext.length == 0) return null;
-        try {
-            SecretKey key = getOrCreateKey(true);
-            if (key == null) return null;
-            Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-            cipher.init(Cipher.ENCRYPT_MODE, key);
-            if (aad != null && aad.length > 0) cipher.updateAAD(aad);
-            byte[] iv = cipher.getIV();
-            if (iv == null || iv.length != IV_BYTES) return null;
-            byte[] ct = cipher.doFinal(plaintext);
-            byte[] out = new byte[IV_BYTES + ct.length];
-            System.arraycopy(iv, 0, out, 0, IV_BYTES);
-            System.arraycopy(ct, 0, out, IV_BYTES, ct.length);
-            return out;
-        } catch (Throwable ignored) {
-            clearCachedKey();
-            return null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                SecretKey key = getOrCreateKey(true);
+                if (key == null) return null;
+                Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+                cipher.init(Cipher.ENCRYPT_MODE, key);
+                if (aad != null && aad.length > 0) cipher.updateAAD(aad);
+                byte[] iv = cipher.getIV();
+                if (iv == null || iv.length != IV_BYTES) return null;
+                byte[] ct = cipher.doFinal(plaintext);
+                byte[] out = new byte[IV_BYTES + ct.length];
+                System.arraycopy(iv, 0, out, 0, IV_BYTES);
+                System.arraycopy(ct, 0, out, IV_BYTES, ct.length);
+                return out;
+            } catch (Throwable error) {
+                clearCachedKey();
+                if (attempt == 1) {
+                    Log.w("DeviceKeyStore", "wrapKey failed", error);
+                }
+            }
         }
+        return null;
     }
 
     /** Unwraps `iv (12B) || ciphertext || tag (16B)` produced by {@link #wrapKey}, or null on failure. */
     public static byte[] unwrapKey(byte[] wrapped, byte[] aad) {
         if (wrapped == null || wrapped.length <= IV_BYTES + (TAG_BITS / 8)) return null;
-        try {
-            SecretKey key = getOrCreateKey(false);
-            if (key == null) return null;
-            Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-            cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(TAG_BITS, wrapped, 0, IV_BYTES));
-            if (aad != null && aad.length > 0) cipher.updateAAD(aad);
-            return cipher.doFinal(wrapped, IV_BYTES, wrapped.length - IV_BYTES);
-        } catch (Throwable ignored) {
-            clearCachedKey();
-            return null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                SecretKey key = getOrCreateKey(false);
+                if (key == null) return null;
+                Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+                cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(TAG_BITS, wrapped, 0, IV_BYTES));
+                if (aad != null && aad.length > 0) cipher.updateAAD(aad);
+                return cipher.doFinal(wrapped, IV_BYTES, wrapped.length - IV_BYTES);
+            } catch (Throwable error) {
+                clearCachedKey();
+                if (attempt == 1) {
+                    Log.w("DeviceKeyStore", "unwrapKey failed", error);
+                }
+            }
         }
+        return null;
     }
 }

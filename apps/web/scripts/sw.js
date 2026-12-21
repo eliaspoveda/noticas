@@ -19,12 +19,12 @@ self.addEventListener('install', event => {
 });
 
 self.addEventListener('activate', event => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(self.clients.claim().then(() => cleanOldCaches(0)).catch(() => {}));
 });
 
-async function cleanOldCaches() {
+async function cleanOldCaches(maxWindows = 0) {
   // Open tabs may still need to import files from an earlier release.
-  if ((await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).length) return;
+  if ((await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).length > maxWindows) return;
   const names = await caches.keys();
   const current = names.indexOf(cacheName);
   if (current < 0) return;
@@ -116,12 +116,12 @@ self.addEventListener('fetch', event => {
   // The download page is the same shell at another address.
   if (request.mode === 'navigate' && (page === '' || page === 'index.html' || page === 'download' || releasePage.test(page))) {
     event.respondWith(page === 'download' ? download(request) : navigate(request, page));
-    event.waitUntil(cleanOldCaches().catch(() => {}));
+    event.waitUntil(cleanOldCaches(releasePage.test(page) ? 0 : 1).catch(() => {}));
     event.waitUntil(cleanExpiredShares().catch(() => {}));
   } else if (url.pathname.startsWith(releasePath)) {
-    event.respondWith(caches.match(request).then(response => response || fetch(request)));
+    event.respondWith(caches.match(request).then(response => response || fetch(request).catch(() => Response.error())));
   } else if (staticAssets.has(url.href)) {
-    event.respondWith(caches.match(request, { cacheName }).then(response => response || fetch(request)));
+    event.respondWith(caches.match(request, { cacheName }).then(response => response || fetch(request).catch(() => Response.error())));
   }
 });
 

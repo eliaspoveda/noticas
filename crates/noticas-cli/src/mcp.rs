@@ -143,7 +143,7 @@ fn run_mcp_commands(
     }
 
     let mut pictures = Vec::new();
-    let mut output = if batch {
+    let output = if batch {
         if any_changed {
             match opened.commit(folder, state, false) {
                 Ok(sync_note) => {
@@ -168,7 +168,8 @@ fn run_mcp_commands(
         if let Some(id_ref) = images_id {
             if out.get("list").is_some() {
                 // Single task or note: fetch & attach its images
-                let all_items: Vec<(String, (Option<String>, Vec<noticas_core::seeded::ImageRef>))> = state
+                type ItemImages = (String, (Option<String>, Vec<noticas_core::seeded::ImageRef>));
+                let all_items: Vec<ItemImages> = state
                     .categories
                     .iter()
                     .flat_map(|c| {
@@ -236,7 +237,6 @@ fn run_mcp_commands(
     };
 
     let text = format!("{prefix}{}", format_json(&output, ""));
-    let _ = &mut output;
     (text, false, pictures)
 }
 

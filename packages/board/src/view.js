@@ -104,8 +104,11 @@ function categoryNavigationHTML(state, cat, loading = false) {
         </div>
         <div class="search-panel" hidden>
           <div class="search-scope" role="group" aria-label="${t.searchScopeLabel}" hidden>
-            <button type="button" class="search-scope-option" data-action="search.scope" data-scope="all" aria-pressed="true">${t.searchAllCategories}</button>
-            <button type="button" class="search-scope-option" data-action="search.scope" data-scope="current" aria-pressed="false"></button>
+            <span class="search-scope-label" aria-hidden="true">${t.searchIn}</span>
+            <div class="search-scope-options">
+              <button type="button" class="search-scope-option" data-action="search.scope" data-scope="all" aria-pressed="true">${t.searchAllCategories}</button>
+              <button type="button" class="search-scope-option" data-action="search.scope" data-scope="current" aria-pressed="false"></button>
+            </div>
           </div>
           <p class="search-status" role="status" hidden>${t.searchEmpty}</p>
           <ul class="search-results" role="list" hidden></ul>

@@ -2668,7 +2668,7 @@ function canDeleteCompleted(list) {
   return !list.unavailable && (!isSharedList(list) || list.shared.owner === account.id);
 }
 function deleteCompletedButton(list, attrs) {
-  return button('list.delete-completed', t.deleteCompleted, null, 'danger-text',
+  return button('list.delete-completed', t.deleteCompleted, 'trash', 'danger-text',
     `${attrs} aria-haspopup="dialog"${list.tasks.some(task => task.done) ? '' : ' disabled'}`);
 }
 function showMenu(kind, id, trigger, point) {
@@ -2823,26 +2823,26 @@ function showMenu(kind, id, trigger, point) {
     const catOwner = !sharedCat || menuCategory?.sharedCategory?.owner === account.id;
     const deleteCompleted = list && canDeleteCompleted(list) ? deleteCompletedButton(list, attrs) : '';
     const deleteLabel = sharedCat && !catOwner ? t.categoryLeaveMenu : `Delete ${kind}`;
-    const deletes = deleteCompleted + (!sharedList ? button(`${kind}.delete`, deleteLabel, isCategory ? 'trash' : null, 'danger-text', attrs)
-      : shared ? button('list.leave', listOwner ? t.listLeave : t.listLeaveMenu, null, 'danger-text', `${attrs} aria-haspopup="dialog"`) : '');
+    const deletes = deleteCompleted + (!sharedList ? button(`${kind}.delete`, deleteLabel, 'trash', 'danger-text', attrs)
+      : shared ? button('list.leave', listOwner ? t.listLeave : t.listLeaveMenu, 'trash', 'danger-text', `${attrs} aria-haspopup="dialog"`) : '');
     // A category or list is archived from its own menu, and an archived one, open, unarchived from it too.
     const archive = menuCategory
       ? (isArchivedCategory(menuCategory) ? button('category.unarchive', t.unarchive, 'unarchive', '', attrs)
         : shownCategories(state).filter(cat => !isArchivedCategory(cat)).length > 1 ? button('category.archive', t.archiveCategory, 'archive', '', attrs) : '')
       : list && !isArchivedCategory(current())
-        ? (isArchivedList(list) ? button('list.unarchive', t.unarchive, null, '', attrs)
-          : button('list.archive', t.archiveList, null, '', attrs))
+        ? (isArchivedList(list) ? button('list.unarchive', t.unarchive, 'unarchive', '', attrs)
+          : button('list.archive', t.archiveList, 'archive', '', attrs))
         : '';
     const listShareItem = list && shared && !list.unavailable
       ? (inSharedCategory(list)
         ? button('category.share', p.sharedWithCategory(current()?.name ?? t.sharedCategory), 'people', '', `role="menuitem" data-id="${current()?.id ?? ''}" aria-haspopup="dialog"`)
-        : button('list.share', sharedList ? t.sharing : t.shareList, null, '', `${attrs} aria-haspopup="dialog"`))
+        : button('list.share', sharedList ? t.sharing : t.shareList, 'people', '', `${attrs} aria-haspopup="dialog"`))
       : '';
-    el.innerHTML = (list?.unavailable ? '' : button(`${kind}.rename`, kind === 'list' ? 'Rename list' : t.renameCategory, isCategory ? 'edit' : null, '', attrs))
+    el.innerHTML = (list?.unavailable ? '' : button(`${kind}.rename`, kind === 'list' ? 'Rename list' : t.renameCategory, 'edit', '', attrs))
       + archive + shareCategory
       + listShareItem
       + (kind === 'list' && destinationCategories(null).filter(cat => cat.id !== state.selectedId).length && compactCategories()
-        ? button('list.move-picker', t.moveToCategory, null, '', attrs) : '')
+        ? button('list.move-picker', t.moveToCategory, 'move', '', attrs) : '')
       + sortOptions
       + listWidthOptions
       + (deletes ? divider + deletes : '');
@@ -2866,7 +2866,7 @@ function showMenu(kind, id, trigger, point) {
   const openAbove = !point && el.offsetHeight > spaceBelow && spaceAbove > spaceBelow;
   el.style.maxHeight = `${point ? viewportBottom - 2 * margin : Math.max(0, openAbove ? spaceAbove : spaceBelow)}px`;
   const width = el.offsetWidth, height = el.offsetHeight;
-  const anchorLeft = fromTab || trigger.id === 'category-menu' || (kind === 'list' && Boolean(trigger.closest('.list-head'))) || (choosingCategory && !id && !fromBar) ? rect.left : rect.right - width;
+  const anchorLeft = fromTab || trigger.id === 'category-menu' || (choosingCategory && !id && !fromBar) ? rect.left : rect.right - width;
   const anchorTop = openAbove ? rect.top - height - gap : rect.bottom + gap;
   const left = Math.max(margin, Math.min(innerWidth - width - margin, point?.x ?? anchorLeft));
   const top = Math.max(margin, Math.min(viewportBottom - height - margin, point?.y ?? anchorTop));

@@ -40,15 +40,21 @@ export function workspaceChanges(before, after) {
 
   for (const [id, { task, listId }] of next.tasks) {
     const previous = old.tasks.get(id);
-    if (!previous) addedTasks.add(id);
-    else if (previous.listId !== listId || taskSignature(previous.task) !== taskSignature(task)) editedTasks.add(id);
+    if (!previous) {
+      // A shared list that was unavailable (e.g. still loading) had no tasks to compare against.
+      if (!old.lists.get(listId)?.list.unavailable) addedTasks.add(id);
+    } else if (previous.listId !== listId || taskSignature(previous.task) !== taskSignature(task)) {
+      editedTasks.add(id);
+    }
   }
-  for (const id of old.tasks.keys()) if (!next.tasks.has(id)) removedTasks.add(id);
+  for (const [id, { listId }] of old.tasks) {
+    if (!next.tasks.has(id) && !next.lists.get(listId)?.list.unavailable) removedTasks.add(id);
+  }
 
   for (const [id, { list }] of next.lists) {
     const previous = old.lists.get(id)?.list;
     if (!previous) addedLists.add(id);
-    else if (previous.name !== list.name) renamedLists.add(id);
+    else if (!previous.unavailable && !list.unavailable && previous.name !== list.name) renamedLists.add(id);
   }
   for (const id of old.lists.keys()) if (!next.lists.has(id)) removedLists.add(id);
 

@@ -53,3 +53,26 @@ test('identical workspaces report nothing', () => {
   const changes = workspaceChanges(lists(), lists());
   assert.equal(changes.count, 0);
 });
+
+test('a shared list finishing its initial load reports no added tasks or rename', () => {
+  const loading = workspace([{ id: 'c1', name: 'Family', lists: [
+    { id: 'l1', name: 'List', tasks: [], unavailable: 'loading' },
+  ] }]);
+  const loaded = workspace([{ id: 'c1', name: 'Family', lists: [
+    { id: 'l1', name: 'Shopping', tasks: [task('a'), task('b')] },
+  ] }]);
+  assert.equal(workspaceChanges(loading, loaded).count, 0);
+  // Going unavailable temporarily does not report its tasks as removed either.
+  const errored = workspace([{ id: 'c1', name: 'Family', lists: [
+    { id: 'l1', name: 'Shopping', tasks: [], unavailable: 'error' },
+  ] }]);
+  assert.equal(workspaceChanges(loaded, errored).count, 0);
+  // Once loaded, real remote additions and edits still report normally.
+  const updated = workspace([{ id: 'c1', name: 'Family', lists: [
+    { id: 'l1', name: 'Shopping', tasks: [task('a', { title: 'A!' }), task('b'), task('c')] },
+  ] }]);
+  const changes = workspaceChanges(loaded, updated);
+  assert.deepEqual([...changes.addedTasks], ['c']);
+  assert.deepEqual([...changes.editedTasks], ['a']);
+  assert.equal(changes.count, 2);
+});

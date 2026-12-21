@@ -581,26 +581,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
         final int menuSize = UiStyle.dp(ctx, 44);
-        LinearLayout titleGroup = new LinearLayout(ctx) {
-            @Override protected void onMeasure(int wSpec, int hSpec) {
-                int maxW = MeasureSpec.getSize(wSpec);
-                if (maxW > menuSize) title.setMaxWidth(maxW - menuSize);
-                super.onMeasure(wSpec, hSpec);
-            }
-        };
-        titleGroup.setOrientation(LinearLayout.HORIZONTAL);
-        titleGroup.setGravity(Gravity.CENTER_VERTICAL);
-        titleGroup.addView(title, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        NoticasIcons.IconView menu = new NoticasIcons.IconView(ctx, "dots-vertical", 20f, palette.quietIcon);
-        menu.setContentDescription("List options");
-        menu.setOnClickListener(v -> {
-            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            listener.onListMenu(v, listId, listName, isShared);
-        });
-        titleGroup.addView(menu, new LinearLayout.LayoutParams(menuSize, menuSize));
-        titleRow.addView(titleGroup, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        titleRow.addView(title, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         if (isShared && !inSharedCategory) {
             NoticasIcons.IconView people = new NoticasIcons.IconView(ctx, "people", 16f, palette.muted);
@@ -612,6 +594,14 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             plp.leftMargin = UiStyle.dp(ctx, 4);
             titleRow.addView(people, plp);
         }
+
+        NoticasIcons.IconView menu = new NoticasIcons.IconView(ctx, "dots-vertical", 20f, palette.quietIcon);
+        menu.setContentDescription("List options");
+        menu.setOnClickListener(v -> {
+            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            listener.onListMenu(v, listId, listName, isShared);
+        });
+        titleRow.addView(menu, new LinearLayout.LayoutParams(menuSize, menuSize));
         head.addView(titleRow);
 
         // Tablet Add button (.task-add-button, a sharp 44dp --surface card as wide as the cards below it)

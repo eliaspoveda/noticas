@@ -1,5 +1,5 @@
 import { escapeHTML as e } from './text.js';
-import { button, workspaceLimitHTML } from './view.js';
+import { button, categoryIconHTML, workspaceLimitHTML } from './view.js';
 
 // The one list picker. A new task's or note's sheet, a saved task's page and a note's page all open it to choose a
 // list in any category. An item keeps its kind wherever it goes, since any list holds tasks and notes.
@@ -17,7 +17,7 @@ export function listChoicesHTML(groups, currentId) {
     `data-id="${e(item.id)}"${item.id === currentId ? ' aria-current="true" autofocus' : ''}`);
   return groups.length > 1
     ? groups.map(group => `<section class="task-list-group" aria-labelledby="task-list-group-${e(group.id)}">
-        <h3 id="task-list-group-${e(group.id)}">${e(group.name)}</h3>${group.lists.map(choice).join('')}
+        <h3 id="task-list-group-${e(group.id)}">${group.category ? categoryIconHTML(group.category) : ''}<span>${e(group.name)}</span></h3>${group.lists.map(choice).join('')}
       </section>`).join('')
     : groups.flatMap(group => group.lists).map(choice).join('');
 }

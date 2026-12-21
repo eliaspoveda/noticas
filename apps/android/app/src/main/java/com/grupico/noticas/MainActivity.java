@@ -1307,7 +1307,7 @@ public final class MainActivity extends Activity
                     }
 
                     if (active) {
-                        NoticasIcons.IconView catMenu = new NoticasIcons.IconView(this, "dots", 16f, palette.muted);
+                        NoticasIcons.IconView catMenu = new NoticasIcons.IconView(this, "dots-vertical", 16f, palette.muted);
                         catMenu.setContentDescription("Category options");
                         catMenu.setBackground(UiStyle.pressedSquare(palette));
                         catMenu.setOnClickListener(v -> {

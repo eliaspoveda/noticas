@@ -219,7 +219,7 @@ test('Settings groups preferences and data cleanly while keeping Manage categori
 
   const space = workspaceSpace(exampleWorkspace());
   const data = backupsHTML({ hasRecoveryCopies: false, lastExport: 'Not yet', space });
-  assert.match(data, /Data &amp; backups/);
+  assert.match(data, /Storage &amp; backups/);
   // Storage, then backups, then files for other apps, each a group of rows.
   const order = ['backup.storage', 'backup.export', 'backup.restore', 'backup.markdown', 'backup.googleTasks']
     .map(action => data.indexOf(`data-action="${action}"`));

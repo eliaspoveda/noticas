@@ -220,11 +220,12 @@ test('Settings groups preferences and data cleanly while keeping Manage categori
   const space = workspaceSpace(exampleWorkspace());
   const data = backupsHTML({ hasRecoveryCopies: false, lastExport: 'Not yet', space });
   assert.match(data, /Data &amp; backups/);
-  // Backups, then files for other apps, then Storage, each a group of rows.
-  const order = ['backup.export', 'backup.restore', 'backup.markdown', 'backup.googleTasks', 'backup.storage']
+  // Storage, then backups, then files for other apps, each a group of rows.
+  const order = ['backup.storage', 'backup.export', 'backup.restore', 'backup.markdown', 'backup.googleTasks']
     .map(action => data.indexOf(`data-action="${action}"`));
   assert.ok(order.every(at => at >= 0), 'every row is on the page');
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  assert.match(data, /<h3>Storage<\/h3>[\s\S]*?<span>Space used<\/span>/);
   assert.match(data, /<h3>Backup<\/h3>/);
   assert.match(data, /<h3>Other apps<\/h3>/);
   assert.match(data, /id="backup-last-export" class="settings-value">Not yet</);

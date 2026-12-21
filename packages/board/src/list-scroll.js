@@ -64,6 +64,33 @@ export function prepareCompletedToggle(section) {
 }
 
 /**
+ * Scrolls a list down when its Completed section opens so the newly revealed tasks come into view
+ * without pushing the Completed header past the top of the list.
+ * @param {HTMLDetailsElement | null | undefined} section
+ */
+export function revealOpenedCompleted(section) {
+  const body = /** @type {HTMLElement | null | undefined} */ (section?.closest('.list-body'));
+  if (!section?.open || !body || !section.isConnected || !body.isConnected) return;
+  if (section.classList.contains('holds-search-target')
+    || globalThis.document?.body?.classList.contains('has-task-drag-ghost')) return;
+  const toggle = section.querySelector(':scope > .completed-toggle');
+  if (!toggle) return;
+  const bodyRect = body.getBoundingClientRect();
+  const toggleRect = toggle.getBoundingClientRect();
+  const sectionRect = section.getBoundingClientRect();
+  const overflow = sectionRect.bottom - bodyRect.bottom;
+  if (overflow <= 0) return;
+  const maxScroll = Math.max(0, toggleRect.top - bodyRect.top);
+  const delta = Math.min(overflow, maxScroll);
+  if (delta <= 0) return;
+  if (typeof body.scrollBy === 'function') {
+    body.scrollBy({ top: delta, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+  } else {
+    body.scrollTop += delta;
+  }
+}
+
+/**
  * Keeps a list's scrollbar hidden until its Completed section finishes expanding (then fades it in),
  * and fades the scrollbar out while the section collapses.
  * @param {HTMLDetailsElement | null | undefined} section
@@ -71,16 +98,27 @@ export function prepareCompletedToggle(section) {
 export function syncCompletedToggle(section) {
   const body = /** @type {HTMLElement | null | undefined} */ (section?.closest('.list-body'));
   if (!section || !body) return;
+  const shouldReveal = section.open
+    && !section.classList.contains('holds-search-target')
+    && !section.parentElement?.classList.contains('is-moving')
+    && !document.body?.classList.contains('has-task-drag-ghost');
+  const scheduleReveal = () => {
+    if (!shouldReveal) return;
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => revealOpenedCompleted(section));
+    else revealOpenedCompleted(section);
+  };
   if (prefersReducedMotion()
     || section.classList.contains('holds-search-target')
     || section.parentElement?.classList.contains('is-moving')
     || document.body?.classList.contains('has-task-drag-ghost')) {
     clearCompletedToggle(body);
+    scheduleReveal();
     return;
   }
   const transitions = completedTransitions(section);
   if (!transitions.length) {
     clearCompletedToggle(body);
+    scheduleReveal();
     return;
   }
   const token = Symbol();
@@ -88,10 +126,16 @@ export function syncCompletedToggle(section) {
   body.classList.toggle('completed-expanding', section.open);
   body.classList.toggle('completed-collapsing', !section.open);
   Promise.allSettled(transitions.map(animation => animation.finished)).then(() => {
-    if (completedToggleTokens.get(body) === token) clearCompletedToggle(body);
+    if (completedToggleTokens.get(body) === token) {
+      clearCompletedToggle(body);
+      if (shouldReveal) revealOpenedCompleted(section);
+    }
   });
   setTimeout(() => {
-    if (completedToggleTokens.get(body) === token) clearCompletedToggle(body);
+    if (completedToggleTokens.get(body) === token) {
+      clearCompletedToggle(body);
+      if (shouldReveal) revealOpenedCompleted(section);
+    }
   }, 500);
 }
 

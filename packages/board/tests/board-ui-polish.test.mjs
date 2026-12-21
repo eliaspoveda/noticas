@@ -3,7 +3,8 @@ import test from 'node:test';
 import { account } from '../src/account.js';
 import { syncCategoryManagerActions } from '../src/category-dialog-position.js';
 import { attachBoardNavigation } from '../src/list-navigation.js';
-import { categoryPanelHTML, listHTML, workspaceHTML } from '../src/view.js';
+import { revealOpenedCompleted } from '../src/list-scroll.js';
+import { categoryPanelHTML, listHTML, searchResultsHTML, workspaceHTML } from '../src/view.js';
 
 test('lists in a shared category omit the shared icon while individually shared lists keep it', () => {
   const ownShared = { id: 'list-1', name: 'Groceries', sharedId: 'sl-1', shared: { owner: 'owner-1' }, tasks: [] };
@@ -23,7 +24,7 @@ test('lists in a shared category omit the shared icon while individually shared 
   assert.doesNotMatch(catListHtml, /list-share-button/);
 });
 
-test('shared categories show a sidebar shared badge when signed in and omit the duplicate board-end button', () => {
+test('shared categories omit the sidebar shared icon and the duplicate board-end button', () => {
   const previousId = account.id;
   account.id = 'owner-1';
   try {
@@ -35,8 +36,7 @@ test('shared categories show a sidebar shared badge when signed in and omit the 
     };
     const ownCategory = { id: 'cat-own', name: 'Own', lists: [{ id: 'list-2', name: 'Tasks', tasks: [] }] };
     const ws = workspaceHTML({ categories: [sharedWithLists, ownCategory], selectedId: sharedWithLists.id }, sharedWithLists, new Map());
-    assert.match(ws, /id="category-tab-cat-shared"[\s\S]*?class="category-shared-badge"/);
-    assert.doesNotMatch(ws, /id="category-tab-cat-own"[\s\S]*?class="category-shared-badge"[\s\S]*?<\/button>/);
+    assert.doesNotMatch(ws, /category-shared-badge/);
     assert.doesNotMatch(categoryPanelHTML(sharedWithLists, new Map()), /board-shared-category/);
 
     account.id = null;
@@ -302,5 +302,54 @@ test('board background drag-pan works on list padding and gaps while ignoring ca
     globalThis.window = previousWindow;
     globalThis.document = previousDocument;
     globalThis.getComputedStyle = previousGetComputedStyle;
+  }
+});
+
+test('search results show category icons alongside category names unless scoped to one category', () => {
+  const category = { id: 'cat-1', name: 'Noticas', icon: 'bulb', lists: [] };
+  const archivedCategory = { id: 'cat-2', name: 'Old', icon: 'home', archivedAt: 1700000000000, lists: [] };
+  const list = { id: 'list-1', name: 'Now', tasks: [] };
+  const task = { id: 't-1', title: 'Ship icons', details: '', done: false };
+
+  const unscoped = searchResultsHTML([{ category, list, task, excerpt: '', titleMatches: [], excerptMatches: [] }]);
+  assert.match(unscoped, /class="search-result-meta"><svg class="category-icon"[\s\S]*?Noticas/);
+
+  const archived = searchResultsHTML([{ category: archivedCategory, list, task, excerpt: '', titleMatches: [], excerptMatches: [] }]);
+  assert.match(archived, /class="search-result-archived"[\s\S]*?<svg class="category-icon"[\s\S]*?Old/);
+
+  const scoped = searchResultsHTML([{ category, list, task, excerpt: '', titleMatches: [], excerptMatches: [] }], { scopedToCategory: true });
+  assert.doesNotMatch(scoped, /class="category-icon"/);
+});
+
+test('expanding completed tasks scrolls the list down without pushing the toggle header off the top', () => {
+  const previousMatchMedia = globalThis.matchMedia;
+  globalThis.matchMedia = () => ({ matches: false });
+  try {
+    let scrolledBy = null;
+    const body = {
+      isConnected: true,
+      getBoundingClientRect: () => ({ top: 100, bottom: 500 }),
+      scrollBy: options => { scrolledBy = options; },
+    };
+    const toggle = { getBoundingClientRect: () => ({ top: 460, bottom: 500 }) };
+    const section = {
+      open: true,
+      isConnected: true,
+      classList: { contains: () => false },
+      closest: selector => (selector === '.list-body' ? body : null),
+      querySelector: selector => (selector === ':scope > .completed-toggle' ? toggle : null),
+      getBoundingClientRect: () => ({ top: 460, bottom: 680 }),
+    };
+
+    revealOpenedCompleted(section);
+    assert.deepEqual(scrolledBy, { top: 180, behavior: 'smooth' });
+
+    // When the expanded section is taller than the remaining space above the header, cap scroll so the header stays visible.
+    scrolledBy = null;
+    section.getBoundingClientRect = () => ({ top: 460, bottom: 1200 });
+    revealOpenedCompleted(section);
+    assert.deepEqual(scrolledBy, { top: 360, behavior: 'smooth' });
+  } finally {
+    globalThis.matchMedia = previousMatchMedia;
   }
 });

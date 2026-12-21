@@ -1049,6 +1049,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             if (opening) {
                 expandedCompleted.add(listId);
                 rebuild();
+                scrollToOpenedCompleted(listId);
                 return;
             }
             if (recycler != null) {
@@ -1067,6 +1068,36 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 completedShown.remove(listId);
                 rebuild();
             }, 150);
+        }
+
+        // Scrolls the list down when Completed expands so the newly revealed tasks come into view
+        // without pushing the Completed header past the top of the list.
+        private void scrollToOpenedCompleted(String listId) {
+            if (recycler == null) return;
+            recycler.post(() -> {
+                if (recycler == null || !expandedCompleted.contains(listId)) return;
+                int headerPos = -1;
+                int lastCompletedPos = -1;
+                for (int i = 0; i < rows.size(); i++) {
+                    Row r = rows.get(i);
+                    if (!listId.equals(r.listId)) continue;
+                    if (r.type == ITEM_COMPLETED_HEADER) headerPos = i;
+                    else if (headerPos >= 0 && inCompletedSection(i)) lastCompletedPos = i;
+                }
+                if (headerPos < 0 || lastCompletedPos < 0) return;
+                RecyclerView.LayoutManager lm = recycler.getLayoutManager();
+                if (!(lm instanceof androidx.recyclerview.widget.LinearLayoutManager)) return;
+                androidx.recyclerview.widget.LinearLayoutManager llm = (androidx.recyclerview.widget.LinearLayoutManager) lm;
+                View headerView = llm.findViewByPosition(headerPos);
+                if (headerView == null) return;
+                int visibleBottom = recycler.getHeight() - recycler.getPaddingBottom();
+                int maxScroll = Math.max(0, headerView.getTop() - recycler.getPaddingTop());
+                if (maxScroll <= 0) return;
+                View lastView = llm.findViewByPosition(lastCompletedPos);
+                int overflow = lastView != null ? lastView.getBottom() - visibleBottom : maxScroll;
+                int dy = Math.min(overflow, maxScroll);
+                if (dy > 0) recycler.smoothScrollBy(0, dy);
+            });
         }
 
         // The completed section's fades run on an animator of their own, held by the row, never view.animate():

@@ -175,7 +175,7 @@ final class CategoryBarView extends LinearLayout {
         StringBuilder sig = new StringBuilder()
                 .append(overflow).append('|')
                 .append(palette.background).append(',').append(palette.selection).append(',')
-                .append(palette.foreground).append(',').append(palette.muted).append(',')
+                .append(palette.foreground).append(',').append(palette.quietIcon).append(',')
                 .append(palette.danger).append(',').append(palette.hoverHighlight);
         for (int i = 0; i < visible.size(); i++) {
             JSONObject c = visible.get(i);
@@ -201,7 +201,7 @@ final class CategoryBarView extends LinearLayout {
                     } else {
                         ts.pill.setDuplicateParentStateEnabled(true);
                         ts.pill.setBackground(UiStyle.pressedSquare(palette));
-                        ts.icon.setTint(palette.muted);
+                        ts.icon.setTint(palette.quietIcon);
                         dropPills.put(ts.id, ts.pill);
                     }
                 }
@@ -248,7 +248,7 @@ final class CategoryBarView extends LinearLayout {
             }
             NoticasIcons.IconView icon = new NoticasIcons.IconView(
                     ctx, NoticasIcons.resolveCategoryIcon(cat), 24f,
-                    isActive ? palette.foreground : palette.muted);
+                    isActive ? palette.foreground : palette.quietIcon);
             FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
             pill.addView(icon, ilp);
@@ -302,7 +302,7 @@ final class CategoryBarView extends LinearLayout {
             moreSlot.setBackground(UiStyle.pressedSquare(palette));
             moreSlot.setContentDescription("More categories");
 
-            NoticasIcons.IconView dots = new NoticasIcons.IconView(ctx, "dots", 24f, palette.muted);
+            NoticasIcons.IconView dots = new NoticasIcons.IconView(ctx, "dots", 24f, palette.quietIcon);
             moreSlot.addView(dots, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 

@@ -133,7 +133,7 @@ final class TaskCheckboxView extends View {
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int w = Math.round(40f * density);
-        int h = Math.round((subtask ? 38f : 44f) * density);
+        int h = Math.round(44f * density);
         setMeasuredDimension(w, h);
     }
 

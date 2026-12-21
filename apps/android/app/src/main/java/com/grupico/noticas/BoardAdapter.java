@@ -394,27 +394,36 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         h.srl.setColorSchemeColors(palette.accent);
         h.srl.setProgressBackgroundColorSchemeColor(palette.surface);
 
+        JSONObject sharedObj = list.optJSONObject("shared");
+        boolean inSharedCategory = sharedObj != null && !sharedObj.optString("category").isEmpty();
+        boolean unavailable = !list.optString("unavailable").isEmpty();
+        LinearLayout.LayoutParams headLp = (LinearLayout.LayoutParams) h.tabletHead.getLayoutParams();
         if (tabletMode) {
+            headLp.setMargins(0, 0, 0, 0);
+            h.tabletHead.setLayoutParams(headLp);
+            h.tabletHead.setBackgroundColor(0x00000000);
             h.tabletHead.setVisibility(View.VISIBLE);
-            JSONObject sharedObj = list.optJSONObject("shared");
-            boolean inSharedCategory = sharedObj != null && !sharedObj.optString("category").isEmpty();
-            boolean unavailable = !list.optString("unavailable").isEmpty();
             bindTabletHeader(ctx, h.tabletHead, listId, listName, isShared, inSharedCategory, unavailable);
             UiStyle.applyExactText(h.tabletHead);
             h.rv.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 64));
-        } else if (listId.equals(renamingListId)) {
+        } else {
+            int gutter = UiStyle.dp(ctx, 12);
+            headLp.setMargins(gutter, UiStyle.dp(ctx, 8), gutter, 0);
+            h.tabletHead.setLayoutParams(headLp);
+            h.tabletHead.setBackgroundColor(0x00000000);
             h.tabletHead.setVisibility(View.VISIBLE);
-            if (!inPlacePayload || renameField == null || !renameField.isAttachedToWindow()) {
-                bindRenameHead(ctx, h.tabletHead, listName);
+            if (listId.equals(renamingListId)) {
+                if (!inPlacePayload || renameField == null || !renameField.isAttachedToWindow()) {
+                    bindRenameHead(ctx, h.tabletHead, listName);
+                    UiStyle.applyExactText(h.tabletHead);
+                }
+            } else {
+                bindPhoneHeader(ctx, h.tabletHead, listId, listName, isShared, inSharedCategory, unavailable);
                 UiStyle.applyExactText(h.tabletHead);
             }
-            h.rv.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 104));
-        } else {
-            h.tabletHead.setVisibility(View.GONE);
-            if (h.tabletHead.getChildCount() > 0) h.tabletHead.removeAllViews();
-            // 16dp top padding below list-tabs hairline, 12dp board gutter, 104dp bottom clearance above the add
+            // 12dp board gutter, 8dp gap below the list header, 104dp bottom clearance above the add
             // button (24dp + 56dp, then 24dp)
-            h.rv.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 104));
+            h.rv.setPadding(gutter, UiStyle.dp(ctx, 8), gutter, UiStyle.dp(ctx, 104));
         }
 
         if (h.boundListId != null && !h.boundListId.equals(listId) && pagesByList.get(h.boundListId) == h.listAdapter) {
@@ -512,8 +521,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         });
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        // Lined up with the cards' text: board gutter plus the card's inset, 8dp under the tabs' line.
-        flp.setMargins(UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 24), 0);
+        // Lined up with the list title above the card.
+        flp.setMargins(UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 2), UiStyle.dp(ctx, 14), 0);
         head.addView(field, flp);
         renameField = field;
         field.post(() -> {
@@ -562,6 +571,48 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
     void celebrateCleared(String listId) {
         SingleListAdapter page = pagesByList.get(listId);
         if (page != null && page.currentList != null && listId.equals(page.currentList.optString("id"))) page.celebrate();
+    }
+
+    private void bindPhoneHeader(
+            Context ctx, LinearLayout head, String listId, String listName,
+            boolean isShared, boolean inSharedCategory, boolean unavailable) {
+        head.removeAllViews();
+        LinearLayout titleRow = new LinearLayout(ctx);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        titleRow.setPadding(UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 2), 0, 0);
+
+        TextView title = new TextView(ctx);
+        title.setText(listName);
+        title.setTypeface(fonts.bold);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        title.setTextColor(palette.foreground);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        titleRow.addView(title, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        if (isShared && !inSharedCategory) {
+            NoticasIcons.IconView people = new NoticasIcons.IconView(ctx, "people", 16f, palette.muted);
+            people.setContentDescription("Shared list");
+            people.setEnabled(!unavailable);
+            people.setAlpha(unavailable ? 0.35f : 1f);
+            if (!unavailable) people.setOnClickListener(v -> listener.onListShare(listId));
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 36), UiStyle.dp(ctx, 36));
+            plp.leftMargin = UiStyle.dp(ctx, 4);
+            titleRow.addView(people, plp);
+        }
+
+        int menuSize = UiStyle.dp(ctx, 44);
+        NoticasIcons.IconView menu = new NoticasIcons.IconView(ctx, "dots-vertical", 20f, palette.quietIcon);
+        menu.setContentDescription("List options");
+        menu.setBackground(UiStyle.pressedSquare(palette));
+        menu.setOnClickListener(v -> {
+            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            listener.onListMenu(v, listId, listName, isShared);
+        });
+        titleRow.addView(menu, new LinearLayout.LayoutParams(menuSize, menuSize));
+        head.addView(titleRow);
     }
 
     private void bindTabletHeader(
@@ -1712,8 +1763,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         private void bindTaskRow(Context ctx, TaskRowHolder h, Row row) {
             LinearLayout slice = h.slice;
             slice.setBackgroundColor(row.done ? palette.surfaceQuiet : palette.surface);
-            int padTop = UiStyle.dp(ctx, row.firstInGroup ? 10 : (row.isSubtask ? 0 : 2));
-            int padBot = UiStyle.dp(ctx, row.lastInGroup ? 10 : (row.isSubtask ? 0 : 2));
+            int padTop = UiStyle.dp(ctx, row.firstInGroup ? 10 : 2);
+            int padBot = UiStyle.dp(ctx, row.lastInGroup ? 10 : 2);
             int padStart = UiStyle.dp(ctx, row.isSubtask ? 42 : 4);
             int padEnd = UiStyle.dp(ctx, 12);
             if (slice.getPaddingLeft() != padStart || slice.getPaddingTop() != padTop
@@ -1769,8 +1820,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 float content = fm.descent - fm.ascent;
                 float pitch = Math.max(UiStyle.dp(ctx, 22), content);
                 h.title.setLineSpacing(pitch - content, 1f);
-                int colTop = Math.max(0, Math.round(UiStyle.dp(ctx, row.isSubtask ? 19 : 22) - content / 2f));
-                int colBot = UiStyle.dp(ctx, row.isSubtask ? 6 : 10);
+                int colTop = Math.max(0, Math.round(UiStyle.dp(ctx, 22) - content / 2f));
+                int colBot = UiStyle.dp(ctx, 10);
                 if (h.textCol.getPaddingTop() != colTop || h.textCol.getPaddingBottom() != colBot) {
                     h.textCol.setPadding(0, colTop, 0, colBot);
                 }

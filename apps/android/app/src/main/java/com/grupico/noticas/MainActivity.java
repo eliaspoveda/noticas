@@ -1155,7 +1155,7 @@ public final class MainActivity extends Activity
         if (areaFades) categoryFade.out(boardArea);
 
         // Update list tabs (.list-navigation). Another category's tabs open where they rest, without gliding there.
-        listTabBar.update(lists, currentListIndex, !tabletMode, palette, fonts, hapticsEnabled, nowMs);
+        listTabBar.update(lists, currentListIndex, palette, fonts, hapticsEnabled, nowMs);
         if (categoryChanged && !tabletMode) listTabBar.jumpTo(currentListIndex);
 
         // Update board pages / columns
@@ -1913,17 +1913,6 @@ public final class MainActivity extends Activity
         if (!catId.isEmpty()) {
             SettingsAndScreens.showNewListScreen(this, this, catId);
         }
-    }
-
-    @Override
-    public void onOpenCurrentListMenu(View anchor) {
-        JSONObject activeList = getCurrentVisibleList();
-        if (activeList == null) return;
-        onListMenu(
-                anchor,
-                activeList.optString("id"),
-                activeList.optString("name", "List"),
-                !activeList.optString("sharedId").isEmpty());
     }
 
     @Override

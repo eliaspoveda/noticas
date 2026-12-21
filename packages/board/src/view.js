@@ -150,7 +150,6 @@ function listNavigationHTML(lists) {
   }).join('');
   return `<nav class="list-navigation" aria-label="Lists">
     <div class="list-tabs">${tabs}${iconButton('list.add', t.addList, 'plus')}</div>
-    ${iconButton('list.menu', 'List options', 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
   </nav>`;
 }
 

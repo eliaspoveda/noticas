@@ -73,7 +73,7 @@ function searchMatchRanges(text, words, offset = 0) {
   return ranges;
 }
 
-export function searchTasks({ categories }, query) {
+export function searchTasks({ categories }, query, { categoryId = null } = {}) {
   const term = normalizeSearchQuery(query);
   if (!term) return [];
   const escapedWords = term.split(/\s+/u).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
@@ -81,7 +81,8 @@ export function searchTasks({ categories }, query) {
   const words = [...new Set(escapedWords)].map(word => new RegExp(word, 'giu'));
   const anyWord = new RegExp(escapedWords.join('|'), 'iu');
   const results = [];
-  for (const category of categories) {
+  const scope = categoryId ? categories.filter(category => category.id === categoryId) : categories;
+  for (const category of scope) {
     for (const list of category.lists) {
       for (const task of list.tasks) {
         const title = task.title.normalize();

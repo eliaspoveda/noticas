@@ -4378,6 +4378,105 @@ final class SettingsAndScreens {
         header.addView(inputWrap, new LinearLayout.LayoutParams(0, UiStyle.dp(ctx, 48), 1f));
         root.addView(header);
 
+        JSONObject initialBoard = host.currentBoard();
+        JSONArray initialCats = initialBoard != null ? initialBoard.optJSONArray("categories") : null;
+        String selectedCatId = initialBoard != null ? initialBoard.optString("selectedId", "") : "";
+        JSONObject currentCat = null;
+        if (initialCats != null && initialCats.length() > 1 && !selectedCatId.isEmpty()) {
+            for (int i = 0; i < initialCats.length(); i++) {
+                JSONObject c = initialCats.optJSONObject(i);
+                if (c != null && selectedCatId.equals(c.optString("id"))) {
+                    currentCat = c;
+                    break;
+                }
+            }
+        }
+        final String currentCategoryId = currentCat != null ? currentCat.optString("id", "") : "";
+        final boolean[] scopedToCategory = {false};
+
+        final Runnable[] renderRef = new Runnable[1];
+        final android.os.Handler searchHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+        final Runnable debouncedSearch = () -> renderRef[0].run();
+
+        if (currentCat != null) {
+            LinearLayout scopeBar = new LinearLayout(ctx);
+            scopeBar.setOrientation(LinearLayout.HORIZONTAL);
+            scopeBar.setGravity(Gravity.CENTER_VERTICAL);
+            scopeBar.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 4));
+
+            TextView allBtn = new TextView(ctx);
+            allBtn.setText("All categories");
+            allBtn.setTypeface(fonts.medium);
+            allBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            allBtn.setSingleLine(true);
+            allBtn.setGravity(Gravity.CENTER);
+            allBtn.setMinHeight(UiStyle.dp(ctx, 36));
+            allBtn.setPadding(UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 6));
+
+            LinearLayout catBtn = new LinearLayout(ctx);
+            catBtn.setOrientation(LinearLayout.HORIZONTAL);
+            catBtn.setGravity(Gravity.CENTER_VERTICAL);
+            catBtn.setMinimumHeight(UiStyle.dp(ctx, 36));
+            catBtn.setPadding(UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 6));
+
+            NoticasIcons.IconView catIcon = new NoticasIcons.IconView(
+                    ctx, NoticasIcons.resolveCategoryIcon(currentCat), 14f, p.muted);
+            LinearLayout.LayoutParams cilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 14));
+            cilp.rightMargin = UiStyle.dp(ctx, 6);
+            catBtn.addView(catIcon, cilp);
+
+            TextView catLabel = new TextView(ctx);
+            catLabel.setText(currentCat.optString("name", ""));
+            catLabel.setTypeface(fonts.medium);
+            catLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            catLabel.setSingleLine(true);
+            catLabel.setEllipsize(TextUtils.TruncateAt.END);
+            catBtn.addView(catLabel, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            Runnable updateScopeUi = () -> {
+                boolean scoped = scopedToCategory[0];
+                android.graphics.drawable.GradientDrawable activeBg = new android.graphics.drawable.GradientDrawable();
+                activeBg.setColor(p.selection);
+                activeBg.setStroke(Math.max(1, UiStyle.dp(ctx, 1)), p.line);
+                allBtn.setBackground(scoped ? pressedBackground(p) : activeBg);
+                allBtn.setTextColor(scoped ? p.muted : p.foreground);
+                allBtn.setSelected(!scoped);
+
+                android.graphics.drawable.GradientDrawable activeCatBg = new android.graphics.drawable.GradientDrawable();
+                activeCatBg.setColor(p.selection);
+                activeCatBg.setStroke(Math.max(1, UiStyle.dp(ctx, 1)), p.line);
+                catBtn.setBackground(scoped ? activeCatBg : pressedBackground(p));
+                catLabel.setTextColor(scoped ? p.foreground : p.muted);
+                catIcon.setTint(scoped ? p.foreground : p.muted);
+                catBtn.setSelected(scoped);
+            };
+            updateScopeUi.run();
+
+            allBtn.setOnClickListener(v -> {
+                if (!scopedToCategory[0]) return;
+                scopedToCategory[0] = false;
+                updateScopeUi.run();
+                searchHandler.removeCallbacks(debouncedSearch);
+                renderRef[0].run();
+            });
+            catBtn.setOnClickListener(v -> {
+                if (scopedToCategory[0]) return;
+                scopedToCategory[0] = true;
+                updateScopeUi.run();
+                searchHandler.removeCallbacks(debouncedSearch);
+                renderRef[0].run();
+            });
+
+            LinearLayout.LayoutParams allLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            allLp.rightMargin = UiStyle.dp(ctx, 6);
+            scopeBar.addView(allBtn, allLp);
+            scopeBar.addView(catBtn, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            root.addView(scopeBar);
+        }
+
         ScrollView scroll = new ScrollView(ctx);
         LinearLayout content = new LinearLayout(ctx);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -4389,14 +4488,11 @@ final class SettingsAndScreens {
         final String[] matchedQuery = {null};
         final JSONObject[] firstResult = {null};
         final int[] searchGen = {0};
-        final android.os.Handler searchHandler = new android.os.Handler(android.os.Looper.getMainLooper());
         final java.util.concurrent.ExecutorService searchPool = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "noticas-search");
             t.setDaemon(true);
             return t;
         });
-        final Runnable[] renderRef = new Runnable[1];
-        final Runnable debouncedSearch = () -> renderRef[0].run();
         java.util.function.Consumer<JSONObject> open = r -> {
             dlg.dismiss();
             host.jumpToItem(r.optString("categoryId"), r.optString("listId"), r.optString("taskId"), r.optBoolean("isNote"));
@@ -4479,8 +4575,21 @@ final class SettingsAndScreens {
             }
 
             final int gen = ++searchGen[0];
+            final boolean restrictToCategory = scopedToCategory[0] && !currentCategoryId.isEmpty();
             searchPool.execute(() -> {
-                JSONArray results = host.searchSync(q);
+                JSONArray rawResults = host.searchSync(q);
+                JSONArray results;
+                if (restrictToCategory && rawResults != null) {
+                    results = new JSONArray();
+                    for (int i = 0; i < rawResults.length(); i++) {
+                        JSONObject r = rawResults.optJSONObject(i);
+                        if (r != null && currentCategoryId.equals(r.optString("categoryId"))) {
+                            results.put(r);
+                        }
+                    }
+                } else {
+                    results = rawResults;
+                }
                 searchHandler.post(() -> {
                     if (gen != searchGen[0] || !dlg.isShowing()) return;
                     content.removeAllViews();
@@ -4551,7 +4660,10 @@ final class SettingsAndScreens {
                         }
 
                         TextView cv = new TextView(ctx);
-                        cv.setText(r.optString("categoryName", "") + " › " + r.optString("listName", "") + (done ? " · Completed" : ""));
+                        String place = restrictToCategory
+                                ? r.optString("listName", "")
+                                : r.optString("categoryName", "") + " › " + r.optString("listName", "");
+                        cv.setText(place + (done ? " · Completed" : ""));
                         cv.setTypeface(fonts.regular);
                         cv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
                         cv.setTextColor(p.muted);

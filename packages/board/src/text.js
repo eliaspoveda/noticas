@@ -13,6 +13,7 @@ export const copy = {
   showMore: 'Show more', moreCompletedShown: 'More completed tasks shown.',
   deleteCompleted: 'Delete completed tasks', deleteCompletedTitle: 'Delete completed tasks?',
   searchTasks: 'Search tasks and notes', searchPlaceholder: 'Search',
+  searchScopeLabel: 'Search scope', searchAllCategories: 'All categories',
   searchEmpty: 'Nothing matches.', searchCompleted: 'Completed', searchArchived: 'Archived',
   clearRecentSearches: 'Clear all', clearRecentSearchesLabel: 'Clear all recent searches', removeRecentSearch: 'Remove recent search',
   categories: 'Categories', resizeSidebar: 'Sidebar width', moveToCategory: 'Move to category',

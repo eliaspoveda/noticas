@@ -107,6 +107,10 @@ function categoryNavigationHTML(state, cat, loading = false) {
           ${iconButton('search.clear', 'Clear search', 'close', '', 'hidden')}
         </div>
         <div class="search-panel" hidden>
+          <div class="search-scope" role="group" aria-label="${t.searchScopeLabel}" hidden>
+            <button type="button" class="search-scope-option" data-action="search.scope" data-scope="all" aria-pressed="true">${t.searchAllCategories}</button>
+            <button type="button" class="search-scope-option" data-action="search.scope" data-scope="current" aria-pressed="false"></button>
+          </div>
           <p class="search-status" role="status" hidden>${t.searchEmpty}</p>
           <ul class="search-results" role="list" hidden></ul>
           <div class="search-history-footer" hidden>
@@ -557,12 +561,16 @@ function searchHighlightHTML(text, ranges) {
   return html + e(text.slice(cursor));
 }
 
-export function searchResultsHTML(results) {
+export function searchScopeCurrentHTML(category) {
+  return `${categoryIconHTML(category)}<span class="search-scope-name">${e(category.name)}</span>`;
+}
+
+export function searchResultsHTML(results, { scopedToCategory = false } = {}) {
   return results.map(({ category, list, task, excerpt, titleMatches, excerptMatches }) => `<li>
     <button type="button" class="search-result" data-action="search.open" data-id="${task.id}" data-category-id="${category.id}">
       <span class="search-result-title">${task.title ? searchHighlightHTML(task.title.normalize(), titleMatches) : e(itemName(task))}</span>
       ${excerpt ? `<span class="search-result-excerpt">${searchHighlightHTML(excerpt, excerptMatches)}</span>` : ''}
-      <span class="search-result-meta">${isArchivedCategory(category) || isArchivedList(list) ? `<span class="search-result-archived" title="${e(t.searchArchived)}">${icon('archive')}<span class="sr-only">${e(t.searchArchived)}</span></span>` : ''}${e(category.name)} <span aria-hidden="true">›</span> ${e(list.name)}${task.done ? ` · ${t.searchCompleted}` : ''}</span>
+      <span class="search-result-meta">${isArchivedCategory(category) || isArchivedList(list) ? `<span class="search-result-archived" title="${e(t.searchArchived)}">${icon('archive')}<span class="sr-only">${e(t.searchArchived)}</span></span>` : ''}${scopedToCategory ? '' : `${e(category.name)} <span aria-hidden="true">›</span> `}${e(list.name)}${task.done ? ` · ${t.searchCompleted}` : ''}</span>
     </button>
   </li>`).join('');
 }

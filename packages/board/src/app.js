@@ -6803,6 +6803,7 @@ document.addEventListener('click', event => {
       break;
     case 'search.close': taskSearch.close(); break;
     case 'search.clear': taskSearch.clear(target); break;
+    case 'search.scope': taskSearch.setScope(target); break;
     case 'search.open': openSearchResult(target.dataset); break;
     case 'search.use-recent': taskSearch.useRecent(target); break;
     case 'search.remove-recent':

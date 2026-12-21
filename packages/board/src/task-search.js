@@ -1,7 +1,7 @@
 // Searching tasks from the board's search field, which opens full screen on phones, and the recent searches it
 // offers while the field is empty. Recent searches stay on this device.
 import { normalizeSearchQuery, searchTasks } from './core.js';
-import { recentSearchesHTML, searchResultsHTML } from './view.js';
+import { recentSearchesHTML, searchResultsHTML, searchScopeCurrentHTML } from './view.js';
 import { reduce } from './board-motion.js';
 import { playSound } from './sounds.js';
 
@@ -9,7 +9,7 @@ const searchHistoryLimit = 10;
 
 /**
  * @param {{
- *   storage: Storage, historyKey: string, state: () => Parameters<typeof searchTasks>[0], closeEdit: () => void,
+ *   storage: Storage, historyKey: string, state: () => { categories: any[], selectedId?: string | null }, closeEdit: () => void,
  *   closeMenu: (restoreFocus?: boolean) => void, fullScreen: () => boolean, searchScreen: HTMLDialogElement,
  *   positionFullScreenDialog: (surface: HTMLDialogElement) => void, trackOverlayHistory: () => void,
  *   releaseOverlayHistory: () => void, wakeSync: () => void,
@@ -28,8 +28,17 @@ export function createTaskSearch({
   /** @type {(() => void) | null} */
   let finishSearchClose = null;
   let lastQuery = '';
+  /** @type {string | null} */
+  let lastCategoryId = null;
   let lastMatched = false;
+  let scopedToCategory = false;
   const active = () => /** @type {HTMLFormElement | null} */ (document.querySelector('#task-search:not([inert])'));
+  const currentCategory = () => {
+    const ws = state();
+    if (!ws || ws.categories.length < 2) return null;
+    return ws.categories.find(category => category.id === ws.selectedId) ?? null;
+  };
+  const activeCategoryId = () => (scopedToCategory ? currentCategory()?.id ?? null : null);
   /** @param {ParentNode} root @param {string} selector */
   const find = (root, selector) => /** @type {HTMLElement} */ (root.querySelector(selector));
   /** @param {HTMLFormElement} form */
@@ -63,19 +72,53 @@ export function createTaskSearch({
     const value = inputOf(form).value;
     const clearButton = /** @type {HTMLElement | null} */ (form.querySelector('[data-action="search.clear"]'));
     if (clearButton) clearButton.hidden = !value;
+    const scopeBar = /** @type {HTMLElement | null} */ (form.querySelector('.search-scope'));
+    const category = currentCategory();
+    const showScope = Boolean(scopeBar && category);
+    if (!category) scopedToCategory = false;
+    if (scopeBar) {
+      scopeBar.hidden = !showScope;
+      if (category) {
+        const allButton = /** @type {HTMLButtonElement | null} */ (scopeBar.querySelector('[data-scope="all"]'));
+        const currentButton = /** @type {HTMLButtonElement | null} */ (scopeBar.querySelector('[data-scope="current"]'));
+        if (allButton) allButton.setAttribute('aria-pressed', String(!scopedToCategory));
+        if (currentButton) {
+          currentButton.setAttribute('aria-pressed', String(scopedToCategory));
+          if (currentButton.dataset.categoryId !== category.id || currentButton.dataset.categoryName !== category.name) {
+            currentButton.dataset.categoryId = category.id;
+            currentButton.dataset.categoryName = category.name;
+            currentButton.innerHTML = searchScopeCurrentHTML(category);
+            currentButton.title = category.name;
+          }
+        }
+      }
+    }
     const query = normalizeSearchQuery(value);
-    const matches = query ? searchTasks(state(), query) : [];
+    const categoryId = activeCategoryId();
+    const matches = query ? searchTasks(state(), query, { categoryId }) : [];
     const showHistory = !value.trim() && recentSearches.length > 0;
     const results = find(form, '.search-results');
-    find(form, '.search-panel').hidden = !query && !showHistory;
+    find(form, '.search-panel').hidden = !query && !showHistory && !showScope;
     find(form, '.search-history-footer').hidden = !showHistory;
     find(form, '.search-status').hidden = !query || matches.length > 0;
-    results.innerHTML = showHistory ? recentSearchesHTML(recentSearches) : searchResultsHTML(matches);
+    results.innerHTML = showHistory
+      ? recentSearchesHTML(recentSearches)
+      : searchResultsHTML(matches, { scopedToCategory: Boolean(categoryId) });
     results.hidden = !showHistory && !matches.length;
     results.scrollTop = 0;
     lastQuery = query;
+    lastCategoryId = categoryId;
     lastMatched = matches.length > 0;
     return matches.length ? query : '';
+  }
+  /** @param {HTMLButtonElement} target */
+  function setScope(target) {
+    const form = /** @type {HTMLFormElement | null} */ (target.form ?? target.closest('form'));
+    if (!form) return;
+    const next = target.dataset.scope === 'current' && Boolean(currentCategory());
+    if (next === scopedToCategory) return;
+    scopedToCategory = next;
+    renderTaskSearch(form);
   }
   /** @param {HTMLButtonElement} target */
   function clearSearch(target) {
@@ -135,6 +178,7 @@ export function createTaskSearch({
     };
     playSound('searchOpen');
     form.reset();
+    scopedToCategory = false;
     recentSearches = readRecentSearches();
     renderTaskSearch(form);
     form.inert = false;
@@ -160,7 +204,10 @@ export function createTaskSearch({
     const animateClose = animate && !reduce.matches;
     if (animateClose) surface.classList.add('search-closing');
     const query = normalizeSearchQuery(inputOf(form).value);
-    const hadMatches = query ? (query === lastQuery ? lastMatched : searchTasks(state(), query).length > 0) : false;
+    const categoryId = activeCategoryId();
+    const hadMatches = query
+      ? (query === lastQuery && categoryId === lastCategoryId ? lastMatched : searchTasks(state(), query, { categoryId }).length > 0)
+      : false;
     if (hadMatches) rememberSearch(query);
     if (searchScreen.open && form.contains(document.activeElement)) /** @type {HTMLElement} */ (document.activeElement).blur();
     form.inert = true;
@@ -190,7 +237,7 @@ export function createTaskSearch({
   }
 
   return {
-    active, show: showTaskSearch, close: closeTaskSearch, clear: clearSearch, useRecent: useRecentSearch, deleteRecent: deleteRecentSearch,
+    active, show: showTaskSearch, close: closeTaskSearch, clear: clearSearch, setScope, useRecent: useRecentSearch, deleteRecent: deleteRecentSearch,
     closing: () => Boolean(finishSearchClose),
   };
 }

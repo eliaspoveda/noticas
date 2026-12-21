@@ -142,6 +142,9 @@ test('search finds literal text in active and completed tasks across categories'
   assert.deepEqual(matches[1].excerptMatches.map(([start, end]) => matches[1].excerpt.slice(start, end)), ['Café', '[a]']);
   for (const query of ['  ', ' a ', ' e\u0301 ']) assert.deepEqual(searchTasks(state, query), []);
   assert.deepEqual(searchTasks(state, 'ca').map(({ task }) => task.id), ['active', 'other', 'completed']);
+  assert.deepEqual(searchTasks(state, 'ca', { categoryId: work.id }).map(({ task }) => task.id), ['active', 'other']);
+  assert.deepEqual(searchTasks(state, 'ca', { categoryId: personal.id }).map(({ task }) => task.id), ['completed']);
+  assert.deepEqual(searchTasks(state, 'ca', { categoryId: 'missing' }), []);
   assert.deepEqual(state, before);
 });
 

@@ -583,10 +583,9 @@ final class PopoverMenus {
         holder[0] = showAnchored(anchor, col, 180, p, true, true);
     }
 
-    /** 1-item `⋮` delete menu inside `#task-screen` and `#note-screen` (Section 1.2b). */
-    /** A task's or a note's menu: add or remove its checkbox, or delete it. {@code onReminderDone}, null for none, marks a note's due reminder done. */
+    /** A task's or a note's page menu: delete it (plus mark a note's due reminder done when {@code onReminderDone} is set). */
     static void showItemMenu(
-            View anchor, boolean note, Runnable onReminderDone, ThemePalette p, UiStyle.Fonts fonts, Runnable onTurn, Runnable onDelete) {
+            View anchor, boolean note, Runnable onReminderDone, ThemePalette p, UiStyle.Fonts fonts, Runnable onDelete) {
         Context ctx = anchor.getContext();
         LinearLayout col = new LinearLayout(ctx);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -599,11 +598,6 @@ final class PopoverMenus {
                 onReminderDone.run();
             }));
         }
-        col.addView(menuRow(ctx, p, fonts, "checkbox", 20f,
-                note ? "Add checkbox" : "Remove checkbox", p.foreground, true, false, false, v -> {
-                    if (holder[0] != null) holder[0].dismiss();
-                    onTurn.run();
-                }));
         col.addView(menuRow(ctx, p, fonts, "trash", 20f, note ? "Delete note" : "Delete task", p.danger, true, false, false, v -> {
             if (holder[0] != null) holder[0].dismiss();
             onDelete.run();

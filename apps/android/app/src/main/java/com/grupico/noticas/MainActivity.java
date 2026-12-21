@@ -136,7 +136,7 @@ public final class MainActivity extends Activity
     private CategoryFade categoryFade;
     private SyncLineView syncBar;
     private LinearLayout topBar;
-    /** The phone top bar's title: the category's name, and the people icon before it when the category is shared. */
+    /** The phone top bar's title: the category's name, and the people icon after it when the category is shared. */
     private final List<View> categoryTitle = new ArrayList<>();
     private ListTabBarView listTabBar;
     private FrameLayout boardArea;
@@ -1512,25 +1512,23 @@ public final class MainActivity extends Activity
             topBar.setMinimumHeight(UiStyle.dp(this, 52));
             topBar.setPadding(UiStyle.dp(this, 12), UiStyle.dp(this, 2), UiStyle.dp(this, 8), 0);
 
-            // A shared category says so with the people icon just before its name, which opens who it is shared with.
-            // The icon's left edge sits where the name starts otherwise, and the name moves along after it.
-            if (sharedCat) {
-                JSONObject sharedCategory = currentCategory;
-                NoticasIcons.IconView people = new NoticasIcons.IconView(this, "people", 18f, palette.muted);
-                people.setContentDescription("Shared category");
-                people.setBackground(UiStyle.pressedSquare(palette));
-                people.setOnClickListener(v -> {
-                    if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                    openCategorySharing(sharedCategory);
-                });
-                LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(UiStyle.dp(this, 32), UiStyle.dp(this, 44));
-                plp.leftMargin = UiStyle.dp(this, 5);
-                topBar.addView(people, plp);
-                categoryTitle.add(people);
-            }
-
             boolean hasCategory = activeCatId != null && !activeCatId.isEmpty();
-            LinearLayout titleArea = new LinearLayout(this);
+            LinearLayout titleArea = new LinearLayout(this) {
+                @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                    if (getChildCount() == 2 && MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED) {
+                        int maxW = Math.max(0, MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight());
+                        View second = getChildAt(1);
+                        LayoutParams slp = (LayoutParams) second.getLayoutParams();
+                        int reserve = slp.width + slp.leftMargin + slp.rightMargin;
+                        View first = getChildAt(0);
+                        first.measure(MeasureSpec.makeMeasureSpec(Math.max(0, maxW - reserve), MeasureSpec.AT_MOST), heightSpec);
+                        second.measure(MeasureSpec.makeMeasureSpec(slp.width, MeasureSpec.EXACTLY), heightSpec);
+                        setMeasuredDimension(MeasureSpec.getSize(widthSpec), MeasureSpec.getSize(heightSpec));
+                        return;
+                    }
+                    super.onMeasure(widthSpec, heightSpec);
+                }
+            };
             titleArea.setOrientation(LinearLayout.HORIZONTAL);
             titleArea.setGravity(Gravity.CENTER_VERTICAL);
 
@@ -1559,7 +1557,7 @@ public final class MainActivity extends Activity
             heading.setSingleLine(true);
             heading.setEllipsize(TextUtils.TruncateAt.END);
             heading.setGravity(Gravity.CENTER_VERTICAL);
-            heading.setPadding(UiStyle.dp(this, sharedCat ? 2 : 12), 0, UiStyle.dp(this, hasCategory ? 2 : 8), 0);
+            heading.setPadding(UiStyle.dp(this, 12), 0, UiStyle.dp(this, hasCategory ? 2 : 8), 0);
             titleTrigger.addView(heading, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
@@ -1571,8 +1569,25 @@ public final class MainActivity extends Activity
 
             titleArea.addView(titleTrigger, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(this, 44)));
-            topBar.addView(titleArea, new LinearLayout.LayoutParams(0, UiStyle.dp(this, 44), 1f));
             categoryTitle.add(titleTrigger);
+
+            // A shared category says so with the people icon after its name, which opens who it is shared with.
+            if (sharedCat) {
+                JSONObject sharedCategory = currentCategory;
+                NoticasIcons.IconView people = new NoticasIcons.IconView(this, "people", 18f, palette.muted);
+                people.setContentDescription("Shared category");
+                people.setBackground(UiStyle.pressedSquare(palette));
+                people.setOnClickListener(v -> {
+                    if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    openCategorySharing(sharedCategory);
+                });
+                LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(UiStyle.dp(this, 32), UiStyle.dp(this, 44));
+                plp.leftMargin = UiStyle.dp(this, 2);
+                titleArea.addView(people, plp);
+                categoryTitle.add(people);
+            }
+
+            topBar.addView(titleArea, new LinearLayout.LayoutParams(0, UiStyle.dp(this, 44), 1f));
         }
 
         NoticasIcons.IconView searchBtn = new NoticasIcons.IconView(this, "search", 20f, palette.quietIcon);

@@ -2515,7 +2515,7 @@ function renderableLists(listIds) {
 // The new category's lists come in from the side of the tab that was chosen, so the switch reads as a move along the
 // tabs. Phones only fade them: there a sideways move means going to the next list. The lists are usable at once, and
 // the next switch replaces them, animation and all. Moving the board as a whole leaves its scroll snap points alone.
-// On phones the category's name is the title above, with the people icon before it when shared. They fade with the
+// On phones the category's name is the title above, with the people icon after it when shared. They fade with the
 // lists, so the header and content change as one and the pulse on the bar's new tab is the only movement.
 function animateCategorySwitch(previousId, nextId, board, listTabs) {
   if (reduce.matches || !board || !previousId || previousId === nextId) return;
@@ -2799,13 +2799,9 @@ function showMenu(kind, id, trigger, point) {
     const list = item && current()?.lists.find(each => each.id === card.dataset.listId);
     const turn = item && !trigger.closest('dialog') && canTurnItems(list)
       ? button('task.menu-kind', note ? t.addCheckbox : t.removeCheckbox, 'checkbox', '', `role="menuitem"${!note && taskChildren(list.tasks, item.id).length ? ' aria-haspopup="dialog"' : ''}`) : '';
-    // On a task's or note's own page, the item turns once the page has gone back into its card.
-    const screenId = trigger.closest('#task-screen') ? activeTaskScreen?.taskId : trigger.closest('#note-screen') ? activeNoteId : null;
-    const screenTurn = !card && screenId && canTurnOnScreen(screenId)
-      ? button('task.menu-kind', note ? t.addCheckbox : t.removeCheckbox, 'checkbox', '', 'role="menuitem"') : '';
     // A due reminder on a task goes as the task is completed; a note's is marked done here, or from its notification.
     const reminderDone = item && note && isOverdue(item) ? button('task.menu-reminder-done', t.reminderDone, 'check', '', 'role="menuitem"') : '';
-    const itemActions = !item ? screenTurn : reminderDone + moveTo + turn;
+    const itemActions = !item ? '' : reminderDone + moveTo + turn;
     el.innerHTML = (itemActions ? itemActions + divider : '')
       + button('task.delete', note ? t.deleteNote : t.deleteTask, 'trash', 'danger-text', 'role="menuitem"');
   } else if (kind === 'task-move') {
@@ -6564,16 +6560,6 @@ document.addEventListener('click', event => {
       const trigger = menu?.trigger;
       const batch = menu?.batch;
       const kind = target.dataset.kind;
-      if (trigger?.closest('#task-screen')) {
-        closeMenu(false);
-        if (activeTaskScreen) turnOpenItem(activeTaskScreen.taskId);
-        break;
-      }
-      if (trigger?.closest('#note-screen')) {
-        closeMenu(false);
-        if (activeNoteId) turnOpenItem(activeNoteId);
-        break;
-      }
       if (batch && kind) {
         const ids = selectedTaskIdsInOrder();
         closeMenu(true);

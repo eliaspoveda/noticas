@@ -101,21 +101,32 @@
   display:flex; flex-direction:column; gap:var(--space-2); width:100%; height:100%; padding:var(--space-2) var(--search-results-gutter) 0;
   margin-inline-end:0; opacity:1; transition:none
 }
-#task-search-screen .task-search .search-field { clip-path:inset(0); translate:none }
-/* On phones too the field opens out of the search button at the top of the screen, as the page fades in, and recent
-   searches follow once it has. Closing folds it back toward the button while the page fades away. */
+#task-search-screen .task-search .search-field { clip-path:none; translate:none }
+/* On phones the search page is a full-screen surface: it fades cleanly over the board as the search header settles in
+   from above and the scope/recent list rises softly behind it, reversing on close. */
 @media(prefers-reduced-motion:no-preference) {
-  #task-search-screen { transition:opacity var(--duration-fast) var(--ease) }
+  #task-search-screen { transition:opacity var(--duration-medium) var(--ease) }
+  #task-search-screen .task-search:not([inert]) .search-field {
+    clip-path:none; translate:none; opacity:1;
+    transition:translate var(--duration-medium) var(--ease),opacity var(--duration-medium) var(--ease)
+  }
+  #task-search-screen .task-search:not([inert]) .search-panel:not([hidden]) {
+    animation:search-screen-panel-in var(--duration-medium) 30ms var(--ease) backwards
+  }
+  @keyframes search-screen-panel-in { from { opacity:0; translate:0 10px } }
   @starting-style {
     #task-search-screen[open] { opacity:0 }
-    #task-search-screen[open] .task-search:not([inert]) .search-field { clip-path:inset(0 0 0 100%); translate:8px 0 }
+    #task-search-screen[open] .task-search:not([inert]) .search-field { translate:0 -10px; opacity:0 }
   }
-  #task-search-screen.search-closing { opacity:0; transition:opacity var(--duration-fast) 50ms var(--ease-exit) }
+  #task-search-screen.search-closing { opacity:0; transition:opacity var(--duration-fast) var(--ease-exit) }
   #task-search-screen.search-closing .search-field {
-    clip-path:inset(0 0 0 100%); translate:8px 0;
-    transition:clip-path var(--duration-fast) var(--ease-exit),translate var(--duration-fast) var(--ease-exit)
+    clip-path:none; translate:0 -8px; opacity:0;
+    transition:translate var(--duration-fast) var(--ease-exit),opacity var(--duration-fast) var(--ease-exit)
   }
-  #task-search-screen.search-closing .search-panel { opacity:0; transition:opacity var(--duration-quick) var(--ease-exit) }
+  #task-search-screen.search-closing .search-panel {
+    opacity:0; translate:0 8px;
+    transition:opacity var(--duration-quick) var(--ease-exit),translate var(--duration-quick) var(--ease-exit)
+  }
 }
 :root:not([data-platform="android"]) #task-search-screen {
   padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
@@ -275,7 +286,7 @@
   visibility:hidden; font-weight:700; pointer-events:none; user-select:none
 }
 .category-picker { display:none; flex:1; min-width:0 }
-/* A shared category's people button before the title and the category options menu after it, where the title is shown. */
+/* A shared category's people button and the category options menu sit after the title, where the title is shown. */
 .category-title-trigger { display:contents }
 .category-share-button,.category-menu-button { display:none }
 .category-menu-button svg { transform:rotate(90deg) }

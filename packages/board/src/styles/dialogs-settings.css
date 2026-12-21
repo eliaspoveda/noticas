@@ -856,9 +856,9 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     border:1px solid transparent; border-inline:0; border-radius:0; background:transparent;
     color:var(--ink); font:inherit; font-size:var(--text-xl); font-weight:700; caret-color:var(--ink)
   }
-  /* A shared category's people icon starts where the name otherwise would, and the name follows close after it. */
+  /* A shared category's people icon sits after the category title trigger, keeping every title aligned at the left edge. */
   .category-navigation>.category-share-button:not([hidden]) {
-    display:inline-flex; flex:none; width:36px; min-width:36px; height:44px; margin-inline-start:var(--space-0-5); color:var(--quiet-icon)
+    display:inline-flex; flex:none; width:36px; min-width:36px; height:44px; margin-inline-start:calc(-1 * var(--space-1)); color:var(--quiet-icon)
   }
   .category-title-trigger>.category-menu-button:not([hidden]) {
     display:inline-flex; flex:none; width:36px; min-width:36px; height:44px; color:var(--quiet-icon)
@@ -866,8 +866,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .category-title-trigger>.category-menu-button::after { content:none }
   .category-navigation>.category-actions { margin-inline-start:auto }
   .category-share-button svg,.category-menu-button svg { width:18px; height:18px }
-  .category-share-button:not([hidden])+.category-title-trigger { margin-inline-start:calc(-1 * var(--space-2)) }
-  .category-share-button:not([hidden])+.category-title-trigger>.category-heading { padding-inline-start:var(--space-2) }
   .category-bar {
     --category-bar-slot:56px;
     position:absolute; inset-block-end:0; inset-inline:0; z-index:3; isolation:isolate; display:flex; flex:none; align-items:stretch;

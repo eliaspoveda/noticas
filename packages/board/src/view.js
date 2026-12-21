@@ -67,7 +67,7 @@ function categoryNavigationHTML(state, cat, loading = false) {
       aria-label="${t.archivedCategoriesTitle}" aria-haspopup="dialog"><span class="category-tab-content">${icon('archive')}<span class="category-name" aria-hidden="true">${t.archivedCategories}</span></span></button>` : '';
   const dialogAttrs = 'aria-haspopup="dialog" aria-controls="editor"';
   const pickerAttrs = 'class="category-picker-control" data-action="category.picker" aria-haspopup="menu" aria-expanded="false"';
-  // On phones a shared category says so with the people icon before its name, which opens who it is shared with. It
+  // A shared category says so with the people icon after its name, which opens who it is shared with. It
   // is always there, hidden for a category that isn't shared, so switching categories only has to show or hide it.
   const shared = Boolean(cat && account.id && isSharedCategory(cat));
   const shareButton = button('category.share', t.sharedCategory, 'people', 'icon-button category-share-button',
@@ -90,7 +90,7 @@ function categoryNavigationHTML(state, cat, loading = false) {
       aria-controls="category-tabs" aria-valuemin="${sidebarWidths.collapsed}"></div>
   </div>
   <div class="category-navigation">
-    ${shareButton}<div class="category-title-trigger"><h1 id="category-heading" class="category-heading sr-only">${e(cat?.name ?? t.categories)}</h1>${categoryMenuButton}</div>
+    <div class="category-title-trigger"><h1 id="category-heading" class="category-heading sr-only">${e(cat?.name ?? t.categories)}</h1>${categoryMenuButton}</div>${shareButton}
     <div class="category-picker"${waiting}>
       <button type="button" id="active-category" ${pickerAttrs}><span class="category-picker-label">
         ${cat ? categoryIconHTML(cat) : ''}<span class="category-name">${e(cat?.name ?? t.categories)}</span>${icon('chevron-down')}

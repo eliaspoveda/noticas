@@ -68,13 +68,23 @@ final class SearchScreen {
     static void showSearchScreen(Context ctx, Host host) {
         ThemePalette p = host.palette();
         UiStyle.Fonts fonts = host.fonts();
-        Dialog dlg = UiStyle.createFullScreenDialog(ctx, p.background, WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        Dialog dlg = UiStyle.createTranslucentFullScreenDialog(ctx, p.background, WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        Window w = dlg.getWindow();
+        if (w != null) w.setWindowAnimations(0);
 
         // #task-search-screen: 12px gutter, 8px above, a 48px back button, 8px gap, a borderless 48px field.
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(p.background);
-        root.setPadding(0, UiStyle.dp(ctx, 8), 0, 0);
+        int topGap = UiStyle.dp(ctx, 8);
+        root.setPadding(0, topGap, 0, 0);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets bars = insets.getInsets(
+                    android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+            android.graphics.Insets ime = insets.getInsets(android.view.WindowInsets.Type.ime());
+            v.setPadding(bars.left, bars.top + topGap, bars.right, Math.max(bars.bottom, ime.bottom));
+            return android.view.WindowInsets.CONSUMED;
+        });
 
         LinearLayout header = new LinearLayout(ctx);
         header.setOrientation(LinearLayout.HORIZONTAL);
@@ -136,8 +146,9 @@ final class SearchScreen {
         final android.os.Handler searchHandler = new android.os.Handler(android.os.Looper.getMainLooper());
         final Runnable debouncedSearch = () -> renderRef[0].run();
 
+        LinearLayout scopeSection = null;
         if (currentCat != null) {
-            LinearLayout scopeSection = new LinearLayout(ctx);
+            scopeSection = new LinearLayout(ctx);
             scopeSection.setOrientation(LinearLayout.VERTICAL);
             scopeSection.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8));
 
@@ -492,47 +503,53 @@ final class SearchScreen {
         renderRef[0].run();
         dlg.setContentView(root);
 
-        // The page fades in over 150ms as the field opens out of the search button at the top right (120ms), and
-        // recent searches follow once it has. Closing folds the field back and fades the page 50ms later.
+        // Translucent full-screen crossfade over the live board: the page fades in smoothly while the search header
+        // settles from above and the scope + results rise softly behind it; closing reverses cleanly and retracts IME.
         android.view.animation.Interpolator ease = new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f);
         android.view.animation.Interpolator exit = new android.view.animation.PathInterpolator(.4f, 0f, 1f, 1f);
-        android.animation.ValueAnimator[] fieldMotion = new android.animation.ValueAnimator[1];
-        java.util.function.BiConsumer<Boolean, Runnable> foldField = (opening, after) -> {
-            if (fieldMotion[0] != null) fieldMotion[0].cancel();
-            android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(opening ? 0f : 1f, opening ? 1f : 0f);
-            va.setDuration(opening ? 120 : 150);
-            va.setInterpolator(opening ? ease : exit);
-            va.addUpdateListener(a2 -> {
-                float f = (float) a2.getAnimatedValue();
-                int w = header.getWidth(), h = header.getHeight();
-                if (w == 0) return;
-                header.setClipBounds(new android.graphics.Rect(Math.round(w * (1f - f)), 0, w, h));
-                header.setTranslationX(UiStyle.dp(ctx, 8) * (1f - f));
-            });
-            va.addListener(new android.animation.AnimatorListenerAdapter() {
-                @Override public void onAnimationEnd(android.animation.Animator an) {
-                    if (opening) header.setClipBounds(null);
-                    if (after != null) after.run();
-                }
-            });
-            fieldMotion[0] = va;
-            va.start();
-        };
+        final LinearLayout scopeView = scopeSection;
+        float headerInY = -UiStyle.dp(ctx, 10);
+        float headerOutY = -UiStyle.dp(ctx, 8);
+        float bodyInY = UiStyle.dp(ctx, 10);
+        float bodyOutY = UiStyle.dp(ctx, 8);
         root.setAlpha(0f);
+        header.setAlpha(0f);
+        header.setTranslationY(headerInY);
         scroll.setAlpha(0f);
-        header.setClipBounds(new android.graphics.Rect(0, 0, 0, 0));
-        root.animate().alpha(1f).setDuration(150).setInterpolator(ease).start();
-        header.post(() -> foldField.accept(true, () ->
-                scroll.animate().alpha(1f).setDuration(150).setInterpolator(ease).start()));
+        scroll.setTranslationY(bodyInY);
+        if (scopeView != null) {
+            scopeView.setAlpha(0f);
+            scopeView.setTranslationY(bodyInY);
+        }
+        root.animate().alpha(1f).setDuration(180).setInterpolator(ease).start();
+        header.animate().alpha(1f).translationY(0f).setDuration(200).setInterpolator(ease).start();
+        scroll.animate().alpha(1f).translationY(0f).setStartDelay(30).setDuration(200).setInterpolator(ease).start();
+        if (scopeView != null) {
+            scopeView.animate().alpha(1f).translationY(0f).setStartDelay(30).setDuration(200).setInterpolator(ease).start();
+        }
         final boolean[] closing = {false};
         close[0] = () -> {
             if (closing[0]) return;
             closing[0] = true;
-            scroll.animate().alpha(0f).setDuration(120).setInterpolator(exit).start();
-            foldField.accept(false, null);
-            root.animate().alpha(0f).setStartDelay(50).setDuration(150).setInterpolator(exit)
-                    .withEndAction(dlg::dismiss).start();
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(queryInput.getWindowToken(), 0);
+            queryInput.clearFocus();
+            root.animate().cancel();
+            header.animate().cancel();
+            scroll.animate().cancel();
+            if (scopeView != null) scopeView.animate().cancel();
+            header.animate().alpha(0f).translationY(headerOutY).setDuration(150).setInterpolator(exit).start();
+            scroll.animate().alpha(0f).translationY(bodyOutY).setDuration(120).setInterpolator(exit).start();
+            if (scopeView != null) {
+                scopeView.animate().alpha(0f).translationY(bodyOutY).setDuration(120).setInterpolator(exit).start();
+            }
+            root.animate().alpha(0f).setDuration(160).setInterpolator(exit)
+                    .withEndAction(() -> { if (dlg.isShowing()) dlg.dismiss(); }).start();
         };
+        if (dlg instanceof UiStyle.PageDialog) {
+            ((UiStyle.PageDialog) dlg).onBack = () -> close[0].run();
+        }
         dlg.setOnKeyListener((d, keyCode, ev) -> {
             if (keyCode == android.view.KeyEvent.KEYCODE_BACK && ev.getAction() == android.view.KeyEvent.ACTION_UP) {
                 close[0].run();

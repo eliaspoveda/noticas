@@ -1349,7 +1349,7 @@ final class TaskAndNoteScreens {
             });
         };
         checkboxBtn.setOnClickListener(v -> turnTask.run());
-        menuBtn.setOnClickListener(v -> PopoverMenus.showItemMenu(v, false, null, p, fonts, turnTask, () -> {
+        menuBtn.setOnClickListener(v -> PopoverMenus.showItemMenu(v, false, null, p, fonts, () -> {
             autoSaveHandler.removeCallbacksAndMessages(null);
             deletedOrClosed[0] = true;
             UiStyle.sinkAway(dialog, dialog::dismiss);
@@ -1720,7 +1720,7 @@ final class TaskAndNoteScreens {
         };
         checkboxBtn.setOnClickListener(v -> turnNote.run());
         menuBtn.setOnClickListener(v -> PopoverMenus.showItemMenu(v, true,
-                ReminderFormatter.isOverdue(curReminder[0], false, System.currentTimeMillis()) ? reminderDone : null, p, fonts, turnNote, () -> {
+                ReminderFormatter.isOverdue(curReminder[0], false, System.currentTimeMillis()) ? reminderDone : null, p, fonts, () -> {
             autoSaveHandler.removeCallbacksAndMessages(null);
             deletedOrClosed[0] = true;
             UiStyle.sinkAway(dialog, dialog::dismiss);

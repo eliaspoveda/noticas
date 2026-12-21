@@ -483,10 +483,12 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   }
   :root:not([data-platform="android"]) .category-navigation>.category-share-button:not([hidden]) {
     display:inline-flex; flex:none; width:28px; min-width:28px;
-    height:28px; margin-inline-start:calc(-1 * var(--space-1)); color:var(--quiet-icon)
+    height:28px; color:var(--quiet-icon)
   }
+  :root:not([data-platform="android"]) .category-navigation>.category-share-button:focus-visible,
+  :root:where(.mouse-hover):not([data-platform="android"]) .category-navigation>.category-share-button:hover { color:var(--ink) }
   :root:not([data-platform="android"]) .category-title-trigger>.category-menu-button:not([hidden]) {
-    display:inline-flex; flex:none; width:28px; min-width:28px;
+    display:inline-flex; flex:none; order:1; width:28px; min-width:28px;
     height:28px; color:var(--quiet-icon)
   }
   :root:not([data-platform="android"]) .category-title-trigger>.category-menu-button:is(:focus-visible,[aria-expanded="true"]),
@@ -494,13 +496,13 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   :root:not([data-platform="android"]) .category-share-button svg,
   :root:not([data-platform="android"]) .category-menu-button svg { width:18px; height:18px }
   :root:not([data-platform="android"]) .category-actions {
-    display:flex; flex:none; align-items:center; gap:var(--action-gap); margin-inline-start:auto
+    display:flex; flex:none; order:2; align-items:center; gap:var(--action-gap); margin-inline-start:auto
   }
   :root:not([data-platform="android"]) :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"]) {
     width:var(--control-sm); min-width:var(--control-sm); height:var(--control-sm)
   }
   :root:not([data-platform="android"]) .category-navigation>[data-action="settings"] {
-    margin-inline-start:var(--space-1)
+    order:2; margin-inline-start:var(--space-1)
   }
   :root:not([data-platform="android"]) :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])::after {
     width:var(--control-sm); height:var(--control-sm)

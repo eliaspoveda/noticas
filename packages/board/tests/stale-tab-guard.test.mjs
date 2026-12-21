@@ -56,6 +56,8 @@ test('typing is blocked in task fields but allowed in search and dialogs', () =>
 
 test('the category menu stays closed, and other events pass through', () => {
   assert.equal(blocksStaleEdit({ type: 'contextmenu', target: element({ '.category-tab': element() }) }), true);
+  assert.equal(blocksStaleEdit({ type: 'contextmenu', target: element({ '.category-title-trigger': element() }) }), true);
+  assert.equal(blocksStaleEdit({ type: 'contextmenu', target: element({ '.category-title-trigger': element(), input: element() }) }), false);
   assert.equal(blocksStaleEdit({ type: 'pointerdown', target: element({ '[data-task]': element() }) }), false);
   assert.equal(blocksStaleEdit({ type: 'click', target: null }), false);
 });

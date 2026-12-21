@@ -210,11 +210,67 @@ test('offline web bundle loads, adds/persists/completes a task, and opens Settin
       return !inActive && Boolean(toggle);
     })()`, 'task marked completed');
 
-    // 5. Open and close Settings dialog
+    // 5. Category title context menu (desktop and mobile) and inline edit hiding kebab icon
+    const rightClickAt = async (x, y) => {
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'right', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'right', clickCount: 1 });
+    };
+    const doubleClickAt = async (x, y) => {
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 2 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 2 });
+    };
+    const pressEscape = async () => {
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    };
+
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    await waitFor('Boolean(document.querySelector("#category-heading") && document.querySelector("#category-menu"))', 'desktop category header');
+    await evaluate(`document.querySelector('#category-menu').click()`);
+    await waitFor('Boolean(document.querySelector(".popover-menu.category-options-menu"))', 'desktop kebab menu');
+    const desktopKebabItems = await evaluate(`[...document.querySelectorAll('.popover-menu [role^="menuitem"]')].map(el => el.dataset.action)`);
+    await pressEscape();
+    await waitFor('!document.querySelector(".popover-menu")', 'desktop kebab menu closed');
+
+    const desktopCenter = await evaluate(`(() => { const r = document.querySelector('#category-heading').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await rightClickAt(desktopCenter.x, desktopCenter.y);
+    await waitFor('Boolean(document.querySelector(".popover-menu.category-options-menu"))', 'desktop category title context menu');
+    const desktopContextItems = await evaluate(`[...document.querySelectorAll('.popover-menu [role^="menuitem"]')].map(el => el.dataset.action)`);
+    assert.deepEqual(desktopContextItems, desktopKebabItems, 'desktop right-click matches kebab menu');
+    await pressEscape();
+    await waitFor('!document.querySelector(".popover-menu")', 'desktop context menu closed');
+
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('#category-menu')).display`), 'flex');
+    await doubleClickAt(desktopCenter.x, desktopCenter.y);
+    await waitFor('Boolean(document.querySelector("input.category-title-input"))', 'desktop category inline edit');
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('#category-menu')).display`), 'none', 'kebab icon hides while editing category title');
+    await pressEscape();
+    await waitFor('Boolean(document.querySelector("#category-heading"))', 'category heading restored');
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('#category-menu')).display`), 'flex');
+
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await waitFor('Boolean(document.querySelector("#category-heading"))', 'mobile category header');
+    await evaluate(`document.querySelector('#category-menu').click()`);
+    await waitFor('Boolean(document.querySelector(".popover-menu.category-options-menu"))', 'mobile category menu');
+    const mobileKebabItems = await evaluate(`[...document.querySelectorAll('.popover-menu [role^="menuitem"]')].map(el => el.dataset.action)`);
+    await pressEscape();
+    await waitFor('!document.querySelector(".popover-menu")', 'mobile category menu closed');
+
+    const mobileCenter = await evaluate(`(() => { const r = document.querySelector('#category-heading').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await rightClickAt(mobileCenter.x, mobileCenter.y);
+    await waitFor('Boolean(document.querySelector(".popover-menu.category-options-menu"))', 'mobile category title context menu');
+    const mobileContextItems = await evaluate(`[...document.querySelectorAll('.popover-menu [role^="menuitem"]')].map(el => el.dataset.action)`);
+    assert.deepEqual(mobileContextItems, mobileKebabItems, 'mobile right-click matches category menu');
+    await pressEscape();
+    await waitFor('!document.querySelector(".popover-menu")', 'mobile context menu closed');
+    await send('Emulation.clearDeviceMetricsOverride');
+
+    // 6. Open and close Settings dialog
     await evaluate(`document.querySelector('[data-action="settings"]').click()`);
     await waitFor('Boolean(document.querySelector("dialog[open]"))', 'Settings dialog open');
-    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await pressEscape();
     await waitFor('!document.querySelector("dialog[open]")', 'Settings dialog closed');
 
     assert.deepEqual(errors, [], `unexpected browser errors: ${errors.join('; ')}`);

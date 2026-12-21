@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { account } from '../src/account.js';
 import { syncCategoryManagerActions } from '../src/category-dialog-position.js';
@@ -163,10 +164,16 @@ test('workspace renders categories and Archived in the sidebar and title, Search
   assert.doesNotMatch(html, /id="sidebar-category-manage"/);
   assert.match(
     html,
-    /<div class="category-navigation">.*?id="category-heading"[^>]*>Personal<\/h1>.*?id="category-menu"[^>]*data-id="cat-1".*?data-action="search".*?data-action="settings".*?<\/div>/s,
+    /<div class="category-navigation">.*?<div class="category-title-trigger"><h1 id="category-heading"[^>]*>Personal<\/h1>.*?id="category-menu"[^>]*data-id="cat-1".*?<\/div>.*?data-action="search".*?data-action="settings".*?<\/div>/s,
   );
   const sidebarHtml = html.slice(html.indexOf('<div class="sidebar">'), html.indexOf('<div class="category-navigation">'));
   assert.doesNotMatch(sidebarHtml, /data-action="(?:search|settings)"/);
+
+  const responsiveCss = readFileSync(new URL('../src/styles/responsive-a11y.css', import.meta.url), 'utf8');
+  assert.match(
+    responsiveCss,
+    /\.category-title-trigger:not\(:has\(>input\.category-title-input\)\)>?\.category-menu-button:not\(\[hidden\]\)/,
+  );
 });
 
 test('board background drag-pan works on list padding and gaps while ignoring cards and native scrollbars', async () => {

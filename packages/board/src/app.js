@@ -6359,12 +6359,18 @@ function undo(banner) {
   if (deleted.kind === 'category') focusCategory();
   else if (focus) focus.focus({ preventScroll: compactCategories() && deleted.kind === 'list' });
 }
-// A right-click opens the menu of what was clicked, as its three-dot button does: a category or list tab, a list's
+// A right-click opens the menu of what was clicked, as its three-dot button does: a category title, category or list tab, a list's
 // header, or a task or note. A list's Completed heading offers Delete completed tasks. Links, fields and selected text keep the browser's own menu, for copying.
 function contextMenuTarget(target) {
   const tab = target.closest('.category-tab');
   if (tab) return { kind: 'category', id: tab.dataset.id, trigger: tab };
   if (target.closest('a, input, textarea, [contenteditable="true"], .popover-menu, dialog')) return null;
+  const categoryTitle = target.closest('.category-title-trigger');
+  const categoryMenu = categoryTitle?.querySelector('#category-menu:not([hidden])');
+  const categoryId = categoryMenu?.dataset.id || state.selectedId;
+  if (categoryMenu && categoryId && !categoryMenu.hasAttribute('inert') && !categoryMenu.closest('[inert]')) {
+    return { kind: 'category', id: categoryId, trigger: categoryMenu };
+  }
   const listTab = target.closest('.list-tab');
   if (listTab) {
     return { kind: 'list', id: listTab.dataset.id, trigger: listTab };

@@ -9,10 +9,10 @@ Use [Noticas on the web](https://noticas.org) or install the Android APK (Androi
 - [`apps/web/`](apps/web/): web build, local server and service worker.
 - [`apps/android/`](apps/android/): native Android app (Java Views, Android Keystore key wrapping, and Rust JNI core).
 - [`apps/cli/`](apps/cli/): packaging and integration tests for the standalone `noticas` command and MCP server.
-- [`crates/`](crates/): shared Rust core (`noticas-core`: workspace model, merge, encryption, backups, Markdown export, and Google Tasks import), its Supabase client and shared-list sync (`noticas-remote`), standalone CLI and MCP server (`noticas-cli`), and Android JNI bridge (`noticas-android`).
+- [`crates/`](crates/): shared Rust core (`noticas-core`: workspace model, merge, encryption, backups, Markdown export, and Google Tasks/Keep import), its Supabase client and shared sync (`noticas-remote`), standalone CLI and MCP server (`noticas-cli`), and Android JNI bridge (`noticas-android`).
 - [`packages/board/`](packages/board/): shared web UI and its tests.
 - [`packages/core/`](packages/core/): JS workspace model, storage, backups, encryption and sync.
-- [`supabase/`](supabase/): config, migrations, email templates and edge functions.
+- [`supabase/`](supabase/): config, migrations, email templates, edge functions and backup scripts.
 - [`VERSION`](VERSION): the version of Noticas; see [Android releases](#android-releases).
 
 ## Checks
@@ -90,7 +90,7 @@ The Play bundle of the same version uses the same `versionCode`.
 
 ## Command line
 
-`noticas` reads and changes a workspace from a terminal, as one more encrypted device. It compiles to a standalone native binary with no Node.js runtime dependency. Install it from the repository root with `npm run install:cli`, which puts it in `~/.cargo/bin` (or build a static Linux binary with `cargo build --release -p noticas-cli --target x86_64-unknown-linux-musl`). In a clone you work in, run `npm run setup` once: it also turns on the git hooks in `.githooks`, which reinstall the CLI in the background whenever a commit or pull on `main` changes Rust code, so the installed CLI and the MCP connector never fall behind the workspace format.
+`noticas` reads and changes a workspace from a terminal, as one more encrypted device. It compiles to a standalone native binary with no Node.js runtime dependency. Install it from the repository root with `npm run install:cli`, which puts it in `~/.cargo/bin` (or build a static Linux binary with `cargo build --release -p noticas-cli --target x86_64-unknown-linux-musl`). In a clone you work in, run `npm run setup` once: it also turns on the git hooks in `.githooks`, which run ESLint and TypeScript typecheck before pushing and reinstall the CLI in the background whenever a commit or pull on `main` changes Rust code, so the installed CLI and the MCP connector never fall behind the workspace format.
 
 ```sh
 noticas login
@@ -105,7 +105,7 @@ noticas help
 { "mcpServers": { "noticas": { "command": "noticas", "args": ["mcp"] } } }
 ```
 
-See [its README](apps/cli/README.md) for scopes, shared lists and what is kept on the computer. To use the local stack, set `NOTICAS_SUPABASE_URL=http://127.0.0.1:56421` and `NOTICAS_PUBLISHABLE_KEY`. `npm run pack` in `apps/cli` builds the npm package in `apps/cli/dist/noticas` (not published yet).
+See [its README](apps/cli/README.md) for scopes, shared lists and categories, and what is kept on the computer. To use the local stack, set `NOTICAS_SUPABASE_URL=http://127.0.0.1:56421` and `NOTICAS_PUBLISHABLE_KEY`. `npm run pack` in `apps/cli` builds the npm package in `apps/cli/dist/noticas` (not published yet).
 
 ## Hosted release
 
@@ -164,8 +164,6 @@ One-time setup:
    - secrets `SUPABASE_DB_URL` (Supabase → Connect → Session pooler, with the database password; the direct host is IPv6 only and runners are not), `SUPABASE_SECRET_KEY` (a secret key, `sb_secret_…`), `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`
    - variables `BACKUP_AGE_RECIPIENT` (the public key from step 1), `R2_BUCKET` (`noticas-backups`) and `R2_ENDPOINT` (`https://<account id>.r2.cloudflarestorage.com`)
 4. `gh workflow run backup.yml`, and check that a file appears under `daily/`.
-
-Before every `db push`, run `gh workflow run backup.yml` and wait for it, so there is a copy from just before the migration.
 
 To restore, create a new Supabase project and, with its session pooler URL and a secret key:
 

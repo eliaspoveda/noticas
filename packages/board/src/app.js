@@ -459,7 +459,7 @@ function pulseFab(button) {
   }
 }
 document.addEventListener('pointerdown', event => {
-  if (!(event instanceof PointerEvent) || !(event.target instanceof Element)) return;
+  if (!(event.target instanceof Element)) return;
   const fab = event.target.closest('.add-task-fab');
   if (!fab || /** @type {HTMLButtonElement} */ (fab).disabled || document.body.classList.contains('tab-stale')) return;
   if (event.pointerType === 'mouse' && event.button !== 0) return;

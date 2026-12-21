@@ -2,7 +2,8 @@
 // device, and only that account's.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clearRecords } from '../src/list-records.js';
+import { clearRecords, createRecordStore } from '../src/list-records.js';
+import { createIdbStore } from '../src/core.js';
 
 // Just enough of IndexedDB for one transaction on one object store.
 function fakeIndexedDB(t, { fails = false } = {}) {
@@ -44,4 +45,53 @@ test('clearing an account’s records removes the shared lists the device held f
 test('a store that can’t be cleared says so', async t => {
   fakeIndexedDB(t, { fails: true });
   await assert.rejects(clearRecords('11111111-1111-4111-8111-111111111111'));
+});
+
+test('concurrent operations share one open(), synchronous errors reject, and close() closes BroadcastChannel', async t => {
+  const globals = new Map(['indexedDB', 'BroadcastChannel'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
+  t.after(() => { for (const [name, descriptor] of globals) descriptor ? Object.defineProperty(globalThis, name, descriptor) : delete globalThis[name]; });
+
+  let opens = 0;
+  let releaseOpen;
+  const openHold = new Promise(resolve => { releaseOpen = resolve; });
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: {
+    open() {
+      opens += 1;
+      const request = { result: null, error: null };
+      openHold.then(() => {
+        request.result = {
+          close() {},
+          transaction: () => {
+            const tx = {
+              objectStore: () => ({ get: () => ({ result: 'ok' }) }),
+            };
+            queueMicrotask(() => tx.oncomplete?.());
+            return tx;
+          },
+        };
+        request.onsuccess();
+      });
+      return request;
+    },
+  } });
+
+  const idb = createIdbStore({ database: 'test-db', storeName: 'items', busyMessage: 'busy' });
+  const p1 = idb.transaction('readonly', store => store.get('a'));
+  const p2 = idb.transaction('readonly', store => store.get('b'));
+  releaseOpen();
+  assert.deepEqual(await Promise.all([p1, p2]), ['ok', 'ok']);
+  assert.equal(opens, 1, 'concurrent calls share one open()');
+
+  await assert.rejects(idb.transaction('readonly', () => { throw new Error('boom'); }), /boom/);
+
+  let closed = false;
+  Object.defineProperty(globalThis, 'BroadcastChannel', { configurable: true, value: class {
+    addEventListener() {}
+    removeEventListener() {}
+    postMessage() {}
+    close() { closed = true; }
+  } });
+  const rs = createRecordStore('11111111-1111-4111-8111-111111111111');
+  rs.close();
+  assert.equal(closed, true);
 });

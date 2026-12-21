@@ -499,21 +499,61 @@ fn differential_crypto_and_grants_and_errors() {
     }));
     assert_eq!(js_sl_ok["ok"], Value::Bool(true));
 
-    let sc_ct = encrypt_shared_category(&list_key, list_id, rev, 1, 1, &json!({"version": 1, "name": "Cat", "icon": "home", "at": {"name": 1, "icon": 1}, "lists": [], "deleted": []})).unwrap();
+    let sc_content = json!({"version": 1, "name": "Cat", "icon": "home", "at": {"name": 1, "icon": 1}, "lists": [], "deleted": []});
+    let sc_ct = encrypt_shared_category(&list_key, list_id, rev, 1, 1, &sc_content).unwrap();
     let (sc_val, sc_gen) = decrypt_shared_category(&list_key, list_id, rev, 1, &sc_ct, 1).unwrap();
     assert_eq!(sc_gen, 1);
     assert_eq!(sc_val["name"], "Cat");
 
-    // 8. Image encryption round-trip
+    // Bidirectional shared-category crypto (Rust -> JS and JS -> Rust)
+    let js_sc_dec = js.call(json!({
+        "op": "decrypt_shared_category",
+        "keyB64": list_key_b64,
+        "row": { "categoryId": list_id, "revision": rev, "epoch": 1, "ciphertext": sc_ct },
+        "epochFloor": 1,
+    }));
+    assert_eq!(js_sc_dec["ok"], Value::Bool(true));
+    assert_eq!(js_sc_dec["content"]["name"], "Cat");
+    let js_sc_enc = js.call(json!({
+        "op": "encrypt_shared_category",
+        "keyB64": list_key_b64,
+        "version": { "categoryId": list_id, "revision": rev, "generation": 2, "epoch": 3 },
+        "content": sc_content,
+    }));
+    let js_sc_ct = js_sc_enc["ciphertext"].as_str().unwrap();
+    let (rs_sc_val, rs_sc_gen) = decrypt_shared_category(&list_key, list_id, rev, 3, js_sc_ct, 3).unwrap();
+    assert_eq!(rs_sc_gen, 2);
+    assert_eq!(rs_sc_val["name"], "Cat");
+
+    // 8. Image encryption round-trip (Rust <-> JS)
     let img_ref = ImageRef {
         id: list_id.to_string(),
-        key: list_key_b64,
+        key: list_key_b64.clone(),
         width: 100,
         height: 100,
     };
     let enc_img = encrypt_image(&img_ref, b"hello jpeg bytes").unwrap();
     assert_eq!(decrypt_image(&img_ref, &enc_img).unwrap(), b"hello jpeg bytes");
     assert!(decrypt_image(&img_ref, &[0u8; 28]).is_err());
+
+    let img_ref_json = json!({ "id": img_ref.id, "key": img_ref.key, "width": img_ref.width, "height": img_ref.height });
+    let js_img_dec = js.call(json!({
+        "op": "decrypt_image",
+        "imageRef": img_ref_json,
+        "cipherB64": base64url(&enc_img),
+    }));
+    assert_eq!(js_img_dec["ok"], Value::Bool(true));
+    assert_eq!(
+        noticas_core::crypto::from_base64url(js_img_dec["bytesB64"].as_str().unwrap()).unwrap(),
+        b"hello jpeg bytes"
+    );
+    let js_img_enc = js.call(json!({
+        "op": "encrypt_image",
+        "imageRef": img_ref_json,
+        "plainB64": base64url(b"from js image bytes"),
+    }));
+    let js_cipher = noticas_core::crypto::from_base64url(js_img_enc["bytesB64"].as_str().unwrap()).unwrap();
+    assert_eq!(decrypt_image(&img_ref, &js_cipher).unwrap(), b"from js image bytes");
 
     let _ = (rust_opened_exch, rust_opened_sign);
 }
@@ -801,4 +841,327 @@ fn differential_fuzz_5000_shared_list_merges_and_crypto() {
             }
         }
     }
+}
+
+#[test]
+fn differential_transitions_markdown_choices_and_two_way_shared_merge() {
+    let mut js = JsOracle::spawn();
+    let owner = "diff-owner";
+    let steps = vec![
+        (json!({ "type": "category.add", "id": "cat-work", "name": "Work", "icon": "briefcase" }), 1_800_000_000_100i64),
+        (json!({ "type": "list.add", "categoryId": "cat-work", "id": "list-sprint", "name": "Sprint" }), 1_800_000_000_200),
+        (json!({ "type": "task.add", "categoryId": "cat-work", "listId": "list-sprint", "id": "t1", "title": "Ship it", "details": "Check parity" }), 1_800_000_000_300),
+        (json!({ "type": "task.add", "categoryId": "cat-work", "listId": "list-sprint", "id": "n1", "kind": "note", "title": "Notes", "details": "Line 1\nLine 2" }), 1_800_000_000_400),
+        (json!({ "type": "task.toggle", "categoryId": "cat-work", "listId": "list-sprint", "taskId": "t1", "id": "t1" }), 1_800_000_000_500),
+        (json!({ "type": "task.edit", "categoryId": "cat-work", "listId": "list-sprint", "taskId": "t1", "id": "t1", "title": "Shipped", "details": "Verified" }), 1_800_000_000_600),
+        (json!({ "type": "task.kind", "categoryId": "cat-work", "listId": "list-sprint", "taskId": "n1", "id": "n1", "kind": "task" }), 1_800_000_000_700),
+        (json!({ "type": "list.rename", "categoryId": "cat-work", "listId": "list-sprint", "id": "list-sprint", "name": "Sprint 2" }), 1_800_000_000_800),
+        (json!({ "type": "category.rename", "categoryId": "cat-work", "id": "cat-work", "name": "Work Items" }), 1_800_000_000_900),
+    ];
+
+    let mut rs_ws = initial_state(Some(owner));
+    for (action, now_ms) in &steps {
+        rs_ws = noticas_core::model::transition(&rs_ws, action, *now_ms).unwrap();
+    }
+    let js_steps: Vec<Value> = steps
+        .iter()
+        .map(|(a, ms)| json!({ "action": a, "nowMs": ms }))
+        .collect();
+    let js_res = js.call(json!({
+        "op": "transition_sequence",
+        "owner": owner,
+        "steps": js_steps,
+    }));
+    assert_eq!(js_res["valid"], Value::Bool(true));
+    assert!(noticas_core::model::validate_state(&rs_ws));
+    assert_eq!(
+        canonicalize_json(&serde_json::to_value(&rs_ws).unwrap()),
+        canonicalize_json(&js_res["workspace"]),
+        "transition sequence diverged between Rust and JS"
+    );
+
+    // Markdown export parity
+    let rs_md = noticas_core::markdown_export::markdown_files(&rs_ws, |_| String::new());
+    let js_md = js.call(json!({ "op": "markdown_export", "workspace": rs_ws }));
+    let rs_md_val: Vec<Value> = rs_md
+        .iter()
+        .map(|file| json!({ "name": file.name, "text": file.text }))
+        .collect();
+    assert_eq!(
+        canonicalize_json(&Value::Array(rs_md_val)),
+        canonicalize_json(&js_md["files"]),
+        "markdown_files diverged between Rust and JS"
+    );
+
+    // 3-way workspace merge with explicit user choices
+    use noticas_core::workspace_merge::MergeChoice;
+    let base = initial_state(Some(owner));
+    let dev = noticas_core::model::transition(
+        &base,
+        &json!({ "type": "category.rename", "categoryId": base.categories[0].id, "id": base.categories[0].id, "name": "Device Name" }),
+        1_800_000_001_000,
+    ).unwrap();
+    let cld = noticas_core::model::transition(
+        &base,
+        &json!({ "type": "category.rename", "categoryId": base.categories[0].id, "id": base.categories[0].id, "name": "Cloud Name" }),
+        1_800_000_001_500,
+    ).unwrap();
+    let conflict_res = merge_workspace(&base, &dev, &cld, &HashMap::new(), 1_800_000_002_000);
+    let MergeOutcome::Issues(issues) = conflict_res else {
+        panic!("expected conflict on category rename");
+    };
+    let issue_id = issues[0].id.clone();
+    for (rs_choice, js_choice) in [
+        (MergeChoice::Device, json!("device")),
+        (MergeChoice::Cloud, json!("cloud")),
+    ] {
+        let mut rs_choices = HashMap::new();
+        rs_choices.insert(issue_id.clone(), rs_choice);
+        let rs_merged = merge_workspace(&base, &dev, &cld, &rs_choices, 1_800_000_002_000);
+        let MergeOutcome::Merged(rs_out) = rs_merged else {
+            panic!("expected resolved merge");
+        };
+        let js_merged = js.call(json!({
+            "op": "merge_workspace_choices",
+            "base": base,
+            "device": dev,
+            "cloud": cld,
+            "choices": { &issue_id: js_choice },
+            "nowMs": 1_800_000_002_000i64,
+        }));
+        assert!(
+            js_merged.get("workspace").is_some(),
+            "expected merged workspace from JS, got {js_merged}"
+        );
+        assert_eq!(
+            canonicalize_json(&serde_json::to_value(&rs_out).unwrap()),
+            canonicalize_json(&js_merged["workspace"]),
+            "resolved merge diverged for choice {js_choice}"
+        );
+    }
+
+    // 2-way shared list merge (base = None)
+    let dev_sl = noticas_core::shared_list::stamp_shared_list(None, &rs_ws.categories[0].lists[0], &[], 1_800_000_002_000);
+    let cld_sl = noticas_core::shared_list::stamp_shared_list(None, &base.categories[0].lists[0], &[], 1_800_000_002_500);
+    let rs_two = merge_shared_list(None, &dev_sl, &cld_sl, 1_800_000_003_000);
+    let js_two = js.call(json!({
+        "op": "merge_shared_list_two_way",
+        "device": dev_sl,
+        "cloud": cld_sl,
+        "nowMs": 1_800_000_003_000i64,
+    }));
+    assert_eq!(
+        canonicalize_json(&serde_json::to_value(&rs_two.content).unwrap()),
+        canonicalize_json(&js_two["content"]),
+        "2-way shared list merge diverged between Rust and JS"
+    );
+}
+
+#[test]
+fn differential_importers_and_image_backups() {
+    let mut js = JsOracle::spawn();
+
+    // 1. Google Tasks import parity
+    let gtasks_json = serde_json::to_string(&json!({
+        "kind": "tasks#taskLists",
+        "items": [
+            {
+                "title": "Errands",
+                "items": [
+                    {
+                        "id": "p1",
+                        "title": "Buy groceries",
+                        "notes": "Remember reusable bags",
+                        "status": "needsAction",
+                        "position": "00000000000000000001",
+                        "due": "2027-06-15T00:00:00.000Z"
+                    },
+                    {
+                        "id": "c1",
+                        "parent": "p1",
+                        "title": "Milk",
+                        "status": "needsAction",
+                        "position": "00000000000000000001"
+                    },
+                    {
+                        "id": "d1",
+                        "title": "Paid bill",
+                        "status": "completed",
+                        "completed": "2026-12-01T10:00:00.000Z",
+                        "position": "00000000000000000002"
+                    }
+                ]
+            }
+        ]
+    }))
+    .unwrap();
+    let rs_gt = noticas_core::google_tasks::parse_google_tasks(&gtasks_json, 0).unwrap();
+    let rs_gt_val: Value = Value::Array(
+        rs_gt
+            .iter()
+            .map(|l| {
+                json!({
+                    "name": l.name,
+                    "groups": l.groups.iter().map(|g| {
+                        g.iter().map(|t| json!({
+                            "title": t.title,
+                            "details": t.details,
+                            "done": t.done,
+                            "isSubtask": t.parent_id.is_some(),
+                            "reminder": t.reminder,
+                        })).collect::<Vec<_>>()
+                    }).collect::<Vec<_>>(),
+                })
+            })
+            .collect(),
+    );
+    let js_gt = js.call(json!({ "op": "parse_google_tasks", "json": gtasks_json }));
+    assert_eq!(
+        canonicalize_json(&rs_gt_val),
+        canonicalize_json(&js_gt["lists"]),
+        "parse_google_tasks diverged between Rust and JS"
+    );
+
+    // 2. Google Keep import parity (single note JSON & checklist JSON)
+    let keep_note = serde_json::to_string(&json!({
+        "title": "Trip Ideas",
+        "textContent": "Pack sunscreen\nBook train",
+        "isTrashed": false,
+        "isArchived": false,
+        "isPinned": true,
+        "createdTimestampUsec": 1_750_000_000_000_000i64,
+        "userEditedTimestampUsec": 1_750_000_060_000_000i64,
+        "labels": [{ "name": "Travel" }]
+    }))
+    .unwrap();
+    let keep_list = serde_json::to_string(&json!({
+        "title": "Packing",
+        "listContent": [
+            { "text": "Passport", "isChecked": false },
+            { "text": "Charger", "isChecked": true }
+        ],
+        "isTrashed": false,
+        "isArchived": false,
+        "isPinned": false,
+        "createdTimestampUsec": 1_750_000_010_000_000i64,
+        "userEditedTimestampUsec": 1_750_000_020_000_000i64,
+        "labels": [{ "name": "Travel" }]
+    }))
+    .unwrap();
+    let keep_zip = noticas_core::backup::zip_files(
+        &[
+            ("Takeout/Keep/trip.json", keep_note.as_bytes()),
+            ("Takeout/Keep/packing.json", keep_list.as_bytes()),
+        ],
+        1_800_000_000_000,
+    )
+    .unwrap();
+    let rs_keep = noticas_core::google_keep::parse_google_keep_bytes(&keep_zip).unwrap();
+    let rs_keep_val: Value = Value::Array(
+        rs_keep
+            .lists
+            .iter()
+            .map(|l| {
+                json!({
+                    "name": l.name,
+                    "groups": l.groups.iter().map(|g| {
+                        g.iter().map(|item| json!({
+                            "isNote": item.is_note,
+                            "title": item.title,
+                            "details": item.details,
+                            "done": item.done,
+                            "isSubtask": item.parent_id.is_some(),
+                            "created": item.created,
+                            "edited": item.edited,
+                        })).collect::<Vec<_>>()
+                    }).collect::<Vec<_>>(),
+                })
+            })
+            .collect(),
+    );
+    let js_keep = js.call(json!({
+        "op": "parse_google_keep",
+        "notes": [keep_note, keep_list],
+    }));
+    assert_eq!(rs_keep.image_count, js_keep["imageCount"].as_u64().unwrap() as usize);
+    assert_eq!(rs_keep.skipped_attachments, js_keep["skippedAttachments"].as_u64().unwrap() as usize);
+    assert_eq!(
+        canonicalize_json(&rs_keep_val),
+        canonicalize_json(&js_keep["lists"]),
+        "parse_google_keep diverged between Rust and JS"
+    );
+
+    // 3. Bidirectional backup ZIP round-trip with custom image AND shared list
+    let owner_id = "11111111-1111-4111-8111-111111111111";
+    let signing_key = format!("v1.{}", "A".repeat(87));
+    let img_id = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    let img_key = base64url(&*new_workspace_key());
+    let img_bytes = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xd9";
+    let mut ws = initial_state(Some(owner_id));
+    ws.categories[0].lists[0].tasks[0].images = Some(vec![ImageRef {
+        id: img_id.to_string(),
+        key: img_key,
+        width: 16,
+        height: 16,
+    }]);
+    let shared_id = "22222222-2222-4222-8222-222222222222";
+    let shared_list_id = "33333333-3333-4333-8333-333333333333";
+    ws.categories[0].lists.push(noticas_core::model::List {
+        id: shared_list_id.to_string(),
+        name: "Shared Team List".to_string(),
+        shared_id: Some(shared_id.to_string()),
+        shared: Some(json!({ "owner": owner_id, "signingKey": signing_key, "epoch": 1 })),
+        ..Default::default()
+    });
+    let shared_backup = json!([
+        {
+            "id": shared_id,
+            "name": "Shared Team List",
+            "tasks": [{ "id": "st-1", "title": "Shared item", "details": "", "done": false }],
+            "trash": [],
+        }
+    ]);
+
+    // Rust -> JS
+    let rs_arch = create_backup_file(&ws, 1_800_000_000_000, |id| {
+        if id == img_id {
+            Some(img_bytes.to_vec())
+        } else {
+            None
+        }
+    })
+    .unwrap();
+    assert!(rs_arch.zip);
+    assert!(rs_arch.images >= 1);
+    let js_read = js.call(json!({
+        "op": "read_backup_file",
+        "archiveB64": base64url(&rs_arch.bytes),
+    }));
+    assert_eq!(
+        canonicalize_json(&serde_json::to_value(&ws).unwrap()),
+        canonicalize_json(&js_read["workspace"]),
+        "JS read Rust image backup workspace mismatch"
+    );
+    assert_eq!(
+        js_read["images"][img_id].as_str().unwrap(),
+        base64url(img_bytes),
+        "JS read Rust image backup bytes mismatch"
+    );
+
+    // JS -> Rust (with shared list)
+    let js_arch = js.call(json!({
+        "op": "backup_roundtrip_with_image",
+        "workspace": ws,
+        "imageId": img_id,
+        "imageB64": base64url(img_bytes),
+        "shared": shared_backup,
+        "nowMs": 1_800_000_000_000i64,
+    }));
+    assert_eq!(js_arch["zip"], Value::Bool(true));
+    assert!(js_arch["images"].as_u64().unwrap() >= 1);
+    let js_arch_bytes = noticas_core::crypto::from_base64url(js_arch["archiveB64"].as_str().unwrap()).unwrap();
+    let rs_read = read_backup_file(&js_arch_bytes).unwrap();
+    assert_eq!(rs_read.workspace, ws, "Rust read JS image backup workspace mismatch");
+    let rs_img = rs_read.pictures.get(img_id).expect("missing image in Rust backup read");
+    assert_eq!(rs_img.as_slice(), img_bytes, "Rust read JS image backup bytes mismatch");
 }

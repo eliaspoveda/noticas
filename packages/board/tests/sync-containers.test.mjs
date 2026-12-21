@@ -398,3 +398,70 @@ test('a record read from the store is brought up to date before it is used', asy
   await container.load();
   assert.equal(container.content, 'old, upgraded');
 });
+
+test('overlapping check() calls are serialized and coalesce into one follow-up round', async t => {
+  const cloud = cloudRow(['milk']);
+  let active = 0;
+  let maxActive = 0;
+  let headCalls = 0;
+  let releaseFirst;
+  const firstEntered = new Promise(resolve => { releaseFirst = resolve; });
+  let finishFirst;
+  const firstHold = new Promise(resolve => { finishFirst = resolve; });
+  const originalHead = cloud.remote.head;
+  cloud.remote.head = async () => {
+    active += 1;
+    maxActive = Math.max(maxActive, active);
+    headCalls += 1;
+    const call = headCalls;
+    try {
+      if (call === 1) {
+        releaseFirst();
+        await firstHold;
+      }
+      return await originalHead();
+    } finally {
+      active -= 1;
+    }
+  };
+  const { container } = open(t, cloud);
+  const c1 = container.check();
+  await firstEntered;
+  const c2 = container.check();
+  const c3 = container.check();
+  assert.equal(headCalls, 1, 'second and third callers wait while the first round is active');
+  finishFirst();
+  await Promise.all([c1, c2, c3]);
+  assert.equal(maxActive, 1, 'remote.head never runs concurrently');
+  assert.equal(headCalls, 2, 'concurrent callers coalesce into one follow-up round');
+});
+
+test('save() called before load() resolves preserves stored revision, generation, and stamp', async t => {
+  const store = memoryRecordStore();
+  await store.put('list', { content: ['milk'], revision: 'rev-1', generation: 4, pending: null, sent: null }, null);
+  let releaseGet;
+  const getHold = new Promise(resolve => { releaseGet = resolve; });
+  const originalGet = store.get.bind(store);
+  store.get = async id => {
+    await getHold;
+    return originalGet(id);
+  };
+  const container = createContainer({
+    id: 'list', store,
+    remote: { head: async () => null, open: async () => null, save: async () => false },
+    merge: (base, mine, theirs) => ({ content: [...new Set([...theirs, ...mine])] }),
+    online: () => false,
+  });
+  t.after(() => container.stop());
+  const loading = container.load();
+  container.save(['milk', 'eggs']);
+  releaseGet();
+  await loading;
+  assert.equal(await container.flush(), true);
+  const stored = await originalGet('list');
+  assert.equal(stored.record.revision, 'rev-1');
+  assert.equal(stored.record.generation, 4);
+  assert.deepEqual(stored.record.content, ['milk', 'eggs']);
+  assert.ok(stored.record.pending);
+  assert.deepEqual(stored.record.base, { revision: 'rev-1', content: ['milk'] });
+});

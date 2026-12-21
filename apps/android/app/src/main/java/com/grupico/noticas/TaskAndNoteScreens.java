@@ -59,12 +59,6 @@ final class TaskAndNoteScreens {
 
     private static final android.os.Handler imgMainHandler =
             new android.os.Handler(android.os.Looper.getMainLooper());
-    private static final java.util.concurrent.ExecutorService imgDecodePool =
-            java.util.concurrent.Executors.newFixedThreadPool(2, r -> {
-                Thread t = new Thread(r, "noticas-screen-img");
-                t.setDaemon(true);
-                return t;
-            });
 
     interface Host {
         /** While the new-task sheet is open the keyboard lies over the board instead of resizing it. */
@@ -1888,7 +1882,7 @@ final class TaskAndNoteScreens {
                         });
                         return;
                     }
-                    imgDecodePool.execute(() -> {
+                    ImageRepository.runDecode(() -> {
                         Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
                         imgMainHandler.post(() -> {
                             if (d.isShowing() && ref == curArr[0].optJSONObject(curIdx[0])) {
@@ -1922,7 +1916,7 @@ final class TaskAndNoteScreens {
             if (bytes == null || bytes.length == 0 || ref == null) return;
             String id = ref.optString("id", "image");
             String name = "noticas-" + id.substring(0, Math.min(8, id.length())) + ".jpg";
-            imgDecodePool.execute(() -> {
+            ImageRepository.runDecode(() -> {
                 boolean saved = saveImageToPictures(ctx, name, bytes);
                 imgMainHandler.post(() -> android.widget.Toast.makeText(
                         ctx, saved ? "Image saved." : "Couldn’t save image.", android.widget.Toast.LENGTH_SHORT).show());
@@ -2451,7 +2445,7 @@ final class TaskAndNoteScreens {
             tile.addView(iv, new FrameLayout.LayoutParams(size, size));
             host.loadImageAsync(listSharedId, ref, bytes -> {
                 if (bytes != null && bytes.length > 0) {
-                    imgDecodePool.execute(() -> {
+                    ImageRepository.runDecode(() -> {
                         Bitmap bmp = ImageShrinker.decodeSampled(bytes, size);
                         if (bmp == null) return;
                         imgMainHandler.post(() -> {

@@ -89,3 +89,10 @@ test('reminders a push service couldn\'t take for a passing reason are released 
   assert.equal(result.retrying, 3);
   assert.equal(result.failed, 4);
 });
+
+test('claimed reminders are released if loading subscriptions throws', async () => {
+  const store = fakeStore([[reminder('u1', 'r')]], []);
+  store.subscriptions = async () => { throw new Error('db down'); };
+  await assert.rejects(sendDueReminders(store, {}, { now: () => now, send: async () => 201 }), /db down/);
+  assert.deepEqual(store.calls.released, ['r']);
+});

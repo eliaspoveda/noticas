@@ -60,7 +60,7 @@ fn backup_zip_deduplicates_duplicate_image_entries() {
     let zip = create_backup_file(&ws, 1_800_000_000_000, |id| pics.get(id).cloned()).unwrap();
     let restored = read_backup_file(&zip.bytes).unwrap();
     assert_eq!(restored.pictures.get(&img_id), Some(&jpeg));
-    assert!(MAX_IMAGE_BYTES == 1_000_000);
+    assert_eq!(MAX_IMAGE_BYTES, 1_000_000);
 }
 
 #[test]

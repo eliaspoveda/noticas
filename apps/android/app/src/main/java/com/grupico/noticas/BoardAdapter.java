@@ -91,22 +91,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
     private final Set<RecyclerView> activeListRecyclers = new HashSet<>();
     private final RecyclerView.RecycledViewPool sharedRowPool = new RecyclerView.RecycledViewPool();
     private final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
-    private static final java.util.concurrent.ExecutorService decodePool =
-            java.util.concurrent.Executors.newFixedThreadPool(2, r -> {
-                Thread t = new Thread(r, "noticas-img-decode");
-                t.setDaemon(true);
-                return t;
-            });
-    private final LruCache<String, Bitmap> imageCache = new LruCache<String, Bitmap>(
-            Math.max(4 * 1024 * 1024, Math.min(16 * 1024 * 1024, (int) (Runtime.getRuntime().maxMemory() / 12)))) {
-        @Override
-        protected int sizeOf(String key, Bitmap value) {
-            return value == null ? 0 : value.getAllocationByteCount();
-        }
-    };
-
     void clearImageCache() {
-        imageCache.evictAll();
+        ImageRepository.clearBitmaps();
     }
 
     BoardAdapter(ThemePalette palette, UiStyle.Fonts fonts, Listener listener) {
@@ -1962,7 +1948,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
                 final int thumbPx = Math.max(UiStyle.dp(ctx, heightDp), UiStyle.dp(ctx, 160));
                 final String thumbKey = cacheKey + "@" + thumbPx;
-                Bitmap cached = imageCache.get(thumbKey);
+                Bitmap cached = ImageRepository.getBitmap(thumbKey);
                 if (cached != null) {
                     iv.setImageBitmap(cached);
                 } else {
@@ -1970,10 +1956,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     listener.loadImageAsync(listSharedId, ref, bytes -> {
                         if (bytes == null || bytes.length == 0) return;
                         if (!thumbKey.equals(iv.getTag())) return;
-                        decodePool.execute(() -> {
+                        ImageRepository.runDecode(() -> {
                             Bitmap bmp = ImageShrinker.decodeSampled(bytes, thumbPx);
                             if (bmp == null) return;
-                            imageCache.put(thumbKey, bmp);
+                            ImageRepository.putBitmap(thumbKey, bmp);
                             mainHandler.post(() -> {
                                 if (thumbKey.equals(iv.getTag())) iv.setImageBitmap(bmp);
                             });

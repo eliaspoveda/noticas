@@ -188,21 +188,10 @@ export function unwrapDeviceKey({ wrappingKey, wrapped }) {
   return crypto.subtle.unwrapKey('raw', wrapped, wrappingKey, 'AES-KW', 'AES-GCM', true, workspaceKeyUsages);
 }
 
-function keyTransaction(mode, run) {
-  return new Promise((resolve, reject) => {
-    const open = indexedDB.open('noticas-keys', 1);
-    open.onupgradeneeded = () => open.result.createObjectStore('keys');
-    open.onerror = () => reject(open.error);
-    open.onblocked = () => reject(new Error('Key storage is busy.'));
-    open.onsuccess = () => {
-      const db = open.result;
-      const transaction = db.transaction('keys', mode);
-      const request = run(transaction.objectStore('keys'));
-      transaction.onabort = () => { db.close(); reject(transaction.error); };
-      transaction.oncomplete = () => { db.close(); resolve(request.result); };
-    };
-  });
-}
+import { createIdbStore } from './idb.js';
+
+const keyStore = createIdbStore({ database: 'noticas-keys', storeName: 'keys', busyMessage: 'Key storage is busy.', keepOpen: false });
+const keyTransaction = (mode, run) => keyStore.transaction(mode, run);
 
 // Keep the stored ID used by password reset and recovery codes.
 const wrappedDeviceKeyId = owner => `${owner}.pairing`;

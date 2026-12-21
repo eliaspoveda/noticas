@@ -1,5 +1,5 @@
 use crate::auth::*;
-use crate::http::SupabaseClient;
+use noticas_remote::SupabaseClient;
 use crate::runtime::{hold, runtime};
 use crate::store::*;
 use crate::sync::*;
@@ -746,7 +746,7 @@ fn bug26_sign_out_and_account_delete_clear_conflict() {
         issues: None,
         choices: HashMap::new(),
     };
-    crate::conflict::write(&dir, &conflict_val);
+    let _ = crate::conflict::write(&dir, &conflict_val);
     assert!(crate::conflict::read(&dir, acc_id).is_some());
     assert!(
         crate::conflict::read(&dir, "33333333-3333-4333-8333-333333333333").is_none(),
@@ -776,7 +776,7 @@ fn bug26_sign_out_and_account_delete_clear_conflict() {
 
     // Also test account_delete clears conflict state.
     write_account(&dir, &acc).unwrap();
-    crate::conflict::write(&dir, &conflict_val);
+    let _ = crate::conflict::write(&dir, &conflict_val);
     assert!(crate::conflict::read(&dir, acc_id).is_some());
     let del: Value = serde_json::from_str(&share_action_impl(
         &dir_str,
@@ -926,7 +926,7 @@ fn wave4_recovery_add_excludes_shared_categories_and_resolves_conflict_with_fres
         let mut st = read_local_store(&dir).unwrap();
         st.revision = Some("rev-same".into());
         write_local_store(&dir, &st).unwrap();
-        crate::conflict::write(
+        let _ = crate::conflict::write(
             &dir,
             &crate::conflict::Conflict {
                 account_id: owner.into(),

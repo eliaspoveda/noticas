@@ -1,0 +1,579 @@
+* { box-sizing:border-box }
+/* Entrances and cues shared across the app: something fades in, rises into place as it fades in, or blinks its
+   highlight twice to say it opened. */
+@keyframes fade-in { from { opacity:0 } }
+@keyframes rise-in { from { opacity:0; translate:0 6px } }
+@keyframes opened-blink { 0%,50% { background-color:transparent } 25%,75%,100% { background-color:var(--hover-highlight) } }
+body { margin:0 }
+button,input,textarea { font:inherit }
+/* Android's WebView flashes its own tint over whatever is tapped: a button, a Settings switch's label, or a note's card,
+   which opens on a tap anywhere on it. The app shows its own response to a tap, so the tint is off everywhere. */
+:root { -webkit-tap-highlight-color:transparent }
+button {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:var(--space-2);
+  cursor:pointer;
+  border:0;
+  color:inherit;
+  background:none;
+  touch-action:manipulation;
+  transition:background var(--duration-fast),box-shadow var(--duration-fast),color var(--duration-fast)
+}
+:where(button,.theme-option,.theme-card,.settings-toggle) {
+  position:relative; isolation:isolate; --hover-highlight-opacity:0
+}
+button:disabled { cursor:default; opacity:.4 }
+svg { width:20px; height:20px; flex-shrink:0 }
+:where(button,a,input,select,textarea,summary,[tabindex]):focus { outline:none }
+:where(:root:not(.pointer-focus)) :where(button,a,input,select,textarea,summary,[tabindex]):focus-visible {
+  outline:var(--focus-ring);
+  outline-offset:3px
+}
+.subtask-enter-focus:focus-visible { outline:none }
+:where(textarea,input:not([type]),input:is([type="text"],[type="search"],[type="email"],[type="password"])):focus {
+  caret-color:var(--focus)
+}
+button:disabled:focus { outline:none }
+a { color:inherit; text-underline-offset:3px }
+.sr-only,.icon-button>span:not(.overdue-dot) {
+  position:absolute; width:1px; height:1px; padding:0; margin:-1px;
+  overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0
+}
+.skip-link { position:fixed; top:-100px; left:16px; background:var(--surface); padding:var(--space-3); z-index:var(--layer-skip-link) }
+.skip-link:focus { top:12px }
+.app-status {
+  display:flex; align-items:center; overflow:auto;
+  padding:calc(var(--space-6) + env(safe-area-inset-top)) calc(var(--space-6) + env(safe-area-inset-right))
+    calc(var(--space-6) + var(--safe-area-bottom)) calc(var(--space-6) + env(safe-area-inset-left))
+}
+.app-status-content { flex:none; width:min(100%,360px); margin:auto; text-align:center }
+.app-status h1 { margin:0; font-size:clamp(24px,5vw,30px); line-height:1.15; letter-spacing:0 }
+.app-status p { margin:var(--space-3) 0 0; color:var(--muted); font-size:var(--text-lg); line-height:1.5 }
+.app-status .startup-status { margin:0 }
+.app-status-action.primary-button {
+  display:inline-flex; align-items:center; justify-content:center; min-height:var(--control-xl);
+  max-width:100%; margin-top:var(--space-6); border:1px solid transparent;
+  font-weight:600; white-space:normal; text-decoration:none; touch-action:manipulation
+}
+.app-status-action:focus-visible { outline:var(--focus-ring); outline-offset:3px }
+.startup-screen:not(:has(noscript>h1)) .app-status-content {
+  visibility:hidden; animation:show-startup-status 1ms 500ms forwards
+}
+.startup-screen:has(noscript>h1) .startup-status { display:none }
+/* Without scripts, the hosted home and download pages show the copy of themselves the build wrote, in place of the
+   startup screen. With scripts, a noscript holds only text, so this never matches. */
+#app:has(>noscript>.signin-page)>.startup-screen { display:none }
+#app>noscript>.signin-page { min-height:100dvh }
+.landing-no-script { margin:0; color:var(--muted); font-size:var(--text-lg); line-height:1.5 }
+@media(forced-colors:active) {
+  .app-status-action.primary-button { border-color:LinkText }
+  .app-status-action:focus-visible { outline-color:Highlight }
+}
+@keyframes show-startup-status { to { visibility:visible } }
+.signin-page { padding:clamp(var(--space-5),5vw,var(--space-16)); overflow:auto }
+.signin-landing { padding-block-end:calc(var(--space-4) + var(--safe-area-bottom)) }
+.signin-footer {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:0 var(--space-4);
+  flex:none; margin-top:var(--space-4); color:var(--muted); font-size:var(--text-sm)
+}
+.signin-footer a { color:inherit; text-decoration:underline; text-underline-offset:3px }
+.signin-footer .text-button { min-height:var(--control-lg); color:inherit; font-size:inherit; text-decoration:underline; text-underline-offset:3px }
+/* A shade darker than the board, so the sample board stands out from the page. The glow behind it may reach past
+   the page's edge without making the page scroll sideways. */
+/* The scroll bar's room is kept either way, so the header and footer don't shift between a page that scrolls and one
+   that doesn't. */
+.signin-landing { --landing-width:min(100%,480px); background:var(--surface); overflow-x:hidden; scrollbar-gutter:stable }
+.landing-header { display:flex; flex:none; align-items:center; justify-content:space-between; gap:var(--space-4); width:var(--landing-width); margin:0 auto var(--space-6) }
+/* A quiet link for visitors who look in the top corner; the Sign in button beside Create account is the one to spot.
+   Get the app before it is a small outlined button with the download arrow, so the two never read as a pair. */
+.landing-header .landing-sign-in {
+  display:inline-flex; align-items:center; min-height:var(--control-xl); padding-inline:var(--space-4); margin-inline-end:calc(-1 * var(--space-4));
+  color:var(--ink); font-size:var(--text-lg); font-weight:600; text-decoration:none
+}
+.mouse-hover .landing-header .landing-sign-in:hover { color:var(--accent-text) }
+.landing-nav { display:flex; align-items:center; gap:var(--space-2) }
+.landing-header .landing-theme {
+  display:inline-flex; align-items:center; gap:var(--space-1-5); min-height:var(--control-md); padding-inline:var(--space-3);
+  color:var(--muted); font-size:var(--text-md); font-weight:600; white-space:nowrap; text-decoration:none
+}
+.landing-header .landing-theme svg { width:18px; height:18px }
+.mouse-hover .landing-header .landing-theme:hover { color:var(--ink) }
+.landing-header .landing-get-app {
+  display:inline-flex; align-items:center; gap:var(--space-2); min-height:var(--control-md); padding-inline:var(--space-3) var(--space-4);
+  border:1px solid var(--accent); color:var(--accent-text); font-size:var(--text-md); font-weight:600; white-space:nowrap; text-decoration:none
+}
+.landing-header .landing-get-app svg { width:18px; height:18px; stroke-width:2 }
+.mouse-hover .landing-header .landing-get-app:hover { background:var(--accent-tint-strong) }
+/* Phones have no room for both, and their Sign in button beside Create account is already on the first screen. The
+   download page keeps its link to Noticas, which is all its header holds. */
+@media (width <= 600px) {
+  .landing-nav .landing-sign-in { display:none }
+  .landing-header .landing-theme { padding-inline:var(--space-2-5) }
+  .landing-header .landing-theme span { display:none }
+  /* The download page's link keeps its 48px to tap, but takes the 40px of Get the app, so its header is as tall. */
+  .landing-header .landing-sign-in { margin-block:calc(-1 * var(--space-1)); font-size:var(--text-md) }
+}
+@media(forced-colors:active) {
+  .landing-header .landing-get-app,.landing-header .landing-theme { border-color:ButtonText }
+}
+.landing-header a.signin-brand { color:var(--ink); text-decoration:none }
+.landing-header a.signin-brand:focus-visible { outline:var(--focus-ring); outline-offset:4px }
+@media(forced-colors:active) {
+  .landing-header .landing-sign-in { border-color:ButtonText }
+}
+/* The download page: the same header and footer as the landing page, in the same places, over one column with a row
+   per platform. The column is as narrow on every screen: the landing page's wider steps below don't apply to it. */
+.download-page { width:min(100%,560px); margin:0 auto auto; padding-block:var(--space-6) var(--space-10) }
+.download-page h1 { margin:0 0 var(--space-10); font-size:clamp(30px,6vw,44px); line-height:1.1; letter-spacing:0; font-weight:700 }
+.download-page h1:focus { outline:none }
+.download-group+.download-group { margin-top:var(--space-10) }
+.download-group>h2 { margin:0 0 var(--space-3); color:var(--muted); font-size:var(--text-md); font-weight:600; letter-spacing:.06em; text-transform:uppercase }
+.download-platforms { display:grid; margin:0; padding:0; list-style:none; border-top:1px solid var(--line) }
+.download-platform {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--space-3) var(--space-4);
+  min-height:72px; padding-block:var(--space-4); border-bottom:1px solid var(--line)
+}
+.download-platform h3 { display:flex; align-items:center; gap:var(--space-3); margin:0; font-size:var(--text-lg); line-height:1.3; font-weight:600 }
+.download-platform h3 svg { width:24px; height:24px; color:var(--accent-text) }
+.download-actions { display:grid; justify-items:end; gap:var(--space-1-5) }
+.download-action { display:inline-flex; align-items:center; gap:var(--space-2); min-height:var(--control-lg); text-decoration:none }
+.download-actions .primary-button { border-color:var(--primary-fill); background:var(--primary-fill); color:var(--primary-ink) }
+.mouse-hover .download-actions .primary-button:hover { background:var(--primary-fill-pressed) }
+.download-soon,.download-version { color:var(--muted); font-size:var(--text-sm); white-space:nowrap }
+/* Phones put the download under the name, at full width, within reach of a thumb. */
+@media (width <= 600px) {
+  .download-platform:has(.download-action) { display:grid; grid-template-columns:1fr }
+  .download-actions:has(.download-action) { justify-items:stretch }
+  .download-actions .download-action { justify-content:center }
+  .download-actions .download-version { justify-self:center }
+}
+@media(forced-colors:active) {
+  .download-actions .primary-button { border-color:ButtonText }
+}
+.landing-layout { display:grid; gap:var(--space-14); align-items:center; width:var(--landing-width); margin:auto; isolation:isolate }
+.landing-copy { display:grid; gap:var(--space-8); container-type:inline-size }
+.signin-brand { display:flex; align-items:center; gap:var(--space-2-5); margin:0; font-size:var(--text-3xl); line-height:1.1; letter-spacing:0; font-weight:600 }
+.signin-brand img { flex:none; width:36px; height:36px }
+/* On phones the brand steps back, so the headline and the two buttons lead. */
+@media (width <= 600px) {
+  .signin-brand { gap:var(--space-2); font-size:var(--text-xl) }
+  .signin-brand img { width:24px; height:24px }
+}
+/* Two lines, A beautiful▌ board and for tasks and notes., which shrink to keep each on one line: the longer is 20
+   monospace characters, each 0.6em wide. */
+.landing-headline { margin:0; font-size:min(46px,100cqi / 12.4); white-space:nowrap; line-height:1.1; letter-spacing:0; font-weight:700 }
+/* The key word sits on an accent bar, like a selection in the terminal. */
+.landing-headline em {
+  font-style:normal; color:var(--accent-text);
+  background:linear-gradient(transparent 72%,color-mix(in srgb,var(--accent) 26%,transparent) 72% 94%,transparent 94%)
+}
+/* While the word is retyped, the block cursor stands at its end, as on the sample board. */
+.landing-headline-typing em::after {
+  content:''; display:inline-block; width:.55em; height:1em; margin-inline-start:.05em; vertical-align:-.12em;
+  background:var(--accent); animation:landing-caret 1s steps(1) infinite
+}
+.landing-points { display:grid; gap:var(--space-2); margin:var(--space-6) 0 0; padding:0; list-style:none; color:var(--muted); font-size:var(--text-lg); line-height:1.5 }
+.landing-points li { display:grid; grid-template-columns:20px 1fr; gap:var(--space-3) }
+/* The same tick a done task shows. */
+.landing-points svg { width:20px; height:20px; margin-top:2.75px; stroke-width:2.2; color:var(--accent) }
+.landing-points strong { color:var(--accent-text); font-weight:600 }
+.landing-actions:not([hidden]) { display:flex; flex-wrap:wrap; gap:var(--space-3) }
+/* The one filled button in the app: everything else is outlined, so this is where a newcomer's eye lands. */
+.landing-actions .primary-button {
+  display:inline-flex; align-items:center; gap:var(--space-2); min-height:52px; padding-inline:var(--space-7) var(--space-5);
+  border-color:var(--primary-fill); background:var(--primary-fill); color:var(--primary-ink); font-size:var(--text-lg)
+}
+.landing-actions .primary-button svg { width:20px; height:20px; stroke-width:2.2; transition:translate var(--duration-fast) var(--ease) }
+.mouse-hover .landing-actions .primary-button:enabled:hover { background:var(--primary-fill-pressed) }
+.mouse-hover .landing-actions .primary-button:enabled:hover svg { translate:3px 0 }
+/* Sign in sits beside Create account at the same size, so returning visitors find it where the page's eye goes. */
+.landing-actions .secondary-button {
+  min-height:52px; padding-inline:var(--space-7); border-color:var(--field-line); color:var(--ink); font-size:var(--text-lg); font-weight:600
+}
+.mouse-hover .landing-actions .secondary-button:enabled:hover { border-color:var(--ink); background:var(--hover-highlight) }
+.landing-actions :is(.primary-button,.secondary-button):focus-visible { outline:var(--focus-ring); outline-offset:3px }
+/* Phones stack the two buttons at full width, as the Android app does. */
+@media (width <= 600px) {
+  .landing-actions:not([hidden]) { display:grid }
+  .landing-actions .primary-button { justify-content:center; padding-inline:var(--space-5) }
+}
+@media(forced-colors:active) {
+  .landing-actions .primary-button { border-color:ButtonText }
+}
+/* The Android app's first screen: the brand in the middle, and Create account and Sign in at the bottom, full width and
+   within reach of a thumb. */
+.android-landing {
+  display:flex; flex:1 0 auto; flex-direction:column; gap:var(--space-10); width:min(100%,420px); margin-inline:auto;
+  padding-block-start:env(safe-area-inset-top)
+}
+.android-landing-brand { display:flex; flex:1 0 auto; flex-direction:column; align-items:center; justify-content:center; gap:var(--space-3); text-align:center }
+.android-landing-brand img { width:72px; height:72px; margin-block-end:var(--space-2) }
+.android-landing-brand h1 { margin:0; font-size:36px; line-height:1.1; letter-spacing:0; font-weight:700 }
+.android-landing-brand p { margin:0; color:var(--muted); font-size:var(--text-xl); line-height:1.4 }
+.android-landing-brand em { font-style:normal; color:var(--accent-text) }
+.android-landing-actions { display:grid; gap:var(--space-3) }
+.android-landing-actions button { min-height:52px; font-size:var(--text-lg); font-weight:600 }
+.android-landing-actions .primary-button { border-color:var(--primary-fill); background:var(--primary-fill); color:var(--primary-ink) }
+.android-landing-actions .secondary-button { border-color:var(--field-line); color:var(--ink) }
+.android-landing-actions button:focus-visible { outline:var(--focus-ring); outline-offset:3px }
+@media(forced-colors:active) {
+  .android-landing-actions .primary-button { border-color:ButtonText }
+}
+/* Short screens, such as a phone on its side, keep both buttons and the footer on one screen. */
+@media (height <= 480px) {
+  .android-landing { gap:var(--space-5) }
+  .android-landing-brand { gap:var(--space-1-5) }
+  .android-landing-brand img { width:var(--control-xl); height:var(--control-xl); margin-block-end:0 }
+  .android-landing-brand h1 { font-size:var(--text-3xl) }
+  .android-landing-actions button { min-height:var(--control-xl) }
+}
+/* Sign in, Create account and their code screens: a page of their own with one narrow column, the same on every screen
+   size. The column sits in the middle of tall screens, and near the top of phones so the keyboard leaves it in view. */
+.signin-auth { --signin-autofill-background:var(--surface); padding-block:var(--space-6) var(--space-2); background:var(--surface) }
+.signin-column { display:grid; gap:var(--space-10); width:min(100%,360px); margin:auto; padding-block:var(--space-4) }
+@media (width <= 600px) {
+  .signin-auth { padding-block-start:calc(var(--space-4) + env(safe-area-inset-top)) }
+  .signin-column { gap:var(--space-8); margin-block:0 auto; padding-block:0 }
+}
+.signin-home {
+  width:fit-content;
+  min-height:var(--control-lg); margin-inline-start:calc(-1 * var(--space-2)); padding-inline:var(--space-2); color:var(--ink);
+  font-family:inherit; font-size:var(--text-xl); font-weight:600
+}
+.signin-home img { width:24px; height:24px }
+.signin-home:focus-visible { outline:var(--focus-ring); outline-offset:2px }
+.signin-auth h1 { margin:0 0 var(--space-6); font-size:var(--text-3xl); line-height:1.15; letter-spacing:0; font-weight:700 }
+.signin-auth h1:focus { outline:none }
+.signin-auth h1:has(+.signin-hint) { margin-block-end:var(--space-2) }
+.signin-auth h1+.signin-hint { margin:0 0 var(--space-6) }
+/* Each label sits close to its field, and the fields sit apart, so each pair reads as one. */
+.signin-auth .field-label { display:block; margin:0 0 var(--space-2); font-weight:600 }
+.signin-auth .field-label-row { margin:0 0 var(--space-2) }
+.signin-auth .signin-fields :is(input,.password-field,.signin-hint,.preference)~:is(.field-label,.field-label-row,.preference) { margin-top:var(--space-5) }
+/* The password fields sit further from the email, so they read as a group of their own. The spacing looks past what
+   comes between: a password manager puts its button right after the field being filled, and moves it with the focus,
+   which would make the fields jump. */
+.signin-auth .signin-fields input[type="email"]~:is(.field-label,.field-label-row):not(input[type="email"]~:is(.field-label,.field-label-row)~*) {
+  margin-top:var(--space-8)
+}
+.signin-auth .signin-fields .password-field+.signin-hint { margin:var(--space-2) 0 0; font-size:var(--text-sm) }
+.signin-auth .signin-fields>.signin-hint[role="status"]:not(:empty) { margin-top:var(--space-3) }
+/* Like the landing page's Create account, the form's one action is filled, so it reads before the links around it. */
+.signin-auth .signin-form .primary-button {
+  min-height:var(--control-xl); margin-top:var(--space-6); border-color:var(--primary-fill); background:var(--primary-fill); color:var(--primary-ink);
+  font-size:var(--text-lg); font-weight:600
+}
+.mouse-hover .signin-auth .signin-form .primary-button:enabled:hover { background:var(--primary-fill-pressed) }
+.signin-auth .signin-form .primary-button:focus-visible { outline:var(--focus-ring); outline-offset:3px }
+@media(forced-colors:active) {
+  .signin-auth .signin-form .primary-button { border-color:ButtonText }
+}
+.signin-switch { margin:var(--space-6) 0 0; color:var(--muted); text-align:center }
+.signin-switch .text-button {
+  min-height:var(--control-lg); padding-inline:var(--space-1); color:var(--accent-text); font-weight:600; text-decoration:underline; text-underline-offset:3px
+}
+/* The sample board. Wide windows show it beside the text, and medium ones below it. Phones show its corner at a legible
+   size, the first list with the next one peeking in, filling the space under the text (past the fold on short
+   screens), and fading out at the bottom. It is framed in the accent like Omarchy's active window, with a soft glow. */
+/* A picture of the board, not one to use: it ignores the pointer and shows no hover. */
+.landing-demo { position:relative; display:grid; min-width:0; pointer-events:none; user-select:none }
+.landing-demo::before {
+  content:''; position:absolute; z-index:-1; inset:-14% -10%; pointer-events:none;
+  background:radial-gradient(closest-side,color-mix(in srgb,var(--accent) 30%,transparent),transparent);
+  filter:blur(28px)
+}
+/* Play and the sound button sit side by side, centred under the frame, outside the picture: the one part of the demo
+   that takes the pointer. They are an icon and a word each, without a border, so they don't compete with Create
+   account. */
+.landing-demo-controls {
+  display:flex; flex:none; flex-wrap:wrap; justify-content:center; justify-self:center; align-self:center;
+  gap:var(--space-3); margin-block-start:var(--space-4); pointer-events:auto
+}
+.landing-demo-controls button {
+  min-height:var(--control-md); padding:0 var(--space-3); border-color:transparent; background:none; color:var(--muted); font-weight:600
+}
+.landing-demo-controls svg { width:18px; height:18px }
+.mouse-hover .landing-demo-controls button:enabled:hover { color:var(--ink); background:none }
+.landing-demo-controls button:focus-visible { outline:var(--focus-ring); outline-offset:3px }
+/* Phones have little height to spare: the controls sit close under the board. */
+@media (width <= 600px) {
+  .landing-demo-controls { gap:var(--space-1); margin-block-start:var(--space-1) }
+  .landing-demo-controls button { min-height:var(--control-sm); font-size:var(--text-sm) }
+  .landing-demo-controls svg { width:16px; height:16px }
+}
+.landing-shot {
+  --demo-list-width:240px;
+  position:relative; display:flex; height:420px; overflow:hidden;
+  background:var(--paper); border-radius:var(--panel-radius); box-shadow:0 0 0 2px var(--accent)
+}
+/* The desktop board's sidebar: the categories from the top, each its icon and name, the open one on the selection
+   colour, and Search and Settings at the bottom. On phones it keeps only the icons, as when it is collapsed. */
+.landing-demo-sidebar {
+  display:flex; flex:none; flex-direction:column; gap:var(--space-1); width:150px; padding:var(--space-2-5);
+  background:var(--paper); box-shadow:inset -1px 0 var(--panel-line)
+}
+.landing-demo-tabs { display:flex; flex:1; flex-direction:column; gap:var(--space-0-5) }
+.landing-demo-tab,.landing-demo-tool {
+  display:grid; grid-template-columns:20px minmax(0,1fr); align-items:center; column-gap:var(--space-2-5);
+  min-height:var(--control-md); padding-inline:var(--space-2-5); color:var(--ink); font-size:var(--text-md); white-space:nowrap
+}
+.landing-demo-tab svg,.landing-demo-tool svg { width:18px; height:18px; justify-self:center }
+.landing-demo-tab>span,.landing-demo-tool>span { overflow:hidden; text-overflow:ellipsis }
+.landing-demo-tool { color:var(--quiet-text) }
+/* The open category takes the theme's selection colour, and a row a task is held over the hover tint, so it never
+   reads as the open category; once that category opens, its row blinks the tint twice, as on the real board. */
+.landing-demo-tab { transition:background-color var(--duration-fast) ease-out }
+.landing-demo-tab[data-current] { background:var(--selected); font-weight:700 }
+.landing-demo-tab.landing-demo-drop-target { background:var(--hover-highlight) }
+.landing-demo-tab.landing-demo-opened { animation:opened-blink 480ms steps(1,end) forwards; transition:none }
+.landing-demo-board { display:flex; flex:1; align-items:flex-start; gap:var(--space-3-5); min-width:0; padding-inline:var(--space-3-5) }
+/* A list is a header over its cards, which stand apart on the page: Task and Note, the open tasks, the
+   notes, and Completed. */
+.landing-demo-list { position:relative; display:grid; gap:var(--space-2); flex:0 0 var(--demo-list-width) }
+/* A cleared list: the board's band of light crossing its tasks' card and the glow of its edge (.list-cleared .cleared-card). */
+.landing-demo-list.cleared .landing-demo-tasks { position:relative; overflow:hidden; animation:list-cleared-glow 700ms 244ms ease-out both }
+.landing-demo-list.cleared .landing-demo-tasks::after {
+  content:""; position:absolute; inset:0; z-index:2; pointer-events:none;
+  background:linear-gradient(100deg,transparent 30%,color-mix(in srgb,var(--accent) 18%,transparent) 50%,transparent 70%);
+  animation:list-cleared-sweep 210ms 34ms linear both
+}
+.landing-demo-list header { display:flex; align-items:center; justify-content:space-between; min-height:var(--control-lg); padding:var(--space-2) var(--space-1) 0 var(--space-2) }
+.landing-demo-list h3 { margin:0; font-size:16px; font-weight:700 }
+.landing-demo-list header svg { width:18px; height:18px; color:var(--muted); rotate:90deg }
+.landing-demo-list ul { margin:0; padding:0; list-style:none }
+.landing-demo-tasks:empty { display:none }
+.landing-demo-tasks:has(li) { padding-block:var(--space-2); background:var(--surface) }
+.landing-demo-add,.landing-demo-completed { background:var(--surface) }
+.landing-demo-add,.landing-demo-task,.landing-demo-completed {
+  display:grid; grid-template-columns:18px minmax(0,1fr); align-items:center; column-gap:var(--space-3);
+  min-height:36px; padding-inline:var(--space-2); font-size:var(--text-md); text-align:start
+}
+.landing-demo-add { min-height:var(--control-md); margin:0; color:var(--highlight) }
+.landing-demo-add svg { width:18px; height:18px }
+.landing-demo-task { overflow:hidden; transition:background-color var(--duration-quick) ease }
+.landing-demo-task.pressing { background:var(--hover-highlight) }
+/* A Ctrl-clicked task keeps an accent highlight, like the board's selection. */
+.landing-demo-task.selected { background:var(--accent-selected) }
+/* The space a carried task leaves, or will land in, stays empty. */
+.landing-demo-slot>* { visibility:hidden }
+/* The card being carried floats over the frame, lifted on a shadow like the board's drag preview, with the other
+   selected tasks stacked behind it, each keeping an edge so it reads as its own card. */
+.landing-demo-carry { position:absolute; inset:0 auto auto 0; z-index:1; transform-origin:top left }
+.landing-demo-ghost {
+  position:relative; background:linear-gradient(var(--hover-highlight) 0 0),var(--surface); box-shadow:0 16px 35px #0005
+}
+.landing-demo-follower { position:absolute; inset:0; z-index:-1; box-shadow:inset 0 0 0 1px var(--line),0 8px 20px #0004 }
+/* How many tasks the card carries. */
+.landing-demo-count {
+  position:absolute; inset-block:0; inset-inline-end:var(--space-2); margin-block:auto; block-size:1.5em; min-inline-size:1.5em;
+  padding:0 var(--space-1); line-height:1.5em; text-align:center; font-size:var(--text-sm,.75rem); font-weight:700;
+  font-variant-numeric:tabular-nums; background:var(--primary-fill); color:var(--primary-ink)
+}
+.landing-demo-box {
+  display:grid; place-items:center; width:16px; height:16px; margin-inline-start:1px;
+  box-shadow:inset 0 0 0 1.8px var(--task-ink); transition:box-shadow var(--duration-fast)
+}
+.landing-demo-box svg { width:16px; height:16px; stroke-width:2.4; overflow:visible; scale:1.35 }
+.landing-demo-box path { stroke:var(--accent); stroke-dasharray:1; stroke-dashoffset:1 }
+.landing-demo-task.done .landing-demo-box { box-shadow:none }
+.landing-demo-task.done .landing-demo-box path { stroke-dashoffset:0; transition:stroke-dashoffset var(--duration-slow) var(--ease) }
+.landing-demo-title { min-width:0; overflow:hidden; color:var(--task-ink); text-overflow:ellipsis; white-space:nowrap }
+.landing-demo-task.done .landing-demo-title { color:var(--muted); transition:color var(--duration-fast) }
+/* The demo plays the board's task motions (the .task-completing and .task-added rules), on its simpler rows. */
+/* Completing: the box presses and pops as its outline fades; at the 34ms release the tick draws as the ripple and
+   sparks start, and the row glows. */
+.landing-demo-task.completing { animation:completion-glow 540ms ease-out }
+.landing-demo-task.completing .landing-demo-box { position:relative; animation:landing-demo-pop 380ms var(--ease) }
+.landing-demo-task.completing .landing-demo-box path { animation:check-draw var(--duration-medium) 34ms ease-out both }
+.landing-demo-task.completing .landing-demo-box::after {
+  content:""; position:absolute; inset:-1px; border:1px solid var(--task-ink);
+  animation:check-ripple 400ms 34ms var(--ease) both
+}
+.landing-demo-task.completing .landing-demo-box::before {
+  content:""; position:absolute; top:50%; left:50%; width:32px; height:32px; translate:-50% -50%;
+  background:
+    linear-gradient(var(--muted),var(--muted)) 4.4px 8.3px / 2px 2px,
+    linear-gradient(var(--muted),var(--muted)) 21.5px 3.3px / 2.4px 2.4px,
+    linear-gradient(var(--muted),var(--muted)) 27.4px 21px / 1.6px 1.6px;
+  background-repeat:no-repeat;
+  animation:check-sparks 360ms 34ms var(--ease) both
+}
+@keyframes landing-demo-pop {
+  0% { transform:scale(1); box-shadow:inset 0 0 0 1.8px var(--task-ink) }
+  9% { transform:scale(.86); box-shadow:inset 0 0 0 1.8px var(--task-ink) }
+  34% { transform:scale(1.13); box-shadow:inset 0 0 0 1.8px color-mix(in srgb,var(--task-ink) 40%,transparent) }
+  64% { transform:scale(.98); box-shadow:inset 0 0 0 1.8px color-mix(in srgb,var(--task-ink) 15%,transparent) }
+  100% { transform:scale(1); box-shadow:inset 0 0 0 1.8px transparent }
+}
+/* Adding: the row being typed is highlighted like the board's draft; the saved task's box springs and the highlight
+   warms toward the accent, then fades. */
+/* A subtask sits under its parent with its box below the parent's title, as on the board. */
+.landing-demo-subtask { padding-inline-start:calc(var(--space-2) + 30px) }
+.landing-demo-draft { background:var(--hover-highlight) }
+.landing-demo-task.added { animation:landing-demo-added var(--duration-emphasis) ease-out }
+.landing-demo-task.added .landing-demo-box { animation:task-added-pop var(--duration-medium) var(--ease) }
+@keyframes landing-demo-added {
+  0% { background-color:var(--hover-highlight) }
+  20% { background-color:color-mix(in srgb,var(--accent) 14%,var(--hover-highlight)) }
+  100% { background-color:transparent }
+}
+/* The demo's own typing shows a block cursor, as in a terminal. */
+.landing-demo-typing::after { content:''; display:inline-block; width:.6em; height:1.15em; margin-inline-start:1px; vertical-align:-.2em; background:var(--accent); animation:landing-caret 1s steps(1) infinite }
+@keyframes landing-caret { 50% { opacity:0 } }
+/* Each note is a card of its own: its title heavier than the start of its text, which is cut after a
+   few lines. */
+.landing-demo-notes { display:grid; gap:var(--space-2) }
+.landing-demo-note { padding:var(--space-3) var(--space-2); background:var(--surface); color:var(--task-ink); font-size:var(--text-md) }
+.landing-demo-note h4 { margin:0; font-size:inherit; font-weight:600 }
+.landing-demo-note p { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; margin:var(--space-1) 0 0; font-size:var(--text-sm) }
+.landing-demo-completed { min-height:var(--control-md); margin:0; color:var(--muted); transform-origin:left center }
+.landing-demo-completed[hidden] { display:none }
+.landing-demo-completed svg { width:16px; height:16px }
+@media (width <= 600px) {
+  .landing-layout { display:flex; flex:1 0 auto; flex-direction:column; align-items:stretch; justify-content:center; gap:var(--space-8); margin-block:0 }
+  .landing-copy { flex:none }
+  /* Never less than a tab row, a list's header and a few tasks: on a short screen the board runs below the fold,
+     which invites a scroll, instead of shrinking to a faded strip. */
+  .landing-demo { display:flex; flex:1 1 0; flex-direction:column; min-height:340px; max-height:440px }
+  .landing-demo::before { inset:-10% 0 }
+  .landing-shot {
+    flex:1 1 0; min-height:0; height:auto;
+    mask-image:linear-gradient(#000 calc(100% - 96px), transparent)
+  }
+  .landing-demo-sidebar { width:60px }
+  .landing-demo-tab>span,.landing-demo-tool>span { visibility:hidden }
+}
+@media (600px < width <= 960px) {
+  .signin-landing { --landing-width:min(100%,640px) }
+  .landing-layout { gap:var(--space-10) }
+}
+@media (width > 960px) {
+  .signin-landing { --landing-width:min(100%,1160px) }
+  /* The text and the board start a little below the header instead of floating in the middle of a tall window. */
+  .landing-layout { grid-template-columns:minmax(0,500px) minmax(0,1fr); margin:var(--space-8) auto auto }
+  /* The board fills the window's height below the header, leaving room for its controls and the footer, so taller
+     windows show more of each list. 320px is the page's padding, the header, the gap under it, the controls and the
+     footer. A zoomed page counts the window's height in its own, larger pixels. */
+  .landing-shot { height:clamp(420px,100dvh / var(--landing-zoom,1) - 320px,720px) }
+}
+/* Large screens: the page grows up to 1520px, with most of the extra width going to the board, which then shows a third
+   list. The headline grows; the points get larger type. */
+@media (width > 1440px) {
+  .signin-landing { --landing-width:min(100%,1520px) }
+  .landing-layout { grid-template-columns:minmax(0,2fr) minmax(0,3fr); gap:var(--space-16) }
+  .landing-headline { font-size:min(clamp(46px,3.6vw,68px),100cqi / 12.4) }
+  /* The board is drawn at the app's own sizes, with room for wider lists. */
+  .landing-shot { --demo-list-width:280px }
+  .landing-points { max-width:52ch; font-size:var(--text-xl) }
+  .landing-points svg { margin-top:4px }
+}
+/* Very large screens draw the whole page bigger, as a 1920px-wide window would show it, instead of leaving it small in
+   the middle. */
+@media (width > 2200px) { .signin-landing { --landing-zoom:1.25; zoom:var(--landing-zoom) } }
+@media (width > 2800px) { .signin-landing { --landing-zoom:1.5 } }
+.signin-form input:is([type="email"],[type="password"],[type="text"]) { min-height:46px; padding:var(--space-2-5) var(--space-3); border-radius:0; font-size:var(--text-lg) }
+@media(forced-colors:none) {
+  dialog .signin-fields { --signin-autofill-background:var(--panel) }
+  /* The browser's autofill background takes precedence over background-color. */
+  .signin-fields input:is(:autofill,:-webkit-autofill) {
+    box-shadow:inset 0 0 0 100vmax var(--signin-autofill-background,var(--paper));
+    -webkit-text-fill-color:var(--ink)
+  }
+}
+.signin-fields input[aria-invalid="true"] { border-color:var(--danger); box-shadow:inset 0 0 0 1px var(--danger) }
+.password-length.is-met,.password-match.is-met { color:var(--success) }
+.password-length.is-met::before,.password-match.is-met::before { content:"✓ " / "" }
+.password-match.is-wrong { color:var(--danger) }
+.signin-auth .signin-fields .password-field+.password-match:empty { margin:0 }
+.password-field { position:relative }
+/* The text stops short of the eye, even inside forms that set their own padding. */
+.password-field>input:is([type="password"],[type="text"]) { padding-inline-end:var(--space-12) }
+.password-field>input::-ms-reveal { display:none }
+.password-field>.password-toggle {
+  position:absolute; inset-inline-end:2px; inset-block-start:50%; translate:0 -50%;
+  width:var(--control-lg); min-width:var(--control-lg); height:var(--control-lg); min-height:var(--control-lg); padding:0; outline-offset:-3px
+}
+.signin-form .primary-button { width:100%; min-height:var(--control-lg); margin-top:var(--space-5) }
+.signin-error:not(:empty) { margin-top:var(--space-3); line-height:1.5 }
+.signin-hint { margin:var(--space-2) 0; color:var(--muted); line-height:1.5; overflow-wrap:anywhere }
+.signin-hint:empty { margin:0 }
+.signin-auth-actions { display:flex; flex-wrap:wrap; justify-content:space-between; gap:var(--space-1) var(--space-3); margin-top:var(--space-2) }
+.signin-auth-actions button { min-height:var(--control-lg) }
+.signin-fallback { margin-top:var(--space-6); padding-top:var(--space-5); border-top:1px solid var(--line) }
+.signin-fallback-title { margin:0 0 var(--space-1); font-weight:600 }
+.signin-fallback .signin-hint { margin:0 0 var(--space-2) }
+.signin-fallback .text-button { min-height:var(--control-lg); padding-inline:0 }
+.compact-dialog .signin-fields input { min-height:var(--control-lg); font-size:var(--text-lg) }
+.compact-dialog .signin-fields>.signin-hint:first-child { margin:0 0 var(--space-1) }
+.compact-dialog .signin-fields .field-label { margin:0 0 var(--space-2) }
+.compact-dialog .signin-fields :is(input, .password-field, .signin-hint)~:is(.field-label, .field-label-row) { margin-top:var(--space-6) }
+.compact-dialog .signin-fields .password-field+.signin-hint { margin:var(--space-2) 0 0; font-size:var(--text-sm) }
+.field-label-row { display:flex; align-items:baseline; justify-content:space-between; gap:var(--space-3); margin:0 0 var(--space-2) }
+.field-label-row>.field-label { margin:0 }
+/* Keeps a 44px touch target without making the label row taller. */
+.credential-forgot {
+  min-height:var(--control-lg); margin-block:calc(-1 * var(--space-3-5)); padding:0; font-size:var(--text-md); color:var(--muted);
+  text-decoration:underline; text-underline-offset:3px; white-space:nowrap
+}
+.mouse-hover .credential-forgot:hover { color:var(--ink) }
+.delete-account-export { display:inline; padding:0; color:var(--accent-text); text-decoration:underline; text-underline-offset:3px }
+.icon-button { width:var(--control-md); min-width:var(--control-md); height:var(--control-md); border-radius:0; color:var(--muted) }
+.mouse-hover .icon-button:hover:where(:enabled:not([aria-disabled="true"])),
+.mouse-hover [data-action="search.clear-recent"]:enabled:hover {
+  color:var(--ink)
+}
+#app { height:100dvh }
+main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:hidden; outline:none }
+.topbar {
+  min-height:68px; flex-shrink:0;
+  padding-inline:var(--board-gutter);
+  display:flex; align-items:center; gap:var(--space-2);
+  /* The bar is a solid band in the lists' colour, so the app's controls read as one strip above the board. */
+  background:var(--surface)
+}
+.sidebar { display:contents }
+.sync-copy { display:flex; align-items:center; gap:var(--space-2); padding-block:var(--space-2-5); border-bottom:1px solid var(--line) }
+.sync-copy>div { flex:1; min-width:0 }
+.sync-copy small { display:block; margin-top:var(--space-1); color:var(--muted) }
+.sync-copy .text-button { text-decoration:underline }
+/* A recovery copy's actions stay together, and drop below its name where the row is too narrow for both. */
+.sync-recoveries .sync-copy { flex-wrap:wrap }
+.sync-recoveries .sync-copy>div { flex:1 1 9rem }
+.sync-copy-actions { display:flex; gap:var(--space-2); margin-left:auto }
+.sync-change { min-width:0; margin:0; padding:var(--space-2) 0 var(--space-3); border:0; border-bottom:1px solid var(--line) }
+.sync-change legend { max-width:100%; padding:0; overflow-wrap:anywhere; font-weight:600 }
+.sync-change-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-2) }
+.sync-change-options label { display:grid; align-content:start; gap:var(--space-1-5); padding:var(--space-2); border:1px solid var(--line); border-radius:0; cursor:pointer }
+.sync-change-options label:has(:checked) { border-color:currentColor }
+.sync-change :is([type="radio"],textarea) { margin:0 }
+.sync-change-value { max-height:8em; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--muted) }
+.sync-combine { display:flex; gap:var(--space-1-5); align-items:center; min-height:var(--control-lg); cursor:pointer }
+.sync-diff { margin-block:var(--space-2) }
+.sync-diff-heading { margin:0 0 var(--space-1-5); font-size:var(--text-sm); font-weight:600; color:var(--muted) }
+.sync-diff-item { padding:var(--space-2) 0 var(--space-3); border-bottom:1px solid var(--line) }
+.sync-diff-title { margin-bottom:var(--space-1-5); overflow-wrap:anywhere; font-weight:600 }
+.sync-diff-title small { font-weight:400; color:var(--muted) }
+.sync-diff-side { display:grid; align-content:start; gap:var(--space-1); padding:var(--space-2); border:1px solid var(--line) }
+/* Deleting a category that holds shared lists: each list with what can happen to it, each answer saying what it
+   means for the other people on the list. */
+.category-shared { min-width:0; margin:0; padding:var(--space-2) 0 var(--space-3); border:0; border-bottom:1px solid var(--line) }
+.category-shared legend { max-width:100%; padding:0; overflow-wrap:anywhere; font-weight:600 }
+.category-shared legend small { font-weight:400; color:var(--muted) }
+.category-shared>.dialog-description { margin:var(--space-1) 0 0 }
+.category-shared-option { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; column-gap:var(--space-2); padding-block-end:var(--space-1-5); cursor:pointer }
+.category-shared-option [type="radio"] { margin:0 }
+.category-shared-option:has(:disabled) { cursor:default }
+.category-shared-option:has(:disabled) .category-shared-label { color:var(--muted) }
+.category-shared-label { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2); min-height:var(--control-md) }
+.category-shared-option small { grid-column:2; margin-block-start:calc(var(--space-1) * -1); color:var(--muted); overflow-wrap:anywhere }
+.category-shared select {
+  min-width:0; max-width:100%; min-height:var(--control-md); padding:var(--space-1-5) var(--space-2-5); border:0; border-block-end:2px solid transparent;
+  border-radius:0; background:var(--hover); color:var(--ink); font:inherit
+}
+.category-shared select:focus { border-block-end-color:currentColor }
+.category-shared-error { margin:var(--space-1) 0 0 }
+.sync-recoveries { display:grid; gap:var(--space-2) }
+.sync-recoveries h3,.sync-recoveries .dialog-description { margin:0 }
+.sync-recoveries h3 { font-size:var(--text-lg) }

@@ -35,13 +35,9 @@ fn path(dir: &Path, account: &str) -> PathBuf {
     dir.join(format!("recoveries-{account}.json"))
 }
 
-pub fn read(dir: &Path, account: &str) -> Vec<RecoveryCopy> {
-    let mut copies: Vec<RecoveryCopy> = fs::read_to_string(path(dir, account))
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
+fn normalize_copies(copies: &mut [RecoveryCopy]) {
     // TEMPORARY: copies kept when lists were for tasks or for notes (convert_workspace_notes_lists).
-    for copy in &mut copies {
+    for copy in copies {
         if let Some(list) = copy.list.as_mut() {
             noticas_core::model::convert_notes_list(list);
         }
@@ -49,7 +45,22 @@ pub fn read(dir: &Path, account: &str) -> Vec<RecoveryCopy> {
             noticas_core::model::convert_workspace_notes_lists(ws);
         }
     }
-    copies
+}
+
+fn try_read_unlocked(dir: &Path, account: &str) -> Result<Vec<RecoveryCopy>, String> {
+    let text = match fs::read_to_string(path(dir, account)) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.to_string()),
+    };
+    let mut copies: Vec<RecoveryCopy> = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    normalize_copies(&mut copies);
+    Ok(copies)
+}
+
+pub fn read(dir: &Path, account: &str) -> Vec<RecoveryCopy> {
+    let _guard = crate::runtime::hold(&crate::runtime::runtime().recovery_lock);
+    try_read_unlocked(dir, account).unwrap_or_default()
 }
 
 fn write(dir: &Path, account: &str, copies: &[RecoveryCopy]) -> bool {
@@ -63,7 +74,10 @@ fn write(dir: &Path, account: &str, copies: &[RecoveryCopy]) -> bool {
 
 /// Keeps a copy of the list as this device has it. False when it couldn't be written.
 pub fn keep(dir: &Path, account: &str, list: &List, now: i64) -> bool {
-    let mut copies = read(dir, account);
+    let _guard = crate::runtime::hold(&crate::runtime::runtime().recovery_lock);
+    let Ok(mut copies) = try_read_unlocked(dir, account) else {
+        return false;
+    };
     let mut kept = list.clone();
     kept.shared_id = None;
     kept.shared = None;
@@ -83,7 +97,10 @@ pub fn keep(dir: &Path, account: &str, list: &List, now: i64) -> bool {
 /// Keeps a whole workspace, the side of a sync conflict that wasn't kept (sync.js archive). One copy per side and
 /// revision: keeping the same one again changes nothing.
 pub fn keep_workspace(dir: &Path, account: &str, side: &str, revision: &str, ws: &Workspace, now: i64) -> bool {
-    let mut copies = read(dir, account);
+    let _guard = crate::runtime::hold(&crate::runtime::runtime().recovery_lock);
+    let Ok(mut copies) = try_read_unlocked(dir, account) else {
+        return false;
+    };
     let id = format!("{side}.{revision}");
     if copies.iter().any(|c| c.id == id) {
         return true;
@@ -116,7 +133,7 @@ pub fn summaries(dir: &Path, account: &str) -> Vec<Value> {
         return Vec::new();
     };
     let mut copies: Vec<SummaryProbe> = serde_json::from_str(&text).unwrap_or_default();
-    copies.sort_by(|a, b| b.saved_at.cmp(&a.saved_at));
+    copies.sort_by_key(|a| std::cmp::Reverse(a.saved_at));
     copies
         .iter()
         .map(|c| json!({ "id": c.id, "name": c.name, "savedAt": c.saved_at, "side": c.side }))
@@ -128,7 +145,10 @@ pub fn find(dir: &Path, account: &str, id: &str) -> Option<RecoveryCopy> {
 }
 
 pub fn remove(dir: &Path, account: &str, id: &str) -> bool {
-    let mut copies = read(dir, account);
+    let _guard = crate::runtime::hold(&crate::runtime::runtime().recovery_lock);
+    let Ok(mut copies) = try_read_unlocked(dir, account) else {
+        return false;
+    };
     let before = copies.len();
     copies.retain(|c| c.id != id);
     before == copies.len() || write(dir, account, &copies)

@@ -29,7 +29,7 @@ pub fn backup_json_limit(shared_count: usize) -> usize {
 
 pub fn encode_workspace_data(text: &str) -> CoreResult<Vec<u8>> {
     if text.len() > MAX_WORKSPACE_BYTES {
-        return Err(CoreError::WorkspaceLimit(WorkspaceLimitDetail::size()));
+        return Err(CoreError::workspace_limit(WorkspaceLimitDetail::size()));
     }
     Ok(text.as_bytes().to_vec())
 }
@@ -92,8 +92,8 @@ pub fn serialized_backup_len(workspace: &Workspace) -> CoreResult<usize> {
                 // `"list"` (4) -> `"column"` (6)
                 total += 2;
             }
-            "task" => {
-                if entry.list_id.is_some() {
+            "task"
+                if entry.list_id.is_some() => {
                     if entry.extra.contains_key("columnId") {
                         needs_exact_fallback = true;
                         break;
@@ -101,7 +101,6 @@ pub fn serialized_backup_len(workspace: &Workspace) -> CoreResult<usize> {
                     // `"listId"` (6) -> `"columnId"` (8)
                     total += 2;
                 }
-            }
             _ => {}
         }
     }
@@ -161,7 +160,7 @@ pub fn serialize_backup_with_shared(workspace: &Workspace, shared: &[Value]) -> 
     let raw = serde_json::to_string(&Value::Object(envelope))
         .map_err(|_| CoreError::InvalidInput("Failed to serialize backup.".to_string()))?;
     if raw.len() > backup_json_limit(shared.len()) {
-        return Err(CoreError::WorkspaceLimit(WorkspaceLimitDetail::size()));
+        return Err(CoreError::workspace_limit(WorkspaceLimitDetail::size()));
     }
     Ok(raw)
 }
@@ -175,7 +174,7 @@ pub fn parse_backup(raw: &str) -> CoreResult<Workspace> {
 /// is left out. The workspace has its own size limit; the shared lists count only towards the backup's.
 pub fn parse_backup_with_shared(raw: &str) -> CoreResult<(Workspace, Vec<Value>)> {
     if raw.len() > MAX_BACKUP_JSON_INFLATE {
-        return Err(CoreError::WorkspaceLimit(WorkspaceLimitDetail::size()));
+        return Err(CoreError::workspace_limit(WorkspaceLimitDetail::size()));
     }
     let mut parsed: Value =
         serde_json::from_str(raw).map_err(|_| CoreError::InvalidInput("Invalid backup JSON.".to_string()))?;
@@ -211,7 +210,7 @@ pub fn parse_backup_with_shared(raw: &str) -> CoreResult<(Workspace, Vec<Value>)
     }
     let shared = read_shared_backup_lists(shared_val.as_ref());
     if raw.len() > backup_json_limit(shared.len()) {
-        return Err(CoreError::WorkspaceLimit(WorkspaceLimitDetail::size()));
+        return Err(CoreError::workspace_limit(WorkspaceLimitDetail::size()));
     }
     if let Some(ws_ver) = ws_val.get("version").and_then(|v| v.as_u64()) {
         if ws_ver > WORKSPACE_VERSION {
@@ -921,32 +920,6 @@ pub fn read_backup_file(bytes: &[u8]) -> CoreResult<RestoredBackupFile> {
     })
 }
 
-#[cfg(test)]
-mod backup_len_tests {
-    use super::*;
-    use crate::model::{sample_board, transition};
-    use serde_json::json;
-
-    #[test]
-    fn serialized_backup_len_matches_serialize_backup_exactly() {
-        let mut ws = sample_board(Some("me"));
-        assert_eq!(serialized_backup_len(&ws).unwrap(), serialize_backup(&ws).unwrap().len());
-
-        // Exercise task, list, and category trash entries as well
-        let task_id = ws.categories[0].lists[0].tasks[0].id.clone();
-        ws = transition(&ws, &json!({ "type": "task.delete", "id": task_id }), 100).unwrap();
-        assert_eq!(serialized_backup_len(&ws).unwrap(), serialize_backup(&ws).unwrap().len());
-
-        let list_id = ws.categories[0].lists[1].id.clone();
-        ws = transition(&ws, &json!({ "type": "list.delete", "id": list_id }), 200).unwrap();
-        assert_eq!(serialized_backup_len(&ws).unwrap(), serialize_backup(&ws).unwrap().len());
-
-        let cat_id = ws.categories[2].id.clone();
-        ws = transition(&ws, &json!({ "type": "category.delete", "id": cat_id }), 300).unwrap();
-        assert_eq!(serialized_backup_len(&ws).unwrap(), serialize_backup(&ws).unwrap().len());
-    }
-}
-
 // The shared lists in a backup, as `packages/core/src/backup-shared.js` keeps them: beside the person's own
 // workspace, the shared lists the device could read, each with its name, kind, category and items. A restore never
 // changes a shared list: each comes back as a list of the person's own named "… (from backup)", with new IDs,
@@ -1160,4 +1133,30 @@ pub fn with_backup_shared_lists(workspace: Workspace, shared: &[Value], board: &
     }
     stamp_version(&mut next);
     (next, added, skipped)
+}
+
+#[cfg(test)]
+mod backup_len_tests {
+    use super::*;
+    use crate::model::{sample_board, transition};
+    use serde_json::json;
+
+    #[test]
+    fn serialized_backup_len_matches_serialize_backup_exactly() {
+        let mut ws = sample_board(Some("me"));
+        assert_eq!(serialized_backup_len(&ws).unwrap(), serialize_backup(&ws).unwrap().len());
+
+        // Exercise task, list, and category trash entries as well
+        let task_id = ws.categories[0].lists[0].tasks[0].id.clone();
+        ws = transition(&ws, &json!({ "type": "task.delete", "id": task_id }), 100).unwrap();
+        assert_eq!(serialized_backup_len(&ws).unwrap(), serialize_backup(&ws).unwrap().len());
+
+        let list_id = ws.categories[0].lists[1].id.clone();
+        ws = transition(&ws, &json!({ "type": "list.delete", "id": list_id }), 200).unwrap();
+        assert_eq!(serialized_backup_len(&ws).unwrap(), serialize_backup(&ws).unwrap().len());
+
+        let cat_id = ws.categories[2].id.clone();
+        ws = transition(&ws, &json!({ "type": "category.delete", "id": cat_id }), 300).unwrap();
+        assert_eq!(serialized_backup_len(&ws).unwrap(), serialize_backup(&ws).unwrap().len());
+    }
 }

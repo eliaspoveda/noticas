@@ -220,6 +220,7 @@ async function checkSession(id, client) {
 
 function leaveWorkspace() {
   account.closeWorkspace?.();
+  account.hasUnsyncedWork = null;
   account.id = null;
   app.replaceChildren(startupScreen);
   if (!isAndroid) {

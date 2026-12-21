@@ -116,7 +116,7 @@ pub fn encrypt_shared_list(
     let text = serde_json::to_string(value)
         .map_err(|_| CoreError::InvalidInput("Invalid shared list.".to_string()))?;
     if text.len() > MAX_SHARED_LIST_BYTES {
-        return Err(CoreError::WorkspaceLimit(
+        return Err(CoreError::workspace_limit(
             WorkspaceLimitDetail::shared_list_size(Some(list_id.to_string())),
         ));
     }
@@ -146,7 +146,7 @@ pub fn decrypt_shared_list(
         return Err(CoreError::StaleListEpoch);
     }
     if ciphertext.len() > MAX_SHARED_LIST_CIPHERTEXT_BYTES {
-        return Err(CoreError::WorkspaceLimit(
+        return Err(CoreError::workspace_limit(
             WorkspaceLimitDetail::shared_list_size(Some(list_id.to_string())),
         ));
     }
@@ -196,7 +196,7 @@ pub fn encrypt_shared_category(
     let text = serde_json::to_string(content)
         .map_err(|_| CoreError::InvalidInput("Invalid shared category.".to_string()))?;
     if text.len() > MAX_SHARED_CATEGORY_BYTES {
-        return Err(CoreError::WorkspaceLimit(
+        return Err(CoreError::workspace_limit(
             WorkspaceLimitDetail::shared_category_size(),
         ));
     }
@@ -612,7 +612,7 @@ pub fn make_list_handover(
         .ok_or_else(|| CoreError::InvalidInput("Invalid shared list handover.".to_string()))?;
     let mut challenge_bytes = Zeroizing::new([0u8; 32]);
     OsRng.fill_bytes(&mut *challenge_bytes);
-    let challenge_hash = base64url(&Sha256::digest(&*challenge_bytes));
+    let challenge_hash = base64url(&Sha256::digest(*challenge_bytes));
     let expires_at = now_ms.saturating_add(HANDOVER_LIFETIME_MS).max(1);
     let handover = HandoverPayload {
         v: 2,

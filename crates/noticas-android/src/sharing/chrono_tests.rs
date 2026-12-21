@@ -101,7 +101,7 @@ fn copy_task_images_persists_locally_propagates_errors_and_queues_on_quota() {
     std::fs::create_dir_all(&dir).unwrap();
     crate::images::forget(&dir);
 
-    let client = crate::http::SupabaseClient::new(&format!("http://{addr}"), "key");
+    let client = noticas_remote::SupabaseClient::new(&format!("http://{addr}"), "key");
     let mut item: Item = serde_json::from_value(json!({
         "id": "t1", "title": "Photo", "details": "", "done": false
     }))

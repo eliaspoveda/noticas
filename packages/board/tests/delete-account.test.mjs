@@ -54,6 +54,9 @@ test('a sign-in by a code from the mailbox counts, whatever Auth calls it and wh
   for (const method of ['otp', 'magiclink', 'recovery', 'email/signup']) {
     assert.equal(signInProof(token({ amr: [{ method, timestamp: now - 5 }] }), { passwordChangedAt: now - 10 }, now), 'recent', method);
   }
+  for (const method of ['oauth', 'sso', undefined]) {
+    assert.equal(signInProof(token({ amr: [{ method, timestamp: now - 5 }] }), { passwordChangedAt: now - 10 }, now), 'none', String(method));
+  }
 });
 
 test('the recorded time is read as seconds, and an unreadable one is not taken for none', () => {

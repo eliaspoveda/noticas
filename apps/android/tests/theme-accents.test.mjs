@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import { colorThemes } from '../../../packages/board/src/theme.js';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
-const css = read('../../../packages/board/src/styles.css');
+const loadCss = path => read(path).replace(/@import\s+['"]([^'"]+)['"]\s*;/g, (_, rel) => loadCss(new URL(rel, new URL(path, import.meta.url)).href));
+const css = loadCss('../../../packages/board/src/styles.css');
 const overlays = read('../app/src/main/res/values/theme_accents.xml');
 const activity = read('../app/src/main/java/com/grupico/noticas/MainActivity.java');
 const styleName = palette => palette.split('-').map(part => part[0].toUpperCase() + part.slice(1)).join('');

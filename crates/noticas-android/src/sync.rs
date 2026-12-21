@@ -1,13 +1,10 @@
-use crate::auth::{
-    ensure_account_key_pairs, ensure_valid_token, kept_paths, password_email_of,
-    remove_kept_paths, sign_out_impl, valid_token,
-};
-use crate::http::{HttpError, SupabaseClient};
+use crate::auth::{ensure_account_key_pairs, ensure_valid_token, valid_token};
+use noticas_remote::{HttpError, SupabaseClient};
 use crate::runtime::{hold, runtime};
 use crate::store::{
-    begin_long, commit_store, commit_store_if_changed, dir_path, err_json, invalidate_store_cache, load_image_impl,
+    begin_long, commit_store, commit_store_if_changed, dir_path, err_json, load_image_impl,
     local_unreadable, ok_board_response, open_local_impl, read_account, read_for_long,
-    read_local_store_locked, set_sync_trouble, update_account,
+    read_local_store_locked, set_sync_trouble,
     workspace_key_of, write_atomic, write_local_store, AccountState, LocalStore, SyncBase,
     SESSION_ENDED, SYNC_PAUSED,
 };
@@ -15,20 +12,17 @@ use noticas_core::backup::{
     backup_images, create_backup_file_with_shared, own_workspace, shared_lists_for_backup,
 };
 use noticas_core::crypto::{
-    decrypt_workspace_snapshot, derive_account_keys, encrypt_workspace, import_recovery_code,
-    new_recovery_code, normalize_account_email, open_workspace_key, reminder_entry_id,
-    seal_reminder, seal_workspace_key, trusted_stamp,
+    decrypt_workspace_snapshot, encrypt_workspace, seal_reminder, trusted_stamp,
 };
 use noticas_core::model::{initial_state, split_board, stamp_version, List, Workspace};
-use noticas_core::reminders::{now_unix_ms, reminder_moment_ms};
+use noticas_core::reminders::{now_unix_ms, planned_reminders};
+use noticas_remote::local_time::reminder_due_ms;
 use noticas_core::seeded::random_uuid;
 use noticas_core::workspace_merge::{merge_workspace, MergeChoice, MergeOutcome};
 use noticas_remote::{SharedCategoryRow, SharedListRow};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use std::fs;
 use std::path::Path;
-use std::sync::{Mutex, OnceLock};
 
 /// The person's answer to a sync conflict (sync.js resolve and resolveMerge): the version not kept, or both
 /// originals when changes were chosen one by one, stay as recovery copies on this device.
@@ -115,7 +109,7 @@ pub(crate) fn resolve_conflict(dir: &Path, store: &mut LocalStore, acc: Option<&
                 };
                 c.complex = c.issues.is_none() && c.limit.is_none();
                 c.account_id = a.id.clone();
-                crate::conflict::write(dir, &c);
+                let _ = crate::conflict::write(dir, &c);
                 return ok_board_response(dir, store, acc, "conflict");
             }
         }
@@ -125,107 +119,6 @@ pub(crate) fn resolve_conflict(dir: &Path, store: &mut LocalStore, acc: Option<&
         return err_json(&e);
     }
     ok_board_response(dir, store, acc, if store.pending { "pending" } else { "synced" })
-}
-
-#[cfg(unix)]
-#[repr(C)]
-struct LibcTm {
-    tm_sec: std::ffi::c_int,
-    tm_min: std::ffi::c_int,
-    tm_hour: std::ffi::c_int,
-    tm_mday: std::ffi::c_int,
-    tm_mon: std::ffi::c_int,
-    tm_year: std::ffi::c_int,
-    tm_wday: std::ffi::c_int,
-    tm_yday: std::ffi::c_int,
-    tm_isdst: std::ffi::c_int,
-    tm_gmtoff: std::ffi::c_long,
-    tm_zone: *const std::ffi::c_char,
-}
-
-#[cfg(unix)]
-unsafe extern "C" {
-    fn localtime_r(timep: *const std::ffi::c_long, result: *mut LibcTm) -> *mut LibcTm;
-    fn mktime(tm: *mut LibcTm) -> std::ffi::c_long;
-}
-
-/// Converts a UTC epoch millisecond timestamp into a wall-clock-shifted millisecond value
-/// in the device's local timezone (so `epoch_ms_to_ymd_hm` and `next_reminder` operate on local time).
-pub(crate) fn local_wall_clock_ms(utc_ms: i64) -> i64 {
-    #[cfg(unix)]
-    {
-        #[allow(irrefutable_let_patterns)]
-        if let Ok(secs) = std::ffi::c_long::try_from(utc_ms.div_euclid(1000)) {
-            let mut tm = LibcTm {
-                tm_sec: 0, tm_min: 0, tm_hour: 0, tm_mday: 0, tm_mon: 0, tm_year: 0,
-                tm_wday: 0, tm_yday: 0, tm_isdst: 0, tm_gmtoff: 0, tm_zone: std::ptr::null(),
-            };
-            let ptr = unsafe { localtime_r(&secs, &mut tm) };
-            if !ptr.is_null() {
-                return utc_ms + (tm.tm_gmtoff as i64) * 1000;
-            }
-        }
-    }
-    utc_ms
-}
-
-/// Converts a local wall-clock reminder `(YYYY-MM-DD, HH:MM)` into UTC epoch milliseconds
-/// using the device's local timezone rules (including DST), matching JS `new Date(y, m - 1, d, h, min)`.
-pub(crate) fn local_reminder_moment_ms(date: &str, time: Option<&str>) -> Option<i64> {
-    #[cfg(unix)]
-    {
-        let parts: Vec<&str> = date.split('-').collect();
-        if parts.len() != 3 {
-            return None;
-        }
-        let y: i32 = parts[0].parse().ok()?;
-        let m: i32 = parts[1].parse().ok()?;
-        let d: i32 = parts[2].parse().ok()?;
-        let (h, min) = match time {
-            Some(t) if !t.is_empty() => {
-                let tp: Vec<&str> = t.split(':').collect();
-                if tp.len() != 2 {
-                    return None;
-                }
-                (tp[0].parse::<i32>().ok()?, tp[1].parse::<i32>().ok()?)
-            }
-            _ => (9, 0),
-        };
-        let mut tm = LibcTm {
-            tm_sec: 0,
-            tm_min: min,
-            tm_hour: h,
-            tm_mday: d,
-            tm_mon: m - 1,
-            tm_year: y - 1900,
-            tm_wday: 0,
-            tm_yday: 0,
-            tm_isdst: -1,
-            tm_gmtoff: 0,
-            tm_zone: std::ptr::null(),
-        };
-        let secs = unsafe { mktime(&mut tm) } as i64;
-        if secs != -1 {
-            return Some(secs * 1000);
-        }
-    }
-    reminder_moment_ms(date, time)
-}
-
-fn truncate_with_ellipsis(s: &str, max_chars: usize) -> String {
-    let mut chars = s.chars();
-    let mut out = String::new();
-    for _ in 0..max_chars {
-        match chars.next() {
-            Some(c) => out.push(c),
-            None => return out,
-        }
-    }
-    if chars.next().is_some() {
-        out.pop();
-        out.push('…');
-    }
-    out
 }
 
 fn same_workspace_contents(a: &Workspace, b: &Workspace) -> bool {
@@ -238,16 +131,8 @@ type SyncHeads = (
     HashMap<String, SharedListRow>,
 );
 
-static SYNC_HEADS_UNSUPPORTED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-static LAST_CONFIRMED_LISTS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-
 fn fetch_sync_heads(client: &SupabaseClient, token: &str) -> Result<Option<SyncHeads>, HttpError> {
-    let unsupported = SYNC_HEADS_UNSUPPORTED.get_or_init(|| Mutex::new(HashSet::new()));
-    if unsupported
-        .lock()
-        .map(|s| s.contains(&client.base_url))
-        .unwrap_or(false)
-    {
+    if runtime().is_sync_heads_unsupported(&client.base_url) {
         return Ok(None);
     }
     match client.rpc(token, "noticas_sync_heads", &json!({})) {
@@ -275,23 +160,17 @@ fn fetch_sync_heads(client: &SupabaseClient, token: &str) -> Result<Option<SyncH
             Ok(Some((ws_rev, cat_heads, list_heads)))
         }
         Ok(_) => {
-            if let Ok(mut s) = unsupported.lock() {
-                s.insert(client.base_url.clone());
-            }
+            runtime().mark_sync_heads_unsupported(&client.base_url);
             Ok(None)
         }
         Err(HttpError::Status { status: 404, .. }) => {
-            if let Ok(mut s) = unsupported.lock() {
-                s.insert(client.base_url.clone());
-            }
+            runtime().mark_sync_heads_unsupported(&client.base_url);
             Ok(None)
         }
         Err(HttpError::Status { ref body, .. })
             if body.contains("42883") || body.contains("PGRST202") =>
         {
-            if let Ok(mut s) = unsupported.lock() {
-                s.insert(client.base_url.clone());
-            }
+            runtime().mark_sync_heads_unsupported(&client.base_url);
             Ok(None)
         }
         Err(e) => Err(e),
@@ -333,11 +212,7 @@ pub(crate) fn sync_maintenance_impl(storage_dir: &str, supabase_url: &str, pub_k
     if crate::conflict::read(&dir, &acc.id).is_some() {
         return json!({ "ok": true }).to_string();
     }
-    let confirmed_lists = LAST_CONFIRMED_LISTS
-        .get_or_init(|| Mutex::new(HashSet::new()))
-        .lock()
-        .map(|s| s.clone())
-        .unwrap_or_default();
+    let confirmed_lists = runtime().last_confirmed_lists();
     let before_maint = store.clone();
     let mut follow_up_conflict = false;
     run_sync_maintenance(
@@ -529,7 +404,9 @@ fn sync_core(
                     c.choices = prev.choices;
                 }
             }
-            crate::conflict::write(&dir, &c);
+            if let Err(e) = crate::conflict::write(&dir, &c) {
+                set_sync_trouble(Some((format!("Could not save sync review: {e}"), false)));
+            }
             // The shared lists wait for the workspace, as on the web.
             return ok_board_response(&dir, &store, Some(&acc), "conflict");
         }
@@ -561,7 +438,9 @@ fn sync_core(
                 SyncRowError::Conflict(c) => {
                     let mut c = *c;
                     c.account_id = acc.id.clone();
-                    crate::conflict::write(&dir, &c);
+                    if let Err(e) = crate::conflict::write(&dir, &c) {
+                        set_sync_trouble(Some((format!("Could not save sync review: {e}"), false)));
+                    }
                     follow_up_conflict = true;
                 }
                 SyncRowError::Unauthorized => set_sync_trouble(Some((SESSION_ENDED.to_string(), true))),
@@ -570,12 +449,7 @@ fn sync_core(
             }
         }
     }
-    if let Ok(mut guard) = LAST_CONFIRMED_LISTS
-        .get_or_init(|| Mutex::new(HashSet::new()))
-        .lock()
-    {
-        *guard = confirmed_lists.clone();
-    }
+    runtime().set_last_confirmed_lists(confirmed_lists.clone());
 
     let mut committed = true;
     if run_maintenance {
@@ -593,12 +467,22 @@ fn sync_core(
         );
         // Fold in any edits made while pictures were uploading or tidying.
         if hold(&runtime().journal).as_ref().is_some_and(|j| !j.is_empty()) {
-            let _ = commit_store(&dir, &mut store);
+            if let Err(e) = commit_store(&dir, &mut store) {
+                set_sync_trouble(Some((format!("Could not save synced workspace: {e}"), false)));
+                return ok_board_response(&dir, &store, Some(&acc), "error");
+            }
         }
     } else if let Some(ref before) = before_sync {
-        committed = commit_store_if_changed(&dir, &mut store, before).unwrap_or(true);
-    } else {
-        let _ = commit_store(&dir, &mut store);
+        committed = match commit_store_if_changed(&dir, &mut store, before) {
+            Ok(changed) => changed,
+            Err(e) => {
+                set_sync_trouble(Some((format!("Could not save synced workspace: {e}"), false)));
+                return ok_board_response(&dir, &store, Some(&acc), "error");
+            }
+        };
+    } else if let Err(e) = commit_store(&dir, &mut store) {
+        set_sync_trouble(Some((format!("Could not save synced workspace: {e}"), false)));
+        return ok_board_response(&dir, &store, Some(&acc), "error");
     }
     if follow_up_conflict {
         return ok_board_response(&dir, &store, Some(&acc), "conflict");
@@ -650,7 +534,7 @@ fn run_sync_maintenance(
                 SyncRowError::Conflict(c) => {
                     let mut c = *c;
                     c.account_id = acc.id.clone();
-                    crate::conflict::write(dir, &c);
+                    let _ = crate::conflict::write(dir, &c);
                     *follow_up_conflict = true;
                 }
                 SyncRowError::Unauthorized => set_sync_trouble(Some((SESSION_ENDED.to_string(), true))),
@@ -662,42 +546,7 @@ fn run_sync_maintenance(
 
     // 3. Publish reminder schedule RPC, only when it differs from the last one published from here.
     if let Some(ref rev) = store.revision {
-        let mut planned = Vec::new();
-        for cat in &store.workspace.categories {
-            if cat.archived_at.is_some() {
-                continue;
-            }
-            for list in &cat.lists {
-                if list.archived_at.is_some() {
-                    continue;
-                }
-                for task in &list.tasks {
-                    if task.done {
-                        continue;
-                    }
-                    let Some(ref rem) = task.reminder else { continue };
-                    let Some(due) = local_reminder_moment_ms(&rem.date, rem.time.as_deref()) else {
-                        continue;
-                    };
-                    if due <= now {
-                        continue;
-                    }
-                    let tstr = rem.time.as_deref().unwrap_or("");
-                    let eid = reminder_entry_id(&task.id, &rem.date, tstr);
-                    let (title, body) = noticas_core::model::reminder_text(task);
-                    let payload = serde_json::to_vec(&json!({
-                        "title": truncate_with_ellipsis(&title, 120),
-                        "body": truncate_with_ellipsis(&body, 120),
-                        "task": task.id,
-                        "date": rem.date,
-                        "time": tstr,
-                    }))
-                    .unwrap_or_default();
-                    planned.push((due, eid, payload));
-                }
-            }
-        }
-        planned.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        let planned = planned_reminders(&store.workspace, now, reminder_due_ms);
         let fingerprint = {
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -708,10 +557,10 @@ fn run_sync_maintenance(
         if std::fs::read_to_string(&published).ok().as_deref() != Some(fingerprint.as_str()) {
             let entries: Vec<Value> = planned
                 .iter()
-                .filter_map(|(due, eid, payload)| {
-                    seal_reminder(ws_key, &acc.id, eid, *due, payload)
+                .filter_map(|p| {
+                    seal_reminder(ws_key, &acc.id, &p.id, p.due, &p.payload)
                         .ok()
-                        .map(|sealed| json!({ "id": eid, "due": due, "payload": sealed }))
+                        .map(|sealed| json!({ "id": p.id, "due": p.due, "payload": sealed }))
                 })
                 .collect();
             let sent = client.rpc(
@@ -1031,7 +880,19 @@ fn sync_workspace_row_with_rev(
             }
         }
     }
-    Ok(())
+    Err(SyncRowError::ServerDown)
+}
+
+fn is_auth_expired_response(res: &str) -> bool {
+    let Ok(v) = serde_json::from_str::<Value>(res) else {
+        return false;
+    };
+    if v.get("ok").and_then(Value::as_bool) != Some(false) {
+        return false;
+    }
+    v.get("error").and_then(Value::as_str).is_some_and(|msg| {
+        msg.contains("Session expired") || msg.contains("Sign in again") || msg.contains("401")
+    })
 }
 
 pub(crate) fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: &str, action_json: &str) -> String {
@@ -1056,389 +917,19 @@ pub(crate) fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: 
         Err(e) => return err_json(&e),
     };
     let kind = action.get("type").and_then(|v| v.as_str()).unwrap_or("");
-    if kind == "account_recovery_status" {
-        // `known` says the server answered; the board's reminder (recovery-reminder.js) needs to be sure there is none.
-        let found = client.get_recovery_code(&token, &acc.id);
-        let has = found.as_ref().ok().and_then(|f| f.as_ref()).is_some();
-        let created_at = client
-            .get_user(&token)
-            .ok()
-            .and_then(|u| u.get("created_at").and_then(|v| v.as_str()).map(str::to_string))
-            .unwrap_or_default();
-        return json!({ "ok": true, "hasRecoveryCode": has, "known": found.is_ok(), "createdAt": created_at }).to_string();
-    }
-    if kind == "account_set_name" {
-        let raw_name = action.get("name").and_then(|v| v.as_str()).unwrap_or("");
-        let Some(trimmed) = noticas_core::crypto::account_name(raw_name) else {
-            return err_json("Use a name of up to 50 characters, without links, email addresses or phone numbers.");
-        };
-        let current_name = acc
-            .session
-            .get("user")
-            .and_then(|u| u.get("user_metadata"))
-            .and_then(|m| m.get("noticas_name"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        if trimmed != current_name {
-            if let Err(e) = client.update_user(&token, &json!({ "data": { "noticas_name": trimmed } })) {
-                if e.is_unreachable() {
-                    return err_json("Connect to the internet to save your name.");
-                }
-                if matches!(&e, HttpError::Status { status: 429, .. }) {
-                    return err_json("Too many requests. Wait a moment and try again.");
-                }
-                return err_json("Couldn’t save your name. Try again.");
-            }
-            let _ = update_account(&dir, &mut acc, |a| {
-                if let Some(user_obj) = a.session.get_mut("user").and_then(|v| v.as_object_mut()) {
-                    let meta = user_obj.entry("user_metadata").or_insert_with(|| json!({}));
-                    if let Some(m) = meta.as_object_mut() {
-                        m.insert("noticas_name".to_string(), Value::String(trimmed.clone()));
-                    }
-                }
-            });
-        }
-        let store = read_local_store_locked(&dir).unwrap_or_else(|| LocalStore {
-            workspace: initial_state(Some(&acc.id)),
-            revision: None,
-            generation: 0,
-            pending: false,
-            base: None,
-            shared_lists: HashMap::new(),
-            shared_categories: HashMap::new(),
-            stamp: Default::default(),
-        });
-        return ok_board_response(&dir, &store, Some(&acc), "synced");
-    }
-    if kind == "account_change_password" {
-        let current_pw = action.get("currentPassword").and_then(|v| v.as_str()).unwrap_or("");
-        let new_pw = action.get("newPassword").and_then(|v| v.as_str()).unwrap_or("");
-        let n = new_pw.chars().count();
-        if n < 15 {
-            return err_json(&format!("Use at least 15 characters. This one has {n}."));
-        }
-        let pw_email = password_email_of(&acc);
-        let old_derived = derive_account_keys(&pw_email, current_pw);
-        let reauth = match client.sign_in_with_password(&pw_email, &old_derived.credential) {
-            Ok(s) => s,
-            Err(e) => {
-                if e.is_unreachable() {
-                    return err_json("Couldn’t change your password. Check your connection and try again.");
-                }
-                if matches!(&e, HttpError::Status { status: 429, .. }) {
-                    return err_json("Too many requests. Wait a moment and try again.");
-                }
-                return err_json("Incorrect password.");
-            }
-        };
-        let reauth_uid = reauth.get("user").and_then(|u| u.get("id")).and_then(|v| v.as_str());
-        if let Some(rtok) = reauth.get("access_token").and_then(|v| v.as_str()) {
-            let _ = client.sign_out(rtok);
-        }
-        if reauth_uid != Some(acc.id.as_str()) {
-            return err_json("Incorrect password.");
-        }
-        let address = normalize_account_email(&acc.email);
-        let new_derived = derive_account_keys(&address, new_pw);
-        let ctx = format!("noticas.password.v1:{address}");
-        let new_sealed = match seal_workspace_key(&ws_key, &new_derived.wrapping_key, &ctx) {
-            Ok(s) => s,
-            Err(e) => return err_json(&e.to_string()),
-        };
-        if let Err(e) = client.update_user(
-            &token,
-            &json!({
-                "password": new_derived.credential,
-                "current_password": old_derived.credential,
-                "data": { "noticas_password_key": new_sealed, "noticas_password_email": address }
-            }),
-        ) {
-            if matches!(&e, HttpError::Status { status: 429, .. }) {
-                return err_json("Too many requests. Wait a moment and try again.");
-            }
-            let code = e.json_body().and_then(|j| {
-                j.get("error_code").or_else(|| j.get("code")).and_then(|v| v.as_str()).map(str::to_string)
-            });
-            return err_json(match code.as_deref() {
-                Some("current_password_invalid") => "Incorrect password.",
-                Some("same_password") => "Choose a different password from your current one.",
-                Some("weak_password") => "That password is too weak. Choose a stronger one.",
-                Some("session_not_found" | "session_expired") => "Sign in again before changing your password.",
-                _ => "Couldn’t change your password. Check your connection and try again.",
-            });
-        }
-        if let Ok(fresh) = client.sign_in_with_password(&address, &new_derived.credential) {
-            let _ = update_account(&dir, &mut acc, |a| a.session = fresh.clone());
-        }
-        return json!({ "ok": true }).to_string();
-    }
-    // Recovery code: made here and shown first, saved only once the person says they kept it.
-    if kind == "recovery_prepare" {
-        let code = new_recovery_code();
-        let wrap = match import_recovery_code(&code) {
-            Ok(w) => w,
-            Err(_) => return err_json("Couldn’t create a recovery code. Sign in again on this device and try again."),
-        };
-        let ctx = format!("noticas.recovery.v1:{}", acc.id);
-        return match seal_workspace_key(&ws_key, &wrap, &ctx) {
-            Ok(envelope) => json!({ "ok": true, "code": code, "envelope": envelope }).to_string(),
-            Err(_) => err_json("Couldn’t create a recovery code. Sign in again on this device and try again."),
-        };
-    }
-    if kind == "recovery_save" {
-        let envelope = action.get("envelope").and_then(|v| v.as_str()).unwrap_or("");
-        let has_previous = action.get("previous").is_some();
-        if has_previous {
-            let previous = action.get("previous").and_then(|v| v.as_str());
-            return match client.save_recovery_code_cas(&token, &acc.id, envelope, previous) {
-                Ok(true) => json!({ "ok": true }).to_string(),
-                Ok(false) => err_json("Another device changed your recovery code. Close this dialog and create a new one."),
-                Err(_) => err_json("Couldn’t save your recovery code. Check your connection and try again."),
-            };
-        }
-        return match client.save_recovery_code(&token, &acc.id, envelope) {
-            Ok(()) => json!({ "ok": true }).to_string(),
-            Err(HttpError::Status { status: 409, .. }) => {
-                err_json("Another device changed your recovery code. Close this dialog and create a new one.")
-            }
-            Err(_) => err_json("Couldn’t save your recovery code. Check your connection and try again."),
-        };
-    }
-    // Resetting from Settings: the code goes out first, so a failure leaves the person signed in.
-    if kind == "account_reset_password" {
-        let email = normalize_account_email(&acc.email);
-        if let Err(e) = client.auth_post("/auth/v1/recover", &json!({ "email": email })) {
-            let limited = matches!(&e, HttpError::Status { status: 429, .. });
-            return err_json(if limited { "Too many requests. Wait a moment and try again." }
-                else { "Couldn’t change your password. Check your connection and try again." });
-        }
-        let out = sign_out_impl(storage_dir, supabase_url, pub_key);
-        let mut v: Value = serde_json::from_str(&out).unwrap_or_else(|_| json!({ "ok": true, "signedIn": false }));
-        v["pendingCode"] = json!(email);
-        return v.to_string();
-    }
-    // The email change (auth.js requestEmailChange): the sign-in credential and the password envelope come from the
-    // address, so the new one's are made first and saved once both codes are confirmed.
-    if kind == "email_change_request" {
-        let current = normalize_account_email(&acc.email);
-        let next = normalize_account_email(action.get("email").and_then(|v| v.as_str()).unwrap_or(""));
-        let password = action.get("password").and_then(|v| v.as_str()).unwrap_or("");
-        if next == current {
-            return err_json("Enter a different email from your current one.");
-        }
-        let pw_email = password_email_of(&acc);
-        let derived = derive_account_keys(&pw_email, password);
-        let reauth = match client.sign_in_with_password(&pw_email, &derived.credential) {
-            Ok(s) => s,
-            Err(e) => {
-                if e.is_unreachable() {
-                    return err_json("Couldn’t change your email. Check your connection and try again.");
-                }
-                if matches!(&e, HttpError::Status { status: 429, .. }) {
-                    return err_json("Too many requests. Wait a moment and try again.");
-                }
-                return err_json("Incorrect password.");
-            }
-        };
-        let reauth_uid = reauth.get("user").and_then(|u| u.get("id")).and_then(|v| v.as_str());
-        if let Some(rtok) = reauth.get("access_token").and_then(|v| v.as_str()) {
-            let _ = client.sign_out(rtok);
-        }
-        if reauth_uid != Some(acc.id.as_str()) {
-            return err_json("Incorrect password.");
-        }
-        let next_derived = derive_account_keys(&next, password);
-        let sealed = match seal_workspace_key(&ws_key, &next_derived.wrapping_key, &format!("noticas.password.v1:{next}")) {
-            Ok(s) => s,
-            Err(e) => return err_json(&e.to_string()),
-        };
-        if let Err(e) = client.update_user(&token, &json!({ "email": next, "data": { "noticas_password_email": pw_email } })) {
-            let limited = matches!(&e, HttpError::Status { status: 429, .. });
-            return err_json(if limited { "Too many requests. Wait a moment and try again." }
-                else { "Couldn’t change your email. Check your connection and try again." });
-        }
-        return json!({ "ok": true, "pending": {
-            "current": current, "email": next, "currentPassword": derived.credential,
-            "credentials": { "password": next_derived.credential,
-                "data": { "noticas_password_key": sealed, "noticas_password_email": next } },
-            "confirmed": []
-        } }).to_string();
-    }
-    if kind == "email_change_confirm" {
-        let mut pending = action.get("pending").cloned().unwrap_or(Value::Null);
-        let codes = action.get("codes").cloned().unwrap_or(Value::Null);
-        let current = pending.get("current").and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let next = pending.get("email").and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let mut confirmed: Vec<String> = pending.get("confirmed").and_then(|v| v.as_array())
-            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
-        let answer = |pending: &Value, error: Option<&str>| {
-            let mut v = json!({ "ok": error.is_none(), "pending": pending });
-            if let Some(e) = error { v["error"] = json!(e); }
-            v.to_string()
-        };
-        for address in [current.clone(), next.clone()] {
-            if confirmed.contains(&address) { continue; }
-            let code = codes.get(&address).and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-            match client.auth_post("/auth/v1/verify", &json!({ "type": "email_change", "email": address, "token": code })) {
-                Ok(_) => {
-                    confirmed.push(address.clone());
-                    pending["confirmed"] = json!(confirmed);
-                }
-                Err(e) => {
-                    let msg = if matches!(&e, HttpError::Status { status: 429, .. }) { "Too many requests. Wait a moment and try again." }
-                        else if e.is_unreachable() { "Couldn’t change your email. Check your connection and try again." }
-                        else { "This code is incorrect or has expired. Check the code or request a new one." };
-                    return answer(&pending, Some(msg));
-                }
-            }
-        }
-        let user = match client.get_user(&token) {
-            Ok(u) => u,
-            Err(e) if e.is_unreachable() => return answer(&pending, Some("Couldn’t change your email. Check your connection and try again.")),
-            Err(_) => return answer(&pending, Some("Sign in again before changing your email.")),
-        };
-        if user.get("id").and_then(|v| v.as_str()) != Some(acc.id.as_str()) {
-            return answer(&pending, Some("Sign in again before changing your email."));
-        }
-        if user.get("email").and_then(|v| v.as_str()).map(normalize_account_email).as_deref() != Some(next.as_str()) {
-            return answer(&pending, Some("Couldn’t change your email. Check your connection and try again."));
-        }
-        let _ = update_account(&dir, &mut acc, |a| {
-            a.email = next.clone();
-            if let Some(obj) = a.session.as_object_mut() {
-                obj.insert("user".into(), user.clone());
-            }
-        });
-        let mut payload = pending.get("credentials").cloned().unwrap_or(json!({}));
-        payload["current_password"] = pending.get("currentPassword").cloned().unwrap_or(Value::Null);
-        if client.update_user(&token, &payload).is_err() {
-            let mut v: Value = serde_json::from_str(&answer(&pending, Some("Couldn’t change your email. Check your connection and try again."))).unwrap();
-            v["unfinished"] = json!(true);
-            return v.to_string();
-        }
-        let cred = payload.get("password").and_then(|v| v.as_str()).unwrap_or("").to_string();
-        if let Ok(fresh) = client.sign_in_with_password(&next, &cred) {
-            let _ = update_account(&dir, &mut acc, |a| a.session = fresh.clone());
-        }
-        return json!({ "ok": true, "email": next }).to_string();
-    }
-    // The email changed but its sign-in details weren't saved: the password opens the envelope for the old address.
-    if kind == "email_change_finish" {
-        let password = action.get("password").and_then(|v| v.as_str()).unwrap_or("");
-        let user = match client.get_user(&token) {
-            Ok(u) => u,
-            Err(e) if e.is_unreachable() => return err_json("Couldn’t change your email. Check your connection and try again."),
-            Err(_) => return err_json("Sign in again before changing your email."),
-        };
-        if user.get("id").and_then(|v| v.as_str()) != Some(acc.id.as_str()) {
-            return err_json("Sign in again before changing your email.");
-        }
-        let email = user.get("email").and_then(|v| v.as_str()).map(normalize_account_email).unwrap_or_default();
-        let meta = user.get("user_metadata");
-        let previous = meta.and_then(|m| m.get("noticas_password_email")).and_then(|v| v.as_str())
-            .map(normalize_account_email).unwrap_or_else(|| email.clone());
-        if previous == email {
-            if !email.is_empty() && email != acc.email {
-                let _ = update_account(&dir, &mut acc, |a| a.email = email.clone());
-            }
-            return json!({ "ok": true, "email": email }).to_string();
-        }
-        let derived = derive_account_keys(&previous, password);
-        let envelope = meta.and_then(|m| m.get("noticas_password_key")).and_then(|v| v.as_str()).unwrap_or("");
-        let key = match open_workspace_key(envelope, &derived.wrapping_key, &format!("noticas.password.v1:{previous}")) {
-            Ok(k) => k,
-            Err(_) => return err_json("Incorrect password."),
-        };
-        let next_derived = derive_account_keys(&email, password);
-        let sealed = match seal_workspace_key(&key, &next_derived.wrapping_key, &format!("noticas.password.v1:{email}")) {
-            Ok(s) => s,
-            Err(e) => return err_json(&e.to_string()),
-        };
-        if client.update_user(&token, &json!({ "password": next_derived.credential, "current_password": derived.credential,
-            "data": { "noticas_password_key": sealed, "noticas_password_email": email } })).is_err() {
-            return err_json("Couldn’t change your email. Check your connection and try again.");
-        }
-        let fresh = client.sign_in_with_password(&email, &next_derived.credential).ok();
-        let _ = update_account(&dir, &mut acc, |a| {
-            a.email = email.clone();
-            if let Some(ref s) = fresh {
-                a.session = s.clone();
-            }
-        });
-        return json!({ "ok": true, "email": email }).to_string();
-    }
-    // Whether the email changed without its sign-in details (emailChangeUnfinished).
-    if kind == "account_email_status" {
-        let Ok(user) = client.get_user(&token) else { return err_json("offline"); };
-        let email = user.get("email").and_then(|v| v.as_str()).map(normalize_account_email).unwrap_or_default();
-        let meta = user.get("user_metadata");
-        let has_key = meta.and_then(|m| m.get("noticas_password_key")).is_some();
-        let previous = meta.and_then(|m| m.get("noticas_password_email")).and_then(|v| v.as_str())
-            .map(normalize_account_email).unwrap_or_else(|| email.clone());
-        if !email.is_empty() && email != acc.email {
-            let _ = update_account(&dir, &mut acc, |a| a.email = email.clone());
-        }
-        return json!({ "ok": true, "email": email, "unfinished": has_key && previous != email }).to_string();
-    }
-    if kind == "account_delete" {
-        let pw = action.get("password").and_then(|v| v.as_str()).unwrap_or("");
-        let pw_email = password_email_of(&acc);
-        let derived = derive_account_keys(&pw_email, pw);
-        let fresh = match client.sign_in_with_password(&pw_email, &derived.credential) {
-            Ok(s) => s,
-            Err(e) if e.is_unreachable() => return err_json("Couldn’t delete your account. Check your connection and try again."),
-            Err(HttpError::Status { status: 429, .. }) => return err_json("Too many requests. Wait a moment and try again."),
-            Err(_) => return err_json("Incorrect password."),
-        };
-        let fresh_tok = fresh.get("access_token").and_then(|v| v.as_str()).unwrap_or("");
-        let fresh_uid = fresh.get("user").and_then(|u| u.get("id")).and_then(|v| v.as_str());
-        if fresh_tok.is_empty() || fresh_uid != Some(acc.id.as_str()) {
-            if !fresh_tok.is_empty() {
-                let _ = client.sign_out(fresh_tok);
-            }
-            return err_json("Incorrect password.");
-        }
-        match client.invoke_function(fresh_tok, "delete-account", &json!({})) {
-            Ok(resp) if resp.get("deleted").and_then(|v| v.as_bool()) == Some(true) => {
-                let _store = hold(&runtime().store_lock);
-                crate::conflict::clear(&dir, &acc.id);
-                crate::conflict::clear(&dir, "");
-                remove_kept_paths(&kept_paths(&dir, &acc.id));
-                crate::keystore::remove_device_key(&dir, &acc.id);
-                let _ = fs::remove_file(dir.join(format!("recoveries-{}.json", acc.id)));
-                let _ = fs::remove_file(dir.join("account.json"));
-                let _ = fs::remove_file(dir.join("workspace.json"));
-                let _ = fs::remove_file(dir.join("sync_base.json"));
-                invalidate_store_cache(&dir);
-                let _ = fs::remove_file(dir.join("reminders_published"));
-                crate::images::forget(&dir);
-                let _ = fs::remove_dir_all(dir.join("images"));
-                runtime().reset_for_account_exit(&dir);
-                return json!({ "ok": true, "signedIn": false }).to_string();
-            }
-            Ok(_) => {
-                let _ = client.sign_out(fresh_tok);
-                return err_json("Could not delete account. Please try again.");
-            }
-            Err(e) => {
-                let _ = client.sign_out(fresh_tok);
-                if e.is_unreachable() {
-                    return err_json("Couldn’t delete your account. Check your connection and try again.");
-                }
-                if let HttpError::Status { status: 403, .. } = &e {
-                    let code = e.json_body().and_then(|j| {
-                        j.get("code").or_else(|| j.get("error_code")).and_then(|v| v.as_str()).map(str::to_string)
-                    });
-                    if code.as_deref() == Some("password_changed_recently") {
-                        return err_json("You changed your password recently. Wait a moment before deleting your account.");
-                    }
-                }
-                if matches!(&e, HttpError::Status { status: 401 | 403, .. }) {
-                    return err_json("Sign in again before deleting your account.");
-                }
-                return err_json("Could not delete account. Please try again.");
-            }
-        }
+    if let Some(resp) = crate::account_actions::try_handle_account_action(
+        storage_dir,
+        supabase_url,
+        pub_key,
+        &dir,
+        &mut acc,
+        &ws_key,
+        &client,
+        &token,
+        &action,
+        kind,
+    ) {
+        return resp;
     }
     let _ = ensure_account_key_pairs(&dir, &client, &token, &mut acc, &ws_key);
     let _round = begin_long();
@@ -1453,8 +944,8 @@ pub(crate) fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: 
         stamp: Default::default(),
     });
     let mut res = crate::sharing::execute_share_action(&dir, &acc, &ws_key, &client, &token, &mut store, &action);
-    // Retry once with a freshly refreshed token if the session was rejected as expired.
-    if res.contains("Session expired") || res.contains("401") {
+    // Retry once with a freshly refreshed token only when the action returned an auth-expired error.
+    if is_auth_expired_response(&res) {
         if let Ok(fresh_token) = valid_token(&dir, &client, &mut acc, true) {
             let _ = ensure_account_key_pairs(&dir, &client, &fresh_token, &mut acc, &ws_key);
             res = crate::sharing::execute_share_action(&dir, &acc, &ws_key, &client, &fresh_token, &mut store, &action);
@@ -1465,7 +956,9 @@ pub(crate) fn share_action_impl(storage_dir: &str, supabase_url: &str, pub_key: 
         .and_then(|v| v.get("ok").and_then(|b| b.as_bool()))
         .unwrap_or(false);
     if action_ok {
-        let _ = commit_store(&dir, &mut store);
+        if let Err(e) = commit_store(&dir, &mut store) {
+            return err_json(&format!("Could not save changes on this device: {e}"));
+        }
     }
     res
 }
@@ -1608,7 +1101,8 @@ pub(crate) fn image_usage_impl(storage_dir: &str, supabase_url: &str, pub_key: &
             let used = v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(0.0);
             json!({ "ok": true, "used": used.max(0.0) as u64 }).to_string()
         }
-        Err(e) => err_json(&format!("{e:?}")),
+        Err(e) if e.is_unreachable() => err_json("Check your connection and try again."),
+        Err(_) => err_json("Could not check image storage."),
     }
 }
 

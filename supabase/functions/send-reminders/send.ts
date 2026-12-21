@@ -36,39 +36,48 @@ export async function sendDueReminders(store: Store, vapid: VapidKeys,
   const result = { reminders: 0, late: 0, sent: 0, failed: 0, forgotten: 0, retrying: 0 };
   // Released only after this run, so it doesn't claim them again right away.
   const retry = new Set<DueReminder>();
-  while (now() < deadline) {
-    const due = await store.claim(BATCH);
-    const fresh = due.filter(reminder => now() - reminder.due_ms <= LATE_LIMIT_MS);
-    result.reminders += fresh.length;
-    result.late += due.length - fresh.length;
-    if (fresh.length) {
-      const subscriptions = await store.subscriptions([...new Set(fresh.map(reminder => reminder.user_id))]);
-      const byUser = Map.groupBy(subscriptions, subscription => subscription.user_id);
-      const deliveries = fresh.flatMap(reminder => (byUser.get(reminder.user_id) ?? []).map(subscription => ({ reminder, subscription })));
-      const gone = new Set<string>();
-      await inParallel(deliveries, async ({ reminder, subscription }) => {
-        if (gone.has(subscription.endpoint)) return;
-        // Topic lets the push service replace an undelivered copy of the same reminder.
-        const status = await send(subscription, reminderMessage(reminder), vapid,
-          { ttl: 3600, urgency: 'high', topic: reminder.id.slice(0, 32) }).catch(() => 0);
-        if (status >= 200 && status < 300) result.sent++;
-        else if (status === 404 || status === 410) gone.add(subscription.endpoint);
-        else {
-          result.failed++;
-          // Browsers that already got it replace the repeat silently: it has the same tag.
-          if (passing(status)) retry.add(reminder);
+  try {
+    while (now() < deadline) {
+      const due = await store.claim(BATCH);
+      const fresh = due.filter(reminder => now() - reminder.due_ms <= LATE_LIMIT_MS);
+      result.reminders += fresh.length;
+      result.late += due.length - fresh.length;
+      if (fresh.length) {
+        let subscriptions: Subscription[];
+        try {
+          subscriptions = await store.subscriptions([...new Set(fresh.map(reminder => reminder.user_id))]);
+        } catch (error) {
+          for (const reminder of fresh) retry.add(reminder);
+          throw error;
         }
-      });
-      if (gone.size) {
-        await store.forget([...gone]);
-        result.forgotten += gone.size;
+        const byUser = Map.groupBy(subscriptions, subscription => subscription.user_id);
+        const deliveries = fresh.flatMap(reminder => (byUser.get(reminder.user_id) ?? []).map(subscription => ({ reminder, subscription })));
+        const gone = new Set<string>();
+        await inParallel(deliveries, async ({ reminder, subscription }) => {
+          if (gone.has(subscription.endpoint)) return;
+          // Topic lets the push service replace an undelivered copy of the same reminder.
+          const status = await send(subscription, reminderMessage(reminder), vapid,
+            { ttl: 3600, urgency: 'high', topic: reminder.id.slice(0, 32) }).catch(() => 0);
+          if (status >= 200 && status < 300) result.sent++;
+          else if (status === 404 || status === 410) gone.add(subscription.endpoint);
+          else {
+            result.failed++;
+            // Browsers that already got it replace the repeat silently: it has the same tag.
+            if (passing(status)) retry.add(reminder);
+          }
+        });
+        if (gone.size) {
+          await store.forget([...gone]);
+          result.forgotten += gone.size;
+        }
       }
+      if (due.length < BATCH) break;
     }
-    if (due.length < BATCH) break;
-  }
-  if (retry.size) {
-    await store.release([...retry].map(({ user_id, id }) => ({ user_id, id })));
-    result.retrying = retry.size;
+  } finally {
+    if (retry.size) {
+      await store.release([...retry].map(({ user_id, id }) => ({ user_id, id })));
+      result.retrying = retry.size;
+    }
   }
   return result;
 }

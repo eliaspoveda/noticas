@@ -14,6 +14,7 @@ class ZipError extends Error {}
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
+const fatalDecoder = new TextDecoder('utf-8', { fatal: true });
 
 const crcTable = new Uint32Array(256).map((_, n) => {
   let c = n;
@@ -197,7 +198,12 @@ const imageName = /(?:^|\/)images\/([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\.j
  * @returns {Promise<{ workspace: any, shared: any[], pictures: Map<string, () => Promise<Uint8Array<ArrayBuffer>>> }>}
  */
 export async function readBackupFile(bytes) {
-  if (!isZip(bytes)) return { ...parseBackupWithShared(decoder.decode(bytes)), pictures: new Map() };
+  if (!isZip(bytes)) {
+    let text;
+    try { text = fatalDecoder.decode(bytes); }
+    catch { throw new Error('The backup file could not be read.'); }
+    return { ...parseBackupWithShared(text), pictures: new Map() };
+  }
   let files;
   try { files = readZip(bytes); }
   catch { throw new Error('Choose a backup exported from Noticas.'); }
@@ -205,7 +211,7 @@ export async function readBackupFile(bytes) {
   const json = files.filter(file => jsonName.test(file.name)).sort((a, b) => a.name.length - b.name.length)[0];
   if (!json) throw new Error('Choose a backup exported from Noticas.');
   let text;
-  try { text = decoder.decode(await json.read(MAX_BACKUP_JSON_BYTES)); }
+  try { text = fatalDecoder.decode(await json.read(MAX_BACKUP_JSON_BYTES)); }
   catch { throw new Error('The backup file could not be read.'); }
   const { workspace, shared } = parseBackupWithShared(text);
   const referenced = backupImages(workspace, shared);

@@ -6,7 +6,7 @@ use super::{
     format_share_http_error, list_pin, sync_and_return_board, ShareCtx, MAX_CATEGORIES,
     MAX_LISTS_PER_CATEGORY,
 };
-use crate::http::SupabaseClient;
+use noticas_remote::SupabaseClient;
 use crate::{err_json, LocalStore};
 use noticas_core::crypto::is_account_public_key;
 use noticas_core::model::{is_shared_category, Category, List};
@@ -71,7 +71,6 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
 
     let mut list_offers: Vec<Value> = Vec::new();
     let mut granted_lists: HashSet<String> = HashSet::new();
-    let adopted_any = false;
 
     if let Some(grants) = client
         .rest_get(
@@ -423,11 +422,6 @@ pub(super) fn handle_offers(ctx: &ShareCtx<'_>, store: &mut LocalStore) -> Strin
                 "waiting": inv.get("accepted_by").and_then(|v| v.as_str()) == Some(acc.id.as_str()),
             }));
         }
-    }
-
-    if adopted_any {
-        store.pending = true;
-        let _ = sync_and_return_board(&ctx.session(), store, &[]);
     }
 
     json!({

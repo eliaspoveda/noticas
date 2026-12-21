@@ -1,6 +1,6 @@
+mod account_actions;
 mod auth;
 mod conflict;
-mod http;
 mod images;
 pub mod jni;
 pub mod jni_abi;

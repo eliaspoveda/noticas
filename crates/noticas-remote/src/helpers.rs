@@ -302,3 +302,12 @@ pub fn open_member_category_grant(
     }
     Some(opened)
 }
+
+/// Best-effort revocation of a Supabase session's access token.
+pub fn revoke_session(client: &SupabaseClient, session: &Value) {
+    if let Some(tok) = session.get("access_token").and_then(|v| v.as_str()) {
+        if !tok.is_empty() {
+            let _ = client.sign_out(tok);
+        }
+    }
+}

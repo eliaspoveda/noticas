@@ -1,10 +1,15 @@
 use crate::store::{AccountState, FileStamp, LocalStore, ThemePrefs};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use zeroize::Zeroizing;
+
+type StoreCacheMap = HashMap<PathBuf, (FileStamp, Arc<LocalStore>)>;
+type ThemeCacheMap = HashMap<PathBuf, (Option<FileStamp>, ThemePrefs)>;
+type AccountCacheMap = HashMap<PathBuf, (Option<FileStamp>, Option<AccountState>)>;
+type CachedWorkspaceKey = (String, String, Zeroizing<[u8; 32]>);
 
 /// Consolidated process-global synchronization and runtime state for the Android JNI bridge.
 ///
@@ -14,6 +19,8 @@ use zeroize::Zeroizing;
 pub struct RuntimeState {
     // From lib.rs (account / atomic file writes)
     pub(crate) account_lock: Mutex<()>,
+    pub(crate) refresh_lock: Mutex<()>,
+    pub(crate) recovery_lock: Mutex<()>,
     pub(crate) next_atomic_tmp: AtomicU64,
 
     // From lib.rs (local readability & sync status notices)
@@ -26,17 +33,19 @@ pub struct RuntimeState {
     pub(crate) long_gate: Mutex<()>,
     pub(crate) journal: Mutex<Option<Vec<(Value, i64)>>>,
     pub(crate) store_stamp: AtomicU64,
-    pub(crate) store_cache: Mutex<Option<HashMap<PathBuf, (FileStamp, Arc<LocalStore>)>>>,
+    pub(crate) store_cache: Mutex<Option<StoreCacheMap>>,
     pub(crate) canonical_dirs: Mutex<Option<HashMap<PathBuf, PathBuf>>>,
-    pub(crate) theme_cache: Mutex<Option<HashMap<PathBuf, (Option<FileStamp>, ThemePrefs)>>>,
-    pub(crate) account_cache: Mutex<Option<HashMap<PathBuf, (Option<FileStamp>, Option<AccountState>)>>>,
+    pub(crate) theme_cache: Mutex<Option<ThemeCacheMap>>,
+    pub(crate) account_cache: Mutex<Option<AccountCacheMap>>,
     pub(crate) synced_base_rev: Mutex<Option<HashMap<PathBuf, String>>>,
-    pub(crate) workspace_key_cache: Mutex<Option<(String, String, Zeroizing<[u8; 32]>)>>,
+    pub(crate) workspace_key_cache: Mutex<Option<CachedWorkspaceKey>>,
     pub(crate) last_maintenance_rev: Mutex<Option<HashMap<PathBuf, String>>>,
 
     // From sharing/ (board notices & background job throttling)
     gone_notices: Mutex<Vec<Value>>,
     last_rotation: Mutex<Option<HashMap<String, i64>>>,
+    sync_heads_unsupported: Mutex<Option<HashSet<String>>>,
+    last_confirmed_lists: Mutex<Option<HashSet<String>>>,
 
     // From images.rs (storage full notifications & upload queue lock)
     pub(crate) told_full: AtomicBool,
@@ -48,6 +57,8 @@ impl RuntimeState {
     pub const fn new() -> Self {
         Self {
             account_lock: Mutex::new(()),
+            refresh_lock: Mutex::new(()),
+            recovery_lock: Mutex::new(()),
             next_atomic_tmp: AtomicU64::new(0),
             local_unreadable: Mutex::new(None),
             sync_trouble: Mutex::new(None),
@@ -65,6 +76,8 @@ impl RuntimeState {
             last_maintenance_rev: Mutex::new(None),
             gone_notices: Mutex::new(Vec::new()),
             last_rotation: Mutex::new(None),
+            sync_heads_unsupported: Mutex::new(None),
+            last_confirmed_lists: Mutex::new(None),
             told_full: AtomicBool::new(false),
             told_shared_full: AtomicBool::new(false),
             queue_lock: Mutex::new(()),
@@ -142,6 +155,26 @@ impl RuntimeState {
         true
     }
 
+    pub(crate) fn is_sync_heads_unsupported(&self, base_url: &str) -> bool {
+        hold(&self.sync_heads_unsupported)
+            .as_ref()
+            .is_some_and(|s| s.contains(base_url))
+    }
+
+    pub(crate) fn mark_sync_heads_unsupported(&self, base_url: &str) {
+        hold(&self.sync_heads_unsupported)
+            .get_or_insert_with(HashSet::new)
+            .insert(base_url.to_string());
+    }
+
+    pub(crate) fn set_last_confirmed_lists(&self, lists: HashSet<String>) {
+        *hold(&self.last_confirmed_lists) = Some(lists);
+    }
+
+    pub(crate) fn last_confirmed_lists(&self) -> HashSet<String> {
+        hold(&self.last_confirmed_lists).clone().unwrap_or_default()
+    }
+
     pub(crate) fn reset_for_account_exit(&self, dir: &std::path::Path) {
         self.set_local_unreadable(None);
         self.set_sync_trouble(None);
@@ -158,6 +191,8 @@ impl RuntimeState {
             map.remove(dir);
         }
         *hold(&self.workspace_key_cache) = None;
+        *hold(&self.sync_heads_unsupported) = None;
+        *hold(&self.last_confirmed_lists) = None;
         noticas_core::crypto::reset_trusted_time();
     }
 

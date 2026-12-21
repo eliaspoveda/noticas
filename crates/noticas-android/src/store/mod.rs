@@ -1,11 +1,20 @@
+mod board_response;
+mod import_export;
+
+pub(crate) use board_response::{
+    err_json, ok_board_response,
+};
+use board_response::{ok_board_response_with_theme, ok_meta_response, ok_meta_response_with_theme};
+pub(crate) use import_export::{
+    backup_summary_impl, import_backup_impl, import_google_keep_impl, import_google_tasks_impl,
+    import_google_tasks_with_tz_impl, plan_google_keep_impl, plan_google_tasks_impl,
+};
+
 use crate::auth::ensure_valid_token;
-use crate::http::SupabaseClient;
+use noticas_remote::SupabaseClient;
 use crate::runtime::{hold, runtime};
 use crate::sync::resolve_conflict;
-use noticas_core::backup::{
-    backup_images, read_backup_file, restored_workspace,
-    with_backup_shared_lists, RestoredBackupFile,
-};
+use noticas_core::backup::restored_workspace;
 use noticas_core::crypto::{
     base64url, decrypt_image, encrypt_image, from_base64url, new_workspace_key, trusted_stamp,
 };
@@ -138,6 +147,19 @@ fn write_atomic_opts(path: &Path, bytes: &[u8], fsync_file: bool) -> Result<(), 
     if let Err(e) = fs::rename(&tmp, path) {
         let _ = fs::remove_file(&tmp);
         return Err(e.to_string());
+    }
+    #[cfg(unix)]
+    if fsync_file {
+        if let Some(parent) = path.parent() {
+            let dir_path = if parent.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                parent
+            };
+            if let Ok(dir) = fs::File::open(dir_path) {
+                let _ = dir.sync_all();
+            }
+        }
     }
     Ok(())
 }
@@ -774,80 +796,59 @@ pub(crate) fn read_local_store_arc(dir: &Path) -> Option<Arc<LocalStore>> {
     }
 }
 
+fn write_local_store_disk(dir: &Path, store: &LocalStore, fsync_file: bool) -> Result<(PathBuf, PathBuf), String> {
+    if let Some(why) = local_unreadable() {
+        return Err(why.to_string());
+    }
+    let ws_path = dir.join("workspace.json");
+    let key = canonical_dir(dir);
+    let hint = {
+        let guard = hold(&runtime().store_cache);
+        guard
+            .as_ref()
+            .and_then(|m| m.get(&key))
+            .map(|(st, _)| st.len as usize + 512)
+            .unwrap_or(4096)
+    };
+    sync_base_file(dir, &key, store.base.as_ref())?;
+    let mut buf = Vec::with_capacity(hint);
+    let disk = DiskLocalStore {
+        workspace: &store.workspace,
+        revision: &store.revision,
+        generation: store.generation,
+        pending: store.pending,
+        shared_lists: &store.shared_lists,
+        shared_categories: &store.shared_categories,
+    };
+    serde_json::to_writer(&mut buf, &disk).map_err(|e| e.to_string())?;
+    write_atomic_opts(&ws_path, &buf, fsync_file)?;
+    store.stamp.set(runtime().store_stamp.fetch_add(1, Ordering::SeqCst) + 1);
+    let final_key = canonical_dir(dir);
+    Ok((ws_path, final_key))
+}
+
+fn cache_saved_store(ws_path: &Path, final_key: PathBuf, arc: Arc<LocalStore>) {
+    if let Ok(meta) = fs::metadata(ws_path) {
+        put_cached_store_arc(final_key, FileStamp::from_meta(&meta), arc);
+    } else {
+        invalidate_store_cache_key(&final_key);
+    }
+}
+
 pub(crate) fn write_local_store(dir: &Path, store: &LocalStore) -> Result<(), String> {
     write_local_store_with_durability(dir, store, true)
 }
 
 fn write_local_store_with_durability(dir: &Path, store: &LocalStore, fsync_file: bool) -> Result<(), String> {
-    if let Some(why) = local_unreadable() {
-        return Err(why.to_string());
-    }
-    let ws_path = dir.join("workspace.json");
-    let key = canonical_dir(dir);
-    let hint = {
-        let guard = hold(&runtime().store_cache);
-        guard
-            .as_ref()
-            .and_then(|m| m.get(&key))
-            .map(|(st, _)| st.len as usize + 512)
-            .unwrap_or(4096)
-    };
-    sync_base_file(dir, &key, store.base.as_ref())?;
-    let mut buf = Vec::with_capacity(hint);
-    let disk = DiskLocalStore {
-        workspace: &store.workspace,
-        revision: &store.revision,
-        generation: store.generation,
-        pending: store.pending,
-        shared_lists: &store.shared_lists,
-        shared_categories: &store.shared_categories,
-    };
-    serde_json::to_writer(&mut buf, &disk).map_err(|e| e.to_string())?;
-    write_atomic_opts(&ws_path, &buf, fsync_file)?;
-    store.stamp.set(runtime().store_stamp.fetch_add(1, Ordering::SeqCst) + 1);
-    let final_key = canonical_dir(dir);
-    if let Ok(meta) = fs::metadata(&ws_path) {
-        put_cached_store_arc(final_key, FileStamp::from_meta(&meta), Arc::new(store.clone()));
-    } else {
-        invalidate_store_cache_key(&final_key);
-    }
+    let (ws_path, final_key) = write_local_store_disk(dir, store, fsync_file)?;
+    cache_saved_store(&ws_path, final_key, Arc::new(store.clone()));
     Ok(())
 }
 
 fn write_local_store_owned(dir: &Path, store: LocalStore, fsync_file: bool) -> Result<Arc<LocalStore>, String> {
-    if let Some(why) = local_unreadable() {
-        return Err(why.to_string());
-    }
-    let ws_path = dir.join("workspace.json");
-    let key = canonical_dir(dir);
-    let hint = {
-        let guard = hold(&runtime().store_cache);
-        guard
-            .as_ref()
-            .and_then(|m| m.get(&key))
-            .map(|(st, _)| st.len as usize + 512)
-            .unwrap_or(4096)
-    };
-    sync_base_file(dir, &key, store.base.as_ref())?;
-    let mut buf = Vec::with_capacity(hint);
-    let disk = DiskLocalStore {
-        workspace: &store.workspace,
-        revision: &store.revision,
-        generation: store.generation,
-        pending: store.pending,
-        shared_lists: &store.shared_lists,
-        shared_categories: &store.shared_categories,
-    };
-    serde_json::to_writer(&mut buf, &disk).map_err(|e| e.to_string())?;
-    write_atomic_opts(&ws_path, &buf, fsync_file)?;
-    store.stamp.set(runtime().store_stamp.fetch_add(1, Ordering::SeqCst) + 1);
+    let (ws_path, final_key) = write_local_store_disk(dir, &store, fsync_file)?;
     let arc = Arc::new(store);
-    let final_key = canonical_dir(dir);
-    if let Ok(meta) = fs::metadata(&ws_path) {
-        put_cached_store_arc(final_key, FileStamp::from_meta(&meta), Arc::clone(&arc));
-    } else {
-        invalidate_store_cache_key(&final_key);
-    }
+    cache_saved_store(&ws_path, final_key, Arc::clone(&arc));
     Ok(arc)
 }
 
@@ -870,227 +871,6 @@ pub(crate) fn workspace_key_of(acc: &AccountState) -> Result<Zeroizing<[u8; 32]>
     Ok(Zeroizing::new(arr))
 }
 
-#[derive(Serialize)]
-struct PendingReminderItem<'a> {
-    id: &'a str,
-    title: String,
-    details: String,
-    date: &'a str,
-    time: &'a str,
-}
-
-#[derive(Serialize)]
-struct ShareTargetItem<'a> {
-    id: &'a str,
-    label: &'a str,
-    #[serde(rename = "longLabel")]
-    long_label: String,
-}
-
-#[derive(Serialize)]
-struct BoardResponse<'a> {
-    ok: bool,
-    #[serde(rename = "signedIn")]
-    signed_in: bool,
-    email: &'a str,
-    #[serde(rename = "accountName")]
-    account_name: &'a str,
-    #[serde(rename = "accountId")]
-    account_id: &'a str,
-    #[serde(rename = "hasPendingSync")]
-    has_pending_sync: bool,
-    stamp: u64,
-    #[serde(rename = "syncStatus")]
-    sync_status: &'a str,
-    #[serde(rename = "syncError")]
-    sync_error: String,
-    #[serde(rename = "sessionEnded")]
-    session_ended: bool,
-    board: &'a Workspace,
-    theme: ThemePrefs,
-    #[serde(rename = "pendingReminders")]
-    pending_reminders: Vec<PendingReminderItem<'a>>,
-    #[serde(rename = "shareTargets")]
-    share_targets: Vec<ShareTargetItem<'a>>,
-    notices: Vec<Value>,
-    recoveries: Vec<Value>,
-    conflict: Value,
-}
-
-fn pending_reminders_list(ws: &Workspace) -> Vec<PendingReminderItem<'_>> {
-    let mut out = Vec::new();
-    // An archived category's or list's reminders wait until it is unarchived (reminders.js pendingReminders).
-    for cat in ws.categories.iter().filter(|c| c.archived_at.is_none()) {
-        for list in cat.lists.iter().filter(|l| l.archived_at.is_none()) {
-            for task in &list.tasks {
-                if task.done {
-                    continue;
-                }
-                let Some(ref rem) = task.reminder else { continue };
-                let (title, details) = noticas_core::model::reminder_text(task);
-                out.push(PendingReminderItem {
-                    id: &task.id,
-                    title,
-                    details,
-                    date: &rem.date,
-                    time: rem.time.as_deref().unwrap_or(""),
-                });
-            }
-        }
-    }
-    out
-}
-
-fn share_targets_list(ws: &Workspace) -> Vec<ShareTargetItem<'_>> {
-    let mut out = Vec::new();
-    for cat in &ws.categories {
-        for list in &cat.lists {
-            if list.unavailable.is_some() {
-                continue;
-            }
-            out.push(ShareTargetItem {
-                id: &list.id,
-                label: &list.name,
-                long_label: format!("{} ({})", list.name, cat.name),
-            });
-        }
-    }
-    out
-}
-
-fn ok_board_response_with_theme(
-    dir: &Path,
-    store: &LocalStore,
-    acc: Option<&AccountState>,
-    sync_status: &str,
-    theme: ThemePrefs,
-) -> String {
-    let account_name = acc
-        .and_then(|a| a.session.get("user"))
-        .and_then(|u| u.get("user_metadata"))
-        .and_then(|m| m.get("noticas_name"))
-        .and_then(|v| v.as_str())
-        .map(|s| s.trim())
-        .unwrap_or("");
-    let unreadable = local_unreadable();
-    let trouble = sync_trouble();
-    let effective_status = if unreadable.is_some() || trouble.is_some() {
-        "error"
-    } else {
-        sync_status
-    };
-    let session_ended = unreadable.is_none() && trouble.as_ref().is_some_and(|t| t.1);
-    let sync_error = unreadable
-        .map(str::to_string)
-        .or_else(|| trouble.map(|t| t.0))
-        .unwrap_or_default();
-    let resp = BoardResponse {
-        ok: true,
-        signed_in: acc.is_some(),
-        email: acc.map(|a| a.email.as_str()).unwrap_or(""),
-        account_name,
-        account_id: acc.map(|a| a.id.as_str()).unwrap_or(""),
-        // Pictures waiting to go up keep the offline notice up, like changes that haven't synced.
-        has_pending_sync: store.pending || crate::images::waiting(dir) > 0,
-        stamp: store.stamp.get(),
-        sync_status: effective_status,
-        sync_error,
-        session_ended,
-        board: &store.workspace,
-        theme,
-        pending_reminders: pending_reminders_list(&store.workspace),
-        share_targets: share_targets_list(&store.workspace),
-        notices: crate::sharing::take_gone_notices(),
-        recoveries: acc.map(|a| crate::recovery::summaries(dir, &a.id)).unwrap_or_default(),
-        conflict: crate::conflict::summary(dir, acc.map(|a| a.id.as_str()), &store.workspace),
-    };
-    serde_json::to_string(&resp).unwrap_or_else(|_| err_json("Failed to serialize board response."))
-}
-
-#[derive(Serialize)]
-struct MetaBoardResponse<'a> {
-    ok: bool,
-    #[serde(rename = "signedIn")]
-    signed_in: bool,
-    email: &'a str,
-    #[serde(rename = "accountName")]
-    account_name: &'a str,
-    #[serde(rename = "accountId")]
-    account_id: &'a str,
-    #[serde(rename = "hasPendingSync")]
-    has_pending_sync: bool,
-    stamp: u64,
-    #[serde(rename = "syncStatus")]
-    sync_status: &'a str,
-    #[serde(rename = "syncError")]
-    sync_error: String,
-    #[serde(rename = "sessionEnded")]
-    session_ended: bool,
-    theme: ThemePrefs,
-    #[serde(rename = "selectedId", skip_serializing_if = "Option::is_none")]
-    selected_id: Option<&'a str>,
-    haptics: bool,
-    notices: Vec<Value>,
-}
-
-/// Lightweight response (~200 bytes) for preference-only actions (`category.select`, `theme`, `haptics`)
-/// that do not mutate lists, tasks, reminders, or share targets.
-fn ok_meta_response_with_theme(
-    dir: &Path,
-    store: &LocalStore,
-    acc: Option<&AccountState>,
-    sync_status: &str,
-    theme: ThemePrefs,
-) -> String {
-    let account_name = acc
-        .and_then(|a| a.session.get("user"))
-        .and_then(|u| u.get("user_metadata"))
-        .and_then(|m| m.get("noticas_name"))
-        .and_then(|v| v.as_str())
-        .map(|s| s.trim())
-        .unwrap_or("");
-    let unreadable = local_unreadable();
-    let trouble = sync_trouble();
-    let effective_status = if unreadable.is_some() || trouble.is_some() {
-        "error"
-    } else {
-        sync_status
-    };
-    let session_ended = unreadable.is_none() && trouble.as_ref().is_some_and(|t| t.1);
-    let sync_error = unreadable
-        .map(str::to_string)
-        .or_else(|| trouble.map(|t| t.0))
-        .unwrap_or_default();
-    let resp = MetaBoardResponse {
-        ok: true,
-        signed_in: acc.is_some(),
-        email: acc.map(|a| a.email.as_str()).unwrap_or(""),
-        account_name,
-        account_id: acc.map(|a| a.id.as_str()).unwrap_or(""),
-        has_pending_sync: store.pending || crate::images::waiting(dir) > 0,
-        stamp: store.stamp.get(),
-        sync_status: effective_status,
-        sync_error,
-        session_ended,
-        theme,
-        selected_id: store.workspace.selected_id.as_deref(),
-        haptics: store.workspace.haptics,
-        notices: crate::sharing::take_gone_notices(),
-    };
-    serde_json::to_string(&resp).unwrap_or_else(|_| err_json("Failed to serialize board response."))
-}
-
-fn ok_meta_response(dir: &Path, store: &LocalStore, acc: Option<&AccountState>, sync_status: &str) -> String {
-    ok_meta_response_with_theme(dir, store, acc, sync_status, read_theme(dir))
-}
-
-pub(crate) fn ok_board_response(dir: &Path, store: &LocalStore, acc: Option<&AccountState>, sync_status: &str) -> String {
-    ok_board_response_with_theme(dir, store, acc, sync_status, read_theme(dir))
-}
-
-pub(crate) fn err_json(msg: &str) -> String {
-    json!({ "ok": false, "error": msg }).to_string()
-}
 
 pub(crate) fn open_local_impl(storage_dir: &str, demo_mode: bool) -> String {
     let dir = dir_path(storage_dir);
@@ -1149,17 +929,22 @@ pub(crate) fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64)
     let kind_of = action
         .get("type")
         .and_then(|v| v.as_str())
-        .unwrap_or("");
+        .unwrap_or("")
+        .to_string();
     // What can't be made again on top of a sync's result waits for it.
     let _gate = matches!(
-        kind_of,
+        kind_of.as_str(),
         "sync.resolve" | "sync.resolveMerge" | "recovery.restore" | "recovery.remove" | "recovery.add"
     )
     .then(|| hold(&runtime().long_gate));
     let _store = hold(&runtime().store_lock);
-    let acc = read_account(&dir);
+    transition_action_locked(&dir, &mut action, &kind_of, now_ms)
+}
+
+fn transition_action_locked(dir: &Path, action: &mut Value, kind_of: &str, now_ms: i64) -> String {
+    let acc = read_account(dir);
     if action.get("type").and_then(|v| v.as_str()) == Some("theme") {
-        let mut theme = read_theme(&dir);
+        let mut theme = read_theme(dir);
         if let Some(m) = action.get("mode").and_then(|v| v.as_str()) {
             theme.mode = m.to_string();
         }
@@ -1169,10 +954,10 @@ pub(crate) fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64)
         if let Some(d) = action.get("dark").and_then(|v| v.as_str()) {
             theme.dark = d.to_string();
         }
-        if let Err(e) = write_theme(&dir, &theme) {
+        if let Err(e) = write_theme(dir, &theme) {
             return err_json(&e);
         }
-        let store = read_local_store_arc(&dir).unwrap_or_else(|| {
+        let store = read_local_store_arc(dir).unwrap_or_else(|| {
             Arc::new(LocalStore {
                 workspace: initial_state(acc.as_ref().map(|a| a.id.as_str())),
                 revision: None,
@@ -1184,13 +969,13 @@ pub(crate) fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64)
                 stamp: Default::default(),
             })
         });
-        return ok_meta_response_with_theme(&dir, &store, acc.as_ref(), "local", theme);
+        return ok_meta_response_with_theme(dir, &store, acc.as_ref(), "local", theme);
     }
 
     // Fast path for `category.select` when trash is empty and version is current:
     // avoids full workspace clone, validation, size check, deep PartialEq, fsync, and full board serialization.
     if kind_of == "category.select" {
-        if let Some(existing) = read_local_store_arc(&dir) {
+        if let Some(existing) = read_local_store_arc(dir) {
             if existing.workspace.trash.is_empty()
                 && (1..=noticas_core::model::WORKSPACE_VERSION).contains(&existing.workspace.version)
             {
@@ -1201,22 +986,22 @@ pub(crate) fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64)
                 if valid_target.is_none()
                     || existing.workspace.selected_id.as_deref() == valid_target
                 {
-                    note_edit(&action, now);
-                    return ok_meta_response(&dir, &existing, acc.as_ref(), "unchanged");
+                    note_edit(action, now);
+                    return ok_meta_response(dir, &existing, acc.as_ref(), "unchanged");
                 }
                 let mut next_store = (*existing).clone();
                 next_store.workspace.selected_id = valid_target.map(str::to_string);
-                let saved = match write_local_store_owned(&dir, next_store, false) {
+                let saved = match write_local_store_owned(dir, next_store, false) {
                     Ok(arc) => arc,
                     Err(e) => return err_json(&e),
                 };
-                note_edit(&action, now);
-                return ok_meta_response(&dir, &saved, acc.as_ref(), "unchanged");
+                note_edit(action, now);
+                return ok_meta_response(dir, &saved, acc.as_ref(), "unchanged");
             }
         }
     }
 
-    let mut store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
+    let mut store = read_local_store(dir).unwrap_or_else(|| LocalStore {
         workspace: initial_state(acc.as_ref().map(|a| a.id.as_str())),
         revision: None,
         generation: 0,
@@ -1230,36 +1015,36 @@ pub(crate) fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64)
     let now = trusted_stamp(if now_ms > 0 { now_ms } else { now_unix_ms() });
     let kind = action.get("type").and_then(|v| v.as_str()).unwrap_or("");
     if kind == "sync.resolve" || kind == "sync.resolveMerge" {
-        return resolve_conflict(&dir, &mut store, acc.as_ref(), &action, now);
+        return resolve_conflict(dir, &mut store, acc.as_ref(), action, now);
     }
     if kind == "recovery.restore" {
         // As restoring a backup: the copy replaces this device's own lists; shared lists stay.
         let (Some(a), Some(id)) = (acc.as_ref(), action.get("id").and_then(|v| v.as_str())) else {
             return err_json("This backup couldn’t be read.");
         };
-        let Some(ws) = crate::recovery::find(&dir, &a.id, id).and_then(|c| c.workspace) else {
+        let Some(ws) = crate::recovery::find(dir, &a.id, id).and_then(|c| c.workspace) else {
             return err_json("This backup couldn’t be read.");
         };
         let restored = match restored_workspace(&ws, &store.workspace) {
             Ok(w) => w,
             Err(e) => return err_json(&e.to_string()),
         };
-        crate::images::note_change(&dir, &store.workspace, &restored);
+        crate::images::note_change(dir, &store.workspace, &restored);
         store.workspace = restored;
         store.pending = true;
-        if let Err(e) = write_local_store(&dir, &store) {
+        if let Err(e) = write_local_store(dir, &store) {
             return err_json(&e);
         }
-        return ok_board_response(&dir, &store, acc.as_ref(), "pending");
+        return ok_board_response(dir, &store, acc.as_ref(), "pending");
     }
     if kind == "recovery.remove" {
         let (Some(a), Some(id)) = (acc.as_ref(), action.get("id").and_then(|v| v.as_str())) else {
             return err_json("Couldn’t remove the recovery copy. Try again.");
         };
-        if !crate::recovery::remove(&dir, &a.id, id) {
+        if !crate::recovery::remove(dir, &a.id, id) {
             return err_json("Couldn’t remove the recovery copy. Try again.");
         }
-        return ok_board_response(&dir, &store, acc.as_ref(), "local");
+        return ok_board_response(dir, &store, acc.as_ref(), "local");
     }
     if kind == "recovery.add" {
         // As the web's addRecoveredList: the copy goes into the category that is open as a list of the person's
@@ -1267,7 +1052,7 @@ pub(crate) fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64)
         let (Some(a), Some(id)) = (acc.as_ref(), action.get("id").and_then(|v| v.as_str())) else {
             return err_json("Couldn’t add this list. Try again.");
         };
-        let Some(copy) = crate::recovery::find(&dir, &a.id, id) else {
+        let Some(copy) = crate::recovery::find(dir, &a.id, id) else {
             return err_json("Couldn’t add this list. Try again.");
         };
         let cat_id = action.get("categoryId").and_then(|v| v.as_str()).unwrap_or("");
@@ -1303,25 +1088,25 @@ pub(crate) fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64)
         if !validate_state(&next_ws) {
             return err_json("Couldn’t add this list.");
         }
-        crate::images::note_change(&dir, &store.workspace, &next_ws);
+        crate::images::note_change(dir, &store.workspace, &next_ws);
         store.workspace = next_ws;
         store.pending = true;
-        if let Err(e) = write_local_store(&dir, &store) {
+        if let Err(e) = write_local_store(dir, &store) {
             return err_json(&e);
         }
-        let _ = crate::recovery::remove(&dir, &a.id, id);
-        return ok_board_response(&dir, &store, acc.as_ref(), "pending");
+        let _ = crate::recovery::remove(dir, &a.id, id);
+        return ok_board_response(dir, &store, acc.as_ref(), "pending");
     }
-    stamp_replay_ids(&store.workspace, &mut action);
+    stamp_replay_ids(&store.workspace, action);
     if matches!(action.get("type").and_then(|v| v.as_str()), Some("task.toggle" | "task.reminder-done"))
         && action.get("localNowMs").is_none()
     {
         if let Some(obj) = action.as_object_mut() {
-            obj.insert("localNowMs".to_string(), Value::Number(crate::sync::local_wall_clock_ms(now).into()));
+            obj.insert("localNowMs".to_string(), Value::Number(noticas_remote::local_time::wall_clock_ms(now).into()));
         }
     }
     let kind = action.get("type").and_then(|v| v.as_str()).unwrap_or("");
-    let next_ws = match transition(&store.workspace, &action, now) {
+    let next_ws = match transition(&store.workspace, action, now) {
         Ok(w) => w,
         Err(e) => return err_json(&e.to_string()),
     };
@@ -1329,12 +1114,12 @@ pub(crate) fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64)
     // saveWorkspace preferenceOnly), so another device's choice never moves this one.
     if kind == "category.select" && same_except_selected(&next_ws, &store.workspace) {
         store.workspace = next_ws;
-        let saved = match write_local_store_owned(&dir, store, false) {
+        let saved = match write_local_store_owned(dir, store, false) {
             Ok(arc) => arc,
             Err(e) => return err_json(&e),
         };
-        note_edit(&action, now);
-        return ok_meta_response(&dir, &saved, acc.as_ref(), "unchanged");
+        note_edit(action, now);
+        return ok_meta_response(dir, &saved, acc.as_ref(), "unchanged");
     }
 
     if store.base.is_none() {
@@ -1346,19 +1131,19 @@ pub(crate) fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64)
         }
     }
     if action_may_add_or_move_images(kind) {
-        crate::images::note_change(&dir, &store.workspace, &next_ws);
+        crate::images::note_change(dir, &store.workspace, &next_ws);
     }
     store.workspace = next_ws;
     store.pending = true;
-    let saved = match write_local_store_owned(&dir, store, true) {
+    let saved = match write_local_store_owned(dir, store, true) {
         Ok(arc) => arc,
         Err(e) => return err_json(&e),
     };
-    note_edit(&action, now);
+    note_edit(action, now);
     if kind == "haptics" {
-        return ok_meta_response(&dir, &saved, acc.as_ref(), "pending");
+        return ok_meta_response(dir, &saved, acc.as_ref(), "pending");
     }
-    ok_board_response(&dir, &saved, acc.as_ref(), "pending")
+    ok_board_response(dir, &saved, acc.as_ref(), "pending")
 }
 
 #[inline]
@@ -1386,7 +1171,8 @@ fn action_may_add_or_move_images(kind: &str) -> bool {
 
 pub(crate) fn apply_reminder_action_impl(storage_dir: &str, action_type: &str, task_id: &str, now_ms: i64) -> String {
     let dir = dir_path(storage_dir);
-    let Some(store) = read_local_store_locked(&dir) else {
+    let _store = hold(&runtime().store_lock);
+    let Some(store) = read_local_store(&dir) else {
         return err_json("No workspace on device.");
     };
     let now = if now_ms > 0 { now_ms } else { now_unix_ms() };
@@ -1419,12 +1205,12 @@ pub(crate) fn apply_reminder_action_impl(storage_dir: &str, action_type: &str, t
         }
     }
 
-    let act = if kind == "done" {
+    let mut act = if kind == "done" {
         if current_task.is_some_and(|t| t.done) {
             return ok_board_response(&dir, &store, read_account(&dir).as_ref(), "local");
         }
         if current_task.is_some_and(is_note) {
-            json!({ "type": "task.reminder-done", "id": task_id, "localNowMs": crate::sync::local_wall_clock_ms(now) })
+            json!({ "type": "task.reminder-done", "id": task_id, "localNowMs": noticas_remote::local_time::wall_clock_ms(now) })
         } else {
             json!({ "type": "task.toggle", "id": task_id })
         }
@@ -1434,7 +1220,7 @@ pub(crate) fn apply_reminder_action_impl(storage_dir: &str, action_type: &str, t
         json!({ "type": "task.later", "id": task_id, "date": next_date, "time": next_time })
     } else {
         // Fallback when caller did not provide local date/time: compute +3h up to 21:00 else tomorrow 09:00 in local time.
-        let local_now = crate::sync::local_wall_clock_ms(now);
+        let local_now = noticas_remote::local_time::wall_clock_ms(now);
         let (y, m, d, h, _, _) = epoch_ms_to_ymd_hm(local_now);
         let today = format!("{y:04}-{m:02}-{d:02}");
         let later_hour = h + 3;
@@ -1448,7 +1234,8 @@ pub(crate) fn apply_reminder_action_impl(storage_dir: &str, action_type: &str, t
         };
         json!({ "type": "task.later", "id": task_id, "date": next_date, "time": next_time })
     };
-    transition_impl(storage_dir, &act.to_string(), now)
+    let kind_of = act.get("type").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    transition_action_locked(&dir, &mut act, &kind_of, now)
 }
 
 #[derive(Serialize)]
@@ -1555,7 +1342,8 @@ pub(crate) fn ingest_share_impl(
     now_ms: i64,
 ) -> String {
     let dir = dir_path(storage_dir);
-    let store = match read_local_store_locked(&dir) {
+    let _store = hold(&runtime().store_lock);
+    let store = match read_local_store(&dir) {
         Some(s) => s,
         None => return err_json("No workspace open."),
     };
@@ -1594,14 +1382,14 @@ pub(crate) fn ingest_share_impl(
         ("Shared item".to_string(), String::new())
     };
     let images: Value = serde_json::from_str(images_json).unwrap_or(Value::Array(Vec::new()));
-    let act = json!({
+    let mut act = json!({
         "type": "task.add",
         "listId": target_list_id,
         "title": title,
         "details": details,
         "images": images,
     });
-    transition_impl(storage_dir, &act.to_string(), now_ms)
+    transition_action_locked(&dir, &mut act, "task.add", now_ms)
 }
 
 /// Keeps a picture on this device as a new image, encrypted with a key of its own, and returns its reference. It is
@@ -1717,225 +1505,5 @@ pub(crate) fn load_image_impl(
         }
     }
     Vec::new()
-}
-
-/// Restores a Noticas backup, replacing the workspace. Nothing else is read as one: a Google Tasks export goes
-/// through `import_google_tasks_impl`, which adds its lists beside the person's own.
-pub(crate) fn import_backup_impl(storage_dir: &str, bytes: &[u8]) -> String {
-    import_impl(storage_dir, bytes, false, 0)
-}
-
-/// Adds the lists of a Google Tasks export (Takeout .zip or Tasks.json) in a new category, beside the person's own.
-/// A Noticas backup chosen here is refused rather than restored, since restoring replaces the workspace.
-pub(crate) fn import_google_tasks_impl(storage_dir: &str, bytes: &[u8]) -> String {
-    import_google_tasks_with_tz_impl(storage_dir, bytes, 0)
-}
-
-pub(crate) fn import_google_tasks_with_tz_impl(storage_dir: &str, bytes: &[u8], tz_offset_minutes: i32) -> String {
-    import_impl(storage_dir, bytes, true, tz_offset_minutes)
-}
-
-/// Previews a Google Keep import (.zip or single .json) against the current workspace without saving anything:
-/// returns `{ ok, lists, notes, tasks, completed, images, leftOut, skippedAttachments, imageEntries }` or `{ ok: false, error }`.
-pub(crate) fn plan_google_keep_impl(storage_dir: &str, bytes: &[u8]) -> String {
-    let dir = dir_path(storage_dir);
-    let acc = read_account(&dir);
-    let ws = read_local_store(&dir)
-        .map(|s| s.workspace)
-        .unwrap_or_else(|| initial_state(acc.as_ref().map(|a| a.id.as_str())));
-    let parsed = match noticas_core::google_keep::parse_google_keep_bytes(bytes) {
-        Ok(p) => p,
-        Err(e) => return err_json(&e.to_string()),
-    };
-    match noticas_core::google_keep::import_google_keep(&ws, &parsed, None) {
-        Ok(plan) => json!({
-            "ok": true,
-            "lists": plan.lists,
-            "notes": plan.notes,
-            "tasks": plan.tasks,
-            "completed": plan.completed,
-            "images": plan.images,
-            "leftOut": plan.left_out,
-            "skippedAttachments": plan.skipped_attachments,
-            "imageEntries": parsed.image_entries,
-        })
-        .to_string(),
-        Err(e) => err_json(&e.to_string()),
-    }
-}
-
-/// Adds a Google Keep export (.zip or single .json) in a new category, attaching any images already stored by the
-/// caller in `stored_images_json` (a JSON object mapping zip entry name -> ImageRef).
-pub(crate) fn import_google_keep_impl(
-    storage_dir: &str,
-    bytes: &[u8],
-    stored_images_json: &str,
-) -> String {
-    let dir = dir_path(storage_dir);
-    let _round = begin_long();
-    let _store = hold(&runtime().store_lock);
-    invalidate_store_cache(&dir);
-    let acc = read_account(&dir);
-    let mut store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
-        workspace: initial_state(acc.as_ref().map(|a| a.id.as_str())),
-        revision: None,
-        generation: 0,
-        pending: false,
-        base: None,
-        shared_lists: HashMap::new(),
-        shared_categories: HashMap::new(),
-        stamp: Default::default(),
-    });
-    let parsed = match noticas_core::google_keep::parse_google_keep_bytes(bytes) {
-        Ok(p) => p,
-        Err(e) => return err_json(&e.to_string()),
-    };
-    let stored_map: HashMap<String, ImageRef> = if stored_images_json.trim().is_empty() {
-        HashMap::new()
-    } else {
-        serde_json::from_str(stored_images_json).unwrap_or_default()
-    };
-    let result = match noticas_core::google_keep::import_google_keep(&store.workspace, &parsed, Some(&stored_map)) {
-        Ok(r) => r,
-        Err(e) => return err_json(&e.to_string()),
-    };
-    crate::images::note_change(&dir, &store.workspace, &result.workspace);
-    store.workspace = result.workspace;
-    store.pending = true;
-    if let Err(e) = write_local_store(&dir, &store) {
-        return err_json(&e);
-    }
-    ok_board_response(&dir, &store, acc.as_ref(), "pending")
-}
-
-/// Previews a Google Tasks import (.zip or Tasks.json) against the current workspace without saving anything:
-/// returns `{ ok, lists, tasks, completed, leftOut }` or `{ ok: false, error }`.
-pub(crate) fn plan_google_tasks_impl(storage_dir: &str, bytes: &[u8], tz_offset_minutes: i32) -> String {
-    let dir = dir_path(storage_dir);
-    let acc = read_account(&dir);
-    let ws = read_local_store_locked(&dir)
-        .map(|s| s.workspace)
-        .unwrap_or_else(|| initial_state(acc.as_ref().map(|a| a.id.as_str())));
-    let text = match noticas_core::google_tasks::read_google_tasks_file(bytes) {
-        Ok(t) => t,
-        Err(e) => return err_json(&e.to_string()),
-    };
-    let lists = match noticas_core::google_tasks::parse_google_tasks(&text, tz_offset_minutes) {
-        Ok(l) => l,
-        Err(e) => return err_json(&e.to_string()),
-    };
-    match noticas_core::google_tasks::import_google_tasks(&ws, &lists) {
-        Ok(plan) => json!({
-            "ok": true,
-            "lists": plan.lists,
-            "tasks": plan.tasks,
-            "completed": plan.completed,
-            "leftOut": plan.left_out,
-        })
-        .to_string(),
-        Err(e) => err_json(&e.to_string()),
-    }
-}
-
-/// What a Noticas backup holds, for the person to see before restoring it replaces their workspace: its lists,
-/// tasks and notes, the shared lists kept beside them, and its pictures. Reads the file only; nothing is saved.
-pub(crate) fn backup_summary_impl(bytes: &[u8]) -> String {
-    match read_backup_file(bytes) {
-        Ok(restored) => {
-            let (mut lists, mut tasks, mut notes) = (0, 0, 0);
-            for category in &restored.workspace.categories {
-                for list in &category.lists {
-                    lists += 1;
-                    for item in &list.tasks {
-                        if is_note(item) { notes += 1 } else { tasks += 1 }
-                    }
-                }
-            }
-            let total_images = noticas_core::backup::backup_images(&restored.workspace, &restored.shared).len();
-            serde_json::json!({
-                "ok": true,
-                "categories": restored.workspace.categories.len(),
-                "lists": lists,
-                "tasks": tasks,
-                "notes": notes,
-                "shared": restored.shared.len(),
-                "images": total_images,
-                "pictures": restored.pictures.len(),
-            })
-            .to_string()
-        }
-        Err(e) => err_json(&e.to_string()),
-    }
-}
-
-fn import_impl(storage_dir: &str, bytes: &[u8], google_tasks: bool, tz_offset_minutes: i32) -> String {
-    let dir = dir_path(storage_dir);
-    let _round = begin_long();
-    let _store = hold(&runtime().store_lock);
-    invalidate_store_cache(&dir);
-    let acc = read_account(&dir);
-    let mut store = read_local_store(&dir).unwrap_or_else(|| LocalStore {
-        workspace: initial_state(acc.as_ref().map(|a| a.id.as_str())),
-        revision: None,
-        generation: 0,
-        pending: false,
-        base: None,
-        shared_lists: HashMap::new(),
-        shared_categories: HashMap::new(),
-        stamp: Default::default(),
-    });
-
-    if !google_tasks {
-        return match read_backup_file(bytes) {
-            Ok(restored) => restore_backup(&dir, &mut store, acc.as_ref(), restored),
-            Err(e) => err_json(&e.to_string()),
-        };
-    }
-
-    let text = match noticas_core::google_tasks::read_google_tasks_file(bytes) {
-        Ok(t) => t,
-        Err(e) => return err_json(&e.to_string()),
-    };
-    let parsed = match noticas_core::google_tasks::parse_google_tasks(&text, tz_offset_minutes) {
-        Ok(l) => l,
-        Err(e) => return err_json(&e.to_string()),
-    };
-    let result = match noticas_core::google_tasks::import_google_tasks(&store.workspace, &parsed) {
-        Ok(r) => r,
-        Err(e) => return err_json(&e.to_string()),
-    };
-    crate::images::note_change(&dir, &store.workspace, &result.workspace);
-    store.workspace = result.workspace;
-    store.pending = true;
-    if let Err(e) = write_local_store(&dir, &store) {
-        return err_json(&e);
-    }
-    ok_board_response(&dir, &store, acc.as_ref(), "pending")
-}
-
-fn restore_backup(dir: &Path, store: &mut LocalStore, acc: Option<&AccountState>, restored: RestoredBackupFile) -> String {
-    let refs = backup_images(&restored.workspace, &restored.shared);
-    for (id, plain) in &restored.pictures {
-        if let Some(img) = refs.get(id) {
-            if !is_starter_image(img) {
-                if let Ok(enc) = encrypt_image(img, plain) {
-                    let _ = write_atomic(&dir.join("images").join(format!("{id}.bin")), &enc);
-                }
-            }
-        }
-    }
-    let merged = match restored_workspace(&restored.workspace, &store.workspace) {
-        Ok(w) => w,
-        Err(e) => return err_json(&e.to_string()),
-    };
-    // The shared lists the backup keeps come back as lists of the person's own, never into the shared lists.
-    let (merged, _, _) = with_backup_shared_lists(merged, &restored.shared, &store.workspace);
-    crate::images::note_change(dir, &store.workspace, &merged);
-    store.workspace = merged;
-    store.pending = true;
-    if let Err(e) = write_local_store(dir, store) {
-        return err_json(&e);
-    }
-    ok_board_response(dir, store, acc, "pending")
 }
 

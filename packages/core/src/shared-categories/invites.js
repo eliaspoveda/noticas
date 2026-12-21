@@ -1,4 +1,5 @@
 import { isSharedCategory, isSharedList, uid } from '../model.js';
+import { knownOwnerSigningKey as findOwnerSigningKey } from '../shared-common.js';
 import { newSharedCategory, readSharedCategory } from '../shared-category.js';
 import { sharedListFits } from '../shared-list.js';
 import {
@@ -19,15 +20,7 @@ export function createCategoryInvites(ctx) {
   const { env, coordinator, state } = ctx;
   const { sync, client, owner, store, accountKeys, now } = env;
   const acceptedCategoryKey = categoryId => `accepted-category:${categoryId}`;
-  const knownOwnerSigningKey = ownerId => {
-    for (const category of sync.workspace.categories) {
-      if (category.sharedCategory?.owner === ownerId && category.sharedCategory?.signingKey) return category.sharedCategory.signingKey;
-      for (const list of category.lists) {
-        if (list.shared?.owner === ownerId && list.shared?.signingKey) return list.shared.signingKey;
-      }
-    }
-    return null;
-  };
+  const knownOwnerSigningKey = ownerId => findOwnerSigningKey(sync.workspace, ownerId);
   const { edit, say, contentOf, error: makeError } = coordinator;
   const { entries, busy, sharingNow, sharingTried } = state;
 
@@ -254,7 +247,15 @@ export function createCategoryInvites(ctx) {
       await ctx.ask(client.rpc('noticas_add_category_member', {
         p_category_id: categoryId, p_user_id: member.id, p_epoch: entry.epoch, p_wrapped_key: grant.wrappedKey, p_signature: grant.signature,
       }));
-    } catch (error) {
+    } catch (failure) {
+      const error = /** @type {any} */ (failure);
+      if (error?.code === 'offline') {
+        // The request may have reached the server. The record is undone only on a clear answer that the grant
+        // is not there: a person who holds a grant is never left out of the owner's record.
+        let rows;
+        try { rows = await ctx.ask(client.from('noticas_category_members').select('user_id').eq('category_id', categoryId).eq('user_id', member.id)); } catch { throw error; }
+        if (rows?.length) return undefined;
+      }
       ctx.keepMembers(categoryId, members => [...members.filter(each => each.id !== member.id), ...(previous ? [previous] : [])]);
       await cancel();
       throw error;

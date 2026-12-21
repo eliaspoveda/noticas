@@ -4,6 +4,7 @@ use serde_json::Value;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -57,7 +58,18 @@ pub fn write_private_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         format!("Could not save {}: {e}", path.display())
-    })
+    })?;
+    if let Some(parent) = path.parent() {
+        let dir_path = if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        };
+        if let Ok(dir) = fs::File::open(dir_path) {
+            let _ = dir.sync_all();
+        }
+    }
+    Ok(())
 }
 
 pub fn write_private_file(path: &Path, text: &str) -> Result<(), String> {
@@ -76,65 +88,45 @@ pub fn encode_key_component(key: &str) -> String {
     out
 }
 
-fn pid_is_alive(pid: u32) -> bool {
-    if pid == 0 {
-        return false;
-    }
-    // SAFETY: kill(pid, 0) checks process existence without sending a signal.
-    let rc = unsafe { libc::kill(pid as libc::pid_t, 0) };
-    if rc == 0 {
-        return true;
-    }
-    let err = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
-    err == libc::EPERM
-}
-
 pub struct FolderLock {
-    path: PathBuf,
+    _file: fs::File,
 }
 
 impl FolderLock {
     pub fn acquire(folder: &Path, patience_ms: u64) -> Result<Self, String> {
         ensure_private_dir(folder)?;
         let path = folder.join("lock");
+        let mut file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .open(&path)
+            .map_err(|e| format!("Could not lock folder: {e}"))?;
         let start = Instant::now();
-        let pid_str = std::process::id().to_string();
         loop {
-            match OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&path)
-            {
-                Ok(mut f) => {
-                    let _ = f.write_all(pid_str.as_bytes());
-                    return Ok(Self { path });
+            // SAFETY: file descriptor is valid and owned by `file`.
+            let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+            if rc == 0 {
+                let _ = file.set_len(0);
+                let _ = file.write_all(std::process::id().to_string().as_bytes());
+                return Ok(Self { _file: file });
+            }
+            let err = std::io::Error::last_os_error();
+            let raw = err.raw_os_error().unwrap_or(0);
+            if raw == libc::EWOULDBLOCK || raw == libc::EAGAIN {
+                if start.elapsed().as_millis() as u64 >= patience_ms {
+                    return Err(
+                        "Another Noticas command is still running. Try again when it has finished."
+                            .to_string(),
+                    );
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    let content = fs::read_to_string(&path).unwrap_or_default();
-                    let owner = content.trim().parse::<u32>().unwrap_or(0);
-                    let elapsed = start.elapsed().as_millis() as u64;
-                    if (owner > 0 && !pid_is_alive(owner)) || (owner == 0 && elapsed > 2000) {
-                        let _ = fs::remove_file(&path);
-                        continue;
-                    }
-                    if elapsed >= patience_ms {
-                        return Err(
-                            "Another Noticas command is still running. Try again when it has finished."
-                                .to_string(),
-                        );
-                    }
-                    thread::sleep(Duration::from_millis(100));
-                }
-                Err(e) => return Err(format!("Could not lock folder: {e}")),
+                thread::sleep(Duration::from_millis(50));
+            } else {
+                return Err(format!("Could not lock folder: {err}"));
             }
         }
-    }
-}
-
-impl Drop for FolderLock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
     }
 }
 

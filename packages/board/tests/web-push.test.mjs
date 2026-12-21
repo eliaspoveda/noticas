@@ -82,7 +82,7 @@ test('only browser push services are accepted as endpoints', () => {
   ]) assert.equal(isPushEndpoint(endpoint), true, endpoint);
   for (const endpoint of [
     'http://fcm.googleapis.com/fcm/send/abc', 'https://fcm.googleapis.com.evil.example/x', 'https://127.0.0.1/x',
-    'https://evil.example/push.apple.com', 'https://fcm.googleapis.com:8443/x', 'https://user@fcm.googleapis.com/x', 'not a url',
+    'https://evil.example/push.apple.com', 'https://fcm.googleapis.com:8443/x', 'https://user@fcm.googleapis.com/x', 'https://:pass@fcm.googleapis.com/x', 'not a url',
   ]) assert.equal(isPushEndpoint(endpoint), false, endpoint);
 });
 
@@ -105,6 +105,7 @@ test('sending posts an encrypted body with the push headers', async () => {
   const refused = await sendPush({ ...receiver.subscription, endpoint: 'https://evil.example/x' }, 'hi', vapid, { ttl: 60 },
     () => assert.fail('must not contact other hosts'));
   assert.equal(refused, 404);
+  await assert.rejects(encryptPushMessage(receiver.subscription, new Uint8Array(4080)), /too large/i);
 });
 
 test('encryption reproduces the example in RFC 8291, Appendix A', async t => {

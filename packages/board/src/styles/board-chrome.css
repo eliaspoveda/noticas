@@ -1,0 +1,646 @@
+.category-navigation { display:contents }
+.category-actions {
+  --action-gap:var(--space-2);
+  display:flex; min-width:0; max-width:100%; align-items:center; gap:var(--action-gap)
+}
+.category-actions>button { flex-shrink:0 }
+/* Search comes after the categories and before the account, in the page as on screen: at the foot of the sidebar, or at
+   the end of the bar where the tabs or the picker run across the top. */
+.category-actions,.category-navigation>[data-action="settings"] { order:1 }
+:is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"]) { width:var(--control-lg); min-width:var(--control-lg); height:var(--control-lg); color:var(--quiet-icon) }
+.task-search {
+  --search-width:320px;
+  --search-results-gutter:var(--space-2-5);
+  order:-1; position:relative; z-index:2; min-width:0; width:0; margin-inline-end:calc(-1 * var(--action-gap)); opacity:0
+}
+.task-search:is(:not([inert]),.search-closing) { width:var(--search-width); margin-inline-end:0 }
+.task-search:not([inert]) { opacity:1 }
+.search-field { overflow:hidden }
+/* The field opens quickly out of the lens beside it and folds back into it, on the board's own curve,
+   rather than a whole box fading in place. */
+@media(prefers-reduced-motion:no-preference) {
+  .task-search { transition:opacity var(--duration-fast) var(--ease) }
+  .task-search.search-closing { transition:opacity var(--duration-fast) var(--ease-exit) }
+  .task-search .search-field { clip-path:inset(0 0 0 100%); translate:8px 0 }
+  .task-search:not([inert]) .search-field {
+    clip-path:inset(0); translate:none;
+    transition:clip-path var(--duration-quick) var(--ease),translate var(--duration-quick) var(--ease)
+  }
+  .task-search.search-closing .search-field {
+    transition:clip-path var(--duration-fast) var(--ease-exit),translate var(--duration-fast) var(--ease-exit)
+  }
+  /* Recent searches wait for the field to finish opening, so they never show beneath a half-drawn field. */
+  .task-search:not([inert]) .search-panel:not([hidden]) {
+    animation:search-panel-in var(--duration-fast) var(--duration-quick) var(--ease) backwards
+  }
+  @keyframes search-panel-in { from { opacity:0; translate:0 -4px } }
+}
+.search-field { position:relative }
+.search-field input[type="search"] {
+  display:block; min-width:0; padding:var(--space-2) var(--space-8) var(--space-2) var(--space-2-5); border:0; border-radius:0; background:var(--surface)
+}
+.search-field input[type="search"]::-webkit-search-cancel-button { -webkit-appearance:none; appearance:none }
+.search-field>[data-action="search.clear"] {
+  position:absolute; inset:0 0 0 auto; width:var(--space-8); min-width:0; height:auto; display:grid; place-items:center;
+  color:var(--muted); background:none; border:0
+}
+.search-field>[data-action="search.clear"][hidden] { display:none }
+.search-field>[data-action="search.clear"]:hover { color:var(--ink) }
+.category-actions .search-field input {
+  height:var(--toolbar-highlight-size); padding-block:var(--space-1-5);
+  /* The top bar is in the lists' colour, so a field opened on it takes the page's to show where it is. */
+  background:var(--paper)
+}
+@media(forced-colors:none) {
+  .search-field input[type="search"]::-webkit-search-cancel-button { filter:grayscale(1) }
+}
+.search-field>[data-action="search.close"] { display:none }
+.search-field input:focus-visible { outline-offset:-2px }
+.search-panel:not([hidden]) {
+  position:absolute; inset:calc(100% + 6px) 0 auto auto; width:var(--search-width); display:flex; flex-direction:column;
+  max-height:min(55dvh,480px); overflow:hidden; padding:var(--space-2) var(--search-results-gutter);
+  border-radius:var(--board-surface-radius); background:var(--panel);
+  /* A quiet edge, not the accent ring other floating panels take: typing stays in the field above, and the ring
+     beside it read as if focus had moved into the panel. */
+  box-shadow:0 0 0 1px var(--panel-line)
+}
+.search-panel:has(.search-results:not([hidden])) { padding-inline:0 }
+.search-panel:has(.search-scope:not([hidden])) { padding:0 }
+.search-scope:not([hidden]) {
+  display:flex; flex-direction:column; flex:none; gap:var(--space-1-5);
+  padding:var(--space-2-5) var(--search-results-gutter) var(--space-3)
+}
+.search-scope-label { font-size:var(--text-xs); font-weight:600; color:var(--muted); line-height:1.2 }
+.search-scope-options { display:flex; align-items:stretch; flex-wrap:wrap; gap:var(--space-2); min-width:0 }
+.search-scope:not([hidden]):has(~ :not([hidden])) { border-block-end:1px solid var(--panel-line) }
+.search-scope-option {
+  display:inline-flex; align-items:center; gap:var(--space-1-5); min-width:0; min-height:30px;
+  padding:var(--space-1) var(--space-2-5); border:1px solid var(--panel-line); border-radius:0;
+  color:var(--muted); background:transparent; font-size:var(--text-xs); font-weight:500; line-height:1.2
+}
+.search-scope-option[data-scope="all"] { flex:0 0 auto; white-space:nowrap }
+.search-scope-option[data-scope="current"] { flex:0 1 auto }
+.search-scope-option .category-icon { flex:none; width:13px; height:13px }
+.search-scope-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.search-scope-option[aria-pressed="true"] { background:var(--selected); border-color:var(--line); color:var(--ink) }
+.search-scope-option:focus-visible { outline-offset:-2px }
+:where(.mouse-hover) .search-scope-option:not([aria-pressed="true"]):hover { color:var(--ink) }
+:is(#task-search-screen,#task-screen) {
+  inset:var(--dialog-viewport-top,0px) auto auto var(--dialog-viewport-left,0px);
+  width:var(--dialog-viewport-width,100%); height:var(--dialog-viewport-height,100dvh)
+}
+:is(#task-search-screen,#task-screen) {
+  position:fixed;
+  max-width:none; max-height:none; margin:0; padding:0; border:0; border-radius:0;
+  background:var(--paper); box-shadow:none; overflow:hidden
+}
+#task-search-screen[open] { animation:none }
+#task-search-screen::backdrop { background:transparent }
+#task-search-screen .task-search {
+  --search-results-gutter:var(--board-gutter);
+  display:flex; flex-direction:column; gap:var(--space-2); width:100%; height:100%; padding:var(--space-2) var(--search-results-gutter) 0;
+  margin-inline-end:0; opacity:1; transition:none
+}
+#task-search-screen .task-search .search-field { clip-path:inset(0); translate:none }
+/* On phones too the field opens out of the search button at the top of the screen, as the page fades in, and recent
+   searches follow once it has. Closing folds it back toward the button while the page fades away. */
+@media(prefers-reduced-motion:no-preference) {
+  #task-search-screen { transition:opacity var(--duration-fast) var(--ease) }
+  @starting-style {
+    #task-search-screen[open] { opacity:0 }
+    #task-search-screen[open] .task-search:not([inert]) .search-field { clip-path:inset(0 0 0 100%); translate:8px 0 }
+  }
+  #task-search-screen.search-closing { opacity:0; transition:opacity var(--duration-fast) 50ms var(--ease-exit) }
+  #task-search-screen.search-closing .search-field {
+    clip-path:inset(0 0 0 100%); translate:8px 0;
+    transition:clip-path var(--duration-fast) var(--ease-exit),translate var(--duration-fast) var(--ease-exit)
+  }
+  #task-search-screen.search-closing .search-panel { opacity:0; transition:opacity var(--duration-quick) var(--ease-exit) }
+}
+:root:not([data-platform="android"]) #task-search-screen {
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
+}
+#task-search-screen .search-field { display:flex; flex:none; gap:var(--space-2) }
+#task-search-screen input[type="search"] { min-height:var(--control-xl); font-size:var(--text-lg) }
+#task-search-screen .search-field>[data-action="search.close"] { display:inline-flex; flex:0 0 48px; height:var(--control-xl); outline-offset:-2px }
+#task-search-screen [data-action="search.close"]>svg { width:28px; height:28px }
+#task-search-screen .search-panel:not([hidden]) {
+  position:static; flex:1; min-height:0; width:auto; max-height:none; padding:0;
+  margin-inline:calc(-1 * var(--search-results-gutter));
+  border-radius:0; background:none; box-shadow:none
+}
+#task-search-screen .search-scope:not([hidden]) { padding:var(--space-1) var(--search-results-gutter) var(--space-3) }
+#task-search-screen .search-scope-option { min-height:36px; padding:var(--space-1-5) var(--space-2-5); font-size:var(--text-sm) }
+#task-search-screen .search-status { padding-inline:calc(var(--search-results-gutter) + var(--space-2-5)) }
+#task-search-screen .search-results { flex:1; padding-block-end:var(--space-2) }
+#task-search-screen .search-results:has(+ .search-history-footer:not([hidden])) { flex:0 1 auto; padding-block-end:0 }
+.search-status { margin:0; padding:var(--space-2) var(--space-2-5); color:var(--muted); line-height:1.45 }
+.search-results {
+  list-style:none; min-height:0; overflow:auto; overscroll-behavior:contain; margin:0; padding:0;
+  scrollbar-width:thin
+}
+.search-results>li+li { border-block-start:1px solid var(--panel-line) }
+.search-result {
+  display:grid; gap:3px; width:100%; min-height:var(--control-lg); padding:var(--space-2-5) var(--space-1-5); border-radius:0;
+  text-align:start; justify-content:stretch; overflow-wrap:anywhere
+}
+[data-action="search.open"] { padding-inline:calc(var(--search-results-gutter) + var(--space-1-5)); border-radius:0 }
+[data-action="search.open"]::after { border-radius:0 }
+.search-results>li+li>[data-action="search.open"] { padding-block-start:var(--space-3-5) }
+.search-results>li:not(:last-child)>[data-action="search.open"] { padding-block-end:var(--space-3-5) }
+[data-action="search.open"]:active,.search-history-row:has(>.search-result:active),
+:where(:root:not(.pointer-focus)) :is([data-action="search.open"]:focus-visible,.search-history-row:has(>.search-result:focus-visible)) {
+  --hover-highlight-opacity:1
+}
+[data-action="search.open"]:active { --hover-highlight:var(--selected) }
+.search-result:focus-visible { outline-offset:-2px }
+.search-history-footer:not([hidden]) {
+  display:flex; flex-direction:column; flex:none; padding-inline:var(--search-results-gutter)
+}
+[data-action="search.clear-recent"] {
+  flex:none; align-self:flex-end;
+  min-height:var(--control-lg); padding-inline:var(--space-2); border-radius:0; color:var(--muted)
+}
+.search-history-row {
+  position:relative; isolation:isolate;
+  display:flex; align-items:center; gap:var(--space-1); padding-inline-end:var(--search-results-gutter)
+}
+.search-history-row+.search-history-row { padding-block-start:var(--space-1) }
+.search-history-row:not(:last-child) { padding-block-end:var(--space-1) }
+.search-history-row>.search-result { flex:1; min-width:0; padding-inline-start:calc(var(--search-results-gutter) + var(--space-1-5)) }
+.search-history-row>.search-result::after { content:none }
+.search-history-row>.search-result>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.search-history-row .icon-button { flex:none; width:var(--control-lg); height:var(--control-lg) }
+.search-history-row .icon-button svg { width:16px; height:16px }
+[data-action="search.clear-recent"]:focus-visible,.search-history-row .icon-button:focus-visible { outline-offset:-2px }
+[data-action="search.clear-recent"]:active { background:var(--control-hover) }
+.search-result-title { font-weight:600; line-height:1.4 }
+.search-result-meta,.search-result-excerpt { color:var(--muted); font-size:var(--text-sm); line-height:1.4 }
+.search-result-meta { font-size:var(--text-xs) }
+/* A result from an archived category is marked by the archive icon before its category. */
+.search-result-archived>svg,.search-result-meta>.category-icon { display:inline-block; width:14px; height:14px; margin-inline-end:4px; vertical-align:-3px }
+.search-result-excerpt { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
+.search-result mark {
+  color:var(--search-match-ink); background:var(--search-match-fill); border-radius:0
+}
+.desktop-category-navigation {
+  display:flex; flex:1; align-self:stretch; align-items:center; min-width:0
+}
+.category-tab-actions { display:flex; flex:none; align-items:center; gap:var(--space-2) }
+.category-tabs:not(:empty) + .category-tab-actions { padding-inline-start:var(--space-2) }
+.category-tabs {
+  position:relative; isolation:isolate; display:flex; align-self:stretch; align-items:stretch; min-width:0;
+  gap:var(--space-1); padding-inline:var(--space-0-5); margin-inline-start:-3px; overflow:clip
+}
+.category-tabs:empty { display:none }
+.category-tab {
+  position:relative; flex-shrink:0; min-width:var(--control-lg); max-width:266px; min-height:var(--control-xl);
+  padding:0 1px; color:var(--ink); font-size:var(--text-lg); font-weight:500; white-space:nowrap; cursor:pointer
+}
+.category-tab-content,.category-picker-label {
+  align-items:center; min-width:0; min-height:var(--category-tab-min-height); padding:var(--space-1-5) var(--space-3-5)
+}
+.category-tab-content {
+  min-height:var(--control-md); padding:var(--space-2) var(--list-inset);
+  /* A tab an item is dragged over takes the hover tint, so it never reads as the open category. */
+  --category-drop-background:var(--hover-highlight);
+  position:relative; isolation:isolate; display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:var(--space-2);
+  border-radius:0;
+  background-color:color-mix(in srgb,var(--hover-highlight) calc(100% * var(--hover-highlight-opacity)),transparent);
+  transition:background-color var(--hover-highlight-transition)
+}
+.category-tab[aria-selected="true"] .category-tab-content { --hover-highlight-opacity:0; transition:none }
+.category-tab[aria-selected="true"]:active .category-tab-content { --hover-highlight-opacity:.5 }
+.category-tab-indicator {
+  position:absolute; top:0; left:0; width:100%; height:100%; z-index:-1; border-radius:inherit;
+  background:var(--selected); pointer-events:none
+}
+.category-tab:is(.list-drop-target,.list-drop-arrival,.category-opened,.drag-ghost) .category-tab-indicator { visibility:hidden }
+/* The active category stands as the screen's title wherever the picker replaces the tabs: on phones and on
+   Android tablets alike. Alone, a selected fill would read as a lone button, so it only tints while pressed or open. */
+.category-picker-label {
+  min-height:var(--control-md); border-radius:0; color:var(--ink); font-size:var(--text-xl); font-weight:700;
+  background:color-mix(in srgb,var(--hover-highlight) calc(100% * var(--hover-highlight-opacity,0)),transparent)
+}
+/* The label carries its own pressed tint; the button is taller and would leak it above and below. */
+#active-category::after { display:none }
+.category-tab:focus-visible,#active-category:focus-visible { outline:none }
+:where(:root:not(.pointer-focus)) .category-tab:focus-visible .category-tab-content,
+:where(:root:not(.pointer-focus)) #active-category:focus-visible .category-picker-label { outline:var(--focus-ring) }
+:is(.category-tab,.category-archived-row):is(.list-drop-target,.list-drop-arrival) .category-tab-content { color:var(--ink) }
+.category-tab-content::after {
+  content:''; position:absolute; inset:0; z-index:-1; border-radius:inherit; pointer-events:none;
+  background:var(--category-drop-background); opacity:0; transition:opacity var(--duration-fast) ease-out
+}
+:is(.category-tab,.category-archived-row):is(.list-drop-target,.list-drop-arrival) .category-tab-content::after { opacity:1 }
+:is(.category-tab,.category-archived-row).list-drop-arrival .category-tab-content::after { transition:none }
+/* It carries on from the held drop highlight: off, on, off, on, crisply, and then the tab shows as the open one. */
+/* A category opened by holding a dragged item over its tab blinks the drop highlight twice. */
+@keyframes category-opened-blink { 0%,50% { opacity:0 } 25%,75%,100% { opacity:1 } }
+.category-tab.category-opened .category-tab-content { color:var(--ink) }
+.category-tab.category-opened .category-tab-content::after { animation:category-opened-blink 480ms steps(1,end) forwards; transition:none }
+.category-tab.drag-ghost { min-height:0; padding:0; border-radius:0 }
+/* A new category pulses where its entry is, in the sidebar or the phone's category bar: the open category's highlight
+   glows toward the accent, holds a moment, then settles to its resting colour, while the icon swells once. */
+@keyframes category-added-glow { 0%,30% { background-color:color-mix(in srgb,var(--accent) 28%,var(--selected)) } }
+@keyframes category-added-pop { 0%,100% { scale:1 } 30% { scale:1.18 } }
+.category-tab.category-added .category-tab-indicator,
+.category-bar.category-added .category-bar-indicator { animation:category-added-glow 900ms ease-out }
+@media (prefers-reduced-motion:no-preference) {
+  :is(.category-tab,.category-bar-tab).category-added .category-icon { animation:category-added-pop var(--duration-slower) var(--ease) }
+}
+.category-name { overflow:hidden; text-overflow:ellipsis }
+/* Overdue reminders: a dot in the top left corner of the category's or list's box. It overlays the box,
+   so nothing moves when it comes and goes. */
+.overdue-dot {
+  position:absolute; inset-block-start:var(--space-1); inset-inline-start:var(--space-1); width:6px; height:6px;
+  background:var(--task-title-error); pointer-events:none
+}
+:is(.category-picker-label,.category-picker-menu [data-action="category.select"]) { position:relative }
+/* A newer Android version: a green dot after About in Settings, the same size as the overdue one. */
+.update-dot { display:inline-block; width:6px; height:6px; margin-inline-start:var(--space-2); vertical-align:.3em; background:var(--success) }
+/* A menu row is much wider than its name, so the dot keeps to the name instead, where the picker's dot sits
+   beside the name it shows: 4px before it and a little above its letters. */
+.category-picker-menu .overdue-dot {
+  inset-block-start:calc(50% - .5lh - .47em); inset-inline-start:calc(var(--space-4) - 6px - var(--space-1))
+}
+/* List tabs draw their box as a highlight centered in the taller button. */
+.list-tab>.overdue-dot {
+  inset-block-start:calc((100% - var(--toolbar-highlight-size)) / 2 + var(--space-1))
+}
+.category-tab[aria-selected="true"] .category-name { font-weight:700 }
+/* Reserve the bold width so tabs keep their size when the selection moves. */
+.category-tab .category-name::after {
+  content:attr(data-label); content:attr(data-label) / ""; display:block; height:0; overflow:hidden;
+  visibility:hidden; font-weight:700; pointer-events:none; user-select:none
+}
+.category-picker { display:none; flex:1; min-width:0 }
+/* A shared category's people button before the title and the category options menu after it, where the title is shown. */
+.category-share-button,.category-menu-button { display:none }
+.category-menu-button svg { transform:rotate(90deg) }
+/* Category options hides until the top bar is hovered or focused while a mouse is in use, matching list options. */
+:where(.menus-on-hover) .category-navigation>.category-menu-button {
+  transition:background var(--duration-fast),box-shadow var(--duration-fast),color var(--duration-fast),opacity var(--hover-highlight-transition)
+}
+:where(.menus-on-hover) .category-navigation>.category-menu-button:not([aria-expanded="true"]) {
+  opacity:0; pointer-events:none
+}
+:where(.menus-on-hover.mouse-hover body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
+  .category-navigation:hover>.category-menu-button,
+:where(.menus-on-hover:not(.pointer-focus) body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
+  .category-navigation:focus-within>.category-menu-button {
+  opacity:1; pointer-events:auto
+}
+:where(body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
+  .category-navigation>.category-menu-button {
+  visibility:hidden; opacity:0; transition:none
+}
+.category-picker-control {
+  display:inline-flex; align-items:center; gap:var(--space-1); min-width:0; max-width:100%; min-height:var(--control-lg);
+  padding:0; font-size:var(--text-md); font-weight:600; white-space:nowrap
+}
+.category-picker-label { display:flex; gap:var(--space-1) }
+.category-picker-label>svg { width:16px; height:16px }
+.category-picker-control svg:not(.category-icon) { transform:rotate(0deg); transition:transform var(--duration-medium) ease }
+.category-picker-control[aria-expanded="true"] svg:not(.category-icon) { transform:rotate(180deg) }
+/* A category's icon goes before its name wherever the name appears, in the tabs, menus and manager. */
+.category-icon { flex:none; width:18px; height:18px }
+.category-picker-label>.category-icon { width:20px; height:20px; margin-inline-end:var(--space-1) }
+.category-picker-control:focus-visible { outline-offset:-2px }
+/* New category and Manage categories follow the categories: a plus and a pencil where the tabs run along the top
+   (Android tablets). In the desktop sidebar New category is a row like the categories' own, and Manage categories is
+   in each category's menu. */
+.category-tab-actions { position:relative }
+.category-add-row {
+  flex:none; min-width:var(--control-lg); padding:0 1px; color:var(--subtle); font-size:var(--text-md); font-weight:500;
+  white-space:nowrap; text-align:start; transition:color var(--duration-medium) ease
+}
+.category-add-row::after { display:none }
+.category-add-row .category-tab-content { display:flex; justify-content:center; padding-inline:var(--space-2-5) }
+.category-add-row .category-name { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+.category-add-row svg { width:18px; height:18px }
+.mouse-hover .category-add-row:hover,.category-add-row:active,body.category-editor-picker #desktop-category-add {
+  --hover-highlight-opacity:1; color:var(--ink)
+}
+body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hover) }
+.category-add-row:focus-visible { outline:none }
+/* Once a category is made, the light goes out at once (settleCategoryAddButtons in app.js). */
+.category-add-row.category-add-settling,.category-add-row.category-add-settling * { transition:none !important }
+:where(:root:not(.pointer-focus)) .category-add-row:focus-visible .category-tab-content { outline:var(--focus-ring) }
+#desktop-category-manage { flex:none; color:var(--subtle) }
+/* The pencil is drawn high in its box (its tip touches the top, its foot stops short of the bottom); lowered a pixel,
+   it centres optically with the plus and the name. */
+#desktop-category-manage svg { width:18px; height:18px; translate:0 1px }
+#app:has(.board.drag-active) .category-tab-actions { visibility:hidden }
+@media (hover:hover) and (pointer:fine) and (not (any-pointer:coarse)) {
+  .category-tab-actions { transition:opacity var(--duration-medium) ease }
+  body.has-list-drag-ghost .category-tab-actions { opacity:0; pointer-events:none }
+  /* With a mouse the pencil shows only while the pointer is on New category's row, or on focus, so moving around the
+     categories leaves the bar quiet; a category's own menu also has Manage categories. */
+  #desktop-category-manage { opacity:0; transition:opacity var(--duration-fast) ease,color var(--duration-medium) ease }
+  .category-tab-actions:hover #desktop-category-manage,#desktop-category-manage:focus-visible,
+  body.category-manager-open #desktop-category-manage { opacity:1 }
+}
+.category-panel {
+  position:relative; display:flex; flex:1; flex-direction:column; min-height:0; min-width:0
+}
+/* The list tabs sit on a hairline that runs edge to edge, with the selected tab's bar resting on it. The line closes the
+   header and ties the tabs to the card they switch, so the two header rows don't read as one loose block. It is painted as
+   a background so the tabs and their bar draw over it. */
+.list-navigation {
+  display:none; flex-shrink:0;
+  margin-block:var(--space-1) var(--space-2);
+  background:linear-gradient(var(--panel-line),var(--panel-line)) no-repeat
+    left bottom / 100% 1px
+}
+.list-tabs {
+  --tab-fade-width:24px;
+  --tab-fade-left:1;
+  --tab-fade-right:1;
+  position:relative; display:flex; flex:1; min-width:0; padding-inline:var(--board-gutter);
+  scroll-padding-inline:var(--tab-fade-width);
+  overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none;
+  mask-image:linear-gradient(to right,rgb(0 0 0 / var(--tab-fade-left)),#000 var(--tab-fade-width),
+    #000 calc(100% - var(--tab-fade-width)),rgb(0 0 0 / var(--tab-fade-right)))
+}
+:root[data-platform="android"] .list-navigation { display:flex }
+.list-tabs>.icon-button { flex:none; min-width:var(--control-lg); height:var(--control-lg); color:var(--quiet-icon) }
+.list-tabs>.icon-button:focus-visible { outline-offset:-3px }
+.list-tab {
+  position:relative; flex:none; min-width:var(--control-lg); max-width:min(210px,75vw); min-height:var(--control-lg);
+  padding:0 var(--space-4); color:var(--muted); font-size:var(--text-md); user-select:none; -webkit-touch-callout:none
+}
+.list-tab-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600 }
+.list-tab-menu {
+  display:inline-flex; flex:none; align-items:center; justify-content:center;
+  width:0; height:16px; margin-inline:0; overflow:hidden;
+  color:var(--quiet-icon); opacity:0; transform:scale(.75);
+  transition:width var(--duration-medium) var(--ease),
+    margin-inline-start var(--duration-medium) var(--ease),
+    opacity var(--duration-fast) var(--ease),
+    transform var(--duration-medium) var(--ease),
+    color var(--duration-fast) var(--ease)
+}
+.list-tab-menu svg { flex:none; width:16px; height:16px; display:block; transform:rotate(90deg) }
+.list-tabs:not([data-drag-preview]) .list-tab[aria-current] .list-tab-menu,
+.list-tab[data-drag-current] .list-tab-menu {
+  width:16px; margin-inline-start:2px; opacity:1; transform:none
+}
+.list-tab[aria-expanded="true"] .list-tab-menu { color:var(--ink) }
+.list-tab.drag-ghost .list-tab-menu { width:0; margin-inline-start:0; opacity:0; transition:none }
+@media (prefers-reduced-motion:reduce) { .list-tab-menu { transition:none } }
+.list-tabs:not([data-drag-preview]) .list-tab[aria-current],.list-tab[data-drag-current] { color:var(--ink) }
+.mouse-hover .list-tab:hover { color:var(--ink) }
+/* A task held over a list's tab goes to the top of that list. */
+.list-tab.task-drop-target { color:var(--ink); background:var(--hover-highlight) }
+.list-tab-indicator {
+  visibility:hidden; position:absolute; inset:auto var(--space-4) 0; height:3px;
+  border-radius:0; background:var(--accent); transform-origin:left center; pointer-events:none
+}
+.list-tabs:not([data-drag-preview]) .list-tab[aria-current] .list-tab-indicator,
+.list-tab[data-drag-current] .list-tab-indicator { visibility:visible }
+.list-tab:focus-visible { outline-offset:-3px; border-radius:0 }
+:is(.list-tab,.list-reorder-row).drop-placeholder { visibility:visible; opacity:0 }
+.list-tab.drag-ghost { background:var(--surface); color:var(--ink); border-radius:0; transition:var(--drag-shadow-transition) }
+.list-tab.drag-ghost .list-tab-indicator { display:none }
+/* Buttons are outlined squares, as in Omarchy's own apps. */
+.primary-button {
+  min-height:var(--control-md); border:1px solid var(--accent); border-radius:0; background:var(--accent-tint);
+  color:var(--ink); padding:var(--space-2-5) var(--space-5); font-size:var(--text-md); font-weight:700; white-space:nowrap
+}
+.mouse-hover .primary-button:enabled:hover { background:var(--accent-tint-strong) }
+.primary-button svg { width:18px; height:18px }
+.secondary-button {
+  min-height:var(--control-md); border:1px solid var(--line); border-radius:0;
+  padding:var(--space-2) var(--space-5); background:transparent; color:var(--muted); font-size:var(--text-md)
+}
+.mouse-hover .secondary-button:enabled:hover { border-color:var(--muted); color:var(--ink) }
+.board {
+  --board-side-padding:var(--space-2);
+  /* Columns sit as far apart as the first one sits from the sidebar, so the board keeps one spacing at its edge and
+     between its lists. Where a list always keeps its scrollbar's gutter, that gutter is part of the space between
+     columns, so the gap gives it back and the cards stay a gutter apart. */
+  display:flex; align-items:flex-start; gap:var(--board-gap,calc(var(--board-gutter) - var(--list-gutter,0px))); overflow:auto hidden;
+  padding:0 var(--board-side-padding);
+  flex:1; min-height:0; scroll-padding:var(--board-gutter) var(--board-side-padding); overscroll-behavior-x:contain;
+  scrollbar-width:none
+}
+.board::-webkit-scrollbar { display:none }
+.board:not(.drag-active,.list-switching,.list-swiping,.list-layout-moving,.board-outgoing) { scroll-snap-type:var(--board-snap,none) }
+/* Dragging the background scrolls the board sideways (see the board navigation). */
+.board.board-panning,.board.board-panning * { cursor:grabbing; user-select:none }
+.board-outgoing,.list-tabs-outgoing { position:fixed; z-index:1; pointer-events:none; background:var(--paper) }
+/* The leaving strip covers the tab row, so it carries its stretch of the row's hairline. */
+.list-tabs-outgoing {
+  margin:0;
+  background:linear-gradient(var(--panel-line),var(--panel-line)) no-repeat
+    left bottom / 100% 1px,var(--paper)
+}
+.list {
+  flex:0 0 var(--list-width,316px); width:var(--list-width,316px); max-height:100%; position:relative;
+  display:flex; flex-direction:column; overflow:clip;
+  border-radius:var(--board-surface-radius); padding-inline:var(--list-inset)
+}
+.board > .list { min-width:0; scroll-snap-align:start; scroll-snap-stop:always }
+/* Add list sits where the next list's header would: the header's height, inset and type size, so its plus and label
+   line up with the list titles beside it. */
+.board-end-actions { display:none; flex:none; flex-direction:column; align-items:flex-start }
+.board-end-empty {
+  display:flex; flex:0 0 var(--list-width,316px); flex-direction:column; align-items:flex-start; gap:var(--space-2);
+  width:var(--list-width,316px)
+}
+.board-end-empty>.empty-list-slot { flex:none; width:100% }
+.board-add-list,.board-shared-category {
+  display:none; flex:none; justify-content:flex-start; align-items:center; gap:var(--space-2);
+  height:60px; padding:0 var(--list-inset); border-radius:0;
+  color:var(--quiet-icon); font-size:var(--text-lg); font-weight:600; white-space:nowrap
+}
+.board-shared-category { height:var(--list-add-row-height) }
+.board-add-list svg,.board-shared-category svg { width:20px; height:20px; flex:none }
+/* Quiet like each list's options button, so the lists lead; the shared button highlight shows on hover and the label
+   brightens. */
+.board-add-list:focus-visible,.mouse-hover .board-add-list:hover,
+.board-shared-category:focus-visible,.mouse-hover .board-shared-category:hover { color:var(--ink) }
+/* The button stays as tall as a list's header so its label lines up with the titles, but its hover highlight is only
+   as tall as the list options button beside those titles. */
+.board-add-list::after { inset-block:12px }
+.board-shared-category::after { inset-block:2px }
+.empty-list-slot {
+  flex:0 0 var(--list-width,316px); width:var(--list-width,316px); min-height:120px; gap:var(--space-2-5);
+  border:1.5px dashed var(--line); border-radius:var(--board-surface-radius);
+  color:var(--ink); font-size:var(--text-lg); font-weight:500
+}
+.empty-list-slot svg { width:22px; height:22px }
+.empty-list-slot[hidden] { visibility:hidden }
+.list-head {
+  --list-head-gap:var(--space-0-5);
+  position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center;
+  /* No space under the title row: the cards' own gap below is all that parts a header from its list. */
+  flex-shrink:0; padding:var(--space-2-5) var(--list-inset) 0; column-gap:var(--list-head-gap);
+  /* It ends where the cards below it do, beside the scrollbar's gutter (list-scroll.js measures it). */
+  margin-inline:calc(-1 * var(--list-inset)) calc(var(--list-menu-gutter,0px) - var(--list-inset))
+}
+.list-head,.list-title-drag { touch-action:var(--list-header-touch,none) }
+@property --list-scrollbar-opacity {
+  syntax:"<number>";
+  inherits:true;
+  initial-value:1
+}
+.list-body {
+  --list-scrollbar-thumb:color-mix(in srgb,var(--scroll-thumb) calc(100% * var(--list-scrollbar-opacity,1)),transparent);
+  min-height:0; overflow:hidden auto; overscroll-behavior-y:contain;
+  /* A stable gutter keeps Chrome from laying out every task again whenever one row changes,
+     as it does while a scrollbar could still appear or disappear. That kept dragging choppy. */
+  scrollbar-gutter:stable;
+  scrollbar-width:thin; scrollbar-color:var(--list-scrollbar-thumb) transparent;
+  --list-body-end:calc(max(calc(var(--space-16) + var(--safe-area-bottom)),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px));
+  padding-bottom:var(--list-body-end);
+  scroll-padding-bottom:calc(max(var(--safe-area-bottom),var(--list-bottom-clearance,0px)) + var(--list-end-gap,0px));
+  /* The list itself is clear: its cards sit below its header with the page showing between them. */
+  margin:var(--space-2) calc(-1 * var(--list-inset)) 0
+}
+/* While a task is dragged or lands, its gap can move above the top visible row. Scroll anchoring would
+   then scroll the list by the gap's height, putting another row under the finger, so the gap moved again
+   and dragging upward stuttered. */
+:where(body.has-task-drag-ghost) .list-body { overflow-anchor:none }
+.list-content { display:flow-root }
+.list-scrollbar-track { display:none }
+@supports selector(::-moz-range-thumb) {
+  @media (any-hover:hover) and (forced-colors:none) {
+    .list-body { scrollbar-width:none }
+    .list-body:has(.list-scrollbar:not([hidden])) { padding-inline-end:var(--list-scrollbar-width) }
+    /* Keep the control in the scroller so wheel input over it scrolls the list. */
+    .list-scrollbar-track {
+      display:block; position:sticky; inset-block-start:0; z-index:2; height:0;
+      margin-inline-end:calc(-1 * var(--list-scrollbar-width)); pointer-events:none
+    }
+    input.list-scrollbar:not([hidden]) {
+      appearance:none; writing-mode:vertical-lr; direction:ltr;
+      position:absolute; inset:0 0 auto auto; width:var(--list-scrollbar-width); height:var(--list-scrollbar-height);
+      background:transparent; border:0; border-radius:0; margin:0; padding:0;
+      outline-offset:-2px; pointer-events:auto
+    }
+    :dir(rtl)>input.list-scrollbar:not([hidden]) { right:auto; left:0 }
+    .list-scrollbar::-moz-range-thumb {
+      width:var(--scrollbar-thumb-size); height:clamp(min(18px,100%),var(--list-thumb-height),100%);
+      background:var(--list-scrollbar-thumb); border:0; border-radius:0
+    }
+    .list-scrollbar:active::-moz-range-thumb { background:var(--scroll-thumb-active) }
+    .list-body:is(.completed-expanding,.completed-collapsing) input.list-scrollbar:not([hidden]) { pointer-events:none }
+  }
+}
+@media(any-pointer:coarse) {
+  /* Let a downward pull at the top of a list reach the browser's refresh gesture. */
+  :root:not([data-platform="android"]) .list-body { overscroll-behavior-y:auto }
+}
+@media(pointer:coarse) {
+  :root:not([data-platform="android"]) { --list-header-touch:auto }
+}
+@media (forced-colors:none) {
+  .list-body { transition:--list-scrollbar-opacity var(--duration-fast) ease }
+}
+@media (any-hover:hover) and (forced-colors:none) {
+  .list-body { --list-scrollbar-opacity:0 }
+  :where(.mouse-hover) .list:hover>.list-body,
+  :where(:root:not(.pointer-focus)) .list:has(:focus-visible)>.list-body { --list-scrollbar-opacity:1 }
+}
+/* The Android app's WebView draws the styled scrollbar all the time, so show it only while a list scrolls,
+   and let it linger briefly before fading, like the system's own overlay scrollbars. */
+:root[data-platform="android"] .list-body {
+  --list-scrollbar-opacity:0; transition:--list-scrollbar-opacity var(--duration-fast) ease .5s
+}
+:root[data-platform="android"] .list-body.scrolling { --list-scrollbar-opacity:1; transition-delay:0s }
+/* Hold the scrollbar back while Completed opens so its thumb isn't seen shrinking with the growing list;
+   it fades in once the section settles, and fades out as soon as the section starts to close. */
+@media (forced-colors:none) {
+  :root .list>.list-body.completed-expanding { --list-scrollbar-opacity:0; transition:none }
+  :root .list>.list-body.completed-collapsing {
+    --list-scrollbar-opacity:0; transition:--list-scrollbar-opacity var(--duration-quick) ease-out
+  }
+}
+@supports selector(::-webkit-scrollbar-thumb) {
+  .board { --list-gutter:var(--list-scrollbar-width) }
+  /* Blink doesn't repaint ::-webkit-scrollbar-thumb during @property transitions, so fading --list-scrollbar-opacity
+     back to 1 after collapsing Completed would leave the thumb stuck invisible at 0. */
+  .list-body,:root .list>.list-body.completed-collapsing { transition:none }
+  .list-body { scrollbar-width:auto; scrollbar-color:auto }
+  .list-body::-webkit-scrollbar { width:var(--list-scrollbar-width) }
+  /* The track ends where the last card does once the list is scrolled to its end, not in the space below it. */
+  .list-body::-webkit-scrollbar-track { margin-block-end:var(--list-body-end) }
+  .list-body::-webkit-scrollbar-thumb {
+    background:var(--list-scrollbar-thumb) padding-box; border:solid transparent; border-radius:0;
+    border-width:2px calc((var(--list-scrollbar-width) - var(--scrollbar-thumb-size)) / 2)
+  }
+  .list-body::-webkit-scrollbar-thumb:active { background-color:var(--scroll-thumb-active) }
+}
+.list-title-drag {
+  display:block; width:fit-content; max-width:100%; min-height:var(--control-md); padding:var(--space-1) 0;
+  /* The title only moves the list (renaming is in the list's menu), so the pointer says it can be picked up. */
+  text-align:start; font:inherit; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:grab; user-select:none
+}
+/* The name starts over the plus on Add and the checkboxes below: past the ring's offset in the circle
+   column and the inset of its .84-scaled box (the 1px row border and the letters' ~1px sidebearing cancel out). */
+.list-head h2 {
+  grid-area:1 / 1; flex:1; min-width:0; margin:0;
+  padding-inline-start:calc(var(--task-circle-size) - var(--task-ring-size,var(--task-circle-size)) * .92);
+  font-size:16px; line-height:1.4; font-weight:700
+}
+.list-head:has(.list-title-input) h2 { grid-column:1 / -1 }
+.list-head:has(.list-title-input) { cursor:default; touch-action:auto }
+input.list-title-input[type="text"] {
+  min-height:var(--control-md); border:1px solid transparent; border-inline:0; border-radius:0; padding:var(--space-1) 0;
+  font:inherit; background:transparent; caret-color:var(--ink)
+}
+.list-head>.icon-button {
+  height:36px; width:var(--list-action-width); min-width:var(--list-action-width); color:var(--quiet-icon)
+}
+.list-head>.icon-button svg { width:20px; height:20px }
+.list-head>.icon-button::after { width:28px; height:28px; margin:auto }
+.list-head>.task-add-button {
+  display:grid; grid-template-columns:var(--task-circle-size) 1fr; gap:var(--task-circle-gap);
+  position:relative; isolation:isolate; width:auto; height:auto; min-height:var(--list-add-row-height); outline-offset:-2px;
+  border-radius:var(--board-surface-radius); text-align:start; white-space:nowrap;
+  font-family:var(--font); font-size:var(--task-title-size); line-height:var(--task-title-line-height); font-weight:400
+}
+.list-head>.task-add-button svg {
+  /* Enlarge the path within its viewBox while keeping it just smaller than the completion ring. */
+  justify-self:end; width:var(--task-ring-size,var(--task-circle-size)); height:var(--task-ring-size,var(--task-circle-size)); scale:1.35
+}
+.list-head:where(:has(.list-title-input))>:is(.task-add-button,[data-action="list.menu"]) { display:none }
+.list-head>[data-action="list.menu"] {
+  grid-area:1 / 3; z-index:1; border-radius:0; color:var(--quiet-icon); margin-inline-end:calc(-1 * var(--list-menu-overhang))
+}
+/* List options sits at the top right corner of the list and hides until the title row is hovered or focused while a mouse is in use. */
+:where(.menus-on-hover) .list-head>[data-action="list.menu"] {
+  transition:background var(--duration-fast),box-shadow var(--duration-fast),color var(--duration-fast),opacity var(--hover-highlight-transition)
+}
+:where(.menus-on-hover) .list-head>[data-action="list.menu"]:not([aria-expanded="true"]) {
+  opacity:0; pointer-events:none
+}
+:where(.menus-on-hover.mouse-hover body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
+  .list-head:hover:not(:has(>.task-add-button:hover))>[data-action="list.menu"],
+:where(.menus-on-hover:not(.pointer-focus) body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
+  .list-head:focus-within>[data-action="list.menu"] {
+  opacity:1; pointer-events:auto
+}
+:where(body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
+  .list-head>[data-action="list.menu"] {
+  visibility:hidden; opacity:0; transition:none
+}
+.list-head [data-action="list.menu"] svg { transform:rotate(90deg) }
+/* A shared list's people button sits beside List options at the end of the header row, as quiet as List options. */
+.list-head>.list-share-button {
+  grid-area:1 / 2; color:var(--quiet-icon)
+}
+.list-head>.list-share-button svg { width:18px; height:18px }
+.control-tooltip { position:fixed; z-index:var(--layer-tooltip); width:max-content; max-width:min(320px,calc(100vw - 16px)); padding-block:var(--space-3) 0 }
+.control-tooltip.above { padding-block:0 var(--space-3) }
+.control-tooltip.beside { padding:0 0 0 var(--space-3) }
+/* A tooltip is a small floating panel like the menus and toasts: the panel's colour inside the accent ring. */
+.control-tooltip>span {
+  display:block; padding:var(--space-1-5) var(--space-3); border-radius:var(--board-surface-radius);
+  background:var(--panel); color:var(--ink); box-shadow:var(--panel-shadow);
+  font-size:var(--text-sm); line-height:1.4; overflow-wrap:anywhere;
+  animation:fade-in var(--duration-fast) var(--ease)
+}
+@media (prefers-reduced-motion:reduce) { .control-tooltip>span { animation:none } }

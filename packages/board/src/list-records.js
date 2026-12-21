@@ -2,46 +2,9 @@
 // as shared lists, in IndexedDB. Browser storage, where the workspace's record stays, is too small for them.
 // A tab that saves a record tells the account's other tabs, which take it up as they take up the workspace's.
 
-const DATABASE = 'noticas-records';
-const STORE = 'records';
+import { createIdbStore } from './core.js';
 
-/** @type {IDBFactory | null} */
-let cachedFactory = null;
-/** @type {IDBDatabase | null} */
-let cachedDb = null;
-
-/** @returns {Promise<any>} */
-function transaction(mode, run) {
-  const runOn = (db, resolve, reject) => {
-    const tx = db.transaction(STORE, mode);
-    const result = run(tx.objectStore(STORE));
-    tx.onabort = () => reject(tx.error);
-    tx.oncomplete = () => resolve(result?.result);
-  };
-  if (cachedDb && cachedFactory === indexedDB) {
-    try {
-      return new Promise((resolve, reject) => runOn(cachedDb, resolve, reject));
-    } catch (error) {
-      if (!(error instanceof Error) || error.name !== 'InvalidStateError') return Promise.reject(error);
-      cachedDb = null;
-    }
-  }
-  const factory = indexedDB;
-  return new Promise((resolve, reject) => {
-    const open = factory.open(DATABASE, 1);
-    open.onupgradeneeded = () => open.result.createObjectStore(STORE);
-    open.onerror = () => reject(open.error);
-    open.onblocked = () => reject(new Error('Record storage is busy.'));
-    open.onsuccess = () => {
-      const db = open.result;
-      cachedFactory = factory;
-      cachedDb = db;
-      db.onversionchange = () => { db.close(); if (cachedDb === db) cachedDb = null; };
-      db.onclose = () => { if (cachedDb === db) cachedDb = null; };
-      runOn(db, resolve, reject);
-    };
-  });
-}
+const { transaction } = createIdbStore({ database: 'noticas-records', storeName: 'records', busyMessage: 'Record storage is busy.' });
 
 /** Removes every record this device holds for an account, as when the account is deleted. */
 export function clearRecords(owner) {
@@ -50,7 +13,7 @@ export function clearRecords(owner) {
 
 /**
  * One account's records. `owner` is the account's ID.
- * @returns {import('./core.js').RecordStore}
+ * @returns {import('../../core/src/record-store.js').RecordStore & { close(): void }}
  */
 export function createRecordStore(owner) {
   const key = id => `${owner}/${id}`;
@@ -83,10 +46,15 @@ export function createRecordStore(owner) {
     },
     ids: () => transaction('readonly', store => store.getAllKeys(range())).then(keys => keys.map(saved => String(saved).slice(owner.length + 1))),
     subscribe(listener) {
-      if (!channel) return () => {};
+      const ch = channel;
+      if (!ch) return () => {};
       const heard = event => listener(String(event.data));
-      channel.addEventListener('message', heard);
-      return () => channel.removeEventListener('message', heard);
+      ch.addEventListener('message', heard);
+      return () => ch.removeEventListener('message', heard);
+    },
+    close() {
+      channel?.close();
+      channel = null;
     },
   };
 }

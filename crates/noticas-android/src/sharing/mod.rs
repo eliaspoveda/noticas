@@ -1,6 +1,8 @@
 mod actions;
 mod handover;
 mod hydrate;
+mod hydrate_categories;
+mod hydrate_lists;
 mod invites;
 mod offers;
 mod rotation;
@@ -10,7 +12,7 @@ mod chrono_tests;
 #[cfg(test)]
 mod wave3_tests;
 
-use crate::http::{HttpError, SupabaseClient};
+use noticas_remote::{HttpError, SupabaseClient};
 use crate::{ok_board_response, sync_workspace_row, AccountState, LocalStore};
 use noticas_core::crypto::trusted_stamp;
 use noticas_core::model::{is_shared_list, Category, Item, List, TrashEntry, Workspace};

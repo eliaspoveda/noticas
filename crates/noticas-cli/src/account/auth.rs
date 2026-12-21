@@ -2,6 +2,7 @@ use super::AccountMeta;
 use crate::files::{ensure_private_dir, write_private_file};
 use crate::secrets::{SecretBackend, SecretStore};
 use crate::supabase::{HttpError, ServerConfig, SupabaseClient};
+use noticas_remote::revoke_session;
 use noticas_core::crypto::{
     base64url, derive_account_keys, from_base64url, is_uuid_lower, normalize_account_email,
     open_workspace_key, trust_saved_session,
@@ -38,14 +39,6 @@ pub fn forget_folder(folder: &Path) {
     }
     for dir in ["workspace", "lists", "backups"] {
         let _ = fs::remove_dir_all(folder.join(dir));
-    }
-}
-
-fn revoke_session(client: &SupabaseClient, session: &Value) {
-    if let Some(tok) = session.get("access_token").and_then(|v| v.as_str()) {
-        if !tok.is_empty() {
-            let _ = client.sign_out(tok);
-        }
     }
 }
 

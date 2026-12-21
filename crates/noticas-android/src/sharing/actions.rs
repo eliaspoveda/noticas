@@ -18,7 +18,7 @@ use super::{
     ShareSession,
     MAX_CAS_RETRIES, MAX_LISTS_PER_CATEGORY,
 };
-use crate::http::SupabaseClient;
+use noticas_remote::SupabaseClient;
 use crate::{err_json, sync_workspace_row, AccountState, LocalStore};
 use noticas_core::crypto::trusted_stamp;
 use noticas_core::model::{in_shared_category, Category, Item, List, TrashEntry};
@@ -33,50 +33,11 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-fn is_known_share_action_type(kind: &str) -> bool {
-    matches!(
-        kind,
-        "offers"
-            | "share_list"
-            | "invite_list"
-            | "list_members"
-            | "remove_list_member"
-            | "leave_list"
-            | "unshare_list"
-            | "delete_shared_list"
-            | "request_handover"
-            | "withdraw_handover"
-            | "accept_offer"
-            | "decline_offer"
-            | "block_sender"
-            | "unblock_sender"
-            | "blocked_senders"
-            | "share_category"
-            | "invite_category"
-            | "category_members"
-            | "remove_category_member"
-            | "leave_category"
-            | "unshare_category"
-            | "delete_shared_category"
-            | "delete_category_list"
-            | "move_out_category_list"
-            | "list_left_out"
-            | "move_list_into_category"
-            | "category_deleted_lists"
-            | "restore_category_list"
-            | "purge_category_list"
-            | "account_delete_preflight"
-    )
-}
-
 fn parse_share_action(action: &Value) -> Result<ShareAction, String> {
     if !action.is_object() {
         return Err("Invalid sharing action: expected JSON object.".to_string());
     }
     let kind = action.get("type").and_then(|v| v.as_str()).unwrap_or("");
-    if !is_known_share_action_type(kind) {
-        return Err(format!("Unknown sharing action: {kind}"));
-    }
     let mut cleaned = action.clone();
     if let Some(obj) = cleaned.as_object_mut() {
         obj.retain(|_, v| !v.is_null());
@@ -109,8 +70,14 @@ fn parse_share_action(action: &Value) -> Result<ShareAction, String> {
             }
         }
     }
-    serde_json::from_value::<ShareAction>(cleaned)
-        .map_err(|e| format!("Invalid sharing action '{kind}': {e}"))
+    serde_json::from_value::<ShareAction>(cleaned).map_err(|e| {
+        let msg = e.to_string();
+        if msg.starts_with("unknown variant") || msg.contains("missing field `type`") {
+            format!("Unknown sharing action: {kind}")
+        } else {
+            format!("Invalid sharing action '{kind}': {msg}")
+        }
+    })
 }
 
 pub fn execute_share_action(

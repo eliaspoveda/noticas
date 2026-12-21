@@ -27,7 +27,7 @@ export function freshPendingCode(record, now = Date.now()) {
 
 export function pendingEmailCode() {
   try {
-    const pending = freshPendingCode(JSON.parse(localStorage.getItem(pendingCodeKey)));
+    const pending = freshPendingCode(JSON.parse(localStorage.getItem(pendingCodeKey) ?? 'null'));
     if (!pending) localStorage.removeItem(pendingCodeKey);
     return pending;
   } catch { return null; }
@@ -110,6 +110,9 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
 
   // `leave` replaces Back to sign in when the form was opened from somewhere other than the sign-in form.
   // `switchTo` instead shows the way back as a line under the button, such as "Already have an account? Sign in".
+  /**
+   * @param {{ title: string, description?: string, fields: string, submit: string, danger?: boolean, action: any, email: string, resend?: any, resendCooldown?: boolean, back?: any, leave?: any, switchTo?: any, footer?: string }} opts
+   */
   function render({ title, description = '', fields, submit, danger = false, action, email, resend, resendCooldown = false, back, leave, switchTo, footer = '' }) {
     const body = `
       ${description ? `<p class="signin-hint">${e(description)}</p>` : ''}
@@ -141,12 +144,13 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
     const isCurrent = () => form.isConnected;
     let busy = false;
     let resendCooldownUntil = 0;
+    /** @type {ReturnType<typeof setInterval> | null} */
     let cooldownTimer = null;
 
     function updateResendCooldown() {
       if (!resendButton) return;
       if (!isCurrent()) {
-        clearInterval(cooldownTimer);
+        if (cooldownTimer !== null) clearInterval(cooldownTimer);
         cooldownTimer = null;
         return;
       }
@@ -155,7 +159,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
         resendButton.disabled = true;
         if (!busy) resendButton.textContent = phrases.resendCodeWait(remaining);
       } else {
-        clearInterval(cooldownTimer);
+        if (cooldownTimer !== null) clearInterval(cooldownTimer);
         cooldownTimer = null;
         resendCooldownUntil = 0;
         if (!busy) {
@@ -168,7 +172,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
     function startResendCooldown(seconds = 30) {
       if (!resendButton) return;
       resendCooldownUntil = Date.now() + seconds * 1000;
-      clearInterval(cooldownTimer);
+      if (cooldownTimer !== null) clearInterval(cooldownTimer);
       updateResendCooldown();
       cooldownTimer = setInterval(updateResendCooldown, 1000);
     }
@@ -199,7 +203,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
       if (!problem) void run(submitButton, action);
     };
     form.querySelector('[data-auth-back]').onclick = () => {
-      clearInterval(cooldownTimer);
+      if (cooldownTimer !== null) clearInterval(cooldownTimer);
       cooldownTimer = null;
       const address = form.elements.email?.value.trim() || email;
       back?.();
@@ -219,6 +223,10 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
     return form;
   }
 
+  /**
+   * @param {string} email
+   * @param {{ leave?: any, switchTo?: any }} [options]
+   */
   function createAccount(email, { leave, switchTo } = {}) {
     render({ title: t.createAccount, description: t.createAccountIntro,
       fields: emailField(email) + newPasswordFields({ id: 'auth-password' }),
@@ -350,7 +358,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
             if (!isCurrent()) return;
             // An account without a password envelope never finished signing up, so it gets its first password.
             if (hasPasswordKey(user)) choosePassword(client, user, trusted);
-            else firstPassword(client, data.session, email, { trusted });
+            else firstPassword(client, data.session, email, /** @type {any} */ ({ trusted }));
             keepSession = true;
             return;
           }

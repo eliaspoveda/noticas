@@ -63,6 +63,7 @@ export async function vapidAuthorization(endpoint: string, vapid: VapidKeys, now
 
 /** Encrypts one message for a subscription as a single aes128gcm record. */
 export async function encryptPushMessage(subscription: PushSubscriptionKeys, plaintext: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
+  if (plaintext.length + 1 + 16 > 4096) throw new Error('Push message is too large.');
   const receiverPublic = fromBase64url(subscription.p256dh);
   const authSecret = fromBase64url(subscription.auth);
   if (receiverPublic.length !== 65 || authSecret.length !== 16) throw new Error('Invalid push subscription keys.');
@@ -92,7 +93,7 @@ const pushHosts = [/^fcm\.googleapis\.com$/, /^updates\.push\.services\.mozilla\
 export function isPushEndpoint(endpoint: string): boolean {
   try {
     const url = new URL(endpoint);
-    return url.protocol === 'https:' && !url.port && !url.username && pushHosts.some(host => host.test(url.hostname));
+    return url.protocol === 'https:' && !url.port && !url.username && !url.password && pushHosts.some(host => host.test(url.hostname));
   } catch { return false; }
 }
 

@@ -1,6 +1,6 @@
 import { createInterface } from 'node:readline';
 import {
-  initialState, normalizeSearchQuery, searchTasks, stripEmojis, transition,
+  initialState, normalizeSearchQuery, searchTasks, stripEmojis, transition, validateState,
 } from '../../../packages/core/src/model.js';
 import {
   accountName, base64url, decryptWorkspaceSnapshot, deriveAccountKeys, encryptWorkspace,
@@ -16,7 +16,11 @@ import { nextReminder } from '../../../packages/core/src/reminders.js';
 import { mergeWorkspace } from '../../../packages/core/src/workspace-merge.js';
 import { mergeSharedList, readSharedList, stampSharedList } from '../../../packages/core/src/shared-list.js';
 import { createBackupFile, readBackupFile } from '../../../packages/core/src/backup-archive.js';
+import { decryptImage, encryptImage } from '../../../packages/core/src/images.js';
+import { markdownFiles } from '../../../packages/core/src/markdown-export.js';
 import { normalizeWorkspace } from '../../../packages/core/src/storage.js';
+import { parseGoogleKeep } from '../../../packages/core/src/google-keep.js';
+import { parseGoogleTasks } from '../../../packages/core/src/google-tasks.js';
 
 async function importAesKey(b64, usages = ['encrypt', 'decrypt']) {
   return crypto.subtle.importKey('raw', fromBase64url(b64), { name: 'AES-GCM', length: 256 }, true, usages);
@@ -501,6 +505,96 @@ async function handle(req) {
       } catch (err) {
         return { ok: false, ...errInfo(err) };
       }
+    }
+    case 'encrypt_image': {
+      const bytes = await encryptImage(req.imageRef, fromBase64url(req.plainB64));
+      return { bytesB64: base64url(new Uint8Array(bytes)) };
+    }
+    case 'decrypt_image': {
+      try {
+        const bytes = await decryptImage(req.imageRef, fromBase64url(req.cipherB64));
+        return { ok: true, bytesB64: base64url(new Uint8Array(bytes)) };
+      } catch (err) {
+        return { ok: false, ...errInfo(err) };
+      }
+    }
+    case 'transition_sequence': {
+      let ws = initialState(req.owner);
+      for (const { action, nowMs } of req.steps) {
+        ws = transition(ws, { ...action, now: nowMs });
+      }
+      return { workspace: ws, valid: validateState(ws) };
+    }
+    case 'parse_google_tasks': {
+      const lists = parseGoogleTasks(req.json);
+      return {
+        lists: lists.map(l => ({
+          name: l.name,
+          groups: l.groups.map(g => g.map(t => ({
+            title: t.title,
+            details: t.details,
+            done: Boolean(t.done),
+            isSubtask: Boolean(t.parentId),
+            reminder: t.reminder ?? null,
+          }))),
+        })),
+      };
+    }
+    case 'parse_google_keep': {
+      const parsed = parseGoogleKeep(req.notes);
+      return {
+        lists: parsed.lists.map(l => ({
+          name: l.name,
+          groups: l.groups.map(g => g.map(item => ({
+            isNote: item.kind === 'note',
+            title: item.title,
+            details: item.details,
+            done: Boolean(item.done),
+            isSubtask: Boolean(item.parentId),
+            created: item.created ?? null,
+            edited: item.edited ?? null,
+          }))),
+        })),
+        imageCount: parsed.imageCount,
+        skippedAttachments: parsed.skippedAttachments,
+      };
+    }
+    case 'backup_roundtrip_with_image': {
+      const imageBytes = fromBase64url(req.imageB64);
+      const res = await createBackupFile(
+        req.workspace,
+        async img => (img.id === req.imageId ? imageBytes : null),
+        undefined,
+        req.shared ?? [],
+      );
+      return {
+        zip: res.zip,
+        images: res.images,
+        missing: res.missing,
+        archiveB64: base64url(res.bytes),
+      };
+    }
+    case 'read_backup_file': {
+      const parsed = await readBackupFile(fromBase64url(req.archiveB64));
+      const images = {};
+      for (const [id, read] of parsed.pictures.entries()) {
+        images[id] = base64url(await read());
+      }
+      return {
+        workspace: parsed.workspace,
+        shared: parsed.shared,
+        images,
+      };
+    }
+    case 'merge_workspace_choices': {
+      const choices = new Map(Object.entries(req.choices));
+      return mergeWorkspace(req.base, req.device, req.cloud, choices, req.nowMs);
+    }
+    case 'merge_shared_list_two_way': {
+      return mergeSharedList(null, req.device, req.cloud, req.nowMs);
+    }
+    case 'markdown_export': {
+      return { files: markdownFiles(req.workspace) };
     }
     default:
       throw new Error(`Unknown op: ${req.op}`);

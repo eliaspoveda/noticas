@@ -57,13 +57,12 @@ impl WorkspaceLimitDetail {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CoreError {
-    WorkspaceLimit(WorkspaceLimitDetail),
+    WorkspaceLimit(Box<WorkspaceLimitDetail>),
     NewerWorkspace,
     StaleListEpoch,
     InvalidSharedList,
     ListGrant(String),
     SharedList { code: String, message: String },
-    ImageQuota { shared: bool },
     Zip(String),
     GoogleKeepFile(String),
     GoogleTasksFile(String),
@@ -73,6 +72,10 @@ pub enum CoreError {
 }
 
 impl CoreError {
+    pub fn workspace_limit(detail: WorkspaceLimitDetail) -> Self {
+        Self::WorkspaceLimit(Box::new(detail))
+    }
+
     pub fn list_grant_default() -> Self {
         Self::ListGrant("This shared list key was not issued by the list’s owner.".to_string())
     }
@@ -105,7 +108,6 @@ impl fmt::Display for CoreError {
             Self::InvalidSharedList => write!(f, "This shared list’s contents can’t be read."),
             Self::ListGrant(msg) => write!(f, "{msg}"),
             Self::SharedList { message, .. } => write!(f, "{message}"),
-            Self::ImageQuota { .. } => write!(f, "Image storage is full."),
             Self::Zip(msg)
             | Self::GoogleKeepFile(msg)
             | Self::GoogleTasksFile(msg)

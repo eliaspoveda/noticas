@@ -447,7 +447,7 @@ pub fn validate_state(workspace: &Workspace) -> bool {
 
 pub fn assert_workspace_limits(workspace: &Workspace) -> CoreResult<()> {
     if workspace.categories.len() > CATEGORY_LIMIT {
-        return Err(CoreError::WorkspaceLimit(WorkspaceLimitDetail {
+        return Err(CoreError::workspace_limit(WorkspaceLimitDetail {
             message: format!("You can have up to {CATEGORY_LIMIT} categories."),
             code: Some("categories".to_string()),
             shared: None,
@@ -460,7 +460,7 @@ pub fn assert_workspace_limits(workspace: &Workspace) -> CoreResult<()> {
     let mut personal_open = 0usize;
     for cat in &workspace.categories {
         if cat.lists.len() > LISTS_PER_CATEGORY_LIMIT {
-            return Err(CoreError::WorkspaceLimit(WorkspaceLimitDetail {
+            return Err(CoreError::workspace_limit(WorkspaceLimitDetail {
                 message: format!("“{}” can have up to {LISTS_PER_CATEGORY_LIMIT} lists.", cat.name),
                 code: Some("lists".to_string()),
                 shared: None,
@@ -489,7 +489,7 @@ pub fn assert_workspace_limits(workspace: &Workspace) -> CoreResult<()> {
                         list.name
                     )
                 };
-                return Err(CoreError::WorkspaceLimit(WorkspaceLimitDetail {
+                return Err(CoreError::workspace_limit(WorkspaceLimitDetail {
                     message,
                     code: Some("list".to_string()),
                     shared: list.shared_id.clone(),
@@ -505,7 +505,7 @@ pub fn assert_workspace_limits(workspace: &Workspace) -> CoreResult<()> {
         }
     }
     if personal_open > TOTAL_ITEM_LIMIT {
-        return Err(CoreError::WorkspaceLimit(WorkspaceLimitDetail {
+        return Err(CoreError::workspace_limit(WorkspaceLimitDetail {
             message: "Noticas can hold up to 2,000 open tasks and notes. Complete or delete some to make room.".to_string(),
             code: Some("total".to_string()),
             shared: None,
@@ -524,7 +524,7 @@ pub fn assert_workspace_limits(workspace: &Workspace) -> CoreResult<()> {
         if !personal_fits_fast_bound(workspace)
             && crate::backup::serialized_backup_len(workspace)? > MAX_WORKSPACE_BYTES
         {
-            return Err(CoreError::WorkspaceLimit(WorkspaceLimitDetail::size()));
+            return Err(CoreError::workspace_limit(WorkspaceLimitDetail::size()));
         }
         return Ok(());
     }
@@ -532,7 +532,7 @@ pub fn assert_workspace_limits(workspace: &Workspace) -> CoreResult<()> {
     if !personal_fits_fast_bound(&personal)
         && crate::backup::serialized_backup_len(&personal)? > MAX_WORKSPACE_BYTES
     {
-        return Err(CoreError::WorkspaceLimit(WorkspaceLimitDetail::size()));
+        return Err(CoreError::workspace_limit(WorkspaceLimitDetail::size()));
     }
     for (sid, list) in &shared_lists {
         let content = crate::shared_list::shared_list_content(list, &workspace.trash);
@@ -540,7 +540,7 @@ pub fn assert_workspace_limits(workspace: &Workspace) -> CoreResult<()> {
             .map_err(|e| CoreError::InvalidInput(e.to_string()))?
             .len();
         if bytes > crate::shared_crypto::MAX_SHARED_LIST_BYTES {
-            return Err(CoreError::WorkspaceLimit(
+            return Err(CoreError::workspace_limit(
                 WorkspaceLimitDetail::shared_list_size(Some(sid.clone())),
             ));
         }

@@ -28,7 +28,7 @@ function keyStore(keys) {
   };
 }
 
-async function loadWorker({ stored = {}, network = () => new Response('network page'), shell, keys = null, windows = [{}] } = {}) {
+async function loadWorker({ stored = {}, network = () => new Response('network page'), shell, keys = null, windows = [{}], cacheNames = [], deletedCaches = [] } = {}) {
   const source = await readFile(new URL('../../../apps/web/scripts/sw.js', import.meta.url), 'utf8');
   const version = 'a'.repeat(24);
   const listeners = {};
@@ -53,7 +53,8 @@ async function loadWorker({ stored = {}, network = () => new Response('network p
       const url = typeof request === 'string' ? request : request.url;
       return stored[url] ? new Response(stored[url]) : undefined;
     },
-    keys: async () => [], has: async () => false,
+    keys: async () => [...cacheNames], has: async () => false,
+    delete: async name => { deletedCaches.push(name); return true; },
     open: async () => ({
       addAll: async requests => { added.push(...requests); },
       put: async (url, response) => { queued.push([url, await response.json()]); },
@@ -62,10 +63,21 @@ async function loadWorker({ stored = {}, network = () => new Response('network p
   const fetch = async (request) => { fetches.push(request.url ?? request); return network(request); };
   new Function('self', 'caches', 'fetch', 'VERSION', 'SHELL', 'SHARE_ERRORS', 'indexedDB', source)(
     self, caches, fetch, version, shell ?? [`releases/${version}/`], {}, keyStore(keys));
-  async function open(path) {
+  async function open(path, { waitFor = false } = {}) {
     let response;
+    const waited = [];
     listeners.fetch({
       request: { url: `https://noticas.test/${path}`, method: 'GET', mode: 'navigate' },
+      respondWith: promise => { response = promise; },
+      waitUntil: promise => { waited.push(promise); },
+    });
+    if (waitFor) await Promise.all(waited);
+    return response;
+  }
+  async function fetchAsset(path) {
+    let response;
+    listeners.fetch({
+      request: { url: `https://noticas.test/${path}`, method: 'GET', mode: 'cors' },
       respondWith: promise => { response = promise; },
       waitUntil: () => {},
     });
@@ -92,7 +104,7 @@ async function loadWorker({ stored = {}, network = () => new Response('network p
     listeners.notificationclick({ action, notification: { data, close() {} }, waitUntil: promise => { done = promise; } });
     await done;
   }
-  return { open, text, install, message, push, click, opened, queued, fetches, shell: `https://noticas.test/releases/${version}/` };
+  return { open, fetchAsset, text, install, message, push, click, opened, queued, fetches, deletedCaches, shell: `https://noticas.test/releases/${version}/` };
 }
 
 test('opening Noticas shows the stored release without waiting for the network', async () => {
@@ -228,4 +240,34 @@ test('Done and Later on a reminder wait for Noticas, which an open window is tol
   await closed.click({ taskId: 'task-1', date: '2026-12-08', time: '19:00' }, 'later');
   assert.deepEqual(closed.opened, ['https://noticas.test/']);
   assert.deepEqual([closed.queued[1][1].laterDate, closed.queued[1][1].laterTime], ['2026-12-09', '09:00']);
+});
+
+test('single-window navigation cleans older shell caches while preserving newer ones and multi-tab sessions', async () => {
+  const current = `noticas-shell-${'a'.repeat(24)}`;
+  const older = `noticas-shell-${'0'.repeat(24)}`;
+  const newer = `noticas-shell-${'f'.repeat(24)}`;
+  const single = await loadWorker({
+    stored: { [`https://noticas.test/releases/${'a'.repeat(24)}/`]: 'ok' },
+    windows: [{}],
+    cacheNames: [older, current, newer],
+  });
+  await single.open('', { waitFor: true });
+  assert.deepEqual(single.deletedCaches, [older]);
+
+  const multi = await loadWorker({
+    stored: { [`https://noticas.test/releases/${'a'.repeat(24)}/`]: 'ok' },
+    windows: [{}, {}],
+    cacheNames: [older, current, newer],
+  });
+  await multi.open('', { waitFor: true });
+  assert.deepEqual(multi.deletedCaches, []);
+});
+
+test('offline release and static asset misses return Response.error() instead of rejecting', async () => {
+  const worker = await loadWorker({
+    shell: [`releases/${'a'.repeat(24)}/`, 'favicon.svg'],
+    network: () => Promise.reject(new TypeError('offline')),
+  });
+  assert.equal((await worker.fetchAsset(`releases/${'a'.repeat(24)}/src/missing.js`)).type, 'error');
+  assert.equal((await worker.fetchAsset('favicon.svg')).type, 'error');
 });

@@ -194,6 +194,7 @@ export function createBackups({
       hint.textContent = summary;
       picker.dataset.state = state;
     };
+    /** @type {any} */
     let backup = null;
     input.focus();
     input.onchange = async () => {
@@ -299,7 +300,7 @@ export function createBackups({
       }
       let plan;
       try { plan = planGoogleTasks(parsed); }
-      catch (err) { error.textContent = err.message; return; }
+      catch (err) { error.textContent = err instanceof Error ? err.message : String(err); return; }
       lists = parsed;
       hint.textContent = [count(plan.lists, 'list'), count(plan.tasks, 'task'), `${plan.completed.toLocaleString('en')} completed`].join(' · ');
       note.textContent = plan.leftOut ? t.googleTasksLeftOut(plan.leftOut) : '';
@@ -365,7 +366,7 @@ export function createBackups({
       }
       let plan;
       try { plan = planGoogleKeep(parsed); }
-      catch (err) { error.textContent = err.message; return; }
+      catch (err) { error.textContent = err instanceof Error ? err.message : String(err); return; }
       parsedKeep = parsed;
       const parts = [count(plan.lists, 'list')];
       if (plan.notes) parts.push(count(plan.notes, 'note'));

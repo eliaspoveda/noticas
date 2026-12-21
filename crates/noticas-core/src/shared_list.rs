@@ -1043,7 +1043,7 @@ fn read_category_keys(value: Option<&Value>) -> serde_json::Map<String, Value> {
             Some((n, k.as_str(), s))
         })
         .collect();
-    epochs.sort_by(|a, b| b.0.cmp(&a.0));
+    epochs.sort_by_key(|a| std::cmp::Reverse(a.0));
     epochs.truncate(3);
     let mut out = serde_json::Map::new();
     for (_, k, v) in epochs {
@@ -1154,8 +1154,8 @@ mod overflow_tests {
         // Device only edits existing items (growing details past 384 KiB).
         let big_edit = "e".repeat(10_000);
         let mut dev_tasks = base_tasks.clone();
-        for i in 0..10 {
-            dev_tasks[i] = make_item(&format!("a{i}"), &big_edit);
+        for (i, slot) in dev_tasks.iter_mut().take(10).enumerate() {
+            *slot = make_item(&format!("a{i}"), &big_edit);
         }
         let dev_list: List = serde_json::from_value(json!({ "id": "l", "name": "Groceries", "tasks": dev_tasks })).unwrap();
         let device = stamp_shared_list(Some(&base), &dev_list, &[], now + 6);

@@ -80,7 +80,9 @@ const deliver: Deliver = async mail => {
       from: sender, to: [mail.to], subject: mail.subject, html: mail.html, text: mail.text,
       ...(mail.replyTo ? { reply_to: mail.replyTo } : {}), ...(mail.headers ? { headers: mail.headers } : {}),
     }),
+    signal: AbortSignal.timeout(10000),
   });
+  await response.body?.cancel();
   if (!response.ok) console.error('The email provider refused an email', response.status);
   return response.ok;
 };

@@ -1,0 +1,212 @@
+import assert from 'node:assert/strict';
+import { execFile, spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import http from 'node:http';
+import { tmpdir } from 'node:os';
+import { extname, join } from 'node:path';
+import test from 'node:test';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
+
+const run = promisify(execFile);
+const webDir = fileURLToPath(new URL('../../../apps/web', import.meta.url));
+const buildScript = join(webDir, 'scripts/build.mjs');
+
+const mimeTypes = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+  '.jpg': 'image/jpeg',
+  '.png': 'image/png',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+function findChromium() {
+  const candidates = [
+    process.env.CHROMIUM_BIN,
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/google-chrome',
+  ].filter(Boolean);
+  return candidates.find(p => existsSync(p)) ?? null;
+}
+
+async function waitForWsUrl(proc) {
+  return new Promise((resolve, reject) => {
+    let stderr = '';
+    const timer = setTimeout(() => reject(new Error(`Chromium DevTools did not start:\n${stderr}`)), 15_000);
+    proc.stderr.on('data', chunk => {
+      stderr += chunk.toString('utf8');
+      const match = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/);
+      if (match) {
+        clearTimeout(timer);
+        resolve(match[1]);
+      }
+    });
+    proc.once('exit', code => {
+      clearTimeout(timer);
+      reject(new Error(`Chromium exited early (${code}):\n${stderr}`));
+    });
+  });
+}
+
+test('offline web bundle loads, adds/persists/completes a task, and opens Settings in headless Chromium', async t => {
+  const chromium = findChromium();
+  if (!chromium) {
+    t.skip('Chromium not available in this environment');
+    return;
+  }
+
+  const outDir = await mkdtemp(join(tmpdir(), 'noticas-e2e-dist-'));
+  const profileDir = await mkdtemp(join(tmpdir(), 'noticas-e2e-profile-'));
+  let server;
+  let chrome;
+  let ws;
+
+  try {
+    await run(process.execPath, [buildScript], {
+      cwd: webDir,
+      env: { ...process.env, NOTICAS_OUT_DIR: outDir },
+    });
+
+    server = http.createServer(async (req, res) => {
+      const reqPath = (req.url || '/').split('?')[0];
+      const rel = reqPath === '/' ? 'index.html' : reqPath.replace(/^\/+/, '');
+      const fullPath = join(outDir, rel);
+      try {
+        const data = await readFile(fullPath);
+        res.writeHead(200, { 'Content-Type': mimeTypes[extname(fullPath)] || 'application/octet-stream' });
+        res.end(data);
+      } catch {
+        res.writeHead(404).end('not found');
+      }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
+    const url = `http://127.0.0.1:${port}/`;
+
+    chrome = spawn(chromium, [
+      '--headless=new',
+      '--no-sandbox',
+      '--disable-gpu',
+      '--disable-dev-shm-usage',
+      `--user-data-dir=${profileDir}`,
+      '--remote-debugging-port=0',
+      'about:blank',
+    ], { stdio: ['ignore', 'ignore', 'pipe'] });
+
+    const browserWsUrl = await waitForWsUrl(chrome);
+    const { port: debugPort } = new URL(browserWsUrl);
+    const targets = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json();
+    const pageTarget = targets.find(item => item.type === 'page') ?? targets[0];
+    assert.ok(pageTarget?.webSocketDebuggerUrl, 'Chromium page target found');
+
+    ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      ws.addEventListener('open', resolve, { once: true });
+      ws.addEventListener('error', reject, { once: true });
+    });
+
+    let nextId = 1;
+    const pending = new Map();
+    const errors = [];
+    ws.addEventListener('message', event => {
+      const msg = JSON.parse(String(event.data));
+      if (msg.id && pending.has(msg.id)) {
+        const { resolve, reject } = pending.get(msg.id);
+        pending.delete(msg.id);
+        if (msg.error) reject(new Error(msg.error.message));
+        else resolve(msg.result);
+      } else if (msg.method === 'Runtime.exceptionThrown') {
+        errors.push(`exception: ${msg.params.exceptionDetails.text}`);
+      } else if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') {
+        errors.push(`console.error: ${msg.params.args.map(a => a.value ?? a.description ?? '').join(' ')}`);
+      }
+    });
+
+    const send = (method, params = {}) => new Promise((resolve, reject) => {
+      const id = nextId++;
+      pending.set(id, { resolve, reject });
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+    const evaluate = async expression => {
+      const res = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+      if (res.exceptionDetails) throw new Error(res.exceptionDetails.text);
+      return res.result?.value;
+    };
+    const waitFor = async (expression, label) => {
+      const deadline = Date.now() + 10_000;
+      while (Date.now() < deadline) {
+        if (await evaluate(expression)) return;
+        await new Promise(r => setTimeout(r, 100));
+      }
+      const html = await evaluate('document.body?.innerHTML?.slice(0, 400) || ""').catch(() => '');
+      throw new Error(`Timed out waiting for: ${label}\nErrors: ${errors.join(' | ')}\nHTML: ${html}`);
+    };
+
+    await send('Page.enable');
+    await send('Runtime.enable');
+    await send('Page.navigate', { url });
+
+    // 1. Wait for board and CSS styles
+    await waitFor('Boolean(document.querySelector(".list") && document.querySelector(".task"))', 'board render');
+    const styleCheck = await evaluate(`(() => {
+      const list = document.querySelector('.list');
+      const rect = list.getBoundingClientRect();
+      return { width: rect.width, height: rect.height, font: getComputedStyle(document.body).fontFamily };
+    })()`);
+    assert.ok(styleCheck.width > 100 && styleCheck.height > 100, 'list renders with bundled CSS layout');
+
+    // 2. Add a task via the first list's Add task button
+    await evaluate(`document.querySelector('.list [data-action="task.add"]').click()`);
+    await waitFor('Boolean(document.querySelector(".task-draft input, .task-draft textarea"))', 'draft input');
+    await evaluate(`(() => {
+      const input = document.querySelector('.task-draft input, .task-draft textarea');
+      input.focus();
+      input.value = 'E2E smoke task';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    })()`);
+    await waitFor('document.body.innerText.includes("E2E smoke task")', 'new task rendered');
+
+    // 3. Reload and confirm persistence
+    await send('Page.reload', { ignoreCache: true });
+    await waitFor('document.body.innerText.includes("E2E smoke task")', 'task persisted across reload');
+
+    // 4. Toggle the task completed
+    await evaluate(`(() => {
+      const card = [...document.querySelectorAll('.task')].find(el => el.innerText.includes('E2E smoke task'));
+      const toggle = card?.querySelector('.task-check input, .task-check');
+      if (!toggle) throw new Error('task toggle not found');
+      toggle.click();
+    })()`);
+    await waitFor(`(() => {
+      const inActive = [...document.querySelectorAll('.task-list .task')].some(el => (el.textContent || '').includes('E2E smoke task'));
+      const toggle = document.querySelector('.completed-toggle');
+      return !inActive && Boolean(toggle);
+    })()`, 'task marked completed');
+
+    // 5. Open and close Settings dialog
+    await evaluate(`document.querySelector('[data-action="settings"]').click()`);
+    await waitFor('Boolean(document.querySelector("dialog[open]"))', 'Settings dialog open');
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await waitFor('!document.querySelector("dialog[open]")', 'Settings dialog closed');
+
+    assert.deepEqual(errors, [], `unexpected browser errors: ${errors.join('; ')}`);
+  } finally {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.close();
+    if (chrome && chrome.exitCode === null) {
+      const exited = new Promise(resolve => chrome.once('exit', resolve));
+      chrome.kill('SIGTERM');
+      await Promise.race([exited, new Promise(resolve => setTimeout(resolve, 3_000))]);
+      if (chrome.exitCode === null) chrome.kill('SIGKILL');
+    }
+    if (server) await new Promise(resolve => server.close(resolve));
+    await rm(outDir, { recursive: true, force: true });
+    await rm(profileDir, { recursive: true, force: true, maxRetries: 3 });
+  }
+});

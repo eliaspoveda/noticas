@@ -304,6 +304,33 @@ test('each time the cloud copy is chosen, the device copy it replaces is kept as
   assert.ok(copies.some(ids => !ids.has('first') && !ids.has('second')));
 });
 
+test('recovery copies are capped at 10 (evicting oldest) and storage quota errors do not fail sync', async t => {
+  const { cloud, open, waitFor, waitForCloud, storage } = await setup(t);
+  storage.removeItem = function (name) { delete this[name]; };
+  const start = await cloud.write(exampleWorkspace(), 20);
+  const device = await open({ workspace: exampleWorkspace(), revision: start.revision, generation: 20, pending: null, sent: null });
+  await waitFor(device, 'synced');
+  for (let i = 1; i <= 12; i++) {
+    const gen = 20 - i;
+    await cloud.write(add(exampleWorkspace(), `rev-${i}`), gen);
+    await waitFor(device, 'conflict');
+    assert.ok(device.resolve('cloud', device.conflict));
+    await waitForCloud(device);
+  }
+  assert.equal(device.recoveries().length, 10);
+
+  const originalSetItem = storage.setItem.bind(storage);
+  storage.setItem = (name, value) => {
+    if (name.includes('.recovery.')) throw new DOMException('Quota exceeded', 'QuotaExceededError');
+    originalSetItem(name, value);
+  };
+  await cloud.write(add(exampleWorkspace(), 'rev-13'), 7);
+  await waitFor(device, 'conflict');
+  assert.ok(device.resolve('cloud', device.conflict));
+  await waitForCloud(device);
+  assert.equal(device.status.mode, 'synced');
+});
+
 test('adopt() invalidates in-flight upload() so stale responses cannot regress revision, generation, or record.base', async t => {
   let holdWrite = null;
   let resumeWrite = null;

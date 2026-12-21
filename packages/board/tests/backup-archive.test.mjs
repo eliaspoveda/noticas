@@ -118,3 +118,10 @@ test('the Google Tasks import still reads its .zip through the shared reader', a
   const zip = zipFiles([{ name: 'Takeout/Tasks/Tasks.json', bytes: new TextEncoder().encode(tasks) }]);
   assert.equal(await readGoogleTasksFile(new Blob([zip])), tasks);
 });
+
+test('backups with invalid UTF-8 bytes are rejected instead of silently replaced', async () => {
+  const badJson = new Uint8Array([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xff, 0xfe, 0x22, 0x7d]);
+  await assert.rejects(readBackupFile(badJson), /The backup file could not be read/);
+  const badZip = zipFiles([{ name: 'noticas-backup.json', bytes: badJson }]);
+  await assert.rejects(readBackupFile(badZip), /The backup file could not be read/);
+});

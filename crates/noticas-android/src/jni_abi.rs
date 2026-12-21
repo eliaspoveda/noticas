@@ -1,6 +1,7 @@
 // Minimal, zero-dependency, non-reflective JNI C-ABI helpers.
 // Uses native UTF-16 (`NewString` / `GetStringChars`) so 4-byte emoji and supplementary Unicode
 // characters round-trip with 100% fidelity (unlike JNI Modified UTF-8).
+#![allow(clippy::missing_safety_doc)]
 use std::cell::RefCell;
 use std::ffi::{c_char, c_void};
 use std::sync::atomic::{AtomicPtr, Ordering};
@@ -209,6 +210,19 @@ pub fn jni_keystore_unwrap(wrapped: &[u8], aad: &[u8]) -> Option<Vec<u8>> {
     unsafe { call_keystore_method(UNWRAP_METHOD.load(Ordering::Acquire), wrapped, aad) }
 }
 
+unsafe fn clear_if_exception(env: JniEnv) -> bool {
+    let vtable = *env;
+    let exc_check: extern "system" fn(JniEnv) -> JBoolean =
+        std::mem::transmute(*vtable.add(SLOT_EXCEPTION_CHECK));
+    if exc_check(env) != 0 {
+        let exc_clear: extern "system" fn(JniEnv) =
+            std::mem::transmute(*vtable.add(SLOT_EXCEPTION_CLEAR));
+        exc_clear(env);
+        return true;
+    }
+    false
+}
+
 /// Reads a Java `String` into a Rust `String` via UTF-16 (`GetStringChars`), returning `""` if null.
 pub unsafe fn read_jstring(env: JniEnv, s: JString) -> String {
     if env.is_null() || s.is_null() {
@@ -223,16 +237,17 @@ pub unsafe fn read_jstring(env: JniEnv, s: JString) -> String {
         std::mem::transmute(*vtable.add(SLOT_RELEASE_STRING_CHARS));
 
     let len = get_len(env, s);
-    if len <= 0 {
+    if clear_if_exception(env) || len <= 0 {
         return String::new();
     }
     let ptr = get_chars(env, s, std::ptr::null_mut());
-    if ptr.is_null() {
+    if clear_if_exception(env) || ptr.is_null() {
         return String::new();
     }
     let slice = std::slice::from_raw_parts(ptr, len as usize);
     let out = String::from_utf16_lossy(slice);
     release_chars(env, s, ptr);
+    let _ = clear_if_exception(env);
     out
 }
 
@@ -256,6 +271,11 @@ pub unsafe fn make_jstring(env: JniEnv, s: &str) -> JString {
             Ok(len) => new_str(env, buf.as_ptr(), len),
             Err(_) => std::ptr::null_mut(),
         };
+        let out = if clear_if_exception(env) {
+            std::ptr::null_mut()
+        } else {
+            out
+        };
         // Wipe UTF-16 scratch buffer so recovery codes, tokens, and secrets do not linger in heap memory.
         buf.zeroize();
         // Shrink if an unusually huge payload inflated the scratch buffer (> 1 MiB).
@@ -278,11 +298,14 @@ pub unsafe fn read_jbytes(env: JniEnv, arr: JByteArray) -> Vec<u8> {
         std::mem::transmute(*vtable.add(SLOT_GET_BYTE_ARRAY_REGION));
 
     let len = get_len(env, arr);
-    if len <= 0 {
+    if clear_if_exception(env) || len <= 0 {
         return Vec::new();
     }
     let mut out = vec![0u8; len as usize];
     get_region(env, arr, 0, len, out.as_mut_ptr() as *mut i8);
+    if clear_if_exception(env) {
+        return Vec::new();
+    }
     out
 }
 
@@ -301,8 +324,14 @@ pub unsafe fn make_jbytes(env: JniEnv, bytes: &[u8]) -> JByteArray {
         return std::ptr::null_mut();
     };
     let arr = new_arr(env, len);
-    if !arr.is_null() && len > 0 {
+    if clear_if_exception(env) || arr.is_null() {
+        return std::ptr::null_mut();
+    }
+    if len > 0 {
         set_region(env, arr, 0, len, bytes.as_ptr() as *const i8);
+        if clear_if_exception(env) {
+            return std::ptr::null_mut();
+        }
     }
     arr
 }

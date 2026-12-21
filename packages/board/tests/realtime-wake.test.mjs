@@ -117,3 +117,44 @@ test('realtime wake triggers sync on remote changes and ignores echoes of the lo
   wake.setVisible(true);
   assert.equal(client.channels.length, 2);
 });
+
+test('async removeChannel/disconnect rejections are swallowed and rapid toggles do not tear down the new channel', async () => {
+  const client = fakeClient();
+  let releaseRemove;
+  const removeHold = new Promise(resolve => { releaseRemove = resolve; });
+  const originalRemove = client.removeChannel.bind(client);
+  let call = 0;
+  client.removeChannel = ch => {
+    call += 1;
+    originalRemove(ch);
+    if (call === 1) {
+      return removeHold.then(() => Promise.reject(new Error('remove failed')));
+    }
+    return Promise.reject(new Error('remove failed'));
+  };
+  const originalDisconnect = client.realtime.disconnect.bind(client.realtime);
+  client.realtime.disconnect = () => {
+    originalDisconnect();
+    return Promise.reject(new Error('disconnect failed'));
+  };
+
+  let hidden = false;
+  const wake = createRealtimeWake({
+    client, owner: 'user-2', wake() {}, syncedRevision: () => null, isHidden: () => hidden,
+  });
+  wake.start();
+  assert.equal(client.channels.length, 1);
+
+  hidden = true;
+  wake.setVisible(false);
+  hidden = false;
+  wake.setVisible(true);
+  releaseRemove();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(client.channels.length, 2, 'reconnects after in-flight disconnect settles');
+  assert.equal(client.disconnects, 0, 'does not disconnect the socket after becoming visible again');
+
+  wake.stop();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(client.disconnects, 1);
+});

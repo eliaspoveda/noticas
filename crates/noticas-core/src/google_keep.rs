@@ -48,7 +48,7 @@ fn not_google_keep() -> CoreError {
 }
 
 fn limit_err(message: impl Into<String>) -> CoreError {
-    CoreError::WorkspaceLimit(WorkspaceLimitDetail {
+    CoreError::workspace_limit(WorkspaceLimitDetail {
         message: message.into(),
         code: None,
         shared: None,
@@ -64,7 +64,7 @@ fn format_with_commas(n: usize) -> String {
     let bytes = s.as_bytes();
     let mut out = String::with_capacity(s.len() + s.len() / 3);
     for (i, &b) in bytes.iter().enumerate() {
-        if i > 0 && (bytes.len() - i) % 3 == 0 {
+        if i > 0 && (bytes.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(b as char);
@@ -681,7 +681,7 @@ fn completed_units(groups: &[Vec<ParsedKeepItem>]) -> Vec<CompletedUnit> {
             }
         }
     }
-    units.sort_by(|a, b| b.at.cmp(&a.at));
+    units.sort_by_key(|u| std::cmp::Reverse(u.at));
     units
 }
 
@@ -818,14 +818,9 @@ pub fn import_google_keep(
                     let Some(root) = g.first() else {
                         return false;
                     };
-                    if root.is_note
+                    !(root.is_note
                         && root.title.is_empty()
-                        && root.details.is_empty()
-                        && resolve_item_images(root, stored_by_entry).is_none()
-                    {
-                        return false;
-                    }
-                    true
+                        && root.details.is_empty() && resolve_item_images(root, stored_by_entry).is_none())
                 })
                 .cloned()
                 .collect(),
@@ -856,7 +851,7 @@ pub fn import_google_keep(
         })
         .sum();
 
-    let category_count = 1.max((lists.len() + LISTS_PER_CATEGORY - 1) / LISTS_PER_CATEGORY);
+    let category_count = 1.max(lists.len().div_ceil(LISTS_PER_CATEGORY));
     if workspace.categories.len() + category_count > MAX_CATEGORIES {
         let excess = workspace.categories.len() + category_count - MAX_CATEGORIES;
         return Err(limit_err(format!(
@@ -1007,7 +1002,7 @@ pub fn import_google_keep(
                     ));
                 }
                 let total_remaining: usize = units.iter().map(|u| u.task_ids.len()).sum();
-                let mut excess = (total_remaining + 3) / 4;
+                let mut excess = total_remaining.div_ceil(4);
                 for unit in units.into_iter().rev() {
                     if excess == 0 {
                         break;

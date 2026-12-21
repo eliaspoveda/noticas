@@ -40,7 +40,7 @@ pub(crate) fn wrap_workspace_key(account_id: &str, key: &[u8; 32]) -> Result<Str
     {
         let sealed = noticas_core::crypto::seal_workspace_key(key, test_keystore_key(), &aad)
             .map_err(|e| e.to_string())?;
-        return Ok(format!("{ENVELOPE_PREFIX}{}", base64url(sealed.as_bytes())));
+        Ok(format!("{ENVELOPE_PREFIX}{}", base64url(sealed.as_bytes())))
     }
     #[cfg(not(test))]
     {
@@ -66,8 +66,8 @@ pub(crate) fn unwrap_workspace_key(account_id: &str, envelope: &str) -> Result<Z
     #[cfg(test)]
     {
         let sealed = std::str::from_utf8(&wrapped).map_err(|_| "Invalid wrapped workspace key.".to_string())?;
-        return noticas_core::crypto::open_workspace_key(sealed, test_keystore_key(), &aad)
-            .map_err(|_| "Could not unwrap workspace key.".to_string());
+        noticas_core::crypto::open_workspace_key(sealed, test_keystore_key(), &aad)
+            .map_err(|_| "Could not unwrap workspace key.".to_string())
     }
     #[cfg(not(test))]
     {
@@ -92,11 +92,35 @@ pub(crate) fn remember_wrapped_device_key(dir: &Path, account_id: &str, wrapped:
     Ok(())
 }
 
+/// Outcome of reading the per-account trusted device key, distinguishing a missing file
+/// from a transient read/Keystore unwrap failure.
+pub(crate) enum TrustedKeyLookup {
+    Found(Zeroizing<[u8; 32]>),
+    Missing,
+    Failed,
+}
+
+pub(crate) fn lookup_trusted_device_key(dir: &Path, account_id: &str) -> TrustedKeyLookup {
+    let Some(path) = device_key_path(dir, account_id) else {
+        return TrustedKeyLookup::Missing;
+    };
+    let text = match fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return TrustedKeyLookup::Missing,
+        Err(_) => return TrustedKeyLookup::Failed,
+    };
+    match unwrap_workspace_key(account_id, &text) {
+        Ok(key) => TrustedKeyLookup::Found(key),
+        Err(_) => TrustedKeyLookup::Failed,
+    }
+}
+
 /// Reads and unwraps the per-account trusted device key, if this device holds one.
 pub(crate) fn read_trusted_device_key(dir: &Path, account_id: &str) -> Option<Zeroizing<[u8; 32]>> {
-    let path = device_key_path(dir, account_id)?;
-    let text = fs::read_to_string(&path).ok()?;
-    unwrap_workspace_key(account_id, &text).ok()
+    match lookup_trusted_device_key(dir, account_id) {
+        TrustedKeyLookup::Found(key) => Some(key),
+        TrustedKeyLookup::Missing | TrustedKeyLookup::Failed => None,
+    }
 }
 
 /// Removes the per-account trusted device key (called only on account deletion).

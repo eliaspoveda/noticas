@@ -5,7 +5,7 @@ use super::{
     format_share_http_error, list_pin, open_my_list_grant, own_reminders_map,
     sync_and_return_board, RemoteCtx, ShareCtx,
 };
-use crate::http::SupabaseClient;
+use noticas_remote::SupabaseClient;
 use crate::{err_json, LocalStore};
 use noticas_core::crypto::{is_account_public_key, is_uuid_lower, normalize_account_email};
 use noticas_core::model::{in_shared_category, is_shared_list, List, Workspace};

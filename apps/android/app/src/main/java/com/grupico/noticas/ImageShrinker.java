@@ -38,49 +38,24 @@ final class ImageShrinker {
 
     private ImageShrinker() {}
 
+    private static final int MAX_RAW_IMAGE_BYTES = 32 * 1024 * 1024;
+
     static Shrunk shrink(ContentResolver resolver, Uri uri) throws IOException {
-        int orientation = ExifInterface.ORIENTATION_NORMAL;
+        byte[] raw;
         try (InputStream in = resolver.openInputStream(uri)) {
-            if (in != null) {
-                ExifInterface exif = new ExifInterface(in);
-                orientation = exif.getAttributeInt(
-                        ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+            if (in == null) throw new IOException("Cannot open image stream");
+            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+            byte[] chunk = new byte[16 * 1024];
+            int total = 0;
+            int read;
+            while ((read = in.read(chunk)) != -1) {
+                total += read;
+                if (total > MAX_RAW_IMAGE_BYTES) throw new IOException("Image is too large");
+                buffer.write(chunk, 0, read);
             }
-        } catch (IOException ignored) {
-            // Non-EXIF image (e.g. PNG/WebP); proceed with normal orientation.
+            raw = buffer.toByteArray();
         }
-
-        BitmapFactory.Options bounds = new BitmapFactory.Options();
-        bounds.inJustDecodeBounds = true;
-        try (InputStream in = resolver.openInputStream(uri)) {
-            if (in == null) throw new IOException("Cannot open image stream");
-            BitmapFactory.decodeStream(in, null, bounds);
-        }
-        int w = bounds.outWidth;
-        int h = bounds.outHeight;
-        if (w <= 0 || h <= 0) throw new IOException("Unsupported image");
-
-        int sample = 1;
-        while ((w / sample) > MAX_EDGE * 2 || (h / sample) > MAX_EDGE * 2) {
-            sample *= 2;
-        }
-        BitmapFactory.Options decode = new BitmapFactory.Options();
-        decode.inSampleSize = sample;
-        Bitmap bmp;
-        try (InputStream in = resolver.openInputStream(uri)) {
-            if (in == null) throw new IOException("Cannot open image stream");
-            bmp = BitmapFactory.decodeStream(in, null, decode);
-        }
-        if (bmp == null) throw new IOException("Failed to decode image");
-
-        Bitmap oriented = applyOrientation(bmp, orientation);
-        if (oriented != bmp) bmp.recycle();
-
-        try {
-            return shrinkBitmap(oriented);
-        } finally {
-            oriented.recycle();
-        }
+        return shrinkBytes(raw);
     }
 
     /** Decodes, EXIF-orients, scales, and compresses raw image bytes to JPEG <= MAX_IMAGE_BYTES. */
@@ -111,7 +86,13 @@ final class ImageShrinker {
         Bitmap bmp = BitmapFactory.decodeByteArray(raw, 0, raw.length, decode);
         if (bmp == null) throw new IOException("Failed to decode image");
 
-        Bitmap oriented = applyOrientation(bmp, orientation);
+        Bitmap oriented;
+        try {
+            oriented = applyOrientation(bmp, orientation);
+        } catch (OutOfMemoryError oom) {
+            bmp.recycle();
+            throw new IOException("Out of memory orienting image", oom);
+        }
         if (oriented != bmp) bmp.recycle();
 
         try {

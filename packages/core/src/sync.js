@@ -217,11 +217,39 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     return true;
   }
 
+  const MAX_RECOVERY_COPIES = 10;
+
+  function storageKeysWithPrefix(prefix) {
+    const found = [];
+    if (typeof storage.length === 'number' && typeof storage.key === 'function') {
+      for (let i = 0; i < storage.length; i++) {
+        const key = storage.key(i);
+        if (key && key.startsWith(prefix)) found.push(key);
+      }
+      return found;
+    }
+    for (const key of Object.keys(storage)) {
+      if (key.startsWith(prefix)) found.push(key);
+    }
+    return found;
+  }
+
   function archive(side, id, workspace) {
     const storageId = `${recoveryPrefix}${side}.${id}`;
-    if (storage.getItem(storageId) === null) {
+    try {
+      if (storage.getItem(storageId) !== null) return;
+      const existing = storageKeysWithPrefix(recoveryPrefix).map(key => {
+        let savedAt = 0;
+        try { savedAt = Number(JSON.parse(storage.getItem(key) ?? '{}')?.savedAt) || 0; } catch { /* Evict unreadable entries first. */ }
+        return { key, savedAt };
+      }).sort((a, b) => a.savedAt - b.savedAt);
+      while (existing.length >= MAX_RECOVERY_COPIES) {
+        const oldest = existing.shift();
+        if (oldest && typeof storage.removeItem === 'function') storage.removeItem(oldest.key);
+        else break;
+      }
       storage.setItem(storageId, JSON.stringify({ side, savedAt: Date.now(), backup: serializeBackup(workspace) }));
-    }
+    } catch { /* Recovery copies are best-effort; never fail sync on storage quota errors. */ }
   }
 
   /** @param {Record<string, any> | null} [round] */

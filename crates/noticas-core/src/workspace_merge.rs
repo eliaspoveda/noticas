@@ -1133,9 +1133,9 @@ pub fn merge_workspace(
                 let merged_val = if field == "created" || field == "edited" || field == "completedOrder" || field == "archivedAt" {
                     merge_stamp(prev, curr, lat)
                 } else if pointer {
-                    if fd.kind == "category" && field == "sharedCategory" {
-                        merge_pins(prev, curr, lat)
-                    } else if fd.kind == "list" && field == "shared" {
+                    if (fd.kind == "category" && field == "sharedCategory")
+                        || (fd.kind == "list" && field == "shared")
+                    {
                         merge_pins(prev, curr, lat)
                     } else if fd.kind == "list" && field == "reminders" {
                         merge_own_reminders(prev, curr, lat)
@@ -1271,6 +1271,7 @@ pub fn merge_workspace(
     }
 
     let mut merged_orders: HashMap<Option<String>, Vec<String>> = HashMap::new();
+    #[allow(clippy::too_many_arguments)]
     fn build_children(
         parent: Option<String>,
         groups: &HashMap<Option<String>, Vec<String>>,

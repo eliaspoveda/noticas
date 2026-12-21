@@ -177,7 +177,7 @@ export function createCategoryLists(ctx) {
       if (!same(tasks, list.tasks)) carry(sharedId, list.tasks, tasks);
       ctx.reconcile(categoryId);
       return sharedId;
-    })().finally(() => { adding.delete(listId); tell(); });
+    })().finally(() => { adding.delete(listId); arriving.delete(`${categoryId}:${listId}`); tell(); });
     adding.set(listId, work);
     return work;
   }

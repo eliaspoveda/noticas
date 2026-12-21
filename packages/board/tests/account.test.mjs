@@ -157,6 +157,12 @@ test('the sign-out screen warns when changes or pictures on this device have not
   }
 });
 
+test('account declares hasUnsyncedWork so session expiry can preserve unsynced local data', async () => {
+  const { account } = await import('../src/account.js');
+  assert.ok('hasUnsyncedWork' in account);
+  assert.equal(account.hasUnsyncedWork, null);
+});
+
 test('the board opens Settings with the gear button called Settings, and Settings shows Account with the name or email on the right', async t => {
   const { account } = await import('../src/account.js');
   const { icon } = await import('../src/icons.js');

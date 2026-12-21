@@ -1,4 +1,5 @@
 import { fitWorkspaceLimits, inSharedCategory, isSharedList, stampVersion, uid, validateState } from '../model.js';
+import { knownOwnerSigningKey as findOwnerSigningKey } from '../shared-common.js';
 import { categoryListId } from '../shared-categories/helpers.js';
 import { readSharedList, sharedListFits } from '../shared-list.js';
 import { decryptSharedList, encryptSharedList, makeListGrant, newListKey, openListGrant } from '../shared-list-crypto.js';
@@ -20,15 +21,7 @@ export function createSharedListsInvites(ctx) {
   const { config, state } = ctx;
   const { sync, client, owner, store, accountKeys, now, online, images, rotates } = config;
   const acceptedListKey = sharedId => `accepted-list:${sharedId}`;
-  const knownOwnerSigningKey = ownerId => {
-    for (const category of sync.workspace.categories) {
-      if (category.sharedCategory?.owner === ownerId && category.sharedCategory?.signingKey) return category.sharedCategory.signingKey;
-      for (const list of category.lists) {
-        if (list.shared?.owner === ownerId && list.shared?.signingKey) return list.shared.signingKey;
-      }
-    }
-    return null;
-  };
+  const knownOwnerSigningKey = ownerId => findOwnerSigningKey(sync.workspace, ownerId);
   const {
     lists, held, awaited, sharing, emailsAsked, noticesAsked, settling, rotating,
     takingBack, deleting, deleteTried,

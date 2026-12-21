@@ -2,7 +2,9 @@
 // roles built from them, follows var() and color-mix() as a browser does, and measures contrast as WCAG defines it.
 import { readFileSync } from 'node:fs';
 
-const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const loadCss = url => readFileSync(url, 'utf8')
+  .replace(/@import\s+['"]([^'"]+)['"]\s*;/g, (_, rel) => loadCss(new URL(rel, url)));
+const css = loadCss(new URL('../src/styles.css', import.meta.url)).replace(/\/\*[\s\S]*?\*\//g, '');
 
 function declarations(selector) {
   const start = css.indexOf(`\n${selector} {`);

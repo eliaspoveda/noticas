@@ -552,6 +552,7 @@ dependencies = [
 name = "noticas-remote"
 version = "1.4.0"
 dependencies = [
+ "libc",
  "noticas-core",
  "oxitls-rustcrypto-provider",
  "p256",

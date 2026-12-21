@@ -2125,3 +2125,22 @@ test('an unchanged sync round with a shared category and shared lists finishes i
   assert.equal(server.calls.length, 1);
   assert.equal(server.calls[0].rpc, 'noticas_sync_heads');
 });
+
+test('an offline failure after noticas_add_category_member landed keeps the member in the owner’s pinned record', async t => {
+  const { server, pat, hers, sam } = await people(t);
+  const categoryId = await hers.shared.shareCategory('home');
+  let dropOnce = true;
+  const originalRpc = pat.client.rpc.bind(pat.client);
+  pat.client.rpc = async (name, params) => {
+    const result = await originalRpc(name, params);
+    if (name === 'noticas_add_category_member' && dropOnce) {
+      dropOnce = false;
+      return { data: null, error: { message: 'Failed to fetch' } };
+    }
+    return result;
+  };
+  await hers.shared.inviteToCategory(categoryId, 'sam@example.com');
+  const pins = hers.category('Home').sharedCategory;
+  assert.ok(pins.members.some(m => m.id === sam.id && !m.pending), 'member stays pinned when server confirms the grant');
+  assert.equal(server.calls.some(call => call.rpc === 'noticas_add_category_member'), true);
+});

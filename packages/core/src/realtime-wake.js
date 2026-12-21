@@ -26,6 +26,8 @@ export function createRealtimeWake({
   let channel = null;
   let connected = false;
   let stopped = false;
+  let closing = Promise.resolve();
+  let connectSeq = 0;
 
   function setConnected(next) {
     if (connected === next) return;
@@ -41,7 +43,7 @@ export function createRealtimeWake({
     wake(debounceMs);
   }
 
-  function connect() {
+  function openChannel() {
     if (stopped || channel || isHidden() || typeof client?.channel !== 'function') return;
     const next = client.channel(`noticas-sync-${owner}`)
       .on('postgres_changes', {
@@ -67,19 +69,53 @@ export function createRealtimeWake({
     });
   }
 
+  function connect() {
+    if (stopped || channel || isHidden() || typeof client?.channel !== 'function') return;
+    const seq = ++connectSeq;
+    if (!inFlightDisconnect) {
+      openChannel();
+      return;
+    }
+    void closing.then(() => {
+      if (seq !== connectSeq) return;
+      openChannel();
+    });
+  }
+
+  let inFlightDisconnect = false;
+  function maybeDisconnectSocket() {
+    if (channel || (!stopped && !isHidden())) return;
+    try {
+      const remaining = typeof client?.getChannels === 'function' ? client.getChannels().length : 0;
+      if (remaining === 0 && typeof client?.realtime?.disconnect === 'function') {
+        const result = client.realtime.disconnect();
+        if (result && typeof result.then === 'function') return result.catch(() => {});
+      }
+    } catch { /* Closing a socket is best-effort. */ }
+  }
+
   function disconnect() {
+    connectSeq += 1;
     const active = channel;
     channel = null;
     setConnected(false);
     if (!active) return;
+    let removeResult;
     try {
-      if (typeof client?.removeChannel === 'function') void client.removeChannel(active);
-      else if (typeof active.unsubscribe === 'function') void active.unsubscribe();
-      const remaining = typeof client?.getChannels === 'function' ? client.getChannels().length : 0;
-      if (remaining === 0 && typeof client?.realtime?.disconnect === 'function') {
-        void client.realtime.disconnect();
-      }
+      if (typeof client?.removeChannel === 'function') removeResult = client.removeChannel(active);
+      else if (typeof active.unsubscribe === 'function') removeResult = active.unsubscribe();
     } catch { /* Closing a channel is best-effort. */ }
+    if (removeResult && typeof removeResult.then === 'function') {
+      inFlightDisconnect = true;
+      const next = closing
+        .then(() => removeResult)
+        .catch(() => {})
+        .then(maybeDisconnectSocket)
+        .finally(() => { if (closing === next) inFlightDisconnect = false; });
+      closing = next;
+    } else if (!inFlightDisconnect) {
+      maybeDisconnectSocket();
+    }
   }
 
   function setVisible(visible) {

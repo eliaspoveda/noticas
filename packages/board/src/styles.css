@@ -1316,7 +1316,7 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
    header and ties the tabs to the card they switch, so the two header rows don't read as one loose block. It is painted as
    a background so the tabs and their bar draw over it. */
 .list-navigation {
-  display:none; flex-shrink:0; padding-inline-end:var(--board-gutter);
+  display:none; flex-shrink:0;
   margin-block:var(--space-1) var(--space-2);
   background:linear-gradient(var(--panel-line),var(--panel-line)) no-repeat
     left bottom / 100% 1px
@@ -1325,18 +1325,18 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
   --tab-fade-width:24px;
   --tab-fade-left:1;
   --tab-fade-right:1;
-  position:relative; display:flex; flex:1; min-width:0; padding-inline-start:var(--board-gutter);
+  position:relative; display:flex; flex:1; min-width:0; padding-inline:var(--board-gutter);
   scroll-padding-inline:var(--tab-fade-width);
   overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none;
   mask-image:linear-gradient(to right,rgb(0 0 0 / var(--tab-fade-left)),#000 var(--tab-fade-width),
     #000 calc(100% - var(--tab-fade-width)),rgb(0 0 0 / var(--tab-fade-right)))
 }
 :root[data-platform="android"] .list-navigation { display:flex }
-:is(.list-navigation,.list-tabs)>.icon-button { flex:none; min-width:var(--control-lg); height:var(--control-lg) }
-:is(.list-navigation,.list-tabs)>.icon-button:focus-visible { outline-offset:-3px }
+.list-tabs>.icon-button { flex:none; min-width:var(--control-lg); height:var(--control-lg); color:var(--quiet-icon) }
+.list-tabs>.icon-button:focus-visible { outline-offset:-3px }
 .list-tab {
   position:relative; flex:none; min-width:var(--control-lg); max-width:min(210px,75vw); min-height:var(--control-lg);
-  padding:0 18px; color:var(--muted); font-size:var(--text-md); user-select:none; -webkit-touch-callout:none
+  padding:0 var(--space-4); color:var(--muted); font-size:var(--text-md); user-select:none; -webkit-touch-callout:none
 }
 .list-tab-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600 }
 .list-tabs:not([data-drag-preview]) .list-tab[aria-current],.list-tab[data-drag-current] { color:var(--ink) }
@@ -1344,7 +1344,7 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
 /* A task held over a list's tab goes to the top of that list. */
 .list-tab.task-drop-target { color:var(--ink); background:var(--hover-highlight) }
 .list-tab-indicator {
-  visibility:hidden; position:absolute; inset:auto 18px 0; height:3px;
+  visibility:hidden; position:absolute; inset:auto var(--space-4) 0; height:3px;
   border-radius:0; background:var(--accent); transform-origin:left center; pointer-events:none
 }
 .list-tabs:not([data-drag-preview]) .list-tab[aria-current] .list-tab-indicator,
@@ -1536,7 +1536,6 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
   font-size:16px; line-height:1.4; font-weight:700
 }
 .list-head:has(.list-title-input) h2 { grid-column:1 / -1 }
-.list-head h2:has(>.list-title-drag) { display:none }
 .list-head:has(.list-title-input) { cursor:default; touch-action:auto }
 input.list-title-input[type="text"] {
   min-height:var(--control-md); border:1px solid transparent; border-inline:0; border-radius:0; padding:var(--space-1) 0;
@@ -1578,7 +1577,7 @@ input.list-title-input[type="text"] {
   .list-head>[data-action="list.menu"] {
   visibility:hidden; opacity:0; transition:none
 }
-.list-head [data-action="list.menu"] svg,.list-navigation>[data-action="list.menu"] svg { transform:rotate(90deg) }
+.list-head [data-action="list.menu"] svg { transform:rotate(90deg) }
 /* A shared list's people button sits beside List options at the end of the header row, as quiet as List options. */
 .list-head>.list-share-button {
   grid-area:1 / 2; color:var(--quiet-icon)
@@ -1670,7 +1669,7 @@ input.list-title-input[type="text"] {
   transition:opacity var(--hover-highlight-transition)
 }
 :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])::after,
-.category-tab-actions>button::after,:is(.list-navigation,.list-tabs)>.icon-button::after,.list-tabs>.list-tab::after,
+.category-tab-actions>button::after,.list-tabs>.icon-button::after,.list-tabs>.list-tab::after,
 .category-bar-end::after {
   width:var(--toolbar-highlight-size); height:var(--toolbar-highlight-size); margin:auto
 }
@@ -1844,13 +1843,10 @@ body.category-manager-open #desktop-category-manage,
   border:1px solid transparent; background:transparent;
   overflow-wrap:anywhere; cursor:default
 }
-.task:not([data-parent-task]):has(+.task[data-parent-task]) { padding-block-end:var(--space-1) }
 .task[data-parent-task] {
   --task-indent:var(--task-child-indent);
-  --task-row-padding:var(--space-1);
   padding-inline-start:calc(var(--list-inset) + var(--task-indent))
 }
-.task[data-parent-task]:not(:has(+.task[data-parent-task])) { padding-block-end:var(--space-2) }
 .task-drop-nesting-arrow {
   position:absolute; inset-block-start:var(--task-row-padding);
   inset-inline-start:var(--list-inset);
@@ -3462,10 +3458,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     /* Keep one title line and the 1px borders in a 48px row. */
     --task-row-padding:calc((46px - var(--task-title-line-height)) / 2)
   }
-  .task[data-parent-task] {
-    --task-row-padding:calc((40px - var(--task-title-line-height)) / 2)
-  }
-  .task[data-parent-task]>.task-check { --task-check-height:42px }
   :is(.task,.task-subtask-prompt)>.task-check {
     --task-check-height:48px;
     --task-check-inset:calc(44px - var(--task-circle-size) - var(--task-circle-gap));
@@ -3530,9 +3522,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .board { --board-side-padding:var(--board-gutter) }
 }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) {
-  /* On wider screens, Android tablets included, each list names itself in its header, and Add
-     is a compact labelled row under the name, as wide as the cards below it. */
-  .list-head h2:has(>.list-title-drag) { display:block }
+  /* On wider screens, Android tablets included, Add is a compact labelled row under the name,
+     as wide as the cards below it. */
   .list-head>.task-add-button {
     grid-area:2 / 1 / auto / -1;
     margin-inline:calc(-1 * var(--list-inset)); padding-inline:calc(var(--list-inset) + 1px);
@@ -3567,14 +3558,15 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
      reach as far right as they do left. The board's gutter is wider than the scrollbar's. */
   .list-body { margin-inline-end:calc(-1 * var(--list-inset) - var(--list-menu-gutter,0px)) }
   .list-head { margin-inline-end:calc(-1 * var(--list-inset)) }
-  /* The space between the list tabs' line and the first card scrolls with the cards, so a scrolled list runs up to
-     the line instead of being cut off short of it. Inside the content, it counts wherever its height is measured. */
+  /* On phones the list title and options sit above the list's cards, aligned with desktop. */
   main:has(.add-task-fab) .list-navigation { margin-block-end:0 }
-  main:has(.add-task-fab) .list-body { margin-block-start:0 }
-  main:has(.add-task-fab) .list-content { padding-block-start:var(--space-4) }
-  /* While a list is renamed its header shows above the cards, with the usual gaps around it. */
-  main:has(.add-task-fab) .list-head:has(.list-title-input) { margin-block-start:var(--space-2) }
-  main:has(.add-task-fab) .list-head:has(.list-title-input)+.list-body .list-content { padding-block-start:var(--space-2) }
+  main:has(.add-task-fab) .list-head { margin-block-start:var(--space-1) }
+  main:has(.add-task-fab) .list-title-drag { cursor:default }
+  main:has(.add-task-fab) .list-head>.task-add-button { display:none }
+  main:has(.add-task-fab) .list-head>[data-action="list.menu"] {
+    opacity:1; pointer-events:auto; margin-inline-end:calc(-1 * var(--space-2))
+  }
+  main:has(.add-task-fab) .list-content { padding-block-start:0 }
   /* On phones the title sits on the page; the category bar along the bottom is the solid band instead. */
   .topbar { min-height:0; flex-wrap:wrap; gap:0 var(--space-3); background:none }
   .sidebar { display:none }
@@ -3635,7 +3627,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 /* Phones add from one floating button at the bottom right, where the thumb rests, for the list on screen: a square plus.
    Wider screens keep it in each list's header, where it's clear which list it adds to. */
 .add-task-fab { display:none }
-.list-navigation>[data-action="list.menu"] { display:none }
 @media (width <= 720px), ((pointer:coarse) and (height <= 540px)) {
   body {
     --fab-height:56px;
@@ -3646,15 +3637,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   }
   /* Banners sit above the floating add button, never below it. */
   body:has(.add-task-fab) { --notice-bottom:calc(var(--fab-bottom) + var(--fab-height) + 12px) }
-  /* With Add floating and List options beside the tabs, each list's header row is left empty,
-     so it only shows while the list is being renamed. */
-  main:has(.add-task-fab) .list-head:not(:has(.list-title-input)) { display:none }
-  main:has(.add-task-fab) .list-head>[data-action="list.menu"] { display:none }
-  /* Same widths and gap as Search and the account button above, so the plus sits under the
-     magnifier and List options under the account button. */
-  main:has(.add-task-fab) .list-navigation>[data-action="list.menu"] {
-    display:inline-flex; width:var(--control-lg); min-width:var(--control-lg); margin-inline-start:var(--space-2)
-  }
   .add-task-fab {
     position:fixed; z-index:3; inset-inline-end:max(24px,env(safe-area-inset-right)); bottom:var(--fab-bottom);
     display:flex; align-items:center; justify-content:center; width:var(--fab-height); height:var(--fab-height); padding:0;

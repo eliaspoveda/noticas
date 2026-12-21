@@ -24,14 +24,12 @@ import java.util.List;
  * Horizontal list navigation bar (`.list-navigation` from `packages/board/src/view.js` & `list-navigation.js`):
  * - Scrollable list tabs with live-interpolating 3dp solid accent underline indicator.
  * - Inline `+` button right after the last tab.
- * - Right-aligned `⋮` list options button (phone mode).
  * - Full-width 1dp bottom hairline in `--panel-line` (`palette.selection`).
  */
 public final class ListTabBarView extends LinearLayout {
     interface Listener {
         void onSelectList(int index, String listId);
         void onAddList();
-        void onOpenCurrentListMenu(View anchor);
         void onReorderLists();
         /** Moves a list among the category's lists: after afterListId, or first when it is null. */
         void onMoveList(String listId, String afterListId);
@@ -41,7 +39,6 @@ public final class ListTabBarView extends LinearLayout {
     private final Listener listener;
     private final FadingTabScroll scrollView;
     private final TabStripLayout strip;
-    private final NoticasIcons.IconView menuBtn;
     private final Paint hairlinePaint = new Paint();
 
     private final List<FrameLayout> tabViews = new ArrayList<>();
@@ -70,24 +67,13 @@ public final class ListTabBarView extends LinearLayout {
         scrollView.setHorizontalScrollBarEnabled(false);
         scrollView.setOverScrollMode(OVER_SCROLL_NEVER);
         scrollView.setClipToPadding(false);
-        scrollView.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 4), 0);
+        scrollView.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 12), 0);
 
         strip = new TabStripLayout(ctx);
         scrollView.addView(strip, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         addView(scrollView, new LayoutParams(0, UiStyle.dp(ctx, 48), 1f));
-
-        menuBtn = new NoticasIcons.IconView(ctx, "dots-vertical", 20f, palette.muted);
-        menuBtn.setContentDescription("List options");
-        menuBtn.setBackground(UiStyle.pressedSquare(palette));
-        menuBtn.setOnClickListener(v -> {
-            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            listener.onOpenCurrentListMenu(v);
-        });
-        LayoutParams mlp = new LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 48));
-        mlp.rightMargin = UiStyle.dp(ctx, 12);
-        addView(menuBtn, mlp);
     }
 
     /**
@@ -103,21 +89,20 @@ public final class ListTabBarView extends LinearLayout {
     }
 
     void update(
-            JSONArray lists, int selectedIndex, boolean showMenuButton,
+            JSONArray lists, int selectedIndex,
             ThemePalette palette, UiStyle.Fonts fonts, boolean haptics, long nowMs) {
         this.palette = palette;
         this.fonts = fonts;
         this.hapticsEnabled = haptics;
         this.hairlinePaint.setColor(palette.selection);
-        this.menuBtn.setTint(palette.muted);
-        this.menuBtn.setVisibility(showMenuButton ? VISIBLE : GONE);
         setBackgroundColor(palette.background);
 
         // A redraw that changes nothing here (a task ticked, say) keeps the tabs as they are: rebuilding them showed a
         // frame of cut-short labels. Selection changes update label colors in place without rebuilding.
         StringBuilder key = new StringBuilder();
-        key.append(showMenuButton).append('|').append(palette.foreground)
-                .append(',').append(palette.muted).append(',').append(palette.accent).append(',')
+        key.append(palette.foreground)
+                .append(',').append(palette.muted).append(',').append(palette.quietIcon)
+                .append(',').append(palette.accent).append(',')
                 .append(palette.danger).append(',').append(palette.hoverHighlight).append('|')
                 .append(System.identityHashCode(fonts));
         for (int i = 0; lists != null && i < lists.length(); i++) {
@@ -142,7 +127,6 @@ public final class ListTabBarView extends LinearLayout {
             return;
         }
         builtKey = built;
-        this.menuBtn.setBackground(UiStyle.pressedSquare(palette));
 
         strip.removeAllViews();
         tabViews.clear();
@@ -158,7 +142,7 @@ public final class ListTabBarView extends LinearLayout {
         activeIndex = Math.max(0, Math.min(selectedIndex, count - 1));
 
         Context ctx = getContext();
-        int padH = UiStyle.dp(ctx, 18);
+        int padH = UiStyle.dp(ctx, 16);
         int maxTabW = UiStyle.dp(ctx, 210);
         int minTabW = UiStyle.dp(ctx, 48);
         int tabH = UiStyle.dp(ctx, 48);
@@ -187,14 +171,15 @@ public final class ListTabBarView extends LinearLayout {
             tv.setPadding(padH, 0, padH, 0);
             tv.setTextColor(idx == activeIndex ? palette.foreground : palette.muted);
             tab.addView(tv, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT,
+                    Gravity.CENTER_HORIZONTAL));
 
             if (overdue) {
                 View dot = new View(ctx);
                 dot.setBackgroundColor(palette.danger);
                 FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 6));
                 dlp.gravity = Gravity.TOP | Gravity.START;
-                dlp.leftMargin = UiStyle.dp(ctx, 8);
+                dlp.leftMargin = UiStyle.dp(ctx, 6);
                 dlp.topMargin = UiStyle.dp(ctx, 8);
                 tab.addView(dot, dlp);
             }
@@ -211,7 +196,7 @@ public final class ListTabBarView extends LinearLayout {
         }
 
         // Inline '+' button immediately after the last list tab
-        NoticasIcons.IconView addBtn = new NoticasIcons.IconView(ctx, "plus", 20f, palette.muted);
+        NoticasIcons.IconView addBtn = new NoticasIcons.IconView(ctx, "plus", 20f, palette.quietIcon);
         addBtn.setContentDescription("Add list");
         addBtn.setBackground(UiStyle.pressedSquare(palette));
         addBtn.setOnClickListener(v -> {
@@ -516,7 +501,7 @@ public final class ListTabBarView extends LinearLayout {
             if (tabViews.isEmpty() || dragging) return;
             int idx = Math.max(0, Math.min(pos, tabViews.size() - 1));
             View cur = tabViews.get(idx);
-            int inset = Math.round(18f * density);
+            int inset = Math.round(16f * density);
             float left = cur.getLeft() + inset;
             float right = cur.getRight() - inset;
 

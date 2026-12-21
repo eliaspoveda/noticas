@@ -243,9 +243,7 @@ const narrow = matchMedia(phoneLayout);
 watchPointerTypes();
 // Phones add from one floating button for the list on screen instead of each list's header.
 const addTaskSelector = listId => narrow.matches ? '.add-task-fab' : `[data-list="${listId}"] .task-add-button`;
-// Phones also show List options beside the list tabs, for the list on screen, instead of a header row in each list.
-const listMenuSelector = listId => narrow.matches ? '.list-navigation>[data-action="list.menu"]'
-  : `[data-list="${listId}"] [data-action="list.menu"]`;
+const listMenuSelector = listId => `[data-list="${listId}"] [data-action="list.menu"]`;
 const visibleListId = () => app.querySelector('.list-tab[aria-current]')?.dataset.id;
 const compactCategories = () => isAndroid || narrow.matches;
 const listGapDuration = 160;
@@ -6675,10 +6673,9 @@ function contextMenuTarget(target) {
   if (tab) return { kind: 'category', id: tab.dataset.id, trigger: tab };
   if (target.closest('a, input, textarea, [contenteditable="true"], .popover-menu, dialog')) return null;
   const listTab = target.closest('.list-tab');
-  const listButton = listTab?.closest('.list-navigation')?.querySelector('[data-action="list.menu"]');
-  if (listButton) {
-    listButton.dataset.id = listTab.dataset.id;
-    return { kind: 'list', id: listTab.dataset.id, trigger: listButton };
+  if (listTab) {
+    const trigger = app.querySelector(listMenuSelector(listTab.dataset.id)) ?? listTab;
+    return { kind: 'list', id: listTab.dataset.id, trigger };
   }
   const completed = target.closest('.completed-toggle');
   const completedList = completed && current()?.lists.find(list => list.id === completed.closest('[data-list]')?.dataset.list);
@@ -6871,8 +6868,6 @@ document.addEventListener('click', event => {
     case 'list.undo-move': undoListMove(toasts.forTarget(target)); break;
     case 'task.undo-move': undoTaskMove(toasts.forTarget(target)); break;
     case 'list.menu': {
-      // The phone's List options button follows the list on screen.
-      if (target.closest('.list-navigation')) target.dataset.id = visibleListId() ?? '';
       if (target.dataset.id) showMenu('list', target.dataset.id, target);
       break;
     }

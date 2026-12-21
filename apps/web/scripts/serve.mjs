@@ -13,7 +13,20 @@ if (!preview) sharedFiles.set('favicon.svg', favicon);
 if (authPreview) {
   for (const [file, source] of Object.entries(authLibraries)) sharedFiles.set(join(...file.split('/')), resolve(source));
 }
-const rootFiles = ['index.html', 'favicon.svg', ...(hosted ? ['download.html', 'sw.js', 'manifest.webmanifest', 'robots.txt', 'sitemap.xml', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'android.json'] : [])];
+const rootFiles = ['index.html', 'favicon.svg', 'sw.js', ...(hosted ? ['download.html', 'manifest.webmanifest', 'robots.txt', 'sitemap.xml', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'android.json'] : [])];
+// A leftover service worker from an earlier --hosted preview on this port would keep serving its cached build.
+const clearWorker = [
+  'self.addEventListener("install", () => self.skipWaiting());',
+  'self.addEventListener("activate", event => event.waitUntil((async () => {',
+  '  await self.clients.claim();',
+  '  const names = await caches.keys();',
+  '  await Promise.all(names.filter(name => name.startsWith("noticas-")).map(name => caches.delete(name)));',
+  '  const clients = await self.clients.matchAll({ type: "window" });',
+  '  await self.registration.unregister();',
+  '  await Promise.all(clients.map(client => client.navigate(client.url).catch(() => {})));',
+  '})()));',
+  '',
+].join('\n');
 // The design review pages, such as /themes.html, are served only from source, never from a build.
 if (!preview) {
   for (const [file, source] of Object.entries(reviewPages)) {
@@ -51,6 +64,7 @@ http.createServer(async (req, res) => {
       : await readBoardIndex();
     let body;
     if (!preview && relative === 'index.html') body = index;
+    else if (!hosted && relative === 'sw.js') body = clearWorker;
     else if (authPreview && relative === join('src', 'auth-config.js')) body = authConfig(authPreview);
     else body = await readFile(sharedFiles.get(relative) ?? await sourceFile(relative) ?? file);
     res.writeHead(200, { 'Content-Type': mime[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store',

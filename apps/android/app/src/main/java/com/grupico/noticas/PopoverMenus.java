@@ -91,14 +91,19 @@ final class PopoverMenus {
         int y = flipUp ? Math.max(edgeMargin, loc[1] - menuH - gap) : (loc[1] + anchor.getHeight() + gap);
 
         // [aria-expanded="true"]: the button that opened the menu stays lit, its 36px toolbar highlight in --hover,
-        // for as long as the menu is open.
+        // for as long as the menu is open. Preserve the anchor's padding so InsetDrawable never widens WRAP_CONTENT tabs.
         final android.graphics.drawable.Drawable anchorBackground = anchor.getBackground();
+        final int padL = anchor.getPaddingLeft(), padT = anchor.getPaddingTop(),
+                padR = anchor.getPaddingRight(), padB = anchor.getPaddingBottom();
         int lit = UiStyle.dp(ctx, 36);
-        int insetX = Math.max(0, (anchor.getWidth() - lit) / 2), insetY = Math.max(0, (anchor.getHeight() - lit) / 2);
+        int insetX = pinRight ? 0 : Math.max(0, (anchor.getWidth() - lit) / 2);
+        int insetY = Math.max(0, (anchor.getHeight() - lit) / 2);
         anchor.setBackground(new android.graphics.drawable.InsetDrawable(
                 new ColorDrawable(palette.card), insetX, insetY, insetX, insetY));
+        anchor.setPadding(padL, padT, padR, padB);
         final Runnable unlight = () -> {
             anchor.setBackground(anchorBackground);
+            anchor.setPadding(padL, padT, padR, padB);
             // It was let go of mid-press: settle it at rest rather than where its fade stopped.
             if (anchorBackground != null) {
                 anchorBackground.setState(anchor.getDrawableState());

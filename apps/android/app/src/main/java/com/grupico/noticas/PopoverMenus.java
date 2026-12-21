@@ -370,7 +370,7 @@ final class PopoverMenus {
         holder[0] = showAnchored(anchor, scroll, 200, p, true, false, true);
     }
 
-    /** Tablet category options menu (`.category-options-menu`), matching web's category dropdown. */
+    /** Category options menu (`.category-options-menu`), matching web's category dropdown. */
     static void showCategoryOptionsMenu(
             View anchor, JSONObject category, boolean canArchive, boolean authenticated, String accountId,
             String listWidth, ThemePalette p, UiStyle.Fonts fonts,
@@ -420,17 +420,19 @@ final class PopoverMenus {
             }
         }
 
-        col.addView(menuDivider(ctx, p));
-        col.addView(menuSectionLabel(ctx, p, fonts, "List width"));
-        boolean wide = "wide".equals(listWidth);
-        col.addView(sortRadioRow(ctx, p, fonts, "Standard", !wide, v -> {
-            dismiss.run();
-            onListWidth.accept("standard");
-        }));
-        col.addView(sortRadioRow(ctx, p, fonts, "Wide", wide, v -> {
-            dismiss.run();
-            onListWidth.accept("wide");
-        }));
+        if (onListWidth != null) {
+            col.addView(menuDivider(ctx, p));
+            col.addView(menuSectionLabel(ctx, p, fonts, "List width"));
+            boolean wide = "wide".equals(listWidth);
+            col.addView(sortRadioRow(ctx, p, fonts, "Standard", !wide, v -> {
+                dismiss.run();
+                onListWidth.accept("standard");
+            }));
+            col.addView(sortRadioRow(ctx, p, fonts, "Wide", wide, v -> {
+                dismiss.run();
+                onListWidth.accept("wide");
+            }));
+        }
 
         col.addView(menuDivider(ctx, p));
         col.addView(menuRow(ctx, p, fonts, "trash", 18f, isShared && !isOwner ? "Leave category…" : "Delete category", p.danger, true, false, false, v -> {

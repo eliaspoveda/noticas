@@ -1455,7 +1455,14 @@ public final class MainActivity extends Activity
                         tab.addView(catMenu, mlp);
                     }
 
-                    tab.setOnClickListener(v -> onSelectCategory(cid));
+                    if (active) {
+                        tab.setOnClickListener(v -> {
+                            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                            showCategoryOptionsMenu(v, cid);
+                        });
+                    } else {
+                        tab.setOnClickListener(v -> onSelectCategory(cid));
+                    }
                     tab.setOnLongClickListener(v -> {
                         if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
                         showCategoryOptionsMenu(v, cid);
@@ -1522,6 +1529,28 @@ public final class MainActivity extends Activity
                 categoryTitle.add(people);
             }
 
+            boolean hasCategory = activeCatId != null && !activeCatId.isEmpty();
+            LinearLayout titleArea = new LinearLayout(this);
+            titleArea.setOrientation(LinearLayout.HORIZONTAL);
+            titleArea.setGravity(Gravity.CENTER_VERTICAL);
+
+            LinearLayout titleTrigger = new LinearLayout(this);
+            titleTrigger.setOrientation(LinearLayout.HORIZONTAL);
+            titleTrigger.setGravity(Gravity.CENTER_VERTICAL);
+            if (hasCategory) {
+                titleTrigger.setBackground(UiStyle.pressedSquare(palette));
+                titleTrigger.setContentDescription(activeCatName + ", Category options");
+                titleTrigger.setOnClickListener(v -> {
+                    if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    showCategoryOptionsMenu(v, activeCatId);
+                });
+                titleTrigger.setOnLongClickListener(v -> {
+                    if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                    onManageCategories();
+                    return true;
+                });
+            }
+
             TextView heading = new TextView(this);
             heading.setText(activeCatName);
             heading.setTypeface(fonts.bold);
@@ -1530,14 +1559,20 @@ public final class MainActivity extends Activity
             heading.setSingleLine(true);
             heading.setEllipsize(TextUtils.TruncateAt.END);
             heading.setGravity(Gravity.CENTER_VERTICAL);
-            heading.setPadding(UiStyle.dp(this, sharedCat ? 2 : 12), 0, UiStyle.dp(this, 8), 0);
-            heading.setOnLongClickListener(v -> {
-                if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                onManageCategories();
-                return true;
-            });
-            topBar.addView(heading, new LinearLayout.LayoutParams(0, UiStyle.dp(this, 44), 1f));
-            categoryTitle.add(heading);
+            heading.setPadding(UiStyle.dp(this, sharedCat ? 2 : 12), 0, UiStyle.dp(this, hasCategory ? 2 : 8), 0);
+            titleTrigger.addView(heading, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+
+            if (hasCategory) {
+                NoticasIcons.IconView catMenu = new NoticasIcons.IconView(this, "dots-vertical", 18f, palette.quietIcon);
+                catMenu.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                titleTrigger.addView(catMenu, new LinearLayout.LayoutParams(UiStyle.dp(this, 28), UiStyle.dp(this, 44)));
+            }
+
+            titleArea.addView(titleTrigger, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(this, 44)));
+            topBar.addView(titleArea, new LinearLayout.LayoutParams(0, UiStyle.dp(this, 44), 1f));
+            categoryTitle.add(titleTrigger);
         }
 
         NoticasIcons.IconView searchBtn = new NoticasIcons.IconView(this, "search", 20f, palette.quietIcon);
@@ -3412,7 +3447,7 @@ public final class MainActivity extends Activity
                 },
                 () -> openCategorySharing(cat),
                 () -> openCategoryDeletedLists(cat),
-                width -> setListWidthForCategory(categoryId, width),
+                isTabletMode() ? width -> setListWidthForCategory(categoryId, width) : null,
                 () -> confirmDeleteCategory(cat, null));
     }
 

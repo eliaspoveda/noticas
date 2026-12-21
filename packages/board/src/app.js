@@ -6319,7 +6319,8 @@ document.addEventListener('contextmenu', event => {
 // keep their own double-clicks.
 document.addEventListener('dblclick', event => {
   // Double-clicking the open category's name in the top bar renames it in place, like a list's name.
-  if (event.target.closest('#category-heading') && state.selectedId && !dragController?.isDragging()) {
+  // On phones, tapping the title opens the category options menu instead.
+  if (!narrow.matches && event.target.closest('#category-heading') && state.selectedId && !dragController?.isDragging()) {
     window.getSelection()?.removeAllRanges();
     editCategoryTitle();
     return;
@@ -6389,6 +6390,12 @@ document.addEventListener('click', event => {
   if (!event.target.closest('.task-search,#task-search-screen,[data-action="search"]')) taskSearch.close(false);
   if (menu && target !== menu.trigger && !menu.element.contains(event.target)) closeMenu(false);
   if (!target) {
+    // On phones, tapping the open category's title opens its options menu, matching tapping the active list tab below it.
+    if (narrow.matches && event.target.closest('#category-heading')) {
+      const categoryMenu = document.querySelector('#category-menu');
+      if (categoryMenu && !categoryMenu.hidden) categoryMenu.click();
+      return;
+    }
     // A list's title only drags the list: renaming is in its menu, F2 and a double-click, so a stray click can't open
     // the name.
     if (event.target.closest('.list-title-drag')) return;

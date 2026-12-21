@@ -686,7 +686,7 @@ final class SettingsAndScreens {
             dataBadge = settingsValue(ctx, p, fonts, spaceUsage(maxShare));
             dataBadge.setTextColor(p.danger);
         }
-        body.addView(settingsRow(ctx, p, fonts, "Data & backups", dataBadge, true,
+        body.addView(settingsRow(ctx, p, fonts, "Storage & backups", dataBadge, true,
                 () -> pushPage(ctx, host, container, stack, dlg, "data")));
 
         settingsBreak(ctx, p, body);
@@ -2617,7 +2617,7 @@ final class SettingsAndScreens {
             Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
         ThemePalette p = host.palette();
         UiStyle.Fonts fonts = host.fonts();
-        LinearLayout shell = buildSettingsPageShell(ctx, host, "Data & backups", true,
+        LinearLayout shell = buildSettingsPageShell(ctx, host, "Storage & backups", true,
                 () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
 
         ScrollView scroll = new ScrollView(ctx);

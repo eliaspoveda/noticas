@@ -4016,6 +4016,8 @@ function addTask(listId, { after = '' } = {}) {
   let reminder = null;
   // Images picked for the new task are kept on this device and saved with it.
   let pictures = [];
+  /** @type {Map<string, string>} */
+  const pictureNames = new Map();
   let pickingImages = false;
   // Once Noticas refuses the new task, leaving it asks whether to discard it; Enter tries again.
   let refused = false, savedDraft = false;
@@ -4030,7 +4032,8 @@ function addTask(listId, { after = '' } = {}) {
   const draftFields = () => {
     const details = detailsInput.value.trim();
     if (noteDraft) return { title: titleInput.value.trim(), details, reminder };
-    return { title: newTaskTitle(titleInput.value, pictures.length > 0), details, reminder };
+    const onlyName = pictures.length === 1 ? pictureNames.get(pictures[0].id) ?? '' : '';
+    return { title: newTaskTitle(titleInput.value, pictures.length, onlyName), details, reminder };
   };
   const canSave = ({ title, details }) => Boolean(title || (noteDraft && (details || pictures.length)));
   function addDraft({ title, details, reminder: at }) {
@@ -4228,6 +4231,10 @@ function addTask(listId, { after = '' } = {}) {
         const room = Math.max(0, MAX_IMAGES_PER_ITEM - pictures.length);
         const appendable = added.filter(item => !existingIds.has(item.id)).slice(0, room);
         addedCount = appendable.length;
+        for (const item of appendable) {
+          const name = result.names.get(item.id);
+          if (name) pictureNames.set(item.id, name);
+        }
         if (appendable.length < added.length && !nextError) nextError = t.imageLimit;
         pictures = [...pictures, ...appendable];
         if (savedDraft && addedCount) {
@@ -4298,6 +4305,8 @@ function addTask(listId, { after = '' } = {}) {
       },
       replace(image, edited) {
         if (activeInlineEdit !== finish || !pictures.some(kept => kept.id === image.id)) return false;
+        const name = pictureNames.get(image.id);
+        if (name) pictureNames.set(edited.id, name);
         const next = pictures.map(kept => kept.id === image.id ? edited : kept);
         if (savedDraft && !dispatch({ type: 'task.images', categoryId, listId, taskId: id, images: next }, { render: false })) return false;
         pictures = next;

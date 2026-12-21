@@ -154,4 +154,23 @@ public final class TaskAndNoteScreensTest {
         removed.add("img-1");
         assertEquals(1, TaskAndNoteScreens.countRemainingNoteImages(liveNote, new org.json.JSONArray(), removed));
     }
+
+    @Test
+    public void newTaskTitleUsesFilenameForSingleImageAndCountForMultiple() {
+        ImageShrinker.Shrunk receipt = new ImageShrinker.Shrunk(new byte[] { 1 }, 10, 10, "receipt.jpg");
+        ImageShrinker.Shrunk dotted = new ImageShrinker.Shrunk(new byte[] { 1 }, 10, 10, "floor.plan.v2.png");
+        ImageShrinker.Shrunk camera = new ImageShrinker.Shrunk(new byte[] { 1 }, 10, 10, null);
+        ImageShrinker.Shrunk generic = new ImageShrinker.Shrunk(new byte[] { 1 }, 10, 10, "IMG_20261221_161000.jpg");
+        ImageShrinker.Shrunk numeric = new ImageShrinker.Shrunk(new byte[] { 1 }, 10, 10, "1000012345.jpg");
+
+        assertEquals("receipt", TaskAndNoteScreens.newTaskTitle("", java.util.Collections.singletonList(receipt)));
+        assertEquals("floor.plan.v2", TaskAndNoteScreens.newTaskTitle("  ", java.util.Collections.singletonList(dotted)));
+        assertEquals("Custom", TaskAndNoteScreens.newTaskTitle("Custom", java.util.Collections.singletonList(receipt)));
+        assertEquals("Image", TaskAndNoteScreens.newTaskTitle("", java.util.Collections.singletonList(camera)));
+        assertEquals("Image", TaskAndNoteScreens.newTaskTitle("", java.util.Collections.singletonList(generic)));
+        assertEquals("Image", TaskAndNoteScreens.newTaskTitle("", java.util.Collections.singletonList(numeric)));
+        assertEquals("2 images", TaskAndNoteScreens.newTaskTitle("", java.util.Arrays.asList(receipt, dotted)));
+        assertEquals("3 images", TaskAndNoteScreens.newTaskTitle("", java.util.Arrays.asList(receipt, dotted, camera)));
+        assertEquals("Screenshot_2026-12-21", TaskAndNoteScreens.imageTitleFromFile("Screenshot_2026-12-21.png"));
+    }
 }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { exampleWorkspace } from './fixtures.mjs';
 import {
-  transition, validateState, itemName, isNote, itemCounts, normalizeWorkspace, searchTasks, serializeBackup, parseBackup, WORKSPACE_VERSION, pendingReminders,
+  transition, validateState, itemName, isNote, itemCounts, normalizeWorkspace, searchTasks, serializeBackup, parseBackup, WORKSPACE_VERSION, pendingReminders, newTaskTitle, imageTitleFromFile,
 } from '../src/core.js';
 import { fillSharedList, splitBoard } from '../../core/src/model.js';
 import { mergeWorkspace } from '../../core/src/workspace-merge.js';
@@ -132,15 +132,39 @@ test('a shared list\'s pointer marks a reminder as a note\'s, so an older Notica
   assert.deepEqual(fillSharedList(pointer, lists.get(sharedId)).tasks.find(each => each.id === 'note').reminder, { date: '2030-01-01', time: '10:00' });
 });
 
-test('a task with an image needs no title, and is named as a note of only images is', () => {
+test('a task with an image needs no title, and names single or multiple images cleanly', () => {
   const image = { id: '00000000-0000-4000-8000-000000000001', key: 'k'.repeat(43), width: 200, height: 100 };
+  const second = { id: '00000000-0000-4000-8000-000000000002', key: 'm'.repeat(43), width: 200, height: 100 };
   const add = fields => act(exampleWorkspace(), { type: 'task.add', listId: 'today', id: 'photo', ...fields });
   const state = add({ title: ' ', images: [image] });
   assert.equal(item(state, 'today', 'photo').title, 'Image');
   assert.ok(validateState(state));
-  assert.equal(item(add({ title: 'Receipt', images: [image] }), 'today', 'photo').title, 'Receipt');
+  const two = add({ title: ' ', images: [image, second] });
+  assert.equal(item(two, 'today', 'photo').title, '2 images');
+  assert.ok(validateState(two));
+  assert.equal(item(add({ title: 'Receipt', images: [image, second] }), 'today', 'photo').title, 'Receipt');
   assert.throws(() => add({ title: '' }), /title/);
   assert.throws(() => add({ title: '', details: 'Only text' }), /title/);
+
+  // Single image uses stripped filename when meaningful, falls back to Image for auto-generated names.
+  assert.equal(newTaskTitle('', 1, 'receipt.jpg'), 'receipt');
+  assert.equal(newTaskTitle('', 1, 'floor.plan.v2.png'), 'floor.plan.v2');
+  assert.equal(newTaskTitle('', 1, '/tmp/wifi-password.webp'), 'wifi-password');
+  assert.equal(newTaskTitle('Custom', 1, 'receipt.jpg'), 'Custom');
+  assert.equal(newTaskTitle('', 2, 'receipt.jpg'), '2 images');
+  assert.equal(newTaskTitle('', 3, 'receipt.jpg'), '3 images');
+  assert.equal(newTaskTitle('', 1, ''), 'Image');
+  assert.equal(newTaskTitle('', 1, '.png'), 'Image');
+  assert.equal(newTaskTitle('', 1, 'image.png'), 'Image');
+  assert.equal(newTaskTitle('', 1, 'blob'), 'Image');
+  assert.equal(newTaskTitle('', 1, '1000012345.jpg'), 'Image');
+  assert.equal(newTaskTitle('', 1, 'f47ac10b-58cc-4372-a567-0e02b2c3d479.jpg'), 'Image');
+  assert.equal(newTaskTitle('', 1, 'a3f9c01e8b2d47ff01234567.png'), 'Image');
+  assert.equal(newTaskTitle('', 1, 'IMG_20261221_161000.jpg'), 'Image');
+  assert.equal(newTaskTitle('', 1, 'PXL_20261221_161000123.jpg'), 'Image');
+  assert.equal(newTaskTitle('', 1, 'DSC04821.JPG'), 'Image');
+  assert.equal(newTaskTitle('', 1, 'IMG-20261221-WA0004.jpg'), 'Image');
+  assert.equal(imageTitleFromFile('Screenshot_2026-12-21.png'), 'Screenshot_2026-12-21');
 });
 
 test('a note turned into a task takes its first line as the title if it has none', () => {

@@ -147,11 +147,17 @@ export function showImages(library, root = document.body) {
  * when the menu or the picker is dismissed.
  * @param {Element | null} [anchor] @returns {Promise<File[]>}
  */
+/** @type {WeakSet<Blob>} */
+const cameraFiles = new WeakSet();
+
 export async function pickImages(anchor = document.activeElement) {
   picking++;
   try {
     const source = isAndroid && anchor?.isConnected ? await chooseImageSource(anchor) : 'files';
-    return source ? await openPicker(source === 'camera') : [];
+    if (!source) return [];
+    const files = await openPicker(source === 'camera');
+    if (source === 'camera') for (const file of files) cameraFiles.add(file);
+    return files;
   } finally {
     // The keyboard may report coming back, or staying away, a moment after the camera or gallery hands back.
     setTimeout(() => { picking--; }, 1000);
@@ -327,6 +333,8 @@ export function markImageDrop(target, label = '') {
  */
 export async function addImageFiles(library, files, current = [], progress = () => {}) {
   const images = [...current];
+  /** @type {Map<string, string>} */
+  const names = new Map();
   let error = '';
   let waiting = imagesToPrepare(files, current);
   for (const file of files) {
@@ -334,11 +342,16 @@ export async function addImageFiles(library, files, current = [], progress = () 
       error = t.imageLimit;
       break;
     }
-    try { images.push(await library.add(file)); }
+    try {
+      const added = await library.add(file);
+      images.push(added);
+      const name = !cameraFiles.has(file) && 'name' in file && typeof file.name === 'string' ? file.name : '';
+      if (name) names.set(added.id, name);
+    }
     catch (failure) { error = failure instanceof UnreadableImageError ? t.imageUnreadable : t.imageFailed; }
     progress([...images], waiting = Math.max(0, waiting - 1));
   }
-  return { images, added: images.length - current.length, error };
+  return { images, names, added: images.length - current.length, error };
 }
 
 /** @type {{ close: (options?: { fromHistory?: boolean, popHistory?: boolean }) => void } | null} */
@@ -680,6 +693,8 @@ export const imageAddHTML = `<button type="button" class="icon-button image-fiel
  */
 export function attachImageField({ field, scope, addButton: given = null, library, images = [], change, signal }) {
   let current = [...images];
+  /** @type {Map<string, string>} */
+  const fileNames = new Map();
   const tiles = /** @type {HTMLElement} */ (field.querySelector('.image-field-images'));
   const addButton = given ?? /** @type {HTMLButtonElement} */ (field.querySelector('.image-field-add'));
   const error = /** @type {HTMLElement} */ (field.querySelector('.image-field-error'));
@@ -829,6 +844,10 @@ export function attachImageField({ field, scope, addButton: given = null, librar
         const room = Math.max(0, MAX_IMAGES_PER_ITEM - current.length);
         const appendable = added.filter(item => !existingIds.has(item.id)).slice(0, room);
         addedCount = appendable.length;
+        for (const item of appendable) {
+          const name = result.names.get(item.id);
+          if (name) fileNames.set(item.id, name);
+        }
         if (appendable.length < added.length && !nextError) nextError = t.imageLimit;
         merged = [...current, ...appendable];
       }
@@ -876,8 +895,12 @@ export function attachImageField({ field, scope, addButton: given = null, librar
     showImageViewer({
       library, images: current, index: current.findIndex(image => image.id === tile.dataset.imageId), returnTo: addButton,
       remove,
-      replace: (image, edited) => current.some(item => item.id === image.id)
-        && set(current.map(item => item.id === image.id ? edited : item)),
+      replace: (image, edited) => {
+        if (!current.some(item => item.id === image.id)) return false;
+        const name = fileNames.get(image.id);
+        if (name) fileNames.set(edited.id, name);
+        return set(current.map(item => item.id === image.id ? edited : item));
+      },
     });
   }, { signal });
   scope.addEventListener('paste', event => {
@@ -910,5 +933,5 @@ export function attachImageField({ field, scope, addButton: given = null, librar
     markImageDrop(null);
   });
   render();
-  return { images: () => current, add };
+  return { images: () => current, nameOf: id => fileNames.get(id) ?? '', add };
 }

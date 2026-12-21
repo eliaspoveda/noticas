@@ -444,11 +444,16 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                     return Err(CoreError::InvalidInput("Give the note a title or details.".to_string()));
                 }
             } else if title.is_empty() {
-                // A task with images needs no title: it is named as a note of only images is (model.js newTaskTitle).
-                if images.is_none() {
+                // A task with images needs no title (model.js newTaskTitle):
+                // one image is called Image, two or more are called "<n> images".
+                let Some(ref imgs) = images else {
                     return Err(CoreError::InvalidInput("Give the task a title.".to_string()));
-                }
-                title = "Image".to_string();
+                };
+                title = if imgs.len() > 1 {
+                    format!("{} images", imgs.len())
+                } else {
+                    "Image".to_string()
+                };
             }
             check_item_limits(&title, &details, notes)?;
             let reminder: Option<Reminder> = match action.get("reminder") {

@@ -1,12 +1,14 @@
 package com.grupico.noticas;
 
 import android.content.ContentResolver;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.net.Uri;
+import android.provider.OpenableColumns;
 
 import androidx.exifinterface.media.ExifInterface;
 
@@ -28,11 +30,17 @@ final class ImageShrinker {
         final byte[] jpeg;
         final int width;
         final int height;
+        final String displayName;
 
         Shrunk(byte[] jpeg, int width, int height) {
+            this(jpeg, width, height, null);
+        }
+
+        Shrunk(byte[] jpeg, int width, int height, String displayName) {
             this.jpeg = jpeg;
             this.width = width;
             this.height = height;
+            this.displayName = displayName;
         }
     }
 
@@ -41,6 +49,10 @@ final class ImageShrinker {
     private static final int MAX_RAW_IMAGE_BYTES = 32 * 1024 * 1024;
 
     static Shrunk shrink(ContentResolver resolver, Uri uri) throws IOException {
+        return shrink(resolver, uri, true);
+    }
+
+    static Shrunk shrink(ContentResolver resolver, Uri uri, boolean includeDisplayName) throws IOException {
         byte[] raw;
         try (InputStream in = resolver.openInputStream(uri)) {
             if (in == null) throw new IOException("Cannot open image stream");
@@ -55,7 +67,26 @@ final class ImageShrinker {
             }
             raw = buffer.toByteArray();
         }
-        return shrinkBytes(raw);
+        Shrunk shrunk = shrinkBytes(raw);
+        String name = includeDisplayName ? queryDisplayName(resolver, uri) : null;
+        return name == null ? shrunk : new Shrunk(shrunk.jpeg, shrunk.width, shrunk.height, name);
+    }
+
+    private static String queryDisplayName(ContentResolver resolver, Uri uri) {
+        if (uri == null) return null;
+        if (ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
+            try (Cursor cursor = resolver.query(uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
+                if (cursor != null && cursor.moveToFirst()) {
+                    int idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                    if (idx >= 0) return cursor.getString(idx);
+                }
+            } catch (RuntimeException ignored) {}
+            return null;
+        }
+        if (ContentResolver.SCHEME_FILE.equals(uri.getScheme())) {
+            return uri.getLastPathSegment();
+        }
+        return null;
     }
 
     /** Decodes, EXIF-orients, scales, and compresses raw image bytes to JPEG <= MAX_IMAGE_BYTES. */

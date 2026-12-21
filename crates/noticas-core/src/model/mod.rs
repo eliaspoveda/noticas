@@ -342,10 +342,15 @@ mod wave4_core_tests {
         let ws = sample_board(Some("22222222-2222-4222-8222-222222222222"));
         let list_id = ws.categories[0].lists[0].id.clone();
         let image = json!({ "id": "00000000-0000-4000-8000-000000000001", "key": "k".repeat(43), "width": 200, "height": 100 });
+        let second = json!({ "id": "00000000-0000-4000-8000-000000000002", "key": "m".repeat(43), "width": 200, "height": 100 });
         let added = transition(&ws, &json!({ "type": "task.add", "id": "photo", "listId": list_id, "title": " ", "images": [image] }), now).unwrap();
         let photo = added.categories[0].lists[0].tasks.iter().find(|t| t.id == "photo").unwrap();
         assert_eq!(photo.title, "Image");
         assert!(validate_state(&added));
+        let added_two = transition(&ws, &json!({ "type": "task.add", "id": "photos", "listId": list_id, "title": " ", "images": [image, second] }), now).unwrap();
+        let photos = added_two.categories[0].lists[0].tasks.iter().find(|t| t.id == "photos").unwrap();
+        assert_eq!(photos.title, "2 images");
+        assert!(validate_state(&added_two));
         assert!(transition(&ws, &json!({ "type": "task.add", "listId": list_id, "title": "", "details": "Only text" }), now).is_err());
     }
 

@@ -913,8 +913,31 @@ const taskValue = ({ title, details = '' }) => {
   return { title, details };
 };
 
-/** The title a new task is saved with: what was typed, or, for one with images and no title, Image, as a note is named. */
-export const newTaskTitle = (title, hasImage) => String(title ?? '').trim() || (hasImage ? IMAGE_NAME : '');
+const nonMeaningfulImageName = /^(?:image|blob|\d+|[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}|[\da-f]{16,}|(?:img|pxl|dsc|dcim|mvimg|vid)[_-]?\d[\d_-]*(?:[_-]?wa\d+)?)$/i;
+
+/**
+ * Turns a picked image's filename into a task title: strips any path and final extension, collapses whitespace, and
+ * drops empty or auto-generated names (generic paste names, numeric IDs, UUIDs, hashes, camera/WhatsApp names).
+ */
+export function imageTitleFromFile(fileName) {
+  const leaf = String(fileName ?? '').split(/[\\/]/).pop() ?? '';
+  const base = oneLine(leaf.replace(/\.[^.]*$/, '')).trim();
+  if (!base || nonMeaningfulImageName.test(base)) return '';
+  return (base.length > TITLE_LIMIT ? safeCut(base, TITLE_LIMIT) : base).trim();
+}
+
+/**
+ * The title a new task is saved with: what was typed, or, for one with images and no title, the single file's name
+ * (without extension) or `Image`, and for two or more images, `<n> images`.
+ */
+export function newTaskTitle(title, imageCount, fileName = '') {
+  const typed = String(title ?? '').trim();
+  if (typed) return typed;
+  const count = typeof imageCount === 'number' ? imageCount : (imageCount ? 1 : 0);
+  if (count <= 0) return '';
+  if (count > 1) return `${count} images`;
+  return imageTitleFromFile(fileName) || IMAGE_NAME;
+}
 
 // The index describes the position in the destination after removal.
 function move(source, entity, index, destination = source) {
@@ -1165,7 +1188,7 @@ export function transition(current, action, report) {
         break;
       }
       const task = {
-        id: action.id || uid(), ...taskValue({ ...action, title: newTaskTitle(action.title, images.length > 0) }), done: false,
+        id: action.id || uid(), ...taskValue({ ...action, title: newTaskTitle(action.title, images.length) }), done: false,
         ...(action.reminder ? { reminder: reminderValue(action.reminder) } : {}), ...withImages(images),
       };
       const children = (action.subtasks ?? []).map(subtask => ({

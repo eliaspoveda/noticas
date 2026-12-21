@@ -383,11 +383,13 @@ export function showTaskScreen({
   }
 
   function draftFields() {
-    const images = imageField.images().length ? { images: imageField.images() } : {};
+    const currentImages = imageField.images();
+    const images = currentImages.length ? { images: currentImages } : {};
     const at = reminder ? { reminder } : {};
     if (noteDraft) return { kind: 'note', title: title.value.trim(), details: details.value.trim(), ...at, ...images };
+    const onlyName = currentImages.length === 1 ? imageField.nameOf(currentImages[0].id) : '';
     return {
-      title: newTaskTitle(title.value, imageField.images().length > 0), details: details.value.trim(),
+      title: newTaskTitle(title.value, currentImages.length, onlyName), details: details.value.trim(),
       ...at,
       ...images,
     };

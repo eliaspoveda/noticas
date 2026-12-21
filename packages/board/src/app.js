@@ -2440,6 +2440,16 @@ function revealCategoryTab(tabs, scrollTop) {
 function syncSidebar() {
   const collapsed = sidebarCollapsed();
   syncSidebarResize();
+  const toggle = document.querySelector('#desktop-sidebar-toggle');
+  if (toggle) {
+    const label = collapsed ? t.expandSidebar : t.collapseSidebar;
+    toggle.setAttribute('aria-expanded', String(!collapsed));
+    toggle.setAttribute('aria-label', label);
+    // The name and tooltip say what a click will do. The short name beside the icon shows only while the sidebar is
+    // open, so it stays Collapse: changed, it would flash Expand as the sidebar narrows, where nobody can use it.
+    if (collapsed) toggle.dataset.tooltip = label;
+    else delete toggle.dataset.tooltip;
+  }
   for (const tab of document.querySelectorAll('.category-tab')) {
     if (collapsed) tab.dataset.tooltip = tab.querySelector('.category-name').dataset.label;
     else delete tab.dataset.tooltip;
@@ -2774,20 +2784,25 @@ function showMenu(kind, id, trigger, point) {
       + (movable || checkboxActions ? divider : '')
       + button('task.delete', p.deleteItems(items.length, notes, tasks), 'trash', 'danger-text', 'role="menuitem"');
   } else if (kind === 'task') {
-    // Content tools (checkbox, image, reminder) live inside the edit view; the card menu keeps item-level actions.
+    // Content tools (image, reminder) live inside the edit view; the card menu keeps item-level actions.
     const card = taskMenuCard(trigger);
     const note = trigger.closest('.note, #note-screen');
     const item = card && findTask(card.dataset.listId, card.dataset.task);
     // A subtask stays with its parent, and the task and note pages have their own list pickers.
     const movable = item && !item.parentId && !trigger.closest('dialog') && taskMoveGroups(card.dataset.listId).length;
     const moveTo = movable ? button('task.menu-move', t.moveTo, 'move', '', 'role="menuitem" aria-haspopup="menu"') : '';
+    // Any task can lose its checkbox, which makes it a note, and any note gain one, where it is. A completed task is
+    // reopened as a note.
+    const list = item && current()?.lists.find(each => each.id === card.dataset.listId);
+    const turn = item && !trigger.closest('dialog') && canTurnItems(list)
+      ? button('task.menu-kind', note ? t.addCheckbox : t.removeCheckbox, 'checkbox', '', `role="menuitem"${!note && taskChildren(list.tasks, item.id).length ? ' aria-haspopup="dialog"' : ''}`) : '';
     // On a task's or note's own page, the item turns once the page has gone back into its card.
     const screenId = trigger.closest('#task-screen') ? activeTaskScreen?.taskId : trigger.closest('#note-screen') ? activeNoteId : null;
     const screenTurn = !card && screenId && canTurnOnScreen(screenId)
       ? button('task.menu-kind', note ? t.addCheckbox : t.removeCheckbox, 'checkbox', '', 'role="menuitem"') : '';
     // A due reminder on a task goes as the task is completed; a note's is marked done here, or from its notification.
     const reminderDone = item && note && isOverdue(item) ? button('task.menu-reminder-done', t.reminderDone, 'check', '', 'role="menuitem"') : '';
-    const itemActions = !item ? screenTurn : reminderDone + moveTo;
+    const itemActions = !item ? screenTurn : reminderDone + moveTo + turn;
     el.innerHTML = (itemActions ? itemActions + divider : '')
       + button('task.delete', note ? t.deleteNote : t.deleteTask, 'trash', 'danger-text', 'role="menuitem"');
   } else if (kind === 'task-move') {
@@ -6392,6 +6407,7 @@ document.addEventListener('click', event => {
       if (!taskSearch.close()) taskSearch.show(target);
       break;
     case 'search.close': taskSearch.close(); break;
+    case 'sidebar.toggle': toggleSidebar(); break;
     case 'search.clear': taskSearch.clear(target); break;
     case 'search.scope': taskSearch.setScope(target); break;
     case 'search.open': openSearchResult(target.dataset); break;

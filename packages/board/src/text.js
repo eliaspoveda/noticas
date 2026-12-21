@@ -16,7 +16,7 @@ export const copy = {
   searchScopeLabel: 'Search scope', searchIn: 'Search in', searchAllCategories: 'All categories',
   searchEmpty: 'Nothing matches.', searchCompleted: 'Completed', searchArchived: 'Archived',
   clearRecentSearches: 'Clear all', clearRecentSearchesLabel: 'Clear all recent searches', removeRecentSearch: 'Remove recent search',
-  categories: 'Categories', resizeSidebar: 'Sidebar width', moveToCategory: 'Move to category',
+  categories: 'Categories', collapseSidebar: 'Collapse sidebar', expandSidebar: 'Expand sidebar', collapse: 'Collapse', resizeSidebar: 'Sidebar width', moveToCategory: 'Move to category',
   manageCategories: 'Manage categories', categoryOptions: 'Category options', categoryIcon: 'Icon',
   archiveCategory: 'Archive category', archiveList: 'Archive list', unarchive: 'Unarchive', archivedCategories: 'Archived',
   archivedCategoriesTitle: 'Archived', archivedCategoriesHeading: 'Categories', archivedListsHeading: 'Lists',

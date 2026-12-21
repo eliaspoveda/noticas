@@ -99,6 +99,7 @@ final class SettingsAndScreens {
         JSONArray searchSync(String query);
         void jumpToItem(String categoryId, String listId, String taskId, boolean isNote);
         void showListWhenAdded(String listId);
+        default void setKeyboardOverlay(boolean on) {}
         long lastExportMillis();
         void openSharingOffers();
         void openCategorySharing(JSONObject category);

@@ -84,6 +84,8 @@ function categoryNavigationHTML(state, cat, loading = false) {
       </div>
     </div>
     ${archivedRow}
+    <button type="button" id="desktop-sidebar-toggle" class="category-add-row sidebar-toggle-row" data-action="sidebar.toggle"
+      aria-label="${t.collapseSidebar}" aria-expanded="true" aria-controls="category-tabs"><span class="category-tab-content">${icon('sidebar')}<span class="category-name" aria-hidden="true">${t.collapse}</span></span></button>
     <div class="sidebar-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="${t.resizeSidebar}"
       aria-controls="category-tabs" aria-valuemin="${sidebarWidths.collapsed}"></div>
   </div>

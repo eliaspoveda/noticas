@@ -2749,29 +2749,20 @@ function showMenu(kind, id, trigger, point) {
       + (movable || checkboxActions ? divider : '')
       + button('task.delete', p.deleteItems(items.length, notes, tasks), 'trash', 'danger-text', 'role="menuitem"');
   } else if (kind === 'task') {
-    // A card on the board also offers what its own controls do, so a right-click on it has what its row has.
+    // Content tools (checkbox, image, reminder) live inside the edit view; the card menu keeps item-level actions.
     const card = taskMenuCard(trigger);
     const note = trigger.closest('.note, #note-screen');
     const item = card && findTask(card.dataset.listId, card.dataset.task);
-    const addImage = button('task.menu-image', t.addImage, 'image', '', 'role="menuitem"');
-    // Opening or editing it is left to a click on the card itself, so the menu holds only what the card can't do.
     // A subtask stays with its parent, and the task and note pages have their own list pickers.
     const movable = item && !item.parentId && !trigger.closest('dialog') && taskMoveGroups(card.dataset.listId).length;
     const moveTo = movable ? button('task.menu-move', t.moveTo, 'move', '', 'role="menuitem" aria-haspopup="menu"') : '';
-    // Any task can lose its checkbox, which makes it a note, and any note gain one, where it is. A completed task is
-    // reopened as a note.
-    const list = item && current()?.lists.find(each => each.id === card.dataset.listId);
-    const turn = item && !trigger.closest('dialog') && canTurnItems(list)
-      ? button('task.menu-kind', note ? t.addCheckbox : t.removeCheckbox, 'checkbox', '', `role="menuitem"${!note && taskChildren(list.tasks, item.id).length ? ' aria-haspopup="dialog"' : ''}`) : '';
     // On a task's or note's own page, the item turns once the page has gone back into its card.
     const screenId = trigger.closest('#task-screen') ? activeTaskScreen?.taskId : trigger.closest('#note-screen') ? activeNoteId : null;
     const screenTurn = !card && screenId && canTurnOnScreen(screenId)
       ? button('task.menu-kind', note ? t.addCheckbox : t.removeCheckbox, 'checkbox', '', 'role="menuitem"') : '';
     // A due reminder on a task goes as the task is completed; a note's is marked done here, or from its notification.
     const reminderDone = item && note && isOverdue(item) ? button('task.menu-reminder-done', t.reminderDone, 'check', '', 'role="menuitem"') : '';
-    const itemActions = !item ? screenTurn
-      : reminderDone + button('task.menu-reminder', item.reminder ? t.editReminder : t.addReminder, 'bell', '', 'role="menuitem" aria-haspopup="dialog"')
-        + addImage + moveTo + turn;
+    const itemActions = !item ? screenTurn : reminderDone + moveTo;
     el.innerHTML = (itemActions ? itemActions + divider : '')
       + button('task.delete', note ? t.deleteNote : t.deleteTask, 'trash', 'danger-text', 'role="menuitem"');
   } else if (kind === 'task-move') {

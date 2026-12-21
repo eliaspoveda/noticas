@@ -46,6 +46,17 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     time: reminder?.time ?? '',
     repeat: repeats && reminder?.repeat ? { ...reminder.repeat } : null,
   };
+  const initialDraft = {
+    date: draft.date,
+    time: draft.time,
+    repeat: draft.repeat ? JSON.stringify(draft.repeat) : '',
+  };
+  const draftChanged = () =>
+    draft.date !== initialDraft.date
+    || draft.time !== initialDraft.time
+    || (draft.repeat ? JSON.stringify(draft.repeat) : '') !== initialDraft.repeat;
+  let timeDirty = false;
+  let repeatDirty = false;
   let month = (initialDate < today ? today : initialDate).slice(0, 7);
   let focusDate = initialDate < today ? today : initialDate;
   const weekStart = chosenWeekStart();
@@ -309,6 +320,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     shownTime = draft.time || suggestedTime();
     dialMode = 'hour';
     typing = false;
+    timeDirty = false;
     renderClock();
     showError(timeView, '');
     dateView.hidden = true;
@@ -322,6 +334,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     const { clock: kind, value } = button.dataset;
     const refocus = clock.contains(document.activeElement);
     tick();
+    timeDirty = true;
     if (kind === 'meridiem') {
       // What was typed stays when AM or PM changes.
       const typed = typing && typedTime();
@@ -346,6 +359,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
   function showRepeatView() {
     const currentToday = todayDate();
     const repeat = draft.repeat ?? { every: 1, unit: 'day' };
+    repeatDirty = false;
     form.every.value = repeat.every;
     form.unit.value = repeat.unit;
     form.start.min = currentToday;
@@ -420,6 +434,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
   }
   function done() {
     if (isPastReminder(draft.date, draft.time)) {
+      if (dateView.hidden) showDateView(null);
       showError(dateView, 'Choose a later time or a future date.');
       return;
     }
@@ -495,7 +510,10 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
       case 'time-cancel': showDateView(timeButton); break;
       case 'repeat': showRepeatView(); break;
       case 'clear-repeat': draft.repeat = null; renderRepeat(); repeatButton.focus(); break;
-      case 'weekday': control.setAttribute('aria-pressed', String(control.getAttribute('aria-pressed') !== 'true')); break;
+      case 'weekday':
+        control.setAttribute('aria-pressed', String(control.getAttribute('aria-pressed') !== 'true'));
+        repeatDirty = true;
+        break;
       case 'repeat-cancel': showDateView(); break;
       case 'remove': finish(null); break;
       case 'cancel': close(); break;
@@ -569,6 +587,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     if (!(field instanceof HTMLInputElement)) return;
     const digits = field.value.replace(/\D/g, '');
     field.value = digits.slice(0, 2);
+    timeDirty = true;
     showError(timeView, '');
     if (field.name === 'hour' && digits.length >= 2) {
       const minute = clock.querySelector('[name="minute"]');
@@ -577,36 +596,43 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
       else minute.select();
     }
   }, { signal });
-  timeView.addEventListener('submit', event => {
-    event.preventDefault();
+  function applyTime({ feedback = false } = {}) {
     const time = typing ? typedTime() : shownTime;
-    if (!time) { showError(timeView, typedTimeError()); focusHourField(); return; }
+    if (!time) { showError(timeView, typedTimeError()); focusHourField(); return false; }
     if (draft.date <= todayDate() && isPastReminder(draft.date, time)) {
       showError(timeView, 'Choose a time in the future.');
       if (typing) focusHourField();
-      return;
+      return false;
     }
-    tick();
+    if (feedback) tick();
     chooseTime(time);
-    showDateView(timeButton);
+    return true;
+  }
+  function applyRepeat() {
+    const [repeat, error] = readRepeat();
+    if (!repeat) { showError(repeatView, error); return false; }
+    const firstDate = firstOccurrence(repeat);
+    if (isPastReminder(firstDate, draft.time)) {
+      showError(repeatView, 'Choose a later time or a future date.');
+      return false;
+    }
+    draft.repeat = repeat;
+    draft.date = draft.repeat.start = firstDate;
+    return true;
+  }
+  timeView.addEventListener('submit', event => {
+    event.preventDefault();
+    if (applyTime({ feedback: true })) showDateView(timeButton);
   }, { signal });
 
-  form.addEventListener('input', updateRepeatFields, { signal });
+  form.addEventListener('input', () => { repeatDirty = true; updateRepeatFields(); }, { signal });
   form.addEventListener('change', event => {
+    repeatDirty = true;
     if (event.target.name === 'ends') (event.target.value === 'until' ? form.until : event.target.value === 'count' ? form.count : null)?.focus();
   }, { signal });
   form.addEventListener('submit', event => {
     event.preventDefault();
-    const [repeat, error] = readRepeat();
-    if (!repeat) { showError(repeatView, error); return; }
-    const firstDate = firstOccurrence(repeat);
-    if (isPastReminder(firstDate, draft.time)) {
-      showError(repeatView, 'Choose a later time or a future date.');
-      return;
-    }
-    draft.repeat = repeat;
-    draft.date = draft.repeat.start = firstDate;
-    done();
+    if (applyRepeat()) done();
   }, { signal });
 
   dialog.addEventListener('cancel', event => {
@@ -615,11 +641,20 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     else if (!timeView.hidden) showDateView(timeButton);
     else close();
   }, { signal });
-  // A press on the backdrop lands on the dialog itself.
+  // Clicking the backdrop saves any changes made to the reminder; if nothing changed, it closes.
+  function dismissOnBackdrop() {
+    if (!timeView.hidden) {
+      if (timeDirty && !applyTime()) return;
+    } else if (!repeatView.hidden) {
+      if (repeatDirty && !applyRepeat()) return;
+    }
+    if (draftChanged()) done();
+    else close();
+  }
   let backdropPress = false;
   dialog.addEventListener('pointerdown', event => { backdropPress = event.target === dialog && isOutside(event); }, { signal });
   dialog.addEventListener('pointerup', event => {
-    if (backdropPress && event.target === dialog && isOutside(event)) close();
+    if (backdropPress && event.target === dialog && isOutside(event)) dismissOnBackdrop();
     backdropPress = false;
   }, { signal });
   function isOutside(event) {

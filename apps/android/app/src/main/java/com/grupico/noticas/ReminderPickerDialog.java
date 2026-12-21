@@ -93,17 +93,48 @@ final class ReminderPickerDialog {
         final String[] selectedTime = {initialTime};
         final JSONObject[] selectedRepeat = {initialRepeat};
         final boolean hasInitial = initialReminder != null;
+        final LocalDate initialDateSnapshot = initialDate;
+        final String initialTimeSnapshot = initialTime;
+        final String initialRepeatSnapshot = initialRepeat != null ? initialRepeat.toString() : "";
+        java.util.function.BooleanSupplier draftChanged = () ->
+                !selectedDate[0].equals(initialDateSnapshot)
+                || !selectedTime[0].equals(initialTimeSnapshot)
+                || !(selectedRepeat[0] != null ? selectedRepeat[0].toString() : "").equals(initialRepeatSnapshot);
 
         // Back on the time or repeat view returns to the date view, as Cancel there does (reminder-picker.js).
+        // Tapping outside saves any changes (matching reminder-picker.js dismissOnBackdrop).
         final boolean[] onDateView = {true};
+        final boolean[] viewDirty = {false};
+        final java.util.function.BooleanSupplier[] applyView = {null};
         final Runnable[] backToDate = new Runnable[1];
+        final Runnable[] dismissOnOutside = new Runnable[1];
+        final TextView[] dateErrorRef = {null};
         Dialog dialog = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar) {
+            @Override
+            public boolean onTouchEvent(MotionEvent ev) {
+                if (ev.getAction() == MotionEvent.ACTION_OUTSIDE
+                        || (ev.getAction() == MotionEvent.ACTION_UP && isOutside(ev))) {
+                    if (dismissOnOutside[0] != null) dismissOnOutside[0].run();
+                    return true;
+                }
+                return super.onTouchEvent(ev);
+            }
+
+            private boolean isOutside(MotionEvent ev) {
+                View decor = getWindow() != null ? getWindow().getDecorView() : null;
+                if (decor == null) return false;
+                int slop = android.view.ViewConfiguration.get(ctx).getScaledWindowTouchSlop();
+                float x = ev.getX(), y = ev.getY();
+                return x < -slop || y < -slop || x > decor.getWidth() + slop || y > decor.getHeight() + slop;
+            }
+
             @Override
             public void onBackPressed() {
                 if (!onDateView[0] && backToDate[0] != null) backToDate[0].run();
                 else super.onBackPressed();
             }
         };
+        dialog.setCanceledOnTouchOutside(false);
         FrameLayout stage = new FrameLayout(ctx);
         stage.setBackground(UiStyle.sharpBox(palette.background, palette.accent, UiStyle.dp(ctx, 2)));
         int padH = UiStyle.dp(ctx, 16);
@@ -125,6 +156,8 @@ final class ReminderPickerDialog {
 
         showDateView[0] = () -> {
             onDateView[0] = true;
+            viewDirty[0] = false;
+            applyView[0] = null;
             stage.removeAllViews();
             LinearLayout root = new LinearLayout(ctx);
             root.setOrientation(LinearLayout.VERTICAL);
@@ -282,6 +315,7 @@ final class ReminderPickerDialog {
             }
 
             TextView dateError = new TextView(ctx);
+            dateErrorRef[0] = dateError;
             dateError.setTypeface(fonts.regular);
             dateError.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             dateError.setTextColor(palette.danger);
@@ -341,6 +375,7 @@ final class ReminderPickerDialog {
 
         showTimeView[0] = () -> {
             onDateView[0] = false;
+            viewDirty[0] = false;
             stage.removeAllViews();
             int initH = 9, initM = 0;
             if (!selectedTime[0].isEmpty()) {
@@ -434,10 +469,18 @@ final class ReminderPickerDialog {
                         @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
                         @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
                         @Override public void afterTextChanged(android.text.Editable s) {
+                            viewDirty[0] = true;
                             if (s != null && s.length() == 2 && typedM[0] != null) {
                                 typedM[0].requestFocus();
                                 typedM[0].selectAll();
                             }
+                        }
+                    });
+                    typedM[0].addTextChangedListener(new android.text.TextWatcher() {
+                        @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                        @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+                        @Override public void afterTextChanged(android.text.Editable s) {
+                            viewDirty[0] = true;
                         }
                     });
 
@@ -476,7 +519,7 @@ final class ReminderPickerDialog {
                     row.addView(mCol);
 
                     if (!is24Hour) {
-                        row.addView(meridiemStack(ctx, palette, fonts, hour24, () -> {}));
+                        row.addView(meridiemStack(ctx, palette, fonts, hour24, () -> viewDirty[0] = true));
                     }
                     body.addView(row);
 
@@ -518,6 +561,7 @@ final class ReminderPickerDialog {
                             ctx, palette, fonts, is24Hour, haptics,
                             hour24[0], minute[0], pickingMinute[0],
                             (newH, newM, switchToMin) -> {
+                                viewDirty[0] = true;
                                 hour24[0] = newH;
                                 minute[0] = newM;
                                 int dh = is24Hour ? newH : ((newH % 12 == 0) ? 12 : newH % 12);
@@ -550,7 +594,10 @@ final class ReminderPickerDialog {
                     });
 
                     if (!is24Hour) {
-                        headRow.addView(meridiemStack(ctx, palette, fonts, hour24, () -> dial.setHour24(hour24[0])));
+                        headRow.addView(meridiemStack(ctx, palette, fonts, hour24, () -> {
+                            viewDirty[0] = true;
+                            dial.setHour24(hour24[0]);
+                        }));
                     }
                     body.addView(headRow);
 
@@ -584,7 +631,7 @@ final class ReminderPickerDialog {
                 renderTimeBody.run();
             });
 
-            okBtn.setOnClickListener(v -> {
+            java.util.function.BooleanSupplier applyTime = () -> {
                 if (typingMode[0] && typedH[0] != null && typedM[0] != null) {
                     try {
                         int hVal = Integer.parseInt(typedH[0].getText().toString().trim());
@@ -592,12 +639,12 @@ final class ReminderPickerDialog {
                         if (is24Hour && (hVal < 0 || hVal > 23 || mVal < 0 || mVal > 59)) {
                             errTv[0].setText("Enter an hour from 0 to 23 and minutes from 0 to 59.");
                             errTv[0].setVisibility(View.VISIBLE);
-                            return;
+                            return false;
                         }
                         if (!is24Hour && (hVal < 1 || hVal > 12 || mVal < 0 || mVal > 59)) {
                             errTv[0].setText("Enter an hour from 1 to 12 and minutes from 0 to 59.");
                             errTv[0].setVisibility(View.VISIBLE);
-                            return;
+                            return false;
                         }
                         if (!is24Hour) {
                             boolean isPm = hour24[0] >= 12;
@@ -608,17 +655,29 @@ final class ReminderPickerDialog {
                     } catch (NumberFormatException e) {
                         errTv[0].setText("Enter a valid hour and minute.");
                         errTv[0].setVisibility(View.VISIBLE);
-                        return;
+                        return false;
                     }
                 }
                 String candidateTime = String.format(Locale.US, "%02d:%02d", hour24[0], minute[0]);
                 if (!selectedDate[0].isAfter(LocalDate.now()) && isPastReminder.test(selectedDate[0], candidateTime)) {
-                    errTv[0].setText("Choose a time in the future.");
-                    errTv[0].setVisibility(View.VISIBLE);
-                    return;
+                    if (errTv[0] != null) {
+                        errTv[0].setText("Choose a time in the future.");
+                        errTv[0].setVisibility(View.VISIBLE);
+                    } else {
+                        showDateView[0].run();
+                        if (dateErrorRef[0] != null) {
+                            dateErrorRef[0].setText("Choose a later time or a future date.");
+                            dateErrorRef[0].setVisibility(View.VISIBLE);
+                        }
+                    }
+                    return false;
                 }
                 selectedTime[0] = candidateTime;
-                showDateView[0].run();
+                return true;
+            };
+            applyView[0] = applyTime;
+            okBtn.setOnClickListener(v -> {
+                if (applyTime.getAsBoolean()) showDateView[0].run();
             });
 
             renderTimeBody.run();
@@ -627,6 +686,7 @@ final class ReminderPickerDialog {
 
         showRepeatView[0] = () -> {
             onDateView[0] = false;
+            viewDirty[0] = false;
             // reminder-picker.js showRepeatView: Repeats every [n][unit], weekdays for weeks, Starts, Ends.
             stage.removeAllViews();
             ScrollView scroll = new ScrollView(ctx);
@@ -685,6 +745,7 @@ final class ReminderPickerDialog {
                 };
                 paint.run();
                 b.setOnClickListener(v -> {
+                    viewDirty[0] = true;
                     if (!weekdays.remove(dVal)) weekdays.add(dVal);
                     paint.run();
                 });
@@ -704,7 +765,7 @@ final class ReminderPickerDialog {
             everyInput.addTextChangedListener(new android.text.TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence c, int a, int b2, int d) {}
                 @Override public void onTextChanged(CharSequence c, int a, int b2, int d) {}
-                @Override public void afterTextChanged(android.text.Editable e) { syncUnit.run(); }
+                @Override public void afterTextChanged(android.text.Editable e) { viewDirty[0] = true; syncUnit.run(); }
             });
             unitField.setOnClickListener(v -> {
                 android.widget.PopupMenu menu = new android.widget.PopupMenu(ctx, unitField);
@@ -714,6 +775,7 @@ final class ReminderPickerDialog {
                 for (int k = 0; k < units.length; k++) menu.getMenu().add(0, k, k, units[k] + (n > 1 ? "s" : ""));
                 menu.setOnMenuItemClickListener(item -> {
                     unit[0] = units[item.getItemId()];
+                    viewDirty[0] = true;
                     syncUnit.run();
                     return true;
                 });
@@ -727,6 +789,7 @@ final class ReminderPickerDialog {
             startField.setText(start[0].format(dateFmt));
             startField.setOnClickListener(v -> new android.app.DatePickerDialog(ctx, (dp, y, m, d) -> {
                 start[0] = LocalDate.of(y, m + 1, d);
+                viewDirty[0] = true;
                 startField.setText(start[0].format(dateFmt));
             }, start[0].getYear(), start[0].getMonthValue() - 1, start[0].getDayOfMonth()).show());
 
@@ -737,12 +800,18 @@ final class ReminderPickerDialog {
             untilField.setText(until[0].format(dateFmt));
             untilField.setOnClickListener(v -> new android.app.DatePickerDialog(ctx, (dp, y, m, d) -> {
                 until[0] = LocalDate.of(y, m + 1, d);
+                viewDirty[0] = true;
                 untilField.setText(until[0].format(dateFmt));
             }, until[0].getYear(), until[0].getMonthValue() - 1, until[0].getDayOfMonth()).show());
             EditText countInput = repeatField(ctx, palette, fonts);
             countInput.setInputType(InputType.TYPE_CLASS_NUMBER);
             int c0 = rep0 != null ? rep0.optInt("count", 0) : 0;
             countInput.setText(String.valueOf(c0 > 0 ? c0 : 30));
+            countInput.addTextChangedListener(new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence c, int a, int b2, int d) {}
+                @Override public void onTextChanged(CharSequence c, int a, int b2, int d) {}
+                @Override public void afterTextChanged(android.text.Editable e) { viewDirty[0] = true; }
+            });
             Runnable syncEnds = () -> {
                 for (int k = 0; k < 3; k++) radios[k].setChecked(endKeys[k].equals(ends[0]));
                 boolean u = "until".equals(ends[0]), c = "count".equals(ends[0]);
@@ -793,6 +862,7 @@ final class ReminderPickerDialog {
                 }
                 View.OnClickListener pick = v -> {
                     ends[0] = endKeys[idx];
+                    viewDirty[0] = true;
                     syncEnds.run();
                     if ("count".equals(ends[0])) {
                         countInput.requestFocus();
@@ -834,7 +904,7 @@ final class ReminderPickerDialog {
             Button doneBtn = new Button(ctx);
             doneBtn.setText("Done");
             UiStyle.stylePrimaryButton(doneBtn, ctx, palette, fonts);
-            doneBtn.setOnClickListener(v -> {
+            java.util.function.BooleanSupplier applyRepeat = () -> {
                 String problem = null;
                 int every = -1;
                 try { every = Integer.parseInt(everyInput.getText().toString().trim()); } catch (NumberFormatException ignored) {}
@@ -866,7 +936,7 @@ final class ReminderPickerDialog {
                 if (problem != null) {
                     error.setText(problem);
                     error.setVisibility(View.VISIBLE);
-                    return;
+                    return false;
                 }
                 // The first occurrence is the first matching day on or after the start date.
                 LocalDate first = start[0];
@@ -879,12 +949,16 @@ final class ReminderPickerDialog {
                 if (isPastReminder.test(first, selectedTime[0])) {
                     error.setText("Choose a later time or a future date.");
                     error.setVisibility(View.VISIBLE);
-                    return;
+                    return false;
                 }
                 try { rep.put("start", first.toString()); } catch (JSONException ignored) {}
                 selectedDate[0] = first;
                 selectedRepeat[0] = rep;
-                commitAndClose.run();
+                return true;
+            };
+            applyView[0] = applyRepeat;
+            doneBtn.setOnClickListener(v -> {
+                if (applyRepeat.getAsBoolean()) commitAndClose.run();
             });
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -896,6 +970,24 @@ final class ReminderPickerDialog {
         };
 
         backToDate[0] = () -> showDateView[0].run();
+        dismissOnOutside[0] = () -> {
+            if (!onDateView[0] && viewDirty[0] && applyView[0] != null) {
+                if (!applyView[0].getAsBoolean()) return;
+            }
+            if (draftChanged.getAsBoolean()) {
+                if (isPastReminder.test(selectedDate[0], selectedTime[0])) {
+                    if (!onDateView[0]) showDateView[0].run();
+                    if (dateErrorRef[0] != null) {
+                        dateErrorRef[0].setText("Choose a later time or a future date.");
+                        dateErrorRef[0].setVisibility(View.VISIBLE);
+                    }
+                    return;
+                }
+                commitAndClose.run();
+            } else {
+                dialog.dismiss();
+            }
+        };
         dialog.setOnKeyListener((d, keyCode, ev) -> {
             if (keyCode != android.view.KeyEvent.KEYCODE_BACK || onDateView[0]) return false;
             if (ev.getAction() == android.view.KeyEvent.ACTION_UP) backToDate[0].run();

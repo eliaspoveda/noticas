@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
+import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
@@ -11,8 +12,10 @@ import android.text.Layout;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.TextPaint;
+import android.text.TextUtils;
 import android.text.style.ClickableSpan;
 import android.text.style.ImageSpan;
+import android.text.style.ReplacementSpan;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.TextView;
@@ -108,6 +111,18 @@ final class Links {
         return SharedTask.linkLabel(href);
     }
 
+    /** Site and path without scheme, leading www., query, or fragment; appends ellipsis when query/fragment dropped. */
+    static String displayLabel(Uri href) {
+        if (href == null) return "";
+        String host = href.getHost() == null ? "" : href.getHost().replaceFirst("(?i)^www\\.", "");
+        String path = href.getPath() == null ? "" : href.getPath().replaceAll("/+$", "");
+        String full = host + path;
+        String query = href.getEncodedQuery();
+        String fragment = href.getEncodedFragment();
+        boolean more = (query != null && !query.isEmpty()) || (fragment != null && !fragment.isEmpty());
+        return more ? full + "…" : full;
+    }
+
     /** Just the website's main host without a leading www., for compact link pills. */
     static String domain(Uri href) {
         if (href == null) return "";
@@ -193,23 +208,128 @@ final class Links {
     }
 
     /**
-     * Replaces each explicit website address with its shortened label as plain, non-clickable text, for list-view
-     * cards where tapping the card opens the item and dedicated link pills open each address.
+     * Replaces each explicit website address with a single-line truncating span as plain, non-clickable text, for
+     * list-view cards where tapping the card opens the item and dedicated link pills open each address.
      */
     static CharSequence plainLinkify(CharSequence text) {
+        return plainLinkify(text, 0);
+    }
+
+    static CharSequence plainLinkify(CharSequence text, int maxWidthPx) {
         List<Found> found = find(text);
         boolean any = false;
         for (Found f : found) any |= f.href != null;
         if (!any) return text;
-        StringBuilder out = new StringBuilder();
+        SpannableStringBuilder out = new SpannableStringBuilder();
         int cursor = 0;
         for (Found f : found) {
-            out.append(text, cursor, f.start);
-            out.append(f.href == null ? f.written : label(f.href));
+            out.append(text.subSequence(cursor, f.start));
+            if (f.href == null) {
+                out.append(f.written);
+            } else {
+                String display = displayLabel(f.href);
+                int at = out.length();
+                out.append(display);
+                out.setSpan(new SingleLineUrlSpan(display, maxWidthPx), at, out.length(),
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
             cursor = f.end;
         }
-        out.append(text, cursor, text.length());
-        return out.toString();
+        out.append(text.subSequence(cursor, text.length()));
+        return out;
+    }
+
+    /** Draws a website address on a single line, truncating with an ellipsis at maxWidthPx so it never wraps. */
+    static final class SingleLineUrlSpan extends ReplacementSpan {
+        private final String display;
+        private final int maxWidthPx;
+
+        SingleLineUrlSpan(String display, int maxWidthPx) {
+            this.display = display;
+            this.maxWidthPx = maxWidthPx;
+        }
+
+        private CharSequence fit(Paint paint) {
+            if (maxWidthPx <= 0 || paint.measureText(display) <= maxWidthPx) return display;
+            TextPaint tp = paint instanceof TextPaint ? (TextPaint) paint : new TextPaint(paint);
+            return TextUtils.ellipsize(display, tp, maxWidthPx, TextUtils.TruncateAt.END);
+        }
+
+        @Override
+        public int getSize(Paint paint, CharSequence text, int start, int end, Paint.FontMetricsInt fm) {
+            if (fm != null) {
+                Paint.FontMetricsInt pfm = paint.getFontMetricsInt();
+                fm.ascent = pfm.ascent;
+                fm.descent = pfm.descent;
+                fm.top = pfm.top;
+                fm.bottom = pfm.bottom;
+            }
+            CharSequence fitted = fit(paint);
+            return (int) Math.ceil(paint.measureText(fitted, 0, fitted.length()));
+        }
+
+        @Override
+        public void draw(
+                Canvas canvas, CharSequence text, int start, int end,
+                float x, int top, int y, int bottom, Paint paint) {
+            CharSequence fitted = fit(paint);
+            canvas.drawText(fitted, 0, fitted.length(), x, y, paint);
+        }
+    }
+
+    /** TextView that keeps every inline URL address truncated to a single line at the view's available width. */
+    static final class PlainTextView extends TextView {
+        private CharSequence rawText;
+        private boolean hasLinks;
+        private int appliedWidth = -1;
+
+        PlainTextView(Context ctx) {
+            super(ctx);
+        }
+
+        void setPlainText(CharSequence raw) {
+            rawText = raw;
+            List<Found> found = find(raw);
+            hasLinks = false;
+            for (Found f : found) {
+                if (f.href != null) {
+                    hasLinks = true;
+                    break;
+                }
+            }
+            if (!hasLinks) {
+                appliedWidth = -1;
+                setText(raw);
+                return;
+            }
+            int avail = getWidth() - getTotalPaddingLeft() - getTotalPaddingRight();
+            appliedWidth = avail > 0 ? avail : -1;
+            setText(plainLinkify(raw, Math.max(0, avail)));
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            if (hasLinks && rawText != null && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+                int avail = MeasureSpec.getSize(widthMeasureSpec) - getTotalPaddingLeft() - getTotalPaddingRight();
+                if (avail > 0 && avail != appliedWidth) {
+                    appliedWidth = avail;
+                    setText(plainLinkify(rawText, avail));
+                }
+            }
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            if (hasLinks && rawText != null && w != oldw) {
+                int avail = w - getTotalPaddingLeft() - getTotalPaddingRight();
+                if (avail > 0 && avail != appliedWidth) {
+                    appliedWidth = avail;
+                    setText(plainLinkify(rawText, avail));
+                }
+            }
+        }
     }
 
     /**

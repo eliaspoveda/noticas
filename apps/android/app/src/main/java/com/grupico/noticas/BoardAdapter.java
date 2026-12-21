@@ -1478,14 +1478,14 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     continue;
                 }
                 int card = UiStyle.dp(ctx, 32) + (row.topGap ? UiStyle.dp(ctx, 8) : 0);
-                if (!row.title.isEmpty()) card += layoutHeight(Links.plainLinkify(row.title), titlePaint, w, UiStyle.dp(ctx, 3));
+                if (!row.title.isEmpty()) card += layoutHeight(Links.plainLinkify(row.title, w), titlePaint, w, UiStyle.dp(ctx, 3));
                 if (row.images != null && row.images.length() > 0) card += UiStyle.dp(ctx, 128);
                 if (!Links.distinct(row.title, row.details).isEmpty()) card += UiStyle.dp(ctx, 34);
                 if (row.details.isEmpty()) {
                     total += card;
                     continue;
                 }
-                int h = layoutHeight(Links.plainLinkify(formatBullets(row.details)), bodyPaint, w, UiStyle.dp(ctx, 2));
+                int h = layoutHeight(Links.plainLinkify(formatBullets(row.details), w), bodyPaint, w, UiStyle.dp(ctx, 2));
                 card += h + (row.title.isEmpty() ? 0 : UiStyle.dp(ctx, 4));
                 total += card;
                 totalText += h;
@@ -1822,7 +1822,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 h.title.setVisibility(View.VISIBLE);
                 h.title.setTypeface(fonts.regular);
                 h.title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-                h.title.setText(Links.plainLinkify(primary));
+                h.title.setPlainText(primary);
                 android.graphics.Paint.FontMetrics fm = h.title.getPaint().getFontMetrics();
                 float content = fm.descent - fm.ascent;
                 float pitch = Math.max(UiStyle.dp(ctx, 22), content);
@@ -1845,7 +1845,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             if (!row.details.isEmpty() && !row.title.isEmpty()) {
                 h.det.setVisibility(View.VISIBLE);
                 h.det.setTypeface(fonts.regular);
-                h.det.setText(Links.plainLinkify(formatBullets(row.details)));
+                h.det.setPlainText(formatBullets(row.details));
                 h.det.setTextColor(palette.detailInk);
             } else {
                 h.det.setVisibility(View.GONE);
@@ -1902,7 +1902,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             if (!row.title.isEmpty()) {
                 h.title.setVisibility(View.VISIBLE);
                 h.title.setTypeface(fonts.semiBold);
-                h.title.setText(Links.plainLinkify(row.title));
+                h.title.setPlainText(row.title);
                 h.title.setTextColor(palette.foreground);
             } else {
                 h.title.setVisibility(View.GONE);
@@ -1914,7 +1914,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 // With no title the text names the note, in the title's ink but at the text's size (13px).
                 boolean promoted = row.title.isEmpty();
                 int bodyColor = promoted ? palette.foreground : palette.detailInk;
-                h.body.setText(Links.plainLinkify(formatBullets(row.details)));
+                h.body.setPlainText(formatBullets(row.details));
                 Integer lines = noteLines.get(row.taskId);
                 h.body.setMaxLines(lines == null ? 6 : lines < 0 ? Integer.MAX_VALUE : lines);
                 h.body.setTextColor(bodyColor);
@@ -2828,8 +2828,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             final LinearLayout.LayoutParams sliceLp;
             final TaskCheckboxView cb;
             final LinearLayout textCol;
-            final TextView title;
-            final TextView det;
+            final Links.PlainTextView title;
+            final Links.PlainTextView det;
             final FrameLayout imageSlot;
             final LinkPills links;
             final ReminderChip reminder;
@@ -2853,7 +2853,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 textCol.setOrientation(LinearLayout.VERTICAL);
                 textCol.setPadding(0, UiStyle.dp(ctx, 10), 0, UiStyle.dp(ctx, 10));
 
-                title = new TextView(ctx);
+                title = new Links.PlainTextView(ctx);
                 UiStyle.applyExactText(title);
                 title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
                 title.setIncludeFontPadding(false);
@@ -2861,7 +2861,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 title.setEllipsize(TextUtils.TruncateAt.END);
                 textCol.addView(title);
 
-                det = new TextView(ctx);
+                det = new Links.PlainTextView(ctx);
                 UiStyle.applyExactText(det);
                 det.setTag(UiStyle.PART_TEXT);
                 det.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
@@ -2890,8 +2890,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         final class NoteRowHolder extends RowHolder {
             final LinearLayout card;
             final LinearLayout.LayoutParams cardLp;
-            final TextView title;
-            final TextView body;
+            final Links.PlainTextView title;
+            final Links.PlainTextView body;
             final FrameLayout imageSlot;
             final LinkPills links;
             final ReminderChip reminder;
@@ -2903,7 +2903,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 card.setOrientation(LinearLayout.VERTICAL);
                 card.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16));
 
-                title = new TextView(ctx);
+                title = new Links.PlainTextView(ctx);
                 UiStyle.applyExactText(title);
                 title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
                 title.setLineSpacing(UiStyle.dp(ctx, 3), 1f);
@@ -2911,7 +2911,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 title.setVisibility(View.GONE);
                 card.addView(title);
 
-                body = new TextView(ctx);
+                body = new Links.PlainTextView(ctx);
                 UiStyle.applyExactText(body);
                 body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
                 body.setLineSpacing(UiStyle.dp(ctx, 2), 1f);

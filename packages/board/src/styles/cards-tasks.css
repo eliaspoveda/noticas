@@ -701,9 +701,16 @@ body.category-manager-open #desktop-category-manage,
 }
 .task h3 { margin:0; white-space:pre-wrap }
 .task p { font-size:var(--task-detail-size); color:var(--task-detail-ink); line-height:var(--task-detail-line-height); white-space:pre-wrap; margin:var(--task-detail-spacing) 0 0 }
-/* An address that doesn't fit beside the text before it moves to the next line whole, its icon with it, and breaks
-   inside only when it is longer than a line. */
-.task :is(h3,p) a { color:inherit; text-decoration:none; overflow-wrap:anywhere }
+/* A URL address stays on a single line and truncates with an ellipsis at the end of that line, never wrapping onto a
+   second line. */
+.link-text {
+  display:inline-block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  vertical-align:bottom
+}
+.task :is(h3,p) a {
+  display:inline-block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  vertical-align:bottom; color:inherit; text-decoration:none
+}
 .link-start { white-space:nowrap }
 /* A link reads as the text around it, with a link icon before its first character to say it opens a page. */
 .task :is(h3,p) a svg { width:1em; height:1em; stroke-width:2; vertical-align:-0.15em; margin-inline-end:0.3em }

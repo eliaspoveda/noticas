@@ -541,8 +541,10 @@ test('links show a short label and keep the full address', () => {
   assert.ok(long.length<=40 && long.endsWith('…'));
   assert.equal(linkLabel(new URL('https://example.com/caf%C3%A9')),'example.com/café');
   const plain=plainLinkify(`Pixel case ${url}`);
-  assert.equal(plain,'Pixel case uk.webuy.com/product-detail…');
+  assert.equal(plain,'Pixel case <span class="link-text">uk.webuy.com/product-detail…</span>');
   assert.ok(!plain.includes('<a '));
+  const plainLong=plainLinkify('https://en.wikipedia.org/wiki/List_of_the_longest_article_titles_ever');
+  assert.equal(plainLong,'<span class="link-text">en.wikipedia.org/wiki/List_of_the_longest_article_titles_ever</span>');
   const pills=cardLinkPillsHTML(
     'See https://www.x.com/user/status/123 and https://b.example.com/path',
     'More https://www.x.com/user/status/123 https://c.example.com/x https://d.example.com/y',

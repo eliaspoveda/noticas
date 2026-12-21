@@ -813,6 +813,14 @@ export const phrases = {
 // Several tasks, several notes, or a mix of the two.
 function itemsNoun(notes, tasks) { return !notes ? 'tasks' : !tasks ? 'notes' : 'items'; }
 export const escapeHTML = v => String(v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+// A link's site and path without scheme, leading www., query, or fragment; appends an ellipsis when query/fragment were dropped.
+function linkDisplay(parsed) {
+  const host = parsed.hostname.replace(/^www\./i, '');
+  let path = parsed.pathname.replace(/\/+$/, '');
+  try { path = decodeURI(path); } catch { /* keep it encoded */ }
+  const full = host + path;
+  return parsed.search || parsed.hash ? `${full}…` : full;
+}
 const LINK_LABEL_LIMIT = 40;
 // A link shows its site and path, not the whole address: the query and fragment are dropped, and a long path is cut.
 export function linkLabel(parsed) {
@@ -859,12 +867,13 @@ export function linkify(value) {
   return output + escapeHTML(value.slice(cursor));
 }
 
-// Replaces explicit website addresses with their shortened label as plain text (non-clickable), for list-view cards
-// where tapping the card opens the item and dedicated link pills open each address.
+// Replaces explicit website addresses with a single-line truncating label as plain text (non-clickable), for list-view
+// cards where tapping the card opens the item and dedicated link pills open each address.
 export function plainLinkify(value) {
   let output = '', cursor = 0;
   for (const { index, url, parsed } of findLinks(value)) {
-    output += escapeHTML(value.slice(cursor, index)) + escapeHTML(parsed ? linkLabel(parsed) : url);
+    output += escapeHTML(value.slice(cursor, index))
+      + (parsed ? `<span class="link-text">${escapeHTML(linkDisplay(parsed))}</span>` : escapeHTML(url));
     cursor = index + url.length;
   }
   return output + escapeHTML(value.slice(cursor));

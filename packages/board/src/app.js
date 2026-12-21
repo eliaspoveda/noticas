@@ -36,6 +36,7 @@ import { attachSheetSwipe } from './sheet-swipe.js';
 import {
   captureListScroll, observeListPadding, prepareCompletedToggle, restoreListScroll, syncCompletedToggle, updateListScroll,
 } from './list-scroll.js';
+import { createScrollBarController } from './scroll-bars.js';
 import { attachCategoryBar } from './category-bar.js';
 import { setSidebarCollapsed, sidebarCollapsed } from './sidebar.js';
 import { attachSidebarResize, syncSidebarResize } from './sidebar-resize.js';
@@ -1096,6 +1097,7 @@ function pulseSidebarTab(id) {
 }
 function selectCategory(id, onSelected = () => focusCategory(id), { keepArchivedList = false } = {}) {
   closeMenu(false);
+  scrollBars.show();
   if (!keepArchivedList && openArchivedListId) {
     const stillHere = state.categories.find(c => c.id === id)?.lists.some(l => l.id === openArchivedListId && isArchivedList(l));
     if (!stillHere || id !== state.selectedId) {
@@ -2307,6 +2309,7 @@ function attachBoardDrags(board, tabs, listTabs, keepNavigation) {
     ...dragFeedback,
     canStart: () => !tabIsStale() && !dragController?.isTracking(),
     onStart: () => {
+      scrollBars.show();
       boardNavigation?.cancel();
       listNavigation?.interrupt();
       settleListReturn?.();
@@ -2626,7 +2629,10 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   const listTabs = document.querySelector('.list-tabs');
   if (!partialLists) {
     listNavigation = listTabs ? attachListNavigation(board, listTabs, () => reduce.matches, openListReorder,
-      id => rememberList(cat.id, id), () => pulse('step')) : null;
+      id => {
+        rememberList(cat.id, id);
+        scrollBars.show();
+      }, () => pulse('step')) : null;
     dragController = attachBoardDrags(board, tabs, listTabs, keepNavigation);
   }
   if (listTabs) {
@@ -6818,7 +6824,33 @@ document.addEventListener('visibilitychange', () => {
     activeNote?.save();
   }
 });
+const scrollBars = createScrollBarController({
+  isActive: () => narrow.matches
+    && !document.body.classList.contains('has-task-drag-ghost')
+    && !document.body.classList.contains('has-list-drag-ghost')
+    && !document.body.classList.contains('has-list-reorder-drag-ghost')
+    && !document.body.classList.contains('category-manager-open')
+    && !menu
+    && !dialog.open
+    && !taskScreen.open
+    && !noteScreen.open
+    && !searchScreen.open
+    && !document.activeElement?.matches?.('input:not([type="checkbox"],[type="radio"],[type="range"]),textarea'),
+  onChange: hidden => {
+    document.body.classList.toggle('bars-hidden', hidden);
+  },
+});
+narrow.addEventListener?.('change', () => {
+  if (!narrow.matches) scrollBars.show();
+});
+document.addEventListener('focusin', event => {
+  if (event.target?.closest?.('.topbar, .category-bar')
+    || event.target?.matches?.('input:not([type="checkbox"],[type="radio"],[type="range"]),textarea')) {
+    scrollBars.show();
+  }
+});
 window.addEventListener('resize', () => {
+  scrollBars.show();
   cancelDialogMotion();
   settleBoardExit?.();
   boardNavigation?.cancel();
@@ -6846,7 +6878,13 @@ window.visualViewport?.addEventListener('resize', repositionAccountPanel);
 window.visualViewport?.addEventListener('scroll', repositionAccountPanel);
 reduce.addEventListener?.('change', cancelDialogMotion);
 document.addEventListener('scroll', event => {
-  if (event.target.matches?.('.list > .list-body')) updateListScroll(event.target);
+  if (event.target.matches?.('.list > .list-body')) {
+    updateListScroll(event.target);
+    const activeListId = app.querySelector('.list-tab[aria-current]')?.dataset.id;
+    if (!activeListId || event.target.parentElement?.dataset.list === activeListId) {
+      scrollBars.onScroll(event.target);
+    }
+  }
   if (menu && !menu.element.contains(event.target)) closeMenu(false, { animate: false });
 }, true);
 document.addEventListener('noticas-themechange', () => updateSettingsTheme(dialog));

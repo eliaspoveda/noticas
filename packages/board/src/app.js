@@ -2773,12 +2773,14 @@ function showMenu(kind, id, trigger, point) {
       : taskMoveGroups(card.dataset.listId);
     const choice = (category, list) => button('task.move-to', list.name, null, '',
       `role="menuitem" data-id="${e(list.id)}" data-category-id="${e(category.id)}"`);
-    el.classList.add('task-move-menu');
-    // Each category reads as a heading, with its icon, and its lists sit indented under its name.
-    el.innerHTML = groups.map(({ category, lists }, index) => (groups.length > 1
+    const title = batch ? p.moveTasksTo(batch.length) : t.moveTo;
+    const body = groups.map(({ category, lists }, index) => (groups.length > 1
       ? `${index ? divider : ''}<div class="menu-section-label task-move-category" role="presentation">${categoryIconHTML(category)}<span>${e(category.name)}</span></div>
         <div role="group" aria-label="${e(category.name)}">${lists.map(list => choice(category, list)).join('')}</div>`
       : lists.map(list => choice(category, list)).join(''))).join('');
+    el.classList.add('task-move-menu');
+    // The title stays pinned at the top while categories and their indented lists scroll beneath it.
+    el.innerHTML = `<div class="task-move-title" role="presentation">${e(title)}</div><div class="menu-scroll" role="none">${body}</div>`;
   } else if (kind === 'completed') {
     // A right-click on a list's Completed heading offers what is done with those tasks.
     const list = current()?.lists.find(list => list.id === id);
@@ -2863,8 +2865,10 @@ function showMenu(kind, id, trigger, point) {
   const viewportBottom = innerHeight - bottomInset;
   const spaceBelow = viewportBottom - rect.bottom - gap - margin;
   const spaceAbove = rect.top - gap - margin;
-  const openAbove = !point && el.offsetHeight > spaceBelow && spaceAbove > spaceBelow;
-  el.style.maxHeight = `${point ? viewportBottom - 2 * margin : Math.max(0, openAbove ? spaceAbove : spaceBelow)}px`;
+  const heightCap = kind === 'task-move' ? Math.min(520, Math.round(viewportBottom * 0.65)) : Infinity;
+  const openAbove = !point && Math.min(el.offsetHeight, heightCap) > spaceBelow && spaceAbove > spaceBelow;
+  const available = point ? viewportBottom - 2 * margin : Math.max(0, openAbove ? spaceAbove : spaceBelow);
+  el.style.maxHeight = `${Math.min(available, heightCap)}px`;
   const width = el.offsetWidth, height = el.offsetHeight;
   const anchorLeft = fromTab || trigger.id === 'category-menu' || (choosingCategory && !id && !fromBar) ? rect.left : rect.right - width;
   const anchorTop = openAbove ? rect.top - height - gap : rect.bottom + gap;

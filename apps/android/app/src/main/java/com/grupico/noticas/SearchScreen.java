@@ -72,7 +72,7 @@ final class SearchScreen {
         Window w = dlg.getWindow();
         if (w != null) w.setWindowAnimations(0);
 
-        // #task-search-screen: 12px gutter, 8px above, a 48px back button, 8px gap, a borderless 48px field.
+        // #task-search-screen: 12px gutter, 8px above, a borderless 48px field, 8px gap, and a 44×48 close button on the right.
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(p.background);
@@ -91,14 +91,7 @@ final class SearchScreen {
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 12), 0);
 
-        NoticasIcons.IconView back = new NoticasIcons.IconView(ctx, "chevron-left", 28f, p.muted);
-        back.setContentDescription("Back");
-        back.setBackground(pressedBackground(p));
         final Runnable[] close = new Runnable[1];
-        back.setOnClickListener(v -> close[0].run());
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48));
-        blp.rightMargin = UiStyle.dp(ctx, 8);
-        header.addView(back, blp);
 
         FrameLayout inputWrap = new FrameLayout(ctx);
         inputWrap.setBackgroundColor(p.surface);
@@ -123,7 +116,18 @@ final class SearchScreen {
         inputWrap.addView(clearBtn, new FrameLayout.LayoutParams(
                 UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 48), Gravity.END | Gravity.CENTER_VERTICAL));
 
-        header.addView(inputWrap, new LinearLayout.LayoutParams(0, UiStyle.dp(ctx, 48), 1f));
+        LinearLayout.LayoutParams iwlp = new LinearLayout.LayoutParams(0, UiStyle.dp(ctx, 48), 1f);
+        iwlp.rightMargin = UiStyle.dp(ctx, 8);
+        header.addView(inputWrap, iwlp);
+
+        NoticasIcons.IconView closeBtn = new NoticasIcons.IconView(ctx, "close", 20f, p.muted);
+        closeBtn.setContentDescription("Close");
+        closeBtn.setBackground(pressedBackground(p));
+        closeBtn.setOnClickListener(v -> {
+            if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            close[0].run();
+        });
+        header.addView(closeBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 48)));
         root.addView(header);
 
         JSONObject initialBoard = host.currentBoard();
@@ -146,9 +150,8 @@ final class SearchScreen {
         final android.os.Handler searchHandler = new android.os.Handler(android.os.Looper.getMainLooper());
         final Runnable debouncedSearch = () -> renderRef[0].run();
 
-        LinearLayout scopeSection = null;
         if (currentCat != null) {
-            scopeSection = new LinearLayout(ctx);
+            LinearLayout scopeSection = new LinearLayout(ctx);
             scopeSection.setOrientation(LinearLayout.VERTICAL);
             scopeSection.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8));
 
@@ -503,30 +506,10 @@ final class SearchScreen {
         renderRef[0].run();
         dlg.setContentView(root);
 
-        // Translucent full-screen crossfade over the live board: the page fades in smoothly while the search header
-        // settles from above and the scope + results rise softly behind it; closing reverses cleanly and retracts IME.
+        // Slides in from the right edge over the live board (260ms, --ease) and back out to the right on close or Back
+        // (200ms, --ease-exit), matching the Settings panel.
         android.view.animation.Interpolator ease = new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f);
         android.view.animation.Interpolator exit = new android.view.animation.PathInterpolator(.4f, 0f, 1f, 1f);
-        final LinearLayout scopeView = scopeSection;
-        float headerInY = -UiStyle.dp(ctx, 10);
-        float headerOutY = -UiStyle.dp(ctx, 8);
-        float bodyInY = UiStyle.dp(ctx, 10);
-        float bodyOutY = UiStyle.dp(ctx, 8);
-        root.setAlpha(0f);
-        header.setAlpha(0f);
-        header.setTranslationY(headerInY);
-        scroll.setAlpha(0f);
-        scroll.setTranslationY(bodyInY);
-        if (scopeView != null) {
-            scopeView.setAlpha(0f);
-            scopeView.setTranslationY(bodyInY);
-        }
-        root.animate().alpha(1f).setDuration(180).setInterpolator(ease).start();
-        header.animate().alpha(1f).translationY(0f).setDuration(200).setInterpolator(ease).start();
-        scroll.animate().alpha(1f).translationY(0f).setStartDelay(30).setDuration(200).setInterpolator(ease).start();
-        if (scopeView != null) {
-            scopeView.animate().alpha(1f).translationY(0f).setStartDelay(30).setDuration(200).setInterpolator(ease).start();
-        }
         final boolean[] closing = {false};
         close[0] = () -> {
             if (closing[0]) return;
@@ -535,16 +518,10 @@ final class SearchScreen {
                     (android.view.inputmethod.InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
             if (imm != null) imm.hideSoftInputFromWindow(queryInput.getWindowToken(), 0);
             queryInput.clearFocus();
+            float width = root.getWidth() > 0 ? root.getWidth()
+                    : ctx.getResources().getDisplayMetrics().widthPixels;
             root.animate().cancel();
-            header.animate().cancel();
-            scroll.animate().cancel();
-            if (scopeView != null) scopeView.animate().cancel();
-            header.animate().alpha(0f).translationY(headerOutY).setDuration(150).setInterpolator(exit).start();
-            scroll.animate().alpha(0f).translationY(bodyOutY).setDuration(120).setInterpolator(exit).start();
-            if (scopeView != null) {
-                scopeView.animate().alpha(0f).translationY(bodyOutY).setDuration(120).setInterpolator(exit).start();
-            }
-            root.animate().alpha(0f).setDuration(160).setInterpolator(exit)
+            root.animate().translationX(width).setDuration(200).setInterpolator(exit)
                     .withEndAction(() -> { if (dlg.isShowing()) dlg.dismiss(); }).start();
         };
         if (dlg instanceof UiStyle.PageDialog) {
@@ -565,6 +542,8 @@ final class SearchScreen {
             Sounds.play("searchClose");
         });
         UiStyle.show(dlg);
+        root.setTranslationX(ctx.getResources().getDisplayMetrics().widthPixels);
+        root.animate().translationX(0f).setDuration(260).setInterpolator(ease).start();
         queryInput.requestFocus();
     }
 

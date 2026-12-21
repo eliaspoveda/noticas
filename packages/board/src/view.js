@@ -100,9 +100,9 @@ function categoryNavigationHTML(state, cat, loading = false) {
       ${button('search', t.searchPlaceholder, 'search', 'icon-button', `aria-label="${t.searchTasks}" data-tooltip="${t.searchPlaceholder}" aria-controls="task-search" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"${waiting}`)}
       <form id="task-search" class="task-search" role="search" inert>
         <div class="search-field">
-          ${iconButton('search.close', t.back, 'chevron-left', '', null)}
           <input type="search" aria-label="${t.searchTasks}" placeholder="${t.searchPlaceholder}" maxlength="10000" autocomplete="off" spellcheck="false" enterkeyhint="go">
           ${iconButton('search.clear', 'Clear search', 'close', '', 'hidden')}
+          ${iconButton('search.close', t.close, 'close', '', null)}
         </div>
         <div class="search-panel" hidden>
           <div class="search-scope" role="group" aria-label="${t.searchScopeLabel}" hidden>

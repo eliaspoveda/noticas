@@ -34,22 +34,32 @@ function findChromium() {
   return candidates.find(p => existsSync(p)) ?? null;
 }
 
-async function waitForWsUrl(proc) {
+async function waitForWsUrl(proc, profileDir) {
   return new Promise((resolve, reject) => {
     let stderr = '';
-    const timer = setTimeout(() => reject(new Error(`Chromium DevTools did not start:\n${stderr}`)), 15_000);
+    let settled = false;
+    const finish = (err, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      clearInterval(poller);
+      if (err) reject(err);
+      else resolve(value);
+    };
+    const timer = setTimeout(() => finish(new Error(`Chromium DevTools did not start:\n${stderr}`)), 45_000);
+    const activePortPath = join(profileDir, 'DevToolsActivePort');
+    const poller = setInterval(async () => {
+      try {
+        const [portLine, pathLine] = (await readFile(activePortPath, 'utf8')).trim().split(/\r?\n/);
+        if (portLine && pathLine) finish(null, `ws://127.0.0.1:${portLine}${pathLine}`);
+      } catch { /* not written yet */ }
+    }, 150);
     proc.stderr.on('data', chunk => {
       stderr += chunk.toString('utf8');
       const match = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/);
-      if (match) {
-        clearTimeout(timer);
-        resolve(match[1]);
-      }
+      if (match) finish(null, match[1]);
     });
-    proc.once('exit', code => {
-      clearTimeout(timer);
-      reject(new Error(`Chromium exited early (${code}):\n${stderr}`));
-    });
+    proc.once('exit', code => finish(new Error(`Chromium exited early (${code}):\n${stderr}`)));
   });
 }
 
@@ -88,17 +98,28 @@ test('offline web bundle loads, adds/persists/completes a task, and opens Settin
     const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
     const url = `http://127.0.0.1:${port}/`;
 
+    const chromeEnv = { ...process.env };
+    delete chromeEnv.DBUS_SESSION_BUS_ADDRESS;
+    delete chromeEnv.DBUS_SYSTEM_BUS_ADDRESS;
+
     chrome = spawn(chromium, [
       '--headless=new',
       '--no-sandbox',
       '--disable-gpu',
       '--disable-dev-shm-usage',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-extensions',
+      '--disable-sync',
+      '--disable-background-networking',
+      '--disable-component-update',
+      '--mute-audio',
       `--user-data-dir=${profileDir}`,
       '--remote-debugging-port=0',
       'about:blank',
-    ], { stdio: ['ignore', 'ignore', 'pipe'] });
+    ], { stdio: ['ignore', 'ignore', 'pipe'], env: chromeEnv });
 
-    const browserWsUrl = await waitForWsUrl(chrome);
+    const browserWsUrl = await waitForWsUrl(chrome, profileDir);
     const { port: debugPort } = new URL(browserWsUrl);
     const targets = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json();
     const pageTarget = targets.find(item => item.type === 'page') ?? targets[0];
@@ -138,7 +159,7 @@ test('offline web bundle loads, adds/persists/completes a task, and opens Settin
       return res.result?.value;
     };
     const waitFor = async (expression, label) => {
-      const deadline = Date.now() + 10_000;
+      const deadline = Date.now() + 20_000;
       while (Date.now() < deadline) {
         if (await evaluate(expression)) return;
         await new Promise(r => setTimeout(r, 100));

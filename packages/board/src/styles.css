@@ -1053,18 +1053,17 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-scope-option[aria-pressed="true"] { background:var(--selected); border-color:var(--line); color:var(--ink) }
 .search-scope-option:focus-visible { outline-offset:-2px }
 :where(.mouse-hover) .search-scope-option:not([aria-pressed="true"]):hover { color:var(--ink) }
-:is(#task-search-screen,#editor:has(>.new-list-page),#task-screen) {
+:is(#task-search-screen,#task-screen) {
   inset:var(--dialog-viewport-top,0px) auto auto var(--dialog-viewport-left,0px);
   width:var(--dialog-viewport-width,100%); height:var(--dialog-viewport-height,100dvh)
 }
-:is(#task-search-screen,#editor:where(:has(>.new-list-page)),#task-screen) {
+:is(#task-search-screen,#task-screen) {
   position:fixed;
   max-width:none; max-height:none; margin:0; padding:0; border:0; border-radius:0;
   background:var(--paper); box-shadow:none; overflow:hidden
 }
 #task-search-screen[open] { animation:none }
 #task-search-screen::backdrop { background:transparent }
-#editor:has(>.new-list-page)::backdrop { background:var(--paper) }
 #task-search-screen .task-search {
   --search-results-gutter:var(--board-gutter);
   display:flex; flex-direction:column; gap:var(--space-2); width:100%; height:100%; padding:var(--space-2) var(--search-results-gutter) 0;
@@ -1086,7 +1085,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   }
   #task-search-screen.search-closing .search-panel { opacity:0; transition:opacity var(--duration-quick) var(--ease-exit) }
 }
-:root:not([data-platform="android"]) :is(#task-search-screen,#editor:has(>.new-list-page)) {
+:root:not([data-platform="android"]) #task-search-screen {
   padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
 }
 #task-search-screen .search-field { display:flex; flex:none; gap:var(--space-2) }
@@ -1339,6 +1338,24 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
   padding:0 var(--space-4); color:var(--muted); font-size:var(--text-md); user-select:none; -webkit-touch-callout:none
 }
 .list-tab-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600 }
+.list-tab-menu {
+  display:inline-flex; flex:none; align-items:center; justify-content:center;
+  width:0; height:16px; margin-inline:0; overflow:hidden;
+  color:var(--quiet-icon); opacity:0; transform:scale(.75);
+  transition:width var(--duration-medium) var(--ease),
+    margin-inline-start var(--duration-medium) var(--ease),
+    opacity var(--duration-fast) var(--ease),
+    transform var(--duration-medium) var(--ease),
+    color var(--duration-fast) var(--ease)
+}
+.list-tab-menu svg { flex:none; width:16px; height:16px; display:block; transform:rotate(90deg) }
+.list-tabs:not([data-drag-preview]) .list-tab[aria-current] .list-tab-menu,
+.list-tab[data-drag-current] .list-tab-menu {
+  width:16px; margin-inline-start:2px; opacity:1; transform:none
+}
+.list-tab[aria-expanded="true"] .list-tab-menu { color:var(--ink) }
+.list-tab.drag-ghost .list-tab-menu { width:0; margin-inline-start:0; opacity:0; transition:none }
+@media (prefers-reduced-motion:reduce) { .list-tab-menu { transition:none } }
 .list-tabs:not([data-drag-preview]) .list-tab[aria-current],.list-tab[data-drag-current] { color:var(--ink) }
 .mouse-hover .list-tab:hover { color:var(--ink) }
 /* A task held over a list's tab goes to the top of that list. */
@@ -2757,14 +2774,52 @@ dialog.account-panel-dialog[open].dialog-closing {
 .recovery-code-row>input { flex:1; min-width:0 }
 .recovery-code-row>button { flex:none; min-height:var(--control-lg); padding:0 var(--space-1); white-space:nowrap; text-decoration:underline }
 .compact-dialog-body>.danger-text { margin:0 }
-#editor[open]:has(>.new-list-page) { animation:none }
-.new-list-page { display:flex; flex-direction:column; height:100% }
-.new-list-page>header {
-  display:flex; flex:none; align-items:center; gap:var(--space-3); padding:var(--space-2) var(--space-4) var(--space-2) var(--space-2);
-  border-bottom:1px solid var(--panel-line)
+/* New list: a focused bottom sheet matching the new-task sheet, sliding up over the dimmed board. */
+#editor:has(>.new-list-page) {
+  position:fixed; inset:auto 0 var(--keyboard-lift,0px); width:min(100%,640px); max-width:none; margin:0 auto;
+  overflow:hidden; border:0; border-radius:0;
+  padding:0 env(safe-area-inset-right) var(--safe-area-bottom) env(safe-area-inset-left);
+  background:var(--panel); box-shadow:none
 }
-.new-list-page>header .icon-button { width:var(--control-xl); height:var(--control-xl); flex:none }
-.new-list-page h2 { flex:1; font-size:var(--text-xl); font-weight:500; letter-spacing:normal; margin:0 }
+@media(prefers-reduced-motion:no-preference) {
+  #editor[open]:has(>.new-list-page) { animation:new-list-sheet-in var(--duration-slow) var(--ease) }
+  #editor[open]:has(>.new-list-page)::backdrop { animation:fade-in var(--duration-slow) var(--ease) }
+  #editor[open].dialog-closing:has(>.new-list-page) { animation:new-list-sheet-out var(--duration-medium) cubic-bezier(.3,0,1,1) both }
+  #editor[open].dialog-closing:has(>.new-list-page)::backdrop { animation:fade-out var(--duration-medium) ease-in both }
+}
+@keyframes new-list-sheet-in { from { translate:0 100% } to { translate:0 0 } }
+@keyframes new-list-sheet-out { from { translate:0 0 } to { translate:0 100% } }
+@keyframes fade-out { from { opacity:1 } to { opacity:0 } }
+.new-list-page { display:flex; flex-direction:column }
+.new-list-header {
+  display:flex; align-items:center; justify-content:space-between; gap:var(--space-2);
+  padding:var(--space-5) var(--space-5) 0
+}
+.new-list-heading { display:flex; align-items:center; gap:var(--space-1-5); min-width:0 }
+.new-list-page h2 { margin:0; font-size:var(--text-sm); font-weight:500; letter-spacing:normal; color:var(--muted) }
+.new-list-page h2>span:first-child { flex:none }
+.new-list-category {
+  display:inline-flex; align-items:center; gap:var(--space-1); min-width:0;
+  color:var(--ink); font-size:var(--text-sm); font-weight:600
+}
+.new-list-category .category-icon { flex:none; width:14px; height:14px; color:var(--accent-text) }
+.new-list-category>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.new-list-body { padding:var(--space-3-5) var(--space-5) var(--space-2) }
+#new-list-name {
+  width:100%; min-height:var(--control-xl); padding:var(--space-2) 0;
+  border:0; border-radius:0;
+  background:transparent; color:var(--ink); font-size:var(--text-lg); font-weight:400; line-height:1.35
+}
+#new-list-name:focus { outline:none }
+#new-list-name::placeholder { color:var(--quiet-icon); font-weight:400 }
+.new-list-footer {
+  display:flex; align-items:center; justify-content:flex-end; gap:var(--space-2);
+  padding:var(--space-4) var(--space-3) var(--space-5) var(--space-5)
+}
+.new-list-footer .fullscreen-primary-action {
+  position:relative; flex:none; min-height:36px; margin:0; padding-block:0; padding-inline:var(--space-5); box-shadow:none
+}
+.new-list-footer .fullscreen-primary-action::after { content:''; position:absolute; inset:-6px -4px }
 .fullscreen-primary-action {
   align-self:flex-end; flex:none; min-height:var(--control-xl); margin:auto var(--space-4) var(--space-4)
 }
@@ -2863,9 +2918,7 @@ dialog.account-panel-dialog[open].dialog-closing {
   #task-screen.task-sheet.task-screen-closing { background:transparent; transition-duration:var(--duration-medium); transition-timing-function:ease-in }
   @starting-style { #task-screen.task-sheet[open] { background:transparent } }
 }
-.new-list-page .compact-dialog-body { width:min(100%,640px); margin-inline:auto; padding:var(--space-6) var(--space-5) }
-#new-list-name { font-size:var(--text-lg); min-height:var(--control-xl); border-radius:0; background:var(--panel) }
-.new-list-page .danger-text { margin:0 }
+.new-list-page .danger-text { margin:var(--space-2) 0 0 }
 :is(#task-discard-confirmation,.discard-confirmation) {
   width:min(350px,calc(100vw - 48px)); border-radius:0
 }
@@ -3538,15 +3591,15 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
      reach as far right as they do left. The board's gutter is wider than the scrollbar's. */
   .list-body { margin-inline-end:calc(-1 * var(--list-inset) - var(--list-menu-gutter,0px)) }
   .list-head { margin-inline-end:calc(-1 * var(--list-inset)) }
-  /* On phones the list title and options sit above the list's cards, aligned with desktop. */
+  /* The space between the list tabs' line and the first card scrolls with the cards, so a scrolled list runs up to
+     the line instead of being cut off short of it. Inside the content, it counts wherever its height is measured. */
   main:has(.add-task-fab) .list-navigation { margin-block-end:0 }
-  main:has(.add-task-fab) .list-head { margin-block-start:var(--space-1) }
-  main:has(.add-task-fab) .list-title-drag { cursor:default }
-  main:has(.add-task-fab) .list-head>.task-add-button { display:none }
-  main:has(.add-task-fab) .list-head>[data-action="list.menu"] {
-    opacity:1; pointer-events:auto; margin-inline-end:calc(-1 * var(--space-2))
-  }
-  main:has(.add-task-fab) .list-content { padding-block-start:0 }
+  main:has(.add-task-fab) .list-body { margin-block-start:0 }
+  main:has(.add-task-fab) .list-content { padding-block-start:var(--space-4) }
+  /* While a list is renamed its header shows above the cards, with the usual gaps around it. */
+  main:has(.add-task-fab) .list-head:not(:has(.list-title-input)) { display:none }
+  main:has(.add-task-fab) .list-head:has(.list-title-input) { margin-block-start:var(--space-2) }
+  main:has(.add-task-fab) .list-head:has(.list-title-input)+.list-body .list-content { padding-block-start:var(--space-2) }
   /* On phones the title sits on the page; the category bar along the bottom is the solid band instead. */
   .topbar { min-height:0; flex-wrap:wrap; gap:0 var(--space-3); background:none }
   .sidebar { display:none }

@@ -1916,6 +1916,26 @@ public final class MainActivity extends Activity
     }
 
     @Override
+    public void onOpenListMenu(View anchor, String listId) {
+        JSONObject activeList = getCurrentVisibleList();
+        if (activeList == null || !listId.equals(activeList.optString("id"))) {
+            for (int i = 0; i < boardAdapter.getItemCount(); i++) {
+                JSONObject candidate = boardAdapter.getListAt(i);
+                if (candidate != null && listId.equals(candidate.optString("id"))) {
+                    activeList = candidate;
+                    break;
+                }
+            }
+        }
+        if (activeList == null) return;
+        onListMenu(
+                anchor,
+                activeList.optString("id"),
+                activeList.optString("name", "List"),
+                !activeList.optString("sharedId").isEmpty());
+    }
+
+    @Override
     public String dragOverListTab(float rawX, float rawY, String fromListId) {
         // The finger itself, as a row that only moves up and down reports no sideways movement.
         rawX = lastRawX;
@@ -2207,7 +2227,8 @@ public final class MainActivity extends Activity
 
     @Override
     public void onReorderLists() {
-        PopoverMenus.showListReorderSheet(this, currentCategory, palette, fonts, hapticsEnabled, this::dispatch);
+        if (currentCategory == null) return;
+        SettingsAndScreens.showListManagerSlideUp(this, this, currentCategory.optString("id"));
     }
 
     // ---- CategoryBarView.Listener ----

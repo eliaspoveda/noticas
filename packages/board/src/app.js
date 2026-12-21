@@ -30,6 +30,7 @@ import {
 } from './inline-edit.js';
 import { rideKeyboard } from './keyboard-sheet.js';
 import { attachBoardNavigation, attachListNavigation } from './list-navigation.js';
+import { attachSheetSwipe } from './sheet-swipe.js';
 import {
   captureListScroll, observeListPadding, prepareCompletedToggle, restoreListScroll, syncCompletedToggle, updateListScroll,
 } from './list-scroll.js';
@@ -243,7 +244,9 @@ const narrow = matchMedia(phoneLayout);
 watchPointerTypes();
 // Phones add from one floating button for the list on screen instead of each list's header.
 const addTaskSelector = listId => narrow.matches ? '.add-task-fab' : `[data-list="${listId}"] .task-add-button`;
-const listMenuSelector = listId => `[data-list="${listId}"] [data-action="list.menu"]`;
+const listMenuSelector = listId => narrow.matches
+  ? `.list-tab[data-id="${listId}"]`
+  : `[data-list="${listId}"] [data-action="list.menu"]`;
 const visibleListId = () => app.querySelector('.list-tab[aria-current]')?.dataset.id;
 const compactCategories = () => isAndroid || narrow.matches;
 const listGapDuration = 160;
@@ -2710,15 +2713,16 @@ function showMenu(kind, id, trigger, point) {
     }).join('');
     if (id) el.innerHTML = rows;
     else {
-      // The actions (Manage categories, and New category where it's offered) stay in view at the menu's foot, nearest
-      // the bar's More, and only the categories scroll when there are more than the screen holds.
+      // The actions (Manage categories, and New category where it's offered) stay pinned at the top of the menu,
+      // and only the categories below scroll when there are more than the screen holds.
       const dialogAttrs = 'role="menuitem" aria-haspopup="dialog"';
       el.classList.add('menu-with-pinned');
-      el.innerHTML = (rows ? `<div class="menu-scroll" role="none">${rows}</div>` : '')
-        + `<div class="menu-pinned" role="none">${rows ? divider : ''}`
+      el.innerHTML = '<div class="menu-pinned" role="none">'
+        + button('category.manage', t.manageCategories, 'edit', '', dialogAttrs)
         + (showSelection ? button('category.add', t.newCategory, 'plus', '', dialogAttrs) : '')
         + (archivedCount ? button('category.archived', t.archivedCategories, 'archive', '', dialogAttrs) : '')
-        + button('category.manage', t.manageCategories, 'edit', '', dialogAttrs) + '</div>';
+        + (rows ? divider : '') + '</div>'
+        + (rows ? `<div class="menu-scroll" role="none">${rows}</div>` : '');
       markOverdueMenuRows(el);
     }
   } else if (kind === 'task' && batch) {
@@ -2864,7 +2868,10 @@ function showMenu(kind, id, trigger, point) {
   const openAbove = !point && el.offsetHeight > spaceBelow && spaceAbove > spaceBelow;
   el.style.maxHeight = `${point ? viewportBottom - 2 * margin : Math.max(0, openAbove ? spaceAbove : spaceBelow)}px`;
   const width = el.offsetWidth, height = el.offsetHeight;
-  const anchorLeft = fromTab || trigger.id === 'category-menu' || (choosingCategory && !id && !fromBar) ? rect.left : rect.right - width;
+  const fromListTab = trigger.matches('.list-tab');
+  const anchorLeft = fromListTab ? innerWidth - width - margin
+    : fromTab || trigger.id === 'category-menu' || (choosingCategory && !id && !fromBar) ? rect.left
+    : rect.right - width;
   const anchorTop = openAbove ? rect.top - height - gap : rect.bottom + gap;
   const left = Math.max(margin, Math.min(innerWidth - width - margin, point?.x ?? anchorLeft));
   const top = Math.max(margin, Math.min(viewportBottom - height - margin, point?.y ?? anchorTop));
@@ -2885,8 +2892,8 @@ function showMenu(kind, id, trigger, point) {
   el.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
   trackOverlayHistory();
 }
-// The category manager shows either the categories in use, with a button at its foot to the archived ones, or the
-// archived categories alone, which open, unarchive or delete.
+// The manager shows either categories or the active category's lists, plus archived items when requested.
+let managerMode = 'categories';
 let managerShowsArchived = false;
 // The archived categories were reached from the manager, so Back returns to it.
 let archivedFromManager = false;
@@ -2927,6 +2934,43 @@ function renderCategoryManager(focusId, action) {
       : `<p class="dialog-description">${t.noArchivedCategories}</p>`;
     if (categoryManager.open) observeCategoryManagerLayout();
     if (action) (content.querySelector(`[data-managed-category="${focusId}"] [data-action="${action}"], [data-managed-list="${focusId}"] [data-action="${action}"]`) || managerCloseButton()).focus();
+    return;
+  }
+  if (managerMode === 'lists') {
+    const cat = current();
+    const activeLists = cat ? cat.lists.filter(list => !isArchivedList(list)) : [];
+    const rows = activeLists.map(list => {
+      const { id, name } = list;
+      const attrs = `data-id="${id}"`;
+      const sharedStandalone = isSharedList(list) && !inSharedCategory(list);
+      return `<li data-managed-list="${id}">
+        ${reorderHandleHTML(name, 'category-drag-handle', 'list-reorder-help', activeLists.length === 1)}
+        <button type="button" class="managed-category-edit" data-action="list.rename-dialog" ${attrs} aria-label="${e(`Rename ${name}`)}">
+          <span class="managed-category-name">${e(name)}</span>
+          ${sharedStandalone ? icon('people') : ''}
+        </button>
+        ${!sharedStandalone ? iconButton('list.archive', p.archiveName(name), 'archive', attrs, t.archiveList) : ''}
+        ${iconButton('list.delete', `Delete ${name}`, 'trash', attrs, t.delete)}</li>`;
+    });
+    content.innerHTML = (rows.length ? `<ol class="managed-categories" role="list">${rows.join('')}</ol>`
+      : `<p class="dialog-description">${t.emptyCategory}</p>`)
+      + (hasArchived ? `<button type="button" class="archived-categories-link" data-action="category.archived-view" aria-haspopup="dialog">
+          ${icon('archive')}<span>${t.archivedCategoriesTitle}</span>${icon('chevron-right')}</button>` : '');
+    const listEl = content.querySelector('.managed-categories');
+    categoryManagerDrag = listEl && activeLists.length > 1 ? attachListReorderDrag({
+      ...dragFeedback, dialog: categoryManager, list: listEl,
+      onDrop(id, index) {
+        const activeId = app.querySelector('.list-tab[aria-current]')?.dataset.id;
+        moveList(id, index, { render: true });
+        if (activeId) showList(activeId);
+      },
+    }) : null;
+    if (categoryManager.open) observeCategoryManagerLayout();
+    if (action) {
+      const control = content.querySelector(`[data-managed-list="${focusId}"] [data-action="${action}"]`)
+        || managerCloseButton();
+      control.focus();
+    }
     return;
   }
   const active = state.categories.filter(category => !isArchivedCategory(category));
@@ -2991,6 +3035,7 @@ function manageCategories({ slideUp = false, archived = false, trigger = null } 
     categoryDialogPosition.prepare();
     categoryManager.toggleAttribute('data-slide-up', Boolean(slideUp && fullScreenManager()));
   }
+  managerMode = 'categories';
   managerShowsArchived = archived;
   archivedFromManager = false;
   renderCategoryManagerShell();
@@ -3012,13 +3057,21 @@ function manageCategories({ slideUp = false, archived = false, trigger = null } 
 function renderCategoryManagerShell() {
   const fromSettings = categoryManagerFromSettings();
   const fromSidebar = categoryManager.classList.contains('beside');
+  const managingLists = managerMode === 'lists';
   const back = managerShowsArchived ? archivedFromManager || fromSettings : fromSettings;
-  categoryManager.innerHTML = compactDialogHTML(managerShowsArchived ? t.archivedCategoriesTitle : t.manageCategories, `
+  const title = managerShowsArchived ? t.archivedCategoriesTitle : managingLists ? t.manageLists : t.manageCategories;
+  const addAction = managingLists
+    ? button('list.add', t.newList, 'plus', 'secondary-button category-manager-add', 'aria-haspopup="dialog"')
+    : button('category.add', t.newCategory, 'plus', 'secondary-button category-manager-add', 'aria-haspopup="dialog"');
+  const help = managingLists
+    ? `<p class="sr-only" id="list-reorder-help">${t.reorderListsHelp}</p>`
+    : `<p class="sr-only" id="category-manager-drag-help">${t.categoryMoveHelp}</p>`;
+  categoryManager.innerHTML = compactDialogHTML(title, `
     ${managerShowsArchived ? '' : storageWarningHTML('category-manager-warning')}
     <div class="category-manager-categories"></div>
-    <p class="sr-only" id="category-manager-drag-help">${t.categoryMoveHelp}</p>
+    ${help}
     <div class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>`,
-  (managerShowsArchived ? '' : button('category.add', t.newCategory, 'plus', 'secondary-button category-manager-add', 'aria-haspopup="dialog"'))
+  (managerShowsArchived ? '' : addAction)
     + button('category.manage-close', t.done, null, 'primary-button'),
   { wide: true, titleId: 'category-manager-title', headerBack: back, headerClose: !back, headerBladeClose: fromSidebar && !back, closeAction: 'category.manage-close' });
   const backButton = categoryManager.querySelector('[data-action="dialog.back"]');
@@ -3083,40 +3136,59 @@ function closeCategoryManager({ animate = true } = {}) {
     else finish();
   });
 }
-function openListReorder(trigger) {
-  const lists = current()?.lists;
-  if (!lists || lists.length < 2 || dialog.open || categoryManager.open || taskScreen.open || dragController?.isDragging()) return false;
-  const triggerId = trigger.dataset.id;
-  const returnToTab = trigger.matches('.list-tab');
-  const fromBar = trigger.id === 'category-bar-more';
-  const returnTo = () => returnToTab ? listTab(triggerId)
-    : fromBar ? trigger : document.querySelector(listMenuSelector(triggerId));
+function openListReorder() {
+  const cat = current();
+  if (!cat || dialog.open || categoryManager.open || taskScreen.open || dragController?.isDragging()) return false;
   activeInlineEdit?.();
   closeMenu(false);
-  listNavigation.interrupt();
-  const rows = lists.map(({ id, name }) => `<li class="list-reorder-row" data-managed-list="${id}">
-    <span>${e(name)}</span>
-    ${reorderHandleHTML(name, 'list-reorder-handle', 'list-reorder-help')}
-  </li>`).join('');
-  openDialog(`<div class="list-reorder">
-    <header><h2 id="dialog-title" tabindex="-1" autofocus>${t.reorderLists}</h2>${iconButton('dialog.close', t.close, 'close', '', null)}</header>
-    ${storageWarningHTML('list-reorder-warning')}
-    <ol class="list-reorder-rows" role="list">${rows}</ol>
-    <p class="sr-only" id="list-reorder-help">${t.reorderListsHelp}</p>
-    <div class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
-  </div>`, returnTo());
-  listReorderDrag = attachListReorderDrag({
-    ...dragFeedback, dialog, list: dialog.querySelector('.list-reorder-rows'),
-    onDrop(id, index) {
-      const activeId = app.querySelector('.list-tab[aria-current]')?.dataset.id;
-      moveList(id, index, { render: true });
-      if (activeId) showList(activeId);
-      dialogReturn = returnTo();
-    },
-  });
+  listNavigation?.interrupt();
+  cancelCategoryManagerMotion();
+  categoryManager.classList.remove('category-manager-closing', 'dialog-closing', 'dialog-navigating', 'account-panel-dialog', 'beside');
+  categoryDialogPosition.prepare();
+  categoryManager.toggleAttribute('data-slide-up', Boolean(fullScreenManager()));
+  managerMode = 'lists';
+  managerShowsArchived = false;
+  archivedFromManager = false;
+  renderCategoryManagerShell();
   refreshStatus();
+  categoryManager.showModal();
+  observeCategoryManagerLayout();
+  if (fullScreenManager()) playSound('bladeOpen');
+  toasts.render();
+  categoryManager.querySelector('#category-manager-title').focus({ preventScroll: true });
+  trackOverlayHistory();
   pulse('pickup');
   return true;
+}
+function renameListDialog(id, returnTo) {
+  const cat = current();
+  const list = cat?.lists.find(item => item.id === id);
+  if (!list) return;
+  const field = `<input id="dialog-name" type="text" maxlength="${LIST_NAME_LIMIT}" value="${e(list.name)}" required autofocus
+    autocapitalize="sentences" autocomplete="off" data-1p-ignore data-bwignore="true" aria-label="${t.listName}" placeholder="${t.listName}">
+    ${workspaceLimitHTML}`;
+  const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
+    <button class="primary-button" type="submit">${t.save}</button>`;
+  openDialog(compactDialogHTML(t.renameList, field, actions, { form: true }), returnTo);
+  const input = dialog.querySelector('#dialog-name');
+  input.setSelectionRange(input.value.length, input.value.length);
+  dialogDirty = () => input.value.trim() !== list.name;
+  input.addEventListener('input', () => input.setCustomValidity(''));
+  dialog.querySelector('form').addEventListener('submit', event => {
+    event.preventDefault();
+    const name = input.value.trim();
+    if (!name) return;
+    if (!hasListTitleText(name)) {
+      input.setCustomValidity(t.listNameNeedsText);
+      input.reportValidity();
+      return;
+    }
+    if (name !== list.name) {
+      if (!dispatch({ type: 'list.rename', categoryId: cat.id, listId: id, name }, { message: p.renamed(name) })) return;
+    }
+    closeDialog(true);
+    if (categoryManager.open) renderCategoryManager(id, 'list.rename-dialog');
+  });
 }
 function cancelDialogMotion() {
   for (const animation of dialogMotion) animation.cancel();
@@ -3204,7 +3276,6 @@ function closeDialog(force = false, { silent = false } = {}) {
 }
 function positionFullScreenDialogs() {
   positionFullScreenDialog(searchScreen);
-  if (dialog.querySelector(':scope > .new-list-page')) positionFullScreenDialog(dialog);
   if (activeTaskScreen) positionFullScreenDialog(taskScreen);
   if (activeNote) positionFullScreenDialog(noteScreen);
 }
@@ -3397,14 +3468,18 @@ function showNotifiedTask(taskId) {
   activeInlineEdit?.();
   goToTask(found.category.id, taskId);
 }
-function dismissDialog() {
+function dismissDialog(force = false) {
   if (accountActionPending) return;
   const cancelRemoval = dialog.querySelector('#cancel-remove-recovery');
   if (cancelRemoval) return cancelRemoval.click();
   const content = dialog.classList.contains('account-panel-dialog') ? dialog.firstElementChild
-    : dialog.querySelector(':scope > .list-reorder');
-  if (!content || reduce.matches) return closeDialog();
+    : dialog.querySelector(':scope > :is(.list-reorder,.new-list-page)');
+  if (!content || reduce.matches) return closeDialog(force);
   if (dialog.classList.contains('dialog-closing')) return;
+  if (!force && dialogDirty()) {
+    confirmDiscard();
+    return;
+  }
 
   if (listReorderDrag) {
     listReorderDrag.cancel();
@@ -3417,7 +3492,7 @@ function dismissDialog() {
   // The panel slides away as a whole, or beside the desktop sidebar its contents slide out of it.
   const animations = [...dialog.getAnimations(), ...content.getAnimations()];
   const finish = () => {
-    if (content.isConnected && dialog.classList.contains('dialog-closing')) closeDialog();
+    if (content.isConnected && dialog.classList.contains('dialog-closing')) closeDialog(force);
   };
   if (animations.length) Promise.all(animations.map(animation => animation.finished)).then(finish, finish);
   else finish();
@@ -3597,25 +3672,30 @@ function settleCategoryAddButtons() {
 
 function newListPage(categoryId, trigger) {
   activeInlineEdit?.();
+  const cat = state.categories.find(c => c.id === categoryId);
+  const heading = cat
+    ? `<span>${t.newList} in</span><span class="new-list-category">${categoryIconHTML(cat)}<span>${e(cat.name)}</span></span>`
+    : t.newList;
   openDialog(`<form class="new-list-page">
-    <header>
-      ${iconButton('dialog.close', t.back, 'chevron-left', '', '')}
-      <h2 id="dialog-title">${t.newList}</h2>
+    <header class="new-list-header">
+      <h2 id="dialog-title" class="new-list-heading">${heading}</h2>
     </header>
-    <div class="compact-dialog-body">
-      <div>
-        <label class="field-label" for="new-list-name">${t.listName}</label>
-        <input id="new-list-name" type="text" maxlength="${LIST_NAME_LIMIT}" required autofocus
-          autocapitalize="sentences" autocomplete="off" enterkeyhint="done" data-1p-ignore data-bwignore="true">
-      </div>
+    <div class="new-list-body">
+      <label class="sr-only" for="new-list-name">${t.listName}</label>
+      <input id="new-list-name" type="text" maxlength="${LIST_NAME_LIMIT}" placeholder="${e(t.listName)}" required autofocus
+        autocapitalize="sentences" autocomplete="off" enterkeyhint="done" data-1p-ignore data-bwignore="true">
       ${workspaceLimitHTML}
     </div>
-    <button class="primary-button fullscreen-primary-action" type="submit" disabled>${t.create}</button>
+    <footer class="new-list-footer">
+      <button class="primary-button fullscreen-primary-action" type="submit" disabled>${t.create}</button>
+    </footer>
   </form>`, trigger);
-  positionFullScreenDialog(dialog);
   const form = dialog.querySelector('form');
   const input = form.querySelector('input');
   const create = form.querySelector('[type="submit"]');
+  const swipeEvents = new AbortController();
+  attachSheetSwipe(dialog, dialog, { signal: swipeEvents.signal, dismiss: () => dismissDialog() });
+  dialog.addEventListener('close', () => swipeEvents.abort(), { once: true });
   dialogDirty = () => Boolean(input.value.trim());
   input.addEventListener('input', () => {
     input.setCustomValidity('');
@@ -3632,12 +3712,17 @@ function newListPage(categoryId, trigger) {
     }
     const listId = uid();
     if (!dispatch({ type: 'list.add', categoryId, id: listId, name }, { message: p.created(name) })) return;
-    showList(listId);
-    closeDialog(true);
-    listTab(listId)?.focus({ preventScroll: true });
-    // The list appears once the page has closed; its sound waits for it.
-    animateArrival(document.getElementById(`board-list-${listId}`), { delay: 200, inert: true });
-    playSound('listAdd', 200);
+    showList(listId, { animate: true });
+    if (categoryManager.open) {
+      renderCategoryManager();
+      dialogReturn = categoryManager.querySelector(`[data-managed-list="${listId}"] [data-action="list.rename-dialog"]`) || managerCloseButton();
+    } else {
+      dialogReturn = listTab(listId);
+    }
+    dismissDialog(true);
+    // The list appears as the sheet slides away; its sound lands with it.
+    animateArrival(document.getElementById(`board-list-${listId}`), { delay: 160, inert: true });
+    playSound('listAdd', 160);
   });
 }
 
@@ -6670,8 +6755,7 @@ function contextMenuTarget(target) {
   if (target.closest('a, input, textarea, [contenteditable="true"], .popover-menu, dialog')) return null;
   const listTab = target.closest('.list-tab');
   if (listTab) {
-    const trigger = app.querySelector(listMenuSelector(listTab.dataset.id)) ?? listTab;
-    return { kind: 'list', id: listTab.dataset.id, trigger };
+    return { kind: 'list', id: listTab.dataset.id, trigger: listTab };
   }
   const completed = target.closest('.completed-toggle');
   const completedList = completed && current()?.lists.find(list => list.id === completed.closest('[data-list]')?.dataset.list);
@@ -6829,12 +6913,17 @@ document.addEventListener('click', event => {
       if (!saved) toasts.show({ message: t.listWidthSaveFailed, error: true, wrap: true });
       break;
     }
-    case 'list.select': showList(id, { animate: true, step: true }); break;
+    case 'list.select': {
+      if (narrow.matches && target.hasAttribute('aria-current') && id) showMenu('list', id, target);
+      else showList(id, { animate: true, step: true });
+      break;
+    }
     case 'list.add':
       toasts.dismissUndo();
       addList(target);
       break;
     case 'list.rename': editListTitle(id); break;
+    case 'list.rename-dialog': renameListDialog(id, target); break;
     case 'list.share': showShare(id, target); break;
     case 'category.share': {
       const trigger = menu?.trigger || target;
@@ -7185,7 +7274,7 @@ function dismissCategoryManagerAsSettingsPanel() {
   if (animations.length) Promise.all(animations.map(animation => animation.finished)).then(finish, finish);
   else finish();
 }
-dismissOnBackdrop(dialog, dismissDialog, () => dialog.querySelector(':scope > :is(.compact-dialog,.list-reorder)'));
+dismissOnBackdrop(dialog, dismissDialog, () => dialog.querySelector(':scope > :is(.compact-dialog,.list-reorder,.new-list-page)'));
 dismissOnBackdrop(categoryManager, () => {
   if (categoryManagerFromSettings()) dismissCategoryManagerAsSettingsPanel();
   else closeCategoryManager();
@@ -7208,6 +7297,7 @@ categoryManager.addEventListener('close', () => {
   if (categoryManager.open) return;
   cancelCategoryManagerMotion();
   const wasSettingsPanel = categoryManagerFromSettings();
+  managerMode = 'categories';
   categoryManager.classList.remove('category-manager-closing', 'dialog-closing', 'dialog-navigating', 'page-moving', 'account-panel-dialog', 'beside');
   categoryManager.removeAttribute('data-slide-up');
   categoryManager.removeAttribute('data-actions-floating');

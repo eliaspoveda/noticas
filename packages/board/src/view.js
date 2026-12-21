@@ -146,7 +146,7 @@ function listNavigationHTML(lists) {
     const { id, name } = list;
     const archived = isArchivedList(list);
     return `<button type="button" class="list-tab${archived ? ' list-tab-archived' : ''}" data-action="list.select" data-id="${id}"
-      aria-controls="board-list-${id}"${lists.length > 1 ? ' aria-keyshortcuts="Shift+Space"' : ''}><span class="list-tab-name">${e(listTabLabel(name))}</span>${archived ? `<span class="sr-only">, ${t.searchArchived}</span>` : ''}<span class="list-tab-indicator" aria-hidden="true"></span></button>`;
+      aria-controls="board-list-${id}"${lists.length > 1 ? ' aria-keyshortcuts="Shift+Space"' : ''}><span class="list-tab-name">${e(listTabLabel(name))}</span>${archived ? `<span class="sr-only">, ${t.searchArchived}</span>` : ''}<span class="list-tab-menu" aria-hidden="true">${icon('dots')}</span><span class="list-tab-indicator" aria-hidden="true"></span></button>`;
   }).join('');
   return `<nav class="list-navigation" aria-label="Lists">
     <div class="list-tabs">${tabs}${iconButton('list.add', t.addList, 'plus')}</div>

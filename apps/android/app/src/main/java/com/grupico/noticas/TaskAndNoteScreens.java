@@ -43,6 +43,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -543,8 +544,10 @@ final class TaskAndNoteScreens {
             if (saved[0]) return;
             String t = titleInput.getText().toString().trim();
             String d = detailsInput.getText().toString();
-            // model.js newTaskTitle: a task with an image needs no title.
-            if (!noteDraft[0] && t.isEmpty() && !stagedImages.isEmpty()) t = "Image";
+            // model.js newTaskTitle: a task with images needs no title.
+            if (!noteDraft[0] && t.isEmpty() && !stagedImages.isEmpty()) {
+                t = newTaskTitle(t, stagedImages);
+            }
             if (!noteDraft[0] && t.isEmpty()) {
                 titleInput.animate().translationX(UiStyle.dp(ctx, 5)).setDuration(60)
                         .withEndAction(() -> titleInput.animate().translationX(0).setDuration(60).start()).start();
@@ -2607,6 +2610,40 @@ final class TaskAndNoteScreens {
             return ImageRemoveAction.FLUSH_TEXT_THEN_UPDATE_IMAGES;
         }
         return ImageRemoveAction.UPDATE_IMAGES_ONLY;
+    }
+
+    private static final int TASK_TITLE_LIMIT = 1024;
+    private static final Pattern NON_MEANINGFUL_IMAGE_NAME = Pattern.compile(
+            "^(?:image|blob|\\d+|[\\da-f]{8}-[\\da-f]{4}-[\\da-f]{4}-[\\da-f]{4}-[\\da-f]{12}|[\\da-f]{16,}|(?:img|pxl|dsc|dcim|mvimg|vid)[_-]?\\d[\\d_-]*(?:[_-]?wa\\d+)?)$",
+            Pattern.CASE_INSENSITIVE);
+
+    /** Matches model.js imageTitleFromFile: strips path and final extension, drops auto-generated names. */
+    static String imageTitleFromFile(String fileName) {
+        if (fileName == null || fileName.isEmpty()) return "";
+        int slash = Math.max(fileName.lastIndexOf('/'), fileName.lastIndexOf('\\'));
+        String leaf = slash >= 0 ? fileName.substring(slash + 1) : fileName;
+        int dot = leaf.lastIndexOf('.');
+        String stem = dot >= 0 ? leaf.substring(0, dot) : leaf;
+        String base = stem.replaceAll("[\\r\\n]+", " ").trim();
+        if (base.isEmpty() || NON_MEANINGFUL_IMAGE_NAME.matcher(base).matches()) return "";
+        if (base.length() > TASK_TITLE_LIMIT) {
+            int cut = Character.isHighSurrogate(base.charAt(TASK_TITLE_LIMIT - 1))
+                    ? TASK_TITLE_LIMIT - 1 : TASK_TITLE_LIMIT;
+            base = base.substring(0, cut).trim();
+        }
+        return base;
+    }
+
+    /** Matches model.js newTaskTitle: typed title, single image's filename or "Image", or "<n> images". */
+    static String newTaskTitle(String rawTitle, List<ImageShrinker.Shrunk> images) {
+        String typed = rawTitle != null ? rawTitle.trim() : "";
+        if (!typed.isEmpty()) return typed;
+        int count = images != null ? images.size() : 0;
+        if (count <= 0) return "";
+        if (count > 1) return count + " images";
+        ImageShrinker.Shrunk only = images.get(0);
+        String fromFile = imageTitleFromFile(only != null ? only.displayName : null);
+        return fromFile.isEmpty() ? "Image" : fromFile;
     }
 
     static String flushTaskEditTitle(String rawTitle, String savedTitle) {

@@ -1203,8 +1203,32 @@ test('an inline untitled task draft with an image needs no warning, as leaving t
     assert.equal(isGuarded(), false);
     f.win.dispatchEvent({ type: 'pagehide' });
     const [task] = f.saved().categories[0].lists[0].tasks;
-    assert.equal(task.title, 'Image');
+    assert.equal(task.title, 'clip');
     assert.equal(task.images.length, 1);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('an inline untitled task draft with two images saves with their count as the title', async () => {
+  const f = await fixture();
+  try {
+    const title = f.add();
+    f.doc.emit('paste', {
+      target: title,
+      clipboardData: {
+        files: [
+          new File([new Uint8Array([1, 2, 3])], 'first.png', { type: 'image/png' }),
+          new File([new Uint8Array([4, 5, 6])], 'second.jpg', { type: 'image/jpeg' }),
+        ],
+        items: [],
+      },
+    });
+    await delay(25);
+    f.win.dispatchEvent({ type: 'pagehide' });
+    const [task] = f.saved().categories[0].lists[0].tasks;
+    assert.equal(task.title, '2 images');
+    assert.equal(task.images.length, 2);
   } finally {
     f.cleanup();
   }

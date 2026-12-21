@@ -4638,6 +4638,7 @@ public final class MainActivity extends Activity
                 return;
             }
             final int limitSkipped = droppedForLimit;
+            final boolean fromCamera = requestCode == REQ_TAKE_PHOTO;
             preparing.accept(uris.size());
             ioPool.execute(() -> {
                 List<ImageShrinker.Shrunk> shrunkList = new ArrayList<>();
@@ -4645,7 +4646,7 @@ public final class MainActivity extends Activity
                 try {
                     for (Uri u : uris) {
                         try {
-                            shrunkList.add(ImageShrinker.shrink(getContentResolver(), u));
+                            shrunkList.add(ImageShrinker.shrink(getContentResolver(), u, !fromCamera));
                         } catch (IOException | RuntimeException ignored) {
                             decodeFailed++;
                         }

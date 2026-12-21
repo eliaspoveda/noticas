@@ -1,5 +1,5 @@
 import { reduce } from './board-motion.js';
-import { MAX_IMAGES_PER_ITEM, TITLE_LIMIT, uid } from './core.js';
+import { MAX_IMAGES_PER_ITEM, newTaskTitle, uid } from './core.js';
 import { addImageFiles, closeImageViewer, draggingFiles, imageFiles, imagesHTML, imagesToPrepare, markImageDrop, showImageViewer } from './image-views.js';
 import { ease } from './motion.js';
 import { isAndroid } from './platform.js';
@@ -590,7 +590,8 @@ async function addImageItem(listId, notes, files, position = {}) {
   const result = await addImageFiles(images, files);
   if (result.error) showActionError(result.error);
   if (!result.added) return;
-  const title = notes ? '' : files[0].name.replace(/\.[^.]*$/, '').trim().slice(0, TITLE_LIMIT) || t.imageViewer;
+  const onlyName = result.images.length === 1 ? result.names.get(result.images[0].id) ?? '' : '';
+  const title = notes ? '' : newTaskTitle('', result.images.length, onlyName);
   if (dispatch({ type: 'task.add', ...(notes ? { kind: 'note' } : {}), categoryId, listId, id: uid(), title, details: '', images: result.images, ...position },
     { message: notes ? t.noteAdded : 'Task added.' })) {
     playSound('image');

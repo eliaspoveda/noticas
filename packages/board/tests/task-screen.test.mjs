@@ -500,7 +500,7 @@ test('untitled draft keeps beforeunload active for details, images, and reminder
     await delay(20);
     assert.equal(isUnloadGuarded(), false);
     screen.close('save');
-    assert.deepEqual(created.map(fields => [fields.title, fields.images.length]), [['Image', 1]]);
+    assert.deepEqual(created.map(fields => [fields.title, fields.images.length]), [['snap', 1]]);
   } finally {
     dom.cleanup();
   }

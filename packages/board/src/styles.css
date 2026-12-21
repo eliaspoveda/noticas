@@ -1630,8 +1630,8 @@ input.list-title-input[type="text"] {
 .task-draft-title {
   display:grid; grid-template-columns:var(--task-circle-size) minmax(0,1fr); column-gap:var(--task-circle-gap)
 }
-/* Give an edited item's title, description and tools room to breathe so each row and icon is easy to target. */
-.task.task-editing p.task-field { margin-block-start:var(--space-4) }
+/* Give an edited item's title, description, images and tools room to breathe so each row and icon is easy to target. */
+.task.task-editing :is(p.task-field,.task-images) { margin-block-start:var(--space-4) }
 /* A new task's highlight reaches up to its card's top edge when first, and down to its bottom edge when last.
    The draft clips its task while it opens and closes, letting only the active edge reach show past it. */
 .task-list>.task-draft:is(:not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*)),:not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden])))) {
@@ -2346,10 +2346,30 @@ body.category-manager-open #desktop-category-manage,
    selected tab's weight. Both hold while keyboard focus is on it. */
 .category-picker-menu [role="menuitemradio"][aria-checked="true"] { background:var(--selected); font-weight:700 }
 :is(.list-sort-menu,.category-options-menu) [role="group"] { margin-inline-start:var(--space-3) }
+.popover-menu.task-move-menu { display:flex; flex-direction:column; min-width:min(280px,calc(100vw - 16px)); padding:0; overflow:hidden }
+.task-move-title {
+  flex:none; padding:var(--space-4) var(--space-4) var(--space-3); border-bottom:1px solid var(--panel-line);
+  color:var(--ink); font-size:var(--text-xl); font-weight:700; line-height:1.25; letter-spacing:0
+}
+.task-move-menu>.menu-scroll {
+  flex:0 1 auto; min-height:0; padding:0 0 var(--space-2);
+  overflow:hidden auto; overscroll-behavior:contain; scroll-padding-top:40px;
+  scrollbar-width:thin; scrollbar-color:var(--scroll-thumb) transparent
+}
+.task-move-menu>.menu-scroll:not(:has(.task-move-category)) { padding-top:var(--space-1) }
+@supports selector(::-webkit-scrollbar-thumb) {
+  .task-move-menu>.menu-scroll { scrollbar-width:auto; scrollbar-color:auto }
+  .task-move-menu>.menu-scroll::-webkit-scrollbar { width:var(--list-scrollbar-width) }
+  .task-move-menu>.menu-scroll::-webkit-scrollbar-thumb {
+    background:var(--scroll-thumb) padding-box; border:solid transparent; border-radius:0;
+    border-width:2px calc((var(--list-scrollbar-width) - var(--scrollbar-thumb-size)) / 2)
+  }
+  .task-move-menu>.menu-scroll::-webkit-scrollbar-thumb:active { background-color:var(--scroll-thumb-active) }
+}
 /* A category heading takes the accent colour, so it never reads as one more list; it stays in view while its lists
    scroll under it. */
 .task-move-category {
-  position:sticky; top:calc(-1 * var(--space-2)); z-index:1; display:flex; align-items:center; gap:var(--space-3);
+  position:sticky; top:0; z-index:1; display:flex; align-items:center; gap:var(--space-3);
   padding-block:var(--space-3) var(--space-2); background:var(--panel); color:var(--accent-text); font-size:var(--text-sm);
   text-transform:uppercase; letter-spacing:.06em
 }

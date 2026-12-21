@@ -3544,8 +3544,16 @@ final class SettingsAndScreens {
     private static void showSlideUpManager(Context ctx, Host host, String title, ManagerBodyFactory factory) {
         ThemePalette p = host.palette();
         final Runnable[] slideDown = new Runnable[1];
-        Dialog dlg = UiStyle.createFullScreenDialog(ctx, p.background, WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        Dialog dlg = UiStyle.createTranslucentFullScreenDialog(ctx, p.background, WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         LinearLayout shell = buildSettingsPageShell(ctx, host, title, false, null, () -> slideDown[0].run());
+        shell.setBackgroundColor(p.background);
+        shell.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets bars = insets.getInsets(
+                    android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+            android.graphics.Insets ime = insets.getInsets(android.view.WindowInsets.Type.ime());
+            v.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime.bottom));
+            return android.view.WindowInsets.CONSUMED;
+        });
         // A change redraws the manager in place, as the web's renderCategoryManager does, instead of reopening it.
         FrameLayout bodyHost = new FrameLayout(ctx);
         final Runnable[] render = new Runnable[1];
@@ -3553,7 +3561,7 @@ final class SettingsAndScreens {
         final boolean[] awaiting = {false};
         render[0] = () -> {
             bodyHost.removeAllViews();
-            bodyHost.addView(factory.build(ctx, host, dlg::dismiss, () -> awaiting[0] = true));
+            bodyHost.addView(factory.build(ctx, host, () -> slideDown[0].run(), () -> awaiting[0] = true));
         };
         render[0].run();
         Runnable onBoard = () -> {
@@ -3564,17 +3572,21 @@ final class SettingsAndScreens {
         host.watchBoard(onBoard);
         shell.addView(bodyHost, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         dlg.setContentView(shell);
-        // It slides up over the board in 260ms --ease, and back down in 200ms --ease-exit (category-manager-slide-in).
+        // It slides up over the live board in 260ms --ease, and back down in 200ms --ease-exit.
         Window w = dlg.getWindow();
         if (w != null) w.setWindowAnimations(0);
         final boolean[] leaving = {false};
         slideDown[0] = () -> {
-            View decor = w != null ? w.getDecorView() : null;
-            if (leaving[0] || decor == null || decor.getHeight() == 0) { dlg.dismiss(); return; }
+            if (leaving[0]) return;
+            int h = shell.getHeight();
+            if (h == 0) { dlg.dismiss(); return; }
             leaving[0] = true;
-            decor.animate().translationY(decor.getHeight()).setDuration(200)
+            shell.animate().cancel();
+            shell.animate().translationY(h).setDuration(200)
                     .setInterpolator(new android.view.animation.PathInterpolator(.4f, 0f, 1f, 1f))
-                    .withEndAction(dlg::dismiss).start();
+                    .withEndAction(() -> {
+                        if (dlg.isShowing()) dlg.dismiss();
+                    }).start();
         };
         dlg.setOnKeyListener((d, keyCode, ev) -> {
             if (keyCode != android.view.KeyEvent.KEYCODE_BACK) return false;
@@ -3592,13 +3604,10 @@ final class SettingsAndScreens {
             host.unwatchBoard(onBoard);
             Sounds.play("bladeClose");
         });
+        shell.setTranslationY(ctx.getResources().getDisplayMetrics().heightPixels);
         UiStyle.show(dlg);
-        if (w != null) {
-            View decor = w.getDecorView();
-            decor.setTranslationY(ctx.getResources().getDisplayMetrics().heightPixels);
-            decor.post(() -> decor.animate().translationY(0).setDuration(260)
-                    .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start());
-        }
+        shell.post(() -> shell.animate().translationY(0f).setDuration(260)
+                .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start());
     }
 
     /** Runs r once, when the board next redraws after the change just dispatched. */

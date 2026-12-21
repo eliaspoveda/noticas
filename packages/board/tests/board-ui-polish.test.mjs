@@ -4,6 +4,7 @@ import { account } from '../src/account.js';
 import { syncCategoryManagerActions } from '../src/category-dialog-position.js';
 import { attachBoardNavigation } from '../src/list-navigation.js';
 import { revealOpenedCompleted } from '../src/list-scroll.js';
+import { revealScreen, screenRevealTiming } from '../src/motion.js';
 import { categoryPanelHTML, listHTML, searchResultsHTML, workspaceHTML } from '../src/view.js';
 
 test('lists in a shared category omit the shared icon while individually shared lists keep it', () => {
@@ -349,6 +350,35 @@ test('expanding completed tasks scrolls the list down without pushing the toggle
     section.getBoundingClientRect = () => ({ top: 460, bottom: 1200 });
     revealOpenedCompleted(section);
     assert.deepEqual(scrolledBy, { top: 360, behavior: 'smooth' });
+  } finally {
+    globalThis.matchMedia = previousMatchMedia;
+  }
+});
+
+test('revealScreen fades a newly loaded screen in and skips animation under reduced motion', () => {
+  const previousMatchMedia = globalThis.matchMedia;
+  let reduced = false;
+  globalThis.matchMedia = () => ({ matches: reduced });
+  try {
+    const calls = [];
+    const animation = { cancel() {} };
+    const main = {
+      animate(keyframes, options) {
+        calls.push({ keyframes, options });
+        return animation;
+      },
+    };
+
+    assert.equal(revealScreen(main), animation);
+    assert.deepEqual(calls, [{ keyframes: [{ opacity: 0 }, { opacity: 1 }], options: screenRevealTiming }]);
+
+    reduced = true;
+    assert.equal(revealScreen(main), null);
+    assert.equal(calls.length, 1);
+
+    reduced = false;
+    assert.equal(revealScreen(null), null);
+    assert.equal(revealScreen({}), null);
   } finally {
     globalThis.matchMedia = previousMatchMedia;
   }

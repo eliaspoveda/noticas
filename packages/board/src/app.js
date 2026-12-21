@@ -86,7 +86,7 @@ import { androidUpdate, checkAndroidRelease, onAndroidUpdate } from './android-u
 import { createBannerMotion, pulseBanner, slideOut } from './banner-motion.js';
 import { changes } from './changelog.js';
 import { changesHTML, markChangesSeen, unseenChanges } from './whats-new.js';
-import { ease, easeMove, prefersReducedMotion } from './motion.js';
+import { ease, easeMove, prefersReducedMotion, revealScreen } from './motion.js';
 import { watchPointerTypes } from './mouse-hover.js';
 
 const android = isAndroid ? await import('./android-platform.js') : null;
@@ -101,6 +101,8 @@ const canApplySync = () => !activeInlineEdit && !menu && !taskSearch.active() &&
 let showingRecoveryReminder = false;
 // Whether the board shows the loading status while a newly signed-in device waits for its lists.
 let showingLoading = false;
+// Whether the board has been shown once in this tab; only its first paint fades in from startup.
+let boardRevealed = false;
 // How many pictures wait to be uploaded, as the image library last counted them.
 let waitingImages = 0;
 const sync = account.client ? createSync({
@@ -2580,10 +2582,13 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     const keepFocus = showingLoading && !loading
       && (document.activeElement === document.body || app.contains(document.activeElement));
     const listsArrived = showingLoading && !loading;
+    const firstBoard = !boardRevealed && !loading;
     app.innerHTML = workspaceHTML(state, cat, expandedCompleted, loading, openArchivedListId);
     showingLoading = Boolean(loading);
+    if (!loading) boardRevealed = true;
     if (keepFocus) app.querySelector('#main').focus({ preventScroll: true });
     if (listsArrived) fadeInFirstLists();
+    else if (firstBoard) revealScreen(app.querySelector('#main'));
   }
   if (listArrivals.size) updateListArrivalHighlights();
   labelCategoryPanel();

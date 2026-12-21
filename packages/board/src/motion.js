@@ -10,3 +10,11 @@ export const easeMove = 'cubic-bezier(.4,0,.2,1)';
 export function prefersReducedMotion() {
   return matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
+
+// A newly loaded screen fades in briefly once the startup screen gives way, instead of snapping onto the page.
+export const screenRevealTiming = { duration: 180, easing: 'ease-out', fill: 'backwards' };
+
+export function revealScreen(element) {
+  if (!element || typeof element.animate !== 'function' || prefersReducedMotion()) return null;
+  return element.animate([{ opacity: 0 }, { opacity: 1 }], screenRevealTiming);
+}

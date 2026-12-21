@@ -27,6 +27,7 @@ import {
 import { startReleaseWatch } from './release-update.js';
 import { checkAndroidRelease } from './android-update.js';
 import { offerInviteEmailStop } from './invite-email-stop.js';
+import { revealScreen } from './motion.js';
 import './focus.js';
 
 // A hosted release shell can also be reached directly from browser history.
@@ -751,10 +752,12 @@ document.addEventListener('noticas-themechange', () => {
 const pageTitle = document.title;
 function showDownload({ signedIn }) {
   document.title = `${t.download.title} · Noticas`;
+  const fromStartup = Boolean(app.querySelector('.startup-screen'));
   app.innerHTML = `<main id="main" class="signin-page signin-landing" tabindex="-1">
     ${downloadPageHTML({ signedIn })}
     ${pageFooterHTML({ download: false })}
   </main>`;
+  if (fromStartup) revealScreen(app.querySelector('#main'));
   bindPageFooter();
   const signIn = app.querySelector('[data-download-sign-in]');
   if (signIn) signIn.onclick = () => {
@@ -770,10 +773,12 @@ function showSignIn(message = '', details, view = message || details ? 'sign-in'
   if (!isAndroid && authView() !== view) setAuthView(view);
   currentView = view;
   const landing = view === 'landing';
+  const fromStartup = Boolean(app.querySelector('.startup-screen'));
   app.innerHTML = `<main id="main" class="signin-page ${landing ? 'signin-landing' : 'signin-auth'}" tabindex="-1">
     ${landing ? landingHTML() : authPageHTML(details?.notice)}
     ${pageFooterHTML()}
   </main>`;
+  if (fromStartup) revealScreen(app.querySelector('#main'));
   const { about, appearance } = bindPageFooter();
   if (isAndroid) {
     window.noticasBack = () => {

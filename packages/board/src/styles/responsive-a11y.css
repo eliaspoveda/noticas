@@ -454,6 +454,12 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   :root:not([data-platform="android"]) .sidebar .desktop-category-navigation { display:contents }
   :root:not([data-platform="android"]) .sidebar>.category-archived-row { grid-area:archived; display:flex; margin-block-start:var(--space-0-5) }
   :root:not([data-platform="android"]) .sidebar>.sidebar-toggle-row { grid-area:toggle; display:flex; margin-block-start:var(--space-0-5) }
+  /* The sidebar toggle's icon mirrors the sidebar's state: wide pane + left chevron when open (click to collapse),
+     narrow rail + right chevron when collapsed (click to expand). */
+  :root:not([data-platform="android"]) .sidebar-icon-pane { transform-box:view-box; transform-origin:4.4px 12px; transform:scaleX(1) }
+  :root:not([data-platform="android"]) .sidebar-icon-arrow { transform-box:view-box; transform-origin:14.5px 12px; transform:translateX(0) rotate(0deg) }
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] .sidebar-icon-pane { transform:scaleX(.36) }
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] .sidebar-icon-arrow { transform:translateX(-1.7px) rotate(180deg) }
   /* Above the lists: the open category's name on the left (with its shared icon when shared), and Search and Settings
      on the right, matching the mobile order. Its bottom edge lines up with the bottom of the first category's highlight
      in the sidebar, with its title and controls centred inside the bar. */
@@ -630,6 +636,9 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) and (prefers-reduced-motion:no-preference) {
   :root:not([data-platform="android"]) .sidebar { transition:width var(--duration-medium) var(--ease) }
+  :root:not([data-platform="android"]) :is(.sidebar-icon-pane,.sidebar-icon-arrow) {
+    transition:transform var(--duration-medium) var(--ease)
+  }
   /* Names fade out as the sidebar starts to narrow and back in once it has nearly opened. */
   :root:not([data-platform="android"]) :is(.category-tab .category-name,.category-add-row .category-name) {
     transition:opacity var(--duration-fast) var(--ease) calc(var(--duration-medium) - var(--duration-fast))

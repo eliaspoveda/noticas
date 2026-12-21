@@ -426,7 +426,7 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
     grid-area:sidebar; flex:none; width:var(--sidebar-width); min-height:0;
     padding:var(--sidebar-padding); overflow:visible;
     display:grid; align-items:center; gap:0; container-type:inline-size;
-    grid-template:"tabs" minmax(0,auto) "add" auto "." 1fr "archived" auto / minmax(0,1fr);
+    grid-template:"tabs" minmax(0,auto) "add" auto "." 1fr "archived" auto "toggle" auto / minmax(0,1fr);
     background:var(--paper); box-shadow:inset -1px 0 var(--panel-line);
     user-select:none; --tooltip-side:end
   }
@@ -453,6 +453,7 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   :root.sidebar-resizing,:root.sidebar-resizing * { cursor:col-resize !important; user-select:none }
   :root:not([data-platform="android"]) .sidebar .desktop-category-navigation { display:contents }
   :root:not([data-platform="android"]) .sidebar>.category-archived-row { grid-area:archived; display:flex; margin-block-start:var(--space-0-5) }
+  :root:not([data-platform="android"]) .sidebar>.sidebar-toggle-row { grid-area:toggle; display:flex; margin-block-start:var(--space-0-5) }
   /* Above the lists: the open category's name on the left (with its shared icon when shared), and Search and Settings
      on the right, matching the mobile order. Its bottom edge lines up with the bottom of the first category's highlight
      in the sidebar, with its title and controls centred inside the bar. */
@@ -972,8 +973,8 @@ body.picture-dragging, body.picture-dragging * { cursor:grabbing !important }
    archived categories have a panel of their own, reached from the sidebar's Archived row and from Manage categories. */
 .category-tab-archived .category-name,.category-tab-archived .category-icon,.list-tab-archived .list-tab-name { opacity:.7 }
 .category-bar-tab-archived .category-icon { opacity:.6 }
-/* The sidebar's Archived row lives only in the desktop sidebar, above Settings. */
-.category-archived-row { display:none }
+/* The sidebar's Archived and Collapse rows live only in the desktop sidebar. */
+.category-archived-row,.sidebar-toggle-row { display:none }
 /* Manage categories leads to the archived categories from a quiet row at its foot. */
 .archived-categories-link {
   display:flex; align-items:center; gap:var(--space-2); width:100%; min-height:44px; margin-top:var(--space-3);

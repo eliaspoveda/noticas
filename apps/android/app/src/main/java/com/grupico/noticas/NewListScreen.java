@@ -76,7 +76,7 @@ final class NewListScreen {
         final Runnable[] dismissRef = new Runnable[1];
         final boolean[] closing = {false};
 
-        Dialog dlg = new Dialog(ctx, android.R.style.Theme_Translucent_NoTitleBar) {
+        Dialog dlg = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar) {
             @Override
             public void onBackPressed() {
                 if (nameRef[0] != null && !nameRef[0].getText().toString().trim().isEmpty()) {
@@ -90,15 +90,7 @@ final class NewListScreen {
                 }
             }
         };
-        Window w = dlg.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
-            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-            w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-            w.setStatusBarColor(0x00000000);
-            w.setNavigationBarColor(p.background);
-        }
+        dlg.setCanceledOnTouchOutside(false);
 
         // Look up category name & icon for context header
         String catName = "";
@@ -117,8 +109,7 @@ final class NewListScreen {
         }
 
         FrameLayout container = new FrameLayout(ctx);
-        container.setBackgroundColor(0x70000000);
-        container.setAlpha(0f);
+        FrameLayout lift = new FrameLayout(ctx);
 
         LinearLayout sheet = new LinearLayout(ctx);
         sheet.setOrientation(LinearLayout.VERTICAL);
@@ -211,13 +202,30 @@ final class NewListScreen {
             android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
                     ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
             if (imm != null) imm.hideSoftInputFromWindow(nameInput.getWindowToken(), 0);
-            float dy = Math.max(sheet.getHeight(), UiStyle.dp(ctx, 240));
-            container.animate().alpha(0f).setDuration(190).start();
-            sheet.animate().translationY(dy).setDuration(200)
-                    .setInterpolator(new android.view.animation.PathInterpolator(.3f, 0f, 1f, 1f))
-                    .withEndAction(() -> {
-                        if (dlg.isShowing()) dlg.dismiss();
-                    }).start();
+            Window win = dlg.getWindow();
+            if (sheet.getHeight() == 0 || win == null) {
+                if (dlg.isShowing()) dlg.dismiss();
+                return;
+            }
+            float startDim = win.getAttributes().dimAmount;
+            float from = sheet.getTranslationY();
+            float to = Math.max(sheet.getHeight(), UiStyle.dp(ctx, 240));
+            android.animation.ValueAnimator out = android.animation.ValueAnimator.ofFloat(0f, 1f);
+            out.setDuration(200);
+            out.setInterpolator(new android.view.animation.PathInterpolator(.3f, 0f, 1f, 1f));
+            out.addUpdateListener(a -> {
+                float f = (float) a.getAnimatedValue();
+                sheet.setTranslationY(from + (to - from) * f);
+                WindowManager.LayoutParams lp = win.getAttributes();
+                lp.dimAmount = startDim * (1f - f);
+                win.setAttributes(lp);
+            });
+            out.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(android.animation.Animator a) {
+                    if (dlg.isShowing()) dlg.dismiss();
+                }
+            });
+            out.start();
         };
         dismissRef[0] = slideOut;
 
@@ -261,7 +269,12 @@ final class NewListScreen {
                         float clamped = Math.max(0f, dy);
                         sheet.setTranslationY(clamped);
                         float h = Math.max(sheet.getHeight(), 1);
-                        container.setAlpha(Math.max(0f, 1f - clamped / h));
+                        Window win = dlg.getWindow();
+                        if (win != null) {
+                            WindowManager.LayoutParams lp = win.getAttributes();
+                            lp.dimAmount = 0.44f * (1f - Math.min(1f, clamped / h));
+                            win.setAttributes(lp);
+                        }
                         return true;
                     }
                     return false;
@@ -275,7 +288,12 @@ final class NewListScreen {
                                 && dy > sheet.getHeight() * 0.3f) {
                             dlg.onBackPressed();
                         } else {
-                            container.animate().alpha(1f).setDuration(180).start();
+                            Window win = dlg.getWindow();
+                            if (win != null) {
+                                WindowManager.LayoutParams lp = win.getAttributes();
+                                lp.dimAmount = 0.44f;
+                                win.setAttributes(lp);
+                            }
                             sheet.animate().translationY(0f).setDuration(180)
                                     .setInterpolator(ListSnapHelper.EASE_OUT_CUBIC).start();
                         }
@@ -287,20 +305,130 @@ final class NewListScreen {
         });
 
         int maxW = Math.min(ctx.getResources().getDisplayMetrics().widthPixels, UiStyle.dp(ctx, 640));
-        container.addView(sheet, new FrameLayout.LayoutParams(
+        lift.addView(sheet, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        container.addView(lift, new FrameLayout.LayoutParams(
                 maxW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
-        container.setOnClickListener(v -> dlg.onBackPressed());
+        container.setOnTouchListener((v, ev) -> {
+            if (ev.getActionMasked() == MotionEvent.ACTION_UP && ev.getY() < lift.getY()) {
+                dlg.onBackPressed();
+            }
+            return true;
+        });
+
+        final int[] imeShown = {0};
+        final boolean[] imeVisible = {false};
+        final int[] navBottom = {0};
+        final boolean[] imeAnimating = {false};
+        final boolean[] entered = {false};
+        java.util.function.IntConsumer place = ime -> lift.setTranslationY(-Math.max(0, ime - navBottom[0]));
+        container.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars());
+            navBottom[0] = bars.bottom;
+            v.setPadding(0, bars.top, 0, bars.bottom);
+            int ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+            imeShown[0] = ime;
+            boolean visible = insets.isVisible(android.view.WindowInsets.Type.ime());
+            boolean hidden = imeVisible[0] && !visible;
+            imeVisible[0] = visible;
+            if (!imeAnimating[0] && entered[0]) place.accept(ime);
+            if (hidden && !closing[0] && dlg.getWindow() != null && dlg.getWindow().getDecorView().hasWindowFocus()
+                    && dlg.getCurrentFocus() instanceof EditText) {
+                dlg.onBackPressed();
+            }
+            return insets;
+        });
+        container.setWindowInsetsAnimationCallback(new android.view.WindowInsetsAnimation.Callback(
+                android.view.WindowInsetsAnimation.Callback.DISPATCH_MODE_STOP) {
+            private boolean entering;
+            private boolean started;
+            private int prepareSeq;
+
+            @Override
+            public void onPrepare(android.view.WindowInsetsAnimation a) {
+                if ((a.getTypeMask() & android.view.WindowInsets.Type.ime()) == 0) return;
+                imeAnimating[0] = true;
+                started = false;
+                entering = !entered[0];
+                int seq = ++prepareSeq;
+                container.postDelayed(() -> {
+                    if (prepareSeq == seq && !started && imeAnimating[0]) {
+                        imeAnimating[0] = false;
+                        entering = false;
+                        if (entered[0]) place.accept(imeShown[0]);
+                    }
+                }, 50);
+            }
+
+            @Override
+            public android.view.WindowInsetsAnimation.Bounds onStart(
+                    android.view.WindowInsetsAnimation a,
+                    android.view.WindowInsetsAnimation.Bounds bounds) {
+                if ((a.getTypeMask() & android.view.WindowInsets.Type.ime()) != 0) {
+                    started = true;
+                    imeAnimating[0] = true;
+                    if (!entered[0]) entering = true;
+                }
+                return bounds;
+            }
+
+            @Override
+            public android.view.WindowInsets onProgress(android.view.WindowInsets insets,
+                                                        java.util.List<android.view.WindowInsetsAnimation> running) {
+                android.view.WindowInsetsAnimation slide = null;
+                for (android.view.WindowInsetsAnimation a : running) {
+                    if ((a.getTypeMask() & android.view.WindowInsets.Type.ime()) != 0) slide = a;
+                }
+                if (slide == null) return insets;
+                if (entered[0] && !imeAnimating[0]) entering = false;
+                lift.animate().cancel();
+                imeAnimating[0] = true;
+                entered[0] = true;
+                int ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+                float f = slide.getInterpolatedFraction();
+                float lifted = -Math.max(0, ime - navBottom[0]);
+                if (entering) lifted += (1f - f) * (lift.getHeight() + navBottom[0]);
+                lift.setTranslationY(lifted);
+                return insets;
+            }
+
+            @Override
+            public void onEnd(android.view.WindowInsetsAnimation a) {
+                if ((a.getTypeMask() & android.view.WindowInsets.Type.ime()) == 0) return;
+                started = false;
+                imeAnimating[0] = false;
+                entering = false;
+                entered[0] = true;
+                place.accept(imeShown[0]);
+            }
+        });
 
         UiStyle.applyExactText(sheet);
         dlg.setContentView(container);
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setGravity(Gravity.BOTTOM);
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+            w.setDimAmount(0.44f);
+            w.setDecorFitsSystemWindows(false);
+            w.setWindowAnimations(0);
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+                    | WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        }
+        lift.setTranslationY(ctx.getResources().getDisplayMetrics().heightPixels);
+        lift.postDelayed(() -> {
+            if (entered[0] || closing[0]) return;
+            entered[0] = true;
+            imeAnimating[0] = false;
+            lift.setTranslationY(lift.getHeight() + navBottom[0]);
+            lift.animate().translationY(-Math.max(0, imeShown[0] - navBottom[0])).setDuration(200)
+                    .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start();
+        }, 400);
+        host.setKeyboardOverlay(true);
+        dlg.setOnDismissListener(d -> host.setKeyboardOverlay(false));
         UiStyle.show(dlg);
-        sheet.post(() -> {
-            sheet.setTranslationY(Math.max(sheet.getHeight(), UiStyle.dp(ctx, 240)));
-            container.animate().alpha(1f).setDuration(240).start();
-            sheet.animate().translationY(0f).setDuration(260)
-                    .setInterpolator(ListSnapHelper.EASE_OUT_CUBIC).start();
-            nameInput.requestFocus();
-        });
+        nameInput.requestFocus();
     }
 
     private static TextView newListLabel(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String text, int topDp) {

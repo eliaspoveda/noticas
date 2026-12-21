@@ -183,21 +183,28 @@ final class InviteBanner extends LinearLayout {
     private void rebuildButtons() {
         buttons.removeAllViews();
         if (answer != null) {
-            if (answer[1] != null && findList(answer[1]) != null) {
+            String[] foundList = answer[1] != null ? findList(answer[1]) : null;
+            String foundCat = foundList == null && answer.length > 2 && answer[2] != null ? findSharedCategory(answer[2]) : null;
+            if (foundList != null || foundCat != null) {
                 button("Show", v -> {
-                    String[] found = findList(answer[1]);
+                    String[] fl = answer[1] != null ? findList(answer[1]) : null;
+                    String fc = fl == null && answer.length > 2 && answer[2] != null ? findSharedCategory(answer[2]) : null;
                     boolean offer = answerAccepted;
                     removeCallbacks(endAnswer);
                     answer = null;
                     refresh();
-                    if (found != null) host.showList(found[0], found[1]);
+                    if (fl != null) host.showList(fl[0], fl[1]);
+                    else if (fc != null) host.showList(fc, null);
                     if (offer) host.offerAccountName();
                 });
             }
         } else if (!offers.isEmpty()) {
             JSONObject first = offers.get(0);
             boolean handover = "handover".equals(first.optString("_kind"));
-            button(handover ? "Take over" : "Accept", this::accept);
+            JSONObject board = host.currentBoard();
+            JSONArray cats = board != null ? ArchivedCategories.destinations(board.optJSONArray("categories"), null) : null;
+            boolean picksCategory = "list".equals(first.optString("_kind")) && cats != null && cats.length() >= 2;
+            button(handover ? "Take over" : picksCategory ? "Accept ▾" : "Accept", this::accept);
             button(handover ? "No thanks" : "Decline", v -> answer(false, null));
             if (!handover && !first.optString("fromId").isEmpty()) {
                 button("Block", v -> blockSender());
@@ -308,10 +315,13 @@ final class InviteBanner extends LinearLayout {
                 String name = o.optString("name");
                 String message;
                 String sid = null;
+                String scid = null;
                 if ("category".equals(kind)) {
+                    boolean waiting = "waiting".equals(r.optString("status"));
                     message = !accept ? "Invite declined."
-                            : "waiting".equals(r.optString("status")) ? "Accepted. The category will appear on your board once the person who invited you next opens Noticas."
+                            : waiting ? "Accepted. The category will appear on your board once the person who invited you next opens Noticas."
                             : "“" + name + "” is now on your board.";
+                    if (accept && !waiting) scid = o.optString("categoryId");
                 } else if ("handover".equals(kind)) {
                     message = !accept ? "Declined. The list stays with the person who asked."
                             : "waiting".equals(r.optString("handoverStatus")) ? "Thanks. The list becomes yours as soon as the person who asked opens Noticas."
@@ -327,7 +337,7 @@ final class InviteBanner extends LinearLayout {
                                     ? "the person who invited you" : person(o.optString("fromName"), o.optString("from"))) + " next opens Noticas."
                             : inName != null ? "“" + name + "” is now in “" + inName + "”." : "“" + name + "” is now on your board.";
                 }
-                answer = new String[] {message, sid};
+                answer = new String[] {message, sid, scid};
                 answerAccepted = accept && !"handover".equals(kind);
                 removeCallbacks(endAnswer);
                 postDelayed(endAnswer, ANSWER_MS);
@@ -346,6 +356,18 @@ final class InviteBanner extends LinearLayout {
         for (int i = 0; i < cats.length(); i++) {
             JSONObject c = cats.optJSONObject(i);
             if (c != null && id.equals(c.optString("id"))) return c.optString("name");
+        }
+        return null;
+    }
+
+    /** The board category ID for a shared category, once it is on the board. */
+    private String findSharedCategory(String sharedCategoryId) {
+        JSONObject board = host.currentBoard();
+        JSONArray cats = board != null ? board.optJSONArray("categories") : null;
+        if (cats == null) return null;
+        for (int i = 0; i < cats.length(); i++) {
+            JSONObject c = cats.optJSONObject(i);
+            if (c != null && sharedCategoryId.equals(c.optString("sharedCategoryId"))) return c.optString("id");
         }
         return null;
     }

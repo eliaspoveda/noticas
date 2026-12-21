@@ -58,3 +58,28 @@ test('an invite says how many more are waiting after it', async () => {
   assert.equal(p.invitesWaiting(1), '1 more invite after this one.');
   assert.equal(p.invitesWaiting(3), '3 more invites after this one.');
 });
+
+test('the share dialogs show You (Owner), inline invite row, Stop sharing for multiple members, and Leave for recipients', async () => {
+  const { shareDialogHTML, shareCategoryDialogHTML } = await import('../src/sharing.js');
+  const two = [
+    { id: 'a', email: 'pat@example.com', name: 'Pat', state: 'accepted' },
+    { id: 'b', email: 'sam@example.com', name: '', state: 'invited' },
+  ];
+  const ownedList = shareDialogHTML({ list: { name: 'Groceries' }, shared: true, owner: true, people: two, from: '' });
+  assert.match(ownedList, /share-person-owner.*You.*Owner/s);
+  assert.match(ownedList, /share-invite-row.*id="share-email".*id="share-submit">Invite/s);
+  assert.match(ownedList, /id="share-stop">Stop sharing…/);
+  assert.doesNotMatch(ownedList, /id="share-delete"/);
+
+  const memberList = shareDialogHTML({ list: { name: 'Groceries' }, shared: true, owner: false, people: null, from: 'Pat' });
+  assert.match(memberList, /Only the owner can add or remove people\./);
+  assert.match(memberList, /id="share-leave">Leave list…/);
+
+  const unsharedCat = shareCategoryDialogHTML({ category: { name: 'Home' }, shared: false, owner: true, people: null, askName: true });
+  assert.match(unsharedCat, /class="share-caveat"/);
+  assert.match(unsharedCat, /id="share-own-name"/);
+
+  const memberCat = shareCategoryDialogHTML({ category: { name: 'Home' }, shared: true, owner: false, people: null, from: 'Pat' });
+  assert.match(memberCat, /Only the owner can add or remove people\./);
+  assert.match(memberCat, /id="share-leave">Leave category…/);
+});

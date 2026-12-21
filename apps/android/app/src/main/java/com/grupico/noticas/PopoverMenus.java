@@ -269,12 +269,31 @@ final class PopoverMenus {
                     }));
         }
 
-        if (authenticated && !unavailable && !inSharedCategory) {
-            col.addView(menuRow(ctx, p, fonts, null, 0, isShared ? "Sharing…" : "Share list…",
-                    p.foreground, true, false, false, v -> {
-                        dismiss.run();
-                        onShare.run();
-                    }));
+        if (authenticated && !unavailable) {
+            if (inSharedCategory) {
+                String catName = "Shared category";
+                JSONArray allCats = board != null ? board.optJSONArray("categories") : null;
+                if (allCats != null) {
+                    for (int i = 0; i < allCats.length(); i++) {
+                        JSONObject c = allCats.optJSONObject(i);
+                        if (c != null && currentCategoryId.equals(c.optString("id"))) {
+                            catName = c.optString("name", catName);
+                            break;
+                        }
+                    }
+                }
+                col.addView(menuRow(ctx, p, fonts, "people", 18f, "Shared with “" + catName + "”…",
+                        p.foreground, true, false, false, v -> {
+                            dismiss.run();
+                            onShare.run();
+                        }));
+            } else {
+                col.addView(menuRow(ctx, p, fonts, null, 0, isShared ? "Sharing…" : "Share list…",
+                        p.foreground, true, false, false, v -> {
+                            dismiss.run();
+                            onShare.run();
+                        }));
+            }
         }
 
         JSONArray cats = board != null
@@ -313,7 +332,7 @@ final class PopoverMenus {
         }
 
         if (isShared && !inSharedCategory) {
-            col.addView(menuRow(ctx, p, fonts, null, 0, "Delete list…", p.danger, true, false, false, v -> {
+            col.addView(menuRow(ctx, p, fonts, null, 0, isOwner ? "Delete list…" : "Leave list…", p.danger, true, false, false, v -> {
                 dismiss.run();
                 onLeaveSharedList.run();
             }));
@@ -329,7 +348,7 @@ final class PopoverMenus {
 
     /** Tablet category options menu (`.category-options-menu`), matching web's category dropdown. */
     static void showCategoryOptionsMenu(
-            View anchor, JSONObject category, boolean canArchive, boolean authenticated,
+            View anchor, JSONObject category, boolean canArchive, boolean authenticated, String accountId,
             String listWidth, ThemePalette p, UiStyle.Fonts fonts,
             Runnable onRename, Runnable onArchiveToggle, Runnable onShare,
             Runnable onDeletedLists, Consumer<String> onListWidth, Runnable onDelete) {
@@ -337,6 +356,8 @@ final class PopoverMenus {
         Context ctx = anchor.getContext();
         boolean archived = ArchivedCategories.isArchived(category);
         boolean isShared = !category.optString("sharedCategoryId").isEmpty();
+        JSONObject sc = category.optJSONObject("sharedCategory");
+        boolean isOwner = !isShared || (sc != null && accountId != null && accountId.equals(sc.optString("owner")));
 
         ScrollView scroll = new ScrollView(ctx);
         LinearLayout col = new LinearLayout(ctx);
@@ -388,7 +409,7 @@ final class PopoverMenus {
         }));
 
         col.addView(menuDivider(ctx, p));
-        col.addView(menuRow(ctx, p, fonts, "trash", 18f, "Delete category", p.danger, true, false, false, v -> {
+        col.addView(menuRow(ctx, p, fonts, "trash", 18f, isShared && !isOwner ? "Leave category…" : "Delete category", p.danger, true, false, false, v -> {
             dismiss.run();
             onDelete.run();
         }));

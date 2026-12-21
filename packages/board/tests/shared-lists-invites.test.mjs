@@ -258,7 +258,7 @@ test('the share screen and the invite banner say what an invite without an accou
   const share = shareDialogHTML({ list: { name: 'Groceries' }, shared: true, owner: true, people: [person], from: '' });
   const cancel = shareRemoveHTML({ name: 'Groceries' }, person);
   for (const page of [share, cancel]) assert.ok(!page.includes('undefined'));
-  assert.match(share, /Invited, not on Noticas yet/);
+  assert.match(share, /Not on Noticas yet/);
   assert.match(share, /data-remove-person="invite:sam@example\.com"/);
   assert.match(cancel, /The invite to “Groceries” for sam@example\.com will be cancelled/);
   assert.equal(p.invitedUnnamed('pat@example.com'), 'pat@example.com invited you to a shared list.');

@@ -603,14 +603,19 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   }
   :root:not([data-platform="android"]).mouse-hover
     .list-head:not(:has(.list-title-input,>[data-action]:hover)):hover::before { opacity:1 }
-  /* A line around its header and cards, as the one a carried list has, says the row picks up the whole list. */
+  /* A muted line around its header and cards says the row picks up the whole list; it turns accent once pressed or carried. */
   :root:not([data-platform="android"]) .board>.list::after {
     content:''; position:absolute; z-index:2; pointer-events:none;
     inset:var(--ghost-card-top,0px) var(--ghost-card-end,0px) var(--ghost-card-bottom,0px) 0;
-    border:2px solid var(--accent); opacity:0; transition:opacity var(--hover-highlight-transition)
+    border:2px solid var(--line); opacity:0;
+    transition:opacity var(--hover-highlight-transition),border-color var(--hover-highlight-transition)
   }
   :root:not([data-platform="android"]).mouse-hover
     .board>.list:has(>.list-head:hover):not(:has(>.list-head>[data-action]:hover,.list-title-input))::after { opacity:1 }
+  :root:not([data-platform="android"]).mouse-hover
+    .board>.list:has(>.list-head:active):not(:has(>.list-head>[data-action]:active,.list-title-input))::after {
+    border-color:var(--accent); opacity:1
+  }
   /* The list being carried keeps it lit, as the handle still in hand, until it lands. */
   :root:not([data-platform="android"]) .list.drag-ghost .list-head::before { opacity:1 }
   :root:not([data-platform="android"]) .board-end-actions { display:flex }

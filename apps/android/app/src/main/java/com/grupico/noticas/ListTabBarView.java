@@ -29,6 +29,7 @@ import java.util.List;
 public final class ListTabBarView extends LinearLayout {
     interface Listener {
         void onSelectList(int index, String listId);
+        void onOpenListMenu(View anchor, String listId);
         void onAddList();
         void onReorderLists();
         /** Moves a list among the category's lists: after afterListId, or first when it is null. */
@@ -43,7 +44,10 @@ public final class ListTabBarView extends LinearLayout {
 
     private final List<FrameLayout> tabViews = new ArrayList<>();
     private final List<TextView> tabLabels = new ArrayList<>();
+    private final List<View> tabMenuIcons = new ArrayList<>();
+    private final List<Float> tabMenuProgress = new ArrayList<>();
     private final List<String> tabIds = new ArrayList<>();
+    private android.animation.ValueAnimator menuIconAnimator;
     private ThemePalette palette;
     private UiStyle.Fonts fonts;
     private boolean hapticsEnabled = true;
@@ -117,9 +121,7 @@ public final class ListTabBarView extends LinearLayout {
             // While the lists are moving, the tabs follow them (setScrollPosition).
             if (nextActive != activeIndex && !betweenLists) {
                 activeIndex = nextActive;
-                for (int i = 0; i < tabLabels.size(); i++) {
-                    tabLabels.get(i).setTextColor(i == activeIndex ? palette.foreground : palette.muted);
-                }
+                syncActiveTabStyles(true);
                 stripProgress = activeIndex;
                 strip.setIndicatorState(activeIndex, 0f, palette.accent);
                 glideTo(activeIndex, 250);
@@ -128,9 +130,15 @@ public final class ListTabBarView extends LinearLayout {
         }
         builtKey = built;
 
+        if (menuIconAnimator != null) {
+            menuIconAnimator.cancel();
+            menuIconAnimator = null;
+        }
         strip.removeAllViews();
         tabViews.clear();
         tabLabels.clear();
+        tabMenuIcons.clear();
+        tabMenuProgress.clear();
         tabIds.clear();
 
         int count = lists != null ? lists.length() : 0;
@@ -160,6 +168,11 @@ public final class ListTabBarView extends LinearLayout {
             tab.setClickable(true);
             tab.setFocusable(true);
 
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(padH, 0, padH, 0);
+
             TextView tv = new TextView(ctx);
             tv.setText(label);
             tv.setTypeface(fonts.semiBold);
@@ -168,9 +181,21 @@ public final class ListTabBarView extends LinearLayout {
             tv.setEllipsize(TextUtils.TruncateAt.END);
             tv.setMaxWidth(maxTabW);
             tv.setGravity(Gravity.CENTER_VERTICAL);
-            tv.setPadding(padH, 0, padH, 0);
             tv.setTextColor(idx == activeIndex ? palette.foreground : palette.muted);
-            tab.addView(tv, new FrameLayout.LayoutParams(
+            row.addView(tv, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            boolean isActive = idx == activeIndex;
+            NoticasIcons.IconView menuIcon = new NoticasIcons.IconView(ctx, "dots-vertical", 16f, palette.quietIcon);
+            int iconW = UiStyle.dp(ctx, 16);
+            int iconMargin = UiStyle.dp(ctx, 2);
+            LayoutParams clp = new LayoutParams(isActive ? iconW : 0, iconW);
+            clp.leftMargin = isActive ? iconMargin : 0;
+            menuIcon.setAlpha(isActive ? 1f : 0f);
+            menuIcon.setScaleX(isActive ? 1f : 0.75f);
+            menuIcon.setScaleY(isActive ? 1f : 0.75f);
+            row.addView(menuIcon, clp);
+
+            tab.addView(row, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT,
                     Gravity.CENTER_HORIZONTAL));
 
@@ -186,12 +211,15 @@ public final class ListTabBarView extends LinearLayout {
 
             tab.setOnClickListener(v -> {
                 if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                listener.onSelectList(idx, listId);
+                if (idx == activeIndex) listener.onOpenListMenu(v, listId);
+                else listener.onSelectList(idx, listId);
             });
 
             strip.addView(tab, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, tabH));
             tabViews.add(tab);
             tabLabels.add(tv);
+            tabMenuIcons.add(menuIcon);
+            tabMenuProgress.add(isActive ? 1f : 0f);
             tabIds.add(listId);
         }
 
@@ -215,13 +243,68 @@ public final class ListTabBarView extends LinearLayout {
     /** The scrolling tabs alone, without the options button and the hairline, which stay put between categories. */
     View tabs() { return scrollView; }
 
+    private void applyMenuIconProgress(int i, float p) {
+        if (i < 0 || i >= tabMenuIcons.size()) return;
+        float clamped = Math.max(0f, Math.min(1f, p));
+        if (Math.abs(tabMenuProgress.get(i) - clamped) < 0.001f) return;
+        tabMenuProgress.set(i, clamped);
+        View icon = tabMenuIcons.get(i);
+        Context ctx = getContext();
+        int targetW = UiStyle.dp(ctx, 16);
+        int targetMargin = UiStyle.dp(ctx, 2);
+        LayoutParams lp = (LayoutParams) icon.getLayoutParams();
+        int nextW = Math.round(targetW * clamped);
+        int nextM = Math.round(targetMargin * clamped);
+        if (lp.width != nextW || lp.leftMargin != nextM) {
+            lp.width = nextW;
+            lp.leftMargin = nextM;
+            icon.setLayoutParams(lp);
+        }
+        icon.setAlpha(clamped);
+        float s = 0.75f + 0.25f * clamped;
+        icon.setScaleX(s);
+        icon.setScaleY(s);
+    }
+
+    private void syncActiveTabStyles(boolean animate) {
+        for (int i = 0; i < tabLabels.size(); i++) {
+            tabLabels.get(i).setTextColor(i == activeIndex ? palette.foreground : palette.muted);
+        }
+        if (menuIconAnimator != null) {
+            menuIconAnimator.cancel();
+            menuIconAnimator = null;
+        }
+        if (!animate) {
+            for (int i = 0; i < tabMenuIcons.size(); i++) {
+                applyMenuIconProgress(i, i == activeIndex ? 1f : 0f);
+            }
+            return;
+        }
+        final float[] starts = new float[tabMenuIcons.size()];
+        for (int i = 0; i < starts.length; i++) starts[i] = tabMenuProgress.get(i);
+        menuIconAnimator = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        menuIconAnimator.setDuration(200);
+        menuIconAnimator.setInterpolator(ListSnapHelper.EASE_OUT_CUBIC);
+        menuIconAnimator.addUpdateListener(a -> {
+            float f = (float) a.getAnimatedValue();
+            for (int i = 0; i < starts.length; i++) {
+                float target = i == activeIndex ? 1f : 0f;
+                applyMenuIconProgress(i, starts[i] + (target - starts[i]) * f);
+            }
+        });
+        menuIconAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                if (menuIconAnimator == a) menuIconAnimator = null;
+            }
+        });
+        menuIconAnimator.start();
+    }
+
     /** Puts the indicator under the tab and the strip where it shows it, at once, as a new category opens. */
     void jumpTo(int index) {
         if (index < 0 || index >= tabViews.size()) return;
         activeIndex = index;
-        for (int i = 0; i < tabLabels.size(); i++) {
-            tabLabels.get(i).setTextColor(i == activeIndex ? palette.foreground : palette.muted);
-        }
+        syncActiveTabStyles(false);
         strip.setIndicatorState(index, 0f, palette.accent);
         stopScrolling();
         betweenLists = false;
@@ -291,6 +374,16 @@ public final class ListTabBarView extends LinearLayout {
             for (int i = 0; i < tabLabels.size(); i++) {
                 tabLabels.get(i).setTextColor(i == activeIndex ? palette.foreground : palette.muted);
             }
+        }
+        if (menuIconAnimator != null) {
+            menuIconAnimator.cancel();
+            menuIconAnimator = null;
+        }
+        for (int i = 0; i < tabMenuIcons.size(); i++) {
+            float p = 0f;
+            if (i == clamped) p = 1f - offset;
+            else if (offset > 0.001f && i == clamped + 1) p = offset;
+            applyMenuIconProgress(i, p);
         }
         strip.setIndicatorState(clamped, offset, palette.accent);
         betweenLists = offset > 0.001f;

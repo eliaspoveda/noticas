@@ -38,6 +38,13 @@ import java.util.function.Consumer;
 final class PopoverMenus {
     private PopoverMenus() {}
 
+    private static boolean isInListTabBar(View view) {
+        for (android.view.ViewParent p = view.getParent(); p != null; p = p.getParent()) {
+            if (p instanceof ListTabBarView) return true;
+        }
+        return false;
+    }
+
     private static PopupWindow showAnchored(
             View anchor, View content, int minWidthDp, ThemePalette palette, boolean alignRight) {
         return showAnchored(anchor, content, minWidthDp, palette, alignRight, false);
@@ -77,7 +84,9 @@ final class PopoverMenus {
         int spaceAbove = loc[1] - edgeMargin;
         boolean flipUp = menuH > spaceBelow && spaceAbove > spaceBelow;
 
-        int x = alignRight ? (loc[0] + anchor.getWidth() - menuW) : loc[0];
+        boolean pinRight = alignRight && isInListTabBar(anchor);
+        int x = pinRight ? (screenW - menuW - edgeMargin)
+                : alignRight ? (loc[0] + anchor.getWidth() - menuW) : loc[0];
         x = Math.max(edgeMargin, Math.min(x, screenW - menuW - edgeMargin));
         int y = flipUp ? Math.max(edgeMargin, loc[1] - menuH - gap) : (loc[1] + anchor.getHeight() + gap);
 
@@ -481,11 +490,31 @@ final class PopoverMenus {
         root.setOrientation(LinearLayout.VERTICAL);
 
         final PopupWindow[] holder = new PopupWindow[1];
-        if (hiddenCategories != null && !hiddenCategories.isEmpty()) {
+        boolean hasHidden = hiddenCategories != null && !hiddenCategories.isEmpty();
+        LinearLayout header = new LinearLayout(ctx);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setPadding(0, UiStyle.dp(ctx, 8), 0, hasHidden ? 0 : UiStyle.dp(ctx, 8));
+        header.addView(menuRow(ctx, p, fonts, "edit", 17f, "Manage categories",
+                p.foreground, true, false, false, v -> {
+                    if (holder[0] != null) holder[0].dismiss();
+                    onManageCategories.run();
+                }));
+        // Archived categories are a tap away from the bar's More menu, as from the web's sidebar.
+        if (archivedCount > 0) {
+            header.addView(menuRow(ctx, p, fonts, "archive", 17f, "Archived",
+                    p.foreground, true, false, false, v -> {
+                        if (holder[0] != null) holder[0].dismiss();
+                        onArchived.run();
+                    }));
+        }
+        root.addView(header);
+
+        if (hasHidden) {
+            root.addView(menuDivider(ctx, p));
             ScrollView scroll = new ScrollView(ctx);
             LinearLayout listCol = new LinearLayout(ctx);
             listCol.setOrientation(LinearLayout.VERTICAL);
-            listCol.setPadding(0, UiStyle.dp(ctx, 8), 0, 0);
+            listCol.setPadding(0, 0, 0, UiStyle.dp(ctx, 8));
             scroll.addView(listCol);
 
             for (JSONObject c : hiddenCategories) {
@@ -508,26 +537,7 @@ final class PopoverMenus {
             }
             root.addView(scroll, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            root.addView(menuDivider(ctx, p));
         }
-
-        LinearLayout footer = new LinearLayout(ctx);
-        footer.setOrientation(LinearLayout.VERTICAL);
-        footer.setPadding(0, 0, 0, UiStyle.dp(ctx, 8));
-        // Archived categories are a tap away from the bar's More menu, as from the web's sidebar.
-        if (archivedCount > 0) {
-            footer.addView(menuRow(ctx, p, fonts, "archive", 17f, "Archived",
-                    p.foreground, true, false, false, v -> {
-                        if (holder[0] != null) holder[0].dismiss();
-                        onArchived.run();
-                    }));
-        }
-        footer.addView(menuRow(ctx, p, fonts, "edit", 17f, "Manage categories",
-                p.foreground, true, false, false, v -> {
-                    if (holder[0] != null) holder[0].dismiss();
-                    onManageCategories.run();
-                }));
-        root.addView(footer);
 
         holder[0] = showAnchored(anchor, root, 180, p, true);
     }

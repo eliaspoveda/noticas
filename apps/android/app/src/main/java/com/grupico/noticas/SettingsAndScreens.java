@@ -3527,11 +3527,25 @@ final class SettingsAndScreens {
         UiStyle.show(dlg);
     }
 
+    @FunctionalInterface
+    private interface ManagerBodyFactory {
+        View build(Context ctx, Host host, Runnable closeParent, Runnable refreshSelf);
+    }
+
     static void showCategoryManagerSlideUp(Context ctx, Host host) {
+        showSlideUpManager(ctx, host, "Manage categories", SettingsAndScreens::buildCategoryManagerBody);
+    }
+
+    static void showListManagerSlideUp(Context ctx, Host host, String categoryId) {
+        showSlideUpManager(ctx, host, "Manage lists",
+                (c, h, closeParent, refreshSelf) -> buildListManagerBody(c, h, categoryId, closeParent, refreshSelf));
+    }
+
+    private static void showSlideUpManager(Context ctx, Host host, String title, ManagerBodyFactory factory) {
         ThemePalette p = host.palette();
         final Runnable[] slideDown = new Runnable[1];
         Dialog dlg = UiStyle.createFullScreenDialog(ctx, p.background, WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        LinearLayout shell = buildSettingsPageShell(ctx, host, "Manage categories", false, null, () -> slideDown[0].run());
+        LinearLayout shell = buildSettingsPageShell(ctx, host, title, false, null, () -> slideDown[0].run());
         // A change redraws the manager in place, as the web's renderCategoryManager does, instead of reopening it.
         FrameLayout bodyHost = new FrameLayout(ctx);
         final Runnable[] render = new Runnable[1];
@@ -3539,7 +3553,7 @@ final class SettingsAndScreens {
         final boolean[] awaiting = {false};
         render[0] = () -> {
             bodyHost.removeAllViews();
-            bodyHost.addView(buildCategoryManagerBody(ctx, host, dlg::dismiss, () -> awaiting[0] = true));
+            bodyHost.addView(factory.build(ctx, host, dlg::dismiss, () -> awaiting[0] = true));
         };
         render[0].run();
         Runnable onBoard = () -> {
@@ -4021,6 +4035,358 @@ final class SettingsAndScreens {
         wrap.addView(footer);
 
         return wrap;
+    }
+
+    private static View buildListManagerBody(
+            Context ctx, Host host, String categoryId, Runnable closeParent, Runnable refreshSelf) {
+        ThemePalette p = host.palette();
+        UiStyle.Fonts fonts = host.fonts();
+
+        LinearLayout wrap = new LinearLayout(ctx);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+
+        JSONObject activeCat = null;
+        JSONArray cats = host.currentBoard() != null ? host.currentBoard().optJSONArray("categories") : null;
+        if (cats != null) {
+            for (int i = 0; i < cats.length(); i++) {
+                JSONObject c = cats.optJSONObject(i);
+                if (c != null && categoryId.equals(c.optString("id"))) { activeCat = c; break; }
+            }
+        }
+        final JSONObject catObj = activeCat;
+        final List<JSONObject> items = new ArrayList<>();
+        if (catObj != null) {
+            JSONArray listsArr = catObj.optJSONArray("lists");
+            for (int i = 0; listsArr != null && i < listsArr.length(); i++) {
+                JSONObject l = listsArr.optJSONObject(i);
+                if (l != null && !ArchivedCategories.isArchivedList(l)) items.add(l);
+            }
+        }
+        final boolean hasArchived = ArchivedCategories.totalCount(cats) > 0;
+
+        RecyclerView rv = new RecyclerView(ctx);
+        rv.setLayoutManager(new LinearLayoutManager(ctx));
+        final ItemTouchHelper[] helperRef = new ItemTouchHelper[1];
+
+        RecyclerView.Adapter<RecyclerView.ViewHolder> adapter = new RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            @Override
+            public int getItemViewType(int position) {
+                return position < items.size() ? ROW_CATEGORY : ROW_ARCHIVED_LINK;
+            }
+
+            @NonNull
+            @Override
+            public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+                if (viewType == ROW_ARCHIVED_LINK) {
+                    LinearLayout link = new LinearLayout(ctx);
+                    link.setOrientation(LinearLayout.HORIZONTAL);
+                    link.setGravity(Gravity.CENTER_VERTICAL);
+                    link.setMinimumHeight(UiStyle.dp(ctx, 52));
+                    link.setPadding(UiStyle.dp(ctx, 4), 0, UiStyle.dp(ctx, 4), 0);
+                    android.graphics.drawable.LayerDrawable bg = new android.graphics.drawable.LayerDrawable(
+                            new android.graphics.drawable.Drawable[]{pressedBackground(p), new ColorDrawable(p.line)});
+                    bg.setLayerGravity(1, Gravity.TOP);
+                    bg.setLayerHeight(1, UiStyle.dp(ctx, 1));
+                    link.setBackground(bg);
+                    NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, "archive", 18f, p.muted);
+                    LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
+                    ilp.rightMargin = UiStyle.dp(ctx, 10);
+                    link.addView(ic, ilp);
+                    TextView label = new TextView(ctx);
+                    label.setText("Archived");
+                    label.setTypeface(fonts.regular);
+                    label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+                    label.setTextColor(p.muted);
+                    link.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    link.addView(new NoticasIcons.IconView(ctx, "chevron-right", 18f, p.muted),
+                            new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20)));
+                    link.setOnClickListener(v -> showArchivedCategories(ctx, host, closeParent));
+                    RecyclerView.LayoutParams llp = new RecyclerView.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    llp.topMargin = UiStyle.dp(ctx, 12);
+                    link.setLayoutParams(llp);
+                    return new RecyclerView.ViewHolder(link) {};
+                }
+                LinearLayout row = new LinearLayout(ctx);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setMinimumHeight(UiStyle.dp(ctx, 52));
+                row.setPadding(0, UiStyle.dp(ctx, 6), 0, UiStyle.dp(ctx, 6));
+                row.setLayoutParams(new RecyclerView.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                return new RecyclerView.ViewHolder(row) {};
+            }
+
+            @Override
+            public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
+                if (getItemViewType(position) == ROW_ARCHIVED_LINK) return;
+                JSONObject list = items.get(position);
+                String listId = list.optString("id");
+                String listName = list.optString("name", "List");
+                JSONObject sh = list.optJSONObject("shared");
+                boolean inSharedCat = sh != null && !sh.optString("category").isEmpty();
+                boolean sharedStandalone = !list.optString("sharedId").isEmpty() && !inSharedCat;
+
+                LinearLayout row = (LinearLayout) holder.itemView;
+                row.removeAllViews();
+                if (position == 0) row.setBackgroundColor(p.background);
+                else {
+                    android.graphics.drawable.LayerDrawable bg = new android.graphics.drawable.LayerDrawable(
+                            new android.graphics.drawable.Drawable[]{new ColorDrawable(p.background), new ColorDrawable(p.line)});
+                    bg.setLayerGravity(1, Gravity.TOP);
+                    bg.setLayerHeight(1, UiStyle.dp(ctx, 1));
+                    row.setBackground(bg);
+                }
+
+                NoticasIcons.IconView grip = new NoticasIcons.IconView(ctx, "grip", 20f, p.muted);
+                grip.setContentDescription("Drag " + listName + " to reorder");
+                grip.setAlpha(items.size() <= 1 ? 0.35f : 1f);
+                if (items.size() > 1) {
+                    grip.setOnTouchListener((v, ev) -> {
+                        if (ev.getActionMasked() == MotionEvent.ACTION_DOWN && helperRef[0] != null) {
+                            helperRef[0].startDrag(holder);
+                        }
+                        return false;
+                    });
+                }
+                LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48));
+                glp.rightMargin = UiStyle.dp(ctx, 8);
+                row.addView(grip, glp);
+
+                LinearLayout edit = new LinearLayout(ctx);
+                edit.setOrientation(LinearLayout.HORIZONTAL);
+                edit.setGravity(Gravity.CENTER_VERTICAL);
+                edit.setMinimumHeight(UiStyle.dp(ctx, 44));
+                edit.setPadding(UiStyle.dp(ctx, 4), 0, UiStyle.dp(ctx, 8), 0);
+                edit.setBackground(pressedBackground(p));
+                edit.setContentDescription("Rename " + listName);
+                TextView name = new TextView(ctx);
+                name.setText(listName);
+                name.setTypeface(fonts.regular);
+                name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                name.setTextColor(p.foreground);
+                name.setSingleLine(true);
+                name.setEllipsize(TextUtils.TruncateAt.END);
+                edit.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                if (sharedStandalone) {
+                    NoticasIcons.IconView shIcon = new NoticasIcons.IconView(ctx, "people", 15f, p.muted);
+                    edit.addView(shIcon, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 24)));
+                }
+                edit.setOnClickListener(v -> showRenameListDialog(ctx, host, categoryId, listId, listName, refreshSelf));
+                LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                elp.rightMargin = UiStyle.dp(ctx, 8);
+                row.addView(edit, elp);
+
+                if (!sharedStandalone) {
+                    NoticasIcons.IconView arch = new NoticasIcons.IconView(ctx, "archive", 20f, p.muted);
+                    arch.setContentDescription("Archive " + listName);
+                    arch.setBackground(pressedBackground(p));
+                    arch.setOnClickListener(v -> {
+                        try {
+                            host.dispatch(new JSONObject()
+                                    .put("type", "list.archive")
+                                    .put("categoryId", categoryId)
+                                    .put("listId", listId));
+                            refreshSelf.run();
+                        } catch (JSONException ignored) {}
+                    });
+                    row.addView(arch, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
+                }
+
+                NoticasIcons.IconView del = new NoticasIcons.IconView(ctx, "trash", 20f, p.muted);
+                del.setContentDescription("Delete " + listName);
+                del.setOnTouchListener((v, ev) -> {
+                    int a = ev.getActionMasked();
+                    if (a == MotionEvent.ACTION_DOWN) del.setTint(p.danger);
+                    else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) del.setTint(p.muted);
+                    return false;
+                });
+                del.setOnClickListener(v -> {
+                    if (catObj != null) host.confirmDeleteList(list, catObj, refreshSelf);
+                });
+                row.addView(del, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
+            }
+
+            @Override
+            public int getItemCount() { return items.size() + (hasArchived ? 1 : 0); }
+        };
+        rv.setAdapter(adapter);
+
+        ItemTouchHelper ith = new ItemTouchHelper(new ItemTouchHelper.SimpleCallback(
+                ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0) {
+            private int draggedTo = -1;
+            private String draggedId = null;
+            private boolean cancelled;
+
+            @Override
+            public boolean isLongPressDragEnabled() { return items.size() > 1; }
+
+            @Override
+            public int getDragDirs(@NonNull RecyclerView r, @NonNull RecyclerView.ViewHolder vh) {
+                return vh.getItemViewType() == ROW_CATEGORY && items.size() > 1 ? super.getDragDirs(r, vh) : 0;
+            }
+
+            @Override
+            public void onSelectedChanged(RecyclerView.ViewHolder vh, int state) {
+                super.onSelectedChanged(vh, state);
+                if (state != ItemTouchHelper.ACTION_STATE_DRAG) return;
+                cancelled = false;
+                cancelManagerDrag = () -> {
+                    cancelled = true;
+                    long t = android.os.SystemClock.uptimeMillis();
+                    android.view.MotionEvent cancel = android.view.MotionEvent.obtain(t, t,
+                            android.view.MotionEvent.ACTION_CANCEL, 0, 0, 0);
+                    rv.dispatchTouchEvent(cancel);
+                    cancel.recycle();
+                };
+            }
+
+            @Override
+            public boolean onMove(@NonNull RecyclerView r, @NonNull RecyclerView.ViewHolder vh, @NonNull RecyclerView.ViewHolder target) {
+                int from = vh.getAdapterPosition();
+                int to = target.getAdapterPosition();
+                if (from < 0 || to < 0 || to >= items.size() || from >= items.size()) return false;
+                if (draggedId == null) draggedId = items.get(from).optString("id");
+                Collections.swap(items, from, to);
+                adapter.notifyItemMoved(from, to);
+                draggedTo = to;
+                return true;
+            }
+
+            @Override
+            public void onSwiped(@NonNull RecyclerView.ViewHolder vh, int dir) {}
+
+            @Override
+            public void clearView(@NonNull RecyclerView r, @NonNull RecyclerView.ViewHolder vh) {
+                super.clearView(r, vh);
+                cancelManagerDrag = null;
+                if (cancelled) {
+                    cancelled = false;
+                    draggedId = null;
+                    draggedTo = -1;
+                    refreshSelf.run();
+                    return;
+                }
+                if (draggedId != null && draggedTo >= 0) {
+                    try {
+                        JSONObject move = new JSONObject()
+                                .put("type", "list.move")
+                                .put("id", draggedId)
+                                .put("categoryId", categoryId);
+                        if (draggedTo == 0) move.put("first", true);
+                        else move.put("after", items.get(draggedTo - 1).optString("id"));
+                        host.dispatch(move);
+                    } catch (JSONException ignored) {}
+                }
+                draggedId = null;
+                draggedTo = -1;
+            }
+        });
+        ith.attachToRecyclerView(rv);
+        helperRef[0] = ith;
+
+        rv.setPadding(UiStyle.dp(ctx, 20), 0, UiStyle.dp(ctx, 20), 0);
+        rv.setClipToPadding(false);
+        wrap.addView(rv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout footer = new LinearLayout(ctx);
+        footer.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 15), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
+        wrap.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            LinearLayout.LayoutParams rlp = (LinearLayout.LayoutParams) rv.getLayoutParams();
+            boolean overflow = rv.computeVerticalScrollRange() + footer.getHeight() > wrap.getHeight();
+            boolean weighted = rlp.weight > 0;
+            if (overflow != weighted) {
+                rlp.height = overflow ? 0 : ViewGroup.LayoutParams.WRAP_CONTENT;
+                rlp.weight = overflow ? 1f : 0f;
+                rv.post(() -> rv.setLayoutParams(rlp));
+            }
+        });
+        Button newListBtn = new Button(ctx);
+        newListBtn.setText("+  New list");
+        UiStyle.styleFilledCtaButton(newListBtn, ctx, p, fonts);
+        newListBtn.setOnClickListener(v -> showNewListScreen(ctx, host, categoryId, refreshSelf));
+        footer.addView(newListBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 44)));
+        wrap.addView(footer);
+
+        return wrap;
+    }
+
+    private static void showRenameListDialog(
+            Context ctx, Host host, String categoryId, String listId, String currentName, Runnable refreshSelf) {
+        ThemePalette p = host.palette();
+        UiStyle.Fonts fonts = host.fonts();
+        Dialog dlg = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(UiStyle.sharpBox(p.background, p.accent, UiStyle.dp(ctx, 2)));
+        box.setPadding(UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 16));
+
+        TextView title = new TextView(ctx);
+        title.setText("Rename list");
+        title.setTypeface(fonts.bold);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        title.setTextColor(p.foreground);
+        title.setPadding(0, 0, 0, UiStyle.dp(ctx, 14));
+        box.addView(title);
+
+        EditText input = styledInput(ctx, p, fonts, currentName, "List name",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(40)});
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        input.setBackground(UiStyle.sharpBox(p.background, p.fieldLine, UiStyle.dp(ctx, 1)));
+        input.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        box.addView(input, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 48)));
+
+        LinearLayout actions = new LinearLayout(ctx);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.END);
+        actions.setPadding(0, UiStyle.dp(ctx, 20), 0, 0);
+
+        Button cancel = new Button(ctx);
+        cancel.setText("Cancel");
+        UiStyle.styleSecondaryButton(cancel, ctx, p, fonts);
+        cancel.setOnClickListener(v -> dlg.dismiss());
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.rightMargin = UiStyle.dp(ctx, 8);
+        actions.addView(cancel, clp);
+
+        Runnable save = () -> {
+            String next = input.getText().toString().trim();
+            if (next.isEmpty()) return;
+            if (!next.equals(currentName)) {
+                try {
+                    host.dispatch(new JSONObject()
+                            .put("type", "list.rename")
+                            .put("categoryId", categoryId)
+                            .put("listId", listId)
+                            .put("name", next));
+                    refreshSelf.run();
+                } catch (JSONException ignored) {}
+            }
+            dlg.dismiss();
+        };
+
+        Button saveBtn = new Button(ctx);
+        saveBtn.setText("Save");
+        UiStyle.stylePrimaryButton(saveBtn, ctx, p, fonts);
+        saveBtn.setOnClickListener(v -> save.run());
+        input.setOnEditorActionListener((v, actionId, ev) -> { save.run(); return true; });
+        actions.addView(saveBtn);
+        box.addView(actions);
+
+        UiStyle.applyExactText(box);
+        dlg.setContentView(box);
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+            int width = Math.min(ctx.getResources().getDisplayMetrics().widthPixels - UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 400));
+            w.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        UiStyle.show(dlg);
+        input.requestFocus();
+        input.setSelection(input.getText().length());
     }
 
     /** 350dp centered modal for creating or editing a category with live-auto-suggesting 50-icon grid. */
@@ -4849,20 +5215,29 @@ final class SettingsAndScreens {
     }
 
     // =========================================================================
-    // 4. FULL-SCREEN NEW LIST PAGE (`.new-list-page`)
+    // 4. NEW LIST BOTTOM SHEET (`.new-list-page`)
     // =========================================================================
 
     static void showNewListScreen(Context ctx, Host host, String categoryId) {
+        showNewListScreen(ctx, host, categoryId, null);
+    }
+
+    static void showNewListScreen(Context ctx, Host host, String categoryId, Runnable onCreated) {
         ThemePalette p = host.palette();
         UiStyle.Fonts fonts = host.fonts();
         final EditText[] nameRef = new EditText[1];
+        final Runnable[] dismissRef = new Runnable[1];
+        final boolean[] closing = {false};
 
-        Dialog dlg = new Dialog(ctx, android.R.style.Theme_NoTitleBar) {
+        Dialog dlg = new Dialog(ctx, android.R.style.Theme_Translucent_NoTitleBar) {
             @Override
             public void onBackPressed() {
                 if (nameRef[0] != null && !nameRef[0].getText().toString().trim().isEmpty()) {
                     UiStyle.showDiscardDialog(ctx, p, fonts,
-                            "Discard these changes?", "Your unsaved edits will be lost.", "Keep editing", "Discard", this::dismiss);
+                            "Discard these changes?", "Your unsaved edits will be lost.", "Keep editing", "Discard",
+                            () -> { if (dismissRef[0] != null) dismissRef[0].run(); else dismiss(); });
+                } else if (dismissRef[0] != null) {
+                    dismissRef[0].run();
                 } else {
                     dismiss();
                 }
@@ -4870,45 +5245,105 @@ final class SettingsAndScreens {
         };
         Window w = dlg.getWindow();
         if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(p.background));
+            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
             w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
             w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-            w.setStatusBarColor(p.background);
+            w.setStatusBarColor(0x00000000);
             w.setNavigationBarColor(p.background);
         }
-        UiStyle.fitSystemBars(dlg, p.background);
 
-        LinearLayout shell = buildSettingsPageShell(ctx, host, "New list", true, dlg::onBackPressed, null);
+        // Look up category name & icon for context header
+        String catName = "";
+        String catIcon = "folder";
+        JSONObject board = host.currentBoard();
+        JSONArray cats = board != null ? board.optJSONArray("categories") : null;
+        if (cats != null) {
+            for (int i = 0; i < cats.length(); i++) {
+                JSONObject c = cats.optJSONObject(i);
+                if (c != null && categoryId.equals(c.optString("id"))) {
+                    catName = c.optString("name", "");
+                    catIcon = NoticasIcons.resolveCategoryIcon(c);
+                    break;
+                }
+            }
+        }
 
-        // .new-list-page .compact-dialog-body: label 13px/500 4px above a 49px field. Every list holds tasks and notes.
+        FrameLayout container = new FrameLayout(ctx);
+        container.setBackgroundColor(0x70000000);
+        container.setAlpha(0f);
+
+        LinearLayout sheet = new LinearLayout(ctx);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setBackgroundColor(p.background);
+        sheet.setClickable(true);
+
+        // Header: "New list in" + category badge
+        LinearLayout header = new LinearLayout(ctx);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), 0);
+
+        LinearLayout heading = new LinearLayout(ctx);
+        heading.setOrientation(LinearLayout.HORIZONTAL);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView titleView = new TextView(ctx);
+        titleView.setText(catName.isEmpty() ? "New list" : "New list in");
+        titleView.setTypeface(fonts.medium);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        titleView.setTextColor(p.muted);
+        heading.addView(titleView);
+
+        if (!catName.isEmpty()) {
+            NoticasIcons.IconView iconView = new NoticasIcons.IconView(ctx, catIcon, 14f, p.accentText);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 14));
+            ilp.leftMargin = UiStyle.dp(ctx, 6);
+            heading.addView(iconView, ilp);
+
+            TextView catView = new TextView(ctx);
+            catView.setText(catName);
+            catView.setTypeface(fonts.semiBold);
+            catView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            catView.setTextColor(p.foreground);
+            catView.setSingleLine(true);
+            catView.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            clp.leftMargin = UiStyle.dp(ctx, 4);
+            heading.addView(catView, clp);
+        }
+        header.addView(heading, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        sheet.addView(header);
+
+        // Input body
         LinearLayout body = new LinearLayout(ctx);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
+        body.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 8));
 
-        body.addView(newListLabel(ctx, p, fonts, "List name", 0));
-        EditText nameInput = styledInput(ctx, p, fonts, "", "",
+        EditText nameInput = styledInput(ctx, p, fonts, "", "List name",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         nameInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(40)});
-        nameInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        nameInput.setBackground(UiStyle.sharpBox(p.background, p.fieldLine, UiStyle.dp(ctx, 1)));
+        nameInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        nameInput.setTypeface(fonts.regular);
+        nameInput.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 10));
+        nameInput.setBackground(null);
         nameInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
         nameRef[0] = nameInput;
-        body.addView(nameInput, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 49)));
+        body.addView(nameInput, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        sheet.addView(body);
 
-        shell.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        // Create, bottom right, waits for a name.
+        // Footer: Create button at bottom right
         LinearLayout footer = new LinearLayout(ctx);
         footer.setOrientation(LinearLayout.HORIZONTAL);
         footer.setGravity(Gravity.END);
-        footer.setPadding(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 15));
+        footer.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 20));
 
         Button createBtn = new Button(ctx);
         createBtn.setText("Create");
         UiStyle.stylePrimaryButton(createBtn, ctx, p, fonts);
-        createBtn.setMinHeight(UiStyle.dp(ctx, 48));
-        createBtn.setMinimumHeight(UiStyle.dp(ctx, 48));
+        createBtn.setMinHeight(UiStyle.dp(ctx, 40));
+        createBtn.setMinimumHeight(UiStyle.dp(ctx, 40));
         createBtn.setMinWidth(0);
         createBtn.setMinimumWidth(0);
         Runnable syncCreate = () -> {
@@ -4922,6 +5357,23 @@ final class SettingsAndScreens {
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
             @Override public void afterTextChanged(Editable s) { syncCreate.run(); }
         });
+
+        Runnable slideOut = () -> {
+            if (closing[0]) return;
+            closing[0] = true;
+            android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
+                    ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(nameInput.getWindowToken(), 0);
+            float dy = Math.max(sheet.getHeight(), UiStyle.dp(ctx, 240));
+            container.animate().alpha(0f).setDuration(190).start();
+            sheet.animate().translationY(dy).setDuration(200)
+                    .setInterpolator(new android.view.animation.PathInterpolator(.3f, 0f, 1f, 1f))
+                    .withEndAction(() -> {
+                        if (dlg.isShowing()) dlg.dismiss();
+                    }).start();
+        };
+        dismissRef[0] = slideOut;
+
         Runnable create = () -> {
             String name = nameInput.getText().toString().trim();
             if (name.isEmpty()) return;
@@ -4933,8 +5385,9 @@ final class SettingsAndScreens {
                         .put("categoryId", categoryId)
                         .put("id", listId)
                         .put("name", name));
+                if (onCreated != null) onCreated.run();
             } catch (JSONException ignored) {}
-            dlg.dismiss();
+            slideOut.run();
         };
         createBtn.setOnClickListener(v -> create.run());
         nameInput.setOnEditorActionListener((v, actionId, ev) -> {
@@ -4942,11 +5395,65 @@ final class SettingsAndScreens {
             return true;
         });
         footer.addView(createBtn);
-        shell.addView(footer);
+        sheet.addView(footer);
 
-        dlg.setContentView(shell);
+        // Swipe down on the sheet to dismiss (matching sheet-swipe.js)
+        final float[] downY = {0f};
+        final boolean[] swiping = {false};
+        final float touchSlop = UiStyle.dp(ctx, 10);
+        sheet.setOnTouchListener((v, ev) -> {
+            switch (ev.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    downY[0] = ev.getRawY();
+                    swiping[0] = false;
+                    return false;
+                case android.view.MotionEvent.ACTION_MOVE: {
+                    float dy = ev.getRawY() - downY[0];
+                    if (!swiping[0] && dy > touchSlop) swiping[0] = true;
+                    if (swiping[0]) {
+                        float clamped = Math.max(0f, dy);
+                        sheet.setTranslationY(clamped);
+                        float h = Math.max(sheet.getHeight(), 1);
+                        container.setAlpha(Math.max(0f, 1f - clamped / h));
+                        return true;
+                    }
+                    return false;
+                }
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    if (swiping[0]) {
+                        swiping[0] = false;
+                        float dy = Math.max(0f, ev.getRawY() - downY[0]);
+                        if (ev.getActionMasked() == android.view.MotionEvent.ACTION_UP
+                                && dy > sheet.getHeight() * 0.3f) {
+                            dlg.onBackPressed();
+                        } else {
+                            container.animate().alpha(1f).setDuration(180).start();
+                            sheet.animate().translationY(0f).setDuration(180)
+                                    .setInterpolator(ListSnapHelper.EASE_OUT_CUBIC).start();
+                        }
+                        return true;
+                    }
+                    return false;
+            }
+            return false;
+        });
+
+        int maxW = Math.min(ctx.getResources().getDisplayMetrics().widthPixels, UiStyle.dp(ctx, 640));
+        container.addView(sheet, new FrameLayout.LayoutParams(
+                maxW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+        container.setOnClickListener(v -> dlg.onBackPressed());
+
+        UiStyle.applyExactText(sheet);
+        dlg.setContentView(container);
         UiStyle.show(dlg);
-        nameInput.requestFocus();
+        sheet.post(() -> {
+            sheet.setTranslationY(Math.max(sheet.getHeight(), UiStyle.dp(ctx, 240)));
+            container.animate().alpha(1f).setDuration(240).start();
+            sheet.animate().translationY(0f).setDuration(260)
+                    .setInterpolator(ListSnapHelper.EASE_OUT_CUBIC).start();
+            nameInput.requestFocus();
+        });
     }
 
     private static TextView newListLabel(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String text, int topDp) {

@@ -1828,20 +1828,30 @@ function finishConversion() {
   // cancel that drag, so the lists wait until it settles in turn.
   if (dragController?.isTracking()) return;
   pendingConversion = null;
-  // The card changes form where it landed while the rows around it make room for its new height.
+  // The cards change form where they landed while the rows around them make room for their new height.
   const card = id => app.querySelector(`#board [data-task="${CSS.escape(id)}"]`);
-  const before = reduce.matches ? null : captureConvertingCard(card(pending.taskId));
+  const ids = pending.taskIds;
+  const before = reduce.matches ? null : ids.map(id => [id, captureConvertingCard(card(id))]);
   slideTaskRows(pending.listIds, () => renderApp(null, { listIds: pending.listIds }), conversionTiming);
-  morphConvertedCard(card(pending.taskId), before);
+  if (before) for (const [id, snapshot] of before) morphConvertedCard(card(id), snapshot);
 }
 function undoConversion(banner) {
-  if (!banner?.restore) return;
+  const restores = banner?.restores ?? (banner?.restore ? [banner.restore] : null);
+  if (!restores?.length) return;
   // An item whose page is open goes back to its old kind's page there.
-  const id = banner.restore.items?.[0]?.id;
+  const id = !banner.restores ? restores[0].items?.[0]?.id : null;
   const page = id ? openPageOf(id) : null;
   const places = page ? turnedPagePlaces(page) : null;
   if (page && !closePageForTurn(page)) return;
-  if (!dispatch({ type: 'task.restore', ...banner.restore }, { dismissBanner: banner, message: banner.undoMessage ?? 'Moved back.' })) return;
+  if (banner.restores) {
+    let restored = 0;
+    for (const restore of restores) {
+      if (dispatch({ type: 'task.restore', ...restore }, { render: false, dismissBanner: banner })) restored++;
+    }
+    if (!restored) return;
+    renderApp();
+    announce(banner.undoMessage ?? 'Put back.');
+  } else if (!dispatch({ type: 'task.restore', ...restores[0] }, { dismissBanner: banner, message: banner.undoMessage ?? 'Moved back.' })) return;
   if (page && places) openTurnedPage(id, page === taskScreen ? 'note' : 'task', places);
   pulse('confirm');
   playSound('undo');
@@ -1959,6 +1969,13 @@ function clearSelection() {
   selection.anchor = null;
   paintSelection();
   return true;
+}
+// All selected task and note IDs, in the order they appear on the board (including selected subtasks).
+function selectedTaskIdsInOrder() {
+  if (selection.kind !== 'task') return [];
+  const board = app.querySelector('#board');
+  const elements = board ? [...board.querySelectorAll('[data-task]')] : [];
+  return elements.map(element => element.dataset.task).filter(id => selection.ids.has(id));
 }
 // The selected items, in the order they appear on the board.
 function selectedInOrder(kind) {
@@ -2708,15 +2725,29 @@ function showMenu(kind, id, trigger, point) {
     }
   } else if (kind === 'task' && batch) {
     // Only what makes sense for many at once: moving them together, when none is a subtask (a subtask stays with its
-    // parent), and deleting them.
+    // parent), showing or hiding their checkboxes, and deleting them.
     const items = batch.map(locateTask).filter(Boolean);
     const notes = items.filter(({ task }) => isNote(task)).length;
+    const tasks = items.length - notes;
     const sources = new Set(items.map(({ list }) => list.id));
     const movable = items.every(({ task }) => !task.parentId)
       && taskMoveGroups(sources.size === 1 ? [...sources][0] : null).length;
-    el.setAttribute('aria-label', p.selectedItems(items.length, notes, items.length - notes));
-    el.innerHTML = (movable ? button('task.menu-move', p.moveTasksTo(items.length), 'move', '', 'role="menuitem" aria-haspopup="menu"') + divider : '')
-      + button('task.delete', p.deleteItems(items.length, notes, items.length - notes), 'trash', 'danger-text', 'role="menuitem"');
+    const allSelected = selectedTaskIdsInOrder();
+    const allItems = allSelected.map(locateTask).filter(Boolean);
+    const allNotes = allItems.filter(({ task }) => isNote(task)).length;
+    const allTasks = allItems.length - allNotes;
+    const turnable = allItems.length && allItems.every(({ list }) => canTurnItems(list));
+    const allSelectedSet = new Set(allSelected);
+    const hasDetachedSubtasks = allItems.some(({ list, task }) =>
+      !isNote(task) && taskChildren(list.tasks, task.id).some(child => !allSelectedSet.has(child.id)));
+    const checkboxActions = !turnable ? ''
+      : (allNotes ? button('task.menu-kind', t.addCheckboxes, 'checkbox', '', 'role="menuitem" data-kind="task"') : '')
+        + (allTasks ? button('task.menu-kind', t.removeCheckboxes, 'checkbox', '', `role="menuitem" data-kind="note"${hasDetachedSubtasks ? ' aria-haspopup="dialog"' : ''}`) : '');
+    el.setAttribute('aria-label', p.selectedItems(items.length, notes, tasks));
+    el.innerHTML = (movable ? button('task.menu-move', p.moveTasksTo(items.length), 'move', '', 'role="menuitem" aria-haspopup="menu"') : '')
+      + checkboxActions
+      + (movable || checkboxActions ? divider : '')
+      + button('task.delete', p.deleteItems(items.length, notes, tasks), 'trash', 'danger-text', 'role="menuitem"');
   } else if (kind === 'task') {
     // A card on the board also offers what its own controls do, so a right-click on it has what its row has.
     const card = taskMenuCard(trigger);
@@ -5648,10 +5679,63 @@ function turnItemKind(card, returnTo, { confirmed = false, before, after, quiet 
     : { message, undoAction: 'note.undo-convert', undoMessage: 'Put back.', wrap: true, restore: { categoryId: state.selectedId, listId, ...savedItems(list, item) } };
   if (!dispatch({ type: 'task.kind', listId, taskId: item.id, kind }, { render: false, message: '' })) return;
   // The card changes into its new form where it is, with an Undo when turned from the menu or when subtasks were detached.
-  pendingConversion = { taskId: item.id, listIds: [listId], banner };
+  pendingConversion = { taskIds: [item.id], listIds: [listId], banner };
   finishConversion();
   if (!banner) announce(message);
   after?.(kind, banner);
+}
+
+// Shows or hides checkboxes on several selected items at once, with one Undo.
+function turnItemsKind(itemIds, kind, returnTo, { confirmed = false } = {}) {
+  const targets = itemIds.map(id => {
+    const found = locateTask(id);
+    return found && found.category.id === state.selectedId && canTurnItems(found.list) ? found : null;
+  }).filter(Boolean);
+  const changing = targets.filter(({ task }) => kind === 'note' ? !isNote(task) : isNote(task));
+  if (!changing.length) return;
+  const turningIds = new Set(changing.map(({ task }) => task.id));
+  const detached = kind === 'note'
+    ? changing.flatMap(({ list, task }) =>
+      taskChildren(list.tasks, task.id).filter(child => !turningIds.has(child.id)).map(child => ({ list, task: child })))
+    : [];
+  if (kind === 'note' && !confirmed && detached.length) {
+    const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
+      <button type="button" class="primary-button" id="confirm-turn">${t.removeCheckboxes}</button>`;
+    openDialog(compactDialogHTML(`${t.removeCheckboxes}?`, `<p class="dialog-description">${e(p.removeCheckboxesBody(detached.length))}</p>`, actions), returnTo);
+    dialog.querySelector('[data-action="dialog.close"]').focus();
+    dialog.querySelector('#confirm-turn').onclick = () => {
+      closeDialog(true);
+      turnItemsKind(itemIds, kind, returnTo, { confirmed: true });
+    };
+    return;
+  }
+  // Save every changed item and any detached subtask before mutating so Undo restores them exactly as they were.
+  const restoresByList = new Map();
+  for (const { list, task } of [...changing, ...detached]) {
+    let entry = restoresByList.get(list.id);
+    if (!entry) { entry = { list, items: new Map() }; restoresByList.set(list.id, entry); }
+    entry.items.set(task.id, task);
+  }
+  const restores = [];
+  for (const { list, items } of restoresByList.values()) {
+    const sorted = [...items.values()].sort((a, b) => list.tasks.indexOf(a) - list.tasks.indexOf(b));
+    for (const item of sorted) {
+      restores.push({ categoryId: state.selectedId, listId: list.id, index: list.tasks.indexOf(item), items: [structuredClone(item)] });
+    }
+  }
+  const changedIds = [];
+  const listIds = new Set();
+  for (const { list, task } of changing) {
+    if (dispatch({ type: 'task.kind', listId: list.id, taskId: task.id, kind }, { render: false, message: '' })) {
+      changedIds.push(task.id);
+      listIds.add(list.id);
+    }
+  }
+  if (!changedIds.length) return;
+  const message = kind === 'note' ? p.checkboxesRemoved(changedIds.length) : p.checkboxesAdded(changedIds.length);
+  const banner = { message, undoAction: 'note.undo-convert', undoMessage: 'Put back.', wrap: true, restores };
+  pendingConversion = { taskIds: changedIds, listIds: [...listIds], banner };
+  finishConversion();
 }
 
 // Whether a list's items can gain or lose their checkbox, and whether the one on its own page can: it turns on the
@@ -6858,6 +6942,8 @@ document.addEventListener('click', event => {
     case 'note.undo-convert': undoConversion(toasts.forTarget(target)); break;
     case 'task.menu-kind': {
       const trigger = menu?.trigger;
+      const batch = menu?.batch;
+      const kind = target.dataset.kind;
       if (trigger?.closest('#task-screen')) {
         closeMenu(false);
         if (activeTaskScreen) turnOpenItem(activeTaskScreen.taskId);
@@ -6866,6 +6952,12 @@ document.addEventListener('click', event => {
       if (trigger?.closest('#note-screen')) {
         closeMenu(false);
         if (activeNoteId) turnOpenItem(activeNoteId);
+        break;
+      }
+      if (batch && kind) {
+        const ids = selectedTaskIdsInOrder();
+        closeMenu(true);
+        turnItemsKind(ids.length ? ids : batch, kind, trigger);
         break;
       }
       const card = trigger && taskMenuCard(trigger);

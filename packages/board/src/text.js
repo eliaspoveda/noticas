@@ -5,7 +5,7 @@ import { icon } from './icons.js';
 export const copy = {
   newCategory: 'New category', addList: 'Add list', newList: 'New list', defaultCategory: 'Inbox', defaultList: 'My list', listName: 'List name', addItem: 'Add', addItemLabel: 'Add task or note', 
   addNote: 'Add note', deleteNote: 'Delete note', noteTitle: 'Title', noteText: 'Description',
-  kindTask: 'Task', kindNote: 'Note', createList: 'Create list', completedRestored: 'Completed tasks put back.', checkbox: 'Checkbox', addCheckbox: 'Add checkbox', removeCheckbox: 'Remove checkbox',
+  kindTask: 'Task', kindNote: 'Note', createList: 'Create list', completedRestored: 'Completed tasks put back.', checkbox: 'Checkbox', addCheckbox: 'Add checkbox', removeCheckbox: 'Remove checkbox', addCheckboxes: 'Add checkboxes', removeCheckboxes: 'Remove checkboxes',
   noteAdded: 'Note added.', noteSaved: 'Note saved.', noteDiscarded: 'Empty note discarded.',
   scrollTasks: 'Scroll tasks',
   taskOptions: 'Task Options', noteOptions: 'Note options',
@@ -763,8 +763,11 @@ export const phrases = {
   openTask: title => `Open task: ${title}`,
   openNote: name => `Open note: ${name}`, dragNote: name => `Move note: ${name}`,
   checkboxAdded: name => `Checkbox added to “${name}”.`, checkboxRemoved: name => `Checkbox removed from “${name}”.`,
+  checkboxesAdded: count => count === 1 ? 'Checkbox added to 1 note.' : `Checkboxes added to ${count} notes.`,
+  checkboxesRemoved: count => count === 1 ? 'Checkbox removed from 1 task.' : `Checkboxes removed from ${count} tasks.`,
   // Taking the checkbox off a task that has subtasks, which a note can't keep.
   removeCheckboxBody: subtasks => `Its ${phrases.subtaskCount(subtasks)} ${subtasks === 1 ? 'becomes an ordinary task' : 'become ordinary tasks'}. Undo puts it back as it was.`,
+  removeCheckboxesBody: subtasks => `${subtasks === 1 ? '1 subtask becomes an ordinary task' : `${subtasks} subtasks become ordinary tasks`}. Undo puts everything back as it was.`,
   nextReminder: when => `Next reminder: ${when}.`,
   complete: title => `Complete task: ${title}`, reopen: title => `Reopen task: ${title}`,
   menu: name => `Options for ${name}`, drag: name => `Drag ${name} to reorder`,

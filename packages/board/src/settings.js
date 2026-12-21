@@ -199,13 +199,20 @@ const iconRow = (action, name, label, attrs) =>
   `<button type="button" data-action="${action}" class="settings-icon-row" ${attrs}>${icon(name)}<span>${label}</span></button>`;
 
 /**
- * Data & backups: short rows in three groups. Backups first, then files for other apps, then a Storage row that
- * opens its own page (storagePageHTML) and shows how full the fuller of the workspace and image storage is.
+ * Data & backups: short rows in three groups. Storage first (a Space used row that opens its own page,
+ * storagePageHTML, and shows how full the fuller of the workspace and image storage is), then backups, then files for
+ * other apps.
  * `space` is as workspaceSpace gives it; `imageUsage` as storageSummary takes it.
  */
 export function backupsHTML({ hasRecoveryCopies, lastExport, space, imageUsage = undefined }) {
   const summary = space ? storageSummary(space.used, imageUsage) : null;
   const content = `<div class="settings-page backups-page">
+    ${summary ? `<section class="settings-actions">
+      <h3>${t.storage}</h3>
+      <button type="button" data-action="backup.storage" aria-haspopup="dialog">
+        <span>${t.spaceUsed}</span><span class="settings-value storage-share"${nearlyFull(summary.nearlyFull)}>${e(p.spaceUsage(summary.share))}</span>
+      </button>
+    </section>` : ''}
     <section class="settings-actions">
       <h3>${t.backup}</h3>
       <button type="button" data-action="backup.export" class="settings-icon-row">
@@ -224,11 +231,6 @@ export function backupsHTML({ hasRecoveryCopies, lastExport, space, imageUsage =
       <small id="markdown-error" class="backups-note danger-text" role="alert" hidden></small>
       <small id="markdown-hint" class="backups-note">${t.markdownHint}</small>
     </section>
-    ${summary ? `<section class="settings-actions">
-      <button type="button" data-action="backup.storage" aria-haspopup="dialog">
-        <span>${t.storage}</span><span class="settings-value storage-share"${nearlyFull(summary.nearlyFull)}>${e(p.spaceUsage(summary.share))}</span>
-      </button>
-    </section>` : ''}
   </div>`;
   return compactDialogHTML(t.dataAndBackups, content, null, { headerBack: true });
 }

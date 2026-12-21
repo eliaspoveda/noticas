@@ -2611,7 +2611,7 @@ final class SettingsAndScreens {
         return images != null && images.length() > 0 ? "Image" : "";
     }
 
-    // ---- Data & backups (settings.js backupsHTML): Backup, Other apps, then a Storage row that opens Storage ----
+    // ---- Data & backups (settings.js backupsHTML): Storage, Backup, then Other apps ----
 
     private static View buildDataPage(
             Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
@@ -2624,7 +2624,25 @@ final class SettingsAndScreens {
         LinearLayout body = settingsBody(ctx);
         scroll.addView(body);
 
+        // Storage: how full the fuller of the workspace and image storage is (settings.js storageSummary).
+        body.addView(pageHeading(ctx, p, fonts, "Storage"));
+        double workspaceShare = measureBoardStorage(host.currentBoard()).total / (double) (1024 * 1024);
+        boolean imagesOnAccount = BuildConfig.AUTHENTICATED && host.isSignedIn();
+        TextView share = settingsValue(ctx, p, fonts, "");
+        java.util.function.LongConsumer showShare = usedBytes -> {
+            double images = imagesOnAccount && usedBytes >= 0 ? usedBytes / (double) IMAGE_QUOTA_BYTES : 0;
+            share.setText(spaceUsage(Math.max(workspaceShare, images)));
+            share.setTextColor(workspaceShare >= 0.9 || images >= 0.9 ? p.danger : p.muted);
+        };
+        showShare.accept(imagesOnAccount ? host.lastImageUsage() : -1);
+        if (imagesOnAccount) host.refreshImageUsage(usedBytes -> {
+            if (share.isAttachedToWindow()) showShare.accept(usedBytes);
+        });
+        body.addView(settingsRow(ctx, p, fonts, "Space used", share, true,
+                () -> pushPage(ctx, host, container, stack, dlg, "data.storage")));
+
         // Backup: export one (its value says when this device last did), restore one, and recovery copies.
+        settingsBreak(ctx, p, body);
         body.addView(pageHeading(ctx, p, fonts, "Backup"));
         long lastExport = host.lastExportMillis();
         body.addView(settingsRow(ctx, p, fonts, "download", "Export backup",
@@ -2784,23 +2802,6 @@ final class SettingsAndScreens {
         }));
         body.addView(dataText(ctx, p, fonts,
                 "Markdown is for Obsidian, Notion, Bear and other apps. Noticas can’t restore from it.", 12, 6));
-
-        // Storage: how full the fuller of the workspace and image storage is (settings.js storageSummary).
-        settingsBreak(ctx, p, body);
-        double workspaceShare = measureBoardStorage(host.currentBoard()).total / (double) (1024 * 1024);
-        boolean imagesOnAccount = BuildConfig.AUTHENTICATED && host.isSignedIn();
-        TextView share = settingsValue(ctx, p, fonts, "");
-        java.util.function.LongConsumer showShare = usedBytes -> {
-            double images = imagesOnAccount && usedBytes >= 0 ? usedBytes / (double) IMAGE_QUOTA_BYTES : 0;
-            share.setText(spaceUsage(Math.max(workspaceShare, images)));
-            share.setTextColor(workspaceShare >= 0.9 || images >= 0.9 ? p.danger : p.muted);
-        };
-        showShare.accept(imagesOnAccount ? host.lastImageUsage() : -1);
-        if (imagesOnAccount) host.refreshImageUsage(usedBytes -> {
-            if (share.isAttachedToWindow()) showShare.accept(usedBytes);
-        });
-        body.addView(settingsRow(ctx, p, fonts, "Storage", share, true,
-                () -> pushPage(ctx, host, container, stack, dlg, "data.storage")));
 
         shell.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         return shell;
@@ -4589,10 +4590,12 @@ final class SettingsAndScreens {
                     // Results from an archived category or archived list say so, as the web's do (view.js searchResultsHTML).
                     java.util.Set<String> archivedIds = new java.util.HashSet<>();
                     java.util.Set<String> archivedListIds = new java.util.HashSet<>();
+                    java.util.Map<String, JSONObject> categoriesById = new java.util.HashMap<>();
                     JSONObject board = host.currentBoard();
                     JSONArray cats = board != null ? board.optJSONArray("categories") : null;
                     for (int c = 0; cats != null && c < cats.length(); c++) {
                         JSONObject cat = cats.optJSONObject(c);
+                        if (cat != null) categoriesById.put(cat.optString("id"), cat);
                         if (ArchivedCategories.isArchived(cat)) archivedIds.add(cat.optString("id"));
                         JSONArray ls = cat != null ? cat.optJSONArray("lists") : null;
                         for (int j = 0; ls != null && j < ls.length(); j++) {
@@ -4647,19 +4650,32 @@ final class SettingsAndScreens {
                         cv.setTypeface(fonts.regular);
                         cv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
                         cv.setTextColor(p.muted);
-                        if (archivedIds.contains(r.optString("categoryId")) || archivedListIds.contains(r.optString("listId"))) {
-                            // A result from an archived category has the archive icon before its category.
+                        boolean archived = archivedIds.contains(r.optString("categoryId")) || archivedListIds.contains(r.optString("listId"));
+                        JSONObject resultCat = restrictToCategory ? null : categoriesById.get(r.optString("categoryId"));
+                        if (archived || resultCat != null) {
+                            // Archived results lead with the archive icon; unscoped results show the category icon before its name.
                             LinearLayout meta = new LinearLayout(ctx);
                             meta.setOrientation(LinearLayout.HORIZONTAL);
                             // Level with the first line when the category's name wraps, as the web's inline icon is.
                             meta.setGravity(Gravity.TOP);
                             meta.setPadding(0, UiStyle.dp(ctx, 3), 0, 0);
-                            NoticasIcons.IconView mark = new NoticasIcons.IconView(ctx, "archive", 14f, p.muted);
-                            mark.setContentDescription("Archived");
-                            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 14));
-                            mlp.rightMargin = UiStyle.dp(ctx, 4);
-                            mlp.topMargin = Math.max(0, Math.round((cv.getLineHeight() - UiStyle.dp(ctx, 14)) / 2f));
-                            meta.addView(mark, mlp);
+                            int iconTopMargin = Math.max(0, Math.round((cv.getLineHeight() - UiStyle.dp(ctx, 14)) / 2f));
+                            if (archived) {
+                                NoticasIcons.IconView mark = new NoticasIcons.IconView(ctx, "archive", 14f, p.muted);
+                                mark.setContentDescription("Archived");
+                                LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 14));
+                                mlp.rightMargin = UiStyle.dp(ctx, 4);
+                                mlp.topMargin = iconTopMargin;
+                                meta.addView(mark, mlp);
+                            }
+                            if (resultCat != null) {
+                                NoticasIcons.IconView catIcon = new NoticasIcons.IconView(
+                                        ctx, NoticasIcons.resolveCategoryIcon(resultCat), 14f, p.muted);
+                                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 14));
+                                clp.rightMargin = UiStyle.dp(ctx, 4);
+                                clp.topMargin = iconTopMargin;
+                                meta.addView(catIcon, clp);
+                            }
                             meta.addView(cv);
                             item.addView(meta);
                         } else {

@@ -5394,12 +5394,16 @@ function editNoteInline({ card, atTitle = false }) {
   titleField.append(titleInput);
   detailsField.append(detailsInput);
   // The note's images stay under its fields, and its tools under them, as a task's do: its checkbox, Add image and Add
-  // reminder, as icons. Its menu stays out of the way until the edit closes, so the fields take the card's full width.
+  // reminder, as icons. Keep the note's menu button in .task-title so it stays visible and clickable while editing.
+  const menuButton = card.querySelector('.task-title>[data-action="task.menu"]');
+  const titleRow = document.createElement('div');
+  titleRow.className = 'task-title';
+  titleRow.append(titleField, ...(menuButton ? [menuButton] : []));
   const strip = card.querySelector('.task-images');
   const tools = document.createElement('div');
   tools.className = 'task-edit-tools';
   tools.innerHTML = checkboxToolHTML(false) + imageAddHTML + reminderToolHTML;
-  card.querySelector('.task-text').replaceChildren(titleField, detailsField, ...(strip ? [strip] : []), tools);
+  card.querySelector('.task-text').replaceChildren(titleRow, detailsField, ...(strip ? [strip] : []), tools);
   card.classList.add('task-editing', 'note-editing');
   if (existing.images?.length) refreshCardImages(id, existing);
   const imageButton = /** @type {HTMLButtonElement} */ (tools.querySelector('.image-field-add'));
@@ -6898,7 +6902,19 @@ document.addEventListener('click', event => {
       break;
     }
     // The note and task pages keep Delete in their options menu, away from Add image beside it.
-    case 'task.menu':
+    case 'task.menu': {
+      let trigger = target;
+      if (activeInlineEdit) {
+        const taskId = task?.dataset.task;
+        if (activeInlineEdit() === false) break;
+        if (!trigger.isConnected) {
+          trigger = taskId && app.querySelector(`[data-task="${CSS.escape(taskId)}"] .task-title>[data-action="task.menu"]`);
+          if (!trigger) break;
+        }
+      }
+      showMenu('task', null, trigger);
+      break;
+    }
     case 'task.screen-menu':
     case 'note.screen-menu': showMenu('task', null, target); break;
     case 'task.delete':

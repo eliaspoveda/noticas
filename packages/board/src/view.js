@@ -52,13 +52,12 @@ function categoryNavigationHTML(state, cat, loading = false) {
     const selected = id === cat?.id;
     const label = e(name);
     const archived = isArchivedCategory(category);
-    const sharedTab = Boolean(account.id && isSharedCategory(category));
     return `<button type="button" id="category-tab-${id}" class="category-tab${archived ? ' category-tab-archived' : ''}" role="tab"
       aria-selected="${selected}" aria-controls="category-panel" aria-haspopup="menu" aria-expanded="false"
       aria-keyshortcuts="Shift+Space Shift+F10 ContextMenu" tabindex="${selected ? 0 : -1}"
       data-action="category.select" data-id="${id}" data-category="${id}"><span class="category-tab-content">
         ${selected ? '<span class="category-tab-indicator" aria-hidden="true"></span>' : ''}
-        ${categoryIconHTML(category)}<span class="category-name" data-label="${label}">${label}</span>${sharedTab ? `<span class="category-shared-badge" aria-hidden="true">${icon('people')}</span><span class="sr-only">, ${t.sharedCategory}</span>` : ''}${archived ? `<span class="sr-only">, ${t.searchArchived}</span>` : ''}
+        ${categoryIconHTML(category)}<span class="category-name" data-label="${label}">${label}</span>${archived ? `<span class="sr-only">, ${t.searchArchived}</span>` : ''}
       </span></button>`;
   }).join('');
   // A row between Search and Settings opens the archived categories and lists, when there are any. It is as quiet as
@@ -562,7 +561,7 @@ export function searchResultsHTML(results, { scopedToCategory = false } = {}) {
     <button type="button" class="search-result" data-action="search.open" data-id="${task.id}" data-category-id="${category.id}">
       <span class="search-result-title">${task.title ? searchHighlightHTML(task.title.normalize(), titleMatches) : e(itemName(task))}</span>
       ${excerpt ? `<span class="search-result-excerpt">${searchHighlightHTML(excerpt, excerptMatches)}</span>` : ''}
-      <span class="search-result-meta">${isArchivedCategory(category) || isArchivedList(list) ? `<span class="search-result-archived" title="${e(t.searchArchived)}">${icon('archive')}<span class="sr-only">${e(t.searchArchived)}</span></span>` : ''}${scopedToCategory ? '' : `${e(category.name)} <span aria-hidden="true">›</span> `}${e(list.name)}${task.done ? ` · ${t.searchCompleted}` : ''}</span>
+      <span class="search-result-meta">${isArchivedCategory(category) || isArchivedList(list) ? `<span class="search-result-archived" title="${e(t.searchArchived)}">${icon('archive')}<span class="sr-only">${e(t.searchArchived)}</span></span>` : ''}${scopedToCategory ? '' : `${categoryIconHTML(category)}${e(category.name)} <span aria-hidden="true">›</span> `}${e(list.name)}${task.done ? ` · ${t.searchCompleted}` : ''}</span>
     </button>
   </li>`).join('');
 }

@@ -532,7 +532,7 @@ export const copy = {
   imageLimit: 'A note or task can have up to 10 images.',
   imagesFullShared: 'The image storage of this shared list’s owner is full. New images stay on this device until the owner frees space.',
   imagesFull: 'Image storage is full. New images stay on this device until you remove others from your notes and tasks. A removed image frees its space once it leaves Recently deleted.',
-  imageStorage: 'Images', imageUsageUnknown: 'Shows when online', storage: 'Storage', storageTasks: 'Tasks and notes',
+  imageStorage: 'Images', imageUsageUnknown: 'Shows when online', storage: 'Storage', spaceUsed: 'Space used', storageTasks: 'Tasks and notes',
   storageParts: { completed: 'Completed', open: 'Open', deleted: 'Recently deleted' },
   storageTasksDetail: 'When Noticas is full, it makes room by permanently deleting the oldest items in Recently deleted first.',
   storageImagesDetail: 'Removed images free space once they leave Recently deleted.',

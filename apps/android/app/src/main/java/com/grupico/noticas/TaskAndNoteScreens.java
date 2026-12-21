@@ -1454,6 +1454,7 @@ final class TaskAndNoteScreens {
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         EditText titleInput = borderlessInput(ctx, p, fonts, "Title", 17, true);
+        titleInput.setTypeface(fonts.semiBold);
         titleInput.setHintTextColor(p.muted);
         titleInput.setText(savedTitle[0]);
         fieldLines(ctx, titleInput, 22.1f, 11, 11, 44);

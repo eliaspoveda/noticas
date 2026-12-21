@@ -32,7 +32,7 @@ export function blocksStaleEdit({ type, key, ctrlKey, metaKey, target }) {
     // A plain click on a card opens it for editing; links in task text still open.
     return Boolean(target.closest('[data-task]')) && !target.closest('a');
   }
-  if (type === 'contextmenu') return Boolean(target.closest('.category-tab'));
+  if (type === 'contextmenu') return Boolean(target.closest('.category-tab, .category-title-trigger')) && !target.closest('input');
   if (type === 'pointerdown') return Boolean(target.closest('[data-drag], .list-title-drag'));
   if (type === 'paste' || type === 'drop' || type === 'dblclick') return !target.closest(typingAllowed);
   if (type === 'keydown') {

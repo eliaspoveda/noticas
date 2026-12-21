@@ -487,7 +487,7 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   }
   :root:not([data-platform="android"]) .category-navigation>.category-share-button:focus-visible,
   :root:where(.mouse-hover):not([data-platform="android"]) .category-navigation>.category-share-button:hover { color:var(--ink) }
-  :root:not([data-platform="android"]) .category-title-trigger>.category-menu-button:not([hidden]) {
+  :root:not([data-platform="android"]) .category-title-trigger:not(:has(>input.category-title-input))>.category-menu-button:not([hidden]) {
     display:inline-flex; flex:none; order:1; width:28px; min-width:28px;
     height:28px; color:var(--quiet-icon)
   }

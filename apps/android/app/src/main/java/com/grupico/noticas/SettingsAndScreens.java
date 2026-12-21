@@ -4380,10 +4380,23 @@ final class SettingsAndScreens {
         final Runnable debouncedSearch = () -> renderRef[0].run();
 
         if (currentCat != null) {
+            LinearLayout scopeSection = new LinearLayout(ctx);
+            scopeSection.setOrientation(LinearLayout.VERTICAL);
+            scopeSection.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8));
+
+            TextView scopeLabel = new TextView(ctx);
+            scopeLabel.setText("Search in");
+            scopeLabel.setTypeface(fonts.semiBold);
+            scopeLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            scopeLabel.setTextColor(p.muted);
+            LinearLayout.LayoutParams sllp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            sllp.bottomMargin = UiStyle.dp(ctx, 6);
+            scopeSection.addView(scopeLabel, sllp);
+
             LinearLayout scopeBar = new LinearLayout(ctx);
             scopeBar.setOrientation(LinearLayout.HORIZONTAL);
             scopeBar.setGravity(Gravity.CENTER_VERTICAL);
-            scopeBar.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 4));
 
             TextView allBtn = new TextView(ctx);
             allBtn.setText("All categories");
@@ -4420,14 +4433,20 @@ final class SettingsAndScreens {
                 android.graphics.drawable.GradientDrawable activeBg = new android.graphics.drawable.GradientDrawable();
                 activeBg.setColor(p.selection);
                 activeBg.setStroke(Math.max(1, UiStyle.dp(ctx, 1)), p.line);
-                allBtn.setBackground(scoped ? pressedBackground(p) : activeBg);
+                android.graphics.drawable.GradientDrawable idleBg = new android.graphics.drawable.GradientDrawable();
+                idleBg.setColor(0x00000000);
+                idleBg.setStroke(Math.max(1, UiStyle.dp(ctx, 1)), p.selection);
+                allBtn.setBackground(scoped ? idleBg : activeBg);
                 allBtn.setTextColor(scoped ? p.muted : p.foreground);
                 allBtn.setSelected(!scoped);
 
                 android.graphics.drawable.GradientDrawable activeCatBg = new android.graphics.drawable.GradientDrawable();
                 activeCatBg.setColor(p.selection);
                 activeCatBg.setStroke(Math.max(1, UiStyle.dp(ctx, 1)), p.line);
-                catBtn.setBackground(scoped ? activeCatBg : pressedBackground(p));
+                android.graphics.drawable.GradientDrawable idleCatBg = new android.graphics.drawable.GradientDrawable();
+                idleCatBg.setColor(0x00000000);
+                idleCatBg.setStroke(Math.max(1, UiStyle.dp(ctx, 1)), p.selection);
+                catBtn.setBackground(scoped ? activeCatBg : idleCatBg);
                 catLabel.setTextColor(scoped ? p.foreground : p.muted);
                 catIcon.setTint(scoped ? p.foreground : p.muted);
                 catBtn.setSelected(scoped);
@@ -4451,11 +4470,12 @@ final class SettingsAndScreens {
 
             LinearLayout.LayoutParams allLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            allLp.rightMargin = UiStyle.dp(ctx, 6);
+            allLp.rightMargin = UiStyle.dp(ctx, 8);
             scopeBar.addView(allBtn, allLp);
             scopeBar.addView(catBtn, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            root.addView(scopeBar);
+            scopeSection.addView(scopeBar);
+            root.addView(scopeSection);
         }
 
         ScrollView scroll = new ScrollView(ctx);

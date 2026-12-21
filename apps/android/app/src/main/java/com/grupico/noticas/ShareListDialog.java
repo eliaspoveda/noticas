@@ -197,7 +197,7 @@ final class ShareListDialog {
         ownName = null;
 
         if (category) {
-            addText(shared() && !owner ? (from.isEmpty() ? "Someone" : from) + " shared this category with you. Everyone in it can change its lists."
+            addText(shared() && !owner ? (from.isEmpty() ? "Someone" : from) + " shared this category with you."
                     : shared() ? "Everyone here sees every list in this category and can change them."
                     : "Everyone you invite sees every list in this category, and can add, rename, reorder, delete and restore its lists.", 0);
             if (!shared()) addCaveatBox();

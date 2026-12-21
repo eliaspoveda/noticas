@@ -158,7 +158,7 @@ public final class ListTabBarView extends LinearLayout {
         activeIndex = Math.max(0, Math.min(selectedIndex, count - 1));
 
         Context ctx = getContext();
-        int padH = UiStyle.dp(ctx, 12);
+        int padH = UiStyle.dp(ctx, 18);
         int maxTabW = UiStyle.dp(ctx, 210);
         int minTabW = UiStyle.dp(ctx, 48);
         int tabH = UiStyle.dp(ctx, 48);
@@ -194,7 +194,7 @@ public final class ListTabBarView extends LinearLayout {
                 dot.setBackgroundColor(palette.danger);
                 FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 6));
                 dlp.gravity = Gravity.TOP | Gravity.START;
-                dlp.leftMargin = UiStyle.dp(ctx, 4);
+                dlp.leftMargin = UiStyle.dp(ctx, 8);
                 dlp.topMargin = UiStyle.dp(ctx, 8);
                 tab.addView(dot, dlp);
             }
@@ -516,7 +516,7 @@ public final class ListTabBarView extends LinearLayout {
             if (tabViews.isEmpty() || dragging) return;
             int idx = Math.max(0, Math.min(pos, tabViews.size() - 1));
             View cur = tabViews.get(idx);
-            int inset = Math.round(12f * density);
+            int inset = Math.round(18f * density);
             float left = cur.getLeft() + inset;
             float right = cur.getRight() - inset;
 

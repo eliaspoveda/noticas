@@ -254,7 +254,7 @@ final class PopoverMenus {
         Runnable dismiss = () -> { if (holder[0] != null) holder[0].dismiss(); };
 
         if (!unavailable) {
-            col.addView(menuRow(ctx, p, fonts, null, 0, "Rename list", p.foreground, true, false, false, v -> {
+            col.addView(menuRow(ctx, p, fonts, "edit", 18f, "Rename list", p.foreground, true, false, false, v -> {
                 dismiss.run();
                 onRename.run();
             }));
@@ -262,7 +262,8 @@ final class PopoverMenus {
 
         if (onArchiveToggle != null) {
             boolean archivedList = ArchivedCategories.isArchivedList(list);
-            col.addView(menuRow(ctx, p, fonts, null, 0, archivedList ? "Unarchive" : "Archive list",
+            col.addView(menuRow(ctx, p, fonts, archivedList ? "unarchive" : "archive", 18f,
+                    archivedList ? "Unarchive" : "Archive list",
                     p.foreground, true, false, false, v -> {
                         dismiss.run();
                         onArchiveToggle.run();
@@ -288,7 +289,7 @@ final class PopoverMenus {
                             onShare.run();
                         }));
             } else {
-                col.addView(menuRow(ctx, p, fonts, null, 0, isShared ? "Sharing…" : "Share list…",
+                col.addView(menuRow(ctx, p, fonts, "people", 18f, isShared ? "Sharing…" : "Share list…",
                         p.foreground, true, false, false, v -> {
                             dismiss.run();
                             onShare.run();
@@ -299,7 +300,7 @@ final class PopoverMenus {
         JSONArray cats = board != null
                 ? ArchivedCategories.destinations(board.optJSONArray("categories"), currentCategoryId) : null;
         if (cats != null && cats.length() > 1) {
-            col.addView(menuRow(ctx, p, fonts, null, 0, "Move to category",
+            col.addView(menuRow(ctx, p, fonts, "move", 18f, "Move to category",
                     p.foreground, true, false, false, v -> {
                         dismiss.run();
                         showMoveToCategoryPopover(anchor, cats, currentCategoryId, p, fonts, onMoveToCategory);
@@ -324,7 +325,7 @@ final class PopoverMenus {
         col.addView(menuDivider(ctx, p));
 
         if (!unavailable && isOwner) {
-            col.addView(menuRow(ctx, p, fonts, null, 0, "Delete completed tasks",
+            col.addView(menuRow(ctx, p, fonts, "trash", 18f, "Delete completed tasks",
                     p.danger, completedCount > 0, false, false, v -> {
                         dismiss.run();
                         onDeleteCompleted.run();
@@ -332,12 +333,12 @@ final class PopoverMenus {
         }
 
         if (isShared && !inSharedCategory) {
-            col.addView(menuRow(ctx, p, fonts, null, 0, isOwner ? "Delete list…" : "Leave list…", p.danger, true, false, false, v -> {
+            col.addView(menuRow(ctx, p, fonts, "trash", 18f, isOwner ? "Delete list…" : "Leave list…", p.danger, true, false, false, v -> {
                 dismiss.run();
                 onLeaveSharedList.run();
             }));
         } else {
-            col.addView(menuRow(ctx, p, fonts, null, 0, "Delete list", p.danger, true, false, false, v -> {
+            col.addView(menuRow(ctx, p, fonts, "trash", 18f, "Delete list", p.danger, true, false, false, v -> {
                 dismiss.run();
                 onDeleteList.run();
             }));
@@ -636,13 +637,22 @@ final class PopoverMenus {
             final String catName = c.optString("name", "Category");
 
             if (catsWithLists > 1) {
+                LinearLayout chRow = new LinearLayout(ctx);
+                chRow.setOrientation(LinearLayout.HORIZONTAL);
+                chRow.setGravity(Gravity.CENTER_VERTICAL);
+                chRow.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, firstGroup ? 4 : 18), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 4));
+                NoticasIcons.IconView catIcon = new NoticasIcons.IconView(
+                        ctx, NoticasIcons.resolveCategoryIcon(c), 14f, p.accentText);
+                LinearLayout.LayoutParams cilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 14));
+                cilp.rightMargin = UiStyle.dp(ctx, 8);
+                chRow.addView(catIcon, cilp);
                 TextView ch = new TextView(ctx);
                 ch.setText(catName);
                 ch.setTypeface(fonts.bold);
                 ch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
                 ch.setTextColor(p.accentText);
-                ch.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, firstGroup ? 4 : 18), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 4));
-                body.addView(ch);
+                chRow.addView(ch);
+                body.addView(chRow);
             }
             firstGroup = false;
 

@@ -1035,12 +1035,15 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .search-panel:has(.search-results:not([hidden])) { padding-inline:0 }
 .search-panel:has(.search-scope:not([hidden])) { padding:0 }
 .search-scope:not([hidden]) {
-  display:flex; align-items:stretch; flex:none; gap:var(--space-1); padding:var(--space-1-5) var(--search-results-gutter)
+  display:flex; flex-direction:column; flex:none; gap:var(--space-1-5);
+  padding:var(--space-2-5) var(--search-results-gutter) var(--space-3)
 }
+.search-scope-label { font-size:var(--text-xs); font-weight:600; color:var(--muted); line-height:1.2 }
+.search-scope-options { display:flex; align-items:stretch; flex-wrap:wrap; gap:var(--space-2); min-width:0 }
 .search-scope:not([hidden]):has(~ :not([hidden])) { border-block-end:1px solid var(--panel-line) }
 .search-scope-option {
-  display:inline-flex; align-items:center; gap:var(--space-1-5); min-width:0; min-height:28px;
-  padding:var(--space-1) var(--space-2); border:1px solid transparent; border-radius:0;
+  display:inline-flex; align-items:center; gap:var(--space-1-5); min-width:0; min-height:30px;
+  padding:var(--space-1) var(--space-2-5); border:1px solid var(--panel-line); border-radius:0;
   color:var(--muted); background:transparent; font-size:var(--text-xs); font-weight:500; line-height:1.2
 }
 .search-scope-option[data-scope="all"] { flex:0 0 auto; white-space:nowrap }
@@ -1095,7 +1098,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
   margin-inline:calc(-1 * var(--search-results-gutter));
   border-radius:0; background:none; box-shadow:none
 }
-#task-search-screen .search-scope:not([hidden]) { padding:0 var(--search-results-gutter) var(--space-2) }
+#task-search-screen .search-scope:not([hidden]) { padding:var(--space-1) var(--search-results-gutter) var(--space-3) }
 #task-search-screen .search-scope-option { min-height:36px; padding:var(--space-1-5) var(--space-2-5); font-size:var(--text-sm) }
 #task-search-screen .search-status { padding-inline:calc(var(--search-results-gutter) + var(--space-2-5)) }
 #task-search-screen .search-results { flex:1; padding-block-end:var(--space-2) }
@@ -1333,7 +1336,7 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
 :is(.list-navigation,.list-tabs)>.icon-button:focus-visible { outline-offset:-3px }
 .list-tab {
   position:relative; flex:none; min-width:var(--control-lg); max-width:min(210px,75vw); min-height:var(--control-lg);
-  padding:0 var(--space-3); color:var(--muted); font-size:var(--text-md); user-select:none; -webkit-touch-callout:none
+  padding:0 18px; color:var(--muted); font-size:var(--text-md); user-select:none; -webkit-touch-callout:none
 }
 .list-tab-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600 }
 .list-tabs:not([data-drag-preview]) .list-tab[aria-current],.list-tab[data-drag-current] { color:var(--ink) }
@@ -1341,7 +1344,7 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
 /* A task held over a list's tab goes to the top of that list. */
 .list-tab.task-drop-target { color:var(--ink); background:var(--hover-highlight) }
 .list-tab-indicator {
-  visibility:hidden; position:absolute; inset:auto 12px 0; height:3px;
+  visibility:hidden; position:absolute; inset:auto 18px 0; height:3px;
   border-radius:0; background:var(--accent); transform-origin:left center; pointer-events:none
 }
 .list-tabs:not([data-drag-preview]) .list-tab[aria-current] .list-tab-indicator,
@@ -1421,7 +1424,7 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
 .empty-list-slot[hidden] { visibility:hidden }
 .list-head {
   --list-head-gap:var(--space-0-5);
-  position:relative; display:grid; grid-template-columns:minmax(0,max-content) auto minmax(0,1fr) auto; align-items:center;
+  position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center;
   /* No space under the title row: the cards' own gap below is all that parts a header from its list. */
   flex-shrink:0; padding:var(--space-2-5) var(--list-inset) 0; column-gap:var(--list-head-gap);
   /* It ends where the cards below it do, beside the scrollbar's gutter (list-scroll.js measures it). */
@@ -1556,9 +1559,9 @@ input.list-title-input[type="text"] {
 }
 .list-head:where(:has(.list-title-input))>:is(.task-add-button,[data-action="list.menu"]) { display:none }
 .list-head>[data-action="list.menu"] {
-  grid-area:1 / 2; z-index:1; border-radius:0; color:var(--quiet-icon)
+  grid-area:1 / 3; z-index:1; border-radius:0; color:var(--quiet-icon); margin-inline-end:calc(-1 * var(--list-menu-overhang))
 }
-/* List options sits right beside the title and hides until the title row is hovered or focused while a mouse is in use. */
+/* List options sits at the top right corner of the list and hides until the title row is hovered or focused while a mouse is in use. */
 :where(.menus-on-hover) .list-head>[data-action="list.menu"] {
   transition:background var(--duration-fast),box-shadow var(--duration-fast),color var(--duration-fast),opacity var(--hover-highlight-transition)
 }
@@ -1576,9 +1579,9 @@ input.list-title-input[type="text"] {
   visibility:hidden; opacity:0; transition:none
 }
 .list-head [data-action="list.menu"] svg,.list-navigation>[data-action="list.menu"] svg { transform:rotate(90deg) }
-/* A shared list's people button sits at the end of the header row, as quiet as List options. */
+/* A shared list's people button sits beside List options at the end of the header row, as quiet as List options. */
 .list-head>.list-share-button {
-  grid-area:1 / 4; color:var(--quiet-icon); margin-inline-end:calc(-1 * var(--list-menu-overhang))
+  grid-area:1 / 2; color:var(--quiet-icon)
 }
 .list-head>.list-share-button svg { width:18px; height:18px }
 .control-tooltip { position:fixed; z-index:var(--layer-tooltip); width:max-content; max-width:min(320px,calc(100vw - 16px)); padding-block:var(--space-3) 0 }
@@ -2359,7 +2362,7 @@ body.category-manager-open #desktop-category-manage,
 .category-picker-menu :is([data-action="category.add"],[data-action="category.manage"])>svg { flex:none; width:20px; height:20px }
 .category-picker-menu :is([data-action="category.select"],[data-action="list.move-to-category"])>svg { flex:none; width:18px; height:18px; margin-inline:1px }
 .category-picker-menu [data-action="category.manage"]>svg { width:17px; height:17px; margin-inline:1.5px }
-.category-options-menu button>svg { flex:none; width:18px; height:18px }
+:is(.list-sort-menu,.category-options-menu) button>svg { flex:none; width:18px; height:18px }
 .image-source-menu svg { flex:none; width:20px; height:20px }
 .menu-divider { height:1px; background:var(--panel-line); margin:var(--space-1) var(--space-4) }
 .danger-text { color:var(--danger) }
@@ -2571,9 +2574,11 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .task-list-choices { min-height:0; padding-inline:var(--space-2-5); overflow:auto; overscroll-behavior:contain }
 /* Categories head their lists in the accent colour, so they don't read as lists to pick. */
 .task-list-group h3 {
+  display:flex; align-items:center; gap:var(--space-2);
   margin:0; padding:var(--space-5) var(--space-3) var(--space-1); font-size:var(--text-sm); font-weight:700; letter-spacing:.02em;
   color:var(--accent-text); overflow-wrap:anywhere
 }
+.task-list-group h3 .category-icon { flex:none; width:15px; height:15px }
 .task-list-group:first-child h3 { padding-top:0 }
 .task-list-choices button {
   display:flex; justify-content:flex-start; width:100%; min-height:52px; padding:var(--space-2-5) var(--space-3); border-radius:0;

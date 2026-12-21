@@ -976,16 +976,6 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
    the end of the bar where the tabs or the picker run across the top. */
 .category-actions,.category-navigation>[data-action="settings"] { order:1 }
 :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"]) { width:var(--control-lg); min-width:var(--control-lg); height:var(--control-lg); color:var(--quiet-icon) }
-/* The initial scales with the square, and is trimmed to its cap height so it sits in the true middle
-   rather than riding high on the font's ascender space. */
-.account-avatar {
-  --avatar-size:28px;
-  display:grid; place-items:center; flex:none; width:var(--avatar-size); height:var(--avatar-size);
-  border:1px solid var(--line); border-radius:0;
-  font-size:calc(var(--avatar-size) * .6); font-weight:400; line-height:1; text-transform:uppercase
-}
-.account-avatar>span { display:block; text-box:trim-both cap alphabetic }
-.account-avatar svg { display:block; width:15px; height:15px }
 .task-search {
   --search-width:320px;
   --search-results-gutter:var(--space-2-5);
@@ -3065,11 +3055,6 @@ dialog.account-panel-dialog[open].dialog-closing {
   35%,75% { translate:6px 0 }
   90% { translate:-2px 0 }
 }
-.settings-actions>button.settings-profile { justify-content:flex-start; gap:var(--space-2-5) }
-.settings-profile strong { margin-inline-end:auto }
-.settings-profile .account-avatar { color:var(--muted) }
-.settings-profile .account-avatar svg { width:var(--text-xl); height:var(--text-xl) }
-.settings-profile strong { font-size:var(--text-md); font-weight:600; overflow-wrap:anywhere }
 .settings-page { display:grid; gap:var(--space-4) }
 .settings-page>*+* { border-top:1px solid var(--panel-line); padding-top:var(--space-4) }
 /* A section's title: the page's text colour, larger and heavier than its rows, so it reads as heading what follows. */
@@ -3207,9 +3192,6 @@ dialog.account-panel-dialog[open].dialog-closing {
   .week-start-option { width:auto; min-width:56px; font-size:var(--text-md) }
   .settings-switch { width:52px; height:30px; padding:4px }
   .settings-switch::before { width:20px; height:20px }
-  .settings-actions>button.settings-profile { gap:var(--space-3); min-height:64px }
-  .settings-profile .account-avatar svg { width:var(--text-2xl); height:var(--text-2xl) }
-  .settings-profile strong { font-size:var(--text-lg) }
   .theme-status { font-size:var(--text-sm) }
 }
 .toast-stack {

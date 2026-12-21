@@ -43,10 +43,6 @@ export function storageWarningHTML(id) {
   </div>`;
 }
 
-export function accountAvatarHTML() {
-  return `<span class="account-avatar" aria-hidden="true">${account.initial ? `<span>${e(account.initial)}</span>` : icon('person')}</span>`;
-}
-
 // While a signed-in device waits for its first lists, only Settings can be used.
 // An archived category shows in the sidebar and the bar only while it is open, at the end, marked as archived.
 function categoryNavigationHTML(state, cat, loading = false) {

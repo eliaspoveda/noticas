@@ -9,7 +9,7 @@ import { weekdayName } from './reminder-format.js';
 import { soundsEnabled } from './sounds.js';
 import { selectWeekStart, weekStartChoice, weekStartChoices } from './week-start.js';
 import { selectTimeFormat, timeFormatChoice, timeFormatChoices } from './time-format.js';
-import { accountAvatarHTML, button, compactDialogHTML } from './view.js';
+import { button, compactDialogHTML } from './view.js';
 import { icon } from './icons.js';
 
 export { attachThemePicker };
@@ -151,10 +151,8 @@ export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, 
   const summary = storageSummary(spaceUsed, imageUsage);
   const dateTimeSummary = `${t.weekStarts[weekStartChoice()]} · ${t.timeFormats[timeFormatChoice()]}`;
   const profile = account.id ? `<section class="settings-actions">
-      <button type="button" class="settings-profile" data-action="account.menu" aria-haspopup="dialog"
-        aria-label="${e(accountLabel() ? `${t.account}, ${accountLabel()}` : t.account)}">
-        ${accountAvatarHTML()}
-        <strong>${e(accountLabel() || t.account)}</strong>
+      <button type="button" data-action="account.menu" aria-haspopup="dialog">
+        <span>${t.accountTitle}</span><span class="settings-value">${e(accountLabel() || '')}</span>
       </button>
     </section>` : '';
   const content = `<div class="settings-page">

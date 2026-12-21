@@ -159,7 +159,7 @@ final class NewListScreen {
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 8));
 
-        EditText nameInput = styledInput(ctx, p, fonts, "", "List name",
+        EditText nameInput = styledInput(ctx, p, fonts, "List name", "",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         nameInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(40)});
         nameInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);

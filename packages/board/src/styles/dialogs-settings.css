@@ -830,6 +830,21 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   }
   body:has(.category-bar) { --category-bar-space:calc(var(--category-bar-height) + var(--safe-area-bottom)) }
   .category-picker { display:none }
+  .category-title-trigger {
+    position:relative; isolation:isolate; display:flex; flex:0 1 auto; align-items:center; gap:var(--space-1); min-width:0
+  }
+  .category-title-trigger::after {
+    content:''; position:absolute; inset:0; z-index:-1; pointer-events:none;
+    background:var(--hover-highlight); opacity:var(--hover-highlight-opacity,0);
+    transition:opacity var(--hover-highlight-transition)
+  }
+  .category-title-trigger:has(>.category-menu-button:not([hidden])):active,
+  .category-title-trigger:has(>.category-menu-button[aria-expanded="true"]) {
+    --hover-highlight:var(--hover); --hover-highlight-opacity:1
+  }
+  .category-title-trigger:has(>.category-menu-button[aria-expanded="true"])>.category-menu-button { color:var(--ink) }
+  .category-title-trigger:has(>input.category-title-input) { flex:1 1 auto }
+  .category-title-trigger:has(>input.category-title-input)::after { content:none }
   /* The heading is hidden wherever tabs or the picker name the category, and is the title here. */
   .category-heading {
     position:static; flex:0 1 auto; width:auto; height:auto; min-width:0; margin:0; padding:0 var(--space-1) 0 var(--space-3);
@@ -845,13 +860,14 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .category-navigation>.category-share-button:not([hidden]) {
     display:inline-flex; flex:none; width:36px; min-width:36px; height:44px; margin-inline-start:var(--space-0-5); color:var(--quiet-icon)
   }
-  .category-navigation>.category-menu-button:not([hidden]) {
-    display:inline-flex; flex:none; width:36px; min-width:36px; height:44px; margin-inline-start:calc(-1 * var(--space-1)); color:var(--quiet-icon)
+  .category-title-trigger>.category-menu-button:not([hidden]) {
+    display:inline-flex; flex:none; width:36px; min-width:36px; height:44px; color:var(--quiet-icon)
   }
-  .category-navigation>.category-menu-button::after { width:28px; height:28px; margin:auto }
+  .category-title-trigger>.category-menu-button::after { content:none }
   .category-navigation>.category-actions { margin-inline-start:auto }
   .category-share-button svg,.category-menu-button svg { width:18px; height:18px }
-  .category-share-button:not([hidden])+.category-heading { margin-inline-start:calc(-1 * var(--space-2)); padding-inline-start:var(--space-2) }
+  .category-share-button:not([hidden])+.category-title-trigger { margin-inline-start:calc(-1 * var(--space-2)) }
+  .category-share-button:not([hidden])+.category-title-trigger>.category-heading { padding-inline-start:var(--space-2) }
   .category-bar {
     --category-bar-slot:56px;
     position:absolute; inset-block-end:0; inset-inline:0; z-index:3; isolation:isolate; display:flex; flex:none; align-items:stretch;

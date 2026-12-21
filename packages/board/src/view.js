@@ -90,7 +90,7 @@ function categoryNavigationHTML(state, cat, loading = false) {
       aria-controls="category-tabs" aria-valuemin="${sidebarWidths.collapsed}"></div>
   </div>
   <div class="category-navigation">
-    ${shareButton}<h1 id="category-heading" class="category-heading sr-only">${e(cat?.name ?? t.categories)}</h1>${categoryMenuButton}
+    ${shareButton}<div class="category-title-trigger"><h1 id="category-heading" class="category-heading sr-only">${e(cat?.name ?? t.categories)}</h1>${categoryMenuButton}</div>
     <div class="category-picker"${waiting}>
       <button type="button" id="active-category" ${pickerAttrs}><span class="category-picker-label">
         ${cat ? categoryIconHTML(cat) : ''}<span class="category-name">${e(cat?.name ?? t.categories)}</span>${icon('chevron-down')}

@@ -97,12 +97,15 @@ final class PopoverMenus {
         int y = flipUp ? Math.max(edgeMargin, loc[1] - menuH - gap) : (loc[1] + anchor.getHeight() + gap);
 
         // [aria-expanded="true"]: the button that opened the menu stays lit, its 36px toolbar highlight in --hover,
-        // for as long as the menu is open. Preserve the anchor's padding so InsetDrawable never widens WRAP_CONTENT tabs.
+        // for as long as the menu is open. Wide composite triggers (list tabs, category title + kebab, tablet category
+        // tabs) stay full width so the highlight wraps the label and its kebab icon rather than shrinking to a 36dp
+        // square. Preserve the anchor's padding so InsetDrawable never widens WRAP_CONTENT tabs.
         final android.graphics.drawable.Drawable anchorBackground = anchor.getBackground();
         final int padL = anchor.getPaddingLeft(), padT = anchor.getPaddingTop(),
                 padR = anchor.getPaddingRight(), padB = anchor.getPaddingBottom();
         int lit = UiStyle.dp(ctx, 36);
-        int insetX = inTabBar ? 0 : Math.max(0, (anchor.getWidth() - lit) / 2);
+        boolean fullWidthHighlight = inTabBar || anchor instanceof ViewGroup;
+        int insetX = fullWidthHighlight ? 0 : Math.max(0, (anchor.getWidth() - lit) / 2);
         int insetY = Math.max(0, (anchor.getHeight() - lit) / 2);
         anchor.setBackground(new android.graphics.drawable.InsetDrawable(
                 new ColorDrawable(palette.card), insetX, insetY, insetX, insetY));

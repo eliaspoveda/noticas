@@ -834,7 +834,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     position:relative; isolation:isolate; display:flex; flex:0 1 auto; align-items:center; gap:var(--space-1); min-width:0
   }
   .category-title-trigger::after {
-    content:''; position:absolute; inset:0; z-index:-1; pointer-events:none;
+    content:''; position:absolute; inset:0; height:var(--toolbar-highlight-size); margin:auto; z-index:-1; pointer-events:none;
     background:var(--hover-highlight); opacity:var(--hover-highlight-opacity,0);
     transition:opacity var(--hover-highlight-transition)
   }

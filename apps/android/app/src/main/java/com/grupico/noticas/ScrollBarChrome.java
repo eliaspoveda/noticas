@@ -1,50 +1,43 @@
 package com.grupico.noticas;
 
 /**
- * Tracks vertical list scroll on phones to decide when the top bar and bottom category bar
- * should tuck away (scroll down) or reappear (scroll up, near top, or context change).
+ * Tracks vertical list scroll on phones so the top bar and bottom category bar
+ * hide and reappear 1:1 with the scroll speed, rather than snapping on a threshold.
  * Mirrors `packages/board/src/scroll-bars.js`.
  */
 final class ScrollBarChrome {
     static final int MIN_OVERFLOW_DP = 96;
-    static final int HIDE_THRESHOLD_DP = 32;
-    static final int SHOW_THRESHOLD_DP = 20;
-    static final int TOP_ZONE_DP = 16;
-    static final int HIDE_MIN_TOP_DP = 48;
+    static final int TRAVEL_DP = 52;
 
     private final int minOverflowPx;
-    private final int hideThresholdPx;
-    private final int showThresholdPx;
-    private final int topZonePx;
-    private final int hideMinTopPx;
+    private final int travelPx;
 
-    private boolean hidden;
+    private int offsetPx;
     private String activeListId;
-    private int delta;
 
     ScrollBarChrome(float density) {
         this.minOverflowPx = Math.round(MIN_OVERFLOW_DP * density);
-        this.hideThresholdPx = Math.round(HIDE_THRESHOLD_DP * density);
-        this.showThresholdPx = Math.round(SHOW_THRESHOLD_DP * density);
-        this.topZonePx = Math.round(TOP_ZONE_DP * density);
-        this.hideMinTopPx = Math.round(HIDE_MIN_TOP_DP * density);
+        this.travelPx = Math.max(1, Math.round(TRAVEL_DP * density));
+    }
+
+    float getProgress() {
+        return offsetPx / (float) travelPx;
     }
 
     boolean isHidden() {
-        return hidden;
+        return offsetPx >= travelPx;
     }
 
-    /** Returns true if hidden state changed. */
+    /** Returns true if progress changed. */
     boolean show() {
-        delta = 0;
-        if (!hidden) return false;
-        hidden = false;
+        if (offsetPx == 0) return false;
+        offsetPx = 0;
         return true;
     }
 
     /**
      * Feeds a scroll delta from a vertical list.
-     * Returns true if hidden state changed.
+     * Returns true if progress changed.
      */
     boolean onScrolled(String listId, int scrollTop, int maxScroll, int dy) {
         if (listId == null || listId.isEmpty()) return show();
@@ -54,31 +47,20 @@ final class ScrollBarChrome {
         int clampedTop = Math.max(0, Math.min(maxScroll, scrollTop));
         if (!listId.equals(activeListId)) {
             activeListId = listId;
-            delta = 0;
-            if (clampedTop <= topZonePx) return show();
-            return false;
-        }
-        if (clampedTop <= topZonePx) {
-            delta = 0;
-            return show();
+            if (dy == 0) {
+                int next = Math.min(offsetPx, clampedTop);
+                if (next == offsetPx) return false;
+                offsetPx = next;
+                return true;
+            }
         }
         if (dy == 0) return false;
 
-        if (dy > 0) {
-            delta = delta < 0 ? dy : delta + dy;
-            if (!hidden && delta >= hideThresholdPx && clampedTop >= hideMinTopPx) {
-                delta = 0;
-                hidden = true;
-                return true;
-            }
-        } else {
-            delta = delta > 0 ? dy : delta + dy;
-            if (hidden && delta <= -showThresholdPx) {
-                delta = 0;
-                hidden = false;
-                return true;
-            }
-        }
-        return false;
+        int next = Math.max(0, Math.min(travelPx, offsetPx + dy));
+        // Never leave bars more hidden than the distance scrolled from the top of the list.
+        if (clampedTop < next) next = clampedTop;
+        if (next == offsetPx) return false;
+        offsetPx = next;
+        return true;
     }
 }

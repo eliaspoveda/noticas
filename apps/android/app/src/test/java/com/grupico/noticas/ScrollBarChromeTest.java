@@ -1,5 +1,6 @@
 package com.grupico.noticas;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -8,57 +9,67 @@ import org.junit.Test;
 public class ScrollBarChromeTest {
 
     @Test
-    public void hidesOnDownwardScrollAndShowsOnUpwardScroll() {
+    public void tracksScrollProgressOneToOne() {
         ScrollBarChrome chrome = new ScrollBarChrome(1f);
 
         // Bind active list at top.
         assertFalse(chrome.onScrolled("list-1", 0, 500, 0));
+        assertEquals(0f, chrome.getProgress(), 0.0001f);
+
+        // Scrolling down 13px hides 25% of the bars.
+        assertTrue(chrome.onScrolled("list-1", 13, 500, 13));
+        assertEquals(0.25f, chrome.getProgress(), 0.0001f);
         assertFalse(chrome.isHidden());
 
-        // Small downward scroll below threshold does not hide.
-        assertFalse(chrome.onScrolled("list-1", 24, 500, 24));
-        assertFalse(chrome.isHidden());
-
-        // Crossing hide threshold + min top offset hides bars.
-        assertTrue(chrome.onScrolled("list-1", 60, 500, 36));
+        // Scrolling down to 52px fully hides the bars.
+        assertTrue(chrome.onScrolled("list-1", 52, 500, 39));
+        assertEquals(1f, chrome.getProgress(), 0.0001f);
         assertTrue(chrome.isHidden());
 
-        // Small upward jitter stays hidden.
-        assertFalse(chrome.onScrolled("list-1", 50, 500, -10));
-        assertTrue(chrome.isHidden());
+        // Further downward scroll stays clamped at 1.
+        assertFalse(chrome.onScrolled("list-1", 200, 500, 148));
+        assertEquals(1f, chrome.getProgress(), 0.0001f);
 
-        // Crossing show threshold reveals bars.
-        assertTrue(chrome.onScrolled("list-1", 36, 500, -14));
+        // Scrolling up 26px reveals 50% of the bars.
+        assertTrue(chrome.onScrolled("list-1", 174, 500, -26));
+        assertEquals(0.5f, chrome.getProgress(), 0.0001f);
         assertFalse(chrome.isHidden());
+
+        // Scrolling up another 26px fully restores the bars.
+        assertTrue(chrome.onScrolled("list-1", 148, 500, -26));
+        assertEquals(0f, chrome.getProgress(), 0.0001f);
     }
 
     @Test
-    public void staysShownOnShortListsAndRevealsNearTop() {
+    public void staysShownOnShortListsAndClampsNearTop() {
         ScrollBarChrome chrome = new ScrollBarChrome(1f);
 
         assertFalse(chrome.onScrolled("short", 0, 60, 0));
         assertFalse(chrome.onScrolled("short", 60, 60, 60));
-        assertFalse(chrome.isHidden());
+        assertEquals(0f, chrome.getProgress(), 0.0001f);
 
         assertFalse(chrome.onScrolled("long", 0, 400, 0));
         assertTrue(chrome.onScrolled("long", 100, 400, 100));
-        assertTrue(chrome.isHidden());
+        assertEquals(1f, chrome.getProgress(), 0.0001f);
 
-        // Reaching the top zone immediately reveals bars.
-        assertTrue(chrome.onScrolled("long", 12, 400, -5));
-        assertFalse(chrome.isHidden());
+        // Jumping near the top clamps progress to scrollTop / travel.
+        assertTrue(chrome.onScrolled("long", 13, 400, -10));
+        assertEquals(0.25f, chrome.getProgress(), 0.0001f);
+
+        assertTrue(chrome.onScrolled("long", 0, 400, -13));
+        assertEquals(0f, chrome.getProgress(), 0.0001f);
     }
 
     @Test
-    public void showResetsHiddenState() {
+    public void showResetsProgress() {
         ScrollBarChrome chrome = new ScrollBarChrome(2f);
 
         assertFalse(chrome.onScrolled("list-1", 0, 1000, 0));
-        assertTrue(chrome.onScrolled("list-1", 120, 1000, 120));
-        assertTrue(chrome.isHidden());
+        assertTrue(chrome.onScrolled("list-1", 52, 1000, 52));
+        assertEquals(0.5f, chrome.getProgress(), 0.0001f);
 
         assertTrue(chrome.show());
-        assertFalse(chrome.isHidden());
+        assertEquals(0f, chrome.getProgress(), 0.0001f);
         assertFalse(chrome.show());
     }
 }

@@ -63,6 +63,16 @@ final class ToastStack {
         }
     }
 
+    void setChromeTranslationY(float dy, long durationMs, PathInterpolator ease) {
+        if (stack.getParent() != home) return;
+        stack.animate().cancel();
+        if (durationMs > 0) {
+            stack.animate().translationY(dy).setDuration(durationMs).setInterpolator(ease).start();
+        } else {
+            stack.setTranslationY(dy);
+        }
+    }
+
     void resume() {
         hidden = false;
         for (Entry e : entries) startTimer(e);

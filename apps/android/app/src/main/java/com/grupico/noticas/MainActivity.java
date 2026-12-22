@@ -85,15 +85,17 @@ public final class MainActivity extends Activity
     private static final int REQ_OPEN_GOOGLE_KEEP = 7;
 
     // Controls Android draws itself follow the shown Noticas theme; see res/values/theme_accents.xml.
+    // @generated:theme-overlays:start
     private static final Map<String, Integer> THEME_OVERLAYS = Map.ofEntries(
             Map.entry("catppuccin-latte", R.style.ThemeOverlay_Noticas_CatppuccinLatte),
             Map.entry("rose-pine", R.style.ThemeOverlay_Noticas_RosePine),
             Map.entry("flexoki-light", R.style.ThemeOverlay_Noticas_FlexokiLight),
+            Map.entry("lupine", R.style.ThemeOverlay_Noticas_Lupine),
+            Map.entry("white", R.style.ThemeOverlay_Noticas_White),
+            Map.entry("miri-rosa", R.style.ThemeOverlay_Noticas_MiriRosa),
             Map.entry("tokyo-night", R.style.ThemeOverlay_Noticas_TokyoNight),
             Map.entry("gruvbox", R.style.ThemeOverlay_Noticas_Gruvbox),
             Map.entry("kanagawa", R.style.ThemeOverlay_Noticas_Kanagawa),
-            Map.entry("lupine", R.style.ThemeOverlay_Noticas_Lupine),
-            Map.entry("white", R.style.ThemeOverlay_Noticas_White),
             Map.entry("anduril-bluechip", R.style.ThemeOverlay_Noticas_AndurilBluechip),
             Map.entry("catppuccin", R.style.ThemeOverlay_Noticas_Catppuccin),
             Map.entry("ethereal", R.style.ThemeOverlay_Noticas_Ethereal),
@@ -109,8 +111,8 @@ public final class MainActivity extends Activity
             Map.entry("ristretto", R.style.ThemeOverlay_Noticas_Ristretto),
             Map.entry("solitude", R.style.ThemeOverlay_Noticas_Solitude),
             Map.entry("starship", R.style.ThemeOverlay_Noticas_Starship),
-            Map.entry("vantablack", R.style.ThemeOverlay_Noticas_Vantablack),
-            Map.entry("miri-rosa", R.style.ThemeOverlay_Noticas_MiriRosa));
+            Map.entry("vantablack", R.style.ThemeOverlay_Noticas_Vantablack));
+    // @generated:theme-overlays:end
 
     // Edits and other work on this device's copy run on ioPool; syncing, sharing and anything else that waits on the
     // server runs on netPool, so a slow server never holds up a tick or a picture (the core keeps the two apart).

@@ -170,39 +170,45 @@ test('workspace renders categories and Archived in the sidebar and title, Search
   assert.match(sidebarHtml, /id="desktop-sidebar-search"[^>]*class="[^"]*sidebar-search-row[^"]*"[^>]*data-action="search"/);
   assert.match(sidebarHtml, /id="desktop-sidebar-settings"[^>]*class="[^"]*sidebar-settings-row[^"]*"[^>]*data-action="settings"/);
 
-  const responsiveCss = readFileSync(new URL('../src/styles/responsive-a11y.css', import.meta.url), 'utf8');
+  const loadCss = url => readFileSync(url, 'utf8')
+    .replace(/@import\s+['"]([^'"]+)['"]\s*;/g, (_, rel) => loadCss(new URL(rel, url)));
+  const allCss = loadCss(new URL('../src/styles.css', import.meta.url));
   assert.match(
-    responsiveCss,
+    allCss,
     /\.category-title-trigger:not\(:has\(>input\.category-title-input\)\)>?\.category-menu-button:not\(\[hidden\]\)/,
   );
   // Search, Archived, Settings and Collapse show their labels at rest when the sidebar is open, fading out only when collapsed.
   assert.match(
-    responsiveCss,
+    allCss,
     /\[data-sidebar="collapsed"\]\s*:is\(\.category-tab,\.category-archived-row,\.sidebar-search-row,\.sidebar-settings-row,\.sidebar-toggle-row\)\s*\.category-name\s*\{\s*opacity:0\s*\}/,
   );
   assert.match(
-    responsiveCss,
+    allCss,
     /\[data-topbar="hidden"\]\s*\.sidebar>\.sidebar-search-row/,
   );
   assert.match(
-    responsiveCss,
+    allCss,
     /\[data-topbar="hidden"\]\s*\.sidebar>\.sidebar-settings-row/,
   );
   assert.doesNotMatch(
-    responsiveCss,
+    allCss,
     /\.category-add-row\s*\.category-name\s*\{\s*opacity:0\s*\}/,
   );
-  // Chromium/WebKit must reset scrollbar-width/color after responsive-a11y.css sets scrollbar-width:thin
+  // Chromium/WebKit must reset scrollbar-width/color after chrome.css sets scrollbar-width:thin
   // so ::-webkit-scrollbar keeps its --list-scrollbar-width gutter and collapsed category highlights stay square.
-  const thinScrollbarIndex = responsiveCss.indexOf('scrollbar-gutter:stable; scrollbar-width:thin');
-  const webkitResetMatch = responsiveCss.match(
-    /@supports selector\(::-webkit-scrollbar-thumb\)\s*\{\s*:root:not\(\[data-platform="android"\]\)\s*\.category-tabs\s*\{\s*scrollbar-width:auto;\s*scrollbar-color:auto\s*\}\s*\}/,
+  const thinScrollbarIndex = allCss.indexOf('scrollbar-gutter:stable; scrollbar-width:thin');
+  const webkitResetMatch = allCss.match(
+    /@supports selector\(::-webkit-scrollbar-thumb\)\s*\{\s*\.category-tabs\s*\{\s*scrollbar-width:auto;\s*scrollbar-color:auto\s*\}\s*\}/,
   );
   assert.ok(thinScrollbarIndex >= 0 && webkitResetMatch && webkitResetMatch.index > thinScrollbarIndex);
   // Keep the resize handle flush inside the sidebar so Gecko/WebRender never leaves an unrepainted overhang strip.
-  assert.match(responsiveCss, /:root:not\(\[data-platform="android"\]\)\s*\.sidebar\s*\{[^}]*overflow:clip;/s);
-  assert.doesNotMatch(responsiveCss, /:root:not\(\[data-platform="android"\]\)\s*\.sidebar\s*\{[^}]*container-type:/s);
-  assert.match(responsiveCss, /:root:not\(\[data-platform="android"\]\)\s*\.sidebar-resize\s*\{[^}]*inset-inline-end:0;/s);
+  assert.match(allCss, /\.sidebar\s*\{[^}]*overflow:clip;/s);
+  assert.doesNotMatch(allCss, /\.sidebar\s*\{[^}]*container-type:/s);
+  assert.match(allCss, /\.sidebar-resize\s*\{[^}]*inset-inline-end:0;/s);
+  // Desktop sidebar notice offset must appear after base #board-notices in the cascade.
+  const baseNoticeIdx = allCss.indexOf('#board-notices {\n  position:fixed;');
+  const desktopNoticeIdx = allCss.indexOf('#board-notices { --notice-left:var(--sidebar-width) }');
+  assert.ok(baseNoticeIdx >= 0 && desktopNoticeIdx > baseNoticeIdx, 'desktop #board-notices override follows base rule');
 });
 
 test('board background drag-pan works on list padding and gaps while ignoring cards and native scrollbars', async () => {

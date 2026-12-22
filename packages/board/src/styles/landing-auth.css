@@ -1,48 +1,3 @@
-* { box-sizing:border-box }
-/* Entrances and cues shared across the app: something fades in, rises into place as it fades in, or blinks its
-   highlight twice to say it opened. */
-@keyframes fade-in { from { opacity:0 } }
-@keyframes rise-in { from { opacity:0; translate:0 6px } }
-@keyframes opened-blink { 0%,50% { background-color:transparent } 25%,75%,100% { background-color:var(--hover-highlight) } }
-body { margin:0 }
-button,input,textarea { font:inherit }
-/* Android's WebView flashes its own tint over whatever is tapped: a button, a Settings switch's label, or a note's card,
-   which opens on a tap anywhere on it. The app shows its own response to a tap, so the tint is off everywhere. */
-:root { -webkit-tap-highlight-color:transparent }
-button {
-  display:inline-flex;
-  align-items:center;
-  justify-content:center;
-  gap:var(--space-2);
-  cursor:pointer;
-  border:0;
-  color:inherit;
-  background:none;
-  touch-action:manipulation;
-  transition:background var(--duration-fast),box-shadow var(--duration-fast),color var(--duration-fast)
-}
-:where(button,.theme-option,.theme-card,.settings-toggle) {
-  position:relative; isolation:isolate; --hover-highlight-opacity:0
-}
-button:disabled { cursor:default; opacity:.4 }
-svg { width:20px; height:20px; flex-shrink:0 }
-:where(button,a,input,select,textarea,summary,[tabindex]):focus { outline:none }
-:where(:root:not(.pointer-focus)) :where(button,a,input,select,textarea,summary,[tabindex]):focus-visible {
-  outline:var(--focus-ring);
-  outline-offset:3px
-}
-.subtask-enter-focus:focus-visible { outline:none }
-:where(textarea,input:not([type]),input:is([type="text"],[type="search"],[type="email"],[type="password"])):focus {
-  caret-color:var(--focus)
-}
-button:disabled:focus { outline:none }
-a { color:inherit; text-underline-offset:3px }
-.sr-only,.icon-button>span:not(.overdue-dot) {
-  position:absolute; width:1px; height:1px; padding:0; margin:-1px;
-  overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0
-}
-.skip-link { position:fixed; top:-100px; left:16px; background:var(--surface); padding:var(--space-3); z-index:var(--layer-skip-link) }
-.skip-link:focus { top:12px }
 .app-status {
   display:flex; align-items:center; overflow:auto;
   padding:calc(var(--space-6) + env(safe-area-inset-top)) calc(var(--space-6) + env(safe-area-inset-right))
@@ -288,7 +243,7 @@ a { color:inherit; text-underline-offset:3px }
 .landing-shot {
   --demo-list-width:240px;
   position:relative; display:flex; height:420px; overflow:hidden;
-  background:var(--paper); border-radius:var(--panel-radius); box-shadow:0 0 0 2px var(--accent)
+  background:var(--panel-fill); border-radius:var(--radius-panel); box-shadow:var(--panel-shadow)
 }
 /* The desktop board's sidebar: the categories from the top, each its icon and name, the open one on the selection
    colour, and Search and Settings at the bottom. On phones it keeps only the icons, as when it is collapsed. */
@@ -332,7 +287,7 @@ a { color:inherit; text-underline-offset:3px }
   display:grid; grid-template-columns:18px minmax(0,1fr); align-items:center; column-gap:var(--space-3);
   min-height:36px; padding-inline:var(--space-2); font-size:var(--text-md); text-align:start
 }
-.landing-demo-add { min-height:var(--control-md); margin:0; color:var(--highlight) }
+.landing-demo-add { min-height:var(--control-md); margin:0; color:var(--accent-text) }
 .landing-demo-add svg { width:18px; height:18px }
 .landing-demo-task { overflow:hidden; transition:background-color var(--duration-quick) ease }
 .landing-demo-task.pressing { background:var(--hover-highlight) }
@@ -455,7 +410,7 @@ a { color:inherit; text-underline-offset:3px }
    the middle. */
 @media (width > 2200px) { .signin-landing { --landing-zoom:1.25; zoom:var(--landing-zoom) } }
 @media (width > 2800px) { .signin-landing { --landing-zoom:1.5 } }
-.signin-form input:is([type="email"],[type="password"],[type="text"]) { min-height:46px; padding:var(--space-2-5) var(--space-3); border-radius:0; font-size:var(--text-lg) }
+.signin-form input:is([type="email"],[type="password"],[type="text"]) { min-height:46px; padding:var(--space-2-5) var(--space-3); border-radius:var(--radius-control); font-size:var(--text-lg) }
 @media(forced-colors:none) {
   dialog .signin-fields { --signin-autofill-background:var(--panel) }
   /* The browser's autofill background takes precedence over background-color. */
@@ -501,7 +456,7 @@ a { color:inherit; text-underline-offset:3px }
 }
 .mouse-hover .credential-forgot:hover { color:var(--ink) }
 .delete-account-export { display:inline; padding:0; color:var(--accent-text); text-decoration:underline; text-underline-offset:3px }
-.icon-button { width:var(--control-md); min-width:var(--control-md); height:var(--control-md); border-radius:0; color:var(--muted) }
+.icon-button { width:var(--control-md); min-width:var(--control-md); height:var(--control-md); border-radius:var(--radius-control); color:var(--muted) }
 .mouse-hover .icon-button:hover:where(:enabled:not([aria-disabled="true"])),
 .mouse-hover [data-action="search.clear-recent"]:enabled:hover {
   color:var(--ink)
@@ -542,7 +497,7 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .sync-change legend { max-width:100%; padding:0; margin-bottom:var(--space-1-5); overflow-wrap:anywhere; font-weight:600 }
 .sync-change legend small { font-weight:400; color:var(--muted) }
 .sync-change-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-2) }
-.sync-change-options label { display:grid; align-content:start; gap:var(--space-1-5); padding:var(--space-2); border:1px solid var(--line); border-radius:0; cursor:pointer }
+.sync-change-options label { display:grid; align-content:start; gap:var(--space-1-5); padding:var(--space-2); border:1px solid var(--line); border-radius:var(--radius-control); cursor:pointer }
 .sync-change-options label:has(:checked) { border-color:var(--accent-text); background:var(--accent-tint) }
 .sync-change :is([type="radio"],textarea) { margin:0 }
 .sync-change-value { max-height:8em; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--muted) }
@@ -574,3 +529,4 @@ main { height:100%; min-width:0; display:flex; flex-direction:column; overflow:h
 .sync-recoveries { display:grid; gap:var(--space-2) }
 .sync-recoveries h3,.sync-recoveries .dialog-description { margin:0 }
 .sync-recoveries h3 { font-size:var(--text-lg) }
+

@@ -12,6 +12,7 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.os.Build;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.util.TypedValue;
@@ -43,7 +44,7 @@ final class UiStyle {
 
     // Shared motion curves matching packages/board/src/motion.js and tokens-themes.css.
     static final Interpolator EASE = new PathInterpolator(.2f, .8f, .2f, 1f);
-    static final Interpolator SHEET_EXIT = new PathInterpolator(.3f, 0f, 1f, 1f);
+    static final Interpolator SHEET_EXIT = new PathInterpolator(.4f, 0f, 1f, 1f);
 
     static final class Fonts {
         final Typeface regular;
@@ -68,14 +69,51 @@ final class UiStyle {
 
     /** Sharp 0dp rectangle with solid fill and optional border. */
     static GradientDrawable sharpBox(int fillColor, int strokeColor, int strokePx) {
+        return surfaceBox(fillColor, 0, strokeColor, strokePx, 0f);
+    }
+
+    /**
+     * Theme-aware surface drawable supporting optional rounded corners and optional vertical gradient fills
+     * (`gradientEndColor != 0`). Zero extra allocations beyond Android's native {@link GradientDrawable}.
+     */
+    static GradientDrawable surfaceBox(
+            int fillColor, int gradientEndColor, int strokeColor, int strokePx, float radiusPx) {
         GradientDrawable d = new GradientDrawable();
         d.setShape(GradientDrawable.RECTANGLE);
-        d.setCornerRadius(0f);
-        d.setColor(fillColor);
+        d.setCornerRadius(radiusPx);
+        if (gradientEndColor != 0) {
+            d.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
+            d.setColors(new int[]{fillColor, gradientEndColor});
+        } else {
+            d.setColor(fillColor);
+        }
         if (strokePx > 0) {
             d.setStroke(strokePx, strokeColor);
         }
         return d;
+    }
+
+    static GradientDrawable panelBox(Context ctx, ThemePalette p) {
+        ThemePalette.Surface s = p.surfaceStyle;
+        return surfaceBox(p.background, s.paperGradientEnd, p.accent,
+                s.panelBorderDp > 0f ? dp(ctx, s.panelBorderDp) : 0, dp(ctx, s.radiusPanelDp));
+    }
+
+    static GradientDrawable cardBox(Context ctx, ThemePalette p) {
+        ThemePalette.Surface s = p.surfaceStyle;
+        return surfaceBox(p.surface, s.surfaceGradientEnd, 0, 0, dp(ctx, s.radiusCardDp));
+    }
+
+    static GradientDrawable controlBox(Context ctx, ThemePalette p, int fillColor, int strokeColor, float strokeDp) {
+        return surfaceBox(fillColor, 0, strokeColor,
+                strokeDp > 0f ? dp(ctx, strokeDp) : 0, dp(ctx, p.surfaceStyle.radiusControlDp));
+    }
+
+    /** Progressive window blur for floating panels/dialogs on API 31+; silent no-op on Omarchy themes and API < 31. */
+    static void applyWindowBlur(Window w, Context ctx, ThemePalette p) {
+        if (w == null || p.surfaceStyle.blurRadiusDp <= 0f || Build.VERSION.SDK_INT < 31) return;
+        w.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+        w.setBackgroundBlurRadius(dp(ctx, p.surfaceStyle.blurRadiusDp));
     }
 
     /** `.primary-button`: 1dp solid --accent, --accent-tint fill, --ink 13sp bold, 0dp corners. */
@@ -148,13 +186,17 @@ final class UiStyle {
         final Dialog dialog;
         final LinearLayout root;
         private final Context ctx;
+        private final ThemePalette palette;
 
         CompactDialog(Context ctx, ThemePalette p) {
             this.ctx = ctx;
+            this.palette = p;
             this.dialog = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
             this.root = new LinearLayout(ctx);
             root.setOrientation(LinearLayout.VERTICAL);
-            root.setBackground(sharpBox(p.background, p.accent, dp(ctx, 2)));
+            root.setBackground(panelBox(ctx, p));
+            root.setElevation(dp(ctx, p.surfaceStyle.panelElevationDp));
+            if (p.surfaceStyle.radiusPanelDp > 0f) root.setClipToOutline(true);
         }
 
         void prepare(int maxWidthDp, int marginDp) {
@@ -170,6 +212,7 @@ final class UiStyle {
                 w.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
                 w.setBackgroundDrawable(new ColorDrawable(0x00000000));
                 w.setDimAmount(0.44f);
+                applyWindowBlur(w, ctx, palette);
                 if (softInputMode != 0) w.setSoftInputMode(softInputMode);
             }
             dialogIn(dialog, root);
@@ -190,20 +233,20 @@ final class UiStyle {
         btn.setTypeface(fonts.bold);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         btn.setTextColor(p.foreground);
-        btn.setBackground(sharpBox(p.accentTint, p.accent, dp(ctx, 1)));
+        btn.setBackground(controlBox(ctx, p, p.accentTint, p.accent, 1f));
         btn.setPadding(dp(ctx, 20), dp(ctx, 8), dp(ctx, 20), dp(ctx, 8));
         btn.setMinimumHeight(dp(ctx, 40));
         btn.setStateListAnimator(null);
         btn.setElevation(0f);
     }
 
-    /** Solid filled primary CTA (`--primary-fill` / `--primary-ink`). */
+    /** Solid filled primary CTA (`--primary-bg` / `--primary-ink`). */
     static void styleFilledCtaButton(Button btn, Context ctx, ThemePalette p, Fonts fonts) {
         btn.setAllCaps(false);
         btn.setTypeface(fonts.bold);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         btn.setTextColor(p.primaryInk);
-        btn.setBackground(sharpBox(p.primaryFill, p.primaryFill, dp(ctx, 1)));
+        btn.setBackground(controlBox(ctx, p, p.primaryFill, p.primaryFill, 1f));
         btn.setPadding(dp(ctx, 20), dp(ctx, 8), dp(ctx, 20), dp(ctx, 8));
         btn.setMinimumHeight(dp(ctx, 44));
         btn.setStateListAnimator(null);
@@ -216,7 +259,7 @@ final class UiStyle {
         btn.setTypeface(fonts.regular);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         btn.setTextColor(p.muted);
-        btn.setBackground(sharpBox(0x00000000, p.line, dp(ctx, 1)));
+        btn.setBackground(controlBox(ctx, p, 0x00000000, p.line, 1f));
         btn.setPadding(dp(ctx, 20), dp(ctx, 8), dp(ctx, 20), dp(ctx, 8));
         btn.setMinimumHeight(dp(ctx, 40));
         btn.setStateListAnimator(null);
@@ -229,7 +272,7 @@ final class UiStyle {
         btn.setTypeface(fonts.regular);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         btn.setTextColor(p.background);
-        btn.setBackground(sharpBox(p.danger, p.danger, 0));
+        btn.setBackground(controlBox(ctx, p, p.danger, p.danger, 0f));
         btn.setPadding(dp(ctx, 20), dp(ctx, 8), dp(ctx, 20), dp(ctx, 8));
         btn.setMinimumHeight(dp(ctx, 40));
         btn.setStateListAnimator(null);
@@ -808,7 +851,7 @@ final class UiStyle {
     static void markFieldInvalid(EditText et, ThemePalette p, boolean invalid) {
         if (invalid == Boolean.TRUE.equals(et.getTag())) return;
         et.setTag(invalid);
-        et.setBackground(sharpBox(0, invalid ? p.danger : p.fieldLine, dp(et.getContext(), invalid ? 2 : 1)));
+        et.setBackground(controlBox(et.getContext(), p, 0, invalid ? p.danger : p.fieldLine, invalid ? 2f : 1f));
     }
 
     static void clearInvalidOnEdit(EditText et, ThemePalette p) {
@@ -1057,7 +1100,7 @@ final class UiStyle {
         et.setSingleLine(true);
         et.setInputType(inputType);
         et.setTypeface(fonts.regular);
-        et.setBackground(sharpBox(p.surface, p.fieldLine, dp(ctx, 1)));
+        et.setBackground(controlBox(ctx, p, p.surface, p.fieldLine, 1f));
         et.setPadding(dp(ctx, 12), 0, dp(ctx, 12), 0);
         return et;
     }
@@ -1212,8 +1255,9 @@ final class UiStyle {
         Window window = dialog.getWindow();
         if (window != null) {
             Context ctx = dialog.getContext();
-            window.setBackgroundDrawable(sharpBox(palette.background, palette.accent, dp(ctx, 2)));
-            window.setElevation(0f);
+            window.setBackgroundDrawable(panelBox(ctx, palette));
+            window.setElevation(dp(ctx, palette.surfaceStyle.panelElevationDp));
+            applyWindowBlur(window, ctx, palette);
             View decor = window.getDecorView();
             if (decor != null && fonts != null) {
                 applyFontTree(decor, fonts.regular, palette);

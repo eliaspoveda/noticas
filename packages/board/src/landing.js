@@ -127,7 +127,7 @@ export const androidLandingHTML = () => {
     <p>${before}<em>${highlight}</em>${after.replace('\n', ' ')}</p>
   </div>
   <div class="android-landing-actions">
-    <button type="button" class="primary-button" data-landing="create">${t.createAccount}</button>
+    <button type="button" class="primary-button is-solid" data-landing="create">${t.createAccount}</button>
     <button type="button" class="secondary-button" data-landing="sign-in">${t.signIn}</button>
   </div>
 </div>`;

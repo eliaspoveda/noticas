@@ -174,15 +174,17 @@ export const copy = {
   timeFormatSaveFailed: 'This choice could not be saved. It applies until you close or reload Noticas.',
   listWidth: 'List width', listWidths: { small: 'Standard', normal: 'Wide' },
   listWidthSaveFailed: 'This choice could not be saved. It applies until you close or reload Noticas.',
+  // @generated:theme-labels:start
   colorThemes: {
-    'catppuccin-latte': 'Catppuccin Latte', 'rose-pine': 'Rose Pine', 'flexoki-light': 'Flexoki Light',
-    'tokyo-night': 'Tokyo Night', kanagawa: 'Kanagawa', gruvbox: 'Gruvbox',
-    lupine: 'Lupine', white: 'White', 'anduril-bluechip': 'Anduril Bluechip', catppuccin: 'Catppuccin',
-    ethereal: 'Ethereal', everforest: 'Everforest', hackerman: 'Hackerman', 'jade-horse': 'Jade Horse',
-    'last-horizon': 'Last Horizon', lumon: 'Lumon', 'matte-black': 'Matte Black', miasma: 'Miasma', nord: 'Nord',
+    'catppuccin-latte': 'Catppuccin Latte', 'rose-pine': 'Rose Pine', 'flexoki-light': 'Flexoki Light', lupine: 'Lupine',
+    white: 'White', 'miri-rosa': 'Rosa Miri', 'tokyo-night': 'Tokyo Night', gruvbox: 'Gruvbox',
+    kanagawa: 'Kanagawa', 'anduril-bluechip': 'Anduril Bluechip', catppuccin: 'Catppuccin', ethereal: 'Ethereal',
+    everforest: 'Everforest', hackerman: 'Hackerman', 'jade-horse': 'Jade Horse', 'last-horizon': 'Last Horizon',
+    lumon: 'Lumon', 'matte-black': 'Matte Black', miasma: 'Miasma', nord: 'Nord',
     'retro-82': 'Retro 82', ristretto: 'Ristretto', solitude: 'Solitude', starship: 'Starship',
-    vantablack: 'Vantablack', 'miri-rosa': 'Rosa Miri',
+    vantablack: 'Vantablack',
   },
+  // @generated:theme-labels:end
   themeSaveFailed: 'The theme could not be saved. It applies until you close or reload Noticas.',
   sounds: 'Sound effects',
   soundsOn: 'Sound effects on.', soundsOff: 'Sound effects off.',

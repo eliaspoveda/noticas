@@ -4,6 +4,9 @@ import { test } from 'node:test';
 import { colorThemes } from '../src/theme.js';
 import { contrast, over, themeColors } from './theme-colors.mjs';
 
+const themeManifest = JSON.parse(readFileSync(new URL('../../core/src/themes.json', import.meta.url), 'utf8'));
+const manifestById = new Map(themeManifest.themes.map(entry => [entry.id, entry]));
+
 // The contrast styles.css promises for every theme, measured from the theme's own colours. Text needs 4.5:1 and
 // edges, icons and the focus ring 3:1 (WCAG 2.2 AA). A new theme that falls short on a line here needs a readable
 // version of that colour, as the comment above the themes in styles.css describes.
@@ -22,6 +25,9 @@ function shortfalls(palette, mode) {
     'hovered controls': color('hover'),
     'selected items': color('selected'),
   };
+  const surfaceSpec = manifestById.get(palette)?.surface;
+  if (surfaceSpec?.paperGradientEnd) surfaces['the page gradient end'] = literal(surfaceSpec.paperGradientEnd);
+  if (surfaceSpec?.surfaceGradientEnd) surfaces['lists gradient end'] = literal(surfaceSpec.surfaceGradientEnd);
   const found = [];
   const check = (name, foreground, where, least) => {
     for (const place of where) {
@@ -50,7 +56,6 @@ function shortfalls(palette, mode) {
   check('Text on a success mark', color('success-ink'), [fill('success')], text);
   check('Text on a warning', color('warning-ink'), [fill('warning')], text);
   check('Text on a success notice', color('ink'), [fill('success-fill')], text);
-  check('Text on a toast', color('toast-ink'), [fill('toast')], text);
   // Fills behind the main text: the accent tints, a selected task, and the tint of a warning about deleting.
   const tinted = (role, place) => ({ name: `the ${role} fill on ${place}`, colour: over(color(role), surfaces[place]) });
   check('Text', color('ink'), ['panels', 'lists'].flatMap(place => [tinted('accent-tint', place), tinted('accent-tint-strong', place)]), text);

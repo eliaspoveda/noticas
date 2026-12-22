@@ -2,42 +2,42 @@
    Each file covers one script, and the browser only downloads the ones a page uses. */
 @font-face {
   font-family:"JetBrains Mono";
-  src:url("./jetbrains-mono-cyrillic-ext-wght-normal.woff2") format("woff2");
+  src:url("../jetbrains-mono-cyrillic-ext-wght-normal.woff2") format("woff2");
   font-weight:100 800;
   font-display:swap;
   unicode-range:U+0460-052F,U+1C80-1C8A,U+20B4,U+2DE0-2DFF,U+A640-A69F,U+FE2E-FE2F
 }
 @font-face {
   font-family:"JetBrains Mono";
-  src:url("./jetbrains-mono-cyrillic-wght-normal.woff2") format("woff2");
+  src:url("../jetbrains-mono-cyrillic-wght-normal.woff2") format("woff2");
   font-weight:100 800;
   font-display:swap;
   unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116
 }
 @font-face {
   font-family:"JetBrains Mono";
-  src:url("./jetbrains-mono-greek-wght-normal.woff2") format("woff2");
+  src:url("../jetbrains-mono-greek-wght-normal.woff2") format("woff2");
   font-weight:100 800;
   font-display:swap;
   unicode-range:U+0370-0377,U+037A-037F,U+0384-038A,U+038C,U+038E-03A1,U+03A3-03FF
 }
 @font-face {
   font-family:"JetBrains Mono";
-  src:url("./jetbrains-mono-vietnamese-wght-normal.woff2") format("woff2");
+  src:url("../jetbrains-mono-vietnamese-wght-normal.woff2") format("woff2");
   font-weight:100 800;
   font-display:swap;
   unicode-range:U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB
 }
 @font-face {
   font-family:"JetBrains Mono";
-  src:url("./jetbrains-mono-latin-ext-wght-normal.woff2") format("woff2");
+  src:url("../jetbrains-mono-latin-ext-wght-normal.woff2") format("woff2");
   font-weight:100 800;
   font-display:swap;
   unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF
 }
 @font-face {
   font-family:"JetBrains Mono";
-  src:url("./jetbrains-mono-latin-wght-normal.woff2") format("woff2");
+  src:url("../jetbrains-mono-latin-wght-normal.woff2") format("woff2");
   font-weight:100 800;
   font-display:swap;
   unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD
@@ -66,7 +66,6 @@
   --layer-toast:40; --layer-tooltip:41; --layer-drag:100; --layer-menu:102; --layer-skip-link:1000;
   --backdrop-dim:rgb(0 0 0 / 44%);
   --font:"JetBrains Mono",ui-monospace,"Cascadia Mono","SF Mono",Menlo,Consolas,"Liberation Mono","Droid Sans Mono",monospace,"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji";
-  --panel-radius:0;
   --hover-highlight-transition:var(--duration-quick) ease;
   --scrollbar-thumb-size:3px;
   /* Easing: what arrives settles into place, what leaves speeds away, and what moves between two places eases at both
@@ -74,9 +73,7 @@
   --ease:cubic-bezier(.2,.8,.2,1); --ease-exit:cubic-bezier(.4,0,1,1); --ease-move:cubic-bezier(.4,0,.2,1);
   --board-gutter:18px;
   --board-bottom-inset:var(--space-3);
-  --safe-area-bottom:var(--android-bottom-inset,env(safe-area-inset-bottom));
-  --board-surface-radius:0px;
-  --category-tab-min-height:32px;
+  --safe-area-bottom:env(safe-area-inset-bottom);
   --toolbar-highlight-size:36px;
   --list-inset:var(--space-2);
   --list-scrollbar-width:10px;
@@ -87,7 +84,7 @@
   font-family:var(--font);
   font-size:var(--text-md);
   color:var(--ink);
-  background:var(--paper);
+  background:var(--paper-fill);
   /* Every scrollbar takes the theme's faint thumb colour. Their size stays the browser's own, so they remain easy to grab. */
   scrollbar-color:var(--scroll-thumb) transparent
 }
@@ -105,7 +102,6 @@
   /* A softer fill for a list's chrome cards (Add and Completed), so active tasks and notes lead. */
   --surface-quiet:color-mix(in srgb,var(--surface) 45%,var(--paper));
   --hover:var(--theme-lighter-background);
-  --control-hover:var(--theme-selection);
   --panel-line:var(--theme-selection);
   --selected:var(--theme-selection);
   --line:var(--theme-muted);
@@ -139,20 +135,23 @@
   --quiet-text:color-mix(in srgb,var(--subtle) 70%,var(--quiet-icon));
   --hover-highlight:color-mix(in srgb,var(--theme-foreground) 10%,transparent);
   --hover-highlight-solid:color-mix(in srgb,var(--theme-foreground) 10%,var(--surface));
-  /* Themes set readable versions only where they need them; resetting them here keeps a previewed theme from
-     inheriting the shown theme's. */
+  /* Themes set readable versions and optional shape/surface overrides only where they need them; resetting them here
+     keeps a previewed theme from inheriting the shown theme's. */
   --theme-accent-text:initial; --theme-red-text:initial; --theme-green-text:initial; --theme-detail-strength:initial;
   --theme-muted-strength:initial; --theme-subtle-strength:initial; --theme-quiet-strength:initial; --theme-yellow-text:initial;
+  --theme-radius-control:initial; --theme-radius-card:initial; --theme-radius-panel:initial;
+  --theme-radius-chip:initial; --theme-radius-check:initial;
+  --theme-paper-fill:initial; --theme-surface-fill:initial; --theme-panel-fill:initial;
+  --theme-chrome-fill:initial; --theme-primary-bg:initial;
+  --theme-card-border:initial; --theme-card-shadow:initial; --theme-panel-shadow:initial;
+  --theme-popover-shadow:initial; --theme-panel-backdrop-filter:initial; --theme-chrome-backdrop-filter:initial;
   --accent:var(--theme-accent);
   /* Accent, red and green as text or behind text; frames, rings and swatch lines keep the theme's own colours. */
   --accent-text:var(--theme-accent-text,var(--theme-accent));
   --red-text:var(--theme-red-text,var(--theme-red));
   --green-text:var(--theme-green-text,var(--theme-green));
-  /* What should stand out from the tasks, such as Add. */
-  --highlight:var(--accent-text);
   --primary-ink:var(--theme-background);
   --danger:var(--red-text);
-  --task-title-error:var(--red-text);
   --danger-ink:var(--theme-background);
   --success:var(--green-text);
   --success-ink:var(--theme-background);
@@ -172,8 +171,24 @@
   --warning:var(--panel);
   --warning-accent:var(--theme-yellow);
   --warning-ink:var(--theme-foreground);
-  /* What is built from the roles above sits here with them, so it follows a theme scoped to an element too. */
-  --panel-shadow:0 0 0 2px var(--accent);
+  /* Shape, paint, elevation and progressive blur roles. All default to Omarchy's sharp, solid, accent-framed look so
+     existing palettes inherit them automatically, while future themes can override any role via --theme-*.
+     Keep solid --paper/--surface/--panel separate from --*-fill so color-mix() and WCAG contrast tests stay exact. */
+  --radius-control:var(--theme-radius-control,0px);
+  --radius-card:var(--theme-radius-card,0px);
+  --radius-panel:var(--theme-radius-panel,0px);
+  --radius-chip:var(--theme-radius-chip,0px);
+  --radius-check:var(--theme-radius-check,0px);
+  --paper-fill:var(--theme-paper-fill,var(--paper));
+  --surface-fill:var(--theme-surface-fill,var(--surface));
+  --panel-fill:var(--theme-panel-fill,var(--panel));
+  --chrome-fill:var(--theme-chrome-fill,var(--paper));
+  --card-border:var(--theme-card-border,none);
+  --card-shadow:var(--theme-card-shadow,none);
+  --panel-shadow:var(--theme-panel-shadow,0 0 0 2px var(--accent));
+  --popover-shadow:var(--theme-popover-shadow,var(--panel-shadow));
+  --panel-backdrop-filter:var(--theme-panel-backdrop-filter,none);
+  --chrome-backdrop-filter:var(--theme-chrome-backdrop-filter,none);
   /* The accent deepened toward the text, so the ring keeps 3:1 over lists and highlighted rows; Rosé Pine's pale teal
      falls short on its own. */
   --focus:color-mix(in srgb,var(--accent) 70%,var(--ink));
@@ -182,31 +197,36 @@
   --search-target-cue-fill:color-mix(in srgb,var(--search-match-fill) 28%,transparent);
   --sync-change-cue-fill:color-mix(in srgb,var(--accent) 22%,transparent);
   --primary-fill:var(--accent-text);
-  --primary-fill-pressed:color-mix(in srgb,var(--primary-fill) 86%,var(--ink));
-  --toast:var(--panel);
-  --toast-ink:var(--ink);
-  --toast-control:var(--muted)
+  --primary-bg:var(--theme-primary-bg,var(--primary-fill));
+  --primary-fill-pressed:color-mix(in srgb,var(--primary-fill) 86%,var(--ink))
+}
+@media (prefers-reduced-transparency:reduce) {
+  :root,[data-palette] {
+    --panel-fill:var(--panel);
+    --chrome-fill:var(--paper);
+    --panel-backdrop-filter:none;
+    --chrome-backdrop-filter:none
+  }
 }
 /* Until the saved theme loads, the defaults' background and text follow the system. */
 :root:not([data-palette]) {
   --theme-background:light-dark(#eff1f5,#1a1b26);
   --theme-foreground:light-dark(#4c4f69,#a9b1d6)
 }
+/* @generated:themes:start */
 [data-palette="catppuccin-latte"] {
   --theme-accent:#1e66f5; --theme-selection:#ccd0da; --theme-muted:#acb0be;
   --theme-background:#eff1f5; --theme-dark-background:#e3e4e8; --theme-lighter-background:#dce0e8;
   --theme-foreground:#4c4f69;
   --theme-red:#d20f39; --theme-yellow:#df8e1d; --theme-green:#40a02b;
-  --theme-accent-text:#024edc; --theme-red-text:#b90a31; --theme-green-text:#1b6a03;
-  --theme-detail-strength:93%; --theme-muted-strength:93%; --theme-subtle-strength:87%; --theme-quiet-strength:69%
+  --theme-accent-text:#024edc; --theme-red-text:#b90a31; --theme-green-text:#1b6a03; --theme-detail-strength:93%; --theme-muted-strength:93%; --theme-subtle-strength:87%; --theme-quiet-strength:69%
 }
 [data-palette="rose-pine"] {
   --theme-accent:#56949f; --theme-selection:#dfdad9; --theme-muted:#cecacd;
   --theme-background:#faf4ed; --theme-dark-background:#ede7e1; --theme-lighter-background:#f2e9e1;
   --theme-foreground:#575279;
   --theme-red:#b4637a; --theme-yellow:#ea9d34; --theme-green:#286983;
-  --theme-accent-text:#286772; --theme-red-text:#93465d; --theme-green-text:#256680;
-  --theme-detail-strength:95%; --theme-muted-strength:95%; --theme-subtle-strength:89%; --theme-quiet-strength:71%
+  --theme-accent-text:#286772; --theme-red-text:#93465d; --theme-green-text:#256680; --theme-detail-strength:95%; --theme-muted-strength:95%; --theme-subtle-strength:89%; --theme-quiet-strength:71%
 }
 [data-palette="flexoki-light"] {
   --theme-accent:#205ea6; --theme-selection:#cecdc3; --theme-muted:#b7b5ac;
@@ -214,6 +234,27 @@
   --theme-foreground:#100f0f;
   --theme-red:#d14d41; --theme-yellow:#d0a215; --theme-green:#879a39;
   --theme-red-text:#b02d25; --theme-green-text:#566506; --theme-quiet-strength:49%
+}
+[data-palette="lupine"] {
+  --theme-accent:#3264eb; --theme-selection:#d0d0d0; --theme-muted:#9e9e9e;
+  --theme-background:#fafafa; --theme-dark-background:#ececec; --theme-lighter-background:#f5f5f5;
+  --theme-foreground:#212121;
+  --theme-red:#c900c4; --theme-yellow:#026fde; --theme-green:#4a2fd0;
+  --theme-accent-text:#164ee5; --theme-red-text:#b6202d; --theme-yellow-text:#fafafa; --theme-detail-strength:72%; --theme-quiet-strength:53%
+}
+[data-palette="white"] {
+  --theme-accent:#6e6e6e; --theme-selection:#c0c0c0; --theme-muted:#808080;
+  --theme-background:#ffffff; --theme-dark-background:#f5f5f5; --theme-lighter-background:#c0c0c0;
+  --theme-foreground:#000000;
+  --theme-red:#2a2a2a; --theme-yellow:#4a4a4a; --theme-green:#3a3a3a;
+  --theme-accent-text:#616161; --theme-red-text:#ba212e; --theme-yellow-text:#ffffff; --theme-quiet-strength:45%
+}
+[data-palette="miri-rosa"] {
+  --theme-accent:#ec4d8f; --theme-selection:#f6cadb; --theme-muted:#e4b3c7;
+  --theme-background:#fff5f9; --theme-dark-background:#fde8f0; --theme-lighter-background:#f9dbe7;
+  --theme-foreground:#5b2c4a;
+  --theme-red:#dd4a2f; --theme-yellow:#f7bd4f; --theme-green:#3aa888;
+  --theme-accent-text:#ba1459; --theme-red-text:#b0331d; --theme-green-text:#256b57; --theme-detail-strength:80%; --theme-quiet-strength:59%
 }
 [data-palette="tokyo-night"] {
   --theme-accent:#7aa2f7; --theme-selection:#292e42; --theme-muted:#414868;
@@ -229,28 +270,12 @@
   --theme-red:#ea6962; --theme-yellow:#d8a657; --theme-green:#a9b665;
   --theme-red-text:#ef6e66; --theme-detail-strength:72%
 }
-/* Omarchy's Kanagawa uses the text colour as its accent. */
 [data-palette="kanagawa"] {
   --theme-accent:#dcd7ba; --theme-selection:#363646; --theme-muted:#54546d;
   --theme-background:#1f1f28; --theme-dark-background:#17171e; --theme-lighter-background:#223249;
   --theme-foreground:#dcd7ba;
   --theme-red:#c34043; --theme-yellow:#c0a36e; --theme-green:#76946a;
   --theme-red-text:#ed6766; --theme-green-text:#83a277; --theme-quiet-strength:42%
-}
-[data-palette="lupine"] {
-  --theme-accent:#3264eb; --theme-selection:#d0d0d0; --theme-muted:#9e9e9e;
-  --theme-background:#fafafa; --theme-dark-background:#ececec; --theme-lighter-background:#f5f5f5;
-  --theme-foreground:#212121;
-  --theme-red:#c900c4; --theme-yellow:#026fde; --theme-green:#4a2fd0;
-  --theme-accent-text:#164ee5; --theme-red-text:#b6202d; --theme-yellow-text:#fafafa; --theme-detail-strength:72%;
-  --theme-quiet-strength:53%
-}
-[data-palette="white"] {
-  --theme-accent:#6e6e6e; --theme-selection:#c0c0c0; --theme-muted:#808080;
-  --theme-background:#ffffff; --theme-dark-background:#f5f5f5; --theme-lighter-background:#c0c0c0;
-  --theme-foreground:#000000;
-  --theme-red:#2a2a2a; --theme-yellow:#4a4a4a; --theme-green:#3a3a3a;
-  --theme-accent-text:#616161; --theme-red-text:#ba212e; --theme-yellow-text:#ffffff; --theme-quiet-strength:45%
 }
 [data-palette="anduril-bluechip"] {
   --theme-accent:#3d7bff; --theme-selection:#12254d; --theme-muted:#4d4f52;
@@ -320,8 +345,7 @@
   --theme-background:#222222; --theme-dark-background:#191919; --theme-lighter-background:#2c2c2c;
   --theme-foreground:#c2c2b0;
   --theme-red:#685742; --theme-yellow:#b36d43; --theme-green:#5f875f;
-  --theme-accent-text:#8b9757; --theme-red-text:#e56974; --theme-green-text:#719b71; --theme-yellow-text:#000000;
-  --theme-quiet-strength:47%
+  --theme-accent-text:#8b9757; --theme-red-text:#e56974; --theme-green-text:#719b71; --theme-yellow-text:#000000; --theme-quiet-strength:47%
 }
 [data-palette="nord"] {
   --theme-accent:#81a1c1; --theme-selection:#434c5e; --theme-muted:#4c566a;
@@ -365,16 +389,7 @@
   --theme-red:#a4a4a4; --theme-yellow:#cecece; --theme-green:#b6b6b6;
   --theme-red-text:#e25c68; --theme-quiet-strength:37%
 }
-/* Rosa Miri is Noticas's own theme, not one of Omarchy's: blush pinks under plum text, with a rose accent. Its red
-   leans to orange so Delete stands apart from the accent. */
-[data-palette="miri-rosa"] {
-  --theme-accent:#ec4d8f; --theme-selection:#f6cadb; --theme-muted:#e4b3c7;
-  --theme-background:#fff5f9; --theme-dark-background:#fde8f0; --theme-lighter-background:#f9dbe7;
-  --theme-foreground:#5b2c4a;
-  --theme-red:#dd4a2f; --theme-yellow:#f7bd4f; --theme-green:#3aa888;
-  --theme-accent-text:#ba1459; --theme-red-text:#b0331d; --theme-green-text:#256b57; --theme-detail-strength:80%;
-  --theme-quiet-strength:59%
-}
+/* @generated:themes:end */
 :root[data-theme="light"] { color-scheme:light }
 :root[data-theme="dark"] { color-scheme:dark }
 .theme-revealing::view-transition { pointer-events:none }

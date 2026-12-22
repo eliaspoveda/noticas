@@ -34,6 +34,7 @@ final class TaskCheckboxView extends View {
     private boolean subtask;
     private boolean checked;
     private int inkColor;
+    private float cornerRadius;
     private ValueAnimator animator;
     // -1 when still; otherwise ms into the motion, which starts after its delay (negative while waiting).
     private float elapsed = -1f;
@@ -72,6 +73,7 @@ final class TaskCheckboxView extends View {
     void bind(boolean isChecked, ThemePalette palette, boolean isReadOnly, boolean haptics) {
         this.checked = isChecked;
         inkColor = palette.foreground;
+        cornerRadius = palette.surfaceStyle.radiusCheckDp * density;
         borderPaint.setColor(inkColor);
         checkPaint.setColor(palette.accent);
         ripplePaint.setColor(palette.foreground);
@@ -192,7 +194,11 @@ final class TaskCheckboxView extends View {
         canvas.scale(scale, scale, cx, cy);
         if (ringAlpha > 0f) {
             borderPaint.setAlpha(Math.round(255 * ringAlpha));
-            canvas.drawRect(cx - half, cy - half, cx + half, cy + half, borderPaint);
+            if (cornerRadius > 0f) {
+                canvas.drawRoundRect(cx - half, cy - half, cx + half, cy + half, cornerRadius, cornerRadius, borderPaint);
+            } else {
+                canvas.drawRect(cx - half, cy - half, cx + half, cy + half, borderPaint);
+            }
         }
         if (tickProgress > 0f) {
             // The tick at its done size: M5 12 L9 16 L19 6 on a 24 grid drawn 25dp wide.
@@ -223,7 +229,11 @@ final class TaskCheckboxView extends View {
                 ripplePaint.setColor(inkColor);
                 ripplePaint.setAlpha(Math.round(255 * .55f * (1f - e)));
                 float rh = (half + density) * rs;
-                canvas.drawRect(cx - rh, cy - rh, cx + rh, cy + rh, ripplePaint);
+                if (cornerRadius > 0f) {
+                    canvas.drawRoundRect(cx - rh, cy - rh, cx + rh, cy + rh, cornerRadius * rs, cornerRadius * rs, ripplePaint);
+                } else {
+                    canvas.drawRect(cx - rh, cy - rh, cx + rh, cy + rh, ripplePaint);
+                }
             }
             // check-sparks: three square specks in a 32dp box, from 34ms over 360ms.
             float k = (elapsed - RELEASE) / 360f;

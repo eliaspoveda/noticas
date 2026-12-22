@@ -505,7 +505,7 @@ const signInFields = `
       action: `<button type="button" class="text-button credential-forgot" data-self-service="reset">${t.forgotPassword}</button>` })}
     <div class="signin-error danger-text" role="alert"></div>
   </div>`;
-const signInSubmit = `<button type="submit" class="primary-button">${t.signIn}</button>`;
+const signInSubmit = `<button type="submit" class="primary-button is-solid">${t.signIn}</button>`;
 const signInSwitch = `<p class="signin-switch">${t.newToNoticas}
   <button type="button" class="text-button" data-self-service="create">${t.createAccount}</button></p>`;
 const signInNotice = notice => notice ? `<p id="signin-notice" class="signin-hint" role="status">${e(notice)}</p>` : '';
@@ -677,7 +677,7 @@ function goTo(view, details) {
 const landingHTML = () => isAndroid ? androidLandingHTML() : `${landingHeaderHTML()}<div class="landing-layout"><div class="landing-copy">
       ${landingIntroHTML()}
       <div class="landing-actions">
-        <button type="button" class="primary-button" data-landing="create">${t.createAccount}${icon('chevron-right')}</button>
+        <button type="button" class="primary-button is-solid" data-landing="create">${t.createAccount}${icon('chevron-right')}</button>
         <button type="button" class="secondary-button" data-landing="sign-in">${t.signIn}</button>
       </div>
     </div>${landingDemoHTML()}</div>`;

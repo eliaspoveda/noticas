@@ -7,9 +7,10 @@ const loadCss = url => readFileSync(url, 'utf8')
 const css = loadCss(new URL('../src/styles.css', import.meta.url)).replace(/\/\*[\s\S]*?\*\//g, '');
 
 function declarations(selector) {
-  const start = css.indexOf(`\n${selector} {`);
-  if (start < 0) throw new Error(`styles.css has no "${selector}" rule`);
-  const body = css.slice(css.indexOf('{', start) + 1, css.indexOf('}', start));
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = css.match(new RegExp(`(?:^|\\n)\\s*${escaped}\\s*\\{([^}]*)\\}`));
+  if (!match) throw new Error(`styles.css has no "${selector}" rule`);
+  const body = match[1];
   const found = {};
   for (const declaration of body.split(';')) {
     const colon = declaration.indexOf(':');

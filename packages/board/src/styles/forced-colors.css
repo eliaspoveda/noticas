@@ -1,0 +1,51 @@
+/* Consolidated High Contrast / forced-colors overrides. */
+
+@media(forced-colors:active) {
+  :root { --search-target-cue-fill:transparent }
+  button,.list,dialog,.toast,.category-actions .search-panel { border:1px solid ButtonText }
+  .category-tab.drag-ghost { border:0 }
+  .settings-switch::before { border:1px solid ButtonText }
+  .settings-toggle input:checked+.settings-switch { border-color:Highlight }
+  .settings-toggle input:checked+.settings-switch::before { background:Highlight }
+  .task-check>span { color:ButtonText; forced-color-adjust:none }
+  .completed-toggle::before { border-left-color:ButtonText }
+  .category-tab-indicator { background:transparent; outline:1px solid Highlight }
+  .category-tab-content { --category-drop-background:Highlight }
+  .category-tab-content::after { forced-color-adjust:none }
+  :is(.category-tab,.category-archived-row):is(.list-drop-target,.list-drop-arrival) .category-tab-content {
+    forced-color-adjust:none; color:HighlightText
+  }
+  [data-action="search.open"]::after,.search-history-row::after {
+    forced-color-adjust:none; background:none; border:1px solid Highlight
+  }
+  .search-result mark {
+    forced-color-adjust:none; color:HighlightText; background:Highlight
+  }
+  .search-target-cue { forced-color-adjust:none; background:none; border:2px solid Highlight }
+  :root { --sync-change-cue-fill:transparent }
+  .sync-change-cue { forced-color-adjust:none; background:none; border:2px solid Highlight }
+  #sync-progress::before,.overdue-dot,.update-dot { forced-color-adjust:none; background:Highlight }
+  :where(:root:not(.pointer-focus)) .category-tab:focus-visible .category-tab-content {
+    outline-color:Highlight; outline-offset:2px
+  }
+  .list-tabs { mask-image:none }
+  .list-tab-indicator { forced-color-adjust:none; background:Highlight }
+  .category-drop-placeholder { outline:1px dashed CanvasText; outline-offset:-1px }
+  .reminder-dial-hand,.reminder-dial::after { forced-color-adjust:none; background:CanvasText }
+  .reminder-calendar button[aria-current="date"],.reminder-weekdays button[aria-pressed="true"],.reminder-clock .reminder-dial button[aria-checked="true"] {
+    forced-color-adjust:none; background:Highlight; color:HighlightText; box-shadow:none
+  }
+}
+
+@media (forced-colors:active) {
+  :root,[data-palette] {
+    --panel-fill:var(--panel);
+    --chrome-fill:var(--paper);
+    --panel-backdrop-filter:none;
+    --chrome-backdrop-filter:none
+  }
+  .primary-button.is-solid,
+  #category-manager:is([data-full-screen],.account-panel-dialog) .dialog-actions>.category-manager-add {
+    border-color:ButtonText
+  }
+}

@@ -6,7 +6,9 @@
    the page in the gaps beside it. A card of tasks starts as far below its top as a note's title does, and ends as
    far above its bottom. A task row hidden while its parent is dragged still counts as one of its card's tasks, so the
    card keeps its size around it and the list doesn't change height when the parent is put back. */
-.task-list:has(>:is([data-task]:not([hidden]),[data-held-task],.task-draft,.task-drop-child)) { background:var(--surface) }
+.task-list:has(>:is([data-task]:not([hidden]),[data-held-task],.task-draft,.task-drop-child)) {
+  background:var(--surface-fill); border:var(--card-border); border-radius:var(--radius-card); box-shadow:var(--card-shadow)
+}
 .task-list:has(>:not(.note,[hidden]):nth-child(1 of :not([hidden]))) { padding-block-start:var(--space-2) }
 .task-list:has(>:not(.note,[hidden]):nth-last-child(1 of :not([hidden]))) { padding-block-end:var(--space-2) }
 /* Tasks after a note start a card a gap below it, the gap being the note's. */
@@ -64,7 +66,7 @@
 .task-highlight,
 :where(button:not(.category-tab,.category-bar-tab),.completed-toggle,.search-history-row,.theme-option,.theme-card,.settings-toggle)::after {
   content:''; inset:0; position:absolute; z-index:-1; pointer-events:none;
-  border-radius:0; background:var(--hover-highlight); opacity:var(--hover-highlight-opacity,0);
+  border-radius:var(--radius-control); background:var(--hover-highlight); opacity:var(--hover-highlight-opacity,0);
   transition:opacity var(--hover-highlight-transition)
 }
 :is(.category-actions>[data-action="search"],.category-navigation>[data-action="settings"])::after,
@@ -114,7 +116,7 @@ body.category-manager-open #desktop-category-manage,
 :is(.task-list>.task:not(.note):not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])))::after { top:100% }
 /* Switch mouse hover highlights at once in both directions, so moving between rows never fades the new row in after the old one is gone. */
 :where(.mouse-hover) .task:not(.task-editing,.task-menu-open,.task-delete-held) .task-highlight { transition:none }
-.task-highlight,.task-drag-ghost { border-radius:0 }
+.task-highlight,.task-drag-ghost { border-radius:var(--radius-card) }
 :where(body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost)) :is(.task-highlight,.completed-toggle),
 :where(body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
   :is(.completed-toggle,.list-head>.task-add-button)::after {
@@ -343,9 +345,9 @@ body.category-manager-open #desktop-category-manage,
   --task-ring-size:var(--task-circle-size);
   --task-ring-stroke:1.9px;
   --task-ring-color:currentColor;
-  color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--task-ink));
+  color:color-mix(in srgb,var(--danger) var(--task-title-tint),var(--task-ink));
   /* A square box, drawn as an inset shadow so the tick can replace it when the task is done. */
-  width:var(--task-ring-size); height:var(--task-ring-size); border-radius:0; display:grid;
+  width:var(--task-ring-size); height:var(--task-ring-size); border-radius:var(--radius-check); display:grid;
   box-shadow:inset 0 0 0 var(--task-ring-stroke) var(--task-ring-color); scale:.84;
   place-content:center; pointer-events:none; transition:background-color var(--duration-fast),--task-ring-color var(--duration-fast)
 }
@@ -370,7 +372,7 @@ body.category-manager-open #desktop-category-manage,
   position:relative; animation:check-pop 380ms var(--cascade) var(--ease) both
 }
 .task-completing .task-check>span::after {
-  content:""; position:absolute; inset:-1px; border:1px solid currentColor; border-radius:0;
+  content:""; position:absolute; inset:-1px; border:1px solid currentColor; border-radius:var(--radius-check);
   animation:check-ripple 400ms calc(var(--check-release) + var(--cascade)) var(--ease) both
 }
 .task-completing .task-check>span::before {
@@ -701,11 +703,11 @@ body.category-manager-open #desktop-category-manage,
 @media (width <= 720px), ((pointer:coarse) and (height <= 540px)) { .task-subtask-prompt { display:none } }
 .task-field.is-editing { text-decoration:none }
 .inline-edit-error { display:block; margin-top:var(--space-2); color:var(--danger); font-size:var(--text-xs); line-height:1.5 }
-.task h3.task-field>textarea { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--ink)) }
-.task h3.task-field>textarea::placeholder { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--subtle)) }
+.task h3.task-field>textarea { color:color-mix(in srgb,var(--danger) var(--task-title-tint),var(--ink)) }
+.task h3.task-field>textarea::placeholder { color:color-mix(in srgb,var(--danger) var(--task-title-tint),var(--subtle)) }
 /* A note's title is optional, so its hint is as quiet as Add description under it rather than asking to be filled. */
-:is(.note-editing,.task-editing.is-note) h3.task-field>textarea::placeholder { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--quiet-icon)) }
-.task h3.task-field>.task-input-hint { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--muted)) }
+:is(.note-editing,.task-editing.is-note) h3.task-field>textarea::placeholder { color:color-mix(in srgb,var(--danger) var(--task-title-tint),var(--quiet-icon)) }
+.task h3.task-field>.task-input-hint { color:color-mix(in srgb,var(--danger) var(--task-title-tint),var(--muted)) }
 .task p.task-field>.task-inline-input::placeholder { color:var(--quiet-icon); opacity:1 }
 .task-text { font-family:var(--font) }
 .task h3 {
@@ -763,7 +765,8 @@ body.category-manager-open #desktop-category-manage,
 .popover-backdrop { position:fixed; inset:0; z-index:var(--layer-menu); touch-action:none }
 .popover-menu {
   position:fixed; z-index:calc(var(--layer-menu) + 1); width:max-content; max-width:calc(100vw - 16px); padding:var(--space-2) 0; background:var(--panel);
-  box-shadow:var(--panel-shadow); border-radius:var(--board-surface-radius);
+  box-shadow:var(--popover-shadow); border-radius:var(--radius-panel);
+  background:var(--panel-fill); backdrop-filter:var(--panel-backdrop-filter);
   overflow:auto; overscroll-behavior:contain
 }
 .popover-menu button {
@@ -820,528 +823,195 @@ body.category-manager-open #desktop-category-manage,
 .image-source-menu svg { flex:none; width:20px; height:20px }
 .menu-divider { height:1px; background:var(--panel-line); margin:var(--space-1) var(--space-4) }
 .danger-text { color:var(--danger) }
-dialog {
-  border:0; border-radius:0; padding:var(--space-6); width:min(480px,calc(100vw - 32px));
-  max-height:calc(100dvh - 32px); overflow:auto; background:var(--panel); color:var(--ink); box-shadow:var(--panel-shadow)
-}
-dialog[open]:not(.dialog-navigating) { animation:dialog-in var(--duration-medium) var(--ease) }
-/* Every dimmed dialog takes the same dim, so the board recedes the same way whatever opens over it. */
-dialog::backdrop { background:var(--backdrop-dim) }
-dialog h2 { font-weight:700; font-size:var(--text-xl); letter-spacing:0; margin:var(--space-2) 0 var(--space-6); line-height:1.25; overflow-wrap:anywhere }
-.field-label { display:flex; gap:var(--space-2); font-size:var(--text-md); font-weight:500; margin:var(--space-5) 0 var(--space-2) }
-input:not([type="checkbox"],[type="radio"]),textarea { width:100%; border:1px solid var(--field-line); border-radius:0; padding:var(--space-3); color:var(--ink); background:transparent; line-height:1.6; font-size:var(--text-md) }
-input::placeholder,textarea::placeholder { color:var(--subtle) }
-textarea { resize:vertical; min-height:66px; max-height:40dvh }
-.dialog-actions { display:flex; justify-content:flex-end; align-items:center; gap:var(--space-2); margin-top:var(--space-7) }
-.dialog-description { font-size:var(--text-md); line-height:1.6; color:var(--muted); overflow-wrap:anywhere }
-/* Clip without scrolling: focusing a field while the sheet is still off-screen would otherwise
-   scroll the dialog toward it and make the slide jump. */
-#task-screen { background:transparent; overflow:clip }
-:is(#task-screen,#note-screen)[open] { display:flex; flex-direction:column; animation:none }
-#task-screen::backdrop { background:transparent; pointer-events:none }
-.task-screen-surface { display:flex; flex:1; min-height:0; flex-direction:column; background:var(--paper) }
-@media(prefers-reduced-motion:no-preference) {
-  .task-screen-surface {
-    opacity:0; transition:opacity var(--duration-medium) ease-in
-  }
-  #task-screen[open]:not(.task-screen-closing) > .task-screen-surface {
-    opacity:1; transition-duration:var(--duration-fast); transition-timing-function:var(--ease)
-  }
-  @starting-style {
-    #task-screen[open]:not(.task-screen-closing) > .task-screen-surface { opacity:0 }
-  }
-}
-:root:not([data-platform="android"]) .task-screen-surface {
-  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
-}
-.task-screen-surface,.subtask-drag-ghost {
-  --task-screen-check-column:22px;
-  --task-screen-title-gap:var(--space-4);
-  --task-screen-indent:calc(var(--task-screen-check-column) + var(--task-screen-title-gap))
-}
-.task-screen-panel {
-  flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; scroll-padding-top:var(--space-14); scrollbar-width:thin;
-  padding:0 var(--space-5) var(--space-5); border-radius:0; background:var(--surface)
-}
-/* Content cut off at the bottom fades out, and the fade goes as the end scrolls into view. */
-@property --task-screen-fade { syntax:'<length>'; inherits:false; initial-value:0px }
-@keyframes task-screen-fade { from { --task-screen-fade:32px } to { --task-screen-fade:0px } }
-@supports (animation-timeline:scroll()) {
-  .task-screen-panel {
-    mask-image:linear-gradient(#000 calc(100% - var(--task-screen-fade)), transparent);
-    animation:task-screen-fade linear both; animation-timeline:scroll(self); animation-range:calc(100% - 32px) 100%
-  }
-}
-.task-screen-panel header {
-  position:sticky; top:0; z-index:1; display:flex; justify-content:space-between;
-  margin-inline:calc(-1 * var(--space-5)); padding:var(--space-2) var(--space-2) 0; background:var(--surface)
-}
-:is(.task-screen-panel,.note-screen-surface>header) .icon-button { width:var(--control-xl); height:var(--control-xl) }
-:is(.task-screen-panel,.note-screen-surface>header) .icon-button svg { width:22px; height:22px }
-:is([data-action="task.screen-menu"],[data-action="note.screen-menu"]) svg { transform:rotate(90deg) }
-:is(.task-screen-list,.note-screen-list) { font-weight:600 }
-:is(.task-screen-list,button.note-screen-list) { min-height:var(--control-lg); text-align:start }
-:is(.task-screen-list,button.note-screen-list) svg { flex:none; width:16px; height:16px }
-.task-screen-list {
-  flex-direction:row-reverse; max-width:100%; margin:var(--space-1-5) 0 var(--space-3);
-  padding:0; overflow-wrap:anywhere
-}
-/* An item's category, before its list, steps back so the list reads first. */
-.place-category { color:var(--muted); font-weight:400 }
-.place-separator { margin-inline:.4em; color:var(--muted); font-weight:400 }
-.task-screen-parent { flex-direction:row }
-:is(#task-screen,#note-screen) textarea {
-  display:block; field-sizing:content; max-height:none; width:100%; min-width:0; margin:0;
-  resize:none; padding:0; border:0; border-radius:0; overflow-wrap:anywhere; font-family:var(--font)
-}
-/* Each row of an item's sheet is a 44px band with its text centred, and the bands sit an even 12px apart, so a tap
-   meant for one row doesn't land on the next: the list, the title, the description and the tools. */
-:is(#task-screen,#note-screen) textarea[name="title"] {
-  min-height:var(--control-lg); padding-block:calc((var(--control-lg) - var(--text-xl) * 1.3) / 2);
-  font-size:var(--text-xl); line-height:1.3
-}
-#task-screen textarea[name="title"] {
-  color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--ink))
-}
-/* The description, its links and images start at the panel's edge, under the checkbox, as on a note's page. */
-.task-screen-details { display:block; margin:var(--space-3) 0 0 }
-/* Each subtask's box starts where the title's text does, less the inset of the box drawn at .84 of its 20px. */
-.task-screen-subtask-group { margin-inline-start:calc(var(--task-screen-indent) - 20px * .08) }
-/* A task's or note's links, as compact domain pills under its text, matching list-view cards. */
-.item-links:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-1-5); margin:var(--space-2) 0 0; padding:0; list-style:none }
-.item-links>li { display:flex; max-width:100%; min-width:0 }
-.item-link { min-height:30px }
-:is(#task-screen,#note-screen) textarea[name="details"] {
-  min-height:var(--control-lg); padding-block:var(--space-2-5); color:var(--ink); font-size:var(--text-lg); line-height:24px; translate:0 1px
-}
-/* A task's page keeps its prompts, Add description, Add reminder and Add subtask, in the quiet colour of New
-   category, so the title and the subtasks stand out among them. */
-:is(#task-screen,#note-screen) textarea:not([name="title"])::placeholder { color:var(--quiet-icon); opacity:1 }
-#task-screen textarea[name="title"]::placeholder { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--muted)) }
-.task-screen-title,.task-screen-subtask,.task-screen-subtask-draft:not([hidden]),.task-screen-add-subtask:not([hidden]) {
-  display:grid; grid-template-columns:var(--task-screen-check-column) minmax(0,1fr); align-items:start; column-gap:var(--space-2-5)
-}
-.task-screen-title { column-gap:var(--task-screen-title-gap) }
-.task-screen-subtasks { position:relative; list-style:none; margin:0; padding:0 }
-/* Each subtask with a title has a handle at its end to put it in order; it reaches into the panel's right margin so
-   the titles keep their width. */
-.task-screen-subtask { grid-template-columns:var(--task-screen-check-column) minmax(0,1fr) auto }
-.task-screen-subtask-handle {
-  width:var(--control-lg); height:var(--control-xl); margin-inline-end:calc(-1 * var(--space-3));
-  /* Quieter than the titles beside it, so the dots recede, yet at the 3:1 contrast an icon needs in every theme. */
-  color:var(--field-line);
-  cursor:grab; touch-action:none; user-select:none; -webkit-touch-callout:none
-}
-.task-screen-subtask-handle:is(:hover,:focus-visible,:active) { color:var(--muted) }
-/* Kept in the layout, so a title doesn't rewrap when a second subtask brings the handles in. */
-.task-screen-subtasks.is-single .task-screen-subtask-handle { visibility:hidden }
-:is(.task-screen-panel,.subtask-drag-ghost) .task-screen-subtask-handle { width:var(--control-lg); height:var(--control-xl) }
-:is(.task-screen-panel,.subtask-drag-ghost) .task-screen-subtask-handle svg { width:20px; height:20px }
-.task-screen-subtask-handle:focus-visible { outline-offset:-4px }
-.task-screen-subtask-handle[hidden],.task-screen-subtasks.is-sorted .task-screen-subtask-handle { display:none }
-/* Hidden by opacity, not visibility, so a subtask being typed in keeps its focus, and a phone its keyboard, while it is lifted. */
-.task-screen-subtask.drop-placeholder { visibility:visible; opacity:0 }
-/* The lifted subtask's stroke stands clear of its checkbox and text: the ghost grows past the row on every side but
-   the handle's, which has room of its own, and is shifted back by as much, so its content stays over the row. */
-.subtask-drag-ghost {
-  display:grid; align-items:start; column-gap:var(--space-2-5); list-style:none;
-  box-sizing:content-box; padding:var(--space-1) 0 var(--space-1) var(--space-3);
-  translate:calc(-1 * var(--space-3)) calc(-1 * var(--space-1));
-  background:var(--panel); outline:2px solid var(--accent); outline-offset:-2px
-}
-/* Add subtask is a 24px line in 12px of padding above and below, as a subtask's own line is, rather than centred in
-   48px: so when it grows in under a subtask being typed, its padding grows with it and the line opens downward from
-   the top, as Add subtask does in the inline editor. */
-.task-screen-add-subtask:not([hidden]) {
-  align-items:start; width:100%; min-height:var(--control-xl); padding:var(--space-3) 0; line-height:24px;
-  border-radius:0; color:var(--quiet-icon); font-size:var(--text-lg); text-align:start
-}
-/* Give the hover highlight the same 12px breathing room to the left of the box that it has above and below. */
-.task-screen-add-subtask::after { inset-inline-start:calc(-1 * var(--space-3)) }
-.task-screen-add-subtask[hidden] { display:none }
-#task-screen :is(.task-screen-subtask,.task-screen-subtask-draft) textarea {
-  min-height:var(--control-xl); padding-block:var(--space-3); font-size:var(--text-lg); line-height:24px
-}
-:is(.task-screen-panel,.subtask-drag-ghost) .task-check {
-  --task-circle-size:20px; --task-check-inset:var(--space-1-5);
-  width:var(--control-lg); height:var(--control-xl); margin:0; margin-inline-start:calc(-1 * var(--task-check-inset)); padding:0; padding-inline-start:var(--task-check-inset)
-}
-:is(.task-screen-panel,.subtask-drag-ghost) .task-check > span { align-self:center; margin-top:0 }
-.task-screen-title .task-check { height:var(--control-lg) }
-.task-screen-add-subtask>.task-check { height:24px }
-.task-screen-panel span.task-check { pointer-events:none }
-/* The box's middle meets the middle of the title's capitals: the first line's middle, less the pixel JetBrains Mono's
-   capitals ride above it at this size. */
-.task-screen-title .task-check > span { align-self:start; margin-top:calc((var(--control-lg) - 20px) / 2 - 1px) }
-/* The description, reminder and subtasks drop a pixel to sit level with the icons and boxes beside them, as a card's
-   title does. */
-#task-screen :is(.task-screen-reminder-label,:is(.task-screen-subtask,.task-screen-subtask-draft) textarea,.task-screen-add-subtask>span:not(.task-check)) {
-  translate:0 1px
-}
-:is(.task-screen-subtask-group,.subtask-drag-ghost) .task-check {
-  --task-check-inset:var(--space-3); margin-inline-start:calc(-1 * var(--task-check-inset)); padding-inline-start:var(--task-check-inset)
-}
-/* Pinned below the task's content, lined up with it, and as wide as its message, so the action sits after the text. */
-#task-screen-warning:not([hidden]) {
-  justify-content:flex-start; inline-size:fit-content; max-inline-size:min(calc(100% - 2 * var(--space-5)), 760px);
-  margin:var(--space-3) var(--space-5) max(var(--space-3),env(safe-area-inset-bottom))
-}
-.list-picker {
-  position:fixed; inset:auto 0 0; width:100%; max-width:none;
-  max-height:calc(100dvh - max(24px, env(safe-area-inset-top)));
-  margin:0; padding:0 env(safe-area-inset-right) calc(var(--space-5) + var(--safe-area-bottom)) env(safe-area-inset-left);
-  border:0; border-radius:0; background:var(--panel); overflow:hidden; box-shadow:none
-}
-.list-picker[open] { display:flex; flex-direction:column; animation:sheet-slide-in var(--duration-medium) var(--ease) }
-.list-picker h2 { margin:0; padding:var(--space-7) var(--space-6) var(--space-3); font-size:var(--text-xl); letter-spacing:normal }
-.task-list-choices { min-height:0; padding-inline:var(--space-2-5); overflow:auto; overscroll-behavior:contain }
-/* Categories head their lists in the accent colour, so they don't read as lists to pick. */
-.task-list-group h3 {
-  display:flex; align-items:center; gap:var(--space-2);
-  margin:0; padding:var(--space-5) var(--space-3) var(--space-1); font-size:var(--text-sm); font-weight:700; letter-spacing:.02em;
-  color:var(--accent-text); overflow-wrap:anywhere
-}
-.task-list-group h3 .category-icon { flex:none; width:15px; height:15px }
-.task-list-group:first-child h3 { padding-top:0 }
-.task-list-choices button {
-  display:flex; justify-content:flex-start; width:100%; min-height:52px; padding:var(--space-2-5) var(--space-3); border-radius:0;
-  gap:var(--space-4); font-size:var(--text-lg); text-align:start; overflow-wrap:anywhere
-}
-:where(:root:not(.pointer-focus)) .task-list-choices button:focus-visible {
-  background:var(--paper); outline-offset:-3px
-}
-.task-list-choices button:not([aria-current]) svg { visibility:hidden }
-@keyframes sheet-slide-in { from { translate:0 100% } to { translate:none } }
-dialog:has(>.compact-dialog) {
-  --compact-dialog-width:350px; --compact-dialog-height:calc(100dvh - 24px);
-  width:min(var(--compact-dialog-width),calc(100vw - 24px)); max-width:none; max-height:var(--compact-dialog-height);
-  border-radius:var(--panel-radius); padding:0; overflow:hidden; box-shadow:var(--panel-shadow)
-}
-dialog:has(>.compact-dialog-wide) { --compact-dialog-width:464px }
-dialog.account-panel-dialog {
-  position:fixed; inset:var(--account-viewport-top,0px) 0 auto; margin:0;
-  width:100%; height:min(100dvh,var(--account-viewport-height,100dvh)); max-height:none;
-  border:0; border-radius:0; box-shadow:none;
-  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
-}
-dialog.account-panel-dialog::backdrop { background:transparent }
-:root[data-platform="android"] dialog.account-panel-dialog { padding:0 0 var(--safe-area-bottom) }
-.account-panel-dialog>.compact-dialog { height:100%; max-height:100% }
-.account-panel-dialog .compact-dialog-body { flex:auto; align-content:start }
-.account-panel-dialog .compact-dialog-body:has(>.settings-page) { padding:var(--space-2) var(--space-5) var(--space-6) }
-.account-panel-dialog .compact-dialog-heading:has(>[data-dialog-control="close"]) { padding-inline-start:var(--space-5) }
-@media (width > 720px) and ((hover:hover) or (not (pointer:coarse))) {
-  /* A blade as tall as the window: beside the sidebar, whose account button opens it, or at the right edge under the
-     topbar's. Its height never depends on what it shows, so no page grows or shrinks it; a page longer than the window
-     scrolls. A divider like the sidebar's own runs down the edge that faces the board. */
-  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog {
-    --compact-dialog-width:380px; --compact-dialog-height:100dvh;
-    inset:0 0 0 auto; width:min(var(--compact-dialog-width),calc(100vw - 24px));
-    height:100dvh; max-height:none; padding:0; border-radius:0; background:var(--surface); box-shadow:-1px 0 var(--panel-line)
-  }
-  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside {
-    inset:0 auto 0 0;
-    width:min(var(--compact-dialog-width),calc(100vw - 24px));
-    background:transparent; box-shadow:none
-  }
-  /* Over the sidebar the frame sits at the left edge and its contents carry the blade's colour and divider, so they
-     slide in and out from the edge cleanly. The colour is the lists' surface. While one page gives way to the next,
-     the frame shows that colour behind the two. */
-  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog::backdrop { background-color:rgb(0 0 0 / 70%) }
-  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.dialog-closing::backdrop { background-color:transparent }
-  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside>.compact-dialog {
-    background:var(--surface); box-shadow:inset -1px 0 var(--panel-line)
-  }
-  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside.page-moving { background:var(--surface) }
-  /* The divider is the blade's edge, not part of a page, so it doesn't slide and fade with them: while one page
-     gives way to the next, the frame draws it in the same place, above both pages, and the pages leave theirs off. */
-  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside.page-moving>.compact-dialog { box-shadow:none }
-  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside.page-moving::after {
-    content:""; position:absolute; inset-block:0; right:0; z-index:2; width:1px; background:var(--panel-line); pointer-events:none
-  }
-  /* A field the browser fills in, as on Settings' email and password pages, keeps the blade's colour. */
-  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside .signin-fields { --signin-autofill-background:var(--surface) }
-  /* A notice about something done in the blade, as a saved name, sits at its foot rather than the screen's. */
-  :where(:root:not([data-platform="android"])) .account-panel-dialog>.toast-stack {
-    position:absolute; bottom:var(--space-4); max-width:calc(100% - 2 * var(--space-4))
-  }
-  /* When opened beside the sidebar, the blade closes with a left-side back chevron matching its subpages;
-     at the right edge it keeps the close button on the right, under Settings. */
-  :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading {
-    padding-top:calc(var(--sidebar-padding,0px) + var(--space-2))
-  }
-  :where(:root:not([data-platform="android"])) .account-panel-dialog.beside .compact-dialog-heading:has(>[data-dialog-control="blade-close"]) {
-    justify-content:flex-start; padding-inline-start:var(--space-2)
-  }
-  :where(:root:not([data-platform="android"])) .account-panel-dialog.beside .compact-dialog-heading>[data-dialog-control="blade-close"] {
-    display:inline-flex
-  }
-  :where(:root:not([data-platform="android"])) .account-panel-dialog.beside .compact-dialog-heading>[data-dialog-control="close"] {
-    display:none
-  }
-  :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-body:has(>.settings-page) {
-    padding-block:var(--space-5)
-  }
-  :where(:root:not([data-platform="android"])) .account-panel-dialog .compact-dialog-heading + .compact-dialog-body:has(>.settings-page) {
-    padding-top:var(--space-1)
-  }
-}
-@media(prefers-reduced-motion:no-preference) {
-  :where(#editor)::backdrop { transition:background-color var(--duration-medium) var(--ease) }
-}
-/* Panels slide in from the screen's edge; on desktop the blade beside the sidebar slides out from under it. */
-dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { animation:account-panel-slide-in var(--duration-slow) var(--ease) }
-dialog.account-panel-dialog[open].dialog-closing {
-  animation:none; translate:100% 0; transition:translate var(--duration-medium) var(--ease-exit)
-}
-@media (width > 720px) and ((hover:hover) or (not (pointer:coarse))) and (prefers-reduced-motion:no-preference) {
-  /* Beside the sidebar the blade slides out from under the sidebar's edge and back under it: its contents move inside
-     the frame, whose edge hides them, as one composited motion, so nothing is ever drawn over the sidebar. Leaving is
-     quicker than arriving. */
-  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating)::backdrop {
-    animation:fade-in var(--duration-slow) var(--ease)
-  }
-  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog[open].dialog-closing::backdrop {
-    animation:none; transition:background-color var(--duration-medium) var(--ease-exit)
-  }
-  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside[open]:not(.dialog-closing,.dialog-navigating) {
-    animation:none
-  }
-  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside[open]:not(.dialog-closing,.dialog-navigating)::backdrop {
-    animation:fade-in var(--duration-slower) cubic-bezier(.16,1,.3,1)
-  }
-  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside[open]:not(.dialog-closing,.dialog-navigating)>.compact-dialog {
-    animation:account-panel-from-sidebar var(--duration-slower) cubic-bezier(.16,1,.3,1)
-  }
-  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside[open].dialog-closing { translate:none; transition:none }
-  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside[open].dialog-closing::backdrop {
-    transition:background-color 180ms var(--ease-exit)
-  }
-  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside[open].dialog-closing>.compact-dialog {
-    translate:-100% 0; transition:translate 180ms var(--ease-exit)
-  }
-  /* What the blade shows fades over the same slide, so the text and controls dim as they move and only the blade's
-     colour reaches the sidebar. */
-  :where(:root:not([data-platform="android"])) dialog.account-panel-dialog.beside[open].dialog-closing>.compact-dialog>* {
-    opacity:0; transition:opacity 180ms linear
-  }
-}
-@media (prefers-reduced-motion:reduce) {
-  dialog.account-panel-dialog[open]:not(.dialog-closing,.dialog-navigating) { animation:fade-in var(--duration-fast) var(--ease) }
-}
-.account-panel-dialog>.account-panel-outgoing { position:absolute; z-index:1; max-height:none; pointer-events:none }
-.compact-dialog { display:flex; flex-direction:column; max-height:calc(var(--compact-dialog-height) - 2px) }
-.compact-dialog>h2:not(.sr-only),.compact-dialog-heading>h2 {
-  font-size:var(--text-xl); letter-spacing:normal; margin:0; padding:var(--space-4) var(--space-4) var(--space-3); outline:none
-}
-.compact-dialog-heading {
-  display:flex; flex:none; align-items:center; justify-content:space-between; gap:var(--space-2); padding:var(--space-2) var(--space-3) var(--space-1-5) var(--space-4)
-}
-.compact-dialog-heading:has(>[data-dialog-control="back"]) { justify-content:flex-start; padding-inline-start:var(--space-2) }
-.compact-dialog-heading>[data-dialog-control="blade-close"] { display:none }
-.compact-dialog-heading>[data-dialog-control="close"] { margin-inline-start:auto }
-.compact-dialog-heading>h2 { padding:0; font-weight:500 }
-.compact-dialog-heading>h2:focus { outline:none }
-.compact-dialog-heading>.icon-button { width:var(--control-lg); min-width:var(--control-lg); height:var(--control-lg); border-radius:0 }
-.compact-dialog-heading>.icon-button:focus-visible { outline-offset:-2px }
-.compact-dialog-body {
-  display:grid; gap:var(--space-3); min-height:0; overflow:auto; overscroll-behavior:contain; padding:3px var(--space-4) var(--space-4)
-}
-.compact-dialog-body>.dialog-description { margin:0; line-height:1.45 }
-.compact-dialog-body .field-label { margin:0 0 var(--space-1) }
-.compact-dialog-body .dialog-field {
-  min-height:42px; padding:var(--space-2) var(--space-2-5); border-radius:0; background:var(--paper)
-}
-.compact-dialog>.dialog-actions {
-  flex:none; flex-wrap:wrap; margin:0; padding:var(--space-3) var(--space-4); border-top:1px solid var(--panel-line)
-}
-.compact-dialog>.dialog-actions:has(>.signin-auth-actions) { display:grid; justify-content:stretch }
-.compact-dialog>.dialog-actions>.signin-auth-actions { margin:0 }
-.compact-dialog>.dialog-actions>.secondary-button[data-action="dialog.close"] { border-color:transparent; color:var(--ink) }
-.compact-dialog>.dialog-actions>button[hidden] { display:none }
-.compact-dialog>.dialog-actions:not(:has(>:not([hidden]))) { display:none }
-.recovery-code-row { display:flex; align-items:center; gap:var(--space-2) }
-.recovery-saved {
-  display:flex; align-items:flex-start; gap:var(--space-3-5); padding:var(--space-3-5) var(--space-4);
-  border:1px solid color-mix(in srgb,var(--success) 35%,transparent); border-radius:0; background:var(--success-fill)
-}
-.recovery-saved[hidden] { display:none }
-.recovery-saved-mark {
-  display:grid; place-items:center; flex:none; width:36px; height:36px; border-radius:0;
-  background:var(--success); color:var(--success-ink)
-}
-.recovery-saved-mark svg { width:20px; height:20px; stroke-width:2.6 }
-.recovery-saved-copy { min-width:0; padding-top:1px }
-.recovery-saved-title { margin:0; color:var(--success); font-size:var(--text-lg); font-weight:600; line-height:1.35 }
-.recovery-saved-text { margin:var(--space-1) 0 0; color:var(--ink); line-height:1.45 }
-@media(prefers-reduced-motion:no-preference) {
-  .recovery-saved.just-saved { animation:rise-in var(--duration-slower) var(--ease) }
-  .recovery-saved.just-saved .recovery-saved-mark { animation:recovery-saved-pop 460ms var(--ease) }
-  .recovery-saved.just-saved .recovery-saved-mark path { stroke-dasharray:1; animation:check-draw 360ms var(--duration-quick) ease-out both }
-}
-@keyframes recovery-saved-pop { 0% { scale:.6 } 60% { scale:1.12 } 100% { scale:1 } }
-@media(forced-colors:active) { .recovery-saved { border-color:CanvasText } }
-.recovery-code-row>input { flex:1; min-width:0 }
-.recovery-code-row>button { flex:none; min-height:var(--control-lg); padding:0 var(--space-1); white-space:nowrap; text-decoration:underline }
-.compact-dialog-body>.danger-text { margin:0 }
-/* New list: a focused bottom sheet matching the new-task sheet, sliding up over the dimmed board. */
-#editor:has(>.new-list-page) {
-  position:fixed; inset:auto 0 var(--keyboard-lift,0px); width:min(100%,640px); max-width:none; margin:0 auto;
-  overflow:hidden; border:0; border-radius:0;
-  padding:0 env(safe-area-inset-right) var(--safe-area-bottom) env(safe-area-inset-left);
-  background:var(--panel); box-shadow:none
-}
-@media(prefers-reduced-motion:no-preference) {
-  #editor[open]:has(>.new-list-page) { animation:sheet-slide-in var(--duration-slow) var(--ease) }
-  #editor[open]:has(>.new-list-page)::backdrop { animation:fade-in var(--duration-slow) var(--ease) }
-  #editor[open].dialog-closing:has(>.new-list-page) { animation:new-list-sheet-out var(--duration-medium) cubic-bezier(.3,0,1,1) both }
-  #editor[open].dialog-closing:has(>.new-list-page)::backdrop { animation:fade-out var(--duration-medium) ease-in both }
-}
-@keyframes new-list-sheet-out { from { translate:0 0 } to { translate:0 100% } }
-@keyframes fade-out { from { opacity:1 } to { opacity:0 } }
-.new-list-page { display:flex; flex-direction:column }
-.new-list-header {
-  display:flex; align-items:center; justify-content:space-between; gap:var(--space-2);
-  padding:var(--space-5) var(--space-5) 0
-}
-.new-list-heading { display:flex; align-items:center; gap:var(--space-1-5); min-width:0 }
-.new-list-page h2 { margin:0; font-size:var(--text-sm); font-weight:500; letter-spacing:normal; color:var(--muted) }
-.new-list-page h2>span:first-child { flex:none }
-.new-list-category {
-  display:inline-flex; align-items:center; gap:var(--space-1); min-width:0;
-  color:var(--ink); font-size:var(--text-sm); font-weight:600
-}
-.new-list-category .category-icon { flex:none; width:14px; height:14px; color:var(--accent-text) }
-.new-list-category>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.new-list-body { padding:var(--space-3-5) var(--space-5) var(--space-2) }
-#new-list-name {
-  width:100%; min-height:var(--control-xl); padding:var(--space-2) 0;
-  border:0; border-radius:0;
-  background:transparent; color:var(--ink); font-size:var(--text-lg); font-weight:400; line-height:1.35
-}
-#new-list-name:focus { outline:none }
-#new-list-name::placeholder { color:var(--quiet-icon); font-weight:400 }
-.new-list-footer {
-  display:flex; align-items:center; justify-content:flex-end; gap:var(--space-2);
-  padding:var(--space-4) var(--space-3) var(--space-5) var(--space-5)
-}
-/* The pill stays small to the eye but keeps a full 48px tap target. */
-.fullscreen-primary-action {
-  position:relative; flex:none; min-height:36px; margin:0; padding-block:0; padding-inline:var(--space-5); box-shadow:none
-}
-.fullscreen-primary-action::after { content:''; position:absolute; inset:-6px -4px }
-/* Tasks: a bottom sheet over the dimmed board, sitting just above the keyboard. */
-#task-screen.task-sheet[open] { justify-content:flex-end; align-items:center; background:var(--backdrop-dim) }
-#task-screen.task-sheet > .task-screen-surface {
-  display:flex; flex:none; flex-direction:column; width:min(100%,640px); max-height:calc(100% - 24px - var(--keyboard-lift,0px));
-  border-radius:0; background:var(--panel);
-  padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)
-}
-#task-screen.task-sheet .task-screen-sheet-header {
-  display:flex; align-items:center; justify-content:space-between; gap:var(--space-2);
-  flex:none; padding:var(--space-3) var(--space-5) 0
-}
-#task-screen.task-sheet .task-screen-sheet-header>.task-screen-list { margin:var(--space-1-5) 0 var(--space-2); min-width:0 }
-/* On the board, drafts and edited items collapse the checkbox column in note mode so their title and description start
-   at the edge and slide over to make room when the checkbox is shown; in the new-item sheet only the title slides. */
-.task-draft .task-check,.task.note.note-editing>.task-check { pointer-events:none }
-.task-draft .task-check,.task.task-editing>.task-check,.task-sheet:not(.task-sheet-full) .task-screen-title .task-check {
-  transition:opacity var(--duration-fast) ease,visibility var(--duration-fast)
-}
-:is(.task-draft.is-note,.task.task-editing.is-note,.task.note.note-editing.is-note,.task-sheet-note) .task-check { opacity:0; visibility:hidden }
-.task.note.note-editing:not(.is-note) {
-  grid-template-columns:var(--task-circle-size) minmax(0,1fr); column-gap:var(--task-circle-gap)
-}
-.task-draft.is-note>.task,.task.task-editing.is-note,.task.note.note-editing.is-note,.task-sheet-note .task-screen-title {
-  grid-template-columns:0 minmax(0,1fr); column-gap:0
-}
-@media(prefers-reduced-motion:no-preference) {
-  .task-draft>.task,.task.task-editing,.task-sheet:not(.task-sheet-full) .task-screen-title {
-    transition:grid-template-columns var(--duration-medium) var(--ease),column-gap var(--duration-medium) var(--ease),padding-block-end 220ms var(--ease)
-  }
-}
-#task-screen.task-sheet .task-screen-panel {
-  flex:0 1 auto; padding:var(--space-3) var(--space-5) 0; border-radius:inherit; scroll-padding-top:0; background:transparent
-}
-#task-screen.task-sheet:has(.task-screen-sheet-header) .task-screen-panel { padding-top:var(--space-1) }
-#task-screen.task-sheet .task-screen-panel { position:relative }
-/* Saved tasks keep their options menu in the sheet's top corner, beside the list name. */
-#task-screen.task-sheet .task-screen-panel header {
-  position:absolute; inset:6px 4px auto auto; margin:0; padding:0; background:none
-}
-#task-screen.task-sheet .task-screen-panel:has(>header) .task-screen-list { max-width:calc(100% - 40px) }
-/* A saved task opens as a full-screen page, with Back and its options across the top. It takes the colour its row
-   has on the board, as a note's page takes its card's. */
-#task-screen.task-sheet-full[open] { background:transparent }
-#task-screen.task-sheet-full > .task-screen-surface {
-  width:100%; height:100%; max-height:100%; border-radius:0; background:var(--surface);
-  padding:env(safe-area-inset-top) env(safe-area-inset-right) var(--safe-area-bottom) env(safe-area-inset-left)
-}
-#task-screen.task-sheet-full .task-screen-panel { flex:1; padding-block-end:var(--space-8); border-radius:0 }
-#task-screen.task-sheet-full .task-screen-panel header {
-  position:sticky; inset:-12px auto auto; margin:calc(-1 * var(--space-3)) calc(-1 * var(--space-5)) 0; padding:var(--space-1) var(--space-1) 0; background:var(--surface)
-}
-#task-screen.task-sheet-full .task-screen-panel:has(>header) .task-screen-list { max-width:100% }
-#task-screen.task-sheet-full .task-screen-panel header { align-items:center; gap:var(--space-1) }
-#task-screen.task-sheet-full header>.task-screen-list,
-button.note-screen-list {
-  flex:0 1 auto; min-width:0; margin:0; margin-inline-end:auto; padding:0 var(--space-2)
-}
-#task-screen.task-sheet-full header>.task-screen-list>span,
-button.note-screen-list>span {
-  min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap
-}
-/* With the list in the header, the title's band starts one step below it. */
-#task-screen.task-sheet-full .task-screen-panel>header:has(>.task-screen-list)+.task-screen-title { margin-top:var(--space-3) }
-#task-screen.task-sheet[data-short-viewport] :is(.task-screen-panel>header,.task-screen-list,.task-screen-details,.task-sheet-tools,.task-screen-reminder,.task-screen-subtask-group) {
-  display:none
-}
-#task-screen.task-sheet[data-short-viewport] > .task-screen-surface {
-  flex-direction:row; align-items:center; max-height:calc(100% - var(--keyboard-lift,0px)); border-radius:0
-}
-/* The switch stays, as it says which kind Save adds. */
-#task-screen.task-sheet[data-short-viewport] .task-screen-sheet-header { padding:0 0 0 var(--space-5) }
-#task-screen.task-sheet[data-short-viewport] .task-screen-panel { flex:1; padding:var(--space-1) var(--space-2) var(--space-1) var(--space-5) }
-/* A new task or note: a compact Save on the right of the bottom row. */
-#task-screen.task-sheet .task-screen-footer {
-  display:flex; flex:none; align-items:center; justify-content:flex-end; gap:var(--space-2); padding:var(--space-1) var(--space-3) var(--space-4) var(--space-5)
-}
-#task-screen.task-sheet[data-short-viewport] .task-screen-footer { padding:var(--space-1) var(--space-3) var(--space-1) 0 }
-@media(prefers-reduced-motion:no-preference) {
-  /* The sheet slides up from the bottom edge and back down, speeding up as it leaves. */
-  #task-screen.task-sheet > .task-screen-surface {
-    opacity:1; transform:translateY(100%); transition:transform var(--duration-medium) cubic-bezier(.3,0,1,1)
-  }
-  #task-screen.task-sheet[open]:not(.task-screen-closing) > .task-screen-surface {
-    transform:none; transition-duration:var(--duration-slow); transition-timing-function:var(--ease)
-  }
-  @starting-style {
-    #task-screen.task-sheet[open]:not(.task-screen-closing) > .task-screen-surface { opacity:1; transform:translateY(100%) }
-  }
-  /* On Android the sheet waits below the screen until the keyboard starts to open, then rides up with it. */
-  #task-screen.task-sheet[open].task-sheet-awaiting-keyboard > .task-screen-surface { transform:translateY(100%); transition:none }
-  /* The saved-task page doesn't slide: it grows out of its row and back into it (card-page-motion.js). */
-  #task-screen.task-sheet-full > .task-screen-surface { transform:none; transition:none }
-  @starting-style {
-    #task-screen.task-sheet-full[open]:not(.task-screen-closing) > .task-screen-surface { transform:none }
-  }
-  #task-screen.task-sheet[open] { transition:background-color var(--duration-slow) var(--ease) }
-  #task-screen.task-sheet.task-screen-closing { background:transparent; transition-duration:var(--duration-medium); transition-timing-function:ease-in }
-  @starting-style { #task-screen.task-sheet[open] { background:transparent } }
-}
-.new-list-page .danger-text { margin:var(--space-2) 0 0 }
-:is(#task-discard-confirmation,.discard-confirmation) {
-  width:min(350px,calc(100vw - 48px)); border-radius:0
-}
-:is(#task-discard-confirmation,.discard-confirmation) h2 { padding:var(--space-6) var(--space-6) var(--space-4); font-size:var(--text-xl) }
-:is(#task-discard-confirmation,.discard-confirmation) .compact-dialog-body { padding:0 var(--space-6) var(--space-4) }
-:is(#task-discard-confirmation,.discard-confirmation) .dialog-actions { border-top:0; padding:var(--space-2) var(--space-5) var(--space-3-5) }
-:is(#task-discard-confirmation,.discard-confirmation) button { min-height:var(--control-lg); padding:0 var(--space-3-5); border-radius:0 }
-.completed-section.holds-search-target::details-content { transition:none }
-.task.search-target:focus-visible { outline-offset:-2px }
-.search-target-cue {
-  position:absolute; z-index:-1; inset:-1px;
-  pointer-events:none; opacity:0;
-  background:var(--search-target-cue-fill);
-  border-inline-start:3px solid var(--search-match-fill)
-}
+
+/* Inline editing: the reminder icon sits under the task circle, as in the task sheet. */
+.task { --task-ring-offset:calc(var(--task-circle-gap) + var(--task-circle-size) / 2) }
+/* Add description, while a task is edited in place or a new one is typed, reads in the quiet colour of New category,
+   so the task and its subtasks lead the edit. */
+.task-details-prompt p.task-field>.task-input-hint,.task-draft p.task-field>.task-input-hint { color:var(--quiet-icon) }
+.task-reminder-prompt {
+  grid-column:1/-1; display:grid; grid-template-rows:0fr; opacity:0; visibility:hidden;
+  margin-inline:calc(-1 * var(--space-2));
+  transition:grid-template-rows 220ms var(--ease),opacity var(--duration-quick) ease-in,visibility 0s 220ms
+}
+.task-editing>.task-reminder-prompt {
+  grid-template-rows:1fr; opacity:1; visibility:visible;
+  transition:grid-template-rows 220ms var(--ease),opacity var(--duration-fast) ease-in-out 90ms,visibility 0s
+}
+/* A set reminder glides between its chip and this row instead (board-motion.js). */
+.task-reminder-prompt.is-instant { transition:none }
+.task-reminder-prompt.is-instant>div { overflow:visible }
+@starting-style { .task-editing>.task-reminder-prompt { grid-template-rows:0fr; opacity:0 } }
+.task-reminder-prompt>div { min-height:0; overflow:hidden; padding-inline:var(--space-2) }
+.task-inline-reminder {
+  justify-content:flex-start; gap:calc(var(--task-ring-offset) - var(--space-2)); width:100%; min-height:var(--control-sm); margin-top:var(--space-0-5);
+  padding:0; border-radius:0; color:var(--task-placeholder); font-size:var(--text-md); line-height:20px; text-align:start
+}
+.task-inline-reminder>svg {
+  flex:none; width:16px; height:16px;
+  margin-inline-start:calc(var(--task-circle-size) + var(--task-circle-gap) - var(--task-ring-offset) - var(--space-2))
+}
+.task-inline-reminder>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.task-inline-reminder.has-value { color:var(--task-detail-ink) }
+/* Inside the highlighted task panel a second box reads as clutter, so hover only brightens the row. */
+.task-inline-reminder::after { display:none }
+.task-inline-reminder { transition:color var(--hover-highlight-transition) }
+.mouse-hover .task-inline-reminder:hover,.task-inline-reminder[aria-expanded="true"] { color:var(--ink) }
+.task-editing :is(.reminder-chip-row,.task-links) { display:none }
+/* In the new-task card the reminder row sits inside the text column, so it reaches back under the circle. */
+.task-text>.task-reminder-row {
+  width:calc(100% + var(--task-circle-size) + var(--task-circle-gap));
+  margin-inline-start:calc(-1 * (var(--task-circle-size) + var(--task-circle-gap)))
+}
+.task-reminder-row { display:flex; align-items:center; min-width:0 }
+.task-reminder-row>.task-inline-reminder { flex:1 1 auto; min-width:0 }
+.task-inline-reminder-clear[hidden] { display:none }
+/* A set reminder keeps the row's icon and text, with its remove button right after the text. */
+.task-reminder-row>.task-inline-reminder.has-value { flex:0 1 auto; width:auto }
+.task-reminder-row>.task-inline-reminder.is-overdue { color:var(--danger) }
+/* The remove button takes the reminder's colour, also on hover. */
+.task-reminder-row:has(>.task-inline-reminder.has-value) { color:var(--task-detail-ink) }
+.task-reminder-row:has(>.task-inline-reminder.is-overdue) { color:var(--danger) }
+.task-reminder-row>.task-inline-reminder-clear.icon-button,
+.mouse-hover .task-reminder-row>.task-inline-reminder-clear.icon-button:hover { color:inherit }
+.mouse-hover .task-reminder-row>.task-inline-reminder-clear:hover { background:var(--hover) }
+.task-inline-reminder-clear { width:28px; min-width:28px; height:28px; margin-block-start:var(--space-0-5); margin-inline-start:var(--space-1) }
+.task-inline-reminder-clear>svg { width:16px; height:16px }
+@media(prefers-reduced-motion:reduce) { .task-reminder-prompt,.task-title-prompt,.task-details-prompt { transition:none } }
+
+/* Ctrl-click (⌘-click) selection: the picked tasks keep an accent highlight, the picked lists an accent frame. */
+.task.task-selected {
+  --hover-highlight:var(--accent-selected); --hover-highlight-opacity:1;
+  /* Details are too faint to read over the accent, so a selected task's take the title's colour. */
+  --task-detail-ink:var(--task-ink)
+}
+.board > .list.list-selected { box-shadow:inset 0 0 0 2px var(--focus) }
+/* The other selected lists wait faded while one of them is dragged. */
+/* Selected lists leave the board while they travel with a dragged one, so the others close up. */
+.board > .list.list-batch-lifted { display:none }
+/* The lists stacked behind a dragged one keep an edge, so each reads as its own card. */
+.drag-follower { box-shadow:inset 0 0 0 1px var(--line),0 8px 20px var(--drag-shadow-color,#0004) }
+/* How many items the floating card carries. */
+.task-drag-count,.list-drag-count {
+  position:absolute; inset-block-start:var(--space-1); inset-inline-end:var(--space-1); z-index:2;
+  min-inline-size:1.5em; padding:0 var(--space-1); line-height:1.5em; text-align:center;
+  font-size:var(--text-sm,.75rem); font-weight:700; font-variant-numeric:tabular-nums;
+  background:var(--primary-fill); color:var(--primary-ink); pointer-events:none
+}
+/* The count takes the place of the floating task's menu button. */
+.task-drag-count { inset-block:0; margin-block:auto; block-size:1.5em; inset-inline-end:var(--list-inset) }
+.list-drag-count {
+  inset-block-start:calc(var(--ghost-card-top,0px) + var(--space-1));
+  inset-inline-end:calc(var(--ghost-card-end,0px) + var(--space-1))
+}
+.task-drag-ghost:has(>.task-drag-count) .task-title>[data-action="task.menu"] { visibility:hidden }
+
+/* Notes have no checkbox. */
+.task.note {
+  grid-template-columns:minmax(0,1fr); column-gap:0; padding-block:var(--space-4); background:var(--surface-fill);
+  border:var(--card-border); border-radius:var(--radius-card); box-shadow:var(--card-shadow); cursor:pointer
+}
+/* A note's title is set heavier than its text, so each note starts with a heading and reads as one piece, apart
+   from the notes around it. A note with no title keeps its text at the usual weight. */
+.task.note h3 { font-weight:600 }
+/* The title stands a little apart from the text it heads, though less than the text's own paragraphs stand from
+   each other, so it still reads as part of the note. Editing in place keeps the gap, so nothing moves. */
+:root .task.note { --task-detail-spacing:var(--space-2) }
+/* The gap a dragged note will land in is the page between the cards, not an empty card. */
+.task.note.task-drop-placeholder { background:var(--paper) }
+/* A note edited in place: its title and text become fields at the size they show at, as a task's do, so nothing
+   moves. */
+.note-editing { cursor:text }
+/* With no title, the text is what names the note, so it takes the title's ink. */
+.note .task-title>.note-text { margin-block-start:0; color:var(--ink) }
+/* A note shows the start of its text, and a task the start of its description; the editor shows all of it. Desktop
+   sets the text smaller and tighter, so it shows more lines to give a long one about the height it has on a phone. */
+.note-text-lines {
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:var(--note-text-lines,6); overflow:hidden;
+  position:relative; z-index:1; pointer-events:none
+}
+/* A list's notes unclamp temporarily while measuring natural heights, and leave notes unclamped when they fit. */
+.list.notes-measuring .note-text-lines,
+.note-text-lines[data-unclamped] { display:block; -webkit-line-clamp:none }
+/* When a note has room to show whole, keep its blank lines at full line height instead of collapsing them. */
+.list.notes-measuring .note-paragraph+.note-paragraph,
+.note-text-lines[data-unclamped] .note-paragraph+.note-paragraph {
+  margin-block-start:calc(var(--blank-lines,1) * var(--task-detail-line-height))
+}
+.note-text-lines a { pointer-events:auto }
+/* On phones a tap on a card's link opens the task or note, as a tap anywhere else on it does: links are easy to hit
+   by mistake there, and a card that is mostly an address would be hard to open. Its page has the link as a button. */
+@media (width <= 720px), ((pointer:coarse) and (height <= 540px)) {
+  :is(.task-title-text,.note-text-lines) a { pointer-events:none }
+}
+/* A task's description is a note on the task, not the task itself, so its card shows only its first three lines. */
+.task:not(.note) p.task-field>.note-text-lines { --note-text-lines:3 }
+/* Blank lines show as this gap, not as lines of their own that would use up the lines a note shows. */
+.note-paragraph { display:block }
+.note-paragraph+.note-paragraph { margin-block-start:var(--space-1-5) }
+
+
+
+/* A saved note's or task's page opens out of its card and closes back into it (card-page-motion.js). The card's face
+   and the page's are kept to scale and cut off at the edge of the shape that grows between them, rather than
+   stretched to fit it. One face fades out before the other fades in, over a fill that turns from the card's colour to
+   the page's, so the shape is always solid. The checkbox, title and text travel on their own, so they are seen all
+   the way, growing or shrinking from the card's text size to the page's; the card's turn into the page's quickly,
+   on the way, as their lines can wrap differently and would double. The ease spreads the travel over the whole motion instead of spending most of it in
+   the first frames, where it looks like a jump. Pictures stay with the faces. Behind a note's page the board dims in
+   step. */
+:root { --card-page-duration:340ms; --card-page-ease:cubic-bezier(.3,0,.1,1) }
+.card-page-moving::view-transition-group(*.card-page-part),
+.card-page-moving::view-transition-group(card-page),
+.card-page-moving::view-transition-group(root),
+.card-page-moving::view-transition-old(root),.card-page-moving::view-transition-new(root) {
+  animation-duration:var(--card-page-duration); animation-timing-function:var(--card-page-ease)
+}
+.card-page-moving::view-transition-group(card-page) { overflow:clip }
+.card-page-moving::view-transition-image-pair(card-page) {
+  animation:card-page-fill var(--card-page-duration) var(--card-page-ease) both
+}
+.card-page-moving::view-transition-old(card-page) {
+  animation:card-page-out calc(var(--card-page-duration) * .25) linear both
+}
+.card-page-moving::view-transition-new(card-page) {
+  animation:fade-in calc(var(--card-page-duration) * .4) ease-out calc(var(--card-page-duration) * .2) both
+}
+.card-page-moving.card-page-closing::view-transition-old(card-page) {
+  animation:card-page-out calc(var(--card-page-duration) * .22) ease-out both
+}
+.card-page-moving.card-page-closing::view-transition-new(card-page) {
+  animation:fade-in calc(var(--card-page-duration) * .38) ease-out calc(var(--card-page-duration) * .18) both
+}
+/* With no card to come from or go to, the page rises into place and sinks away. */
+.card-page-moving::view-transition-new(card-page):only-child {
+  animation:card-page-rise var(--card-page-duration) var(--card-page-ease) both
+}
+.card-page-moving::view-transition-old(card-page):only-child {
+  animation:card-page-rise var(--card-page-duration) var(--card-page-ease) reverse both
+}
+.card-page-moving::view-transition-old(*.card-page-part),.card-page-moving::view-transition-new(*.card-page-part) {
+  inline-size:auto; block-size:auto; transform-origin:0 0
+}
+.card-page-moving::view-transition-image-pair(card-page-title) { --card-page-scale:var(--card-page-title-scale,1) }
+.card-page-moving::view-transition-image-pair(card-page-text) { --card-page-scale:var(--card-page-text-scale,1) }
+.card-page-moving::view-transition-old(*.card-page-part) {
+  animation:card-page-out calc(var(--card-page-duration) * .2) ease-in-out calc(var(--card-page-duration) * .22) both,
+    card-page-scale-out var(--card-page-duration) var(--card-page-ease) both
+}
+.card-page-moving::view-transition-new(*.card-page-part) {
+  animation:fade-in calc(var(--card-page-duration) * .2) ease-in-out calc(var(--card-page-duration) * .22) both,
+    card-page-scale-in var(--card-page-duration) var(--card-page-ease) both
+}
+/* A part with nothing to meet, such as the text of a note being deleted, goes or comes with the page. */
+.card-page-moving::view-transition-new(*.card-page-part):only-child {
+  animation:card-page-rise var(--card-page-duration) var(--card-page-ease) both
+}
+.card-page-moving::view-transition-old(*.card-page-part):only-child {
+  animation:card-page-rise var(--card-page-duration) var(--card-page-ease) reverse both
+}
+@keyframes card-page-fill { from { background-color:var(--card-page-from) } to { background-color:var(--card-page-to) } }
+@keyframes card-page-out { to { opacity:0 } }
+@keyframes card-page-scale-out { to { scale:var(--card-page-scale,1) } }
+@keyframes card-page-scale-in { from { scale:calc(1 / var(--card-page-scale,1)) } }
+@keyframes card-page-rise { from { opacity:0; translate:0 32px } }

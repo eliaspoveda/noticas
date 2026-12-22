@@ -77,6 +77,7 @@ function themeSection(palette, mode) {
     <div><h2>Contrast of each colour on each surface. Underlined: below its target, which may be a pairing the app never uses.</h2></div>
     <div><h2>Buttons</h2><div class="review-row">
       <button type="button" class="primary-button">Save</button>
+      <button type="button" class="primary-button is-solid">Create account</button>
       <button type="button" class="primary-button" disabled>Save</button>
       <button type="button" class="secondary-button">Cancel</button>
       <button type="button" class="danger-button">Delete</button>

@@ -401,6 +401,10 @@ button.note-screen-list { display:flex; align-items:center; gap:var(--space-2) }
       "sidebar topbar"
       "sidebar panel"
   }
+  :root:not([data-platform="android"])[data-topbar="hidden"] main:not(.signin-page,.app-status) {
+    grid-template-rows:minmax(0,1fr);
+    grid-template-areas:"sidebar panel"
+  }
   :root:not([data-platform="android"]) .topbar { display:contents }
   :root:not([data-platform="android"]) #category-panel { grid-area:panel }
   /* The sidebar takes the page's colour, as the phone's category bar does, so it frames the lists instead of reading
@@ -414,6 +418,9 @@ button.note-screen-list { display:flex; align-items:center; gap:var(--space-2) }
     grid-template:"tabs" minmax(0,auto) "add" auto "." 1fr "archived" auto "toggle" auto / minmax(0,1fr);
     background:var(--paper); box-shadow:inset -1px 0 var(--panel-line);
     user-select:none; --tooltip-side:end
+  }
+  :root:not([data-platform="android"])[data-topbar="hidden"] .sidebar {
+    grid-template:"tabs" minmax(0,auto) "add" auto "." 1fr "search" auto "archived" auto "settings" auto "toggle" auto / minmax(0,1fr)
   }
   :root:not([data-platform="android"])[data-sidebar="collapsed"] .sidebar { width:var(--sidebar-collapsed-width) }
   /* The sidebar's edge, open or collapsed, is a handle a few pixels either side of its line. Pointed at for a moment,
@@ -439,6 +446,12 @@ button.note-screen-list { display:flex; align-items:center; gap:var(--space-2) }
   :root:not([data-platform="android"]) .sidebar .desktop-category-navigation { display:contents }
   :root:not([data-platform="android"]) .sidebar>.category-archived-row { grid-area:archived; display:flex; margin-block-start:var(--space-0-5) }
   :root:not([data-platform="android"]) .sidebar>.sidebar-toggle-row { grid-area:toggle; display:flex; margin-block-start:var(--space-0-5) }
+  :root:not([data-platform="android"]):not([data-topbar="hidden"]) .sidebar>:is(.sidebar-search-row,.sidebar-settings-row) { display:none }
+  :root:not([data-platform="android"])[data-topbar="hidden"] .sidebar>.sidebar-search-row { grid-area:search; display:flex; margin-block-start:var(--space-0-5) }
+  :root:not([data-platform="android"])[data-topbar="hidden"] .sidebar>.sidebar-settings-row { grid-area:settings; display:flex; margin-block-start:var(--space-0-5) }
+  :root:not([data-platform="android"])[data-topbar="hidden"] #desktop-sidebar-search[aria-expanded="true"] {
+    --hover-highlight-opacity:1; color:var(--ink)
+  }
   /* The sidebar toggle's icon mirrors the sidebar's state: wide pane + left chevron when open (click to collapse),
      narrow rail + right chevron when collapsed (click to expand). */
   :root:not([data-platform="android"]) .sidebar-icon-pane { transform-box:view-box; transform-origin:4.4px 12px; transform:scaleX(1) }
@@ -560,7 +573,16 @@ button.note-screen-list { display:flex; align-items:center; gap:var(--space-2) }
     outline-offset:-2px
   }
   :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-tab { min-width:0 }
-  :root:not([data-platform="android"])[data-sidebar="collapsed"] :is(.category-tab,.category-archived-row,.sidebar-toggle-row) .category-name { opacity:0 }
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] :is(.category-tab,.category-archived-row,.sidebar-search-row,.sidebar-settings-row,.sidebar-toggle-row) .category-name { opacity:0 }
+  :root:not([data-platform="android"])[data-topbar="hidden"]:not([data-sidebar="collapsed"]) .category-tab-content:has(>.category-tab-shared) {
+    grid-template-columns:calc(var(--sidebar-control-size) - 1px - var(--space-2-5)) minmax(0,1fr) auto
+  }
+  :root:not([data-platform="android"])[data-topbar="hidden"]:not([data-sidebar="collapsed"]) .category-tab-shared {
+    display:inline-flex; align-items:center; margin-inline-start:var(--space-1-5); color:var(--quiet-icon)
+  }
+  :root:not([data-platform="android"])[data-topbar="hidden"]:not([data-sidebar="collapsed"]) .category-tab-shared>svg {
+    width:15px; height:15px
+  }
   :root:not([data-platform="android"]) .category-tab-actions { justify-content:flex-start }
   :root:not([data-platform="android"]) .category-add-row { display:flex; flex:1; min-width:0 }
   :root:not([data-platform="android"]) .category-add-row .category-tab-content { display:grid; justify-content:start }
@@ -604,6 +626,30 @@ button.note-screen-list { display:flex; align-items:center; gap:var(--space-2) }
     inset:100% 0 auto 0; width:100%; max-height:min(55dvh,480px);
     border:2px solid var(--accent); border-block-start:0; background:var(--surface); box-shadow:none
   }
+  /* When the desktop top bar is hidden, Search and Settings move to the sidebar's foot and Search opens as a
+     centered floating palette near the top of the board, keeping the same accent-framed input and results panel. */
+  :root:not([data-platform="android"])[data-topbar="hidden"] .category-navigation { display:contents }
+  :root:not([data-platform="android"])[data-topbar="hidden"] .category-navigation>:not(.category-actions),
+  :root:not([data-platform="android"])[data-topbar="hidden"] .category-actions>[data-action="search"] { display:none }
+  :root:not([data-platform="android"])[data-topbar="hidden"] .category-actions { display:contents }
+  :root:not([data-platform="android"])[data-topbar="hidden"] .task-search {
+    --search-sidebar:var(--sidebar-width);
+    --search-width:min(460px,max(240px,calc(100vw - var(--search-sidebar) - 2 * var(--board-gutter))));
+    position:fixed; inset-block-start:var(--space-4);
+    inset-inline-start:calc(var(--search-sidebar) + (100vw - var(--search-sidebar)) / 2);
+    z-index:var(--layer-menu); width:var(--search-width); margin-inline-end:0;
+    translate:-50% 0; box-shadow:0 12px 32px rgb(0 0 0 / 28%)
+  }
+  :root:not([data-platform="android"])[data-topbar="hidden"]:dir(rtl) .task-search { translate:50% 0 }
+  :root:not([data-platform="android"])[data-topbar="hidden"][data-sidebar="collapsed"] .task-search {
+    --search-sidebar:var(--sidebar-collapsed-width)
+  }
+  :root:not([data-platform="android"])[data-topbar="hidden"] .task-search[inert]:not(.search-closing) {
+    visibility:hidden; pointer-events:none
+  }
+  :root:not([data-platform="android"])[data-topbar="hidden"] .search-panel:not([hidden]) {
+    box-shadow:0 16px 36px rgb(0 0 0 / 28%)
+  }
 
   /* Each list header already has top padding of its own, so the board only adds a small gap below the top bar;
      the empty-category Add list slot adds the same top offset so it aligns with where the first list starts. */
@@ -640,6 +686,10 @@ button.note-screen-list { display:flex; align-items:center; gap:var(--space-2) }
     transition:opacity var(--duration-fast) var(--ease),translate var(--duration-fast) var(--ease)
   }
   :root:not([data-platform="android"]) .task-search:not([inert]) { translate:none }
+  :root:not([data-platform="android"])[data-topbar="hidden"] .task-search { translate:-50% -6px }
+  :root:not([data-platform="android"])[data-topbar="hidden"] .task-search:not([inert]) { translate:-50% 0 }
+  :root:not([data-platform="android"])[data-topbar="hidden"]:dir(rtl) .task-search { translate:50% -6px }
+  :root:not([data-platform="android"])[data-topbar="hidden"]:dir(rtl) .task-search:not([inert]) { translate:50% 0 }
   :root:not([data-platform="android"]) .task-search.search-closing {
     transition:opacity var(--duration-quick) var(--ease-exit),translate var(--duration-quick) var(--ease-exit)
   }
@@ -954,8 +1004,11 @@ body.picture-dragging, body.picture-dragging * { cursor:grabbing !important }
    archived categories have a panel of their own, reached from the sidebar's Archived row and from Manage categories. */
 .category-tab-archived .category-name,.category-tab-archived .category-icon,.list-tab-archived .list-tab-name { opacity:.7 }
 .category-bar-tab-archived .category-icon { opacity:.6 }
-/* The sidebar's Archived and Collapse rows live only in the desktop sidebar. */
-.category-archived-row,.sidebar-toggle-row { display:none }
+/* The sidebar's Search, Archived, Settings and Collapse rows live only in the desktop sidebar. */
+.category-archived-row,.sidebar-search-row,.sidebar-settings-row,.sidebar-toggle-row,.category-tab-shared { display:none }
+@media (width <= 720px), ((pointer:coarse) and (height <= 540px)) {
+  .desktop-only-setting { display:none }
+}
 /* Manage categories leads to the archived categories from a quiet row at its foot. */
 .archived-categories-link {
   display:flex; align-items:center; gap:var(--space-2); width:100%; min-height:44px; margin-top:var(--space-3);

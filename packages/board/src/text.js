@@ -187,6 +187,9 @@ export const copy = {
   sounds: 'Sound effects',
   soundsOn: 'Sound effects on.', soundsOff: 'Sound effects off.',
   soundsSaveFailed: 'This choice could not be saved. It applies until you close or reload Noticas.',
+  topBar: 'Top bar',
+  topBarShown: 'Top bar shown.', topBarHidden: 'Top bar hidden.',
+  topBarSaveFailed: 'This choice could not be saved. It applies until you close or reload Noticas.',
   // Asked once on each device, since sound is off until the person turns it on.
   soundPromptTitle: 'Play sound effects?',
   soundPrompt: 'Short sounds as you add, complete and move tasks.',

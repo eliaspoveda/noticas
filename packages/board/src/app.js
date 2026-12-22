@@ -38,6 +38,7 @@ import {
 import { createScrollBarController } from './scroll-bars.js';
 import { attachCategoryBar } from './category-bar.js';
 import { setSidebarCollapsed, sidebarCollapsed } from './sidebar.js';
+import { setTopbarHidden, topbarHidden } from './topbar.js';
 import { attachSidebarResize, syncSidebarResize } from './sidebar-resize.js';
 import { createCategoryDialogPosition, syncCategoryManagerActions } from './category-dialog-position.js';
 import { attachTooltips } from './tooltips.js';
@@ -308,7 +309,7 @@ function observeCategoryManagerLayout() {
   syncCategoryManagerActions(categoryManager);
 }
 const fullScreenManager = () => categoryManager.hasAttribute('data-full-screen');
-const categoryManagerFromSettings = () => categoryManager.classList.contains('account-panel-dialog') && !categoryManager.classList.contains('beside');
+const categoryManagerFromSettings = () => categoryManager.hasAttribute('data-from-settings');
 // Done at the manager's foot, or the close/back button at its head where it fills the screen or sits in Settings.
 const managerCloseButton = () => [...categoryManager.querySelectorAll('[data-action="category.manage-close"], [data-action="dialog.back"]')]
   .find(button => button.checkVisibility());
@@ -324,7 +325,7 @@ const searchScreen = document.querySelector('#task-search-screen');
 const taskSearch = createTaskSearch({
   storage, historyKey: account.id ? `noticas.account.${account.id}.recent-searches` : 'noticas.recent-searches',
   state: () => state, closeEdit: () => activeInlineEdit?.(), closeMenu, fullScreen: () => isAndroid || narrow.matches,
-  searchScreen, positionFullScreenDialog, trackOverlayHistory, releaseOverlayHistory, wakeSync: () => sync?.wake(),
+  searchScreen, searchTrigger, positionFullScreenDialog, trackOverlayHistory, releaseOverlayHistory, wakeSync: () => sync?.wake(),
 });
 document.querySelector('#inline-edit-help').textContent = t.inlineHelp;
 document.querySelector('#task-move-help').textContent = t.taskMoveHelp;
@@ -2564,9 +2565,14 @@ function syncSidebar() {
     if (collapsed) tab.dataset.tooltip = tab.querySelector('.category-name').dataset.label;
     else delete tab.dataset.tooltip;
   }
-  // New category and Archived show their names beside their icons; collapsed, the icons name themselves the way the
-  // tabs do. Their accessible names stay the same either way.
-  for (const [selector, name] of [['#desktop-category-add', t.newCategory], ['#desktop-category-archived', t.archivedCategories]]) {
+  // New category, Search, Archived and Settings show their names beside their icons; collapsed, the icons name
+  // themselves the way the tabs do. Their accessible names stay the same either way.
+  for (const [selector, name] of [
+    ['#desktop-category-add', t.newCategory],
+    ['#desktop-sidebar-search', t.searchPlaceholder],
+    ['#desktop-category-archived', t.archivedCategories],
+    ['#desktop-sidebar-settings', t.settings],
+  ]) {
     const row = document.querySelector(selector);
     if (!row) continue;
     if (collapsed) row.dataset.tooltip = name;
@@ -3128,6 +3134,7 @@ function cancelCategoryManagerMotion() {
 }
 function manageCategories({ slideUp = false, archived = false, trigger = null } = {}) {
   const fromSettings = dialog.open && isSettingsPanel();
+  const fromSettingsBeside = fromSettings && dialog.classList.contains('beside');
   const fromSidebar = !fromSettings && Boolean(sidebarOf(trigger));
   let outgoing = null;
   if (fromSettings) {
@@ -3139,13 +3146,15 @@ function manageCategories({ slideUp = false, archived = false, trigger = null } 
   closeMenu();
   cancelCategoryManagerMotion();
   categoryManager.classList.remove('category-manager-closing', 'dialog-closing', 'dialog-navigating', 'account-panel-dialog', 'beside');
+  categoryManager.toggleAttribute('data-from-settings', fromSettings);
   if (fromSettings || fromSidebar) {
     categoryManager.removeAttribute('data-category-positioned');
     categoryManager.removeAttribute('data-full-screen');
     categoryManager.removeAttribute('data-slide-up');
     categoryManager.classList.add('account-panel-dialog');
     if (fromSettings) categoryManager.classList.add('dialog-navigating');
-    positionAccountPanel(categoryManager, fromSettings ? settingsTrigger() : trigger);
+    positionAccountPanel(categoryManager, fromSettings ? null : trigger);
+    if (fromSettings) categoryManager.classList.toggle('beside', fromSettingsBeside);
   } else {
     categoryDialogPosition.prepare();
     categoryManager.toggleAttribute('data-slide-up', Boolean(slideUp && fullScreenManager()));
@@ -3209,9 +3218,10 @@ function returnToSettingsFromCategoryManager() {
   if (!categoryManager.open || !categoryManagerFromSettings()) return;
   categoryManagerDrag?.cancel();
   cancelCategoryManagerMotion();
+  const beside = categoryManager.classList.contains('beside');
   const outgoing = !reduce.matches ? snapshotAccountPanel(categoryManager, categoryManager.getBoundingClientRect()) : null;
   categoryManager.close();
-  settings('category.manage', { outgoing, fromManager: true });
+  settings('category.manage', { outgoing, fromManager: true, beside });
 }
 // When opened by holding a category icon on the bottom bar, it slides back down unless `animate` is false.
 function closeCategoryManager({ animate = true } = {}) {
@@ -3247,6 +3257,7 @@ function openListReorder() {
   listNavigation?.interrupt();
   cancelCategoryManagerMotion();
   categoryManager.classList.remove('category-manager-closing', 'dialog-closing', 'dialog-navigating', 'account-panel-dialog', 'beside');
+  categoryManager.removeAttribute('data-from-settings');
   categoryDialogPosition.prepare();
   categoryManager.toggleAttribute('data-slide-up', Boolean(fullScreenManager()));
   managerMode = 'lists';
@@ -3296,7 +3307,7 @@ function renameListDialog(id, returnTo) {
 function cancelDialogMotion() {
   dialogMotion.cancel();
 }
-function openDialog(content, returnTo, direction, { accountPanel = false, outgoing: externalOutgoing = null, navigating: externalNavigating = false } = {}) {
+function openDialog(content, returnTo, direction, { accountPanel = false, outgoing: externalOutgoing = null, navigating: externalNavigating = false, beside = undefined } = {}) {
   taskSearch.close(true, { animate: false });
   dialogReturn = menu?.trigger || returnTo || document.activeElement;
   closeMenu(false);
@@ -3311,7 +3322,8 @@ function openDialog(content, returnTo, direction, { accountPanel = false, outgoi
   dialog.classList.toggle('dialog-navigating', navigating);
   dialog.classList.toggle('account-panel-dialog', accountPanel);
   if (accountPanel) {
-    positionAccountPanel(dialog, returnTo);
+    positionAccountPanel(dialog, beside !== undefined || (dialog.open && navigating) ? null : returnTo);
+    if (beside !== undefined) dialog.classList.toggle('beside', beside);
   }
   if (typeof content === 'string') dialog.innerHTML = content;
   else dialog.replaceChildren(content);
@@ -4142,13 +4154,19 @@ function deleteCompletedTasks(listId) {
 function isSettingsPanel() {
   return dialog.classList.contains('account-panel-dialog');
 }
-function settingsTrigger() {
-  return app.querySelector('.topbar [data-action="settings"]');
+function desktopHiddenTopbar() {
+  return !isAndroid && !narrow.matches && topbarHidden();
 }
-function openSettingsSurface(content, direction, { outgoing = null, navigating = false, onBack = null, focus = undefined } = {}) {
+function searchTrigger() {
+  return app.querySelector(desktopHiddenTopbar() ? '#desktop-sidebar-search' : '.category-actions [data-action="search"]');
+}
+function settingsTrigger() {
+  return app.querySelector(desktopHiddenTopbar() ? '#desktop-sidebar-settings' : '.category-navigation > [data-action="settings"]');
+}
+function openSettingsSurface(content, direction, { outgoing = null, navigating = false, beside = undefined, onBack = null, focus = undefined } = {}) {
   const settingsPage = dialog.querySelector('.settings-page');
   if (direction === 'forward' && settingsPage) settingsScrollTop = settingsPage.parentElement.scrollTop;
-  openDialog(content, settingsTrigger(), direction, { accountPanel: true, outgoing, navigating });
+  openDialog(content, settingsTrigger(), direction, { accountPanel: true, outgoing, navigating, beside });
   if (onBack) {
     const back = dialog.querySelector('[data-action="dialog.back"]');
     if (back) back.onclick = onBack;
@@ -4160,11 +4178,11 @@ function focusSettingsRow(returnAction) {
   (row || dialog.querySelector('#dialog-title')).focus({ preventScroll: true });
   if (row) row.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
 }
-function settings(returnAction, { outgoing = null, fromManager = false } = {}) {
+function settings(returnAction, { outgoing = null, fromManager = false, beside = undefined } = {}) {
   const opening = !dialog.open && !fromManager;
   openSettingsSurface(settingsHTML({
     haptics: state.haptics, trashCount: shownTrash(state, new Set(ownedSharedLists())).length, imageUsage: images.synced ? images.lastUsage() : undefined, spaceUsed: workspaceFill(state),
-  }), returnAction ? 'back' : undefined, { outgoing, navigating: fromManager });
+  }), returnAction ? 'back' : undefined, { outgoing, navigating: fromManager, beside });
   if (opening && isSettingsPanel()) playSound('bladeOpen');
   if (images.synced) showImageUsage();
   if (returnAction) dialog.querySelector('.compact-dialog-body').scrollTop = settingsScrollTop;
@@ -4180,6 +4198,15 @@ function settings(returnAction, { outgoing = null, fromManager = false } = {}) {
     // Turned on, its switch clicks; turned off, it stays silent, since quiet is what was asked for.
     if (target.checked) playSound('switchOn');
   };
+  const topbarToggle = dialog.querySelector('#topbar-toggle');
+  if (topbarToggle) {
+    topbarToggle.onchange = ({ target }) => {
+      const saved = setTopbarHidden(!target.checked);
+      dialog.querySelector('.topbar-status').textContent = saved ? '' : t.topBarSaveFailed;
+      announce(target.checked ? t.topBarShown : t.topBarHidden);
+      playSound(target.checked ? 'switchOn' : 'switchOff');
+    };
+  }
   if (!android) return;
   dialog.querySelector('#haptics-toggle').onchange = event => {
     dispatch({ type: 'haptics', enabled: event.target.checked }, { render: false, message: event.target.checked ? 'Haptic feedback enabled where supported.' : 'Haptic feedback disabled.' });
@@ -6191,7 +6218,7 @@ document.addEventListener('keydown', event => {
   if (!event.defaultPrevented && !event.isComposing && !event.altKey && !event.shiftKey
       && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k'
       && !dialog.open && !categoryManager.open && !taskScreen.open && !noteScreen.open && !dragController?.isDragging()) {
-    const trigger = app.querySelector('[data-action="search"]');
+    const trigger = searchTrigger();
     if (!trigger || trigger.inert) return;
     event.preventDefault();
     const search = taskSearch.active();
@@ -6269,6 +6296,7 @@ categoryManager.addEventListener('close', () => {
   const wasSettingsPanel = categoryManagerFromSettings();
   managerMode = 'categories';
   categoryManager.classList.remove('category-manager-closing', 'dialog-closing', 'dialog-navigating', 'page-moving', 'account-panel-dialog', 'beside');
+  categoryManager.removeAttribute('data-from-settings');
   categoryManager.removeAttribute('data-slide-up');
   categoryManager.removeAttribute('data-actions-floating');
   categoryManager.style.removeProperty('--category-manager-floating-clearance');
@@ -6349,7 +6377,7 @@ window.addEventListener('resize', () => {
 function repositionAccountPanel() {
   if (dialog.open && dialog.classList.contains('account-panel-dialog')) positionAccountPanel(dialog, settingsTrigger());
   if (categoryManager.open && categoryManager.classList.contains('account-panel-dialog')) {
-    positionAccountPanel(categoryManager, categoryManager.classList.contains('beside') ? app.querySelector('#desktop-category-archived') : settingsTrigger());
+    positionAccountPanel(categoryManager, categoryManagerFromSettings() ? settingsTrigger() : app.querySelector('#desktop-category-archived'));
   }
 }
 window.addEventListener('resize', positionFullScreenDialogs);

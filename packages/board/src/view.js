@@ -52,12 +52,13 @@ function categoryNavigationHTML(state, cat, loading = false) {
     const selected = id === cat?.id;
     const label = e(name);
     const archived = isArchivedCategory(category);
+    const sharedCategory = Boolean(account.id && isSharedCategory(category));
     return `<button type="button" id="category-tab-${id}" class="category-tab${archived ? ' category-tab-archived' : ''}" role="tab"
       aria-selected="${selected}" aria-controls="category-panel" aria-haspopup="menu" aria-expanded="false"
       aria-keyshortcuts="Shift+Space Shift+F10 ContextMenu" tabindex="${selected ? 0 : -1}"
       data-action="category.select" data-id="${id}" data-category="${id}"><span class="category-tab-content">
         ${selected ? '<span class="category-tab-indicator" aria-hidden="true"></span>' : ''}
-        ${categoryIconHTML(category)}<span class="category-name" data-label="${label}">${label}</span>${archived ? `<span class="sr-only">, ${t.searchArchived}</span>` : ''}
+        ${categoryIconHTML(category)}<span class="category-name" data-label="${label}">${label}</span>${sharedCategory ? `<span class="category-tab-shared" aria-hidden="true">${icon('people')}</span><span class="sr-only">, ${t.sharedCategory}</span>` : ''}${archived ? `<span class="sr-only">, ${t.searchArchived}</span>` : ''}
       </span></button>`;
   }).join('');
   // A row between Search and Settings opens the archived categories and lists, when there are any. It is as quiet as
@@ -82,7 +83,11 @@ function categoryNavigationHTML(state, cat, loading = false) {
         ${iconButton('category.manage', t.manageCategories, 'edit', 'id="desktop-category-manage" aria-haspopup="dialog"')}
       </div>
     </div>
+    <button type="button" id="desktop-sidebar-search" class="category-add-row sidebar-search-row" data-action="search"
+      aria-label="${t.searchTasks}" aria-controls="task-search" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"${waiting}><span class="category-tab-content">${icon('search')}<span class="category-name" aria-hidden="true">${t.searchPlaceholder}</span></span></button>
     ${archivedRow}
+    <button type="button" id="desktop-sidebar-settings" class="category-add-row sidebar-settings-row" data-action="settings"
+      aria-label="${t.settings}" ${dialogAttrs}><span class="category-tab-content">${icon('gear')}<span class="category-name" aria-hidden="true">${t.settings}</span></span></button>
     <button type="button" id="desktop-sidebar-toggle" class="category-add-row sidebar-toggle-row" data-action="sidebar.toggle"
       aria-label="${t.collapseSidebar}" aria-expanded="true" aria-controls="category-tabs"><span class="category-tab-content">${icon('sidebar')}<span class="category-name" aria-hidden="true">${t.collapse}</span></span></button>
     <div class="sidebar-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="${t.resizeSidebar}"

@@ -10,6 +10,7 @@ try {
   const sidebar = await import('./sidebar.js');
   sidebar.applySidebar();
   sidebar.applySidebarWidth();
+  (await import('./topbar.js')).applyTopbar();
   if (authenticated) await import('./auth.js');
   else await import('./app.js');
 } catch (error) {

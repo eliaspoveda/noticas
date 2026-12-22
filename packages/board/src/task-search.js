@@ -11,14 +11,15 @@ const searchHistoryLimit = 10;
  * @param {{
  *   storage: Storage, historyKey: string, state: () => { categories: any[], selectedId?: string | null }, closeEdit: () => void,
  *   closeMenu: (restoreFocus?: boolean) => void, fullScreen: () => boolean, searchScreen: HTMLDialogElement,
- *   positionFullScreenDialog: (surface: HTMLDialogElement) => void, trackOverlayHistory: () => void,
- *   releaseOverlayHistory: () => void, wakeSync: () => void,
+ *   searchTrigger?: () => HTMLElement | null, positionFullScreenDialog: (surface: HTMLDialogElement) => void,
+ *   trackOverlayHistory: () => void, releaseOverlayHistory: () => void, wakeSync: () => void,
  * }} options
  * `state` reads the current workspace. `closeEdit` and `closeMenu` close what else is open before the search opens,
  * `fullScreen` says whether it opens in `searchScreen`, and the overlay history functions let Back close it.
  */
 export function createTaskSearch({
-  storage, historyKey, state, closeEdit, closeMenu, fullScreen, searchScreen, positionFullScreenDialog,
+  storage, historyKey, state, closeEdit, closeMenu, fullScreen, searchScreen,
+  searchTrigger = () => document.querySelector('[data-action="search"]'), positionFullScreenDialog,
   trackOverlayHistory, releaseOverlayHistory, wakeSync,
 }) {
   /** @type {string[]} */
@@ -27,6 +28,10 @@ export function createTaskSearch({
   // While the search fades out, the function that finishes closing it.
   /** @type {(() => void) | null} */
   let finishSearchClose = null;
+  /** @type {HTMLElement | null} */
+  let openTrigger = null;
+  /** @type {HTMLElement | null} */
+  let formHome = null;
   let lastQuery = '';
   /** @type {string | null} */
   let lastCategoryId = null;
@@ -182,8 +187,10 @@ export function createTaskSearch({
     recentSearches = readRecentSearches();
     renderTaskSearch(form);
     form.inert = false;
+    openTrigger = trigger;
     trigger.setAttribute('aria-expanded', 'true');
     if (fullScreen()) {
+      formHome = /** @type {HTMLElement | null} */ (form.previousElementSibling);
       searchScreen.append(form);
       searchScreen.showModal();
       positionFullScreenDialog(searchScreen);
@@ -215,14 +222,18 @@ export function createTaskSearch({
       finishSearchClose = null;
       find(form, '.search-panel').hidden = true;
       find(form, '.search-results').replaceChildren();
-      const trigger = find(document, '[data-action="search"]');
+      const trigger = searchTrigger();
       if (searchScreen.open) {
         searchScreen.close();
-        trigger.after(form);
+        if (formHome?.isConnected) formHome.after(form);
+        else trigger?.after(form);
       }
+      formHome = null;
       surface.classList.remove('search-closing');
-      trigger.setAttribute('aria-expanded', 'false');
-      if (restoreFocus) trigger.focus({ preventScroll: true });
+      openTrigger?.setAttribute('aria-expanded', 'false');
+      openTrigger = null;
+      trigger?.setAttribute('aria-expanded', 'false');
+      if (restoreFocus) trigger?.focus({ preventScroll: true });
       releaseOverlayHistory();
       if (onClose) queueMicrotask(onClose);
       wakeSync();

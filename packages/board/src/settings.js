@@ -7,6 +7,7 @@ import { currentAppearance } from './theme.js';
 import { appearanceHTML as baseAppearanceHTML, appearanceSummary, attachThemePicker, updateThemePicker } from './appearance.js';
 import { weekdayName } from './reminder-format.js';
 import { soundsEnabled } from './sounds.js';
+import { topbarHidden } from './topbar.js';
 import { selectWeekStart, weekStartChoice, weekStartChoices } from './week-start.js';
 import { selectTimeFormat, timeFormatChoice, timeFormatChoices } from './time-format.js';
 import { button, compactDialogHTML } from './view.js';
@@ -174,6 +175,12 @@ export function settingsHTML({ haptics, trashCount = 0, imageUsage = undefined, 
         <span class="settings-switch" aria-hidden="true"></span>
       </label>
       <p class="sounds-status theme-status danger-text" role="status"></p>
+      ${!isAndroid ? `<label class="settings-toggle desktop-only-setting">
+        <span id="topbar-label">${t.topBar}</span>
+        <input type="checkbox" role="switch" id="topbar-toggle" class="sr-only" aria-labelledby="topbar-label" ${topbarHidden() ? '' : 'checked'}>
+        <span class="settings-switch" aria-hidden="true"></span>
+      </label>
+      <p class="topbar-status theme-status danger-text desktop-only-setting" role="status"></p>` : ''}
       ${isAndroid ? `<label class="settings-toggle">
         <span id="haptics-label">${t.haptics}</span>
         <input type="checkbox" role="switch" id="haptics-toggle" class="sr-only" aria-labelledby="haptics-label" ${haptics ? 'checked' : ''}>

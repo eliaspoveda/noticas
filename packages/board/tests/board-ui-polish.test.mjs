@@ -167,17 +167,26 @@ test('workspace renders categories and Archived in the sidebar and title, Search
     /<div class="category-navigation">.*?<div class="category-title-trigger"><h1 id="category-heading"[^>]*>Personal<\/h1>.*?id="category-menu"[^>]*data-id="cat-1".*?<\/div>.*?data-action="search".*?data-action="settings".*?<\/div>/s,
   );
   const sidebarHtml = html.slice(html.indexOf('<div class="sidebar">'), html.indexOf('<div class="category-navigation">'));
-  assert.doesNotMatch(sidebarHtml, /data-action="(?:search|settings)"/);
+  assert.match(sidebarHtml, /id="desktop-sidebar-search"[^>]*class="[^"]*sidebar-search-row[^"]*"[^>]*data-action="search"/);
+  assert.match(sidebarHtml, /id="desktop-sidebar-settings"[^>]*class="[^"]*sidebar-settings-row[^"]*"[^>]*data-action="settings"/);
 
   const responsiveCss = readFileSync(new URL('../src/styles/responsive-a11y.css', import.meta.url), 'utf8');
   assert.match(
     responsiveCss,
     /\.category-title-trigger:not\(:has\(>input\.category-title-input\)\)>?\.category-menu-button:not\(\[hidden\]\)/,
   );
-  // Archived and Collapse show their labels at rest when the sidebar is open, fading out only when collapsed.
+  // Search, Archived, Settings and Collapse show their labels at rest when the sidebar is open, fading out only when collapsed.
   assert.match(
     responsiveCss,
-    /\[data-sidebar="collapsed"\]\s*:is\(\.category-tab,\.category-archived-row,\.sidebar-toggle-row\)\s*\.category-name\s*\{\s*opacity:0\s*\}/,
+    /\[data-sidebar="collapsed"\]\s*:is\(\.category-tab,\.category-archived-row,\.sidebar-search-row,\.sidebar-settings-row,\.sidebar-toggle-row\)\s*\.category-name\s*\{\s*opacity:0\s*\}/,
+  );
+  assert.match(
+    responsiveCss,
+    /\[data-topbar="hidden"\]\s*\.sidebar>\.sidebar-search-row/,
+  );
+  assert.match(
+    responsiveCss,
+    /\[data-topbar="hidden"\]\s*\.sidebar>\.sidebar-settings-row/,
   );
   assert.doesNotMatch(
     responsiveCss,

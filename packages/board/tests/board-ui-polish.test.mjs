@@ -199,6 +199,10 @@ test('workspace renders categories and Archived in the sidebar and title, Search
     /@supports selector\(::-webkit-scrollbar-thumb\)\s*\{\s*:root:not\(\[data-platform="android"\]\)\s*\.category-tabs\s*\{\s*scrollbar-width:auto;\s*scrollbar-color:auto\s*\}\s*\}/,
   );
   assert.ok(thinScrollbarIndex >= 0 && webkitResetMatch && webkitResetMatch.index > thinScrollbarIndex);
+  // Keep the resize handle flush inside the sidebar so Gecko/WebRender never leaves an unrepainted overhang strip.
+  assert.match(responsiveCss, /:root:not\(\[data-platform="android"\]\)\s*\.sidebar\s*\{[^}]*overflow:clip;/s);
+  assert.doesNotMatch(responsiveCss, /:root:not\(\[data-platform="android"\]\)\s*\.sidebar\s*\{[^}]*container-type:/s);
+  assert.match(responsiveCss, /:root:not\(\[data-platform="android"\]\)\s*\.sidebar-resize\s*\{[^}]*inset-inline-end:0;/s);
 });
 
 test('board background drag-pan works on list padding and gaps while ignoring cards and native scrollbars', async () => {

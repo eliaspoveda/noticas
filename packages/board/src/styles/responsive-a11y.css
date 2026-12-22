@@ -415,8 +415,8 @@ button.note-screen-list { display:flex; align-items:center; gap:var(--space-2) }
   :where(:root:not([data-platform="android"])) .sidebar { position:relative; z-index:3 }
   :root:not([data-platform="android"]) .sidebar {
     grid-area:sidebar; flex:none; width:var(--sidebar-width); min-height:0;
-    padding:var(--sidebar-padding); overflow:visible;
-    display:grid; align-items:center; gap:0; container-type:inline-size;
+    padding:var(--sidebar-padding); overflow:clip;
+    display:grid; align-items:center; gap:0;
     grid-template:"tabs" minmax(0,auto) "add" auto "." 1fr "archived" auto "toggle" auto / minmax(0,1fr);
     background:var(--paper); box-shadow:inset -1px 0 var(--panel-line);
     user-select:none; --tooltip-side:end
@@ -425,15 +425,16 @@ button.note-screen-list { display:flex; align-items:center; gap:var(--space-2) }
     grid-template:"tabs" minmax(0,auto) "add" auto "." 1fr "search" auto "archived" auto "settings" auto "toggle" auto / minmax(0,1fr)
   }
   :root:not([data-platform="android"])[data-sidebar="collapsed"] .sidebar { width:var(--sidebar-collapsed-width) }
-  /* The sidebar's edge, open or collapsed, is a handle a few pixels either side of its line. Pointed at for a moment,
-     held, or focused, the line turns the focus colour, so it shows it can be moved without marking the edge the rest
-     of the time. */
+  /* The sidebar's edge, open or collapsed, is a handle flush inside its line. Keeping it inside the sidebar's own box
+     avoids a transparent overhang that Gecko/WebRender can leave unrepainted when the sidebar first expands. Pointed
+     at for a moment, held, or focused, the line turns the focus colour, so it shows it can be moved without marking
+     the edge the rest of the time. */
   :root:not([data-platform="android"]) .sidebar-resize {
-    display:block; position:absolute; inset-block:0; inset-inline-end:-5px; z-index:1; width:9px;
+    display:block; position:absolute; inset-block:0; inset-inline-end:0; z-index:1; width:6px;
     cursor:col-resize; touch-action:none
   }
   .sidebar-resize::after {
-    content:''; position:absolute; inset-block:0; inset-inline-start:3px; width:3px; background:var(--focus); opacity:0;
+    content:''; position:absolute; inset-block:0; inset-inline-end:0; width:3px; background:var(--focus); opacity:0;
     transition:opacity var(--duration-fast) ease
   }
   .mouse-hover .sidebar-resize:hover::after { opacity:1; transition-delay:var(--duration-fast) }

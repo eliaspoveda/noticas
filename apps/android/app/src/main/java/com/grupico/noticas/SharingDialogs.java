@@ -896,24 +896,20 @@ final class SharingDialogs {
     }
 
     private static String personDisplay(String name, String email) {
-        String n = name != null ? name.trim() : "";
-        String e = email != null ? email.trim() : "";
-        if (!n.isEmpty() && !e.isEmpty()) return n + " (" + e + ")";
-        return !n.isEmpty() ? n : e;
+        return UiStyle.formatPerson(name, email);
     }
 
     private static LinearLayout offerCard(
             Context ctx, Host host, String title, String subtitle,
             String acceptLabel, String declineLabel, Runnable onAccept, Runnable onDecline) {
-        int dp = Math.round(ctx.getResources().getDisplayMetrics().density);
         ThemePalette p = host.palette();
         LinearLayout card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(12 * dp, 10 * dp, 12 * dp, 10 * dp);
+        card.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 10));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(p.card);
         bg.setCornerRadius(0f);
-        bg.setStroke(dp, p.muted & 0x33FFFFFF);
+        bg.setStroke(UiStyle.dp(ctx, 1), p.muted & 0x33FFFFFF);
         card.setBackground(bg);
 
         TextView tvTitle = new TextView(ctx);
@@ -927,7 +923,7 @@ final class SharingDialogs {
         tvSub.setText(subtitle);
         tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         tvSub.setTextColor(p.muted);
-        tvSub.setPadding(0, 2 * dp, 0, 8 * dp);
+        tvSub.setPadding(0, UiStyle.dp(ctx, 2), 0, UiStyle.dp(ctx, 8));
         card.addView(tvSub);
 
         LinearLayout row = new LinearLayout(ctx);
@@ -936,7 +932,7 @@ final class SharingDialogs {
             Button accept = actionButton(ctx, p, acceptLabel, false);
             accept.setOnClickListener(v -> onAccept.run());
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            lp.rightMargin = 8 * dp;
+            lp.rightMargin = UiStyle.dp(ctx, 8);
             row.addView(accept, lp);
         }
         Button decline = actionButton(ctx, p, declineLabel, true);
@@ -946,44 +942,40 @@ final class SharingDialogs {
 
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clp.bottomMargin = 10 * dp;
+        clp.bottomMargin = UiStyle.dp(ctx, 10);
         card.setLayoutParams(clp);
         return card;
     }
 
     private static TextView sectionTitle(Context ctx, Host host, String text) {
-        int dp = Math.round(ctx.getResources().getDisplayMetrics().density);
         TextView tv = new TextView(ctx);
         tv.setText(text);
         tv.setTypeface(host.monoFont(), Typeface.BOLD);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         tv.setTextColor(host.palette().accentText);
-        tv.setPadding(0, 12 * dp, 0, 4 * dp);
+        tv.setPadding(0, UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 4));
         return tv;
     }
 
     private static TextView mutedLabel(Context ctx, ThemePalette p, String text) {
-        int dp = Math.round(ctx.getResources().getDisplayMetrics().density);
         TextView tv = new TextView(ctx);
         tv.setText(text);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         tv.setTextColor(p.muted);
-        tv.setPadding(0, 4 * dp, 0, 6 * dp);
+        tv.setPadding(0, UiStyle.dp(ctx, 4), 0, UiStyle.dp(ctx, 6));
         return tv;
     }
 
     private static TextView errorLabel(Context ctx, ThemePalette p, String text) {
-        int dp = Math.round(ctx.getResources().getDisplayMetrics().density);
         TextView tv = new TextView(ctx);
         tv.setText(text);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         tv.setTextColor(p.danger);
-        tv.setPadding(0, 4 * dp, 0, 6 * dp);
+        tv.setPadding(0, UiStyle.dp(ctx, 4), 0, UiStyle.dp(ctx, 6));
         return tv;
     }
 
     private static Button actionButton(Context ctx, ThemePalette p, String label, boolean danger) {
-        int dp = Math.round(ctx.getResources().getDisplayMetrics().density);
         Button btn = new Button(ctx);
         btn.setText(label);
         btn.setAllCaps(false);
@@ -995,16 +987,15 @@ final class SharingDialogs {
         btn.setBackground(bg);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = 6 * dp;
+        lp.topMargin = UiStyle.dp(ctx, 6);
         btn.setLayoutParams(lp);
         return btn;
     }
 
     private static LinearLayout paddedBox(Context ctx) {
-        int dp = Math.round(ctx.getResources().getDisplayMetrics().density);
         LinearLayout ll = new LinearLayout(ctx);
         ll.setOrientation(LinearLayout.VERTICAL);
-        ll.setPadding(20 * dp, 12 * dp, 20 * dp, 12 * dp);
+        ll.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 12));
         return ll;
     }
 }

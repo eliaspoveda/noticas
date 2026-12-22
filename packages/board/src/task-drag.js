@@ -1,4 +1,4 @@
-import { attachDragInput, categoryPreviewTransform, createDragGhost, liftedDragTransform, removeDragGhost, settleDragGhost, stripRunsDown } from './drag-input.js';
+import { attachDragInput, categoryPreviewTransform, cloneWithoutIds, createDragGhost, liftedDragTransform, removeDragGhost, settleDragGhost, stripRunsDown } from './drag-input.js';
 import {
   CATEGORY_HOVER_DELAY, categoryTargetAt, copyForStack, createCategoryHover, fadeStack, followStack, landStack, liftStack,
   removeStack, returnStack,
@@ -776,11 +776,6 @@ export function attachTaskDrag({
     showTargetList(previous, null);
     updateCompletedCounts();
   }
-  function fadeGhost(ghost) {
-    if (reducedMotion()) return removeDragGhost(ghost);
-    const remove = () => removeDragGhost(ghost);
-    ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease-out', fill: 'forwards' }).finished.then(remove, remove);
-  }
   function openCategory(tab) {
     const previous = drag;
     if (!previous) return;
@@ -793,16 +788,10 @@ export function attachTaskDrag({
     onFinish();
     let carried;
     if (previous.carried) carried = carryTask(previous);
-    else {
-      const card = previous.element.cloneNode(true);
-      card.removeAttribute('id');
-      card.querySelectorAll('[id]').forEach(child => child.removeAttribute('id'));
-      carried = carryTask(previous, card);
-    }
+    else carried = carryTask(previous, cloneWithoutIds(previous.element));
     if (onCategoryOpen(tab.dataset.category ?? tab.dataset.id, carried)) return;
     document.body.classList.remove('is-dragging');
-    fadeGhost(previous.ghost);
-    fadeStack(previous.followers, reducedMotion);
+    fadeStack([{ ghost: previous.ghost }, ...previous.followers], reducedMotion);
     announce('Task move cancelled. Position unchanged.');
   }
   // Continue a drag that started on another board. The pointer is still held.
@@ -856,8 +845,7 @@ export function attachTaskDrag({
       restoreOrigin(previous);
       if (heights) resizeLists(heights);
       if (before) flip(before, null);
-      fadeGhost(previous.ghost);
-      fadeStack(previous.followers, reducedMotion);
+      fadeStack([{ ghost: previous.ghost }, ...previous.followers], reducedMotion);
       announce(cancelled ? 'Task move cancelled. Position unchanged.' : 'Task not moved.');
       return;
     }

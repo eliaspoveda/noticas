@@ -1,4 +1,4 @@
-import { copy as t, phrases as p, escapeHTML as e, plainLinkify, cardLinkPillsHTML } from './text.js';
+import { copy as t, phrases as p, escapeHTML as e, plainLinkify, cardLinkPillsHTML, linkButtonsHTML } from './text.js';
 import { icon } from './icons.js';
 import { account } from './account.js';
 import { TITLE_LIMIT, archivedCategories, archivedLists, isArchivedCategory, isArchivedList, isNote, isSharedCategory, itemName, shownCategories, shownLists, listTabLabel, sortOrderOf, sortedTaskGroups, taskCount } from './core.js';
@@ -66,7 +66,6 @@ function categoryNavigationHTML(state, cat, loading = false) {
   const archivedRow = hasArchived ? `<button type="button" id="desktop-category-archived" class="category-add-row category-archived-row" data-action="category.archived"
       aria-label="${t.archivedCategoriesTitle}" aria-haspopup="dialog"><span class="category-tab-content">${icon('archive')}<span class="category-name" aria-hidden="true">${t.archivedCategories}</span></span></button>` : '';
   const dialogAttrs = 'aria-haspopup="dialog" aria-controls="editor"';
-  const pickerAttrs = 'class="category-picker-control" data-action="category.picker" aria-haspopup="menu" aria-expanded="false"';
   // A shared category says so with the people icon after its name, which opens who it is shared with. It
   // is always there, hidden for a category that isn't shared, so switching categories only has to show or hide it.
   const shared = Boolean(cat && account.id && isSharedCategory(cat));
@@ -91,11 +90,6 @@ function categoryNavigationHTML(state, cat, loading = false) {
   </div>
   <div class="category-navigation">
     <div class="category-title-trigger"><h1 id="category-heading" class="category-heading sr-only">${e(cat?.name ?? t.categories)}</h1>${categoryMenuButton}</div>${shareButton}
-    <div class="category-picker"${waiting}>
-      <button type="button" id="active-category" ${pickerAttrs}><span class="category-picker-label">
-        ${cat ? categoryIconHTML(cat) : ''}<span class="category-name">${e(cat?.name ?? t.categories)}</span>${icon('chevron-down')}
-      </span></button>
-    </div>
     <div class="category-actions">
       ${button('search', t.searchPlaceholder, 'search', 'icon-button', `aria-label="${t.searchTasks}" data-tooltip="${t.searchPlaceholder}" aria-controls="task-search" aria-expanded="false" aria-keyshortcuts="Control+K Meta+K"${waiting}`)}
       <form id="task-search" class="task-search" role="search" inert>
@@ -393,6 +387,53 @@ export function showPageReminder(row, reminder, overdue) {
   button.setAttribute('aria-label', reminder
     ? `Reminder ${label.textContent}${repeat ? `, repeats ${repeat.toLowerCase()}` : ''}. Change reminder` : t.addReminder);
   row.querySelector('[data-action="task.remove-reminder"]').hidden = !reminder;
+}
+
+/** Keeps an `.item-links` container synced to the URLs inside `title` and `details` fields. */
+export function bindLiveLinks(container, title, details, signal) {
+  if (!container) return;
+  const showLinks = () => {
+    container.innerHTML = linkButtonsHTML(title.value, details.value);
+    container.hidden = !container.childElementCount;
+  };
+  showLinks();
+  title.addEventListener('input', showLinks, { signal });
+  details.addEventListener('input', showLinks, { signal });
+}
+
+/** Capture-phase Ctrl+Enter / Cmd+Enter submit handler for textareas inside a page dialog surface. */
+export function bindCtrlEnterSubmit(surface, onSubmit, signal) {
+  surface.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.isComposing
+        || !(event.target instanceof HTMLTextAreaElement)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onSubmit();
+  }, { signal, capture: true });
+}
+
+/**
+ * Fallback textarea auto-sizing for browsers without `CSS.supports('field-sizing: content')`.
+ * @param {() => Iterable<HTMLTextAreaElement>} getFields
+ * @param {AbortSignal} signal
+ * @param {{ target?: EventTarget | null, onResizeEvents?: boolean }} [options]
+ */
+export function bindAutoResizeFallback(getFields, signal, { target = null, onResizeEvents = false } = {}) {
+  if (CSS.supports('field-sizing: content')) return () => {};
+  const resize = () => {
+    for (const field of getFields()) resizeTaskInput(field);
+  };
+  if (target) {
+    target.addEventListener('input', event => {
+      if (event.target instanceof HTMLTextAreaElement) resizeTaskInput(event.target);
+    }, { signal });
+  } else {
+    for (const field of getFields()) {
+      field.addEventListener('input', () => resizeTaskInput(field), { signal });
+    }
+  }
+  if (onResizeEvents) window.addEventListener('resize', resize, { signal });
+  return resize;
 }
 
 // A new item's draft. Its subtasks are added once it is saved.

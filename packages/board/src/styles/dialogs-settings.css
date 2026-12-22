@@ -90,11 +90,10 @@
 }
 /* Covering the add button and the category bar, it shows its notices just above its own foot instead. */
 :root body #category-manager:is([data-full-screen],.account-panel-dialog) .toast-stack { bottom:calc(var(--safe-area-bottom) + 80px) }
-#category-manager[data-full-screen][data-slide-up][open] { animation:category-manager-slide-in var(--duration-slow) var(--ease) }
+#category-manager[data-full-screen][data-slide-up][open] { animation:sheet-slide-in var(--duration-slow) var(--ease) }
 #category-manager[data-full-screen][data-slide-up][open].category-manager-closing {
   animation:none; translate:0 100%; transition:translate var(--duration-medium) var(--ease-exit)
 }
-@keyframes category-manager-slide-in { from { translate:0 100% } to { translate:none } }
 @media (prefers-reduced-motion:reduce) {
   #category-manager[data-full-screen][data-slide-up][open] { animation:fade-in var(--duration-fast) var(--ease) }
   #category-manager[data-full-screen][data-slide-up][open].category-manager-closing { translate:none; opacity:0; transition:opacity var(--duration-fast) ease-in }
@@ -134,9 +133,12 @@
 #category-manager>.category-drag-ghost { background:var(--panel); border-top-color:transparent }
 #category-manager.beside>.category-drag-ghost { background:var(--surface) }
 /* Quiet at rest; red only once the finger or pointer is on it. */
-:is(.managed-categories li,.category-drag-ghost)>[data-action="category.delete"] { flex:none; color:var(--muted) }
+:is(.managed-categories li,.category-drag-ghost)>[data-action="category.delete"],
+:is(.managed-categories li,.category-drag-ghost)>[data-action="list.delete"] { flex:none; color:var(--muted) }
 .mouse-hover .managed-categories [data-action="category.delete"]:hover,
-.managed-categories [data-action="category.delete"]:active { color:var(--danger) }
+.managed-categories [data-action="category.delete"]:active,
+.mouse-hover .managed-categories [data-action="list.delete"]:hover,
+.managed-categories [data-action="list.delete"]:active { color:var(--danger) }
 /* Full-screen and Settings Manage categories hide Done, leaving New category as its sole footer action; give it a
    full-width primary fill there, and keep it legible beside Done in the dialog. */
 #category-manager .dialog-actions>.category-manager-add {
@@ -619,7 +621,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   /* The list being carried keeps it lit, as the handle still in hand, until it lands. */
   :root:not([data-platform="android"]) .list.drag-ghost .list-head::before { opacity:1 }
   :root:not([data-platform="android"]) .board-end-actions { display:flex }
-  :root:not([data-platform="android"]) :is(.board-add-list,.board-shared-category) { display:inline-flex }
+  :root:not([data-platform="android"]) .board-add-list { display:inline-flex }
   /* The first list sits as far from the screen's edge as the lists sit apart, in line with the list tabs above. */
   .board { --board-side-padding:var(--board-gutter) }
 }
@@ -701,8 +703,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     transition:translate var(--bars-hide-duration) var(--bars-hide-ease)
   }
   .desktop-category-navigation { display:none }
-  .category-picker { display:flex }
-  .board>:is(.empty-list-slot,.board-end-empty) { margin-block-start:calc(var(--topbar-height) + var(--space-3)) }
+  .board>.empty-list-slot { margin-block-start:calc(var(--topbar-height) + var(--space-3)) }
   .board > .list[data-overflowing] {
     --list-end-gap:var(--space-3);
     /* How far above the screen's bottom the card ends once the list is scrolled to its end. */
@@ -829,7 +830,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     --category-bar-space:0px
   }
   body:has(.category-bar) { --category-bar-space:calc(var(--category-bar-height) + var(--safe-area-bottom)) }
-  .category-picker { display:none }
   .category-title-trigger {
     position:relative; isolation:isolate; display:flex; flex:0 1 auto; align-items:center; gap:var(--space-1); min-width:0
   }

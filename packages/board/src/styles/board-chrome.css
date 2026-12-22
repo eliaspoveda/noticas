@@ -196,7 +196,7 @@
   position:relative; flex-shrink:0; min-width:var(--control-lg); max-width:266px; min-height:var(--control-xl);
   padding:0 1px; color:var(--ink); font-size:var(--text-lg); font-weight:500; white-space:nowrap; cursor:pointer
 }
-.category-tab-content,.category-picker-label {
+.category-tab-content {
   align-items:center; min-width:0; min-height:var(--category-tab-min-height); padding:var(--space-1-5) var(--space-3-5)
 }
 .category-tab-content {
@@ -215,17 +215,8 @@
   background:var(--selected); pointer-events:none
 }
 .category-tab:is(.list-drop-target,.list-drop-arrival,.category-opened,.drag-ghost) .category-tab-indicator { visibility:hidden }
-/* The active category stands as the screen's title wherever the picker replaces the tabs: on phones and on
-   Android tablets alike. Alone, a selected fill would read as a lone button, so it only tints while pressed or open. */
-.category-picker-label {
-  min-height:var(--control-md); border-radius:0; color:var(--ink); font-size:var(--text-xl); font-weight:700;
-  background:color-mix(in srgb,var(--hover-highlight) calc(100% * var(--hover-highlight-opacity,0)),transparent)
-}
-/* The label carries its own pressed tint; the button is taller and would leak it above and below. */
-#active-category::after { display:none }
-.category-tab:focus-visible,#active-category:focus-visible { outline:none }
-:where(:root:not(.pointer-focus)) .category-tab:focus-visible .category-tab-content,
-:where(:root:not(.pointer-focus)) #active-category:focus-visible .category-picker-label { outline:var(--focus-ring) }
+.category-tab:focus-visible { outline:none }
+:where(:root:not(.pointer-focus)) .category-tab:focus-visible .category-tab-content { outline:var(--focus-ring) }
 :is(.category-tab,.category-archived-row):is(.list-drop-target,.list-drop-arrival) .category-tab-content { color:var(--ink) }
 .category-tab-content::after {
   content:''; position:absolute; inset:0; z-index:-1; border-radius:inherit; pointer-events:none;
@@ -255,7 +246,7 @@
   position:absolute; inset-block-start:var(--space-1); inset-inline-start:var(--space-1); width:6px; height:6px;
   background:var(--task-title-error); pointer-events:none
 }
-:is(.category-picker-label,.category-picker-menu [data-action="category.select"]) { position:relative }
+.category-picker-menu [data-action="category.select"] { position:relative }
 /* A newer Android version: a green dot after About in Settings, the same size as the overdue one. */
 .update-dot { display:inline-block; width:6px; height:6px; margin-inline-start:var(--space-2); vertical-align:.3em; background:var(--success) }
 /* A menu row is much wider than its name, so the dot keeps to the name instead, where the picker's dot sits
@@ -273,7 +264,6 @@
   content:attr(data-label); content:attr(data-label) / ""; display:block; height:0; overflow:hidden;
   visibility:hidden; font-weight:700; pointer-events:none; user-select:none
 }
-.category-picker { display:none; flex:1; min-width:0 }
 /* A shared category's people button and the category options menu sit after the title, where the title is shown. */
 .category-title-trigger { display:contents }
 .category-share-button,.category-menu-button { display:none }
@@ -295,18 +285,8 @@
   .category-title-trigger>.category-menu-button {
   visibility:hidden; opacity:0; transition:none
 }
-.category-picker-control {
-  display:inline-flex; align-items:center; gap:var(--space-1); min-width:0; max-width:100%; min-height:var(--control-lg);
-  padding:0; font-size:var(--text-md); font-weight:600; white-space:nowrap
-}
-.category-picker-label { display:flex; gap:var(--space-1) }
-.category-picker-label>svg { width:16px; height:16px }
-.category-picker-control svg:not(.category-icon) { transform:rotate(0deg); transition:transform var(--duration-medium) ease }
-.category-picker-control[aria-expanded="true"] svg:not(.category-icon) { transform:rotate(180deg) }
 /* A category's icon goes before its name wherever the name appears, in the tabs, menus and manager. */
 .category-icon { flex:none; width:18px; height:18px }
-.category-picker-label>.category-icon { width:20px; height:20px; margin-inline-end:var(--space-1) }
-.category-picker-control:focus-visible { outline-offset:-2px }
 /* New category and Manage categories follow the categories: a plus and a pencil where the tabs run along the top
    (Android tablets). In the desktop sidebar New category is a row like the categories' own, and Manage categories is
    in each category's menu. */
@@ -400,7 +380,7 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
 .list-tabs:not([data-drag-preview]) .list-tab[aria-current] .list-tab-indicator,
 .list-tab[data-drag-current] .list-tab-indicator { visibility:visible }
 .list-tab:focus-visible { outline-offset:-3px; border-radius:0 }
-:is(.list-tab,.list-reorder-row).drop-placeholder { visibility:visible; opacity:0 }
+.list-tab.drop-placeholder { visibility:visible; opacity:0 }
 .list-tab.drag-ghost { background:var(--surface); color:var(--ink); border-radius:0; transition:var(--drag-shadow-transition) }
 .list-tab.drag-ghost .list-tab-indicator { display:none }
 /* Buttons are outlined squares, as in Omarchy's own apps. */
@@ -445,26 +425,18 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
 /* Add list sits where the next list's header would: the header's height, inset and type size, so its plus and label
    line up with the list titles beside it. */
 .board-end-actions { display:none; flex:none; flex-direction:column; align-items:flex-start }
-.board-end-empty {
-  display:flex; flex:0 0 var(--list-width,316px); flex-direction:column; align-items:flex-start; gap:var(--space-2);
-  width:var(--list-width,316px)
-}
-.board-end-empty>.empty-list-slot { flex:none; width:100% }
-.board-add-list,.board-shared-category {
+.board-add-list {
   display:none; flex:none; justify-content:flex-start; align-items:center; gap:var(--space-2);
   height:60px; padding:0 var(--list-inset); border-radius:0;
   color:var(--quiet-icon); font-size:var(--text-lg); font-weight:600; white-space:nowrap
 }
-.board-shared-category { height:var(--list-add-row-height) }
-.board-add-list svg,.board-shared-category svg { width:20px; height:20px; flex:none }
+.board-add-list svg { width:20px; height:20px; flex:none }
 /* Quiet like each list's options button, so the lists lead; the shared button highlight shows on hover and the label
    brightens. */
-.board-add-list:focus-visible,.mouse-hover .board-add-list:hover,
-.board-shared-category:focus-visible,.mouse-hover .board-shared-category:hover { color:var(--ink) }
+.board-add-list:focus-visible,.mouse-hover .board-add-list:hover { color:var(--ink) }
 /* The button stays as tall as a list's header so its label lines up with the titles, but its hover highlight is only
    as tall as the list options button beside those titles. */
 .board-add-list::after { inset-block:12px }
-.board-shared-category::after { inset-block:2px }
 .empty-list-slot {
   flex:0 0 var(--list-width,316px); width:var(--list-width,316px); min-height:120px; gap:var(--space-2-5);
   border:1.5px dashed var(--line); border-radius:var(--board-surface-radius);
@@ -563,15 +535,24 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
   /* Blink doesn't repaint ::-webkit-scrollbar-thumb during @property transitions, so fading --list-scrollbar-opacity
      back to 1 after collapsing Completed would leave the thumb stuck invisible at 0. */
   .list-body,:root .list>.list-body.completed-collapsing { transition:none }
-  .list-body { scrollbar-width:auto; scrollbar-color:auto }
-  .list-body::-webkit-scrollbar { width:var(--list-scrollbar-width) }
+  :is(.list-body,.task-move-menu>.menu-scroll,:root:not([data-platform="android"]) .category-tabs) {
+    scrollbar-width:auto; scrollbar-color:auto
+  }
+  .list-body::-webkit-scrollbar,
+  .task-move-menu>.menu-scroll::-webkit-scrollbar,
+  :root:not([data-platform="android"]) .category-tabs::-webkit-scrollbar { width:var(--list-scrollbar-width) }
   /* The track ends where the last card does once the list is scrolled to its end, not in the space below it. */
   .list-body::-webkit-scrollbar-track { margin-block-end:var(--list-body-end) }
-  .list-body::-webkit-scrollbar-thumb {
-    background:var(--list-scrollbar-thumb) padding-box; border:solid transparent; border-radius:0;
+  .list-body::-webkit-scrollbar-thumb,
+  .task-move-menu>.menu-scroll::-webkit-scrollbar-thumb,
+  :root:not([data-platform="android"]) .category-tabs::-webkit-scrollbar-thumb {
+    background:var(--thin-scrollbar-thumb,var(--list-scrollbar-thumb,var(--scroll-thumb))) padding-box;
+    border:solid transparent; border-radius:0;
     border-width:2px calc((var(--list-scrollbar-width) - var(--scrollbar-thumb-size)) / 2)
   }
-  .list-body::-webkit-scrollbar-thumb:active { background-color:var(--scroll-thumb-active) }
+  .list-body::-webkit-scrollbar-thumb:active,
+  .task-move-menu>.menu-scroll::-webkit-scrollbar-thumb:active,
+  :root:not([data-platform="android"]) .category-tabs::-webkit-scrollbar-thumb:active { background-color:var(--scroll-thumb-active) }
 }
 .list-title-drag {
   display:block; width:fit-content; max-width:100%; min-height:var(--control-md); padding:var(--space-1) 0;

@@ -464,143 +464,92 @@ final class TrashAndDataScreens {
             dlg.dismiss();
             host.requestExportBackup("markdown");
         }));
-        body.addView(settingsRow(ctx, p, fonts, "upload", "Import from Google Tasks", null, true, () -> {
-            Dialog gDlg = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
-            LinearLayout gPanel = new LinearLayout(ctx);
-            gPanel.setOrientation(LinearLayout.VERTICAL);
-            gPanel.setBackground(UiStyle.sharpBox(p.background, p.accent, UiStyle.dp(ctx, 2)));
-            gPanel.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16));
-
-            TextView gTitle = new TextView(ctx);
-            gTitle.setText("Import from Google Tasks");
-            gTitle.setTypeface(fonts.bold);
-            gTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-            gTitle.setTextColor(p.foreground);
-            gPanel.addView(gTitle);
-
-            String step1Prefix = "1. Export your tasks from ";
-            String takeoutLabel = "Google Takeout";
-            String step1Suffix = " as a .zip file.\n\n2. Choose the .zip file (or the Tasks.json inside it). Its lists are added beside yours.";
-            SpannableString stepsSpan = new SpannableString(step1Prefix + takeoutLabel + step1Suffix);
-            stepsSpan.setSpan(new android.text.style.ClickableSpan() {
-                @Override public void onClick(View w) {
-                    try {
-                        ctx.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
-                                android.net.Uri.parse("https://takeout.google.com/settings/takeout/custom/tasks")));
-                    } catch (RuntimeException ignored) {}
-                }
-                @Override public void updateDrawState(android.text.TextPaint ds) {
-                    ds.setColor(p.accentText);
-                    ds.setUnderlineText(true);
-                }
-            }, step1Prefix.length(), step1Prefix.length() + takeoutLabel.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-            TextView gMsg = new TextView(ctx);
-            gMsg.setText(stepsSpan);
-            gMsg.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
-            gMsg.setHighlightColor(0);
-            gMsg.setTypeface(fonts.regular);
-            gMsg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            gMsg.setLineSpacing(0, 1.35f);
-            gMsg.setTextColor(p.muted);
-            gMsg.setPadding(0, UiStyle.dp(ctx, 10), 0, UiStyle.dp(ctx, 16));
-            gPanel.addView(gMsg);
-
-            LinearLayout gFooter = new LinearLayout(ctx);
-            gFooter.setOrientation(LinearLayout.HORIZONTAL);
-            gFooter.setGravity(Gravity.END);
-            Button gCancel = new Button(ctx);
-            gCancel.setText("Cancel");
-            UiStyle.styleSecondaryButton(gCancel, ctx, p, fonts);
-            gCancel.setOnClickListener(v -> gDlg.dismiss());
-            gFooter.addView(gCancel);
-            Button gPick = new Button(ctx);
-            gPick.setText("Choose file");
-            UiStyle.stylePrimaryButton(gPick, ctx, p, fonts);
-            gPick.setOnClickListener(v -> {
-                gDlg.dismiss();
-                dlg.dismiss();
-                host.requestImportGoogleTasks();
-            });
-            LinearLayout.LayoutParams gplp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            gplp.leftMargin = UiStyle.dp(ctx, 10);
-            gFooter.addView(gPick, gplp);
-            gPanel.addView(gFooter);
-
-            gDlg.setContentView(gPanel);
-            UiStyle.showCompactDialog(gDlg, ctx, p, 360);
-        }));
-        body.addView(settingsRow(ctx, p, fonts, "upload", "Import from Google Keep", null, true, () -> {
-            Dialog kDlg = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
-            LinearLayout kPanel = new LinearLayout(ctx);
-            kPanel.setOrientation(LinearLayout.VERTICAL);
-            kPanel.setBackground(UiStyle.sharpBox(p.background, p.accent, UiStyle.dp(ctx, 2)));
-            kPanel.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16));
-
-            TextView kTitle = new TextView(ctx);
-            kTitle.setText("Import from Google Keep");
-            kTitle.setTypeface(fonts.bold);
-            kTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-            kTitle.setTextColor(p.foreground);
-            kPanel.addView(kTitle);
-
-            String step1Prefix = "1. Export your notes from ";
-            String takeoutLabel = "Google Takeout";
-            String step1Suffix = " as a .zip file.\n\n2. Choose the .zip file (or a Keep .json file). Its notes, checklists and images are added in a new category beside yours.";
-            SpannableString stepsSpan = new SpannableString(step1Prefix + takeoutLabel + step1Suffix);
-            stepsSpan.setSpan(new android.text.style.ClickableSpan() {
-                @Override public void onClick(View w) {
-                    try {
-                        ctx.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
-                                android.net.Uri.parse("https://takeout.google.com/settings/takeout/custom/keep")));
-                    } catch (RuntimeException ignored) {}
-                }
-                @Override public void updateDrawState(android.text.TextPaint ds) {
-                    ds.setColor(p.accentText);
-                    ds.setUnderlineText(true);
-                }
-            }, step1Prefix.length(), step1Prefix.length() + takeoutLabel.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-            TextView kMsg = new TextView(ctx);
-            kMsg.setText(stepsSpan);
-            kMsg.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
-            kMsg.setHighlightColor(0);
-            kMsg.setTypeface(fonts.regular);
-            kMsg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            kMsg.setLineSpacing(0, 1.35f);
-            kMsg.setTextColor(p.muted);
-            kMsg.setPadding(0, UiStyle.dp(ctx, 10), 0, UiStyle.dp(ctx, 16));
-            kPanel.addView(kMsg);
-
-            LinearLayout kFooter = new LinearLayout(ctx);
-            kFooter.setOrientation(LinearLayout.HORIZONTAL);
-            kFooter.setGravity(Gravity.END);
-            Button kCancel = new Button(ctx);
-            kCancel.setText("Cancel");
-            UiStyle.styleSecondaryButton(kCancel, ctx, p, fonts);
-            kCancel.setOnClickListener(v -> kDlg.dismiss());
-            kFooter.addView(kCancel);
-            Button kPick = new Button(ctx);
-            kPick.setText("Choose file");
-            UiStyle.stylePrimaryButton(kPick, ctx, p, fonts);
-            kPick.setOnClickListener(v -> {
-                kDlg.dismiss();
-                dlg.dismiss();
-                host.requestImportGoogleKeep();
-            });
-            LinearLayout.LayoutParams kplp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            kplp.leftMargin = UiStyle.dp(ctx, 10);
-            kFooter.addView(kPick, kplp);
-            kPanel.addView(kFooter);
-
-            kDlg.setContentView(kPanel);
-            UiStyle.showCompactDialog(kDlg, ctx, p, 360);
-        }));
+        body.addView(settingsRow(ctx, p, fonts, "upload", "Import from Google Tasks", null, true, () ->
+                showGoogleImportDialog(ctx, p, fonts, dlg,
+                        "Import from Google Tasks",
+                        "1. Export your tasks from ",
+                        " as a .zip file.\n\n2. Choose the .zip file (or the Tasks.json inside it). Its lists are added beside yours.",
+                        "https://takeout.google.com/settings/takeout/custom/tasks",
+                        host::requestImportGoogleTasks)));
+        body.addView(settingsRow(ctx, p, fonts, "upload", "Import from Google Keep", null, true, () ->
+                showGoogleImportDialog(ctx, p, fonts, dlg,
+                        "Import from Google Keep",
+                        "1. Export your notes from ",
+                        " as a .zip file.\n\n2. Choose the .zip file (or a Keep .json file). Its notes, checklists and images are added in a new category beside yours.",
+                        "https://takeout.google.com/settings/takeout/custom/keep",
+                        host::requestImportGoogleKeep)));
         body.addView(dataText(ctx, p, fonts,
                 "Markdown is for Obsidian, Notion, Bear and other apps. Noticas can’t restore from it.", 12, 6));
 
         shell.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         return shell;
+    }
+
+    private static void showGoogleImportDialog(
+            Context ctx, ThemePalette p, UiStyle.Fonts fonts, Dialog parentDlg,
+            String title, String step1Prefix, String step1Suffix, String takeoutUrl, Runnable onChooseFile) {
+        Dialog importDlg = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        LinearLayout panel = new LinearLayout(ctx);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(UiStyle.sharpBox(p.background, p.accent, UiStyle.dp(ctx, 2)));
+        panel.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16));
+
+        TextView heading = new TextView(ctx);
+        heading.setText(title);
+        heading.setTypeface(fonts.bold);
+        heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        heading.setTextColor(p.foreground);
+        panel.addView(heading);
+
+        String takeoutLabel = "Google Takeout";
+        SpannableString stepsSpan = new SpannableString(step1Prefix + takeoutLabel + step1Suffix);
+        stepsSpan.setSpan(new android.text.style.ClickableSpan() {
+            @Override public void onClick(View w) {
+                try {
+                    ctx.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse(takeoutUrl)));
+                } catch (RuntimeException ignored) {}
+            }
+            @Override public void updateDrawState(android.text.TextPaint ds) {
+                ds.setColor(p.accentText);
+                ds.setUnderlineText(true);
+            }
+        }, step1Prefix.length(), step1Prefix.length() + takeoutLabel.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        TextView msg = new TextView(ctx);
+        msg.setText(stepsSpan);
+        msg.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+        msg.setHighlightColor(0);
+        msg.setTypeface(fonts.regular);
+        msg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        msg.setLineSpacing(0, 1.35f);
+        msg.setTextColor(p.muted);
+        msg.setPadding(0, UiStyle.dp(ctx, 10), 0, UiStyle.dp(ctx, 16));
+        panel.addView(msg);
+
+        LinearLayout footer = new LinearLayout(ctx);
+        footer.setOrientation(LinearLayout.HORIZONTAL);
+        footer.setGravity(Gravity.END);
+        Button cancel = new Button(ctx);
+        cancel.setText("Cancel");
+        UiStyle.styleSecondaryButton(cancel, ctx, p, fonts);
+        cancel.setOnClickListener(v -> importDlg.dismiss());
+        footer.addView(cancel);
+        Button pick = new Button(ctx);
+        pick.setText("Choose file");
+        UiStyle.stylePrimaryButton(pick, ctx, p, fonts);
+        pick.setOnClickListener(v -> {
+            importDlg.dismiss();
+            parentDlg.dismiss();
+            onChooseFile.run();
+        });
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        plp.leftMargin = UiStyle.dp(ctx, 10);
+        footer.addView(pick, plp);
+        panel.addView(footer);
+
+        importDlg.setContentView(panel);
+        UiStyle.showCompactDialog(importDlg, ctx, p, 360);
     }
 
     // ---- Storage (settings.js storagePageHTML): what takes the space, and the deletions that free it ----

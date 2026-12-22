@@ -36,6 +36,28 @@ function shareInviteFieldsHTML({ shared, askName = false, disabled = false }) {
   return `${emailBlock}${nameBlock}`;
 }
 
+function shareEntityDialogHTML({
+  title, shared, owner, people, labels, peopleAriaLabel, nonOwnerIntro, ownerIntro,
+  extraBeforePeople = '', extraBeforeInvite = '', leaveLabel, askName = false,
+  inviteDisabled = false, submitDisabled = false, notice = '', highlight = '', removing = false,
+}) {
+  const peopleList = !shared || !owner ? '' : sharePeopleHTML({ people, labels, ariaLabel: peopleAriaLabel, highlight, removing });
+  const invite = shared && !owner ? '' : shareInviteFieldsHTML({ shared, askName, disabled: inviteDisabled });
+  const body = `${shared && !owner ? nonOwnerIntro : `<p class="dialog-description">${e(ownerIntro)}</p>`}
+    ${extraBeforePeople}${peopleList}${extraBeforeInvite}${invite}
+    ${removing ? `<div class="banner share-removing-banner" role="status"><span class="toast-spinner" aria-hidden="true"></span><span>${t.shareRemoving}</span></div>` : ''}
+    <p role="status" class="share-notice"${notice ? '' : ' hidden'}>${e(notice)}</p>
+    <p role="alert" class="danger-text share-error" hidden></p>`;
+  const canStopSharing = shared && owner && Array.isArray(people) && people.filter(person => person.state !== 'removing').length > 1 && !removing;
+  const actions = shared && !owner
+    ? `<button type="button" class="text-button danger-text share-delete" id="share-leave">${leaveLabel}</button>${button('dialog.close', t.done, null, 'primary-button', 'autofocus')}`
+    : shared
+      ? `${canStopSharing ? `<button type="button" class="text-button danger-text share-delete" id="share-stop">${t.shareStopSharing}</button>` : ''}${button('dialog.close', t.done, null, 'primary-button')}`
+      : `${button('dialog.close', t.cancel, null, 'secondary-button')}
+        <button type="submit" class="primary-button" id="share-submit"${submitDisabled ? ' disabled' : ''}>${t.shareButton}</button>`;
+  return compactDialogHTML(title, body, actions, { form: !(shared && !owner) });
+}
+
 /**
  * The Share list page. `list` is the list on the board; `people` the people an owned list is shared with, or null
  * while they are being read; `owner` says whether this account owns the list.
@@ -45,23 +67,13 @@ function shareInviteFieldsHTML({ shared, askName = false, disabled = false }) {
  * whose row stands out so the person sees where it went.
  */
 export function shareDialogHTML({ list, shared, owner, people, from, handedOver = false, askName = false, notice = '', highlight = '', removing = false }) {
-  const peopleList = !shared || !owner ? '' : sharePeopleHTML({ people, labels: stateLabels, ariaLabel: t.sharePeople, highlight, removing });
-  const invite = shared && !owner ? '' : shareInviteFieldsHTML({ shared, askName });
-  const body = `${shared && !owner
-    ? `<p class="dialog-description" id="share-from">${e(p.sharedFrom(from, handedOver))}</p><p class="dialog-description">${t.shareOwnerOnly}</p>`
-    : `<p class="dialog-description">${e(shared ? t.shareMoreIntro : t.shareIntro)}</p>`}
-    ${peopleList}${invite}
-    ${removing ? `<div class="banner share-removing-banner" role="status"><span class="toast-spinner" aria-hidden="true"></span><span>${t.shareRemoving}</span></div>` : ''}
-    <p role="status" class="share-notice"${notice ? '' : ' hidden'}>${e(notice)}</p>
-    <p role="alert" class="danger-text share-error" hidden></p>`;
-  const canStopSharing = shared && owner && Array.isArray(people) && people.filter(person => person.state !== 'removing').length > 1 && !removing;
-  const actions = shared && !owner
-    ? `<button type="button" class="text-button danger-text share-delete" id="share-leave">${t.listLeaveMenu}</button>${button('dialog.close', t.done, null, 'primary-button', 'autofocus')}`
-    : shared
-      ? `${canStopSharing ? `<button type="button" class="text-button danger-text share-delete" id="share-stop">${t.shareStopSharing}</button>` : ''}${button('dialog.close', t.done, null, 'primary-button')}`
-      : `${button('dialog.close', t.cancel, null, 'secondary-button')}
-        <button type="submit" class="primary-button" id="share-submit">${t.shareButton}</button>`;
-  return compactDialogHTML(shared ? p.shareTitleShared(list.name) : p.shareTitle(list.name), body, actions, { form: !(shared && !owner) });
+  return shareEntityDialogHTML({
+    title: shared ? p.shareTitleShared(list.name) : p.shareTitle(list.name),
+    shared, owner, people, labels: stateLabels, peopleAriaLabel: t.sharePeople,
+    nonOwnerIntro: `<p class="dialog-description" id="share-from">${e(p.sharedFrom(from, handedOver))}</p><p class="dialog-description">${t.shareOwnerOnly}</p>`,
+    ownerIntro: shared ? t.shareMoreIntro : t.shareIntro,
+    leaveLabel: t.listLeaveMenu, askName, notice, highlight, removing,
+  });
 }
 
 /** Asks before a shared list is deleted for everyone on it. */
@@ -286,27 +298,20 @@ export function shareCategoryDialogHTML({ category, shared, owner, people, from 
   const tooLarge = !shared && check?.tooLarge.length ? check.tooLarge : null;
   // The same states as on a list's page, said of a category.
   const labels = { ...stateLabels, accepted: t.shareInCategory, missing: t.shareNotInCategory };
-  const peopleList = !shared || !owner ? '' : sharePeopleHTML({ people, labels, ariaLabel: t.sharePeopleCategory, highlight, removing });
-  const invite = shared && !owner ? '' : shareInviteFieldsHTML({ shared, askName, disabled: Boolean(tooLarge) });
   // Before a category is shared, call out repeating reminders only when it has any, and name any list too large to share.
   const repeatCaveat = !shared && hasRepeatingReminder(category) ? `<p class="share-caveat" role="note">${t.shareCategoryRepeatCaveat}</p>` : '';
   const changes = shared ? '' : `${repeatCaveat}
     ${tooLarge ? `<p class="dialog-description danger-text" id="share-category-too-large">${e(p.shareCategoryTooLarge(tooLarge))}</p>` : ''}`;
-  const body = `${shared && !owner
-    ? `<p class="dialog-description" id="share-from">${e(p.shareCategoryOwnedBy(from || 'Someone'))}</p><p class="dialog-description">${t.shareOwnerOnly}</p>`
-    : `<p class="dialog-description">${e(shared ? t.shareCategoryMoreIntro : t.shareCategoryIntro)}</p>`}
-    ${changes}${peopleList}${shared && owner && room && people?.length === 0 ? `<p class="dialog-description" id="share-category-room">${e(p.categoryNoRoom(category.name, room.reason, room.over))}</p>` : ''}${invite}
-    ${removing ? `<div class="banner share-removing-banner" role="status"><span class="toast-spinner" aria-hidden="true"></span><span>${t.shareRemoving}</span></div>` : ''}
-    <p role="status" class="share-notice"${notice ? '' : ' hidden'}>${e(notice)}</p>
-    <p role="alert" class="danger-text share-error" hidden></p>`;
-  const canStopSharing = shared && owner && Array.isArray(people) && people.filter(person => person.state !== 'removing').length > 1 && !removing;
-  const actions = shared && !owner
-    ? `<button type="button" class="text-button danger-text share-delete" id="share-leave">${t.categoryLeaveMenu}</button>${button('dialog.close', t.done, null, 'primary-button', 'autofocus')}`
-    : shared
-      ? `${canStopSharing ? `<button type="button" class="text-button danger-text share-delete" id="share-stop">${t.shareStopSharing}</button>` : ''}${button('dialog.close', t.done, null, 'primary-button')}`
-      : `${button('dialog.close', t.cancel, null, 'secondary-button')}
-        <button type="submit" class="primary-button" id="share-submit"${tooLarge ? ' disabled' : ''}>${t.shareButton}</button>`;
-  return compactDialogHTML(shared ? p.shareCategoryTitleShared(category.name) : p.shareCategoryTitle(category.name), body, actions, { form: !(shared && !owner) });
+  return shareEntityDialogHTML({
+    title: shared ? p.shareCategoryTitleShared(category.name) : p.shareCategoryTitle(category.name),
+    shared, owner, people, labels, peopleAriaLabel: t.sharePeopleCategory,
+    nonOwnerIntro: `<p class="dialog-description" id="share-from">${e(p.shareCategoryOwnedBy(from || 'Someone'))}</p><p class="dialog-description">${t.shareOwnerOnly}</p>`,
+    ownerIntro: shared ? t.shareCategoryMoreIntro : t.shareCategoryIntro,
+    extraBeforePeople: changes,
+    extraBeforeInvite: shared && owner && room && people?.length === 0 ? `<p class="dialog-description" id="share-category-room">${e(p.categoryNoRoom(category.name, room.reason, room.over))}</p>` : '',
+    leaveLabel: t.categoryLeaveMenu, askName, inviteDisabled: Boolean(tooLarge), submitDisabled: Boolean(tooLarge),
+    notice, highlight, removing,
+  });
 }
 
 /**

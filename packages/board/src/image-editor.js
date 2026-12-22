@@ -3,7 +3,7 @@
 // is cleared away once nothing refers to it.
 import { copy as t, escapeHTML as e } from './text.js';
 import { icon } from './icons.js';
-import { isAndroid } from './platform.js';
+import { pushHistoryOverlay } from './dialogs.js';
 
 // The colours a pen draws in: red, yellow, green, blue, black and white, each easy to tell apart on a photo.
 export const PEN_COLORS = ['#e5322d', '#ffd60a', '#2fb84f', '#2f7cf6', '#111111', '#ffffff'];
@@ -178,22 +178,17 @@ export function editImage({ url, returnTo = null }) {
       changed();
     }
 
-    let pushedHistory = false;
-    const onPopState = () => {
-      if (!window.history?.state?.noticasImageEditor) finish(null, { fromHistory: true });
-    };
+    /** @type {((options?: { fromHistory?: boolean, popHistory?: boolean }) => void) | null} */
+    let releaseHistory = null;
 
     function finish(/** @type {Blob | null} */ result, { fromHistory = false, popHistory = true } = {}) {
       if (finished) return;
       finished = true;
       cancelOpen = null;
-      window.removeEventListener('popstate', onPopState);
       resizes.disconnect();
       dialog.close();
       dialog.remove();
-      if (!fromHistory && popHistory && pushedHistory && window.history?.state?.noticasImageEditor) {
-        window.history.back();
-      }
+      releaseHistory?.({ fromHistory, popHistory });
       if (returnTo?.isConnected) returnTo.focus({ preventScroll: true });
       resolve(result);
     }
@@ -339,13 +334,7 @@ export function editImage({ url, returnTo = null }) {
     picture.src = url;
     closeImageEditor({ popHistory: false });
     cancelOpen = options => finish(null, options);
-    if (!isAndroid && window.history && window.navigator?.userActivation?.hasBeenActive !== false) {
-      if (!window.history.state?.noticasImageEditor) {
-        window.history.pushState({ ...window.history.state, noticasImageEditor: true }, '');
-      }
-      pushedHistory = true;
-      window.addEventListener('popstate', onPopState);
-    }
+    releaseHistory = pushHistoryOverlay('noticasImageEditor', () => finish(null, { fromHistory: true }));
     document.body.append(dialog);
     dialog.showModal();
     resizes.observe(/** @type {HTMLElement} */ (frame.parentElement));

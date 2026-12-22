@@ -12,7 +12,7 @@ import { attachInlineEditTools, foldSavedReminderRow, watchInlineEdit } from './
 import { reminderPickerOpen } from './reminder-picker.js';
 import { askToDiscardDraft, draftDiscardOpen } from './draft-discard.js';
 import { attachBullets } from './bullets.js';
-import { addImageFiles, imageViewerOpen, imagesHTML, pickImages, showImageViewer } from './image-views.js';
+import { createImageAddQueue, imageViewerOpen, imagesHTML, pickImages, showImageViewer } from './image-views.js';
 
 // Where a task added right after `after` goes in its list: just below it and its subtasks.
 function placeAfterTask(tasks, after) {
@@ -238,61 +238,34 @@ export function createInlineDraft({
       imageButton.hidden = list.length + waiting >= MAX_IMAGES_PER_ITEM;
       updateUnloadGuard?.();
     }
-    let activePictureAdds = 0;
-    let queuedPictureFiles = 0;
-    let pictureQueue = Promise.resolve();
-    async function addPictures(files) {
-      if (!files.length) return;
-      const queued = files.length;
-      activePictureAdds++;
-      queuedPictureFiles += queued;
-      imageError.hidden = true;
-      renderPictures(pictures, Math.min(queuedPictureFiles, Math.max(0, MAX_IMAGES_PER_ITEM - pictures.length)));
-      const run = async () => {
-        queuedPictureFiles = Math.max(0, queuedPictureFiles - queued);
-        if (activeEdit() !== finish) return;
-        const before = [...pictures];
-        const result = await addImageFiles(images, files, before, (list, waiting) => {
-          if (activeEdit() === finish) {
-            renderPictures(list, Math.min(waiting + queuedPictureFiles, Math.max(0, MAX_IMAGES_PER_ITEM - list.length)));
-          }
-        });
-        if (activeEdit() !== finish) return;
-        const added = result.images.slice(before.length);
-        let nextError = result.error;
-        let addedCount = 0;
-        if (added.length) {
-          const existingIds = new Set(pictures.map(item => item.id));
-          const room = Math.max(0, MAX_IMAGES_PER_ITEM - pictures.length);
-          const appendable = added.filter(item => !existingIds.has(item.id)).slice(0, room);
-          addedCount = appendable.length;
-          for (const item of appendable) {
-            const name = result.names.get(item.id);
-            if (name) pictureNames.set(item.id, name);
-          }
-          if (appendable.length < added.length && !nextError) nextError = t.imageLimit;
-          pictures = [...pictures, ...appendable];
-          if (savedDraft && addedCount) {
+    const addPictures = createImageAddQueue({
+      library: images,
+      getImages: () => pictures,
+      isActive: () => activeEdit() === finish,
+      onWaiting: (list, waiting) => renderPictures(list, waiting),
+      onError(nextError) {
+        imageError.textContent = nextError;
+        imageError.hidden = !nextError;
+      },
+      onCommit(merged, appendable, names) {
+        for (const item of appendable) {
+          const name = names.get(item.id);
+          if (name) pictureNames.set(item.id, name);
+        }
+        if (appendable.length) {
+          pictures = merged;
+          if (savedDraft) {
             dispatch({ type: 'task.images', categoryId, listId, taskId: id, images: pictures }, { render: false });
           }
         }
         renderPictures();
-        imageError.textContent = nextError;
-        imageError.hidden = !nextError;
-        if (addedCount) {
-          announce(p.imagesAdded(addedCount));
+        if (appendable.length) {
+          announce(p.imagesAdded(appendable.length));
           playSound('image');
         }
-      };
-      const pending = pictureQueue.then(run, run);
-      pictureQueue = pending;
-      try {
-        await pending;
-      } finally {
-        activePictureAdds--;
-        if (activePictureAdds === 0 && activeEdit() === finish) renderPictures();
-      }
-    }
+        return true;
+      },
+    });
     taskDraftImages = files => void addPictures(files);
     renderPictures();
     let lastField = titleInput;
@@ -310,7 +283,7 @@ export function createInlineDraft({
         updateUnloadGuard?.();
         if (!keyboard) lastField.focus({ preventScroll: true });
       },
-      canAddImages: () => pictures.length + queuedPictureFiles < MAX_IMAGES_PER_ITEM,
+      canAddImages: () => pictures.length + addPictures.waiting() < MAX_IMAGES_PER_ITEM,
       async onPickImages() {
         pickingImages = true;
         const files = await pickImages();

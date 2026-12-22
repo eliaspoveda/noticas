@@ -1150,13 +1150,7 @@ final class AuthViews {
         }
 
         static android.graphics.drawable.Drawable topRule(int color) {
-            android.graphics.drawable.ShapeDrawable rule = new android.graphics.drawable.ShapeDrawable();
-            rule.getPaint().setColor(color);
-            android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(
-                    new android.graphics.drawable.Drawable[]{rule});
-            ld.setLayerGravity(0, Gravity.TOP | Gravity.FILL_HORIZONTAL);
-            ld.setLayerHeight(0, 1);
-            return ld;
+            return UiStyle.edgeRule(null, color, 1, Gravity.TOP);
         }
     }
 }

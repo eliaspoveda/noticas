@@ -4,6 +4,7 @@ import { icon } from './icons.js';
 import { asDate, describeRepeat, formatDay, formatTime, weekdayName } from './reminder-format.js';
 import { weekStart as chosenWeekStart } from './week-start.js';
 import { timeFormatChoice } from './time-format.js';
+import { dismissOnBackdrop } from './dialogs.js';
 import { phoneLayout } from './platform.js';
 
 const pad = n => String(n).padStart(2, '0');
@@ -642,7 +643,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     else close();
   }, { signal });
   // Clicking the backdrop saves any changes made to the reminder; if nothing changed, it closes.
-  function dismissOnBackdrop() {
+  function dismissOnOutside() {
     if (!timeView.hidden) {
       if (timeDirty && !applyTime()) return;
     } else if (!repeatView.hidden) {
@@ -651,16 +652,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     if (draftChanged()) done();
     else close();
   }
-  let backdropPress = false;
-  dialog.addEventListener('pointerdown', event => { backdropPress = event.target === dialog && isOutside(event); }, { signal });
-  dialog.addEventListener('pointerup', event => {
-    if (backdropPress && event.target === dialog && isOutside(event)) dismissOnBackdrop();
-    backdropPress = false;
-  }, { signal });
-  function isOutside(event) {
-    const { left, right, top, bottom } = dialog.getBoundingClientRect();
-    return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
-  }
+  dismissOnBackdrop(dialog, dismissOnOutside, () => true, { signal });
 
   renderCalendar();
   renderTime();

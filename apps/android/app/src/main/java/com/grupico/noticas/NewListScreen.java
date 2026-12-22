@@ -431,14 +431,4 @@ final class NewListScreen {
         nameInput.requestFocus();
     }
 
-    private static TextView newListLabel(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String text, int topDp) {
-        TextView tv = new TextView(ctx);
-        tv.setText(text);
-        tv.setTypeface(fonts.medium);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        tv.setTextColor(p.foreground);
-        tv.setPadding(0, UiStyle.dp(ctx, topDp), 0, UiStyle.dp(ctx, 4));
-        return tv;
-    }
-
 }

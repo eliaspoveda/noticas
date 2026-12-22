@@ -536,14 +536,7 @@ final class SyncConflictDialog {
     }
 
     private android.graphics.drawable.Drawable underline() {
-        android.graphics.drawable.GradientDrawable fill = new android.graphics.drawable.GradientDrawable();
-        fill.setColor(p.background);
-        android.graphics.drawable.GradientDrawable rule = new android.graphics.drawable.GradientDrawable();
-        rule.setColor(p.line);
-        android.graphics.drawable.LayerDrawable bg = new android.graphics.drawable.LayerDrawable(
-                new android.graphics.drawable.Drawable[]{rule, fill});
-        bg.setLayerInset(1, 0, 0, 0, Math.max(1, dp(1)));
-        return bg;
+        return UiStyle.edgeRule(new android.graphics.drawable.ColorDrawable(p.background), p.line, Math.max(1, dp(1)), Gravity.BOTTOM);
     }
 
     private TextView text(LinearLayout into, String s, int sp, int color, int top) {

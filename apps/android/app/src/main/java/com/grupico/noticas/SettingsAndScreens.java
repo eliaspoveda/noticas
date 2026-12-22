@@ -488,11 +488,7 @@ final class SettingsAndScreens {
 
     // The press highlight every button shares (the 10% ink layer of :where(button)::after).
     static android.graphics.drawable.Drawable pressedBackground(ThemePalette p) {
-        android.graphics.drawable.StateListDrawable d = new android.graphics.drawable.StateListDrawable();
-        d.addState(new int[]{android.R.attr.state_pressed}, new ColorDrawable(p.hoverHighlight));
-        d.addState(new int[]{}, new ColorDrawable(0));
-        d.setExitFadeDuration(150);
-        return d;
+        return UiStyle.pressedBg(p.hoverHighlight, 150);
     }
 
     // The settings page's body (.settings-page): 8/20/24 padding, groups of rows split by a 1px line.
@@ -1224,27 +1220,12 @@ final class SettingsAndScreens {
     // =========================================================================
 
     static View divider(Context ctx, int color) {
-        View v = new View(ctx);
-        v.setBackgroundColor(color);
-        v.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 1)));
-        return v;
+        return UiStyle.lineView(ctx, color);
     }
 
     static EditText styledInput(
             Context ctx, ThemePalette p, UiStyle.Fonts fonts, String hint, String value, int inputType) {
-        EditText et = new EditText(ctx);
-        et.setHint(hint);
-        et.setHintTextColor(p.subtle);
-        et.setText(value != null ? value : "");
-        et.setTextColor(p.foreground);
-        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        // Single line first: setting it after the input type would drop a password's masking.
-        et.setSingleLine(true);
-        et.setInputType(inputType);
-        et.setTypeface(fonts.regular);
-        et.setBackground(UiStyle.sharpBox(p.surface, p.fieldLine, UiStyle.dp(ctx, 1)));
-        et.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 12), 0);
-        return et;
+        return UiStyle.styledInput(ctx, p, fonts, hint, value, inputType);
     }
 
     // A switch row (.settings-toggle): label and switch, 56px tall on touch screens; switching plays its click.

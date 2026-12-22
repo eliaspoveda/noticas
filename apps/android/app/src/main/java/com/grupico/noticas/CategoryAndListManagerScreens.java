@@ -963,7 +963,7 @@ final class CategoryAndListManagerScreens {
         title.setPadding(0, 0, 0, UiStyle.dp(ctx, 14));
         box.addView(title);
 
-        EditText input = styledInput(ctx, p, fonts, currentName, "List name",
+        EditText input = UiStyle.styledInput(ctx, p, fonts, "List name", currentName,
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(40)});
         input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);

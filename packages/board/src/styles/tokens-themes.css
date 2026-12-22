@@ -48,7 +48,7 @@
   color-scheme:light dark;
   /* Type scale. JetBrains Mono's wide glyphs and tall x-height read about 1px larger than a proportional font at the same
      size, so each step sits 1px below the usual one. The two smallest meet at 12px, the floor for readable text. */
-  --text-xs:12px; --text-sm:12px; --text-md:13px; --text-lg:15px; --text-xl:17px; --text-2xl:22px; --text-3xl:26px;
+  --text-xs:12px; --text-sm:12px; --text-md:13px; --text-lg:15px; --text-xl:17px; --text-3xl:26px;
   /* Spacing on a 4px grid, with half steps for tight spots: --space-2 is 8px and --space-1-5 is 6px. */
   --space-0-5:2px; --space-1:4px; --space-1-5:6px; --space-2:8px; --space-2-5:10px; --space-3:12px; --space-3-5:14px;
   --space-4:16px; --space-5:20px; --space-6:24px; --space-7:28px; --space-8:32px; --space-10:40px; --space-12:48px;
@@ -64,6 +64,7 @@
   /* Layers for what floats above the board. Dialogs use the browser's top layer instead. Small z-indexes inside a
      component only order its own parts. */
   --layer-toast:40; --layer-tooltip:41; --layer-drag:100; --layer-menu:102; --layer-skip-link:1000;
+  --backdrop-dim:rgb(0 0 0 / 44%);
   --font:"JetBrains Mono",ui-monospace,"Cascadia Mono","SF Mono",Menlo,Consolas,"Liberation Mono","Droid Sans Mono",monospace,"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji";
   --panel-radius:0;
   --hover-highlight-transition:var(--duration-quick) ease;

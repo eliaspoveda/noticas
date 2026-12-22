@@ -10,7 +10,7 @@ import { createCardImagesController } from './card-images-controller.js';
 import { createRecordStore } from './list-records.js';
 import { LISTS_PER_CATEGORY, accountSharedCategories, accountSharedLists, ownedUnseen, takeOverUnderWay } from './category-delete.js';
 import { ensureAccountKeyPairs, readRecoveryEnvelope } from './account-keys.js';
-import { accountDeleteSharedHTML, categoryListDeleteHTML, sharingError } from './sharing.js';
+import { accountDeleteSharedHTML, sharingError } from './sharing.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
   button, iconButton, compactDialogHTML, taskToggleLabel, workspaceHTML, listHTML, completedCards, COMPLETED_BATCH,
@@ -23,7 +23,7 @@ import { CATEGORY_ICONS, categoryIcon, hasOwnCategoryIcon, suggestCategoryIcon }
 import { showTaskScreen } from './task-screen.js';
 import { showNoteScreen } from './note-screen.js';
 import { cardPageSettled } from './card-page-motion.js';
-import { animateAccountPanelNavigation, confirmOver, dismissOnBackdrop, positionFullScreenDialog, snapshotAccountPanel } from './dialogs.js';
+import { animateDialogClose, confirmOver, createPanelMotionController, dismissOnBackdrop, handlePopoverMenuKey, mountPopoverMenu, positionFullScreenDialog, snapshotAccountPanel } from './dialogs.js';
 import { createUndoHistory } from './undo-history.js';
 import { createTaskSearch } from './task-search.js';
 import { createInlineEditing, updateTaskLabels, watchInlineEdit } from './inline-edit.js';
@@ -54,11 +54,11 @@ import { captureConvertingCard, conversionTiming, morphConvertedCard } from './c
 import { workspaceChanges } from './sync-changes.js';
 import { animateSyncChanges, captureSyncLayout } from './sync-motion.js';
 import { account, signOutPrompt } from './account.js';
-import { fieldProblem, passwordField, prepareAccountForm } from './password-field.js';
+import { passwordField } from './password-field.js';
 import { showSyncDialog } from './sync-dialog.js';
 import { showRecoveryCodeSettings } from './recovery-code-settings.js';
 import { checkRecoveryReminder, dismissRecoveryReminder } from './recovery-reminder.js';
-import { showAccountName, showChangeEmail, showChangePassword } from './credential-settings.js';
+import { accountForm, showAccountName, showChangeEmail, showChangePassword } from './credential-settings.js';
 import { shareListId, sharedTask } from './shared-task.js';
 import { receiveWebShare } from './web-share.js';
 import { isAndroid, phoneLayout } from './platform.js';
@@ -216,8 +216,6 @@ let showNextSyncCheck = false;
 const RESUME_SYNC_COOLDOWN_MS = 15_000;
 let syncCheckDelay = null;
 let dialogReturn = null;
-let dialogMotion = [];
-let categoryManagerMotion = [];
 let dialogDirty = () => false;
 let settingsScrollTop = 0;
 let accountActionPending = false;
@@ -266,6 +264,8 @@ const backups = createBackups({
   importGoogleKeep: addGoogleKeep,
 });
 const categoryManager = document.querySelector('#category-manager');
+const dialogMotion = createPanelMotionController(dialog);
+const categoryManagerMotion = createPanelMotionController(categoryManager);
 // Mirror dialog state on <body> so styles avoid `body:has(dialog[open])`, which makes Chrome
 // restyle and lay out the whole page whenever any element is inserted.
 function updateDialogClasses() {
@@ -861,8 +861,6 @@ function markOverdueReminders() {
     markOverdue(tab, tab, Boolean(list && !isArchivedList(list) && list.tasks.some(task => isOverdue(task, now))), t.hasOverdueReminders);
   }
   if (menu?.element.matches('.category-picker-menu')) markOverdueMenuRows(menu.element, overdue);
-  const picker = app.querySelector('#active-category');
-  if (picker) markOverdue(picker, picker.querySelector('.category-picker-label'), overdue.size > 0, t.categoriesHaveOverdueReminders);
   for (const tab of app.querySelectorAll('.category-bar-tab')) {
     markOverdue(tab, tab.querySelector('.category-bar-tab-content'), overdue.has(tab.dataset.id), t.hasOverdueReminders);
   }
@@ -1151,7 +1149,7 @@ function refreshSyncStatus() {
 // with New category below them.
 function categoryPickerTrigger() {
   if (categoryBar?.shown()) return categoryBar.more.hidden ? categoryBar.tab(state.selectedId) : categoryBar.more;
-  const trigger = document.querySelector(compactCategories() ? '#active-category' : '#desktop-category-add');
+  const trigger = document.querySelector('#desktop-category-add');
   return trigger?.offsetParent === null ? settingsTrigger() : trigger;
 }
 function focusCategory(id = state.selectedId, { quietly = false } = {}) {
@@ -2592,10 +2590,7 @@ function updateSelectedCategory(previous, cat) {
   next.setAttribute('aria-selected', 'true');
   next.tabIndex = 0;
   next.querySelector('.category-tab-content').append(indicator);
-  const pickerName = document.querySelector('#active-category .category-name');
-  pickerName.textContent = cat.name;
-  pickerName.parentElement.querySelector('.category-icon')?.remove();
-  pickerName.insertAdjacentHTML('beforebegin', categoryIconHTML(cat));
+  document.getElementById('category-heading').textContent = cat.name;
   const share = document.querySelector('#category-share');
   share.hidden = !(account.id && isSharedCategory(cat));
   share.dataset.id = cat.id;
@@ -3001,47 +2996,16 @@ function showMenu(kind, id, trigger, point) {
       + listWidthOptions
       + (deletes ? divider + deletes : '');
   }
-  const backdrop = document.createElement('div');
-  backdrop.className = 'popover-backdrop';
-  backdrop.setAttribute('aria-hidden', 'true');
-  backdrop.addEventListener('pointerdown', event => event.preventDefault());
-  backdrop.addEventListener('contextmenu', event => event.preventDefault());
-  backdrop.addEventListener('click', event => {
-    event.stopPropagation();
-    closeMenu();
-  });
-  (trigger.closest('dialog') || document.body).append(backdrop, el);
   const anchor = (trigger.id === 'category-menu' && narrow.matches ? trigger.closest('.category-title-trigger') : null) || trigger;
-  const rect = anchor.getBoundingClientRect();
-  const margin = 8, gap = 6;
   const bottomInset = parseFloat(document.documentElement.style.getPropertyValue('--android-bottom-inset')) || 0;
-  const viewportBottom = innerHeight - bottomInset;
-  const spaceBelow = viewportBottom - rect.bottom - gap - margin;
-  const spaceAbove = rect.top - gap - margin;
-  const heightCap = kind === 'task-move' ? Math.min(520, Math.round(viewportBottom * 0.65)) : Infinity;
-  const openAbove = !point && Math.min(el.offsetHeight, heightCap) > spaceBelow && spaceAbove > spaceBelow;
-  const available = point ? viewportBottom - 2 * margin : Math.max(0, openAbove ? spaceAbove : spaceBelow);
-  el.style.maxHeight = `${Math.min(available, heightCap)}px`;
-  const width = el.offsetWidth, height = el.offsetHeight;
-  const anchorLeft = kind === 'list' ? rect.left + (rect.width - width) / 2
-    : fromTab || trigger.id === 'category-menu' || (choosingCategory && !id && !fromBar) ? rect.left
-    : rect.right - width;
-  const anchorTop = openAbove ? rect.top - height - gap : rect.bottom + gap;
-  const left = Math.max(margin, Math.min(innerWidth - width - margin, point?.x ?? anchorLeft));
-  const top = Math.max(margin, Math.min(viewportBottom - height - margin, point?.y ?? anchorTop));
-  el.style.left = `${left}px`;
-  el.style.top = `${top}px`;
-  const originX = Math.max(0, Math.min(width, (point?.x ?? rect.left + rect.width / 2) - left));
-  const originY = point ? Math.max(0, Math.min(height, point.y - top)) : openAbove ? height : 0;
-  el.style.transformOrigin = `${originX}px ${originY}px`;
-  const collapsedTransform = `translateY(${originY > height / 2 ? 4 : -4}px) scale(.97)`;
+  const heightCap = kind === 'task-move' ? Math.min(520, Math.round((innerHeight - bottomInset) * 0.65)) : Infinity;
+  const align = kind === 'list' ? 'center'
+    : fromTab || trigger.id === 'category-menu' || (choosingCategory && !id && !fromBar) ? 'left'
+    : 'right';
+  const { backdrop, collapsedTransform } = mountPopoverMenu({
+    anchor, menu: el, point, align, heightCap, animate: !reduce.matches, onClose: () => closeMenu(),
+  });
   menu = { element: el, backdrop, trigger, kind, point, collapsedTransform, batch };
-  if (!reduce.matches) {
-    el.animate([{ opacity: 0, transform: collapsedTransform }, { opacity: 1, transform: 'none' }], {
-      duration: 165, easing: ease, fill: 'backwards',
-    });
-  }
-  if (!trigger.matches('summary')) trigger.setAttribute('aria-expanded', 'true');
   taskMenuCard(trigger)?.classList.add('task-menu-open');
   el.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
   trackOverlayHistory();
@@ -3160,10 +3124,7 @@ function renderCategoryManager(focusId, action) {
   }
 }
 function cancelCategoryManagerMotion() {
-  for (const animation of categoryManagerMotion) animation.cancel();
-  categoryManagerMotion = [];
-  categoryManager.classList.remove('page-moving');
-  categoryManager.querySelector(':scope > .account-panel-outgoing')?.remove();
+  categoryManagerMotion.cancel();
 }
 function manageCategories({ slideUp = false, archived = false, trigger = null } = {}) {
   const fromSettings = dialog.open && isSettingsPanel();
@@ -3197,11 +3158,7 @@ function manageCategories({ slideUp = false, archived = false, trigger = null } 
   categoryManager.showModal();
   observeCategoryManagerLayout();
   if (fromSettings && outgoing) {
-    const motion = categoryManagerMotion = animateAccountPanelNavigation(categoryManager, 'forward', outgoing);
-    categoryManager.classList.add('page-moving');
-    void Promise.allSettled(motion.map(animation => animation.finished)).then(() => {
-      if (categoryManagerMotion === motion) categoryManager.classList.remove('page-moving');
-    });
+    categoryManagerMotion.start('forward', outgoing);
   } else if (fromSidebar || (!fromSettings && fullScreenManager())) playSound('bladeOpen');
   toasts.render();
   categoryManager.querySelector('#category-manager-title').focus({ preventScroll: true });
@@ -3265,29 +3222,21 @@ function closeCategoryManager({ animate = true } = {}) {
   const slideUp = categoryManager.hasAttribute('data-slide-up');
   if (fullScreen || blade) playSound('bladeClose');
   if (blade && animate && !reduce.matches) {
-    categoryManager.classList.add('dialog-closing');
-    categoryManager.firstElementChild.inert = true;
-    const finish = () => {
-      if (categoryManager.classList.contains('dialog-closing')) categoryManager.close();
-    };
-    requestAnimationFrame(() => {
-      const motion = categoryManager.getAnimations({ subtree: true });
-      if (motion.length) Promise.all(motion.map(animation => animation.finished)).then(finish, finish);
-      else finish();
+    cancelCategoryManagerMotion();
+    const content = categoryManager.firstElementChild;
+    animateDialogClose(categoryManager, {
+      closingClass: 'dialog-closing',
+      getAnimations: () => [...categoryManager.getAnimations(), ...content.getAnimations()],
+      stillClosing: () => content.isConnected && categoryManager.classList.contains('dialog-closing'),
     });
     return;
   }
   if (!slideUp || !animate) return categoryManager.close();
-  categoryManager.classList.add('category-manager-closing');
-  categoryManager.firstElementChild.inert = true;
-  const finish = () => {
-    if (categoryManager.classList.contains('category-manager-closing')) categoryManager.close();
-  };
   // The slide is a transition: wait for it to start before collecting it.
-  requestAnimationFrame(() => {
-    const motion = categoryManager.getAnimations();
-    if (motion.length) Promise.all(motion.map(animation => animation.finished)).then(finish, finish);
-    else finish();
+  animateDialogClose(categoryManager, {
+    closingClass: 'category-manager-closing',
+    waitForFrame: true,
+    getAnimations: () => categoryManager.getAnimations(),
   });
 }
 function openListReorder() {
@@ -3345,10 +3294,7 @@ function renameListDialog(id, returnTo) {
   });
 }
 function cancelDialogMotion() {
-  for (const animation of dialogMotion) animation.cancel();
-  dialogMotion = [];
-  dialog.classList.remove('page-moving');
-  dialog.querySelector(':scope > .account-panel-outgoing')?.remove();
+  dialogMotion.cancel();
 }
 function openDialog(content, returnTo, direction, { accountPanel = false, outgoing: externalOutgoing = null, navigating: externalNavigating = false } = {}) {
   taskSearch.close(true, { animate: false });
@@ -3373,33 +3319,23 @@ function openDialog(content, returnTo, direction, { accountPanel = false, outgoi
   dialog.showModal();
   if (from) {
     // `page-moving` lasts while one page gives way to the next, so the blade's edge can stay still as they move.
-    const motion = dialogMotion = animateAccountPanelNavigation(dialog, direction, outgoing);
-    dialog.classList.add('page-moving');
-    void Promise.allSettled(motion.map(animation => animation.finished)).then(() => {
-      if (dialogMotion === motion) dialog.classList.remove('page-moving');
-    });
+    dialogMotion.start(direction, outgoing);
   }
   trackOverlayHistory();
 }
 // Asked on top of the dialog, as the task screen asks about a draft, so the form underneath stays exactly as it was.
 function confirmDiscard() {
-  if (dialog.querySelector(':scope > .discard-confirmation')) return;
-  const confirmation = document.createElement('dialog');
-  confirmation.className = 'discard-confirmation';
-  confirmation.setAttribute('role', 'alertdialog');
-  confirmation.setAttribute('aria-labelledby', 'discard-title');
-  confirmation.setAttribute('aria-describedby', 'discard-description');
-  confirmation.innerHTML = compactDialogHTML(t.discardTitle,
-    `<p id="discard-description" class="dialog-description">${t.discardBody}</p>`,
-    `${button('dialog.keep', t.keepEditing, null, '', 'autofocus')}${button('dialog.discard', t.discard, null, 'danger-text')}`,
-    { titleId: 'discard-title' });
-  confirmation.addEventListener('close', () => {
-    confirmation.remove();
-    if (dialog.open) dialog.querySelector('input:not([type="checkbox"],[type="radio"]),textarea')?.focus({ preventScroll: true });
+  confirmOver(dialog, {
+    id: 'discard',
+    title: t.discardTitle,
+    body: t.discardBody,
+    cancelLabel: t.keepEditing,
+    confirmLabel: t.discard,
+    onConfirm: () => closeDialog(true),
+    onCancel() {
+      if (dialog.open) dialog.querySelector('input:not([type="checkbox"],[type="radio"]),textarea')?.focus({ preventScroll: true });
+    },
   });
-  dismissOnBackdrop(confirmation, () => confirmation.close(), () => true);
-  dialog.append(confirmation);
-  confirmation.showModal();
 }
 function closeDialog(force = false, { silent = false } = {}) {
   if (accountActionPending) return;
@@ -3640,16 +3576,14 @@ function dismissDialog(force = false) {
     dialog.style.setProperty('--list-reorder-exit-start', getComputedStyle(dialog).translate);
   }
   cancelDialogMotion();
-  dialog.classList.add('dialog-closing');
   if (isSettingsPanel()) playSound('bladeClose');
-  dialog.firstElementChild.inert = true;
   // The panel slides away as a whole, or beside the desktop sidebar its contents slide out of it.
-  const animations = [...dialog.getAnimations(), ...content.getAnimations()];
-  const finish = () => {
-    if (content.isConnected && dialog.classList.contains('dialog-closing')) closeDialog(force);
-  };
-  if (animations.length) Promise.all(animations.map(animation => animation.finished)).then(finish, finish);
-  else finish();
+  animateDialogClose(dialog, {
+    closingClass: 'dialog-closing',
+    getAnimations: () => [...dialog.getAnimations(), ...content.getAnimations()],
+    stillClosing: () => content.isConnected && dialog.classList.contains('dialog-closing'),
+    onFinish: () => closeDialog(force),
+  });
 }
 function goBackInDialog() {
   const back = dialog.querySelector('[data-action="dialog.back"]');
@@ -3671,7 +3605,7 @@ function categoryNameDialog(id = null, returnTo) {
   const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
     <button class="primary-button" type="submit">${entity ? t.save : t.create}</button>`;
   openDialog(compactDialogHTML(heading, field, actions, { form: true }), returnTo);
-  if (trigger.matches('#active-category,#desktop-category-add') || categoryManager.contains(trigger)) {
+  if (trigger.matches('#desktop-category-add') || categoryManager.contains(trigger)) {
     dialog.dataset.categoryTrigger = 'picker';
   }
   const input = dialog.querySelector('#category-title');
@@ -3770,7 +3704,7 @@ function attachCategoryIconPicker(grid, { follows }) {
 // picture fades in over its placeholder, instead of the whole board appearing at once.
 function fadeInFirstLists() {
   if (reduce.matches) return;
-  for (const element of app.querySelectorAll('#category-panel, .category-tabs, .category-tab-actions, .category-picker, [data-action="search"]')) {
+  for (const element of app.querySelectorAll('#category-panel, .category-tabs, .category-tab-actions, [data-action="search"]')) {
     element.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: 'ease-out', fill: 'backwards' });
   }
 }
@@ -4068,14 +4002,6 @@ function newListSetup(list, input, events, finish) {
   }, { signal: events.signal });
   events.addControl(create);
   create.addEventListener('click', () => finish({ submit: true }), { signal: events.signal });
-  create.addEventListener('keydown', event => {
-    if (event.key !== 'Escape') return;
-    event.preventDefault();
-    finish({ escape: true });
-  }, { signal: events.signal });
-  create.addEventListener('blur', event => {
-    if (!picker.contains(event.relatedTarget) && !list.querySelector('.list-title-input')?.contains(event.relatedTarget)) finish();
-  }, { signal: events.signal });
   events.addControl(picker);
   return picker;
 }
@@ -4147,9 +4073,14 @@ function removeEntity(kind, id, returnTo) {
       settingsTrigger()?.focus({ preventScroll: true });
     };
     if (list.tasks.length === 0) return deleteForAll();
-    openDialog(categoryListDeleteHTML(list, cat), returnTo);
-    dialog.querySelector('[data-action="dialog.close"]').focus();
-    dialog.querySelector('#confirm-delete').onclick = deleteForAll;
+    confirmAction({
+      id: 'category-list-delete',
+      title: p.deleteTitle('list', list.name),
+      body: p.categoryListDeleteScope(list.tasks.length, cat.name),
+      confirmLabel: t.shareDeleteForEveryone,
+      returnTo,
+      onConfirm: deleteForAll,
+    });
     return;
   }
   // A shared list can't go to the trash with its category: what happens to each is asked first.
@@ -4157,12 +4088,14 @@ function removeEntity(kind, id, returnTo) {
   if (kind === 'category' && shared && cat.lists.some(isSharedList)) return confirmDeleteSharedCategory(cat.id, returnTo, doRemove);
   // An empty list goes at once, with Undo; a category always asks, even with no lists, as it is bigger to lose.
   if (kind === 'list' && list.tasks.length === 0) return doRemove();
-  const description = `<p class="dialog-description">${p.deleteScope(kind, cat.lists.length, itemCounts(kind === 'category' ? cat.lists : [list]))}</p>`;
-  const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
-    <button type="button" class="danger-button" id="confirm-delete">${t.delete}</button>`;
-  openDialog(compactDialogHTML(p.deleteTitle(kind, entity.name), description, actions), returnTo);
-  dialog.querySelector('[data-action="dialog.close"]').focus();
-  dialog.querySelector('#confirm-delete').onclick = () => doRemove();
+  confirmAction({
+    id: 'entity-delete',
+    title: p.deleteTitle(kind, entity.name),
+    body: p.deleteScope(kind, cat.lists.length, itemCounts(kind === 'category' ? cat.lists : [list])),
+    confirmLabel: t.delete,
+    returnTo,
+    onConfirm: () => doRemove(),
+  });
 }
 function undoDeleteCompleted(banner) {
   const restore = banner?.completedRestore;
@@ -4177,31 +4110,32 @@ function deleteCompletedTasks(listId) {
   const count = list?.tasks.filter(task => task.done).length;
   if (!count) return;
 
-  const description = `<p class="dialog-description">${e(p.deleteCompletedScope(count, list.name))}</p>`;
-  const actions = `${button('dialog.close', t.cancel, null, 'secondary-button', 'autofocus')}
-    <button type="button" class="danger-button" id="confirm-delete">${t.delete}</button>`;
-  openDialog(compactDialogHTML(t.deleteCompletedTitle, description, actions));
-  dialog.querySelector('#confirm-delete').onclick = () => {
-    closeDialog(true);
-    let caughtUp = false;
-    if (behindOtherTab() && takeOtherTabWorkspace()) caughtUp = true;
-    if (takeSharedLists()) caughtUp = true;
-    const latestCategory = current();
-    const latestList = latestCategory?.lists.find(entry => entry.id === listId);
-    // They are deleted for good rather than kept in Recently deleted, which would take as much space, but the banner
-    // keeps copies for its Undo while it shows.
-    const items = latestList?.tasks.flatMap((task, index) => task.done ? [{ index, task: structuredClone(task) }] : []) ?? [];
-    if (!items.length) {
-      if (caughtUp) renderApp();
-      return;
-    }
-    const banner = { message: p.deletedCompleted(items.length), undoAction: 'list.undo-delete-completed',
-      completedRestore: { categoryId: latestCategory.id, listId, items } };
-    if (dispatch({ type: 'list.delete-completed', categoryId: latestCategory.id, listId }, {
-      message: banner.message, banner,
-      focus: listMenuSelector(listId),
-    })) playSound('delete');
-  };
+  confirmAction({
+    id: 'delete-completed',
+    title: t.deleteCompletedTitle,
+    body: p.deleteCompletedScope(count, list.name),
+    confirmLabel: t.delete,
+    onConfirm() {
+      let caughtUp = false;
+      if (behindOtherTab() && takeOtherTabWorkspace()) caughtUp = true;
+      if (takeSharedLists()) caughtUp = true;
+      const latestCategory = current();
+      const latestList = latestCategory?.lists.find(entry => entry.id === listId);
+      // They are deleted for good rather than kept in Recently deleted, which would take as much space, but the banner
+      // keeps copies for its Undo while it shows.
+      const items = latestList?.tasks.flatMap((task, index) => task.done ? [{ index, task: structuredClone(task) }] : []) ?? [];
+      if (!items.length) {
+        if (caughtUp) renderApp();
+        return;
+      }
+      const banner = { message: p.deletedCompleted(items.length), undoAction: 'list.undo-delete-completed',
+        completedRestore: { categoryId: latestCategory.id, listId, items } };
+      if (dispatch({ type: 'list.delete-completed', categoryId: latestCategory.id, listId }, {
+        message: banner.message, banner,
+        focus: listMenuSelector(listId),
+      })) playSound('delete');
+    },
+  });
 }
 // Settings as the desktop blade beside the sidebar, rather than the phone's full-screen panel.
 // Settings slides in, as a blade beside the desktop sidebar or a panel from the screen's edge, and sounds as it does.
@@ -4211,10 +4145,15 @@ function isSettingsPanel() {
 function settingsTrigger() {
   return app.querySelector('.topbar [data-action="settings"]');
 }
-function openSettingsSurface(content, direction, { outgoing = null, navigating = false } = {}) {
+function openSettingsSurface(content, direction, { outgoing = null, navigating = false, onBack = null, focus = undefined } = {}) {
   const settingsPage = dialog.querySelector('.settings-page');
   if (direction === 'forward' && settingsPage) settingsScrollTop = settingsPage.parentElement.scrollTop;
   openDialog(content, settingsTrigger(), direction, { accountPanel: true, outgoing, navigating });
+  if (onBack) {
+    const back = dialog.querySelector('[data-action="dialog.back"]');
+    if (back) back.onclick = onBack;
+  }
+  if (focus !== undefined) focusSettingsRow(focus);
 }
 function focusSettingsRow(returnAction) {
   const row = returnAction && dialog.querySelector(`[data-action="${returnAction}"]`);
@@ -4310,31 +4249,17 @@ function redrawStorage(page, message) {
 // Asks before deleting every completed task in the person's own lists for good, over the Storage page.
 function confirmDeleteAllCompleted() {
   const count = ownCompletedCount();
-  if (!count || dialog.querySelector(':scope > .discard-confirmation')) return;
+  if (!count) return;
   const opener = dialog.querySelector('[data-action="storage.deleteCompleted"]');
-  const confirmation = document.createElement('dialog');
-  confirmation.className = 'discard-confirmation';
-  confirmation.setAttribute('role', 'alertdialog');
-  confirmation.setAttribute('aria-labelledby', 'delete-completed-title');
-  confirmation.setAttribute('aria-describedby', 'delete-completed-description');
-  confirmation.innerHTML = compactDialogHTML(t.deleteCompletedTitle,
-    `<p id="delete-completed-description" class="dialog-description">${e(p.deleteAllCompletedScope(count))}</p>`,
-    `${button('dialog.keep', t.cancel, null, '', 'autofocus')}${button('storage.confirmDeleteCompleted', t.delete, null, 'danger-text')}`,
-    { titleId: 'delete-completed-title' });
-  let deleted = false;
-  confirmation.querySelector('[data-action="storage.confirmDeleteCompleted"]').addEventListener('click', event => {
-    event.stopPropagation();
-    deleted = true;
-    confirmation.close();
-    deleteAllCompleted(count);
+  confirmOver(dialog, {
+    id: 'delete-completed',
+    title: t.deleteCompletedTitle,
+    body: p.deleteAllCompletedScope(count),
+    confirmLabel: t.delete,
+    confirmAction: 'storage.confirmDeleteCompleted',
+    opener,
+    onConfirm: () => deleteAllCompleted(count),
   });
-  confirmation.addEventListener('close', () => {
-    confirmation.remove();
-    if (!deleted) opener?.focus({ preventScroll: true });
-  });
-  dismissOnBackdrop(confirmation, () => confirmation.close(), () => true);
-  dialog.append(confirmation);
-  confirmation.showModal();
 }
 // Deletes them and redraws Storage in place. Their images, if any, are cleared from the server at the next sync.
 function deleteAllCompleted(count) {
@@ -4348,9 +4273,10 @@ function deleteAllCompleted(count) {
 /** @type {boolean | null} */
 let recoveryCodeSetUp = null;
 function showAccountMenu(returnAction) {
-  openSettingsSurface(accountMenuHTML({ recoveryCodeSetUp }), returnAction ? 'back' : 'forward');
-  dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings('account.menu');
-  focusSettingsRow(returnAction);
+  openSettingsSurface(accountMenuHTML({ recoveryCodeSetUp }), returnAction ? 'back' : 'forward', {
+    onBack: () => settings('account.menu'),
+    focus: returnAction,
+  });
   if (account.client && account.id) {
     void readRecoveryEnvelope(account.client, account.id).then(envelope => {
       recoveryCodeSetUp = Boolean(envelope);
@@ -4360,14 +4286,14 @@ function showAccountMenu(returnAction) {
   }
 }
 function openAccountDetails(action, content) {
-  openSettingsSurface(content, 'forward');
-  dialog.querySelector('[data-action="dialog.back"]').onclick = () => showAccountMenu(action);
+  openSettingsSurface(content, 'forward', { onBack: () => showAccountMenu(action) });
 }
 function showBackups(returnAction) {
-  openSettingsSurface(backupsPageHTML(), returnAction ? 'back' : 'forward');
-  dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings('settings.backups');
+  openSettingsSurface(backupsPageHTML(), returnAction ? 'back' : 'forward', {
+    onBack: () => settings('settings.backups'),
+    focus: returnAction,
+  });
   if (images.synced) showImageUsage();
-  focusSettingsRow(returnAction);
 }
 function showStorage() {
   openBackupsPanel('backup.storage', storagePage());
@@ -4375,19 +4301,20 @@ function showStorage() {
   focusSettingsRow();
 }
 function showAbout(returnAction) {
-  openSettingsSurface(aboutHTML({ headerBack: true }), returnAction ? 'back' : 'forward');
-  dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings('settings.about');
-  focusSettingsRow(returnAction);
+  openSettingsSurface(aboutHTML({ headerBack: true }), returnAction ? 'back' : 'forward', {
+    onBack: () => settings('settings.about'),
+    focus: returnAction,
+  });
 }
 function showAboutWhatsNew() {
   seeChanges();
-  openSettingsSurface(aboutWhatsNewHTML({ headerBack: true }), 'forward');
-  dialog.querySelector('[data-action="dialog.back"]').onclick = () => showAbout('about.whatsNew');
-  focusSettingsRow();
+  openSettingsSurface(aboutWhatsNewHTML({ headerBack: true }), 'forward', {
+    onBack: () => showAbout('about.whatsNew'),
+    focus: null,
+  });
 }
 function showTrash() {
-  openSettingsSurface(trashHTML(state, new Set(ownedSharedLists())), 'forward');
-  dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings('settings.trash');
+  openSettingsPanel('settings.trash', trashHTML(state, new Set(ownedSharedLists())));
   focusSettingsRow();
 }
 // Brings back one deletion from Recently deleted, as Undo would, and redraws the page in place.
@@ -4415,33 +4342,19 @@ function restoreFromTrash(id) {
 function confirmPurge(id) {
   const entry = id === undefined ? null : state.trash.find(item => item.entity.id === id);
   const purgeable = purgeableTrash();
-  if ((id !== undefined && !entry) || !purgeable.length || dialog.querySelector(':scope > .discard-confirmation')) return;
+  if ((id !== undefined && !entry) || !purgeable.length) return;
   const name = entry ? trashEntryDetails(state, entry).name : '';
   const withImages = hasImages({ categories: [], trash: entry ? [entry] : purgeable });
   const opener = dialog.querySelector(id === undefined ? '[data-action="trash.purgeAll"],[data-action="storage.emptyTrash"]' : `[data-action="trash.purge"][data-id="${CSS.escape(id)}"]`);
-  const confirmation = document.createElement('dialog');
-  confirmation.className = 'discard-confirmation';
-  confirmation.setAttribute('role', 'alertdialog');
-  confirmation.setAttribute('aria-labelledby', 'purge-title');
-  confirmation.setAttribute('aria-describedby', 'purge-description');
-  confirmation.innerHTML = compactDialogHTML(entry ? p.deleteForeverTitle(name) : p.deleteAllForeverTitle(purgeable.length),
-    `<p id="purge-description" class="dialog-description">${entry ? p.deleteForeverBody(withImages) : p.deleteAllForeverBody(withImages)}</p>`,
-    `${button('dialog.keep', t.cancel, null, '', 'autofocus')}${button('trash.confirmPurge', t.deleteForever, null, 'danger-text')}`,
-    { titleId: 'purge-title' });
-  let purged = false;
-  confirmation.querySelector('[data-action="trash.confirmPurge"]').addEventListener('click', event => {
-    event.stopPropagation();
-    purged = true;
-    confirmation.close();
-    purgeFromTrash(id, name, withImages);
+  confirmOver(dialog, {
+    id: 'purge',
+    title: entry ? p.deleteForeverTitle(name) : p.deleteAllForeverTitle(purgeable.length),
+    body: entry ? p.deleteForeverBody(withImages) : p.deleteAllForeverBody(withImages),
+    confirmLabel: t.deleteForever,
+    confirmAction: 'trash.confirmPurge',
+    opener,
+    onConfirm: () => purgeFromTrash(id, name, withImages),
   });
-  confirmation.addEventListener('close', () => {
-    confirmation.remove();
-    if (!purged) opener?.focus({ preventScroll: true });
-  });
-  dismissOnBackdrop(confirmation, () => confirmation.close(), () => true);
-  dialog.append(confirmation);
-  confirmation.showModal();
 }
 // Deletes for good and redraws Recently deleted, or Storage, in place. Images nothing refers to any more are cleared
 // from the server at the next sync instead of the daily check, so their space comes back soon.
@@ -4469,12 +4382,10 @@ function purgeFromTrash(id, name, withImages) {
   dialog.querySelector('.trash-page [role="status"]').textContent = id === undefined ? emptied : p.deletedForever(name);
 }
 function openBackupsPanel(action, content) {
-  openSettingsSurface(content, 'forward');
-  dialog.querySelector('[data-action="dialog.back"]').onclick = () => showBackups(action);
+  openSettingsSurface(content, 'forward', { onBack: () => showBackups(action) });
 }
 function openSettingsPanel(action, content) {
-  openSettingsSurface(content, 'forward');
-  dialog.querySelector('[data-action="dialog.back"]').onclick = () => settings(action);
+  openSettingsSurface(content, 'forward', { onBack: () => settings(action) });
 }
 function confirmSignOut() {
   if (dialog.querySelector(':scope > .discard-confirmation')) return;
@@ -4549,18 +4460,48 @@ function confirmDeleteAccount() {
     <p id="backup-export-error" class="danger-text" role="alert" hidden></p>
     ${sharing ? '<div class="account-delete-shared"></div>' : ''}
     <input type="email" name="email" autocomplete="username" value="${e(account.email || '')}" hidden readonly>
-    ${passwordField({ id: 'delete-account-password' })}
-    <p class="danger-text" role="alert"></p>`;
-  const actions = `<button type="submit" class="danger-button" id="confirm-delete-account">${t.deleteAccount}</button>`;
-  openAccountDetails('account.delete', compactDialogHTML(t.deleteAccountTitle, description, actions, { headerBack: true, form: true }));
-  const back = dialog.querySelector('[data-action="dialog.back"]');
-  const form = dialog.querySelector('form');
-  const { password } = form.elements;
-  const confirm = dialog.querySelector('#confirm-delete-account');
-  const alert = dialog.querySelector('[role="alert"]');
-  prepareAccountForm(form);
-  password.focus();
-  const block = dialog.querySelector('.account-delete-shared');
+    ${passwordField({ id: 'delete-account-password' })}`;
+  const form = accountForm({
+    open(content) {
+      openAccountDetails('account.delete', content);
+      return dialog;
+    },
+    setPending: pending => { accountActionPending = pending; },
+    title: t.deleteAccountTitle,
+    submit: t.deleteAccount,
+    submitClass: 'danger-button',
+    submitId: 'confirm-delete-account',
+    pendingLabel: t.deletingAccount,
+    body: description,
+    async action(fields) {
+      // A list someone said yes to taking over would be deleted for everyone if the account went before it
+      // passed to them, which takes a moment: the deletion waits for it.
+      const underWay = stake.owned.length ? await takeOverUnderWay({ shared, lists: stake.owned.map(entry => entry.list) }) : null;
+      // A list the account owns that the screen didn't show as theirs, as one handed to them on another device that
+      // this device has not followed yet, is deleted for everyone with the account: the person is told once, and the
+      // screen drawn again from the board as it is now.
+      takeSharedLists();
+      const found = shared && !underWay ? await ownedUnseen({ shared, stake, board: state }) : null;
+      const unseen = found ? [...found.handed, ...found.offBoard].join(',') : '';
+      const moreOwned = unseen && unseen !== unseenTold ? unseen.split(',').length : 0;
+      if (moreOwned) {
+        unseenTold = unseen;
+        takeSharedLists();
+        const fresh = accountSharedLists(state, account.id);
+        for (const entry of fresh.owned) {
+          if (stake.owned.some(each => each.list.sharedId === entry.list.sharedId)) continue;
+          stake.owned.push(entry);
+          if (entry.readable) load(entry);
+        }
+        stake.joined = fresh.joined;
+        drawShared();
+      }
+      return underWay ? p.accountDeleteHeld(underWay.list.name, p.person(underWay.request.name, underWay.request.email))
+        : moreOwned && found ? p.accountDeleteMoreOwned(found.handed.length, found.offBoard.length)
+        : account.deleteAccount({ password: fields.password.value });
+    },
+  });
+  const block = form.querySelector('.account-delete-shared');
   // A list someone took over goes from the board, and from the screen when it is drawn again.
   function drawShared() {
     if (!block?.isConnected) return;
@@ -4596,47 +4537,6 @@ function confirmDeleteAccount() {
       if (entry) load(entry);
     };
   }
-  form.onsubmit = async event => {
-    event.preventDefault();
-    if (confirm.disabled) return;
-    alert.textContent = fieldProblem(form);
-    if (alert.textContent) return;
-    accountActionPending = back.disabled = confirm.disabled = password.disabled = true;
-    confirm.textContent = t.deletingAccount;
-    alert.textContent = '';
-    // A list someone said yes to taking over would be deleted for everyone if the account went before it
-    // passed to them, which takes a moment: the deletion waits for it.
-    const underWay = stake.owned.length ? await takeOverUnderWay({ shared, lists: stake.owned.map(entry => entry.list) }) : null;
-    // A list the account owns that the screen didn't show as theirs, as one handed to them on another device that
-    // this device has not followed yet, is deleted for everyone with the account: the person is told once, and the
-    // screen drawn again from the board as it is now.
-    takeSharedLists();
-    const found = shared && !underWay ? await ownedUnseen({ shared, stake, board: state }) : null;
-    const unseen = found ? [...found.handed, ...found.offBoard].join(',') : '';
-    const moreOwned = unseen && unseen !== unseenTold ? unseen.split(',').length : 0;
-    if (moreOwned) {
-      unseenTold = unseen;
-      takeSharedLists();
-      const fresh = accountSharedLists(state, account.id);
-      for (const entry of fresh.owned) {
-        if (stake.owned.some(each => each.list.sharedId === entry.list.sharedId)) continue;
-        stake.owned.push(entry);
-        if (entry.readable) load(entry);
-      }
-      stake.joined = fresh.joined;
-      drawShared();
-    }
-    const error = underWay ? p.accountDeleteHeld(underWay.list.name, p.person(underWay.request.name, underWay.request.email))
-      : moreOwned && found ? p.accountDeleteMoreOwned(found.handed.length, found.offBoard.length)
-      : await account.deleteAccount({ password: password.value });
-    accountActionPending = false;
-    if (!error) return;
-    back.disabled = confirm.disabled = password.disabled = false;
-    confirm.textContent = t.deleteAccount;
-    alert.textContent = error;
-    password.select();
-    password.focus();
-  };
 }
 function restoreWorkspace(workspace, pictures, shared = []) {
   if (behindOtherTab()) takeOtherTabWorkspace();
@@ -5075,18 +4975,9 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
       }, { render: false, message: t.subtaskMoved });
     },
     move(destination) {
-      const target = state.categories.find(cat => cat.lists.some(item => item.id === destination.id));
-      const elsewhere = target && target.id !== categoryId;
-      const from = state.categories.find(cat => cat.id === categoryId);
-      const source = from?.lists.find(item => item.id === activeListId);
-      const current = source?.tasks.find(item => item.id === taskId);
-      if (!current) return false;
-      const message = elsewhere ? p.taskMovedToCategory(destination.name, target.name) : p.taskMoved(destination.name);
-      if (!dispatch({
-        type: 'task.move', categoryId, listId: activeListId, taskId, toListId: destination.id, index: 0, withSubtasks: true,
-        ...(elsewhere ? { toCategoryId: target.id } : {}),
-      }, { render: false, message })) return false;
-      if (elsewhere) categoryId = target.id;
+      const moved = moveScreenItem({ categoryId, listId: activeListId, itemId: taskId, destination, withSubtasks: true });
+      if (!moved) return false;
+      if (moved.elsewhere) categoryId = moved.target.id;
       activeListId = destination.id;
       return true;
     },
@@ -5181,6 +5072,24 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
   return true;
 }
 
+function moveScreenItem({ categoryId, listId, itemId, destination, withSubtasks = false }) {
+  const from = state.categories.find(cat => cat.id === categoryId);
+  const source = from?.lists.find(item => item.id === listId);
+  const item = source?.tasks.find(task => task.id === itemId);
+  const target = state.categories.find(cat => cat.lists.some(other => other.id === destination.id));
+  if (!item || !target) return null;
+  const elsewhere = target.id !== categoryId;
+  const message = withSubtasks
+    ? (elsewhere ? p.taskMovedToCategory(destination.name, target.name) : p.taskMoved(destination.name))
+    : (elsewhere ? p.noteMovedToCategory(destination.name, target.name) : p.noteMoved(destination.name));
+  if (!dispatch({
+    type: 'task.move', categoryId, listId, taskId: itemId, toListId: destination.id, index: 0,
+    ...(withSubtasks ? { withSubtasks: true } : {}),
+    ...(elsewhere ? { toCategoryId: target.id } : {}),
+  }, { render: false, message })) return null;
+  return { target, elsewhere, message };
+}
+
 // On desktop a note is edited in place on its list, like a task; elsewhere it opens in its own editor.
 const inlineNotes = () => !isAndroid && !narrow.matches;
 function openNote(options) {
@@ -5210,18 +5119,10 @@ function openNoteScreen({ card, listId: newListId, swap = false }) {
     listGroups: () => destinationListGroups(categoryId, listId)
       .map(({ id: groupId, name, lists }) => ({ id: groupId, name, lists })),
     move(destination) {
-      const from = state.categories.find(cat => cat.id === categoryId);
-      const source = from?.lists.find(item => item.id === listId);
-      const item = source?.tasks.find(task => task.id === id);
-      const target = state.categories.find(cat => cat.lists.some(other => other.id === destination.id));
-      if (!item || !target) return false;
-      const elsewhere = target.id !== categoryId;
-      const message = elsewhere ? p.noteMovedToCategory(destination.name, target.name) : p.noteMoved(destination.name);
-      if (!dispatch({
-        type: 'task.move', categoryId, listId, taskId: id, toListId: destination.id, index: 0, ...(elsewhere ? { toCategoryId: target.id } : {}),
-      }, { render: false, message })) return false;
-      movedNotice = elsewhere ? message : '';
-      categoryId = target.id;
+      const moved = moveScreenItem({ categoryId, listId, itemId: id, destination });
+      if (!moved) return false;
+      movedNotice = moved.elsewhere ? moved.message : '';
+      categoryId = moved.target.id;
       listId = destination.id;
       return true;
     },
@@ -5238,6 +5139,7 @@ function openNoteScreen({ card, listId: newListId, swap = false }) {
       reminderOptions(id, reminder, { render: false, host: noteScreen })),
     pickReminder: ({ save, ...options }) => showReminderPicker({
       ...options, hint: reminderHint(),
+      repeats: !state.categories.find(cat => cat.id === categoryId)?.lists.find(item => item.id === listId)?.sharedId,
       save(next) {
         if (!save(next)) return false;
         reminderSaved(next);
@@ -5294,14 +5196,15 @@ function turnItemKind(card, returnTo, { confirmed = false, before, after, quiet 
   const kind = isNote(item) ? 'task' : 'note';
   const subtasks = kind === 'note' ? taskChildren(list.tasks, item.id).length : 0;
   if (kind === 'note' && !confirmed && subtasks) {
-    const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
-      <button type="button" class="primary-button" id="confirm-turn">${t.removeCheckbox}</button>`;
-    openDialog(compactDialogHTML(`${t.removeCheckbox}?`, `<p class="dialog-description">${e(p.removeCheckboxBody(subtasks))}</p>`, actions), returnTo);
-    dialog.querySelector('[data-action="dialog.close"]').focus();
-    dialog.querySelector('#confirm-turn').onclick = () => {
-      closeDialog(true);
-      turnItemKind(card, returnTo, { confirmed: true, before, after, quiet });
-    };
+    confirmAction({
+      id: 'turn-item-kind',
+      title: `${t.removeCheckbox}?`,
+      body: p.removeCheckboxBody(subtasks),
+      confirmLabel: t.removeCheckbox,
+      danger: false,
+      returnTo,
+      onConfirm: () => turnItemKind(card, returnTo, { confirmed: true, before, after, quiet }),
+    });
     return;
   }
   if (before && !before()) return;
@@ -5334,14 +5237,15 @@ function turnItemsKind(itemIds, kind, returnTo, { confirmed = false } = {}) {
       taskChildren(list.tasks, task.id).filter(child => !turningIds.has(child.id)).map(child => ({ list, task: child })))
     : [];
   if (kind === 'note' && !confirmed && detached.length) {
-    const actions = `${button('dialog.close', t.cancel, null, 'secondary-button')}
-      <button type="button" class="primary-button" id="confirm-turn">${t.removeCheckboxes}</button>`;
-    openDialog(compactDialogHTML(`${t.removeCheckboxes}?`, `<p class="dialog-description">${e(p.removeCheckboxesBody(detached.length))}</p>`, actions), returnTo);
-    dialog.querySelector('[data-action="dialog.close"]').focus();
-    dialog.querySelector('#confirm-turn').onclick = () => {
-      closeDialog(true);
-      turnItemsKind(itemIds, kind, returnTo, { confirmed: true });
-    };
+    confirmAction({
+      id: 'turn-items-kind',
+      title: `${t.removeCheckboxes}?`,
+      body: p.removeCheckboxesBody(detached.length),
+      confirmLabel: t.removeCheckboxes,
+      danger: false,
+      returnTo,
+      onConfirm: () => turnItemsKind(itemIds, kind, returnTo, { confirmed: true }),
+    });
     return;
   }
   // Save every changed item and any detached subtask before mutating so Undo restores them exactly as they were.
@@ -5940,7 +5844,6 @@ document.addEventListener('click', event => {
     case 'search.use-recent': taskSearch.useRecent(target); break;
     case 'search.remove-recent':
     case 'search.clear-recent': taskSearch.deleteRecent(target); break;
-    case 'category.picker': showMenu('category-picker', null, target); break;
     case 'category.menu': showMenu('category', id || state.selectedId, target); break;
     case 'category.select': selectCategory(id); break;
     case 'category.add':
@@ -6285,10 +6188,7 @@ document.addEventListener('keydown', event => {
     event.preventDefault();
     showMenu('category', event.target.dataset.id, event.target);
   } else if (menu) {
-    const items = [...menu.element.querySelectorAll('button:not(:disabled)')]; const index = items.indexOf(document.activeElement);
-    if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-      event.preventDefault(); items[event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
-    } else if (event.key === 'Escape' || event.key === 'Tab') { if (event.key === 'Escape') event.preventDefault(); closeMenu(); }
+    handlePopoverMenuKey(event, menu.element, () => closeMenu());
   } else if (!dialog.open && event.target.matches('.category-tab')
       && (['Home', 'End'].includes(event.key)
         || (['ArrowUp', 'ArrowDown'].includes(event.key) && event.target.matches(keyboardFocus)))) {
@@ -6306,16 +6206,13 @@ function dismissCategoryManagerAsSettingsPanel() {
   if (categoryManager.classList.contains('dialog-closing')) return;
   categoryManagerDrag?.cancel();
   cancelCategoryManagerMotion();
-  categoryManager.classList.add('dialog-closing');
   playSound('bladeClose');
   const content = categoryManager.firstElementChild;
-  content.inert = true;
-  const animations = [...categoryManager.getAnimations(), ...content.getAnimations()];
-  const finish = () => {
-    if (content.isConnected && categoryManager.classList.contains('dialog-closing')) categoryManager.close();
-  };
-  if (animations.length) Promise.all(animations.map(animation => animation.finished)).then(finish, finish);
-  else finish();
+  animateDialogClose(categoryManager, {
+    closingClass: 'dialog-closing',
+    getAnimations: () => [...categoryManager.getAnimations(), ...content.getAnimations()],
+    stillClosing: () => content.isConnected && categoryManager.classList.contains('dialog-closing'),
+  });
 }
 dismissOnBackdrop(dialog, dismissDialog, () => dialog.querySelector(':scope > :is(.compact-dialog,.list-reorder,.new-list-page)'));
 dismissOnBackdrop(categoryManager, () => {
@@ -6412,7 +6309,7 @@ window.addEventListener('resize', () => {
   dragController?.cancel();
   categoryManagerDrag?.cancel();
   listReorderDrag?.cancel();
-  const hadCategoryPicker = menu?.trigger.matches('#active-category, #category-bar-more');
+  const hadCategoryPicker = menu?.trigger.matches('#category-bar-more');
   closeMenu(false, { animate: false });
   labelCategoryPanel();
   if (hadCategoryPicker) categoryPickerTrigger()?.focus({ preventScroll: true });

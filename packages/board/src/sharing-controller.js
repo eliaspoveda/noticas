@@ -477,8 +477,11 @@ async function openBlockedPeoplePage() {
   if (!shared) return;
   let people = null;
   let busy = false;
+  /** @type {HTMLElement | null} */
+  let currentList = null;
   const draw = () => {
-    openAccountDetails('getAccount().blocked', blockedPeopleHTML(people));
+    openAccountDetails('account.blocked', blockedPeopleHTML(people));
+    currentList = dialog.querySelector('.share-people');
     dialog.querySelectorAll('[data-unblock-person]').forEach(btn => {
       btn.addEventListener('click', async () => {
         if (busy) return;
@@ -502,10 +505,10 @@ async function openBlockedPeoplePage() {
   draw();
   try {
     people = await shared.blockedSenders();
-    if (dialog.open && dialog.dataset.page === 'getAccount().blocked') draw();
+    if (dialog.open && currentList?.isConnected) draw();
   } catch (error) {
     people = [];
-    if (dialog.open && dialog.dataset.page === 'getAccount().blocked') {
+    if (dialog.open && currentList?.isConnected) {
       draw();
       const alert = /** @type {HTMLElement | null} */ (dialog.querySelector('.share-error'));
       if (alert) { alert.textContent = sharingError(error); alert.hidden = false; }
@@ -552,30 +555,25 @@ function startSharing() {
   void accountKeys().catch(() => { /* Tried again when sharing needs them. */ });
   void checkShareInvites(true);
 }
-// The Share category page: sharing a category of the person's own with its lists, inviting someone to one they
-// own and taking people out of it, and for a category shared with them, who shared it.
-function showShareCategory(categoryId, trigger = null) {
-  const find = () => getState().categories.find(each => each.id === categoryId);
-  if (!find() || !shared) return;
-  const returnTo = menu?.trigger || trigger;
+// Shared dialog controller for both Share category and Share list pages.
+function showShareEntity({
+  returnTo, idPrefix, render, getSharedId, isOwner, getName, loadMembers, isPeopleTarget,
+  alreadyMessage, inviteMember, invitedMessage, removeConfirmBody, stopConfirmBody,
+  onLeave, runRemove, runStop, afterStart,
+}) {
   let people = null;
   let outcome = null;
-  let from = '';
   let removing = false;
-  const sharedId = () => find()?.sharedCategoryId ?? null;
-  const owner = () => !sharedId() || find()?.sharedCategory?.owner === getAccount().id;
   function draw(error = '', email = '', ownName = '') {
-    const category = find();
-    if (!category) return void closeDialog(true);
     if (error) outcome = null;
-    const isShared = Boolean(sharedId());
-    const room = isShared && owner() ? shared.categoryRoom(sharedId()) : null;
-    const check = isShared ? null : shared.categoryShareCheck(category.id);
-    openDialog(shareCategoryDialogHTML({
-      category, shared: isShared, owner: owner(), people, from,
+    const isShared = Boolean(getSharedId());
+    const html = render({
+      shared: isShared, owner: isOwner(), people,
       askName: Boolean(getAccount().setName) && !getAccount().name,
-      notice: outcome?.message ?? '', highlight: outcome?.email ?? '', room, check, removing,
-    }), returnTo);
+      notice: outcome?.message ?? '', highlight: outcome?.email ?? '', removing,
+    });
+    if (html === null) return void closeDialog(true);
+    openDialog(html, returnTo);
     const alert = dialog.querySelector('[role="alert"]');
     if (alert && error) { alert.hidden = false; alert.textContent = error; }
     const input = dialog.querySelector('#share-email');
@@ -594,21 +592,17 @@ function showShareCategory(categoryId, trigger = null) {
     const form = dialog.querySelector('form');
     if (form) form.onsubmit = event => { event.preventDefault(); void invite(input.value, nameInput?.value ?? ''); };
     const leave = dialog.querySelector('#share-leave');
-    if (leave) leave.onclick = () => confirmLeaveCategory(categoryId, returnTo);
+    if (leave) leave.onclick = () => onLeave();
     const stop = dialog.querySelector('#share-stop');
     if (stop) stop.onclick = () => confirmStopSharing(stop);
     for (const control of dialog.querySelectorAll('[data-remove-person]')) {
-      control.onclick = () => confirmRemovePerson(people.find(person => person.id === control.dataset.removePerson), control);
+      control.onclick = () => confirmRemove(people.find(person => person.id === control.dataset.removePerson), control);
     }
   }
   async function loadPeople() {
-    if (!sharedId()) return;
-    try {
-      const found = await shared.categoryPeople(sharedId());
-      if (owner()) people = found;
-      else from = p.person(found[0]?.name, found[0]?.email);
-    } catch { people = []; }
-    if (dialog.open && dialog.querySelector('.share-invite, #share-email, .share-people, .dialog-description')) {
+    const found = await loadMembers(owner => { if (owner) people = []; });
+    if (found !== undefined) people = found;
+    if (dialog.open && isPeopleTarget()) {
       draw(
         dialog.querySelector('[role="alert"]')?.textContent ?? '',
         dialog.querySelector('#share-email')?.value ?? '',
@@ -624,105 +618,147 @@ function showShareCategory(categoryId, trigger = null) {
     const email = address.trim().toLowerCase();
     const already = person => person && ['accepted', 'invited', 'pending'].includes(person.state);
     const toldAlready = person => {
-      outcome = { email, message: p.shareAlreadyCategory(p.person(person?.name, email), person?.state ?? 'accepted') };
+      outcome = { email, message: alreadyMessage(person, email) };
       draw();
       announce(outcome.message);
     };
     const listed = people?.find(person => person.email === email);
-    if (sharedId() && already(listed)) return toldAlready(listed);
+    if (getSharedId() && already(listed)) return toldAlready(listed);
     if (ownName.trim()) {
       const problem = await getAccount().setName(ownName);
       if (problem) return draw(problem, address, ownName);
     }
     try {
-      const answer = sharedId() ? await shared.inviteToCategory(sharedId(), address) : (await shared.shareCategory(categoryId, { email: address }), undefined);
-      // The board takes what sharing changed now, so the page shows the category as shared, with the people in it.
-      setSharedBehind(true);
-      if (takeSharedLists()) renderApp();
-      people = sharedId() ? await shared.categoryPeople(sharedId()).catch(() => null) : null;
+      const { answer, fetchedPeople, reloadIfNull } = await inviteMember(address);
+      people = fetchedPeople;
       const person = people?.find(each => each.email === email);
       if (answer === 'already') return toldAlready(person);
-      const message = person?.state === 'pending'
-        ? (person.emailed ? t.shareInvitedEmailedCategory : t.shareInvitedPendingCategory)
-        : answer === 'pending' ? t.shareInvitedPendingCategory : t.shareInvited;
+      const message = invitedMessage(person, answer);
       outcome = { email, message };
       draw();
       announce(message);
-      if (people === null) void loadPeople();
+      if (reloadIfNull && people === null) void loadPeople();
     } catch (error) {
       draw(sharingError(error), address, ownName);
+      if (!reloadSkipOnError(error)) void loadPeople();
     }
   }
-  // Taking someone off the category takes every list in it from them, so it is asked first, as for one list.
-  function confirmRemovePerson(person, opener) {
+  const reloadSkipOnError = () => !getSharedId();
+  function confirmRemove(person, opener) {
     if (!person) return;
-    const name = getState().categories.find(each => each.id === categoryId)?.name ?? '';
     confirmOver(dialog, {
-      id: 'category-share-remove', title: t.shareRemoveTitle, confirmLabel: t.shareRemove, opener,
-      body: person.state === 'pending' ? p.shareCancelScope(person.email, name) : p.shareRemoveCategoryScope(p.person(person.name, person.email), name),
-      onConfirm: () => void removePerson(person),
+      id: `${idPrefix}-share-remove`, title: t.shareRemoveTitle, confirmLabel: t.shareRemove, opener,
+      body: removeConfirmBody(person, getName()),
+      onConfirm: () => void runRemoval(() => runRemove(person)),
     });
   }
   function confirmStopSharing(opener) {
-    const name = find()?.name ?? '';
     confirmOver(dialog, {
-      id: 'category-share-stop', title: t.shareStopSharingTitle, confirmLabel: t.shareStopSharingConfirm, opener,
-      body: p.shareStopSharingCategoryScope(name),
-      onConfirm: () => void stopSharing(),
+      id: `${idPrefix}-share-stop`, title: t.shareStopSharingTitle, confirmLabel: t.shareStopSharingConfirm, opener,
+      body: stopConfirmBody(getName()),
+      onConfirm: () => void runRemoval(() => runStop([...people])),
     });
   }
-  async function stopSharing() {
-    if (removing || !people?.length) return;
+  async function runRemoval(task) {
+    if (removing) return;
     removing = true;
     draw();
     const busyToast = { message: t.shareRemoving, spinner: true, kept: true };
     toasts.show(busyToast);
     try {
-      for (const person of [...people]) {
-        if (!sharedId()) break;
-        if (person.state === 'removing') continue;
-        await shared.removeFromCategory(sharedId(), person.id);
-      }
+      const { own, message } = await task();
       removing = false;
-      setSharedBehind(true);
-      if (takeSharedLists()) renderApp();
       people = null;
-      outcome = !sharedId() ? { email: '', message: t.shareRemovedLastCategory } : null;
-      toasts.show({ message: !sharedId() ? t.shareRemovedLastCategory : t.shareRemovedCategory, wrap: true, timed: true });
-      draw();
-      void loadPeople();
-    } catch (error) {
-      removing = false;
-      toasts.dismissEntry(busyToast);
-      draw(sharingError(error));
-    }
-  }
-  async function removePerson(person) {
-    if (!person || removing) return;
-    removing = true;
-    draw();
-    const busyToast = { message: t.shareRemoving, spinner: true, kept: true };
-    toasts.show(busyToast);
-    try {
-      await shared.removeFromCategory(sharedId(), person.id);
-      removing = false;
-      setSharedBehind(true);
-      if (takeSharedLists()) renderApp();
-      people = null;
-      const message = !sharedId() ? t.shareRemovedLastCategory : t.shareRemovedCategory;
-      outcome = !sharedId() ? { email: '', message } : null;
-      toasts.show({ message, wrap: true, timed: true });
+      outcome = own ? { email: '', message } : null;
+      if (dialog.open) draw();
       announce(message);
-      draw();
+      toasts.show({ message, wrap: true, timed: true });
       void loadPeople();
     } catch (error) {
       removing = false;
       toasts.dismissEntry(busyToast);
-      draw(sharingError(error));
+      if (dialog.open) draw(sharingError(error));
     }
   }
   draw();
   void loadPeople();
+  afterStart?.();
+}
+
+// The Share category page: sharing a category of the person's own with its lists, inviting someone to one they
+// own and taking people out of it, and for a category shared with them, who shared it.
+function showShareCategory(categoryId, trigger = null) {
+  const find = () => getState().categories.find(each => each.id === categoryId);
+  if (!find() || !shared) return;
+  const returnTo = menu?.trigger || trigger;
+  let from = '';
+  const sharedId = () => find()?.sharedCategoryId ?? null;
+  const owner = () => !sharedId() || find()?.sharedCategory?.owner === getAccount().id;
+  const syncBoard = () => {
+    setSharedBehind(true);
+    if (takeSharedLists()) renderApp();
+  };
+  showShareEntity({
+    returnTo,
+    idPrefix: 'category',
+    getSharedId: sharedId,
+    isOwner: owner,
+    getName: () => find()?.name ?? '',
+    render(state) {
+      const category = find();
+      if (!category) return null;
+      const room = state.shared && state.owner ? shared.categoryRoom(sharedId()) : null;
+      const check = state.shared ? null : shared.categoryShareCheck(category.id);
+      return shareCategoryDialogHTML({ category, ...state, from, room, check });
+    },
+    async loadMembers(onError) {
+      if (!sharedId()) return undefined;
+      try {
+        const found = await shared.categoryPeople(sharedId());
+        if (owner()) return found;
+        from = p.person(found[0]?.name, found[0]?.email);
+        return undefined;
+      } catch {
+        onError(owner());
+        return undefined;
+      }
+    },
+    isPeopleTarget: () => Boolean(dialog.querySelector('.share-invite, #share-email, .share-people, .dialog-description')),
+    alreadyMessage: (person, email) => p.shareAlreadyCategory(p.person(person?.name, email), person?.state ?? 'accepted'),
+    async inviteMember(address) {
+      const answer = sharedId()
+        ? await shared.inviteToCategory(sharedId(), address)
+        : (await shared.shareCategory(categoryId, { email: address }), undefined);
+      // The board takes what sharing changed now, so the page shows the category as shared, with the people in it.
+      syncBoard();
+      const fetchedPeople = sharedId() ? await shared.categoryPeople(sharedId()).catch(() => null) : null;
+      return { answer, fetchedPeople, reloadIfNull: true };
+    },
+    invitedMessage: (person, answer) => person?.state === 'pending'
+      ? (person.emailed ? t.shareInvitedEmailedCategory : t.shareInvitedPendingCategory)
+      : answer === 'pending' ? t.shareInvitedPendingCategory : t.shareInvited,
+    removeConfirmBody: (person, name) => person.state === 'pending'
+      ? p.shareCancelScope(person.email, name)
+      : p.shareRemoveCategoryScope(p.person(person.name, person.email), name),
+    stopConfirmBody: name => p.shareStopSharingCategoryScope(name),
+    onLeave: () => confirmLeaveCategory(categoryId, returnTo),
+    async runRemove(person) {
+      await shared.removeFromCategory(sharedId(), person.id);
+      syncBoard();
+      const own = !sharedId();
+      return { own, message: own ? t.shareRemovedLastCategory : t.shareRemovedCategory };
+    },
+    async runStop(snapshot) {
+      for (const person of snapshot) {
+        if (!sharedId()) break;
+        if (person.state === 'removing') continue;
+        await shared.removeFromCategory(sharedId(), person.id);
+      }
+      syncBoard();
+      const own = !sharedId();
+      return { own, message: own ? t.shareRemovedLastCategory : t.shareRemovedCategory };
+    },
+  });
 }
 // Delete for me, or for the category's owner Delete for everyone, which leaves the category in their Recently
 // deleted as a category of their own. A category can hold more than Recently deleted has room for, so the owner is
@@ -829,77 +865,56 @@ function showShare(listId, trigger = null) {
   if (!list || !shared || list.unavailable) return;
   const returnTo = menu?.trigger || trigger;
   let sharedId = list.sharedId ?? null;
-  let people = null;
-  let removing = false;
   const owner = () => !sharedId || find()?.shared?.owner === getAccount().id || !find()?.shared;
   // What the list's owner is called, read once the page is open.
   let ownerName = '';
-  // What the last invite did, shown on the page with the person's row picked out, until the next one or an error.
-  let outcome = null;
-  function draw(error = '', email = '', ownName = '') {
-    const shown = find() ?? list;
-    if (error) outcome = null;
-    const isShared = Boolean(sharedId);
-    openDialog(shareDialogHTML({
-      list: shown, shared: isShared, owner: owner(), people, from: p.person(ownerName, shown.shared?.email),
-      handedOver: Boolean(shown.shared?.handedOver), notice: outcome?.message ?? '', highlight: outcome?.email ?? '',
-      // Someone without a name can give one as they share: the invite then says who it is from.
-      askName: Boolean(getAccount().setName) && !getAccount().name,
-      removing,
-    }), returnTo);
-    const alert = dialog.querySelector('[role="alert"]');
-    const input = dialog.querySelector('#share-email');
-    const nameInput = dialog.querySelector('#share-own-name');
-    const submit = dialog.querySelector('#share-submit');
-    if (alert && error) { alert.hidden = false; alert.textContent = error; }
-    if (nameInput) nameInput.value = ownName;
-    if (input) {
-      input.value = email;
-      if (!isShared || error) input.focus({ preventScroll: true });
-      if (isShared && submit) {
-        const syncSubmit = () => { submit.disabled = !input.value.trim(); };
-        syncSubmit();
-        input.addEventListener('input', syncSubmit);
-      }
-    }
-    const form = dialog.querySelector('form');
-    if (form) form.onsubmit = event => { event.preventDefault(); void invite(input.value, nameInput?.value ?? ''); };
-    const leave = dialog.querySelector('#share-leave');
-    if (leave) leave.onclick = () => confirmLeaveList(listId);
-    const stop = dialog.querySelector('#share-stop');
-    if (stop) stop.onclick = () => confirmStopSharing(stop);
-    for (const control of dialog.querySelectorAll('[data-remove-person]')) {
-      control.onclick = () => confirmRemove(people.find(person => person.id === control.dataset.removePerson), control);
-    }
-  }
-  // Takes someone off the list, which changes its key. When that can't be done now it waits, and they show as
-  // being removed.
-  function confirmRemove(person, opener) {
-    if (!person) return;
-    const name = (find() ?? list).name;
-    confirmOver(dialog, {
-      id: 'list-share-remove', title: t.shareRemoveTitle, confirmLabel: t.shareRemove, opener,
-      body: person.state === 'pending' ? p.shareCancelScope(person.email, name) : p.shareRemoveScope(p.person(person.name, person.email), name),
-      onConfirm: () => void removePerson(person),
-    });
-  }
-  function confirmStopSharing(opener) {
-    const name = (find() ?? list).name;
-    confirmOver(dialog, {
-      id: 'list-share-stop', title: t.shareStopSharingTitle, confirmLabel: t.shareStopSharingConfirm, opener,
-      body: p.shareStopSharingListScope(name),
-      onConfirm: () => void stopSharing(),
-    });
-  }
-  async function stopSharing() {
-    if (removing || !people?.length) return;
-    removing = true;
-    draw();
-    const busyToast = { message: t.shareRemoving, spinner: true, kept: true };
-    toasts.show(busyToast);
-    try {
+  showShareEntity({
+    returnTo,
+    idPrefix: 'list',
+    getSharedId: () => sharedId,
+    isOwner: owner,
+    getName: () => (find() ?? list).name,
+    render(state) {
+      const shown = find() ?? list;
+      return shareDialogHTML({
+        list: shown, ...state, from: p.person(ownerName, shown.shared?.email),
+        handedOver: Boolean(shown.shared?.handedOver),
+      });
+    },
+    async loadMembers(onError) {
+      if (!sharedId || !owner()) return undefined;
+      try { return await shared.people(sharedId); }
+      catch { onError(owner()); return undefined; }
+    },
+    isPeopleTarget: () => Boolean(dialog.querySelector('.share-people')),
+    alreadyMessage: (person, email) => p.shareAlready(p.person(person?.name, email), person?.state ?? 'accepted'),
+    async inviteMember(address) {
+      // A list that was taken back while this screen was open is shared anew.
+      if (sharedId && !shared.pins(sharedId)) sharedId = null;
+      // A list of the person's own becomes a shared one only when the invite goes through.
+      let answer;
+      if (sharedId) answer = await shared.invite(sharedId, address);
+      else sharedId = await shared.share(listId, { email: address });
+      // Someone who is not on Noticas yet is invited all the same, and the screen says what that means.
+      const fetchedPeople = await shared.people(sharedId).catch(() => null);
+      return { answer, fetchedPeople, reloadIfNull: false };
+    },
+    invitedMessage: person => person?.state !== 'pending' ? t.shareInvited : person.emailed ? t.shareInvitedEmailed : t.shareInvitedPending,
+    removeConfirmBody: (person, name) => person.state === 'pending'
+      ? p.shareCancelScope(person.email, name)
+      : p.shareRemoveScope(p.person(person.name, person.email), name),
+    stopConfirmBody: name => p.shareStopSharingListScope(name),
+    onLeave: () => confirmLeaveList(listId),
+    async runRemove(person) {
+      const done = await shared.remove(sharedId, person.id);
+      // With the last person gone the list is this person's own again, and the screen is the one for sharing it.
+      const own = done && !shared.pins(sharedId);
+      if (own) sharedId = null;
+      return { own, message: own ? t.shareRemovedLast : done ? t.shareRemoved : t.shareRemoveWaits };
+    },
+    async runStop(snapshot) {
       let own = false;
-      for (const person of [...people]) {
+      for (const person of snapshot) {
         if (!sharedId) break;
         if (person.state === 'removing') continue;
         const done = await shared.remove(sharedId, person.id);
@@ -909,107 +924,20 @@ function showShare(listId, trigger = null) {
           break;
         }
       }
-      removing = false;
-      const message = own ? t.shareRemovedLast : t.shareRemoved;
-      people = null;
-      outcome = own ? { email: '', message } : null;
-      if (dialog.open) draw();
-      announce(message);
-      toasts.show({ message, wrap: true, timed: true });
-      void loadPeople();
-    } catch (error) {
-      removing = false;
-      toasts.dismissEntry(busyToast);
-      draw(sharingError(error));
-    }
-  }
-  async function removePerson(person) {
-    if (!person || removing) return;
-    removing = true;
-    draw();
-    const busyToast = { message: t.shareRemoving, spinner: true, kept: true };
-    toasts.show(busyToast);
-    try {
-      const done = await shared.remove(sharedId, person.id);
-      // With the last person gone the list is this person's own again, and the screen is the one for sharing it.
-      const own = done && !shared.pins(sharedId);
-      if (own) sharedId = null;
-      const message = own ? t.shareRemovedLast : done ? t.shareRemoved : t.shareRemoveWaits;
-      removing = false;
-      people = null;
-      outcome = own ? { email: '', message } : null;
-      if (dialog.open) draw();
-      announce(message);
-      toasts.show({ message, wrap: true, timed: true });
-      void loadPeople();
-    } catch (error) {
-      removing = false;
-      toasts.dismissEntry(busyToast);
-      draw(sharingError(error));
-    }
-  }
-  async function loadPeople() {
-    if (!sharedId || !owner()) return;
-    try { people = await shared.people(sharedId); } catch { people = []; }
-    const input = dialog.querySelector('#share-email');
-    if (dialog.open && dialog.querySelector('.share-people')) {
-      draw(dialog.querySelector('[role="alert"]')?.textContent ?? '', input?.value ?? '', dialog.querySelector('#share-own-name')?.value ?? '');
-    }
-  }
-  async function invite(address, ownName = '') {
-    const submit = dialog.querySelector('#share-submit');
-    if (!address.trim() || submit.disabled) return;
-    submit.disabled = true;
-    outcome = null;
-    const email = address.trim().toLowerCase();
-    // Someone already on the list, or already invited, is not invited again: the page says so and shows their row.
-    const already = person => person && ['accepted', 'invited', 'pending'].includes(person.state);
-    const toldAlready = person => {
-      outcome = { email, message: p.shareAlready(p.person(person?.name, email), person?.state ?? 'accepted') };
-      draw();
-      announce(outcome.message);
-    };
-    const listed = people?.find(person => person.email === email);
-    if (sharedId && already(listed)) return toldAlready(listed);
-    // The name goes first, so the invite and its email carry it.
-    if (ownName.trim()) {
-      const problem = await getAccount().setName(ownName);
-      if (problem) return draw(problem, address, ownName);
-    }
-    // A list that was taken back while this screen was open is shared anew.
-    if (sharedId && !shared.pins(sharedId)) sharedId = null;
-    try {
-      // A list of the person's own becomes a shared one only when the invite goes through: an address nobody
-      // uses Noticas with leaves it as it was.
-      let result;
-      if (sharedId) result = await shared.invite(sharedId, address);
-      else sharedId = await shared.share(listId, { email: address });
-      // Someone who is not on Noticas yet is invited all the same, and the screen says what that means.
-      people = await shared.people(sharedId).catch(() => null);
-      const person = people?.find(each => each.email === email);
-      if (result === 'already') return toldAlready(person);
-      const message = person?.state !== 'pending' ? t.shareInvited : person.emailed ? t.shareInvitedEmailed : t.shareInvitedPending;
-      outcome = { email, message };
-      draw();
-      announce(message);
-      return;
-    } catch (error) {
-      people = sharedId ? people : null;
-      draw(sharingError(error), address, ownName);
-    }
-    void loadPeople();
-  }
-  draw();
-  void loadPeople();
-  // A list that is someone else's says who owns it by name too, once the server has told it.
-  const sharer = find()?.shared;
-  if (sharedId && !owner() && sharer) {
-    void shared.names(sharedId).then(called => {
-      ownerName = called.get(sharer.owner) ?? '';
-      const line = dialog.open ? dialog.querySelector('#share-from') : null;
-      if (line && ownerName) line.textContent = p.sharedFrom(p.person(ownerName, sharer.email), Boolean(find()?.shared?.handedOver ?? sharer.handedOver));
-    });
-  }
+      return { own, message: own ? t.shareRemovedLast : t.shareRemoved };
+    },
+    afterStart() {
+      // A list that is someone else's says who owns it by name too, once the server has told it.
+      const sharer = find()?.shared;
+      if (sharedId && !owner() && sharer) {
+        void shared.names(sharedId).then(called => {
+          ownerName = called.get(sharer.owner) ?? '';
+          const line = dialog.open ? dialog.querySelector('#share-from') : null;
+          if (line && ownerName) line.textContent = p.sharedFrom(p.person(ownerName, sharer.email), Boolean(find()?.shared?.handedOver ?? sharer.handedOver));
+        });
+      }
+    },
+  });
 }
 // Asks before a shared list this person owns is deleted for everyone on it.
 function confirmDeleteForEveryone(list, sharedId, returnTo) {

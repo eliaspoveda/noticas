@@ -129,8 +129,31 @@ export function frameListGhost(list, ghost = list) {
   ghost.style.setProperty('--ghost-card-bottom', `${Math.max(0, box.bottom - Math.min(content.bottom, body.bottom))}px`);
 }
 
+/**
+ * Clones `node` and strips `id` attributes from the clone and its descendants so it never collides with live DOM IDs.
+ * @template {Element} T
+ * @param {T} node
+ * @returns {T}
+ */
+export function cloneWithoutIds(node) {
+  const clone = /** @type {T} */ (node.cloneNode(true));
+  if (clone.id) clone.removeAttribute('id');
+  clone.querySelectorAll('[id]').forEach(child => child.removeAttribute('id'));
+  return clone;
+}
+
+/** Suppresses the synthetic click event immediately following a completed drag/pan gesture. */
+export function swallowNextClick(target = document) {
+  const swallow = event => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  target.addEventListener('click', swallow, true);
+  setTimeout(() => target.removeEventListener('click', swallow, true), 0);
+}
+
 export function createDragGhost(element, host, rect, extraClass, lockHeight = false, marker = extraClass) {
-  const ghost = element.cloneNode(true);
+  const ghost = cloneWithoutIds(element);
   // A copy keeps what a field was given in its markup, not what was typed in it since.
   const fields = element.querySelectorAll?.('textarea') ?? [];
   ghost.querySelectorAll?.('textarea').forEach((field, i) => { field.value = fields[i].value; });
@@ -138,8 +161,6 @@ export function createDragGhost(element, host, rect, extraClass, lockHeight = fa
   if (extraClass) ghost.classList.add(extraClass);
   ghost.setAttribute('aria-hidden', 'true');
   ghost.inert = true;
-  if (ghost.id) ghost.removeAttribute('id');
-  ghost.querySelectorAll('[id]').forEach(child => child.removeAttribute('id'));
   ghost.style.width = `${rect.width}px`;
   if (lockHeight) ghost.style.height = `${rect.height}px`;
   ghost.style.left = '0';

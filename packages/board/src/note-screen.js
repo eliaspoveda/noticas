@@ -1,10 +1,10 @@
 // The note editor: a full page on phones and a dialog on wider screens. The text is the note and the title is
 // optional. There is no Save button: the note is saved when the editor closes, and an empty one is discarded.
-import { copy as t, linkButtonsHTML } from './text.js';
+import { copy as t } from './text.js';
 import { icon } from './icons.js';
 import { attachBullets, showBullets } from './bullets.js';
 import {
-  attachCheckboxTool, checkboxToolHTML, iconButton, pageReminderHTML, placeHTML, resizeTaskInput, showPageReminder, workspaceLimitHTML,
+  attachCheckboxTool, bindAutoResizeFallback, bindCtrlEnterSubmit, bindLiveLinks, checkboxToolHTML, iconButton, pageReminderHTML, placeHTML, showPageReminder, workspaceLimitHTML,
 } from './view.js';
 import { attachListPicker, listPickerHTML } from './list-picker.js';
 import { TITLE_LIMIT } from './core.js';
@@ -67,7 +67,6 @@ export function showNoteScreen({
   const body = /** @type {HTMLElement} */ (dialog.querySelector('.note-screen-body'));
   const events = new AbortController();
   const { signal } = events;
-  const autoSize = CSS.supports('field-sizing: content');
   title.value = note.title;
   // Lines written as Markdown lists show as bullets here too, as on the card; left untouched, the note isn't saved again.
   details.value = showBullets(note.details);
@@ -194,13 +193,7 @@ export function showNoteScreen({
   }, { signal });
   // Control+Enter, or Command+Enter, in the title or text saves and closes the note, as Back would. It listens
   // first, before the title's own Enter.
-  dialog.addEventListener('keydown', event => {
-    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.isComposing
-        || !(event.target instanceof HTMLTextAreaElement)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    close();
-  }, { signal, capture: true });
+  bindCtrlEnterSubmit(dialog, () => close(), signal);
   // Enter in the title moves on to the text.
   title.addEventListener('keydown', event => {
     if (event.key !== 'Enter' || event.isComposing) return;
@@ -213,18 +206,8 @@ export function showNoteScreen({
     if (event.target === body) details.focus({ preventScroll: true });
   }, { signal });
   // The note's links, which its text can't open while it is being edited, show as buttons under it.
-  const links = /** @type {HTMLElement} */ (dialog.querySelector('.item-links'));
-  const showLinks = () => {
-    links.innerHTML = linkButtonsHTML(title.value, details.value);
-    links.hidden = !links.childElementCount;
-  };
-  showLinks();
-  for (const field of [title, details]) field.addEventListener('input', showLinks, { signal });
-  if (!autoSize) {
-    for (const field of [title, details]) {
-      field.addEventListener('input', () => resizeTaskInput(field), { signal });
-    }
-  }
+  bindLiveLinks(dialog.querySelector('.item-links'), title, details, signal);
+  const resizeFields = bindAutoResizeFallback(() => [title, details], signal);
 
   // The page shows a frame later, once the card has been captured to open out of. Closed before then, it never shows.
   // In place of its task's page it shows at once.
@@ -232,7 +215,7 @@ export function showNoteScreen({
     if (closed) return;
     dialog.showModal();
     place?.();
-    if (!autoSize) for (const field of [title, details]) resizeTaskInput(field);
+    resizeFields();
     if (focusText) {
       details.focus({ preventScroll: true });
       details.setSelectionRange(details.value.length, details.value.length);

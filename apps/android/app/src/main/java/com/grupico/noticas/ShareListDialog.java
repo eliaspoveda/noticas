@@ -564,65 +564,39 @@ final class ShareListDialog {
     private void confirmRemove(JSONObject person) {
         String who = person(person.optString("name"), person.optString("email"));
         boolean pending = "pending".equals(person.optString("state"));
-        if (category) {
-            // Taking someone off the category takes every list in it from them, so it is asked first, as the web's is.
-            UiStyle.showConfirmDialog(ctx, p, fonts, "Remove this person?",
-                    pending ? "The invite to “" + listName + "” for " + person.optString("email") + " will be cancelled. They are not told."
-                            : who + " will lose access to “" + listName + "” and every list in it, and they will go from their board.",
-                    "Cancel", "Remove", true, () -> {
-                        try {
-                            removing = true;
-                            render();
-                            host.runShareAction(new JSONObject().put("type", "remove_category_member")
-                                    .put("sharedCategoryId", sharedId).put("memberId", person.optString("id")), r -> {
-                                removing = false;
-                                if (!dialog.isShowing()) return;
-                                if (!r.optBoolean("ok")) {
-                                    render();
-                                    showError(r.optString("error", "Couldn’t reach Noticas. Check your connection and try again."));
-                                    return;
-                                }
-                                highlight = "";
-                                boolean last = people != null && people.length() <= 1;
-                                notice = last
-                                        ? "Removed. The category is no longer shared with anyone."
-                                        : "Removed from the category.";
-                                people = null;
-                                if (last) sharedId = "";
-                                render();
-                                if (shared()) loadPeople();
-                            });
-                        } catch (JSONException ignored) {}
-                    });
-            return;
-        }
-        UiStyle.showConfirmDialog(ctx, p, fonts, "Remove this person?",
-                pending ? "The invite to “" + listName + "” for " + person.optString("email") + " will be cancelled. They are not told."
-                        : who + " will lose access to “" + listName + "”, and it will go from their board. They are told that it is no longer shared with them.",
-                "Cancel", "Remove", true, () -> {
-                    try {
-                        removing = true;
+        String bodyText = pending
+                ? "The invite to “" + listName + "” for " + person.optString("email") + " will be cancelled. They are not told."
+                : category
+                    ? who + " will lose access to “" + listName + "” and every list in it, and they will go from their board."
+                    : who + " will lose access to “" + listName + "”, and it will go from their board. They are told that it is no longer shared with them.";
+        UiStyle.showConfirmDialog(ctx, p, fonts, "Remove this person?", bodyText, "Cancel", "Remove", true, () -> {
+            try {
+                removing = true;
+                render();
+                JSONObject req = new JSONObject()
+                        .put("type", category ? "remove_category_member" : "remove_list_member")
+                        .put(category ? "sharedCategoryId" : "sharedId", sharedId)
+                        .put("memberId", person.optString("id"));
+                host.runShareAction(req, r -> {
+                    removing = false;
+                    if (!dialog.isShowing()) return;
+                    if (!r.optBoolean("ok")) {
                         render();
-                        host.runShareAction(new JSONObject().put("type", "remove_list_member")
-                                .put("sharedId", sharedId).put("memberId", person.optString("id")), r -> {
-                            removing = false;
-                            if (!dialog.isShowing()) return;
-                            if (!r.optBoolean("ok")) {
-                                render();
-                                showError(r.optString("error", "Couldn’t reach Noticas. Check your connection and try again."));
-                                return;
-                            }
-                            highlight = "";
-                            boolean last = people != null && people.length() <= 1;
-                            notice = last
-                                    ? "Removed. The list is no longer shared with anyone." : "Removed from the list.";
-                            if (last) sharedId = "";
-                            people = null;
-                            render();
-                            if (shared()) loadPeople();
-                        });
-                    } catch (JSONException ignored) {}
+                        showError(r.optString("error", "Couldn’t reach Noticas. Check your connection and try again."));
+                        return;
+                    }
+                    highlight = "";
+                    boolean last = people != null && people.length() <= 1;
+                    notice = last
+                            ? (category ? "Removed. The category is no longer shared with anyone." : "Removed. The list is no longer shared with anyone.")
+                            : (category ? "Removed from the category." : "Removed from the list.");
+                    people = null;
+                    if (last) sharedId = "";
+                    render();
+                    if (shared()) loadPeople();
                 });
+            } catch (JSONException ignored) {}
+        });
     }
 
     private void confirmStopSharing() {
@@ -687,7 +661,7 @@ final class ShareListDialog {
     }
 
     private static String person(String name, String email) {
-        return !name.isEmpty() && !email.isEmpty() ? name + " (" + email + ")" : !name.isEmpty() ? name : email;
+        return UiStyle.formatPerson(name, email);
     }
 
     // ---- views ----

@@ -1621,10 +1621,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         }
 
         private android.graphics.drawable.Drawable pressedBackground() {
-            android.graphics.drawable.StateListDrawable d = new android.graphics.drawable.StateListDrawable();
-            d.addState(new int[]{android.R.attr.state_pressed}, new android.graphics.drawable.ColorDrawable(palette.selection));
-            d.addState(new int[]{}, new android.graphics.drawable.ColorDrawable(0x00000000));
-            return d;
+            return UiStyle.pressedBg(palette.selection, 0);
         }
 
         // completion-glow: the row warms to 5% ink at 27% of 540ms and back.

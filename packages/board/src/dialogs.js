@@ -1,8 +1,9 @@
 // Dialog helpers that need nothing from the board's state: sizing full-screen dialogs to the visible viewport,
 // closing a dialog from its backdrop, and the slide between account panels.
-import { easeExit } from './motion.js';
-import { button, compactDialogHTML } from './view.js';
+import { ease, easeExit, prefersReducedMotion } from './motion.js';
+import { button, compactDialogHTML } from './dialog-shell.js';
 import { copy as t, escapeHTML as e } from './text.js';
+import { isAndroid } from './platform.js';
 
 export function positionFullScreenDialog(surface) {
   const viewport = window.visualViewport;
@@ -29,7 +30,14 @@ export function isOwnPress(surface, target) {
 }
 
 // Calls `dismiss` with the click when a press starts and ends on the backdrop of `surface`.
-export function dismissOnBackdrop(surface, dismiss, canDismiss = () => surface.querySelector(':scope > .compact-dialog')) {
+/**
+ * @param {HTMLElement} surface
+ * @param {(event: Event) => void} dismiss
+ * @param {() => any} [canDismiss]
+ * @param {{ signal?: AbortSignal }} [options]
+ */
+export function dismissOnBackdrop(surface, dismiss, canDismiss = () => surface.querySelector(':scope > .compact-dialog'), { signal } = {}) {
+  /** @type {number | null} */
   let backdropPointer = null;
   let releasedOutside = false;
   function isOutside(event) {
@@ -38,6 +46,7 @@ export function dismissOnBackdrop(surface, dismiss, canDismiss = () => surface.q
     const { left, right, top, bottom } = surface.getBoundingClientRect();
     return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
   }
+  const options = signal ? { capture: true, signal } : true;
   // Touch browsers can retarget a tap near the edge to a control inside the dialog.
   surface.addEventListener('pointerdown', event => {
     if (!event.isPrimary) return;
@@ -45,20 +54,20 @@ export function dismissOnBackdrop(surface, dismiss, canDismiss = () => surface.q
     const onBackdrop = event.button === 0 && canDismiss() && isOutside(event);
     backdropPointer = onBackdrop ? event.pointerId : null;
     if (onBackdrop) event.stopPropagation();
-  }, true);
+  }, options);
   surface.addEventListener('pointerup', event => {
     if (event.pointerId === backdropPointer) releasedOutside = isOutside(event);
-  }, true);
+  }, options);
   surface.addEventListener('pointercancel', event => {
     if (event.pointerId === backdropPointer) backdropPointer = null;
-  }, true);
+  }, options);
   surface.addEventListener('click', event => {
     if (backdropPointer === null || event.detail === 0) return;
     backdropPointer = null;
     event.preventDefault();
     event.stopPropagation();
     if (releasedOutside) dismiss(event);
-  }, true);
+  }, options);
 }
 
 // A copy of the account panel that is showing, to fade out while the next panel slides in.
@@ -121,26 +130,34 @@ export function animateAccountPanelNavigation(dialog, direction, outgoing) {
 
 /**
  * @param {HTMLElement} host
- * @param {{ id: string, title: string, body: string, confirmLabel: string, onConfirm: () => void,
- *   opener?: HTMLElement | null, danger?: boolean }} question
+ * @param {{ id: string, title: string, body: string, confirmLabel: string, cancelLabel?: string,
+ *   confirmAction?: string, onConfirm: () => void, onCancel?: () => void, onMount?: (dialog: HTMLDialogElement) => void,
+ *   opener?: HTMLElement | null, danger?: boolean, className?: string }} question
  *
  * Asks on top of `host`, an open dialog, as a draft's discard is asked, so what it shows stays as it was underneath.
- * `body` is plain text. `onConfirm` runs once the question has closed on a yes; on a no, or Escape, focus goes back
- * to `opener`. Does nothing while `host` is already asking something.
+ * `body` is plain text. `onConfirm` runs once the question has closed on a yes; on a no, or Escape, `onCancel` runs
+ * (defaulting to returning focus to `opener`). Does nothing while `host` is already asking something.
  */
-export function confirmOver(host, { id, title, body, confirmLabel, onConfirm, opener = null, danger = true }) {
+export function confirmOver(host, {
+  id, title, body, confirmLabel, cancelLabel = t.cancel, confirmAction = `${id}.confirm`,
+  onConfirm, onCancel, onMount, opener = null, danger = true, className = '',
+}) {
   if (host.querySelector(':scope > .discard-confirmation')) return;
   const confirmation = document.createElement('dialog');
-  confirmation.className = 'discard-confirmation';
+  confirmation.className = className ? `discard-confirmation ${className}` : 'discard-confirmation';
   confirmation.setAttribute('role', 'alertdialog');
   confirmation.setAttribute('aria-labelledby', `${id}-title`);
   confirmation.setAttribute('aria-describedby', `${id}-description`);
   confirmation.innerHTML = compactDialogHTML(title,
     `<p id="${id}-description" class="dialog-description">${e(body)}</p>`,
-    `${button('dialog.keep', t.cancel, null, '', 'autofocus')}${button(`${id}.confirm`, confirmLabel, null, danger ? 'danger-text' : '')}`,
+    `${button('dialog.keep', cancelLabel, null, '', 'autofocus')}${button(confirmAction, confirmLabel, null, danger ? 'danger-text' : '')}`,
     { titleId: `${id}-title` });
   let confirmed = false;
-  confirmation.querySelector(`[data-action="${id}.confirm"]`)?.addEventListener('click', event => {
+  confirmation.querySelector('[data-action="dialog.keep"]')?.addEventListener('click', event => {
+    event.stopPropagation();
+    confirmation.close();
+  });
+  confirmation.querySelector(`[data-action="${confirmAction}"]`)?.addEventListener('click', event => {
     event.stopPropagation();
     confirmed = true;
     confirmation.close();
@@ -148,9 +165,175 @@ export function confirmOver(host, { id, title, body, confirmLabel, onConfirm, op
   confirmation.addEventListener('close', () => {
     confirmation.remove();
     if (confirmed) onConfirm();
+    else if (onCancel) onCancel();
     else opener?.focus({ preventScroll: true });
   });
   dismissOnBackdrop(confirmation, () => confirmation.close(), () => true);
+  onMount?.(confirmation);
   host.append(confirmation);
   confirmation.showModal();
+  return confirmation;
+}
+
+/**
+ * Pushes a browser history entry for a modal overlay (such as the image viewer or editor) outside Android so
+ * the Back button closes the overlay instead of leaving the page.
+ * @param {string} stateKey
+ * @param {() => void} onBack
+ */
+export function pushHistoryOverlay(stateKey, onBack) {
+  let pushed = false;
+  const onPopState = () => {
+    if (!window.history?.state?.[stateKey]) onBack();
+  };
+  if (!isAndroid && window.history && window.navigator?.userActivation?.hasBeenActive !== false) {
+    if (!window.history.state?.[stateKey]) {
+      window.history.pushState({ ...window.history.state, [stateKey]: true }, '');
+    }
+    pushed = true;
+    window.addEventListener('popstate', onPopState);
+  }
+  return ({ fromHistory = false, popHistory = true } = {}) => {
+    window.removeEventListener('popstate', onPopState);
+    if (!fromHistory && popHistory && pushed && window.history?.state?.[stateKey]) {
+      pushed = false;
+      window.history.back();
+    }
+  };
+}
+
+/** Tracks animated navigation between panels inside a `<dialog>` surface. */
+export function createPanelMotionController(surface) {
+  /** @type {Animation[]} */
+  let animations = [];
+  return {
+    cancel() {
+      for (const animation of animations) animation.cancel();
+      animations = [];
+      surface.classList.remove('page-moving');
+      surface.querySelector(':scope > .account-panel-outgoing')?.remove();
+    },
+    start(direction, outgoing) {
+      const motion = animateAccountPanelNavigation(surface, direction, outgoing);
+      animations = motion;
+      surface.classList.add('page-moving');
+      void Promise.allSettled(motion.map(animation => animation.finished)).then(() => {
+        if (animations === motion) surface.classList.remove('page-moving');
+      });
+      return motion;
+    },
+  };
+}
+
+/**
+ * Adds `closingClass`, marks the first child inert, awaits the surface's running animations, and closes it if
+ * `closingClass` is still set.
+ * @param {HTMLDialogElement} surface
+ * @param {{ closingClass: string, waitForFrame?: boolean, getAnimations?: () => Animation[],
+ *   stillClosing?: () => boolean, onFinish?: () => void }} options
+ */
+export function animateDialogClose(surface, {
+  closingClass,
+  waitForFrame = false,
+  getAnimations = () => surface.getAnimations({ subtree: true }),
+  stillClosing = () => surface.classList.contains(closingClass),
+  onFinish = () => surface.close(),
+}) {
+  surface.classList.add(closingClass);
+  const first = /** @type {HTMLElement | null} */ (surface.firstElementChild);
+  if (first) first.inert = true;
+  const finish = () => {
+    if (stillClosing()) onFinish();
+  };
+  const run = () => {
+    const motion = getAnimations();
+    if (motion.length) Promise.all(motion.map(animation => animation.finished)).then(finish, finish);
+    else finish();
+  };
+  if (waitForFrame) requestAnimationFrame(run);
+  else run();
+}
+
+/**
+ * Creates a `.popover-backdrop`, appends both backdrop and `menu` to `anchor`'s enclosing `<dialog>` or `body`,
+ * positions `menu` inside the viewport (accounting for `--android-bottom-inset`), plays the entrance animation,
+ * and sets `aria-expanded` on `anchor`.
+ * @param {{ anchor: Element, menu: HTMLElement, point?: { x: number, y: number } | null,
+ *   align?: 'left' | 'right' | 'center', heightCap?: number, preserveFocus?: boolean,
+ *   animate?: boolean, onClose: () => void }} options
+ */
+export function mountPopoverMenu({
+  anchor, menu, point = null, align = 'right', heightCap = Infinity, preserveFocus = false,
+  animate = !prefersReducedMotion(), onClose,
+}) {
+  const backdrop = document.createElement('div');
+  backdrop.className = 'popover-backdrop';
+  backdrop.setAttribute('aria-hidden', 'true');
+  backdrop.addEventListener('pointerdown', event => event.preventDefault());
+  backdrop.addEventListener('contextmenu', event => event.preventDefault());
+  backdrop.addEventListener('click', event => {
+    event.stopPropagation();
+    onClose();
+  });
+  if (preserveFocus) menu.addEventListener('pointerdown', event => event.preventDefault());
+  (anchor.closest('dialog') || document.body).append(backdrop, menu);
+  const rect = anchor.getBoundingClientRect();
+  const margin = 8, gap = 6;
+  const bottomInset = parseFloat(document.documentElement.style.getPropertyValue('--android-bottom-inset')) || 0;
+  const viewportBottom = innerHeight - bottomInset;
+  const spaceBelow = viewportBottom - rect.bottom - gap - margin;
+  const spaceAbove = rect.top - gap - margin;
+  const openAbove = !point && Math.min(menu.offsetHeight, heightCap) > spaceBelow && spaceAbove > spaceBelow;
+  if (Number.isFinite(heightCap)) {
+    const available = point ? viewportBottom - 2 * margin : Math.max(0, openAbove ? spaceAbove : spaceBelow);
+    menu.style.maxHeight = `${Math.min(available, heightCap)}px`;
+  } else if (point || spaceBelow < menu.offsetHeight || spaceAbove < menu.offsetHeight) {
+    // Allow callers without explicit heightCap to still clamp if menu is taller than viewport space.
+    const available = point ? viewportBottom - 2 * margin : Math.max(0, openAbove ? spaceAbove : spaceBelow);
+    if (menu.offsetHeight > available && available > 0) menu.style.maxHeight = `${available}px`;
+  }
+  const width = menu.offsetWidth, height = menu.offsetHeight;
+  const anchorLeft = align === 'center' ? rect.left + (rect.width - width) / 2
+    : align === 'left' ? rect.left
+    : rect.right - width;
+  const anchorTop = openAbove ? rect.top - height - gap : rect.bottom + gap;
+  const left = Math.max(margin, Math.min(innerWidth - width - margin, point?.x ?? anchorLeft));
+  const top = Math.max(margin, Math.min(viewportBottom - height - margin, point?.y ?? anchorTop));
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+  const originX = Math.max(0, Math.min(width, (point?.x ?? rect.left + rect.width / 2) - left));
+  const originY = point ? Math.max(0, Math.min(height, point.y - top)) : openAbove ? height : 0;
+  menu.style.transformOrigin = `${originX}px ${originY}px`;
+  const collapsedTransform = `translateY(${originY > height / 2 ? 4 : -4}px) scale(.97)`;
+  if (animate) {
+    menu.animate([{ opacity: 0, transform: collapsedTransform }, { opacity: 1, transform: 'none' }], {
+      duration: 165, easing: ease, fill: 'backwards',
+    });
+  }
+  if (!anchor.matches('summary')) anchor.setAttribute('aria-expanded', 'true');
+  return { backdrop, collapsedTransform };
+}
+
+/** Handles ArrowUp/ArrowDown/Home/End/Escape/Tab navigation for a mounted popover menu. */
+export function handlePopoverMenuKey(event, menu, onClose) {
+  const items = /** @type {HTMLButtonElement[]} */ ([...menu.querySelectorAll('button:not(:disabled)')]);
+  const index = items.indexOf(/** @type {HTMLButtonElement} */ (document.activeElement));
+  if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+    event.preventDefault();
+    event.stopPropagation();
+    const next = event.key === 'Home' ? 0
+      : event.key === 'End' ? items.length - 1
+      : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    items[next]?.focus();
+    return true;
+  }
+  if (event.key === 'Escape' || event.key === 'Tab') {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    onClose();
+    return true;
+  }
+  return false;
 }

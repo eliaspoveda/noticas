@@ -690,3 +690,44 @@ test('upload classifies a 403 as ImageQuotaError when used + file.byteLength exc
     error => error instanceof ImageQuotaError && !error.shared,
   );
 });
+
+test('createImageAddQueue serializes concurrent adds, deduplicates ids, and caps at MAX_IMAGES_PER_ITEM', async () => {
+  const { createImageAddQueue } = await import('../src/image-views.js');
+  const { MAX_IMAGES_PER_ITEM } = await import('../src/core.js');
+  let images = [];
+  const busyStates = [];
+  const errors = [];
+  let seq = 0;
+  const library = {
+    async add(file) {
+      await new Promise(resolve => setTimeout(resolve, file.delay ?? 0));
+      seq += 1;
+      return { id: file.id ?? `img-${seq}`, key: 'k', w: 10, h: 10 };
+    },
+  };
+  const enqueue = createImageAddQueue({
+    library,
+    getImages: () => images,
+    isActive: () => true,
+    onWaiting() {},
+    onBusyChange(busy) { busyStates.push(busy); },
+    onError(err) { if (err) errors.push(err); },
+    onCommit(merged) {
+      images = merged;
+      return true;
+    },
+  });
+  await Promise.all([
+    enqueue([{ name: 'a.png', type: 'image/png', id: 'dup', delay: 10 }]),
+    enqueue([{ name: 'b.png', type: 'image/png', id: 'dup', delay: 0 }]),
+  ]);
+  assert.deepEqual(images.map(item => item.id), ['dup']);
+  assert.deepEqual(busyStates, [true, false]);
+
+  const extras = Array.from({ length: MAX_IMAGES_PER_ITEM + 2 }, (_, i) => ({
+    name: `f${i}.png`, type: 'image/png', id: `extra-${i}`,
+  }));
+  await enqueue(extras);
+  assert.equal(images.length, MAX_IMAGES_PER_ITEM);
+  assert.ok(errors.length >= 1);
+});

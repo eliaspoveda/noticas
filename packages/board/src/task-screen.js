@@ -1,5 +1,5 @@
 import { TITLE_LIMIT, isSortedList, newTaskTitle, parentForNewSubtasks, taskChildren, uid } from './core.js';
-import { copy as t, escapeHTML as e, linkButtonsHTML, phrases as p } from './text.js';
+import { copy as t, escapeHTML as e, phrases as p } from './text.js';
 import { focusSubtaskInput, syncPromptValue, focusQuietly } from './focus.js';
 import { attachBullets } from './bullets.js';
 import { growInSubtaskRow } from './board-motion.js';
@@ -9,9 +9,10 @@ import { closeReminderPicker, showReminderPicker } from './reminder-picker.js';
 import { attachSubtaskDrag } from './drag.js';
 import { attachImageField, imageAddHTML, imageFieldHTML } from './image-views.js';
 import { attachSheetSwipe } from './sheet-swipe.js';
+import { confirmOver } from './dialogs.js';
 import { isOverdue } from './reminder-format.js';
 import {
-  attachCheckboxTool, button, checkboxToolHTML, compactDialogHTML, iconButton, pageReminderHTML, placeHTML, reorderHandleHTML, resizeTaskInput,
+  attachCheckboxTool, bindAutoResizeFallback, bindCtrlEnterSubmit, bindLiveLinks, button, checkboxToolHTML, iconButton, pageReminderHTML, placeHTML, reorderHandleHTML, resizeTaskInput,
   showCheckboxTool, showPageReminder, showTaskTitleRequired, storageWarningHTML, taskCheckHTML, taskToggleLabel, watchUntitledDraftUnload, workspaceLimitHTML,
 } from './view.js';
 import { prefersReducedMotion } from './motion.js';
@@ -89,21 +90,14 @@ export function showTaskScreen({
         ${button('task.save', t.saveTask, null, 'primary-button fullscreen-primary-action')}
       </div>` : ''}
     </div>
-    ${listPickerHTML('task-list-picker', isDraft ? t.addTo : t.moveToList)}
-    ${isDraft ? `<dialog id="task-discard-confirmation" role="alertdialog" aria-labelledby="task-discard-title" aria-describedby="task-discard-description">
-      ${compactDialogHTML('',
-        `<p id="task-discard-description" class="dialog-description">${t.discardTaskBody}</p>`, `
-          <button type="button" data-keep-task autofocus>${t.cancel}</button>
-          <button type="button" class="danger-text" data-discard-task>${t.discardTask}</button>`,
-        { titleId: 'task-discard-title' })}
-    </dialog>` : ''}`;
+    ${listPickerHTML('task-list-picker', isDraft ? t.addTo : t.moveToList)}`;
 
   const title = dialog.querySelector('[name="title"]');
   const surface = dialog.querySelector('.task-screen-surface');
   const completion = dialog.querySelector('.task-screen-title input');
   const details = dialog.querySelector('[name="details"]');
   const picker = dialog.querySelector('#task-list-picker');
-  const confirmation = dialog.querySelector('#task-discard-confirmation');
+  const discardConfirmation = () => /** @type {HTMLDialogElement | null} */ (dialog.querySelector(':scope > .discard-confirmation'));
   // Only a new task has a Save button: saved tasks keep their edits as they go and close with Back.
   const saveButton = dialog.querySelector('.fullscreen-primary-action');
   const titleError = dialog.querySelector('[data-title-error]');
@@ -122,8 +116,6 @@ export function showTaskScreen({
   const showKind = () => {
     dialog.classList.toggle('task-sheet-note', noteDraft);
     dialog.setAttribute('aria-label', noteDraft ? t.newNote : isDraft ? t.newTask : task.title);
-    const discardTitle = dialog.querySelector('#task-discard-title');
-    if (discardTitle) discardTitle.textContent = noteDraft ? t.discardNoteTitle : t.discardTaskTitle;
     if (!isDraft) return;
     title.enterKeyHint = noteDraft ? 'next' : 'done';
     title.required = !noteDraft;
@@ -145,15 +137,7 @@ export function showTaskScreen({
   const events = new AbortController();
   const { signal } = events;
   // A saved task's links, which its text can't open while it is being edited, show as buttons under it.
-  const links = dialog.querySelector('.item-links');
-  const showLinks = () => {
-    if (!links) return;
-    links.innerHTML = linkButtonsHTML(title.value, details.value);
-    links.hidden = !links.childElementCount;
-  };
-  showLinks();
-  title.addEventListener('input', showLinks, { signal });
-  details.addEventListener('input', showLinks, { signal });
+  bindLiveLinks(dialog.querySelector('.item-links'), title, details, signal);
   attachBullets(details, signal);
   // A saved task's images are stored as they change; a new one's wait to be saved with it.
   const imageField = attachImageField({
@@ -423,6 +407,7 @@ export function showTaskScreen({
       picker.close();
       return false;
     }
+    const openConfirmation = discardConfirmation();
     if (isDraft && !draftSaved) {
       if (action === 'save' && !canSave()) {
         if (noteDraft) title.focus({ preventScroll: true });
@@ -435,8 +420,14 @@ export function showTaskScreen({
           if (!create(list, fields)) return false;
           edited = true;
         } else if (fields.title || fields.details || fields.reminder || fields.images) {
-          if (confirmation.open) confirmation.close();
-          else confirmation.showModal();
+          if (openConfirmation?.open) openConfirmation.close();
+          else confirmOver(dialog, {
+            id: 'task-discard',
+            title: noteDraft ? t.discardNoteTitle : t.discardTaskTitle,
+            body: t.discardTaskBody,
+            confirmLabel: t.discardTask,
+            onConfirm: () => close('discard'),
+          });
           return false;
         }
       }
@@ -448,7 +439,7 @@ export function showTaskScreen({
     closing = true;
     updateUnloadGuard?.();
     if (picker.open) picker.close();
-    if (confirmation?.open) confirmation.close();
+    if (openConfirmation?.open) openConfirmation.close();
     const restored = restoreBoard(edited);
     let finished = false;
     const finish = () => {
@@ -481,7 +472,8 @@ export function showTaskScreen({
     return true;
   }
   const back = () => {
-    if (confirmation?.open) confirmation.close();
+    const openConfirmation = discardConfirmation();
+    if (openConfirmation?.open) openConfirmation.close();
     else if (picker.open) picker.close();
     else close();
   };
@@ -506,11 +498,7 @@ export function showTaskScreen({
     if (isDraft) back();
     else close('save');
   }, { signal });
-  if (isDraft) {
-    confirmation.querySelector('[data-keep-task]').addEventListener('click', () => confirmation.close(), { signal });
-    confirmation.querySelector('[data-discard-task]').addEventListener('click', () => close('discard'), { signal });
-    dismissOnBackdrop(confirmation, () => confirmation.close(), () => true);
-  } else {
+  if (!isDraft) {
     title.addEventListener('blur', () => {
       if (!title.value.trim()) title.value = saved.title;
       clearTitleError();
@@ -597,13 +585,7 @@ export function showTaskScreen({
   dialog.addEventListener('cancel', event => { event.preventDefault(); back(); }, { signal });
   // Control+Enter, or Command+Enter, in any of the page's fields saves and closes it, as Save or Back would. It
   // listens first, before the fields' own Enter.
-  surface.addEventListener('keydown', event => {
-    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.isComposing
-        || !(event.target instanceof HTMLTextAreaElement)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    close('save');
-  }, { signal, capture: true });
+  bindCtrlEnterSubmit(surface, () => close('save'), signal);
   completion?.addEventListener('change', () => {
     if (!close('toggle')) completion.checked = task.done;
   }, { signal });
@@ -641,17 +623,13 @@ export function showTaskScreen({
     if (closing) return;
     dialog.showModal();
     place?.();
-    if (!autoSize) {
-      const resize = () => {
-        for (const field of dialog.querySelectorAll('textarea:not([hidden] *)')) resizeTaskInput(field);
-      };
-      resize();
-      title.addEventListener('blur', resize, { signal });
-      dialog.addEventListener('input', event => {
-        if (event.target.matches('textarea')) resizeTaskInput(event.target);
-      }, { signal });
-      window.addEventListener('resize', resize, { signal });
-    }
+    const resize = bindAutoResizeFallback(
+      () => dialog.querySelectorAll('textarea:not([hidden] *)'),
+      signal,
+      { target: dialog, onResizeEvents: true },
+    );
+    resize();
+    if (!CSS.supports('field-sizing: content')) title.addEventListener('blur', resize, { signal });
   };
   // A saved task's page grows out of its row a frame later, once the row has been captured; a new task's sheet slides
   // up at once. Closed before then, the page never shows.

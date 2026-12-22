@@ -166,243 +166,236 @@ export function createBackups({
     }
   }
 
-  function showRestore(email) {
+  // Shared file-picker panel for backup restore, Google Tasks import, and Google Keep import.
+  function showFileImportPanel({
+    panelId, title, introHTML, fileId, hintId, accept, describedBy,
+    chooseLabel, hintLabel, confirmId, confirmLabel, confirmClass = 'primary-button',
+    noteId = '', parseFile, onConfirm, lockWhileConfirming = false,
+  }) {
     const content = `
-      <div class="restore-warning" id="restore-detail">
-        <strong>${t.restoreWarning}</strong>
-        <p>${e(t.restoreDetail(t.restoreTarget(email)))}</p>
-      </div>
+      ${introHTML}
       <label class="backup-picker">
-        <input type="file" id="backup-file" class="sr-only" accept=".json,.zip,application/json,application/zip" aria-describedby="restore-detail backup-file-hint">
+        <input type="file" id="${fileId}" class="sr-only" accept="${accept}" aria-describedby="${describedBy}">
         ${icon('file')}
         <span class="backup-picker-text">
-          <span class="backup-picker-name">${t.chooseBackupFile}</span>
-          <span class="backup-picker-hint" id="backup-file-hint">${t.backupFileHint}</span>
+          <span class="backup-picker-name">${chooseLabel}</span>
+          <span class="backup-picker-hint" id="${hintId}">${hintLabel}</span>
         </span>
       </label>
+      ${noteId ? `<p class="google-tasks-note" id="${noteId}" hidden></p>` : ''}
       <div class="danger-text backup-restore-error" role="alert"></div>`;
-    const actions = `<button type="button" id="confirm-restore" class="danger-button" disabled>${t.restoreBackup}</button>`;
-    openPanel('backup.restore', compactDialogHTML(t.restoreFromBackup, content, actions, { wide: true, headerBack: true }));
-    const input = dialog.querySelector('#backup-file');
-    const confirm = dialog.querySelector('#confirm-restore');
+    const actions = `<button type="button" id="${confirmId}" class="${confirmClass}" disabled>${confirmLabel}</button>`;
+    openPanel(panelId, compactDialogHTML(title, content, actions, { wide: true, headerBack: true }));
+    const input = dialog.querySelector(`#${fileId}`);
+    const confirm = dialog.querySelector(`#${confirmId}`);
     const error = dialog.querySelector('[role="alert"]');
+    const note = noteId ? dialog.querySelector(`#${noteId}`) : null;
     const picker = dialog.querySelector('.backup-picker');
     const name = picker.querySelector('.backup-picker-name');
     const hint = picker.querySelector('.backup-picker-hint');
-    const show = (file, summary = t.backupFileHint, state = '') => {
-      name.textContent = file?.name || t.chooseBackupFile;
+    const show = (file, summary = hintLabel, state = '') => {
+      name.textContent = file?.name || chooseLabel;
       hint.textContent = summary;
       picker.dataset.state = state;
     };
     /** @type {any} */
-    let backup = null;
+    let parsed = null;
+    let busy = false;
     input.focus();
     input.onchange = async () => {
-      backup = null;
+      if (busy) return;
+      parsed = null;
       confirm.disabled = true;
       error.textContent = '';
+      if (note) note.hidden = true;
       const file = input.files[0];
-      show(file, file ? t.chooseAnotherFile : t.backupFileHint, file ? 'invalid' : '');
+      show(file, file ? t.chooseAnotherFile : hintLabel, file ? 'invalid' : '');
       if (!file) return;
-      if (file.size > MAX_BACKUP_FILE_BYTES) {
-        error.textContent = t.backupTooLarge;
+      const isCurrent = () => dialog.open && input.isConnected && input.files[0] === file;
+      const result = await parseFile(file, isCurrent);
+      if (!result || !isCurrent()) return;
+      if (result.error) {
+        error.textContent = result.error;
         return;
       }
-      const bytes = await file.arrayBuffer().then(buffer => new Uint8Array(buffer), () => null);
-      if (!dialog.open || !input.isConnected || input.files[0] !== file) return;
-      if (bytes === null) {
-        error.textContent = t.backupUnreadable;
-        return;
+      parsed = result.data;
+      show(file, result.summary, 'ready');
+      if (result.warning) error.textContent = result.warning;
+      if (note) {
+        const text = result.note ?? '';
+        note.textContent = text;
+        note.hidden = !text;
       }
-      // A backup without pictures is bounded by MAX_BACKUP_JSON_BYTES; readBackupFile enforces the scaled shared-list cap.
-      if (!isZip(bytes) && bytes.length > MAX_BACKUP_JSON_BYTES) {
-        error.textContent = t.backupTooLarge;
-        return;
-      }
-      let read;
-      try { read = await readBackupFile(bytes); }
-      catch (err) { read = err; }
-      if (!dialog.open || !input.isConnected || input.files[0] !== file) return;
-      if (read instanceof Error) {
-        error.textContent = read.message;
-        return;
-      }
-      backup = read;
-      const images = backupImages(backup.workspace, backup.shared).size;
-      show(file, summarize(backup.workspace, images, backup.pictures.size, backup.shared.length), 'ready');
-      // Pictures the file doesn't hold come back only if Noticas still keeps them.
-      if (images > backup.pictures.size) error.textContent = p.backupLacksImages(images - backup.pictures.size);
       confirm.disabled = false;
     };
-    // Restoring replaces everything with no Undo, so it is asked once more, with what the backup holds.
-    confirm.onclick = () => {
-      if (!backup) return;
-      const chosen = backup;
-      confirmOver(dialog, {
-        id: 'restore', title: t.restoreConfirmTitle, confirmLabel: t.restoreBackup, opener: confirm,
-        body: t.restoreConfirmBody(picker.querySelector('.backup-picker-hint').textContent, t.restoreTarget(email)),
-        onConfirm() {
-          if (!dialog.open || backup !== chosen) return;
-          const message = restore(chosen.workspace, chosen.pictures, chosen.shared);
-          if (message) error.textContent = message;
-        },
-      });
+    confirm.onclick = async () => {
+      if (!parsed || busy) return;
+      const chosen = parsed;
+      const ctx = {
+        confirm, error, note, hint,
+        isCurrent: () => dialog.open && parsed === chosen,
+      };
+      if (!lockWhileConfirming) {
+        const message = onConfirm(chosen, ctx);
+        if (message && error.isConnected) error.textContent = message;
+        return;
+      }
+      busy = true;
+      confirm.disabled = true;
+      input.disabled = true;
+      error.textContent = '';
+      try {
+        const message = await onConfirm(chosen, ctx);
+        if (message && error.isConnected) error.textContent = message;
+      } finally {
+        busy = false;
+        if (confirm.isConnected) confirm.disabled = false;
+        if (input.isConnected) input.disabled = false;
+      }
     };
+  }
+
+  function showRestore(email) {
+    showFileImportPanel({
+      panelId: 'backup.restore',
+      title: t.restoreFromBackup,
+      introHTML: `<div class="restore-warning" id="restore-detail">
+        <strong>${t.restoreWarning}</strong>
+        <p>${e(t.restoreDetail(t.restoreTarget(email)))}</p>
+      </div>`,
+      fileId: 'backup-file',
+      hintId: 'backup-file-hint',
+      accept: '.json,.zip,application/json,application/zip',
+      describedBy: 'restore-detail backup-file-hint',
+      chooseLabel: t.chooseBackupFile,
+      hintLabel: t.backupFileHint,
+      confirmId: 'confirm-restore',
+      confirmLabel: t.restoreBackup,
+      confirmClass: 'danger-button',
+      async parseFile(file, isCurrent) {
+        if (file.size > MAX_BACKUP_FILE_BYTES) return { error: t.backupTooLarge };
+        const bytes = await file.arrayBuffer().then(buffer => new Uint8Array(buffer), () => null);
+        if (!isCurrent()) return null;
+        if (bytes === null) return { error: t.backupUnreadable };
+        // A backup without pictures is bounded by MAX_BACKUP_JSON_BYTES; readBackupFile enforces the scaled shared-list cap.
+        if (!isZip(bytes) && bytes.length > MAX_BACKUP_JSON_BYTES) return { error: t.backupTooLarge };
+        let read;
+        try { read = await readBackupFile(bytes); }
+        catch (err) { read = err; }
+        if (!isCurrent()) return null;
+        if (read instanceof Error) return { error: read.message };
+        const images = backupImages(read.workspace, read.shared).size;
+        return {
+          data: read,
+          summary: summarize(read.workspace, images, read.pictures.size, read.shared.length),
+          // Pictures the file doesn't hold come back only if Noticas still keeps them.
+          warning: images > read.pictures.size ? p.backupLacksImages(images - read.pictures.size) : '',
+        };
+      },
+      // Restoring replaces everything with no Undo, so it is asked once more, with what the backup holds.
+      onConfirm(chosen, { confirm, error, hint, isCurrent }) {
+        confirmOver(dialog, {
+          id: 'restore', title: t.restoreConfirmTitle, confirmLabel: t.restoreBackup, opener: confirm,
+          body: t.restoreConfirmBody(hint.textContent, t.restoreTarget(email)),
+          onConfirm() {
+            if (!isCurrent()) return;
+            const message = restore(chosen.workspace, chosen.pictures, chosen.shared);
+            if (message) error.textContent = message;
+          },
+        });
+      },
+    });
   }
 
   // Takes the Takeout download as it comes, so phones don't need a way to unzip it.
   function showGoogleTasks() {
     const link = `<a href="${TAKEOUT_URL}"${isAndroid ? '' : ' target="_blank" rel="noopener noreferrer"'}>${t.googleTasksTakeout}</a>`;
-    const content = `
-      <p class="dialog-description" id="google-tasks-detail">${t.googleTasksDetail}</p>
-      <ol class="google-tasks-steps">
-        <li>${t.googleTasksStep1} ${link}${t.googleTasksStep1End}</li>
-        <li>${t.googleTasksStep2}</li>
-      </ol>
-      <label class="backup-picker">
-        <input type="file" id="google-tasks-file" class="sr-only" accept=".zip,.json,application/zip,application/json" aria-describedby="google-tasks-detail google-tasks-file-hint">
-        ${icon('file')}
-        <span class="backup-picker-text">
-          <span class="backup-picker-name">${t.chooseGoogleTasksFile}</span>
-          <span class="backup-picker-hint" id="google-tasks-file-hint">${t.googleTasksFileHint}</span>
-        </span>
-      </label>
-      <p class="google-tasks-note" id="google-tasks-note" hidden></p>
-      <div class="danger-text backup-restore-error" role="alert"></div>`;
-    const actions = `<button type="button" id="confirm-google-tasks" class="primary-button" disabled>${t.importGoogleTasks}</button>`;
-    openPanel('backup.googleTasks', compactDialogHTML(t.googleTasks, content, actions, { wide: true, headerBack: true }));
-    const input = dialog.querySelector('#google-tasks-file');
-    const confirm = dialog.querySelector('#confirm-google-tasks');
-    const error = dialog.querySelector('[role="alert"]');
-    const note = dialog.querySelector('#google-tasks-note');
-    const picker = dialog.querySelector('.backup-picker');
-    const name = picker.querySelector('.backup-picker-name');
-    const hint = picker.querySelector('.backup-picker-hint');
-    let lists = null;
-    input.focus();
-    input.onchange = async () => {
-      lists = null;
-      confirm.disabled = true;
-      error.textContent = '';
-      note.hidden = true;
-      const file = input.files[0];
-      name.textContent = file?.name || t.chooseGoogleTasksFile;
-      hint.textContent = file ? t.chooseAnotherFile : t.googleTasksFileHint;
-      picker.dataset.state = file ? 'invalid' : '';
-      if (!file) return;
-      let parsed;
-      try { parsed = parseGoogleTasks(await readGoogleTasksFile(file)); }
-      catch (err) { parsed = err; }
-      if (!dialog.open || !input.isConnected || input.files[0] !== file) return;
-      if (parsed instanceof Error) {
-        error.textContent = parsed instanceof GoogleTasksFileError ? parsed.message : t.googleTasksUnreadable;
-        return;
-      }
-      let plan;
-      try { plan = planGoogleTasks(parsed); }
-      catch (err) { error.textContent = err instanceof Error ? err.message : String(err); return; }
-      lists = parsed;
-      hint.textContent = [count(plan.lists, 'list'), count(plan.tasks, 'task'), `${plan.completed.toLocaleString('en')} completed`].join(' · ');
-      note.textContent = plan.leftOut ? t.googleTasksLeftOut(plan.leftOut) : '';
-      note.hidden = !plan.leftOut;
-      picker.dataset.state = 'ready';
-      confirm.disabled = false;
-    };
-    confirm.onclick = () => {
-      if (!lists) return;
-      const message = importGoogleTasks(lists);
-      if (message) error.textContent = message;
-    };
+    showFileImportPanel({
+      panelId: 'backup.googleTasks',
+      title: t.googleTasks,
+      introHTML: `<p class="dialog-description" id="google-tasks-detail">${t.googleTasksDetail}</p>
+        <ol class="google-tasks-steps">
+          <li>${t.googleTasksStep1} ${link}${t.googleTasksStep1End}</li>
+          <li>${t.googleTasksStep2}</li>
+        </ol>`,
+      fileId: 'google-tasks-file',
+      hintId: 'google-tasks-file-hint',
+      accept: '.zip,.json,application/zip,application/json',
+      describedBy: 'google-tasks-detail google-tasks-file-hint',
+      chooseLabel: t.chooseGoogleTasksFile,
+      hintLabel: t.googleTasksFileHint,
+      confirmId: 'confirm-google-tasks',
+      confirmLabel: t.importGoogleTasks,
+      noteId: 'google-tasks-note',
+      async parseFile(file, isCurrent) {
+        let parsed;
+        try { parsed = parseGoogleTasks(await readGoogleTasksFile(file)); }
+        catch (err) { parsed = err; }
+        if (!isCurrent()) return null;
+        if (parsed instanceof Error) {
+          return { error: parsed instanceof GoogleTasksFileError ? parsed.message : t.googleTasksUnreadable };
+        }
+        let plan;
+        try { plan = planGoogleTasks(parsed); }
+        catch (err) { return { error: err instanceof Error ? err.message : String(err) }; }
+        return {
+          data: parsed,
+          summary: [count(plan.lists, 'list'), count(plan.tasks, 'task'), `${plan.completed.toLocaleString('en')} completed`].join(' · '),
+          note: plan.leftOut ? t.googleTasksLeftOut(plan.leftOut) : '',
+        };
+      },
+      onConfirm: lists => importGoogleTasks(lists),
+    });
   }
 
   function showGoogleKeep() {
     const link = `<a href="${KEEP_TAKEOUT_URL}"${isAndroid ? '' : ' target="_blank" rel="noopener noreferrer"'}>${t.googleKeepTakeout}</a>`;
-    const content = `
-      <p class="dialog-description" id="google-keep-detail">${t.googleKeepDetail}</p>
-      <ol class="google-tasks-steps">
-        <li>${t.googleKeepStep1} ${link}${t.googleKeepStep1End}</li>
-        <li>${t.googleKeepStep2}</li>
-      </ol>
-      <label class="backup-picker">
-        <input type="file" id="google-keep-file" class="sr-only" accept=".zip,.json,application/zip,application/json" aria-describedby="google-keep-detail google-keep-file-hint">
-        ${icon('file')}
-        <span class="backup-picker-text">
-          <span class="backup-picker-name">${t.chooseGoogleKeepFile}</span>
-          <span class="backup-picker-hint" id="google-keep-file-hint">${t.googleKeepFileHint}</span>
-        </span>
-      </label>
-      <p class="google-tasks-note" id="google-keep-note" hidden></p>
-      <div class="danger-text backup-restore-error" role="alert"></div>`;
-    const actions = `<button type="button" id="confirm-google-keep" class="primary-button" disabled>${t.importGoogleKeep}</button>`;
-    openPanel('backup.googleKeep', compactDialogHTML(t.googleKeep, content, actions, { wide: true, headerBack: true }));
-    const input = dialog.querySelector('#google-keep-file');
-    const confirm = dialog.querySelector('#confirm-google-keep');
-    const error = dialog.querySelector('[role="alert"]');
-    const note = dialog.querySelector('#google-keep-note');
-    const picker = dialog.querySelector('.backup-picker');
-    const name = picker.querySelector('.backup-picker-name');
-    const hint = picker.querySelector('.backup-picker-hint');
-    let parsedKeep = null;
-    let importing = false;
-    input.focus();
-    input.onchange = async () => {
-      if (importing) return;
-      parsedKeep = null;
-      confirm.disabled = true;
-      error.textContent = '';
-      note.hidden = true;
-      const file = input.files[0];
-      name.textContent = file?.name || t.chooseGoogleKeepFile;
-      hint.textContent = file ? t.chooseAnotherFile : t.googleKeepFileHint;
-      picker.dataset.state = file ? 'invalid' : '';
-      if (!file) return;
-      let parsed;
-      try { parsed = parseGoogleKeep(await readGoogleKeepFile(file)); }
-      catch (err) { parsed = err; }
-      if (!dialog.open || !input.isConnected || input.files[0] !== file) return;
-      if (parsed instanceof Error) {
-        error.textContent = parsed instanceof GoogleKeepFileError ? parsed.message : t.googleKeepUnreadable;
-        return;
-      }
-      let plan;
-      try { plan = planGoogleKeep(parsed); }
-      catch (err) { error.textContent = err instanceof Error ? err.message : String(err); return; }
-      parsedKeep = parsed;
-      const parts = [count(plan.lists, 'list')];
-      if (plan.notes) parts.push(count(plan.notes, 'note'));
-      if (plan.tasks) parts.push(count(plan.tasks, 'task'));
-      if (plan.images) parts.push(count(plan.images, 'image'));
-      hint.textContent = parts.join(' · ');
-      const notes = [
-        ...(plan.leftOut ? [t.googleKeepLeftOut(plan.leftOut)] : []),
-        ...(plan.skippedAttachments ? [t.googleKeepSkippedAttachments(plan.skippedAttachments)] : []),
-      ];
-      note.textContent = notes.join(' ');
-      note.hidden = !notes.length;
-      picker.dataset.state = 'ready';
-      confirm.disabled = false;
-    };
-    confirm.onclick = async () => {
-      if (!parsedKeep || importing) return;
-      importing = true;
-      confirm.disabled = true;
-      input.disabled = true;
-      error.textContent = '';
-      const chosen = parsedKeep;
-      try {
-        const message = await importGoogleKeep(chosen, (done, total) => {
-          if (note.isConnected) {
-            note.textContent = t.googleKeepPreparingImages(done, total);
-            note.hidden = false;
-          }
-        });
-        if (message && error.isConnected) error.textContent = message;
-      } finally {
-        importing = false;
-        if (confirm.isConnected) confirm.disabled = false;
-        if (input.isConnected) input.disabled = false;
-      }
-    };
+    showFileImportPanel({
+      panelId: 'backup.googleKeep',
+      title: t.googleKeep,
+      introHTML: `<p class="dialog-description" id="google-keep-detail">${t.googleKeepDetail}</p>
+        <ol class="google-tasks-steps">
+          <li>${t.googleKeepStep1} ${link}${t.googleKeepStep1End}</li>
+          <li>${t.googleKeepStep2}</li>
+        </ol>`,
+      fileId: 'google-keep-file',
+      hintId: 'google-keep-file-hint',
+      accept: '.zip,.json,application/zip,application/json',
+      describedBy: 'google-keep-detail google-keep-file-hint',
+      chooseLabel: t.chooseGoogleKeepFile,
+      hintLabel: t.googleKeepFileHint,
+      confirmId: 'confirm-google-keep',
+      confirmLabel: t.importGoogleKeep,
+      noteId: 'google-keep-note',
+      lockWhileConfirming: true,
+      async parseFile(file, isCurrent) {
+        let parsed;
+        try { parsed = parseGoogleKeep(await readGoogleKeepFile(file)); }
+        catch (err) { parsed = err; }
+        if (!isCurrent()) return null;
+        if (parsed instanceof Error) {
+          return { error: parsed instanceof GoogleKeepFileError ? parsed.message : t.googleKeepUnreadable };
+        }
+        let plan;
+        try { plan = planGoogleKeep(parsed); }
+        catch (err) { return { error: err instanceof Error ? err.message : String(err) }; }
+        const parts = [count(plan.lists, 'list')];
+        if (plan.notes) parts.push(count(plan.notes, 'note'));
+        if (plan.tasks) parts.push(count(plan.tasks, 'task'));
+        if (plan.images) parts.push(count(plan.images, 'image'));
+        const notes = [
+          ...(plan.leftOut ? [t.googleKeepLeftOut(plan.leftOut)] : []),
+          ...(plan.skippedAttachments ? [t.googleKeepSkippedAttachments(plan.skippedAttachments)] : []),
+        ];
+        return { data: parsed, summary: parts.join(' · '), note: notes.join(' ') };
+      },
+      onConfirm: (chosen, { note }) => importGoogleKeep(chosen, (done, total) => {
+        if (note?.isConnected) {
+          note.textContent = t.googleKeepPreparingImages(done, total);
+          note.hidden = false;
+        }
+      }),
+    });
   }
 
   return { download, downloadCopy, exportWorkspace, exportMarkdown, showRestore, showGoogleTasks, showGoogleKeep, lastExport };

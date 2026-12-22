@@ -10,14 +10,14 @@ const editable = 'input:not([disabled]):not([hidden])';
 
 // Renders a Settings form and runs its submit action with every control locked. The action returns
 // an error to show, or nothing once it has moved on.
-function accountForm({ open, setPending, title, body, submit, action }) {
+export function accountForm({ open, setPending, title, body, submit, submitClass = 'primary-button', submitId = '', pendingLabel = t.accountWorking, action }) {
   const content = `${body}
     <p class="signin-error danger-text" role="alert"></p>`;
-  const actions = `<button type="submit" class="primary-button">${submit}</button>`;
+  const actions = `<button type="submit"${submitId ? ` id="${submitId}"` : ''} class="${submitClass}">${submit}</button>`;
   const dialog = open(compactDialogHTML(title, `<div class="signin-fields">${content}</div>`, actions, { form: true, headerBack: true }));
   const form = dialog.querySelector('form');
   prepareAccountForm(form);
-  const alert = form.querySelector('[role="alert"]');
+  const alert = form.querySelector('.signin-error[role="alert"]');
   const button = form.querySelector('[type="submit"]');
   const back = dialog.querySelector('[data-action="dialog.back"]');
   const isCurrent = () => form.isConnected && dialog.open;
@@ -29,7 +29,7 @@ function accountForm({ open, setPending, title, body, submit, action }) {
     const controls = [...form.querySelectorAll('input:not([data-locked]), button'), back];
     for (const control of controls) control.disabled = true;
     setPending(true);
-    button.textContent = t.accountWorking;
+    button.textContent = pendingLabel;
     alert.textContent = '';
     let error;
     try { error = await action(form.elements, isCurrent); }

@@ -1411,12 +1411,12 @@ test('deleteCompletedTasks catches up concurrent completions before snapshotting
     Object.defineProperty(editor, 'innerHTML', {
       configurable: true,
       set() {
-        confirmBtn = Object.assign(f1.doc.createElement('button'), { id: 'confirm-delete' });
+        confirmBtn = Object.assign(f1.doc.createElement('button'), { id: 'confirm-action' });
       },
     });
     editor.showModal = () => { editor.open = true; };
     editor.close = () => { editor.open = false; };
-    editor.querySelector = selector => selector === '#confirm-delete' ? confirmBtn : null;
+    editor.querySelector = selector => selector === '#confirm-action' ? confirmBtn : selector === '[data-action="dialog.close"]' ? { focus() {} } : null;
 
     const toastHost = f1.doc.querySelector('#toast');
     const origInsertBefore = toastHost.insertBefore.bind(toastHost);

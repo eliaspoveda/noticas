@@ -1044,11 +1044,7 @@ final class ReminderPickerDialog {
     }
 
     private static android.graphics.drawable.Drawable underlined(Context ctx, int fill, int line) {
-        android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
-                new ColorDrawable(fill), new ColorDrawable(line)});
-        ld.setLayerGravity(1, Gravity.BOTTOM);
-        ld.setLayerHeight(1, UiStyle.dp(ctx, 2));
-        return ld;
+        return UiStyle.edgeRule(new ColorDrawable(fill), line, UiStyle.dp(ctx, 2), Gravity.BOTTOM);
     }
 
     private static LinearLayout pickerRow(

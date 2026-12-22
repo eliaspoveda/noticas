@@ -571,13 +571,7 @@ final class AccountSettingsScreens {
     }
 
     static android.graphics.drawable.Drawable topRule(int color) {
-        android.graphics.drawable.ShapeDrawable rule = new android.graphics.drawable.ShapeDrawable();
-        rule.getPaint().setColor(color);
-        android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(
-                new android.graphics.drawable.Drawable[]{rule});
-        ld.setLayerGravity(0, Gravity.TOP | Gravity.FILL_HORIZONTAL);
-        ld.setLayerHeight(0, 1);
-        return ld;
+        return UiStyle.edgeRule(null, color, 1, Gravity.TOP);
     }
 
     static JSONObject req(Object... kv) {
@@ -1049,8 +1043,7 @@ final class AccountSettingsScreens {
     }
 
     private static String personName(String name, String email) {
-        if (name != null && !name.trim().isEmpty()) return email == null || email.isEmpty() ? name.trim() : name.trim() + " (" + email + ")";
-        return email == null ? "" : email;
+        return UiStyle.formatPerson(name, email);
     }
 
     /** showRecoveryCodeSettings: the code is made and shown here, and saved once the person says they kept it. */

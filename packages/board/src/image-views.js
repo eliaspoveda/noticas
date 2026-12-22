@@ -8,6 +8,7 @@ import { playSound } from './sounds.js';
 import { isAndroid } from './platform.js';
 import { ease, prefersReducedMotion } from './motion.js';
 import { editImage } from './image-editor.js';
+import { handlePopoverMenuKey, mountPopoverMenu, pushHistoryOverlay } from './dialogs.js';
 
 // A card shows this many images; the last one says how many more there are.
 const CARD_IMAGES = 3;
@@ -197,22 +198,19 @@ function chooseImageSource(anchor) {
   // Opened from a field being typed in, the menu leaves the focus there, so the phone's keyboard stays up.
   const typing = typingField();
   return new Promise(resolve => {
-    const host = anchor.closest('dialog') ?? document.body;
-    const backdrop = document.createElement('div');
-    backdrop.className = 'popover-backdrop';
-    backdrop.setAttribute('aria-hidden', 'true');
     const menu = document.createElement('div');
     menu.className = 'popover-menu image-source-menu';
     menu.setAttribute('role', 'menu');
     menu.setAttribute('aria-label', t.addImage);
     menu.innerHTML = [['camera', 'camera', t.takePhoto], ['files', 'image', t.chooseImages]].map(([source, glyph, label]) =>
       `<button type="button" role="menuitem" data-image-source="${source}">${icon(glyph)}<span>${e(label)}</span></button>`).join('');
-    host.append(backdrop, menu);
     const events = new AbortController();
+    /** @type {HTMLElement | null} */
+    let backdrop = null;
     const finish = (/** @type {'camera' | 'files' | null} */ source) => {
       events.abort();
       closeSourceMenu = null;
-      backdrop.remove();
+      backdrop?.remove();
       menu.remove();
       anchor.setAttribute('aria-expanded', 'false');
       const back = typing?.isConnected ? typing : anchor;
@@ -220,12 +218,6 @@ function chooseImageSource(anchor) {
       resolve(source);
     };
     closeSourceMenu = () => finish(null);
-    backdrop.addEventListener('pointerdown', event => event.preventDefault(), { signal: events.signal });
-    if (typing) menu.addEventListener('pointerdown', event => event.preventDefault(), { signal: events.signal });
-    backdrop.addEventListener('click', event => {
-      event.stopPropagation();
-      finish(null);
-    }, { signal: events.signal });
     menu.addEventListener('click', event => {
       const choice = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (event.target).closest('[data-image-source]'));
       if (!choice) return;
@@ -233,30 +225,9 @@ function chooseImageSource(anchor) {
       finish(choice.dataset.imageSource === 'camera' ? 'camera' : 'files');
     }, { signal: events.signal });
     menu.addEventListener('keydown', event => {
-      const items = [...menu.querySelectorAll('button')];
-      const at = items.indexOf(/** @type {HTMLButtonElement} */ (document.activeElement));
-      if (event.key === 'Escape') finish(null);
-      else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') items[(at + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
-      else return;
-      event.preventDefault();
-      event.stopPropagation();
+      handlePopoverMenuKey(event, menu, () => finish(null));
     }, { signal: events.signal });
-    // Below the button, or above it when there is more room there; kept on screen and clear of the navigation bar.
-    const rect = anchor.getBoundingClientRect();
-    const margin = 8, gap = 6;
-    const bottomInset = parseFloat(document.documentElement.style.getPropertyValue('--android-bottom-inset')) || 0;
-    const viewportBottom = innerHeight - bottomInset;
-    const above = menu.offsetHeight > viewportBottom - rect.bottom - gap - margin && rect.top > viewportBottom - rect.bottom;
-    const top = above ? rect.top - menu.offsetHeight - gap : rect.bottom + gap;
-    menu.style.left = `${Math.max(margin, Math.min(innerWidth - menu.offsetWidth - margin, rect.right - menu.offsetWidth))}px`;
-    menu.style.top = `${Math.max(margin, Math.min(viewportBottom - menu.offsetHeight - margin, top))}px`;
-    if (!prefersReducedMotion()) {
-      menu.style.transformOrigin = `${rect.right - menu.getBoundingClientRect().left - rect.width / 2}px ${above ? menu.offsetHeight : 0}px`;
-      menu.animate([{ opacity: 0, transform: `translateY(${above ? 4 : -4}px) scale(.97)` }, { opacity: 1, transform: 'none' }], {
-        duration: 165, easing: ease, fill: 'backwards',
-      });
-    }
-    anchor.setAttribute('aria-expanded', 'true');
+    ({ backdrop } = mountPopoverMenu({ anchor, menu, preserveFocus: Boolean(typing), onClose: () => finish(null) }));
     if (!typing) /** @type {HTMLElement | null} */ (menu.querySelector('button'))?.focus({ preventScroll: true });
   });
 }
@@ -488,20 +459,15 @@ export function showImageViewer({ library, images, index = 0, remove = null, rep
     });
   }
 
-  let pushedHistory = false;
-  const onPopState = () => {
-    if (!window.history?.state?.noticasImageViewer) close({ fromHistory: true });
-  };
+  /** @type {((options?: { fromHistory?: boolean, popHistory?: boolean }) => void) | null} */
+  let releaseHistory = null;
 
   function close({ fromHistory = false, popHistory = true } = {}) {
     if (viewer !== handle) return;
     viewer = null;
-    window.removeEventListener('popstate', onPopState);
     dialog.close();
     dialog.remove();
-    if (!fromHistory && popHistory && pushedHistory && window.history?.state?.noticasImageViewer) {
-      window.history.back();
-    }
+    releaseHistory?.({ fromHistory, popHistory });
     const target = typeof returnTo === 'function' ? returnTo() : returnTo;
     if (target && target.isConnected !== false) target.focus({ preventScroll: true });
   }
@@ -660,13 +626,7 @@ export function showImageViewer({ library, images, index = 0, remove = null, rep
   });
   document.body.append(dialog);
   viewer = handle;
-  if (!isAndroid && window.history && window.navigator?.userActivation?.hasBeenActive !== false) {
-    if (!window.history.state?.noticasImageViewer) {
-      window.history.pushState({ ...window.history.state, noticasImageViewer: true }, '');
-    }
-    pushedHistory = true;
-    window.addEventListener('popstate', onPopState);
-  }
+  releaseHistory = pushHistoryOverlay('noticasImageViewer', () => close({ fromHistory: true }));
   dialog.showModal();
   show(index);
   return handle;
@@ -680,6 +640,82 @@ export const imageFieldHTML = `<div class="image-field">${imageTilesHTML}${image
 // On Android it opens a menu that also offers Take photo.
 export const imageAddHTML = `<button type="button" class="icon-button image-field-add" aria-label="${t.addImage}"
   data-tooltip="${t.addImage}"${isAndroid ? ' aria-haspopup="menu" aria-expanded="false"' : ''}>${icon('image')}</button>`;
+
+/**
+ * The images of the note or task open in an editor: a tile for each, which opens it whole and can remove it, and
+ * an Add image button. The tiles and error are found inside `field`, and the button there too unless `addButton` is
+ * given. A picture pasted or dropped anywhere in `scope` is added too.
+ * @param {{
+ *   field: HTMLElement, scope: HTMLElement, addButton?: HTMLButtonElement | null, library: ReturnType<typeof import('./image-library.js').createImageLibrary>,
+ *   images?: import('./core.js').ImageRef[], change: (images: import('./core.js').ImageRef[]) => boolean, signal: AbortSignal,
+ * }} options
+ * `change` stores the new list of images and says whether it could.
+ */
+/**
+ * Serialized queue that prepares image files, shows waiting placeholders, deduplicates IDs, enforces
+ * `MAX_IMAGES_PER_ITEM`, records filenames, and reports quota/limit errors.
+ * @param {{ library: any, getImages: () => any[], isActive: () => boolean,
+ *   onWaiting: (list: any[], waiting: number) => void,
+ *   onCommit: (nextImages: any[], appendable: any[], names: Map<string, string>, error: string) => boolean,
+ *   onError: (error: string) => void,
+ *   onBusyChange?: (busy: boolean) => void }} options
+ */
+export function createImageAddQueue({ library, getImages, isActive, onWaiting, onCommit, onError, onBusyChange }) {
+  let activeAdds = 0;
+  let queuedFiles = 0;
+  let queue = Promise.resolve();
+  /**
+   * @param {File[]} files
+   */
+  async function add(files) {
+    if (!files.length) return;
+    const queued = files.length;
+    activeAdds++;
+    queuedFiles += queued;
+    onError('');
+    if (activeAdds === 1) onBusyChange?.(true);
+    const current = getImages();
+    onWaiting(current, Math.min(queuedFiles, Math.max(0, MAX_IMAGES_PER_ITEM - current.length)));
+    const run = async () => {
+      queuedFiles = Math.max(0, queuedFiles - queued);
+      if (!isActive()) return;
+      const before = [...getImages()];
+      const result = await addImageFiles(library, files, before, (list, waiting) => {
+        if (isActive()) onWaiting(list, Math.min(waiting + queuedFiles, Math.max(0, MAX_IMAGES_PER_ITEM - list.length)));
+      });
+      if (!isActive()) return;
+      const latest = getImages();
+      const added = result.images.slice(before.length);
+      let nextError = result.error;
+      let merged = latest;
+      /** @type {any[]} */
+      let appendable = [];
+      if (added.length) {
+        const existingIds = new Set(latest.map(item => item.id));
+        const room = Math.max(0, MAX_IMAGES_PER_ITEM - latest.length);
+        appendable = added.filter(item => !existingIds.has(item.id)).slice(0, room);
+        if (appendable.length < added.length && !nextError) nextError = t.imageLimit;
+        merged = [...latest, ...appendable];
+      }
+      const committed = onCommit(merged, appendable, result.names, nextError);
+      if (appendable.length && !committed && !nextError) nextError = t.imageFailed;
+      onError(nextError);
+    };
+    const pending = queue.then(run, run);
+    queue = pending;
+    try {
+      await pending;
+    } finally {
+      activeAdds--;
+      if (activeAdds === 0) {
+        onBusyChange?.(false);
+        if (isActive()) onWaiting(getImages(), 0);
+      }
+    }
+  }
+  add.waiting = () => queuedFiles;
+  return add;
+}
 
 /**
  * The images of the note or task open in an editor: a tile for each, which opens it whole and can remove it, and
@@ -816,59 +852,30 @@ export function attachImageField({ field, scope, addButton: given = null, librar
     /** @type {HTMLElement | null} */ (tiles.querySelector(`[data-image-id="${CSS.escape(undo.image.id)}"]`))?.focus({ preventScroll: true });
   }
 
-  let activeAdds = 0;
-  let queuedFiles = 0;
-  let addQueue = Promise.resolve();
-  async function add(files) {
-    if (!files.length) return;
-    const queued = files.length;
-    activeAdds++;
-    queuedFiles += queued;
-    error.hidden = true;
-    addButton.disabled = true;
-    render(current, Math.min(queuedFiles, Math.max(0, MAX_IMAGES_PER_ITEM - current.length)));
-    const run = async () => {
-      queuedFiles = Math.max(0, queuedFiles - queued);
-      if (signal.aborted) return;
-      const before = [...current];
-      const result = await addImageFiles(library, files, before, (list, waiting) => {
-        if (!signal.aborted) render(list, Math.min(waiting + queuedFiles, Math.max(0, MAX_IMAGES_PER_ITEM - list.length)));
-      });
-      if (signal.aborted) return;
-      const added = result.images.slice(before.length);
-      let nextError = result.error;
-      let merged = current;
-      let addedCount = 0;
-      if (added.length) {
-        const existingIds = new Set(current.map(item => item.id));
-        const room = Math.max(0, MAX_IMAGES_PER_ITEM - current.length);
-        const appendable = added.filter(item => !existingIds.has(item.id)).slice(0, room);
-        addedCount = appendable.length;
-        for (const item of appendable) {
-          const name = result.names.get(item.id);
-          if (name) fileNames.set(item.id, name);
-        }
-        if (appendable.length < added.length && !nextError) nextError = t.imageLimit;
-        merged = [...current, ...appendable];
-      }
-      render();
-      if (addedCount && !set(merged)) nextError = t.imageFailed;
-      else if (addedCount) playSound('image');
+  const add = createImageAddQueue({
+    library,
+    getImages: () => current,
+    isActive: () => !signal.aborted,
+    onWaiting: (list, waiting) => render(list, waiting),
+    onError(nextError) {
       error.textContent = nextError;
       error.hidden = !nextError;
-    };
-    const pending = addQueue.then(run, run);
-    addQueue = pending;
-    try {
-      await pending;
-    } finally {
-      activeAdds--;
-      if (activeAdds === 0) {
-        addButton.disabled = false;
-        if (!signal.aborted) render();
+    },
+    onBusyChange(busy) {
+      addButton.disabled = busy;
+    },
+    onCommit(merged, appendable, names) {
+      for (const item of appendable) {
+        const name = names.get(item.id);
+        if (name) fileNames.set(item.id, name);
       }
-    }
-  }
+      render();
+      if (!appendable.length) return true;
+      const ok = set(merged);
+      if (ok) playSound('image');
+      return ok;
+    },
+  });
 
   // A tap on Add image while a field is being typed in leaves the focus there, so the phone's keyboard stays up.
   addButton.addEventListener('pointerdown', event => {

@@ -54,16 +54,32 @@ function refreshCardImages(taskId, item, waiting = 0) {
   }
 }
 
+function locateItem(categoryId, listId, taskId) {
+  return getState().categories.find(cat => cat.id === categoryId)?.lists.find(list => list.id === listId)?.tasks.find(item => item.id === taskId);
+}
+
+// Flushes unsaved words on an edited note card before dropping its last image so it is never treated as empty.
+// Returns `{ item, emptied }` or `null` if the flush failed or the item disappeared.
+function flushEditedNoteBeforeEmptyImageRemoval(categoryId, listId, taskId, card, latest, nextImages) {
+  if (!nextImages.length && !latest.title && !latest.details && card?.classList.contains('note-editing')) {
+    const title = /** @type {HTMLTextAreaElement | null} */ (card.querySelector('[name="title"]'))?.value.trim() ?? '';
+    const details = /** @type {HTMLTextAreaElement | null} */ (card.querySelector('[name="details"]'))?.value.trim() ?? '';
+    if ((title || details) && !dispatch({ type: 'task.edit', categoryId, listId, taskId, title, details }, { render: false })) return null;
+  }
+  const item = locateItem(categoryId, listId, taskId);
+  if (!item) return null;
+  return { item, emptied: !nextImages.length && !item.title && !item.details };
+}
+
 // Takes an image off a saved note or task on the board, with Undo; the file is kept a day after nothing uses it.
 function removeCardImage(categoryId, listId, taskId, imageId) {
-  const locate = () => getState().categories.find(cat => cat.id === categoryId)?.lists.find(list => list.id === listId)?.tasks.find(item => item.id === taskId);
-  const images = locate()?.images ?? [];
+  const images = locateItem(categoryId, listId, taskId)?.images ?? [];
   const index = images.findIndex(image => image.id === imageId);
   if (index < 0) return false;
   const banner = { message: t.imageRemoved, undoAction: 'image.undo-remove', imageRestore: { categoryId, listId, taskId, image: images[index], index } };
   if (!dispatch({ type: 'task.images', categoryId, listId, taskId, images: images.filter(image => image.id !== imageId) },
     { render: false, message: t.imageRemoved, banner })) return false;
-  refreshCardImages(taskId, locate());
+  refreshCardImages(taskId, locateItem(categoryId, listId, taskId));
   playSound('delete');
   getSync()?.wake();
   return true;
@@ -72,12 +88,11 @@ function removeCardImage(categoryId, listId, taskId, imageId) {
 // Puts an edited copy of a saved note's or task's image in its place on the board. The old file goes a day after
 // nothing uses it.
 function replaceCardImage(categoryId, listId, taskId, imageId, edited) {
-  const locate = () => getState().categories.find(cat => cat.id === categoryId)?.lists.find(list => list.id === listId)?.tasks.find(item => item.id === taskId);
-  const images = locate()?.images ?? [];
+  const images = locateItem(categoryId, listId, taskId)?.images ?? [];
   if (!images.some(image => image.id === imageId)) return false;
   if (!dispatch({ type: 'task.images', categoryId, listId, taskId, images: images.map(image => image.id === imageId ? edited : image) },
     { render: false, message: t.imageEdited })) return false;
-  refreshCardImages(taskId, locate());
+  refreshCardImages(taskId, locateItem(categoryId, listId, taskId));
   getSync()?.wake();
   return true;
 }
@@ -144,21 +159,15 @@ async function appendImagesTo(categoryId, listId, taskId, files) {
 }
 
 function removeEditedCardImage(categoryId, listId, taskId, imageId, { fromViewer = false } = {}) {
-  const locate = () => getState().categories.find(cat => cat.id === categoryId)?.lists.find(list => list.id === listId)?.tasks.find(item => item.id === taskId);
-  const latest = locate();
+  const latest = locateItem(categoryId, listId, taskId);
   if (!latest) return false;
   const next = (latest.images ?? []).filter(kept => kept.id !== imageId);
   const liveCard = app.querySelector(`[data-task="${CSS.escape(taskId)}"]`);
   // A note being edited may hold unsaved words, which keep it when its last picture goes.
-  if (!next.length && !latest.title && !latest.details && liveCard?.classList.contains('note-editing')) {
-    const title = liveCard.querySelector('[name="title"]')?.value.trim() ?? '';
-    const details = liveCard.querySelector('[name="details"]')?.value.trim() ?? '';
-    if ((title || details) && !dispatch({ type: 'task.edit', categoryId, listId, taskId, title, details }, { render: false })) return false;
-  }
-  const currentItem = locate();
-  if (!currentItem) return false;
+  const checked = flushEditedNoteBeforeEmptyImageRemoval(categoryId, listId, taskId, liveCard, latest, next);
+  if (!checked) return false;
   // A note that was only this image goes with it, and Undo brings both back.
-  if (!next.length && !currentItem.title && !currentItem.details) {
+  if (checked.emptied) {
     if (fromViewer) closeImageViewer();
     if (liveCard?.classList.contains('task-editing')) getActiveInlineEdit()?.();
     deleteTask(app.querySelector(`[data-task="${CSS.escape(taskId)}"]`));
@@ -492,14 +501,9 @@ function moveCardImage(from, imageId, place) {
   const sourceCard = app.querySelector(`[data-task="${CSS.escape(from.taskId)}"]`);
   const editing = Boolean(sourceCard?.classList.contains('task-editing'));
   // A note being edited may hold unsaved words, which keep it when its last picture leaves.
-  if (!rest.length && !source.title && !source.details && sourceCard?.classList.contains('note-editing')) {
-    const title = /** @type {HTMLTextAreaElement | null} */ (sourceCard.querySelector('[name="title"]'))?.value.trim() ?? '';
-    const details = /** @type {HTMLTextAreaElement | null} */ (sourceCard.querySelector('[name="details"]'))?.value.trim() ?? '';
-    if ((title || details) && !dispatch({ type: 'task.edit', categoryId, listId: from.listId, taskId: from.taskId, title, details }, { render: false })) return;
-  }
-  const currentSource = findTask(from.listId, from.taskId);
-  if (!currentSource) return;
-  const emptied = !rest.length && !currentSource.title && !currentSource.details;
+  const checked = flushEditedNoteBeforeEmptyImageRemoval(categoryId, from.listId, from.taskId, sourceCard, source, rest);
+  if (!checked) return;
+  const { item: currentSource, emptied } = checked;
   /** @type {any} */
   let second;
   /** @type {{ listId: string, taskId: string, created: boolean }} */

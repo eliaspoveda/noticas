@@ -168,7 +168,7 @@ function wrapPrompt(className, child, inert = true) {
 // Shared toolbar controller for desktop inline editing (new drafts, saved tasks, and saved notes):
 // wires Checkbox, Add image, and Add/Change/Remove reminder with consistent Escape/blur handling.
 export function attachInlineEditTools({
-  tools, events, finish, isInside, isKeepingOpen, isActive = () => true,
+  tools, events, isActive = () => true,
   canTurn = true, onToggleKind,
   canAddImages = () => true, onPickImages,
   reminderTitle, getReminder, reminderHint, onSaveReminder,
@@ -217,15 +217,6 @@ export function attachInlineEditTools({
 
   for (const control of [imageButton, reminderButton, reminderClear]) {
     events.addControl(control);
-    control.addEventListener('keydown', event => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      event.stopPropagation();
-      finish({ escape: true });
-    }, { signal });
-    control.addEventListener('blur', () => setTimeout(() => {
-      if (!isKeepingOpen() && !isInside(document.activeElement)) finish();
-    }, 0), { signal });
   }
 
   return { checkboxTool, imageButton, reminderButton, reminderClear, showImageButton, renderReminder };
@@ -264,16 +255,16 @@ export function foldSavedReminderRow(card, task, height, checked = true) {
 
 // A set reminder shows a remove button right after it.
 export function renderReminderButton(button, reminder, clear) {
-  const label = reminder ? formatReminder(reminder) : 'Add reminder';
+  const label = reminder ? formatReminder(reminder) : t.addReminder;
   button.querySelector('span').textContent = label;
   button.classList.toggle('has-value', Boolean(reminder));
   button.classList.toggle('is-overdue', isOverdue({ reminder }));
-  button.setAttribute('aria-label', reminder ? `Reminder ${label}. Change reminder` : 'Add reminder');
+  button.setAttribute('aria-label', reminder ? `Reminder ${label}. Change reminder` : t.addReminder);
   if (clear) clear.hidden = !reminder;
   // In a card's row of tool icons the bell has no words of its own, so a pointer resting on it names it, as Add image
   // does; its remove button too.
   if (button.closest?.('.task-edit-tools')) {
-    button.dataset.tooltip = reminder ? 'Change reminder' : 'Add reminder';
+    button.dataset.tooltip = reminder ? 'Change reminder' : t.addReminder;
     if (clear) clear.dataset.tooltip = 'Remove reminder';
   }
 }
@@ -830,16 +821,6 @@ export function createInlineEditing({
           if (!dispatch({ type: 'task.toggle', categoryId, listId, taskId: subtaskId },
             { focus: `[data-task="${subtaskId}"] input`, message: t.taskReopened })) check.checked = true;
         }, { signal: events.signal });
-        check.addEventListener('keydown', event => {
-          if (event.key !== 'Escape') return;
-          event.preventDefault();
-          event.stopPropagation();
-          finish({ escape: true });
-        }, { signal: events.signal });
-        check.addEventListener('blur', () => setTimeout(() => {
-          const focused = document.activeElement;
-          if (!reminderPickerOpen() && !imageViewerOpen() && !card.contains(focused) && !focused?.closest('.task-inline-subtasks')) finish();
-        }, 0), { signal: events.signal });
       }
     }
 

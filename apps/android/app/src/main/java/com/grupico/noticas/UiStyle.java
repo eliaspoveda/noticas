@@ -6,10 +6,12 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.util.TypedValue;
@@ -19,6 +21,9 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.animation.Interpolator;
+import android.view.animation.PathInterpolator;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -34,6 +39,14 @@ import java.util.function.Consumer;
 final class UiStyle {
     // Whether taps answer with haptics, kept in step with the board setting by MainActivity.
     static volatile boolean hapticsOn = true;
+
+    // Shared motion curves matching packages/board/src/motion.js and tokens-themes.css.
+    static final Interpolator EASE = new PathInterpolator(.2f, .8f, .2f, 1f);
+    static final Interpolator EASE_EXIT = new PathInterpolator(.4f, 0f, 1f, 1f);
+    static final Interpolator EASE_MOVE = new PathInterpolator(.4f, 0f, .2f, 1f);
+    static final Interpolator SHEET_EXIT = new PathInterpolator(.3f, 0f, 1f, 1f);
+    static final Interpolator CSS_EASE_OUT = new PathInterpolator(0f, 0f, .58f, 1f);
+    static final Interpolator CSS_EASE_IN = new PathInterpolator(.42f, 0f, 1f, 1f);
 
     static final class Fonts {
         final Typeface regular;
@@ -778,7 +791,7 @@ final class UiStyle {
         root.setScaleX(.985f);
         root.setScaleY(.985f);
         root.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(200)
-                .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start();
+                .setInterpolator(EASE).start();
     }
 
     /**
@@ -799,13 +812,79 @@ final class UiStyle {
         }
     }
 
-    /** Icon buttons light a --hover square while pressed. */
-    static android.graphics.drawable.Drawable pressedSquare(ThemePalette p) {
-        android.graphics.drawable.StateListDrawable d = new android.graphics.drawable.StateListDrawable();
-        d.setExitFadeDuration(150);
-        d.addState(new int[]{android.R.attr.state_pressed}, new ColorDrawable(p.card));
+    /** Parameterized pressed-state background with optional exit fade duration in ms. */
+    static Drawable pressedBg(int color, int exitFadeMs) {
+        StateListDrawable d = new StateListDrawable();
+        if (exitFadeMs > 0) d.setExitFadeDuration(exitFadeMs);
+        d.addState(new int[]{android.R.attr.state_pressed}, new ColorDrawable(color));
         d.addState(new int[]{}, new ColorDrawable(0x00000000));
         return d;
+    }
+
+    /** Single-edge hairline/bar border drawn on top of `bg` along `gravity` (TOP, BOTTOM, LEFT, RIGHT). */
+    static Drawable edgeRule(Drawable bg, int edgeColor, int thicknessPx, int gravity) {
+        Drawable base = bg != null ? bg : new ColorDrawable(0);
+        GradientDrawable rule = new GradientDrawable();
+        rule.setColor(edgeColor);
+        LayerDrawable ld = new LayerDrawable(new Drawable[]{base, rule});
+        int g = gravity & Gravity.HORIZONTAL_GRAVITY_MASK;
+        int v = gravity & Gravity.VERTICAL_GRAVITY_MASK;
+        if (v == Gravity.TOP) {
+            ld.setLayerGravity(1, Gravity.TOP | Gravity.FILL_HORIZONTAL);
+            ld.setLayerHeight(1, thicknessPx);
+        } else if (v == Gravity.BOTTOM) {
+            ld.setLayerGravity(1, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL);
+            ld.setLayerHeight(1, thicknessPx);
+        } else if (g == Gravity.LEFT || g == Gravity.START) {
+            ld.setLayerGravity(1, Gravity.LEFT | Gravity.FILL_VERTICAL);
+            ld.setLayerWidth(1, thicknessPx);
+        } else {
+            ld.setLayerGravity(1, Gravity.RIGHT | Gravity.FILL_VERTICAL);
+            ld.setLayerWidth(1, thicknessPx);
+        }
+        return ld;
+    }
+
+    /** Formats a person's display string as `"Name (email)"`, falling back to whichever is non-empty. */
+    static String formatPerson(String name, String email) {
+        String n = name != null ? name.trim() : "";
+        String e = email != null ? email.trim() : "";
+        if (!n.isEmpty() && !e.isEmpty()) return n + " (" + e + ")";
+        return !n.isEmpty() ? n : e;
+    }
+
+    static void hideKeyboard(View v) {
+        if (v == null) return;
+        InputMethodManager imm = (InputMethodManager) v.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) imm.hideSoftInputFromWindow(v.getWindowToken(), 0);
+    }
+
+    static void showKeyboard(View v) {
+        if (v == null) return;
+        InputMethodManager imm = (InputMethodManager) v.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) imm.showSoftInput(v, InputMethodManager.SHOW_IMPLICIT);
+    }
+
+    static EditText styledInput(
+            Context ctx, ThemePalette p, Fonts fonts, String hint, String value, int inputType) {
+        EditText et = new EditText(ctx);
+        et.setHint(hint);
+        et.setHintTextColor(p.subtle);
+        et.setText(value != null ? value : "");
+        et.setTextColor(p.foreground);
+        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        // Single line first: setting it after the input type would drop a password's masking.
+        et.setSingleLine(true);
+        et.setInputType(inputType);
+        et.setTypeface(fonts.regular);
+        et.setBackground(sharpBox(p.surface, p.fieldLine, dp(ctx, 1)));
+        et.setPadding(dp(ctx, 12), 0, dp(ctx, 12), 0);
+        return et;
+    }
+
+    /** Icon buttons light a --hover square while pressed. */
+    static Drawable pressedSquare(ThemePalette p) {
+        return pressedBg(p.card, 150);
     }
 
     /** A filled button that darkens to --primary-fill-pressed (86% fill, 14% ink) while pressed. */
@@ -1054,41 +1133,6 @@ final class UiStyle {
             float left = checked ? (w - pad - knob) : pad;
             float top = (h - knob) * 0.5f;
             canvas.drawRect(left, top, left + knob, top + knob, knobPaint);
-        }
-    }
-
-    /** Crisp 6x6dp rotated right-chevron matching `.settings-actions button::after`. */
-    static final class RightChevronView extends View {
-        private final float density;
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path path = new Path();
-
-        RightChevronView(Context ctx, int color) {
-            super(ctx);
-            this.density = ctx.getResources().getDisplayMetrics().density;
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(1.4f * density);
-            paint.setStrokeCap(Paint.Cap.SQUARE);
-            paint.setStrokeJoin(Paint.Join.MITER);
-            paint.setColor(color);
-        }
-
-        @Override
-        protected void onMeasure(int wSpec, int hSpec) {
-            int s = Math.round(12f * density);
-            setMeasuredDimension(s, s);
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            float cx = getWidth() * 0.5f;
-            float cy = getHeight() * 0.5f;
-            float r = 3.5f * density;
-            path.reset();
-            path.moveTo(cx - r * 0.5f, cy - r);
-            path.lineTo(cx + r * 0.6f, cy);
-            path.lineTo(cx - r * 0.5f, cy + r);
-            canvas.drawPath(path, paint);
         }
     }
 }

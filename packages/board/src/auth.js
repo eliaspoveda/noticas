@@ -15,6 +15,7 @@ import {
 import { copy as t, escapeHTML as e, phrases as p } from './text.js';
 import { fieldProblem, passwordField, prepareAccountForm } from './password-field.js';
 import { showRecovery } from './recovery.js';
+import { dismissOnBackdrop } from './dialogs.js';
 import { isAndroid } from './platform.js';
 import { icon } from './icons.js';
 import {
@@ -709,17 +710,7 @@ const pageFooterHTML = ({ download = !isAndroid } = {}) => `<footer class="signi
 
 function bindModalDialog(dialog) {
   dialog.querySelector('[data-action="dialog.close"]').onclick = () => dialog.close();
-  // A click on the backdrop closes the dialog; a drag that starts inside it (selecting text) does not.
-  let pressedOutside = false;
-  const outside = event => {
-    const bounds = dialog.getBoundingClientRect();
-    return event.target === dialog && (event.clientX < bounds.left || event.clientX > bounds.right
-      || event.clientY < bounds.top || event.clientY > bounds.bottom);
-  };
-  dialog.onpointerdown = event => { pressedOutside = outside(event); };
-  dialog.onclick = event => {
-    if (pressedOutside && outside(event)) dialog.close();
-  };
+  dismissOnBackdrop(dialog, () => dialog.close(), () => true);
 }
 
 function bindPageFooter() {

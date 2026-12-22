@@ -375,6 +375,6 @@ final class SharedListDelete {
     }
 
     private static String person(String name, String email) {
-        return !name.isEmpty() && !email.isEmpty() ? name + " (" + email + ")" : !name.isEmpty() ? name : email;
+        return UiStyle.formatPerson(name, email);
     }
 }

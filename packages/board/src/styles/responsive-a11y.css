@@ -81,7 +81,7 @@
 @media(forced-colors:active) {
   :root { --search-target-cue-fill:transparent }
   button,.list,dialog,.toast,.category-actions .search-panel { border:1px solid ButtonText }
-  #active-category,.category-tab.drag-ghost { border:0 }
+  .category-tab.drag-ghost { border:0 }
   .settings-switch::before { border:1px solid ButtonText }
   .settings-toggle input:checked+.settings-switch { border-color:Highlight }
   .settings-toggle input:checked+.settings-switch::before { background:Highlight }
@@ -103,8 +103,7 @@
   :root { --sync-change-cue-fill:transparent }
   .sync-change-cue { forced-color-adjust:none; background:none; border:2px solid Highlight }
   #sync-progress::before,.overdue-dot,.update-dot { forced-color-adjust:none; background:Highlight }
-  :where(:root:not(.pointer-focus)) .category-tab:focus-visible .category-tab-content,
-  :where(:root:not(.pointer-focus)) #active-category:focus-visible .category-picker-label {
+  :where(:root:not(.pointer-focus)) .category-tab:focus-visible .category-tab-content {
     outline-color:Highlight; outline-offset:2px
   }
   .list-tabs { mask-image:none }
@@ -530,15 +529,6 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   }
   :where(.mouse-hover) .sidebar:hover .category-tabs,
   :where(:root:not(.pointer-focus)) .category-tabs:has(:focus-visible) { --list-scrollbar-opacity:1 }
-  @supports selector(::-webkit-scrollbar-thumb) {
-    :root:not([data-platform="android"]) .category-tabs { scrollbar-width:auto; scrollbar-color:auto }
-    :root:not([data-platform="android"]) .category-tabs::-webkit-scrollbar { width:var(--list-scrollbar-width) }
-    :root:not([data-platform="android"]) .category-tabs::-webkit-scrollbar-thumb {
-      background:var(--list-scrollbar-thumb) padding-box; border:solid transparent; border-radius:0;
-      border-width:2px calc((var(--list-scrollbar-width) - var(--scrollbar-thumb-size)) / 2)
-    }
-    :root:not([data-platform="android"]) .category-tabs::-webkit-scrollbar-thumb:active { background-color:var(--scroll-thumb-active) }
-  }
   /* Categories cut off at the top or bottom fade out, as a task's page does, and each fade goes as that end scrolls
      into view. The scrollbar beside them stays whole. A category reached with the keyboard stops clear of the fades. */
   @supports (animation-timeline:scroll()) {
@@ -631,7 +621,7 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
   /* Each list header already has top padding of its own, so the board only adds a small gap below the top bar;
      the empty-category Add list slot adds the same top offset so it aligns with where the first list starts. */
   :root:not([data-platform="android"]) .board { padding-block-start:var(--space-1) }
-  :root:not([data-platform="android"]) .board>:is(.empty-list-slot,.board-end-empty) { margin-block-start:var(--space-2-5) }
+  :root:not([data-platform="android"]) .board>.empty-list-slot { margin-block-start:var(--space-2-5) }
   /* Beside the sidebar, the corner starts at the lists' left edge and rests on the same line as the list arrows. */
   :root:not([data-platform="android"]) body { --notice-bottom:calc(var(--board-bottom-inset) + var(--safe-area-bottom)) }
   :root:not([data-platform="android"]) #board-notices { --notice-left:var(--sidebar-width) }
@@ -817,19 +807,22 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 :is(#task-screen,#note-screen) .task-sheet-tools>:is(.image-field-add,.checkbox-tool[aria-pressed="false"]) { color:var(--quiet-icon) }
 .mouse-hover :is(#task-screen,#note-screen) .task-sheet-tools>:is(.image-field-add,.checkbox-tool):hover { color:var(--ink) }
 
-.image-viewer {
-  width:100vw; max-width:none; height:100dvh; max-height:none; margin:0; padding:0; border:0; background:rgb(0 0 0 / 97%);
+.image-viewer,.image-editor {
+  width:100vw; max-width:none; height:100dvh; max-height:none; margin:0; padding:0; border:0;
   color:#fff; box-shadow:none
 }
-.image-viewer[open] { display:flex; flex-direction:column }
-.image-viewer::backdrop { background:transparent }
-.image-viewer>header {
+:is(.image-viewer,.image-editor)[open] { display:flex; flex-direction:column }
+:is(.image-viewer,.image-editor)::backdrop { background:transparent }
+:is(.image-viewer,.image-editor)>header {
   display:flex; align-items:center; gap:var(--space-2); padding:calc(var(--space-2) + env(safe-area-inset-top)) var(--space-3) var(--space-2)
 }
+:is(.image-viewer,.image-editor) .icon-button { flex:none; width:var(--control-lg); height:var(--control-lg); color:#fff }
+:is(.image-viewer,.image-editor) .icon-button:disabled { opacity:.35 }
+.mouse-hover :is(.image-viewer,.image-editor) .icon-button:not(:disabled):hover { color:#fff; background:rgb(255 255 255 / 12%) }
+:is(.image-viewer,.image-editor) [hidden] { display:none }
+.image-viewer { background:rgb(0 0 0 / 97%) }
 .image-viewer-count { flex:1; text-align:center; font-size:var(--text-md) }
-.image-viewer .icon-button { flex:none; width:var(--control-lg); height:var(--control-lg); color:#fff }
-.mouse-hover .image-viewer .icon-button:hover:where(:enabled) { color:#fff; background:rgb(255 255 255 / 12%) }
-.image-viewer :is(.icon-button,.image-viewer-action):disabled { opacity:.35 }
+.image-viewer .image-viewer-action:disabled { opacity:.35 }
 /* Edit and Remove are named as well as drawn, on a light fill, so they stand out against the dark around the picture. */
 .image-viewer-action {
   display:inline-flex; flex:none; align-items:center; gap:var(--space-2); height:var(--control-lg);
@@ -854,45 +847,31 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 }
 .image-viewer.is-zoomed .image-viewer-stage>img { cursor:grab }
 .image-viewer.is-zoomed .image-viewer-stage>img:active { cursor:grabbing }
-.image-viewer-stage>img[hidden] { display:none }
 .image-viewer-status { flex:0 1 32ch; margin:0; text-align:center; color:#fff; font-size:var(--text-lg) }
 .image-viewer-status:empty { display:none }
-.image-viewer [hidden] { display:none }
 /* The picture editor sits over the viewer: tools above and below, the picture as large as fits between them. */
-.image-editor {
-  width:100vw; max-width:none; height:100dvh; max-height:none; margin:0; padding:0; border:0; background:#000;
-  color:#fff; box-shadow:none
-}
-.image-editor[open] { display:flex; flex-direction:column }
-.image-editor::backdrop { background:transparent }
-.image-editor>header, .image-editor>footer { display:flex; align-items:center; gap:var(--space-2); padding:var(--space-2) var(--space-3) }
-.image-editor>header { padding-block-start:calc(var(--space-2) + env(safe-area-inset-top)) }
+.image-editor { background:#000 }
 .image-editor>footer {
-  flex-wrap:wrap; justify-content:center; gap:var(--space-4); padding-block-end:calc(var(--space-3) + env(safe-area-inset-bottom))
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:var(--space-4);
+  padding:var(--space-2) var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom))
 }
 .image-editor-title { flex:1; text-align:center; font-size:var(--text-md); font-weight:600 }
-.image-editor .icon-button { flex:none; width:var(--control-lg); height:var(--control-lg); color:#fff }
-.image-editor .icon-button:disabled { opacity:.35 }
 .image-editor .icon-button[aria-pressed="true"] { background:rgb(255 255 255 / 18%) }
-.mouse-hover .image-editor .icon-button:not(:disabled):hover { background:rgb(255 255 255 / 12%) }
 .image-editor-save {
-  flex:none; min-height:var(--control-md, 36px); padding:0 var(--space-4); border:0; border-radius:var(--panel-radius);
+  flex:none; min-height:var(--control-md); padding:0 var(--space-4); border:0; border-radius:var(--panel-radius);
   background:#fff; color:#000; font:inherit; font-weight:600; cursor:pointer
 }
 .image-editor-save:disabled { opacity:.4; cursor:default }
 .image-editor-tools, .image-editor-colors { display:flex; align-items:center; gap:var(--space-2) }
-.image-editor-colors[hidden] { display:none }
 .image-editor-color {
   width:28px; height:28px; padding:0; border:2px solid rgb(255 255 255 / 55%); border-radius:50%; background:var(--pen); cursor:pointer
 }
 .image-editor-color[aria-checked="true"] { outline:2px solid #fff; outline-offset:2px; border-color:#000 }
 .image-editor-stage { position:relative; display:flex; flex:1; align-items:center; justify-content:center; min-height:0; padding:var(--space-3) }
 .image-editor-canvas { position:relative; flex:none; touch-action:none }
-.image-editor-canvas[hidden] { display:none }
 .image-editor-canvas>canvas { display:block; width:100%; height:100%; background:#fff }
 .image-editor-canvas.is-drawing>canvas { cursor:crosshair }
 .image-editor-crop { position:absolute; inset:0; overflow:hidden }
-.image-editor-crop[hidden] { display:none }
 .image-editor-crop-box { position:absolute; box-shadow:0 0 0 100vmax rgb(0 0 0 / 55%); outline:2px dashed rgb(255 255 255 / 85%); outline-offset:-1px; cursor:move }
 .image-editor-crop-handle {
   position:absolute; width:28px; height:28px; border:3px solid #fff; background:transparent
@@ -922,14 +901,14 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 .image-drop { outline:2px dashed var(--focus); outline-offset:-2px }
 /* A picture dragged from a card: a small copy follows the pointer, and the picture dims where it was. */
 .picture-drag-ghost {
-  position:fixed; z-index:1000; inset:0 auto auto 0; width:72px; height:72px; margin:-36px 0 0 -36px;
+  position:fixed; z-index:var(--layer-drag); inset:0 auto auto 0; width:72px; height:72px; margin:-36px 0 0 -36px;
   background:var(--hover) center/cover no-repeat; box-shadow:0 8px 24px rgb(0 0 0 / 35%); opacity:.92; rotate:-3deg;
   pointer-events:none
 }
 .task-image.is-dragged { opacity:.35 }
 body.picture-dragging, body.picture-dragging * { cursor:grabbing !important }
 .image-drop-label {
-  position:fixed; z-index:1000; pointer-events:none; padding:2px var(--space-2); border-radius:var(--panel-radius);
+  position:fixed; z-index:var(--layer-drag); pointer-events:none; padding:2px var(--space-2); border-radius:var(--panel-radius);
   background:var(--focus); color:var(--paper); font-size:var(--text-sm); font-weight:600; line-height:1.4; white-space:nowrap
 }
 /* The space cards leave for a new note or task made from dropped pictures. */

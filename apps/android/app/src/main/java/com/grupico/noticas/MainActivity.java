@@ -145,6 +145,7 @@ public final class MainActivity extends Activity
     private LinearLayout noticeBanner;
     private ToastStack toasts;
     private String noticeKey = "";
+    private boolean noticeEntering;
     private FrameLayout fabView;
     private NoticasIcons.IconView fabIcon;
     private android.animation.ValueAnimator fabPulse;
@@ -1406,6 +1407,13 @@ public final class MainActivity extends Activity
         }
     }
 
+    private float currentFabShift() {
+        float progress = (!isTabletMode() && !typingOnBoard && scrollBarChrome != null)
+                ? scrollBarChrome.getProgress() : 0f;
+        boolean catVisible = categoryBar != null && categoryBar.getVisibility() == View.VISIBLE;
+        return catVisible ? (UiStyle.dp(this, 56) * progress) : 0f;
+    }
+
     private void applyBarsHidden(boolean animate) {
         if (topChrome == null || topBar == null) return;
         float progress = (!isTabletMode() && !typingOnBoard && scrollBarChrome != null)
@@ -1426,7 +1434,7 @@ public final class MainActivity extends Activity
             topChrome.setTranslationY(topShift);
         }
 
-        if (inviteBanner != null) {
+        if (inviteBanner != null && inviteBanner.getVisibility() == View.VISIBLE && inviteBanner.getAlpha() >= 1f) {
             inviteBanner.animate().cancel();
             if (animate) inviteBanner.animate().translationY(topShift).setDuration(dur).setInterpolator(ease).start();
             else inviteBanner.setTranslationY(topShift);
@@ -1439,15 +1447,24 @@ public final class MainActivity extends Activity
         }
 
         if (fabView != null && !typingOnBoard) {
-            fabView.animate().cancel();
-            if (animate) fabView.animate().translationY(fabShift).setDuration(dur).setInterpolator(ease).start();
-            else fabView.setTranslationY(fabShift);
+            if (animate || fabView.getAlpha() >= 1f) {
+                fabView.animate().cancel();
+                fabView.setAlpha(1f);
+                if (animate) fabView.animate().translationY(fabShift).setDuration(dur).setInterpolator(ease).start();
+                else fabView.setTranslationY(fabShift);
+            }
         }
 
-        if (noticeBanner != null) {
-            noticeBanner.animate().cancel();
-            if (animate) noticeBanner.animate().translationY(fabShift).setDuration(dur).setInterpolator(ease).start();
-            else noticeBanner.setTranslationY(fabShift);
+        if (noticeBanner != null && !noticeKey.isEmpty() && noticeBanner.getVisibility() == View.VISIBLE) {
+            if (noticeEntering && !animate) {
+                // Keep the banner-enter fade/slide running instead of cancelling it at alpha 0.
+            } else {
+                noticeEntering = false;
+                noticeBanner.animate().cancel();
+                noticeBanner.setAlpha(1f);
+                if (animate) noticeBanner.animate().translationY(fabShift).setDuration(dur).setInterpolator(ease).start();
+                else noticeBanner.setTranslationY(fabShift);
+            }
         }
 
         if (toasts != null) {
@@ -1893,6 +1910,7 @@ public final class MainActivity extends Activity
     }
 
     private void hideNotice() {
+        noticeEntering = false;
         if (noticeBanner.getVisibility() != View.VISIBLE) {
             noticeKey = "";
             return;
@@ -1900,7 +1918,7 @@ public final class MainActivity extends Activity
         noticeKey = "";
         // A notice slides back out toward its edge once it is dealt with (banner-exit, --duration-medium).
         noticeBanner.animate().cancel();
-        noticeBanner.animate().alpha(0f).translationY(UiStyle.dp(this, 12)).setDuration(200)
+        noticeBanner.animate().alpha(0f).translationY(currentFabShift() + UiStyle.dp(this, 12)).setDuration(200)
                 .setInterpolator(new android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f))
                 .withEndAction(() -> {
                     noticeBanner.setVisibility(View.GONE);
@@ -2000,11 +2018,17 @@ public final class MainActivity extends Activity
         noticeBanner.setVisibility(View.VISIBLE);
         if (entering) {
             // It slides in from its edge once when it comes on screen (banner-enter, --duration-slow, --ease).
+            noticeEntering = true;
+            float targetY = currentFabShift();
             noticeBanner.animate().cancel();
             noticeBanner.setAlpha(0f);
-            noticeBanner.setTranslationY(UiStyle.dp(this, 12));
-            noticeBanner.animate().alpha(1f).translationY(0f).setDuration(260)
-                    .setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0.8f, 0.2f, 1f)).start();
+            noticeBanner.setTranslationY(targetY + UiStyle.dp(this, 12));
+            noticeBanner.animate().alpha(1f).translationY(targetY).setDuration(260)
+                    .setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0.8f, 0.2f, 1f))
+                    .withEndAction(() -> noticeEntering = false)
+                    .start();
+        } else if (!noticeEntering) {
+            noticeBanner.setAlpha(1f);
         }
         noticeBanner.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override

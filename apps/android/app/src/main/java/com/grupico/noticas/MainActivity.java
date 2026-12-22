@@ -188,6 +188,7 @@ public final class MainActivity extends Activity
     // recovery-reminder.js: a week in, an account without a recovery code is reminded once until it dismisses it.
     private boolean showingRecoveryReminder;
     private boolean recoveryReminderChecked;
+    private ApkUpdateChecker apkUpdateChecker;
     private int syncInFlightCount = 0;
     private final Runnable showSyncBarRunnable = () -> {
         if (syncInFlightCount > 0 && syncBar != null) syncBar.setVisibility(View.VISIBLE);
@@ -237,6 +238,10 @@ public final class MainActivity extends Activity
         }
         sweepPhotoCache();
         uiPrefs = getSharedPreferences("noticas_ui", MODE_PRIVATE);
+        if (BuildConfig.ALLOW_APK_UPDATES && BuildConfig.AUTHENTICATED) {
+            apkUpdateChecker = new ApkUpdateChecker(uiPrefs, BuildConfig.VERSION_CODE);
+            apkUpdateChecker.recordCurrentVersion(System.currentTimeMillis());
+        }
         // Sound stays off until the person turns it on; with no choice yet the board asks once (sounds.js).
         soundsEnabled = uiPrefs.getBoolean("sounds_enabled", false);
         Sounds.init(this);
@@ -361,6 +366,12 @@ public final class MainActivity extends Activity
             if (hasPendingSync || stale) requestSync(false);
         }
         watchNetwork(true);
+        if (BuildConfig.ALLOW_APK_UPDATES && BuildConfig.AUTHENTICATED && apkUpdateChecker != null) {
+            apkUpdateChecker.checkIfDue(System.currentTimeMillis(), () -> mainHandler.post(() -> {
+                if (!isFinishing() && !isDestroyed()) refreshNotices();
+            }));
+            refreshNotices();
+        }
         // While in view, poll adaptively so the cellular radio can settle into idle when the user isn't interacting.
         schedulePeriodicSync();
     }
@@ -1850,6 +1861,27 @@ public final class MainActivity extends Activity
                     "You can change this anytime in Settings.",
                     new String[]{"Turn on", "Keep off"},
                     new Runnable[]{() -> answerSoundPrompt(true), () -> answerSoundPrompt(false)}, null);
+        } else if (BuildConfig.ALLOW_APK_UPDATES && apkUpdateChecker != null
+                && apkUpdateChecker.shouldShowBanner(System.currentTimeMillis())) {
+            ApkUpdateChecker.Release rel = apkUpdateChecker.available();
+            if (rel != null) {
+                bindNotice("apk-update", "download", null,
+                        "Noticas " + rel.version + " is available.", null,
+                        new String[]{"Download"},
+                        new Runnable[]{() -> {
+                            apkUpdateChecker.dismiss(rel.code, System.currentTimeMillis());
+                            refreshNotices();
+                            try {
+                                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(rel.url)));
+                            } catch (RuntimeException ignored) { /* No browser. */ }
+                        }}, null);
+                addNoticeDismiss("Dismiss update notice", () -> {
+                    apkUpdateChecker.dismiss(rel.code, System.currentTimeMillis());
+                    refreshNotices();
+                });
+            } else {
+                hideNotice();
+            }
         } else if (ArchivedCategories.isArchived(currentCategory)) {
             // An archived category says so in the last of the notices that take turns, with Unarchive (#archived-banner).
             String id = currentCategory.optString("id");
@@ -3444,6 +3476,9 @@ public final class MainActivity extends Activity
     @Override public boolean hasSyncConflict() { return syncConflict != null; }
     @Override public void openSyncConflict() { SyncConflictDialog.show(this, this); }
     @Override public int pendingOffersCount() { return pendingOffersCount; }
+    @Override public ApkUpdateChecker.Release availableApkUpdate() {
+        return BuildConfig.ALLOW_APK_UPDATES && apkUpdateChecker != null ? apkUpdateChecker.available() : null;
+    }
     @Override public String themeMode() { return themeMode; }
     @Override public String lightTheme() { return lightTheme; }
     @Override public String darkTheme() { return darkTheme; }

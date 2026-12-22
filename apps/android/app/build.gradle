@@ -80,6 +80,7 @@ android {
         targetSdk 36
         versionCode major * 1000000 + minor * 1000 + patch
         versionName appVersion
+        buildConfigField 'boolean', 'ALLOW_APK_UPDATES', 'false'
     }
 
     splits {
@@ -140,10 +141,12 @@ android {
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             signingConfig releaseKey ? signingConfigs.release : null
+            buildConfigField 'boolean', 'ALLOW_APK_UPDATES', 'true'
         }
         play {
             initWith release
             signingConfig uploadKey ? signingConfigs.upload : null
+            buildConfigField 'boolean', 'ALLOW_APK_UPDATES', 'false'
         }
         local {
             initWith release

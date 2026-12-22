@@ -84,7 +84,7 @@ To cut a release, on the machine with the release key and the [GitHub CLI](https
 
 1. Raise `VERSION`, commit, merge into `main` and push.
 2. Run `./gradlew :app:assemblePersonalRelease` from `apps/android`.
-3. From `apps/web`, run `npm run publish:apk`. It checks the `arm64-v8a` APK's signature, version and code (or a path passed on the command line), creates the GitHub Release (`noticas-X.Y.Z.apk`) and writes `android.json`. `-- --check` only checks.
+3. From `apps/web`, run `npm run publish:apk`. It checks the `arm64-v8a` APK's signature, version and code (or a path passed on the command line), creates the GitHub Release (`noticas-X.Y.Z.apk`) and writes `android.json`. `-- --check` only checks; `-- --major` marks the release to notify sideloaded Android apps immediately instead of waiting for the 7-day cooldown.
 4. Commit `apps/web/downloads/android.json` and push.
 
 The Play bundle of the same version uses the same `versionCode`.

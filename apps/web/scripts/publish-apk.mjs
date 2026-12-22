@@ -1,7 +1,7 @@
 // Publishes an Android release: checks the APK, uploads it to a GitHub Release tagged vX.Y.Z at the commit it was
 // built from, and records it in downloads/android.json for the download page. Run from apps/web:
-//   npm run publish:apk [-- <apk>]      publish
-//   npm run publish:apk -- --check      only check the APK
+//   npm run publish:apk [-- --major] [-- <apk>]   publish (--major notifies sideloaded apps right away)
+//   npm run publish:apk -- --check                only check the APK
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -12,6 +12,7 @@ import { androidRelease, checkPublishable, readRelease, releaseUrl, repository }
 
 const args = process.argv.slice(2);
 const checkOnly = args.includes('--check');
+const major = args.includes('--major');
 const defaultApk = [
   '../android/app/build/outputs/apk/personal/release/app-personal-arm64-v8a-release.apk',
   '../android/app/build/outputs/apk/personal/release/app-personal-universal-release.apk',
@@ -48,7 +49,8 @@ try {
   await rm(folder, { recursive: true, force: true });
 }
 
-const release = { version, code, size: apk.length, url: releaseUrl(version) };
+const majorCode = major ? code : previous?.majorCode;
+const release = { version, code, size: apk.length, url: releaseUrl(version), ...(majorCode ? { majorCode } : {}) };
 await mkdir(dirname(androidRelease), { recursive: true });
 await writeFile(androidRelease, `${JSON.stringify(release, null, 2)}\n`);
 console.log(`Published ${release.url}. Commit apps/web/downloads/android.json and push to put it on the download page.`);

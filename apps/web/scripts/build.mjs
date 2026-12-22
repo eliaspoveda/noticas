@@ -254,7 +254,7 @@ if (hosted) {
   await writeFile(join(output, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${['/', '/download'].map(path => `  <url><loc>${new URL(path, siteOrigin).href}</loc></url>`).join('\n')}\n</urlset>\n`);
   // Where the latest Android release is, for an installed app to compare with its own version; and the address the
   // site used to serve the APK at, for links to it from before releases moved to GitHub.
-  await writeFile(join(output, 'android.json'), `${JSON.stringify(apk ? { version: apk.version, code: apk.code, url: apk.url } : null)}\n`);
+  await writeFile(join(output, 'android.json'), `${JSON.stringify(apk ? { version: apk.version, code: apk.code, url: apk.url, ...(apk.majorCode ? { majorCode: apk.majorCode } : {}) } : null)}\n`);
   if (apk) await writeFile(join(output, '_redirects'), `/noticas.apk ${apk.url} 302\n`);
   // The Android personal build reads the public configuration at this path in unminified format.
   await mkdir(join(output, 'src'), { recursive: true });

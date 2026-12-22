@@ -15,17 +15,18 @@ export const isNewer = (a, b) => versionCode(a) > versionCode(b);
 
 /**
  * The published Android release, as `npm run publish:apk` recorded it, or null when there is none.
- * @param {string | URL} [file] @returns {Promise<{ version: string, code: number, size: number, url: string } | null>}
+ * @param {string | URL} [file] @returns {Promise<{ version: string, code: number, size: number, url: string, majorCode?: number } | null>}
  */
 export async function readRelease(file = androidRelease) {
   const text = await readFile(file, 'utf8').catch(error => { if (error.code === 'ENOENT') return null; throw error; });
   if (text === null) return null;
   const release = JSON.parse(text);
   if (!release || versionCode(release.version) !== release.code || !Number.isSafeInteger(release.size) || release.size <= 0
-    || release.url !== releaseUrl(release.version)) {
+    || release.url !== releaseUrl(release.version)
+    || (release.majorCode !== undefined && (!Number.isSafeInteger(release.majorCode) || release.majorCode <= 0 || release.majorCode > release.code))) {
     throw new Error(`${file} doesn't describe an Android release.`);
   }
-  return { version: release.version, code: release.code, size: release.size, url: release.url };
+  return { version: release.version, code: release.code, size: release.size, url: release.url, ...(release.majorCode ? { majorCode: release.majorCode } : {}) };
 }
 
 // The download page learns where the APK is and its version from these tags; without them, it has none to offer.

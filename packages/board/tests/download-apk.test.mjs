@@ -132,11 +132,21 @@ test('the download page learns where the release is and its version, and nothing
     const release = { version: '1.2.0', code: 1_002_000, size: 900_000, url };
     await writeFile(file, JSON.stringify(release));
     assert.deepEqual(await readRelease(file), release);
-    for (const wrong of [{ code: 1 }, { url: releaseUrl('1.1.0') }, { size: 0 }, { version: '1.2' }]) {
+    await writeFile(file, JSON.stringify({ ...release, majorCode: 1_002_000 }));
+    assert.deepEqual(await readRelease(file), { ...release, majorCode: 1_002_000 });
+    await writeFile(file, JSON.stringify({ ...release, majorCode: 1_001_000 }));
+    assert.deepEqual(await readRelease(file), { ...release, majorCode: 1_001_000 });
+    for (const wrong of [{ code: 1 }, { url: releaseUrl('1.1.0') }, { size: 0 }, { version: '1.2' }, { majorCode: 0 }, { majorCode: 1_002_001 }, { majorCode: 'yes' }]) {
       await writeFile(file, JSON.stringify({ ...release, ...wrong }));
       await assert.rejects(readRelease(file), JSON.stringify(wrong));
     }
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
+});
+
+test('Google Play builds disable direct APK update checks', async () => {
+  const gradle = await readFile(new URL('../../../apps/android/app/build.gradle', import.meta.url), 'utf8');
+  assert.match(gradle, /release\s*\{[\s\S]*?buildConfigField 'boolean', 'ALLOW_APK_UPDATES', 'true'/);
+  assert.match(gradle, /play\s*\{[\s\S]*?buildConfigField 'boolean', 'ALLOW_APK_UPDATES', 'false'/);
 });

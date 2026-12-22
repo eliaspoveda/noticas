@@ -81,6 +81,7 @@ final class SettingsAndScreens {
         void openSyncConflict();
         void requestSync();
         int pendingOffersCount();
+        default ApkUpdateChecker.Release availableApkUpdate() { return null; }
         String themeMode();
         String lightTheme();
         String darkTheme();
@@ -696,7 +697,13 @@ final class SettingsAndScreens {
                 () -> pushPage(ctx, host, container, stack, dlg, "data")));
 
         settingsBreak(ctx, p, body);
-        body.addView(settingsRow(ctx, p, fonts, "About", null, true,
+        ApkUpdateChecker.Release apkUpdate = BuildConfig.ALLOW_APK_UPDATES ? host.availableApkUpdate() : null;
+        TextView aboutBadge = null;
+        if (apkUpdate != null) {
+            aboutBadge = settingsValue(ctx, p, fonts, "Update");
+            aboutBadge.setTextColor(p.accent);
+        }
+        body.addView(settingsRow(ctx, p, fonts, "About", aboutBadge, true,
                 () -> pushPage(ctx, host, container, stack, dlg, "about")));
 
         shell.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -1102,16 +1109,20 @@ final class SettingsAndScreens {
         ScrollView scroll = new ScrollView(ctx);
         LinearLayout body = settingsBody(ctx);
         scroll.addView(body);
-        String[][] details = {
-                {"Version", BuildConfig.VERSION_NAME, null},
-                {"Made by", "Grupico", "https://grupico.com"},
-                {"Price", "Free", null},
-                {"License", "GNU AGPL-3.0", "https://www.gnu.org/licenses/agpl-3.0.html"},
-                {"Source code", "github.com/eliaspoveda/noticas", "https://github.com/eliaspoveda/noticas"},
-        };
-        for (int i = 0; i < details.length; i++) {
+        ApkUpdateChecker.Release apkUpdate = BuildConfig.ALLOW_APK_UPDATES ? host.availableApkUpdate() : null;
+        List<String[]> details = new ArrayList<>();
+        details.add(new String[]{"Version", BuildConfig.VERSION_NAME, null});
+        if (apkUpdate != null) {
+            details.add(new String[]{"New version", "Download Noticas " + apkUpdate.version, apkUpdate.url});
+        }
+        details.add(new String[]{"Made by", "Grupico", "https://grupico.com"});
+        details.add(new String[]{"Price", "Free", null});
+        details.add(new String[]{"License", "GNU AGPL-3.0", "https://www.gnu.org/licenses/agpl-3.0.html"});
+        details.add(new String[]{"Source code", "github.com/eliaspoveda/noticas", "https://github.com/eliaspoveda/noticas"});
+        for (int i = 0; i < details.size(); i++) {
+            String[] row = details.get(i);
             TextView term = new TextView(ctx);
-            term.setText(details[i][0]);
+            term.setText(row[0]);
             term.setTypeface(fonts.regular);
             term.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             term.setTextColor(p.muted);
@@ -1120,9 +1131,9 @@ final class SettingsAndScreens {
             tlp.topMargin = UiStyle.dp(ctx, i == 0 ? 0 : 12);
             body.addView(term, tlp);
             TextView value = new TextView(ctx);
-            String url = details[i][2];
+            String url = row[2];
             if (url != null) {
-                android.text.SpannableString u = new android.text.SpannableString(details[i][1]);
+                android.text.SpannableString u = new android.text.SpannableString(row[1]);
                 u.setSpan(new android.text.style.UnderlineSpan(), 0, u.length(), 0);
                 value.setText(u);
                 value.setOnClickListener(v -> {
@@ -1132,7 +1143,7 @@ final class SettingsAndScreens {
                     } catch (RuntimeException ignored) { /* No browser. */ }
                 });
             } else {
-                value.setText(details[i][1]);
+                value.setText(row[1]);
             }
             value.setTypeface(fonts.regular);
             value.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);

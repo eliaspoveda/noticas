@@ -51,6 +51,50 @@ final class ReminderPickerDialog {
 
     private ReminderPickerDialog() {}
 
+    // Earliest selectable minute of the chosen day: 0 for future days, 1440 for past days, next minute for today.
+    static int minMinute(LocalDate selectedDate, LocalDateTime now) {
+        LocalDate today = now.toLocalDate();
+        if (selectedDate.isAfter(today)) return 0;
+        if (selectedDate.isBefore(today)) return 1440;
+        return now.getHour() * 60 + now.getMinute() + 1;
+    }
+
+    static int nextDialSlot(int minMinute) {
+        return ((minMinute + 4) / 5) * 5;
+    }
+
+    static boolean isPastDialHour(int hour24, int minMinute) {
+        return hour24 * 60 + 55 < minMinute;
+    }
+
+    static boolean isPastMinute(int hour24, int minute, int minMinute) {
+        return hour24 * 60 + minute < minMinute;
+    }
+
+    static boolean isPastMeridiem(boolean am, boolean typing, int minMinute) {
+        return minMinute >= 1440 || (am && 11 * 60 + (typing ? 59 : 55) < minMinute);
+    }
+
+    static String pastTimeError(LocalDate date, String time, String view, boolean is24Hour, LocalDate today) {
+        if (date.isBefore(today)) {
+            return "time".equals(view)
+                    ? "This date is in the past. Cancel and choose a future date."
+                    : "That date is in the past. Choose today or a future date.";
+        }
+        if (date.equals(today)) {
+            if (time == null || time.isEmpty()) {
+                String defaultLabel = formatClockTime("09:00", is24Hour);
+                return "repeat".equals(view)
+                        ? "Today\u2019s default time (" + defaultLabel + ") has passed. Start tomorrow or set a later time."
+                        : "Today\u2019s default time (" + defaultLabel + ") has passed. Set a later time or pick another day.";
+            }
+            if ("time".equals(view)) return "That time has passed today. Choose a later time or change the date.";
+            if ("repeat".equals(view)) return "That time has passed today. Choose a later time or a future start date.";
+            return "That time has passed today. Choose a later time or pick another day.";
+        }
+        return "Choose a later time or a future date.";
+    }
+
     static void show(
             Context ctx, JSONObject initialReminder, boolean isSharedList,
             boolean weekStartsMonday, boolean is24Hour, boolean haptics,
@@ -358,7 +402,7 @@ final class ReminderPickerDialog {
             doneBtn.setMinWidth(UiStyle.dp(ctx, 84));
             doneBtn.setOnClickListener(v -> {
                 if (isPastReminder.test(selectedDate[0], selectedTime[0])) {
-                    dateError.setText("Choose a later time or a future date.");
+                    dateError.setText(pastTimeError(selectedDate[0], selectedTime[0], "date", is24Hour, LocalDate.now()));
                     dateError.setVisibility(View.VISIBLE);
                     return;
                 }
@@ -403,7 +447,7 @@ final class ReminderPickerDialog {
             root.setOrientation(LinearLayout.VERTICAL);
 
             TextView heading = new TextView(ctx);
-            heading.setText("Select time");
+            heading.setText("Select time \u00b7 " + ReminderFormatter.formatDate(selectedDate[0], LocalDate.now()));
             heading.setTypeface(fonts.medium);
             heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             heading.setTextColor(palette.muted);
@@ -414,9 +458,18 @@ final class ReminderPickerDialog {
             root.addView(contentSlot, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+            TextView timeError = new TextView(ctx);
+            timeError.setTypeface(fonts.regular);
+            timeError.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            timeError.setTextColor(palette.danger);
+            timeError.setPadding(0, UiStyle.dp(ctx, 10), 0, 0);
+            timeError.setVisibility(View.GONE);
+            root.addView(timeError, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
             final EditText[] typedH = new EditText[1];
             final EditText[] typedM = new EditText[1];
-            final TextView[] errTv = new TextView[1];
+            final TextView[] errTv = {timeError};
 
             LinearLayout footer = new LinearLayout(ctx);
             footer.setOrientation(LinearLayout.HORIZONTAL);
@@ -470,6 +523,7 @@ final class ReminderPickerDialog {
                         @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
                         @Override public void afterTextChanged(android.text.Editable s) {
                             viewDirty[0] = true;
+                            errTv[0].setVisibility(View.GONE);
                             if (s != null && s.length() == 2 && typedM[0] != null) {
                                 typedM[0].requestFocus();
                                 typedM[0].selectAll();
@@ -481,6 +535,7 @@ final class ReminderPickerDialog {
                         @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
                         @Override public void afterTextChanged(android.text.Editable s) {
                             viewDirty[0] = true;
+                            errTv[0].setVisibility(View.GONE);
                         }
                     });
 
@@ -519,17 +574,15 @@ final class ReminderPickerDialog {
                     row.addView(mCol);
 
                     if (!is24Hour) {
-                        row.addView(meridiemStack(ctx, palette, fonts, hour24, () -> viewDirty[0] = true));
+                        int min = minMinute(selectedDate[0], LocalDateTime.now());
+                        boolean amDis = isPastMeridiem(true, true, min);
+                        boolean pmDis = isPastMeridiem(false, true, min);
+                        row.addView(meridiemStack(ctx, palette, fonts, hour24, amDis, pmDis, () -> {
+                            viewDirty[0] = true;
+                            errTv[0].setVisibility(View.GONE);
+                        }));
                     }
                     body.addView(row);
-
-                    errTv[0] = new TextView(ctx);
-                    errTv[0].setTypeface(fonts.regular);
-                    errTv[0].setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-                    errTv[0].setTextColor(palette.danger);
-                    errTv[0].setPadding(0, UiStyle.dp(ctx, 10), 0, 0);
-                    errTv[0].setVisibility(View.GONE);
-                    body.addView(errTv[0]);
 
                     typedH[0].post(() -> {
                         typedH[0].requestFocus();
@@ -558,10 +611,11 @@ final class ReminderPickerDialog {
                     headRow.addView(mBox, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 84), UiStyle.dp(ctx, 68)));
 
                     AnalogClockDialView dial = new AnalogClockDialView(
-                            ctx, palette, fonts, is24Hour, haptics,
+                            ctx, palette, fonts, is24Hour, haptics, selectedDate[0],
                             hour24[0], minute[0], pickingMinute[0],
                             (newH, newM, switchToMin) -> {
                                 viewDirty[0] = true;
+                                errTv[0].setVisibility(View.GONE);
                                 hour24[0] = newH;
                                 minute[0] = newM;
                                 int dh = is24Hour ? newH : ((newH % 12 == 0) ? 12 : newH % 12);
@@ -594,9 +648,25 @@ final class ReminderPickerDialog {
                     });
 
                     if (!is24Hour) {
-                        headRow.addView(meridiemStack(ctx, palette, fonts, hour24, () -> {
+                        int min = minMinute(selectedDate[0], LocalDateTime.now());
+                        boolean amDis = isPastMeridiem(true, false, min);
+                        boolean pmDis = isPastMeridiem(false, false, min);
+                        headRow.addView(meridiemStack(ctx, palette, fonts, hour24, amDis, pmDis, () -> {
                             viewDirty[0] = true;
-                            dial.setHour24(hour24[0]);
+                            errTv[0].setVisibility(View.GONE);
+                            int minNow = minMinute(selectedDate[0], LocalDateTime.now());
+                            boolean isPm = hour24[0] >= 12;
+                            if (isPastMinute(hour24[0], minute[0], minNow)) {
+                                int snapped = nextDialSlot(minNow);
+                                if (snapped < 1440 && isPm == (snapped >= 720)) {
+                                    hour24[0] = snapped / 60;
+                                    minute[0] = snapped % 60;
+                                }
+                            }
+                            int dh = (hour24[0] % 12 == 0) ? 12 : hour24[0] % 12;
+                            hBox.setText(String.format(Locale.US, "%02d", dh));
+                            mBox.setText(String.format(Locale.US, "%02d", minute[0]));
+                            dial.setTime(hour24[0], minute[0]);
                         }));
                     }
                     body.addView(headRow);
@@ -628,6 +698,7 @@ final class ReminderPickerDialog {
                     } catch (NumberFormatException ignored) {}
                 }
                 typingMode[0] = !typingMode[0];
+                errTv[0].setVisibility(View.GONE);
                 renderTimeBody.run();
             });
 
@@ -660,16 +731,8 @@ final class ReminderPickerDialog {
                 }
                 String candidateTime = String.format(Locale.US, "%02d:%02d", hour24[0], minute[0]);
                 if (!selectedDate[0].isAfter(LocalDate.now()) && isPastReminder.test(selectedDate[0], candidateTime)) {
-                    if (errTv[0] != null) {
-                        errTv[0].setText("Choose a time in the future.");
-                        errTv[0].setVisibility(View.VISIBLE);
-                    } else {
-                        showDateView[0].run();
-                        if (dateErrorRef[0] != null) {
-                            dateErrorRef[0].setText("Choose a later time or a future date.");
-                            dateErrorRef[0].setVisibility(View.VISIBLE);
-                        }
-                    }
+                    errTv[0].setText(pastTimeError(selectedDate[0], candidateTime, "time", is24Hour, LocalDate.now()));
+                    errTv[0].setVisibility(View.VISIBLE);
                     return false;
                 }
                 selectedTime[0] = candidateTime;
@@ -947,7 +1010,7 @@ final class ReminderPickerDialog {
                     }
                 }
                 if (isPastReminder.test(first, selectedTime[0])) {
-                    error.setText("Choose a later time or a future date.");
+                    error.setText(pastTimeError(first, selectedTime[0], "repeat", is24Hour, LocalDate.now()));
                     error.setVisibility(View.VISIBLE);
                     return false;
                 }
@@ -978,7 +1041,7 @@ final class ReminderPickerDialog {
                 if (isPastReminder.test(selectedDate[0], selectedTime[0])) {
                     if (!onDateView[0]) showDateView[0].run();
                     if (dateErrorRef[0] != null) {
-                        dateErrorRef[0].setText("Choose a later time or a future date.");
+                        dateErrorRef[0].setText(pastTimeError(selectedDate[0], selectedTime[0], "date", is24Hour, LocalDate.now()));
                         dateErrorRef[0].setVisibility(View.VISIBLE);
                     }
                     return;
@@ -1108,7 +1171,8 @@ final class ReminderPickerDialog {
     }
 
     private static LinearLayout meridiemStack(
-            Context ctx, ThemePalette p, UiStyle.Fonts fonts, int[] hour24, Runnable onChanged) {
+            Context ctx, ThemePalette p, UiStyle.Fonts fonts, int[] hour24,
+            boolean amDisabled, boolean pmDisabled, Runnable onChanged) {
         LinearLayout stack = new LinearLayout(ctx);
         stack.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 68));
@@ -1125,7 +1189,9 @@ final class ReminderPickerDialog {
             am.setGravity(Gravity.CENTER);
             am.setBackground(UiStyle.sharpBox(!isPm ? p.accentTintStrong : 0x00000000,
                     !isPm ? p.accent : p.line, UiStyle.dp(ctx, 1)));
-            am.setTextColor(!isPm ? p.foreground : p.muted);
+            am.setTextColor(!isPm ? p.foreground : (amDisabled ? p.subtle : p.muted));
+            am.setAlpha(amDisabled && isPm ? 0.45f : 1f);
+            am.setEnabled(!amDisabled);
 
             pm.setText("PM");
             pm.setTypeface(fonts.medium);
@@ -1133,19 +1199,25 @@ final class ReminderPickerDialog {
             pm.setGravity(Gravity.CENTER);
             pm.setBackground(UiStyle.sharpBox(isPm ? p.accentTintStrong : 0x00000000,
                     isPm ? p.accent : p.line, UiStyle.dp(ctx, 1)));
-            pm.setTextColor(isPm ? p.foreground : p.muted);
+            pm.setTextColor(isPm ? p.foreground : (pmDisabled ? p.subtle : p.muted));
+            pm.setAlpha(pmDisabled && !isPm ? 0.45f : 1f);
+            pm.setEnabled(!pmDisabled);
         };
         sync.run();
-        am.setOnClickListener(v -> {
-            if (hour24[0] >= 12) hour24[0] -= 12;
-            sync.run();
-            onChanged.run();
-        });
-        pm.setOnClickListener(v -> {
-            if (hour24[0] < 12) hour24[0] += 12;
-            sync.run();
-            onChanged.run();
-        });
+        if (!amDisabled) {
+            am.setOnClickListener(v -> {
+                if (hour24[0] >= 12) hour24[0] -= 12;
+                sync.run();
+                onChanged.run();
+            });
+        }
+        if (!pmDisabled) {
+            pm.setOnClickListener(v -> {
+                if (hour24[0] < 12) hour24[0] += 12;
+                sync.run();
+                onChanged.run();
+            });
+        }
         LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         aLp.bottomMargin = UiStyle.dp(ctx, 4);
         stack.addView(am, aLp);
@@ -1173,6 +1245,7 @@ final class ReminderPickerDialog {
         private final UiStyle.Fonts fonts;
         private final boolean is24Hour;
         private final boolean haptics;
+        private final LocalDate selectedDate;
         private final ChangeListener listener;
         private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint handPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1183,16 +1256,18 @@ final class ReminderPickerDialog {
         private int hour24;
         private int minute;
         private boolean pickingMinute;
+        private boolean touchedValid;
 
         AnalogClockDialView(
                 Context ctx, ThemePalette palette, UiStyle.Fonts fonts, boolean is24Hour, boolean haptics,
-                int hour24, int minute, boolean pickingMinute, ChangeListener listener) {
+                LocalDate selectedDate, int hour24, int minute, boolean pickingMinute, ChangeListener listener) {
             super(ctx);
             this.density = ctx.getResources().getDisplayMetrics().density;
             this.palette = palette;
             this.fonts = fonts;
             this.is24Hour = is24Hour;
             this.haptics = haptics;
+            this.selectedDate = selectedDate;
             this.hour24 = hour24;
             this.minute = minute;
             this.pickingMinute = pickingMinute;
@@ -1214,8 +1289,9 @@ final class ReminderPickerDialog {
             invalidate();
         }
 
-        void setHour24(int h) {
+        void setTime(int h, int m) {
             this.hour24 = h;
+            this.minute = m;
             invalidate();
         }
 
@@ -1253,6 +1329,7 @@ final class ReminderPickerDialog {
             canvas.drawCircle(cx, cy, 4f * density, selPaint);
             canvas.drawCircle(tipX, tipY, selCircleR, selPaint);
 
+            int min = minMinute(selectedDate, LocalDateTime.now());
             if (pickingMinute) {
                 textPaint.setTextSize(14f * density);
                 for (int i = 0; i < 12; i++) {
@@ -1261,19 +1338,23 @@ final class ReminderPickerDialog {
                     float x = cx + (float) (Math.cos(a) * outerR);
                     float y = cy + (float) (Math.sin(a) * outerR);
                     boolean sel = minute == m;
-                    textPaint.setColor(sel ? palette.primaryInk : palette.foreground);
+                    boolean past = isPastMinute(hour24, m, min);
+                    setDialTextPaint(sel, past, palette.foreground);
                     drawCenteredText(canvas, String.format(Locale.US, "%02d", m), x, y);
                 }
             } else {
                 textPaint.setTextSize(14f * density);
+                boolean isPm = hour24 >= 12;
                 for (int i = 0; i < 12; i++) {
-                    int h = is24Hour ? i : (i == 0 ? 12 : i);
+                    int hVal = is24Hour ? i : (i + (isPm ? 12 : 0));
+                    int disp = is24Hour ? i : (i == 0 ? 12 : i);
                     double a = Math.toRadians(i * 30.0 - 90.0);
                     float x = cx + (float) (Math.cos(a) * outerR);
                     float y = cy + (float) (Math.sin(a) * outerR);
                     boolean sel = is24Hour ? (hour24 == i) : ((hour24 % 12) == i);
-                    textPaint.setColor(sel ? palette.primaryInk : palette.foreground);
-                    drawCenteredText(canvas, is24Hour ? String.format(Locale.US, "%02d", h) : String.valueOf(h), x, y);
+                    boolean past = isPastDialHour(hVal, min);
+                    setDialTextPaint(sel, past, palette.foreground);
+                    drawCenteredText(canvas, is24Hour ? String.format(Locale.US, "%02d", disp) : String.valueOf(disp), x, y);
                 }
                 if (is24Hour) {
                     textPaint.setTextSize(12f * density);
@@ -1283,10 +1364,25 @@ final class ReminderPickerDialog {
                         float x = cx + (float) (Math.cos(a) * innerR);
                         float y = cy + (float) (Math.sin(a) * innerR);
                         boolean sel = hour24 == h;
-                        textPaint.setColor(sel ? palette.primaryInk : palette.muted);
+                        boolean past = isPastDialHour(h, min);
+                        setDialTextPaint(sel, past, palette.muted);
                         drawCenteredText(canvas, String.valueOf(h), x, y);
                     }
                 }
+            }
+            textPaint.setAlpha(255);
+        }
+
+        private void setDialTextPaint(boolean selected, boolean past, int normalColor) {
+            if (selected) {
+                textPaint.setColor(palette.primaryInk);
+                textPaint.setAlpha(255);
+            } else if (past) {
+                textPaint.setColor(palette.subtle);
+                textPaint.setAlpha(Math.round(0.45f * 255));
+            } else {
+                textPaint.setColor(normalColor);
+                textPaint.setAlpha(255);
             }
         }
 
@@ -1309,12 +1405,17 @@ final class ReminderPickerDialog {
             double deg = Math.toDegrees(Math.atan2(dy, dx)) + 90.0;
             if (deg < 0) deg += 360.0;
 
+            if (act == MotionEvent.ACTION_DOWN) touchedValid = false;
+            int min = minMinute(selectedDate, LocalDateTime.now());
             boolean changed = false;
             if (pickingMinute) {
                 int newM = ((int) Math.round(deg / 30.0) % 12) * 5;
-                if (newM != minute) {
-                    minute = newM;
-                    changed = true;
+                if (!isPastMinute(hour24, newM, min)) {
+                    touchedValid = true;
+                    if (newM != minute) {
+                        minute = newM;
+                        changed = true;
+                    }
                 }
             } else {
                 int step = (int) Math.round(deg / 30.0) % 12;
@@ -1327,14 +1428,23 @@ final class ReminderPickerDialog {
                     boolean isPm = hour24 >= 12;
                     newH = step + (isPm ? 12 : 0);
                 }
-                if (newH != hour24) {
-                    hour24 = newH;
-                    changed = true;
+                if (!isPastDialHour(newH, min)) {
+                    touchedValid = true;
+                    if (newH != hour24) {
+                        hour24 = newH;
+                        changed = true;
+                    }
                 }
             }
+            if (!touchedValid) return true;
             if (changed && haptics) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             boolean switchToMin = !pickingMinute && act == MotionEvent.ACTION_UP;
-            if (switchToMin) pickingMinute = true;
+            if (switchToMin) {
+                if (isPastMinute(hour24, minute, min)) {
+                    minute = nextDialSlot(min) % 60;
+                }
+                pickingMinute = true;
+            }
             listener.onTimeChanged(hour24, minute, switchToMin);
             invalidate();
             return true;

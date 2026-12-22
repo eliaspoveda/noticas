@@ -8,7 +8,9 @@
   min-height:var(--control-md); padding:0; border-radius:0; color:var(--ink); font-size:var(--text-md); font-variant-numeric:tabular-nums
 }
 .reminder-clock button::after { border-radius:0 }
-.mouse-hover .reminder-clock button:not([aria-checked="true"],[aria-pressed="true"]):hover { background:var(--hover) }
+.mouse-hover .reminder-clock button:not([aria-checked="true"],[aria-pressed="true"],:disabled):hover { background:var(--hover) }
+.reminder-clock button.is-past:disabled { cursor:default }
+.reminder-clock button.is-past:disabled:not([aria-checked="true"]) { color:var(--subtle); opacity:.45 }
 :where(:root:not(.pointer-focus)) .reminder-clock button:focus-visible { outline:var(--focus-ring); outline-offset:-2px }
 /* The chosen time reads large above the dial: its hour and minutes switch the dial between them. */
 .reminder-clock-head { display:flex; align-items:center; justify-content:center; gap:var(--space-2); color:var(--muted) }

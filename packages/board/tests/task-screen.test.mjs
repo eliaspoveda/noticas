@@ -111,7 +111,6 @@ function createDomDouble() {
       this.parentElement = null;
       this.open = false;
       this.inert = false;
-      this.disabled = false;
       this.scrollTop = 0;
       this.scrollHeight = 24;
       this.offsetWidth = 200;
@@ -149,6 +148,8 @@ function createDomDouble() {
     set className(v) { this.setAttribute('class', String(v)); }
     get hidden() { return this.attributes.has('hidden'); }
     set hidden(v) { if (v) this.attributes.set('hidden', ''); else this.attributes.delete('hidden'); }
+    get disabled() { return this.attributes.has('disabled'); }
+    set disabled(v) { if (v) this.attributes.set('disabled', ''); else this.attributes.delete('disabled'); }
     get isConnected() {
       for (let cur = this; cur; cur = cur.parentElement) if (cur === doc.body || cur === doc.documentElement) return true;
       return false;
@@ -286,6 +287,7 @@ function createDomDouble() {
     getAnimations() { return []; }
     animate() { return { finished: Promise.resolve(), cancel() {} }; }
     focus() { doc.activeElement = this; }
+    select() {}
     blur() { if (doc.activeElement === this) doc.activeElement = doc.body; }
     scrollIntoView() {}
     setSelectionRange() {}
@@ -631,5 +633,64 @@ test('a new-item sheet adopts the chosen list\'s remembered kind until the check
     chooseList('notes');
     chooseList('tasks');
     assert.equal(tool.attributes.get('aria-pressed'), 'false', 'manual choice stays when switching lists afterward');
+  } finally { dom.cleanup(); }
+});
+
+test('reminder time picker shows the chosen day, disables past hours today, and explains past-time errors', async () => {
+  const dom = createDomDouble();
+  try {
+    const { showReminderPicker } = await import('../src/reminder-picker.js');
+    const trigger = dom.doc.createElement('button');
+    dom.doc.body.append(trigger);
+    const picker = showReminderPicker({ trigger, title: 'Call bank', reminder: null, save: () => true });
+    const dialog = picker.dialog;
+
+    // Open time view with Today selected by default.
+    dialog.querySelector('[data-reminder="time"]').emit('click');
+    const heading = dialog.querySelector('[data-view="time"] .reminder-section-label');
+    assert.equal(heading.textContent, 'Select time · Today');
+
+    // Every past hour button on the dial is disabled and marked is-past.
+    const now = new Date();
+    const hourButtons = dialog.querySelectorAll('.reminder-dial [data-clock="hour"]');
+    assert.ok(hourButtons.length >= 12);
+    for (const btn of hourButtons) {
+      const h = Number(btn.dataset.value);
+      const expectedPast = h < now.getHours() || (h === now.getHours() && now.getMinutes() >= 55);
+      assert.equal(Boolean(btn.disabled), expectedPast, `hour ${h} disabled state should be ${expectedPast}`);
+      assert.equal(btn.classList.contains('is-past'), expectedPast, `hour ${h} is-past class`);
+    }
+
+    // Typing a past time today explains that it has already passed today.
+    if (now.getHours() > 0 || now.getMinutes() > 0) {
+      dialog.querySelector('[data-reminder="time-mode"]').emit('click');
+      const hourInput = dialog.querySelector('[name="hour"]');
+      const minInput = dialog.querySelector('[name="minute"]');
+      hourInput.value = '00';
+      minInput.value = '00';
+      dialog.querySelector('[data-view="time"]').emit('submit', { preventDefault() {} });
+      const err = dialog.querySelector('[data-view="time"] .reminder-error');
+      assert.equal(err.hidden, false);
+      assert.match(err.textContent, /passed today/i);
+    }
+
+    // Go back to calendar, pick Tomorrow, and open time view again: heading shows Tomorrow and all hours are enabled.
+    dialog.querySelector('[data-reminder="time-cancel"]').emit('click');
+    const tomorrow = new Date(now);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const pad = n => String(n).padStart(2, '0');
+    const tomorrowStr = `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}`;
+    const tomorrowBtn = dialog.querySelector(`[data-reminder="day"][data-date="${tomorrowStr}"]`);
+    if (tomorrowBtn) {
+      tomorrowBtn.emit('click');
+      dialog.querySelector('[data-reminder="time"]').emit('click');
+      assert.equal(heading.textContent, 'Select time · Tomorrow');
+      for (const btn of dialog.querySelectorAll('.reminder-dial [data-clock="hour"]')) {
+        assert.equal(Boolean(btn.disabled), false);
+        assert.equal(btn.classList.contains('is-past'), false);
+      }
+    }
+
+    picker.close();
   } finally { dom.cleanup(); }
 });

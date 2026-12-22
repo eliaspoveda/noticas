@@ -24,6 +24,14 @@ public final class ReminderFormatter {
 
     private ReminderFormatter() {}
 
+    public static String formatDate(LocalDate date, LocalDate today) {
+        long diff = ChronoUnit.DAYS.between(today, date);
+        if (diff == 0) return "Today";
+        if (diff == 1) return "Tomorrow";
+        if (diff == -1) return "Yesterday";
+        return date.format(date.getYear() == today.getYear() ? DAY_MONTH : DAY_MONTH_YEAR);
+    }
+
     public static String format(JSONObject reminder, long nowMs, boolean is24Hour) {
         if (reminder == null) return "";
         String dateStr = reminder.optString("date", "").trim();
@@ -35,12 +43,7 @@ public final class ReminderFormatter {
             return dateStr;
         }
         LocalDate today = Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).toLocalDate();
-        long diff = ChronoUnit.DAYS.between(today, date);
-        String dayLabel;
-        if (diff == 0) dayLabel = "Today";
-        else if (diff == 1) dayLabel = "Tomorrow";
-        else if (diff == -1) dayLabel = "Yesterday";
-        else dayLabel = date.format(date.getYear() == today.getYear() ? DAY_MONTH : DAY_MONTH_YEAR);
+        String dayLabel = formatDate(date, today);
 
         String timeStr = reminder.optString("time", "").trim();
         if (timeStr.isEmpty()) return dayLabel;

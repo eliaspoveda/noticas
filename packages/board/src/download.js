@@ -22,7 +22,7 @@ export function androidRelease() {
 /** @param {string} id @param {{ url: string, version: string } | null} apk */
 function action(id, apk) {
   if (id === 'android' && apk) {
-    return `<a class="primary-button download-action" href="${e(apk.url)}">
+    return `<a class="primary-button is-solid download-action" href="${e(apk.url)}">
       ${icon('download')}${t.download.downloadApk}</a><span class="download-version">${e(t.download.version(apk.version))}</span>`;
   }
   return `<span class="download-soon">${t.download.comingSoon}</span>`;

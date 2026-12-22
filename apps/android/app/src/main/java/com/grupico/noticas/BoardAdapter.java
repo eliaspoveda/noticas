@@ -1796,7 +1796,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
         private void bindNoteCard(Context ctx, NoteRowHolder h, Row row) {
             LinearLayout card = h.card;
-            card.setBackgroundColor(palette.surface);
+            card.setBackground(UiStyle.cardBox(ctx, palette));
+            card.setElevation(UiStyle.dp(ctx, palette.surfaceStyle.cardElevationDp));
             int topMargin = row.topGap ? UiStyle.dp(ctx, 8) : 0;
             if (h.cardLp.topMargin != topMargin) {
                 h.cardLp.topMargin = topMargin;

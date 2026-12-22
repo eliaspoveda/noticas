@@ -37,7 +37,7 @@
 }
 .search-field { position:relative }
 .search-field input[type="search"] {
-  display:block; min-width:0; padding:var(--space-2) var(--space-8) var(--space-2) var(--space-2-5); border:0; border-radius:0; background:var(--surface)
+  display:block; min-width:0; padding:var(--space-2) var(--space-8) var(--space-2) var(--space-2-5); border:0; border-radius:var(--radius-control); background:var(--surface)
 }
 .search-field input[type="search"]::-webkit-search-cancel-button { -webkit-appearance:none; appearance:none }
 .search-field>[data-action="search.clear"] {
@@ -59,7 +59,7 @@
 .search-panel:not([hidden]) {
   position:absolute; inset:calc(100% + 6px) 0 auto auto; width:var(--search-width); display:flex; flex-direction:column;
   max-height:min(55dvh,480px); overflow:hidden; padding:var(--space-2) var(--search-results-gutter);
-  border-radius:var(--board-surface-radius); background:var(--panel);
+  border-radius:var(--radius-panel); background:var(--panel-fill); backdrop-filter:var(--panel-backdrop-filter);
   /* A quiet edge, not the accent ring other floating panels take: typing stays in the field above, and the ring
      beside it read as if focus had moved into the panel. */
   box-shadow:0 0 0 1px var(--panel-line)
@@ -75,7 +75,7 @@
 .search-scope:not([hidden]):has(~ :not([hidden])) { border-block-end:1px solid var(--panel-line) }
 .search-scope-option {
   display:inline-flex; align-items:center; gap:var(--space-1-5); min-width:0; min-height:30px;
-  padding:var(--space-1) var(--space-2-5); border:1px solid var(--panel-line); border-radius:0;
+  padding:var(--space-1) var(--space-2-5); border:1px solid var(--panel-line); border-radius:var(--radius-chip);
   color:var(--muted); background:transparent; font-size:var(--text-xs); font-weight:500; line-height:1.2
 }
 .search-scope-option[data-scope="all"] { flex:0 0 auto; white-space:nowrap }
@@ -112,7 +112,7 @@
   #task-search-screen[open]:not(.search-closing) { animation:fade-in var(--duration-fast) var(--ease) }
   #task-search-screen[open].search-closing { translate:none; opacity:0; transition:opacity var(--duration-fast) ease-in }
 }
-:root:not([data-platform="android"]) #task-search-screen {
+#task-search-screen {
   padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
 }
 #task-search-screen .search-field { display:flex; flex:none; gap:var(--space-2) }
@@ -169,7 +169,7 @@
 .search-history-row .icon-button { flex:none; width:var(--control-lg); height:var(--control-lg) }
 .search-history-row .icon-button svg { width:16px; height:16px }
 [data-action="search.clear-recent"]:focus-visible,.search-history-row .icon-button:focus-visible { outline-offset:-2px }
-[data-action="search.clear-recent"]:active { background:var(--control-hover) }
+[data-action="search.clear-recent"]:active { background:var(--selected) }
 .search-result-title { font-weight:600; line-height:1.4 }
 .search-result-meta,.search-result-excerpt { color:var(--muted); font-size:var(--text-sm); line-height:1.4 }
 .search-result-meta { font-size:var(--text-xs) }
@@ -177,7 +177,7 @@
 .search-result-archived>svg,.search-result-meta>.category-icon { display:inline-block; width:14px; height:14px; margin-inline-end:4px; vertical-align:-3px }
 .search-result-excerpt { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
 .search-result mark {
-  color:var(--search-match-ink); background:var(--search-match-fill); border-radius:0
+  color:var(--search-match-ink); background:var(--search-match-fill); border-radius:var(--radius-chip)
 }
 .desktop-category-navigation {
   display:flex; flex:1; align-self:stretch; align-items:center; min-width:0
@@ -194,14 +194,11 @@
   padding:0 1px; color:var(--ink); font-size:var(--text-lg); font-weight:500; white-space:nowrap; cursor:pointer
 }
 .category-tab-content {
-  align-items:center; min-width:0; min-height:var(--category-tab-min-height); padding:var(--space-1-5) var(--space-3-5)
-}
-.category-tab-content {
-  min-height:var(--control-md); padding:var(--space-2) var(--list-inset);
+  align-items:center; min-width:0; min-height:var(--control-md); padding:var(--space-2) var(--list-inset);
   /* A tab an item is dragged over takes the hover tint, so it never reads as the open category. */
   --category-drop-background:var(--hover-highlight);
   position:relative; isolation:isolate; display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:var(--space-2);
-  border-radius:0;
+  border-radius:var(--radius-control);
   background-color:color-mix(in srgb,var(--hover-highlight) calc(100% * var(--hover-highlight-opacity)),transparent);
   transition:background-color var(--hover-highlight-transition)
 }
@@ -241,7 +238,7 @@
    so nothing moves when it comes and goes. */
 .overdue-dot {
   position:absolute; inset-block-start:var(--space-1); inset-inline-start:var(--space-1); width:6px; height:6px;
-  background:var(--task-title-error); pointer-events:none
+  background:var(--danger); pointer-events:none
 }
 .category-picker-menu [data-action="category.select"] { position:relative }
 /* A newer Android version: a green dot after About in Settings, the same size as the overdue one. */
@@ -323,7 +320,6 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
   mask-image:linear-gradient(to right,rgb(0 0 0 / var(--tab-fade-left)),#000 var(--tab-fade-width),
     #000 calc(100% - var(--tab-fade-width)),rgb(0 0 0 / var(--tab-fade-right)))
 }
-:root[data-platform="android"] .list-navigation { display:flex }
 .list-tabs>.icon-button { flex:none; min-width:var(--control-lg); height:var(--control-lg); color:var(--quiet-icon) }
 .list-tabs>.icon-button:focus-visible { outline-offset:-3px }
 .list-tab {
@@ -359,22 +355,11 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
 }
 .list-tabs:not([data-drag-preview]) .list-tab[aria-current] .list-tab-indicator,
 .list-tab[data-drag-current] .list-tab-indicator { visibility:visible }
-.list-tab:focus-visible { outline-offset:-3px; border-radius:0 }
+.list-tab:focus-visible { outline-offset:-3px; border-radius:var(--radius-control) }
 .list-tab.drop-placeholder { visibility:visible; opacity:0 }
-.list-tab.drag-ghost { background:var(--surface); color:var(--ink); border-radius:0; transition:var(--drag-shadow-transition) }
+.list-tab.drag-ghost { background:var(--surface); color:var(--ink); border-radius:var(--radius-control); transition:var(--drag-shadow-transition) }
 .list-tab.drag-ghost .list-tab-indicator { display:none }
-/* Buttons are outlined squares, as in Omarchy's own apps. */
-.primary-button {
-  min-height:var(--control-md); border:1px solid var(--accent); border-radius:0; background:var(--accent-tint);
-  color:var(--ink); padding:var(--space-2-5) var(--space-5); font-size:var(--text-md); font-weight:700; white-space:nowrap
-}
-.mouse-hover .primary-button:enabled:hover { background:var(--accent-tint-strong) }
-.primary-button svg { width:18px; height:18px }
-.secondary-button {
-  min-height:var(--control-md); border:1px solid var(--line); border-radius:0;
-  padding:var(--space-2) var(--space-5); background:transparent; color:var(--muted); font-size:var(--text-md)
-}
-.mouse-hover .secondary-button:enabled:hover { border-color:var(--muted); color:var(--ink) }
+
 .board {
   --board-side-padding:var(--space-2);
   /* Columns sit as far apart as the first one sits from the sidebar, so the board keeps one spacing at its edge and
@@ -399,7 +384,7 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
 .list {
   flex:0 0 var(--list-width,316px); width:var(--list-width,316px); max-height:100%; position:relative;
   display:flex; flex-direction:column; overflow:clip;
-  border-radius:var(--board-surface-radius); padding-inline:var(--list-inset)
+  border-radius:var(--radius-card); padding-inline:var(--list-inset)
 }
 .board > .list { min-width:0; scroll-snap-align:start; scroll-snap-stop:always }
 /* Add list sits where the next list's header would: the header's height, inset and type size, so its plus and label
@@ -419,7 +404,7 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
 .board-add-list::after { inset-block:12px }
 .empty-list-slot {
   flex:0 0 var(--list-width,316px); width:var(--list-width,316px); min-height:120px; gap:var(--space-2-5);
-  border:1.5px dashed var(--line); border-radius:var(--board-surface-radius);
+  border:1.5px dashed var(--line); border-radius:var(--radius-card);
   color:var(--ink); font-size:var(--text-lg); font-weight:500
 }
 .empty-list-slot svg { width:22px; height:22px }
@@ -483,10 +468,10 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
 }
 @media(any-pointer:coarse) {
   /* Let a downward pull at the top of a list reach the browser's refresh gesture. */
-  :root:not([data-platform="android"]) .list-body { overscroll-behavior-y:auto }
+  .list-body { overscroll-behavior-y:auto }
 }
 @media(pointer:coarse) {
-  :root:not([data-platform="android"]) { --list-header-touch:auto }
+  :root { --list-header-touch:auto }
 }
 @media (forced-colors:none) {
   .list-body { transition:--list-scrollbar-opacity var(--duration-fast) ease }
@@ -496,12 +481,6 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
   :where(.mouse-hover) .list:hover>.list-body,
   :where(:root:not(.pointer-focus)) .list:has(:focus-visible)>.list-body { --list-scrollbar-opacity:1 }
 }
-/* The Android app's WebView draws the styled scrollbar all the time, so show it only while a list scrolls,
-   and let it linger briefly before fading, like the system's own overlay scrollbars. */
-:root[data-platform="android"] .list-body {
-  --list-scrollbar-opacity:0; transition:--list-scrollbar-opacity var(--duration-fast) ease .5s
-}
-:root[data-platform="android"] .list-body.scrolling { --list-scrollbar-opacity:1; transition-delay:0s }
 /* Hold the scrollbar back while Completed opens so its thumb isn't seen shrinking with the growing list;
    it fades in once the section settles, and fades out as soon as the section starts to close. */
 @media (forced-colors:none) {
@@ -515,24 +494,24 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
   /* Blink doesn't repaint ::-webkit-scrollbar-thumb during @property transitions, so fading --list-scrollbar-opacity
      back to 1 after collapsing Completed would leave the thumb stuck invisible at 0. */
   .list-body,:root .list>.list-body.completed-collapsing { transition:none }
-  :is(.list-body,.task-move-menu>.menu-scroll,:root:not([data-platform="android"]) .category-tabs) {
+  :is(.list-body,.task-move-menu>.menu-scroll,.category-tabs) {
     scrollbar-width:auto; scrollbar-color:auto
   }
   .list-body::-webkit-scrollbar,
   .task-move-menu>.menu-scroll::-webkit-scrollbar,
-  :root:not([data-platform="android"]) .category-tabs::-webkit-scrollbar { width:var(--list-scrollbar-width) }
+  .category-tabs::-webkit-scrollbar { width:var(--list-scrollbar-width) }
   /* The track ends where the last card does once the list is scrolled to its end, not in the space below it. */
   .list-body::-webkit-scrollbar-track { margin-block-end:var(--list-body-end) }
   .list-body::-webkit-scrollbar-thumb,
   .task-move-menu>.menu-scroll::-webkit-scrollbar-thumb,
-  :root:not([data-platform="android"]) .category-tabs::-webkit-scrollbar-thumb {
+  .category-tabs::-webkit-scrollbar-thumb {
     background:var(--thin-scrollbar-thumb,var(--list-scrollbar-thumb,var(--scroll-thumb))) padding-box;
     border:solid transparent; border-radius:0;
     border-width:2px calc((var(--list-scrollbar-width) - var(--scrollbar-thumb-size)) / 2)
   }
   .list-body::-webkit-scrollbar-thumb:active,
   .task-move-menu>.menu-scroll::-webkit-scrollbar-thumb:active,
-  :root:not([data-platform="android"]) .category-tabs::-webkit-scrollbar-thumb:active { background-color:var(--scroll-thumb-active) }
+  .category-tabs::-webkit-scrollbar-thumb:active { background-color:var(--scroll-thumb-active) }
 }
 .list-title-drag {
   display:block; width:fit-content; max-width:100%; min-height:var(--control-md); padding:var(--space-1) 0;
@@ -560,7 +539,7 @@ input.list-title-input[type="text"] {
 .list-head>.task-add-button {
   display:grid; grid-template-columns:var(--task-circle-size) 1fr; gap:var(--task-circle-gap);
   position:relative; isolation:isolate; width:auto; height:auto; min-height:var(--list-add-row-height); outline-offset:-2px;
-  border-radius:var(--board-surface-radius); text-align:start; white-space:nowrap;
+  border-radius:var(--radius-control); text-align:start; white-space:nowrap;
   font-family:var(--font); font-size:var(--task-title-size); line-height:var(--task-title-line-height); font-weight:400
 }
 .list-head>.task-add-button svg {
@@ -569,7 +548,7 @@ input.list-title-input[type="text"] {
 }
 .list-head:where(:has(.list-title-input))>:is(.task-add-button,[data-action="list.menu"]) { display:none }
 .list-head>[data-action="list.menu"] {
-  grid-area:1 / 3; z-index:1; border-radius:0; color:var(--quiet-icon); margin-inline-end:calc(-1 * var(--list-menu-overhang))
+  grid-area:1 / 3; z-index:1; border-radius:var(--radius-control); color:var(--quiet-icon); margin-inline-end:calc(-1 * var(--list-menu-overhang))
 }
 /* Category and list options hide until their bar or title row is hovered or focused while a mouse is in use. */
 :where(.menus-on-hover) :is(.category-title-trigger>.category-menu-button,.list-head>[data-action="list.menu"]) {
@@ -603,8 +582,8 @@ input.list-title-input[type="text"] {
 .control-tooltip.beside { padding:0 0 0 var(--space-3) }
 /* A tooltip is a small floating panel like the menus and toasts: the panel's colour inside the accent ring. */
 .control-tooltip>span {
-  display:block; padding:var(--space-1-5) var(--space-3); border-radius:var(--board-surface-radius);
-  background:var(--panel); color:var(--ink); box-shadow:var(--panel-shadow);
+  display:block; padding:var(--space-1-5) var(--space-3); border-radius:var(--radius-panel);
+  background:var(--panel-fill); color:var(--ink); box-shadow:var(--popover-shadow); backdrop-filter:var(--panel-backdrop-filter);
   font-size:var(--text-sm); line-height:1.4; overflow-wrap:anywhere;
   animation:fade-in var(--duration-fast) var(--ease)
 }

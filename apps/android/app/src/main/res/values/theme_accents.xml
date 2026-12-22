@@ -3,6 +3,7 @@
      gives them the shown Noticas theme's light or dark look and its highlight colour, the highlight in styles.css.
      A test keeps these in step with styles.css. -->
 <resources>
+    <!-- @generated:theme-accents:start -->
     <style name="ThemeOverlay.Noticas.CatppuccinLatte" parent="android:ThemeOverlay.Material.Light">
         <item name="android:colorAccent">#024EDC</item>
     </style>
@@ -12,6 +13,15 @@
     <style name="ThemeOverlay.Noticas.FlexokiLight" parent="android:ThemeOverlay.Material.Light">
         <item name="android:colorAccent">#205EA6</item>
     </style>
+    <style name="ThemeOverlay.Noticas.Lupine" parent="android:ThemeOverlay.Material.Light">
+        <item name="android:colorAccent">#164EE5</item>
+    </style>
+    <style name="ThemeOverlay.Noticas.White" parent="android:ThemeOverlay.Material.Light">
+        <item name="android:colorAccent">#616161</item>
+    </style>
+    <style name="ThemeOverlay.Noticas.MiriRosa" parent="android:ThemeOverlay.Material.Light">
+        <item name="android:colorAccent">#BA1459</item>
+    </style>
     <style name="ThemeOverlay.Noticas.TokyoNight" parent="android:ThemeOverlay.Material.Dark">
         <item name="android:colorAccent">#7AA2F7</item>
     </style>
@@ -20,12 +30,6 @@
     </style>
     <style name="ThemeOverlay.Noticas.Kanagawa" parent="android:ThemeOverlay.Material.Dark">
         <item name="android:colorAccent">#DCD7BA</item>
-    </style>
-    <style name="ThemeOverlay.Noticas.Lupine" parent="android:ThemeOverlay.Material.Light">
-        <item name="android:colorAccent">#164EE5</item>
-    </style>
-    <style name="ThemeOverlay.Noticas.White" parent="android:ThemeOverlay.Material.Light">
-        <item name="android:colorAccent">#616161</item>
     </style>
     <style name="ThemeOverlay.Noticas.AndurilBluechip" parent="android:ThemeOverlay.Material.Dark">
         <item name="android:colorAccent">#407DFF</item>
@@ -75,7 +79,5 @@
     <style name="ThemeOverlay.Noticas.Vantablack" parent="android:ThemeOverlay.Material.Dark">
         <item name="android:colorAccent">#8D8D8D</item>
     </style>
-    <style name="ThemeOverlay.Noticas.MiriRosa" parent="android:ThemeOverlay.Material.Light">
-        <item name="android:colorAccent">#BA1459</item>
-    </style>
+    <!-- @generated:theme-accents:end -->
 </resources>

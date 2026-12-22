@@ -4,14 +4,14 @@ import { playSound } from './sounds.js';
 
 // The colour themes are Omarchy's, plus Rosa Miri, which is Noticas's own. As in Omarchy, each is either light or
 // dark. The mode picks which of the two chosen themes shows: Auto follows the system.
+// @generated:theme-ids:start
 export const colorThemes = {
   light: ['catppuccin-latte', 'rose-pine', 'flexoki-light', 'lupine', 'white', 'miri-rosa'],
   dark: [
-    'tokyo-night', 'gruvbox', 'kanagawa', 'anduril-bluechip', 'catppuccin', 'ethereal', 'everforest', 'hackerman',
-    'jade-horse', 'last-horizon', 'lumon', 'matte-black', 'miasma', 'nord',
-    'retro-82', 'ristretto', 'solitude', 'starship', 'vantablack',
+    'tokyo-night', 'gruvbox', 'kanagawa', 'anduril-bluechip', 'catppuccin', 'ethereal', 'everforest', 'hackerman', 'jade-horse', 'last-horizon', 'lumon', 'matte-black', 'miasma', 'nord', 'retro-82', 'ristretto', 'solitude', 'starship', 'vantablack',
   ],
 };
+// @generated:theme-ids:end
 const keys = { mode: 'noticas.theme.v1', light: 'noticas.light-theme.v1', dark: 'noticas.dark-theme.v1' };
 const defaults = { mode: 'auto', light: 'catppuccin-latte', dark: 'tokyo-night' };
 let choice = { ...defaults };

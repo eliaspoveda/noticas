@@ -227,8 +227,9 @@ test('offline web bundle loads, adds/persists/completes a task, and opens Settin
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     };
 
-    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
-    await waitFor('Boolean(document.querySelector("#category-heading") && document.querySelector("#category-menu"))', 'desktop category header');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    await waitFor('window.innerWidth === 1280 && window.innerHeight === 900 && Boolean(document.querySelector("#category-heading") && document.querySelector("#category-menu"))', 'desktop category header');
+    await evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
     await evaluate(`document.querySelector('#category-menu').click()`);
     await waitFor('Boolean(document.querySelector(".popover-menu.category-options-menu"))', 'desktop kebab menu');
     const desktopKebabItems = await evaluate(`[...document.querySelectorAll('.popover-menu [role^="menuitem"]')].map(el => el.dataset.action)`);
@@ -327,7 +328,8 @@ test('offline web bundle loads, adds/persists/completes a task, and opens Settin
     await waitFor(`!document.querySelector('[data-task="${ids.taskId}"].task-editing')`, 'task inline edit closed');
 
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
-    await waitFor('Boolean(document.querySelector("#category-heading"))', 'mobile category header');
+    await waitFor('window.innerWidth === 390 && window.innerHeight === 844 && Boolean(document.querySelector("#category-heading"))', 'mobile category header');
+    await evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
     await evaluate(`document.querySelector('#category-menu').click()`);
     await waitFor('Boolean(document.querySelector(".popover-menu.category-options-menu"))', 'mobile category menu');
     const mobileKebabItems = await evaluate(`[...document.querySelectorAll('.popover-menu [role^="menuitem"]')].map(el => el.dataset.action)`);

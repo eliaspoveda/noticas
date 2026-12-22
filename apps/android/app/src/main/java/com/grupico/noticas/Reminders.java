@@ -416,9 +416,7 @@ final class Reminders {
         String date = item.optString("date");
         String time = item.optString("time");
         notification.addAction(new Notification.Action.Builder(null, "Done", action(context, ACTION_DONE, id, date, time)).build());
-        notification.addAction(new Notification.Action.Builder(null, "Snooze", action(context, ACTION_SNOOZE, id, date, time)).build());
-        notification.addAction(new Notification.Action.Builder(null, laterToday(LocalDateTime.now()) ? "Later today" : "Tomorrow",
-                action(context, ACTION_LATER, id, date, time)).build());
+        notification.addAction(new Notification.Action.Builder(null, "Snooze 15m", action(context, ACTION_SNOOZE, id, date, time)).build());
         notifications.notify(id, 1, notification.build());
         if (items(prefs(context)).length() > MAX_SCHEDULED) {
             schedule(context);

@@ -5209,9 +5209,9 @@ function turnItemKind(card, returnTo, { confirmed = false, before, after, quiet 
   if (kind === 'note' && !confirmed && subtasks) {
     confirmAction({
       id: 'turn-item-kind',
-      title: `${t.removeCheckbox}?`,
+      title: t.turnIntoNoteTitle,
       body: p.removeCheckboxBody(subtasks),
-      confirmLabel: t.removeCheckbox,
+      confirmLabel: t.turnIntoNote,
       danger: false,
       returnTo,
       onConfirm: () => turnItemKind(card, returnTo, { confirmed: true, before, after, quiet, morph }),
@@ -5250,9 +5250,9 @@ function turnItemsKind(itemIds, kind, returnTo, { confirmed = false } = {}) {
   if (kind === 'note' && !confirmed && detached.length) {
     confirmAction({
       id: 'turn-items-kind',
-      title: `${t.removeCheckboxes}?`,
+      title: t.turnIntoNotesTitle,
       body: p.removeCheckboxesBody(detached.length),
-      confirmLabel: t.removeCheckboxes,
+      confirmLabel: t.turnIntoNotes,
       danger: false,
       returnTo,
       onConfirm: () => turnItemsKind(itemIds, kind, returnTo, { confirmed: true }),

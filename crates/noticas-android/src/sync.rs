@@ -33,7 +33,8 @@ pub(crate) fn resolve_conflict(dir: &Path, store: &mut LocalStore, acc: Option<&
     };
     let device_ws = split_board(&store.workspace).0;
     let previous = store.workspace.clone();
-    if action.get("type").and_then(|v| v.as_str()) == Some("sync.resolve") {
+    let action_type = action.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    if action_type == "sync.resolve" {
         let choice = action.get("choice").and_then(|v| v.as_str()).unwrap_or("");
         if choice == "cloud" {
             let id = random_uuid();
@@ -59,6 +60,42 @@ pub(crate) fn resolve_conflict(dir: &Path, store: &mut LocalStore, acc: Option<&
             store.pending = true;
         } else {
             return err_json(CHANGED);
+        }
+    } else if action_type == "sync.resolveDiffs" {
+        let given = action.get("choices").and_then(|v| v.as_object()).cloned().unwrap_or_default();
+        let choices: HashMap<String, String> = given
+            .into_iter()
+            .filter_map(|(k, v)| v.as_str().map(|s| (k, s.to_string())))
+            .collect();
+        if !choices.is_empty() && choices.values().all(|v| v == "device") {
+            return resolve_conflict(dir, store, acc, &json!({ "type": "sync.resolve", "choice": "device" }), now);
+        }
+        if !choices.is_empty() && choices.values().all(|v| v == "cloud") {
+            return resolve_conflict(dir, store, acc, &json!({ "type": "sync.resolve", "choice": "cloud" }), now);
+        }
+        match crate::conflict::combine_by_choice(&device_ws, &c.workspace, &choices, now) {
+            MergeOutcome::Merged(mut merged) => {
+                let pending_id = random_uuid();
+                if !crate::recovery::keep_workspace(dir, &a.id, "device", &pending_id, &device_ws, now, Some("conflict-merge"))
+                    || !crate::recovery::keep_workspace(dir, &a.id, "cloud", &c.revision, &c.workspace, now, Some("conflict-merge"))
+                {
+                    return err_json("There is no space for the recovery copies. Download both versions and free some site storage before continuing.");
+                }
+                carry_shared_contents(&previous, &mut merged);
+                keep_choice(&store.workspace, &mut merged);
+                store.workspace = merged;
+                store.generation = store.generation.max(c.generation);
+                store.base = Some(SyncBase { revision: c.revision.clone(), workspace: c.workspace.clone() });
+                store.revision = Some(c.revision.clone());
+                store.pending = true;
+            }
+            MergeOutcome::Limit(l) => {
+                c.limit = Some(l);
+                c.account_id = a.id.clone();
+                let _ = crate::conflict::write(dir, &c);
+                return ok_board_response(dir, store, acc, "conflict");
+            }
+            _ => return err_json(CHANGED),
         }
     } else {
         let mut choices: HashMap<String, MergeChoice> = HashMap::new();

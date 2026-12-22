@@ -169,7 +169,8 @@
   --search-match-ink:var(--theme-yellow-text,#211600);
   /* Notices take a tint of their colour behind the main text. */
   --success-fill:color-mix(in srgb,var(--theme-green) 16%,var(--theme-background));
-  --warning:color-mix(in srgb,var(--theme-yellow) 20%,var(--theme-background));
+  --warning:var(--panel);
+  --warning-accent:var(--theme-yellow);
   --warning-ink:var(--theme-foreground);
   /* What is built from the roles above sits here with them, so it follows a theme scoped to an element too. */
   --panel-shadow:0 0 0 2px var(--accent);

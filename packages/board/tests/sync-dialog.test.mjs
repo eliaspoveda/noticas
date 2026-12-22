@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { workspaceDifferences } from '../src/sync-dialog.js';
+import { combineByChoice, workspaceUpdatedAt } from '../src/core.js';
 
 const task = (id, fields = {}) => ({ id, title: id, details: '', done: false, ...fields });
-const workspace = categories => ({ version: 1, selectedId: categories[0]?.id ?? '', trash: [], categories });
+const workspace = categories => ({ version: 1, selectedId: categories[0]?.id ?? '', haptics: true, trash: [], categories });
 
 test('reports tasks only on device, only in cloud, and edited on both sides', () => {
   const device = workspace([
@@ -26,18 +27,21 @@ test('reports tasks only on device, only in cloud, and edited on both sides', ()
   const diffs = workspaceDifferences(device, cloud);
   assert.equal(diffs.length, 3);
   assert.deepEqual(diffs[0], {
+    id: 'task:a',
     title: 'Buy oat milk',
     context: 'Personal › Today',
     device: 'Title: Buy oat milk\nCompleted',
     cloud: 'Title: Buy soy milk\nOpen',
   });
   assert.deepEqual(diffs[1], {
+    id: 'task:b',
     title: 'Local only',
     context: 'Personal › Today',
     device: 'Local only',
     cloud: 'Not in cloud',
   });
   assert.deepEqual(diffs[2], {
+    id: 'task:c',
     title: 'Cloud only',
     context: 'Personal › Today',
     device: 'Not on this device',
@@ -61,8 +65,8 @@ test('summarizes whole categories and lists only on one side without repeating t
 
   const diffs = workspaceDifferences(device, cloud);
   assert.deepEqual(diffs, [
-    { title: 'Work', context: 'Category', device: '1 list, 2 items', cloud: 'Not in cloud' },
-    { title: 'Shopping', context: 'Personal · List', device: 'Not on this device', cloud: '1 task' },
+    { id: 'cat:c2', title: 'Work', context: 'Category', device: '1 list, 2 items', cloud: 'Not in cloud' },
+    { id: 'list:l3', title: 'Shopping', context: 'Personal · List', device: 'Not on this device', cloud: '1 task' },
   ]);
 });
 
@@ -70,4 +74,32 @@ test('identical content reports no differences', () => {
   const one = workspace([{ id: 'c1', name: 'Personal', lists: [{ id: 'l1', name: 'Today', tasks: [task('a', { reminder: { date: '2027-01-10', time: '09:00', next: 123 } })] }] }]);
   const two = workspace([{ id: 'c1', name: 'Personal', lists: [{ id: 'l1', name: 'Today', tasks: [task('a', { reminder: { date: '2027-01-10', time: '09:00', next: 999 } })] }] }]);
   assert.deepEqual(workspaceDifferences(one, two), []);
+});
+
+test('combineByChoice applies mixed per-item selections cleanly', () => {
+  const device = workspace([
+    {
+      id: 'c1', name: 'Personal', lists: [
+        { id: 'l1', name: 'Today', tasks: [task('a', { title: 'Device title', done: true }), task('b', { title: 'Device only' })] },
+      ],
+    },
+  ]);
+  const cloud = workspace([
+    {
+      id: 'c1', name: 'Personal', lists: [
+        { id: 'l1', name: 'Today', tasks: [task('a', { title: 'Cloud title', done: false }), task('c', { title: 'Cloud only' })] },
+      ],
+    },
+  ]);
+
+  const choices = new Map([
+    ['task:a', 'cloud'],
+    ['task:b', 'device'],
+    ['task:c', 'cloud'],
+  ]);
+  const { workspace: combined } = combineByChoice(device, cloud, choices, 1_790_000_000_000);
+  assert.ok(combined);
+  const titles = combined.categories[0].lists[0].tasks.map(t => t.title);
+  assert.deepEqual(titles, ['Cloud title', 'Device only', 'Cloud only']);
+  assert.equal(workspaceUpdatedAt(combined), 1_790_000_000_000);
 });

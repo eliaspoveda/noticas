@@ -1507,7 +1507,7 @@ export function validateState(s) {
   const catOk = c => c && id(c.id) && name(c.name, CATEGORY_NAME_LIMIT) && (c.icon === undefined || isCategoryIcon(c.icon)) && stamp(c.archivedAt) && Array.isArray(c.lists) && c.lists.length <= MAX_LISTS_PER_CATEGORY && c.lists.every(listOk)
     && (c.sharedCategoryId === undefined ? c.lists.every(list => !inSharedCategory(list)) : sharedCategoryOk(c));
   if (!s || !Number.isInteger(s.version) || s.version < 1 || s.version > WORKSPACE_VERSION || !Array.isArray(s.categories) || workspaceCountError(s) || !s.categories.every(catOk)) return false;
-  if (typeof s.haptics !== 'boolean' || !Array.isArray(s.trash)) return false;
+  if (typeof s.haptics !== 'boolean' || !Array.isArray(s.trash) || !stamp(s.updatedAt)) return false;
   // The workspace's deletions and each shared list's are counted apart.
   const deletions = new Map();
   for (const t of s.trash) {
@@ -1521,6 +1521,29 @@ export function validateState(s) {
       || (t.children !== undefined && (!Array.isArray(t.children) || !t.children.every(child => taskOk(child, false) && child.parentId === t.entity.id))) : true) return false;
   }
   return s.selectedId === null || typeof s.selectedId === 'string';
+}
+
+/**
+ * When a workspace was last changed, in Unix ms: its own `updatedAt` when present, or the latest timestamp
+ * found on its items, categories, lists or trash as a fallback for older snapshots.
+ */
+export function workspaceUpdatedAt(workspace) {
+  if (Number.isSafeInteger(workspace?.updatedAt) && workspace.updatedAt > 0) return workspace.updatedAt;
+  let latest = 0;
+  const check = v => { if (Number.isSafeInteger(v) && v > latest) latest = v; };
+  for (const category of workspace?.categories ?? []) {
+    check(category.archivedAt);
+    for (const list of category.lists ?? []) {
+      check(list.archivedAt);
+      if (list.sharedId !== undefined) continue;
+      for (const task of list.tasks ?? []) {
+        check(task.edited);
+        check(task.created);
+      }
+    }
+  }
+  for (const entry of workspace?.trash ?? []) check(entry.deleted);
+  return latest || null;
 }
 
 /**

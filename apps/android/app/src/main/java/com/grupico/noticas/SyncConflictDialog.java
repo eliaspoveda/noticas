@@ -232,33 +232,54 @@ final class SyncConflictDialog {
         body.removeAllViews();
         actions.removeAllViews();
         JSONArray issues = c.optJSONArray("issues");
+        JSONArray diffs = c.optJSONArray("differences");
         boolean review = issues != null;
-        title.setText(review ? "Review changes" : "Choose a workspace");
+        boolean hasLimit = !c.isNull("limit") && !c.optString("limit").isEmpty();
+        int diffCount = diffs != null ? diffs.length() : 0;
+        boolean pickableDiffs = !review && !hasLimit && diffCount > 0 && diffCount <= MAX_DIFF_ITEMS;
+        boolean perItem = review || pickableDiffs;
+        title.setText(perItem ? "Review changes" : "Choose a workspace");
         String description;
         if (review) {
-            description = "Noticas can combine the other edits. Review these changes before syncing. Both original versions will be saved as recovery copies on this device for 30 days.";
+            description = "Pick which version to keep for each conflict. Everything else merges automatically.";
         } else if (c.optBoolean("older")) {
-            description = "The cloud has an older copy of your workspace than this device has already synced. This can happen after the server is restored from a backup. Usually you should keep this device’s copy. Noticas will keep the other version as a recovery copy on this device for 30 days.";
+            description = "The cloud has an older copy than this device has already synced (for example, after a server backup restore). Usually you should keep this device’s copy.";
+        } else if (pickableDiffs) {
+            description = "This device and the cloud couldn’t be merged automatically. Choose what to keep for each difference.";
         } else {
-            String lead = !c.isNull("limit") && !c.optString("limit").isEmpty() ? ""
+            String lead = hasLimit ? ""
                     : c.optBoolean("first") ? "This device and the cloud already have workspaces. "
                     : c.optBoolean("complex") ? "Some changes depend on each other and need to be kept together. "
                     : "This device and the cloud changed before Noticas could establish a shared version. ";
-            description = lead + "Choose which workspace to sync. Noticas will keep the other version as a recovery copy on this device for 30 days.";
+            description = lead + "Choose which workspace to keep.";
         }
         text(body, description, 13, p.muted, 0);
 
+        summaryStrip(
+                c.optString("deviceCount"), c.isNull("deviceUpdatedAt") ? 0L : c.optLong("deviceUpdatedAt", 0L),
+                c.optString("cloudCount"), c.isNull("cloudUpdatedAt") ? 0L : c.optLong("cloudUpdatedAt", 0L)
+        );
+
         List<Choice> choices = new ArrayList<>();
+        if (perItem) {
+            pickAllBar(choices);
+        }
         if (review) {
             for (int i = 0; i < issues.length(); i++) {
                 JSONObject issue = issues.optJSONObject(i);
                 if (issue != null) choices.add(change(issue));
             }
+        } else if (pickableDiffs) {
+            TextView heading = text(body, "Differences (" + diffCount + ")", 12, p.muted, 6);
+            heading.setTypeface(fonts.semiBold);
+            for (int i = 0; i < diffCount; i++) {
+                JSONObject d = diffs.optJSONObject(i);
+                if (d != null) choices.add(diffChoice(d));
+            }
         } else {
-            differences(c.optJSONArray("differences"));
+            differences(diffs);
         }
-        copyRow("This device", c.optString("deviceCount"), "Export device copy", "conflict:device");
-        copyRow("Cloud", c.optString("cloudCount"), "Export cloud copy", "conflict:cloud");
+        backupSection();
         error = text(body, "", 13, p.danger, 8);
         error.setVisibility(View.GONE);
 
@@ -267,17 +288,144 @@ final class SyncConflictDialog {
         cancel.setBackground(UiStyle.sharpBox(0, 0, 0));
         List<Button> buttons = new ArrayList<>();
         buttons.add(cancel);
-        if (review) {
+        if (perItem) {
             Button apply = new Button(ctx);
             apply.setText("Apply changes");
             UiStyle.stylePrimaryButton(apply, ctx, p, fonts);
-            apply.setOnClickListener(v -> apply(choices));
+            apply.setOnClickListener(v -> apply(choices, review));
             buttons.add(apply);
         } else {
             buttons.add(secondary("Use this device", v -> resolve("device")));
             buttons.add(secondary("Use cloud workspace", v -> resolve("cloud")));
         }
         flow(buttons);
+    }
+
+    private String formatDate(long ms) {
+        if (ms <= 0L) return "";
+        java.util.Calendar now = java.util.Calendar.getInstance();
+        java.util.Calendar then = java.util.Calendar.getInstance();
+        then.setTimeInMillis(ms);
+        String pattern = now.get(java.util.Calendar.YEAR) == then.get(java.util.Calendar.YEAR)
+                ? "MMM d, HH:mm" : "MMM d, yyyy, HH:mm";
+        return new java.text.SimpleDateFormat(pattern, java.util.Locale.getDefault()).format(then.getTime());
+    }
+
+    private void summaryStrip(String deviceCount, long deviceUpdatedAt, String cloudCount, long cloudUpdatedAt) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        String[][] sides = {
+                {"This device", formatDate(deviceUpdatedAt), deviceCount},
+                {"Cloud", formatDate(cloudUpdatedAt), cloudCount},
+        };
+        for (int i = 0; i < 2; i++) {
+            LinearLayout card = new LinearLayout(ctx);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(10), dp(8), dp(10), dp(8));
+            card.setBackground(UiStyle.sharpBox(p.card, p.line, dp(1)));
+            TextView heading = text(card, sides[i][0], 12, p.foreground, 0);
+            heading.setTypeface(fonts.bold);
+            if (!sides[i][1].isEmpty()) {
+                TextView dt = text(card, sides[i][1], 11, p.foreground, 2);
+                dt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            }
+            TextView cnt = text(card, sides[i][2], 11, p.muted, 2);
+            cnt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (i == 1) lp.leftMargin = dp(8);
+            row.addView(card, lp);
+        }
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = dp(10);
+        rlp.bottomMargin = dp(6);
+        body.addView(row, rlp);
+    }
+
+    private void pickAllBar(List<Choice> choices) {
+        LinearLayout bar = new LinearLayout(ctx);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        TextView label = new TextView(ctx);
+        label.setText("Keep all from:");
+        label.setTypeface(fonts.regular);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        label.setTextColor(p.muted);
+        bar.addView(label);
+        String[][] btns = {{"This device", "device"}, {"Cloud", "cloud"}};
+        for (String[] b : btns) {
+            TextView pill = new TextView(ctx);
+            pill.setText(b[0]);
+            pill.setTypeface(fonts.semiBold);
+            pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            pill.setTextColor(p.foreground);
+            pill.setPadding(dp(10), dp(6), dp(10), dp(6));
+            pill.setBackground(UiStyle.sharpBox(0, p.line, dp(1)));
+            final boolean isDevice = "device".equals(b[1]);
+            pill.setOnClickListener(v -> {
+                for (Choice ch : choices) {
+                    (isDevice ? ch.device : ch.cloud).setChecked(true);
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.leftMargin = dp(8);
+            bar.addView(pill, lp);
+        }
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = dp(4);
+        blp.bottomMargin = dp(4);
+        body.addView(bar, blp);
+    }
+
+    private Choice diffChoice(JSONObject d) {
+        JSONObject issue = new JSONObject();
+        try {
+            issue.put("id", d.optString("id"))
+                    .put("title", d.optString("title"))
+                    .put("field", d.optString("context"))
+                    .put("device", d.optString("device"))
+                    .put("cloud", d.optString("cloud"));
+        } catch (JSONException ignored) { }
+        return change(issue, "This device", "Cloud", null, false, "");
+    }
+
+    private void backupSection() {
+        LinearLayout wrap = new LinearLayout(ctx);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(0, dp(10), 0, dp(4));
+        TextView toggle = new TextView(ctx);
+        toggle.setText("▸ Backup & recovery copies");
+        toggle.setTypeface(fonts.regular);
+        toggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        toggle.setTextColor(p.muted);
+        toggle.setPadding(0, dp(4), 0, dp(4));
+        wrap.addView(toggle);
+        LinearLayout content = new LinearLayout(ctx);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setVisibility(View.GONE);
+        text(content, "Original versions are saved as recovery copies on this device for 30 days.", 12, p.muted, 4);
+        LinearLayout links = new LinearLayout(ctx);
+        links.setOrientation(LinearLayout.HORIZONTAL);
+        String[][] exports = {{"Export device copy", "conflict:device"}, {"Export cloud copy", "conflict:cloud"}};
+        for (int i = 0; i < exports.length; i++) {
+            TextView link = new TextView(ctx);
+            link.setText(exports[i][0]);
+            link.setTypeface(fonts.regular);
+            link.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            link.setTextColor(p.foreground);
+            link.setPaintFlags(link.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
+            link.setPadding(0, dp(8), dp(16), dp(8));
+            final String fmt = exports[i][1];
+            link.setOnClickListener(v -> host.requestExportBackup(fmt));
+            links.addView(link);
+        }
+        content.addView(links);
+        wrap.addView(content);
+        toggle.setOnClickListener(v -> {
+            boolean show = content.getVisibility() != View.VISIBLE;
+            content.setVisibility(show ? View.VISIBLE : View.GONE);
+            toggle.setText((show ? "▾ " : "▸ ") + "Backup & recovery copies");
+        });
+        body.addView(wrap);
     }
 
     // .dialog-actions: flex-wrap, to the end, 8px apart; a button that doesn't fit starts the next row.
@@ -390,8 +538,10 @@ final class SyncConflictDialog {
             rb.setOnCheckedChangeListener((b, on) -> {
                 if (!on) return;
                 for (RadioButton other : group) if (other != b) other.setChecked(false);
+                int tint = androidx.core.graphics.ColorUtils.setAlphaComponent(p.accent, 22);
                 for (int i = 0; i < 2; i++) {
-                    boxes[i].setBackground(UiStyle.sharpBox(0, group.get(i).isChecked() ? p.foreground : p.line, dp(1)));
+                    boolean checked = group.get(i).isChecked();
+                    boxes[i].setBackground(UiStyle.sharpBox(checked ? tint : 0, checked ? p.accentText : p.line, dp(1)));
                 }
                 if (choice.text != null) {
                     boolean writing = b == choice.combine;
@@ -453,43 +603,13 @@ final class SyncConflictDialog {
         }
     }
 
-    // .sync-copy: which copy, how much it holds, and a way to save it as a file.
-    private void copyRow(String name, String count, String label, String format) {
-        LinearLayout row = new LinearLayout(ctx);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(10), 0, dp(10));
-        row.setBackground(underline());
-        LinearLayout words = new LinearLayout(ctx);
-        words.setOrientation(LinearLayout.VERTICAL);
-        TextView n = text(words, name, 13, p.foreground, 0);
-        n.setTypeface(fonts.bold);
-        TextView c = text(words, count, 13, p.muted, 4);
-        c.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13 * 5f / 6f);
-        row.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView export = new TextView(ctx);
-        export.setText(label);
-        export.setTypeface(fonts.regular);
-        export.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        export.setTextColor(p.foreground);
-        export.setGravity(Gravity.CENTER);
-        export.setPaintFlags(export.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
-        export.setMinHeight(dp(40));
-        export.setPadding(dp(4), 0, dp(4), 0);
-        export.setOnClickListener(v -> host.requestExportBackup(format));
-        row.addView(export);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(8);
-        body.addView(row, lp);
-    }
-
     private void resolve(String side) {
         try {
             run(new JSONObject().put("type", "sync.resolve").put("choice", side));
         } catch (JSONException ignored) { }
     }
 
-    private void apply(List<Choice> choices) {
+    private void apply(List<Choice> choices, boolean review) {
         JSONObject picked = new JSONObject();
         try {
             for (Choice c : choices) {
@@ -502,7 +622,7 @@ final class SyncConflictDialog {
                     return;
                 }
             }
-            run(new JSONObject().put("type", "sync.resolveMerge").put("choices", picked));
+            run(new JSONObject().put("type", review ? "sync.resolveMerge" : "sync.resolveDiffs").put("choices", picked));
         } catch (JSONException ignored) { }
     }
 

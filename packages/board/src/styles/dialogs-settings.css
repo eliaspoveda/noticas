@@ -463,7 +463,9 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
   outline:1px solid var(--panel-line); outline-offset:-1px; font-size:var(--text-sm); line-height:1.4
 }
 .banner:not([hidden]) { display:flex }
-.banner-warning { background:var(--warning); color:var(--warning-ink) }
+.banner-warning { background:var(--warning); color:var(--warning-ink); border-inline-start:3px solid var(--warning-accent) }
+.banner-warning .banner-action { border-color:var(--accent-text); background:var(--accent-tint); color:var(--accent-text) }
+.banner-warning .banner-action:hover { background:var(--accent-tint-strong) }
 .banner-question { padding-inline:var(--space-4) var(--space-3) }
 .banner-raised { outline:none; background:var(--panel); box-shadow:var(--panel-shadow); font-size:var(--text-md) }
 #board-notices:has(>.banner-wide:not([hidden])) { --notice-width:900px }
@@ -488,7 +490,7 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
 .banner>.banner-action { flex-shrink:0; margin-block:var(--space-1-5) }
 :is(.banner,.storage-warning) button[hidden] { display:none }
 /* Up to date or offline, the sync notice steps back from the warning colours. */
-#sync-notice:is([data-mode="offline"],[data-mode="synced"]) { background:var(--hover); color:var(--muted) }
+#sync-notice:is([data-mode="offline"],[data-mode="synced"]) { background:var(--hover); color:var(--muted); border-inline-start:0 }
 /* An invite to a shared list floats on its own at the top of the board, so it is not missed among the lists or behind
    another notice. */
 #share-invite:not([hidden]) {
@@ -762,9 +764,9 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   }
   .banner:not([hidden]) { display:grid }
   .banner:not(:has(>.icon-button)):not([hidden]) { padding-inline-end:var(--space-4) }
-  .banner>span { grid-column:1 / -1; padding-block:var(--space-3) }
+  .banner>span { grid-column:1 / -1; padding-block:var(--space-2-5) }
   .banner:has(>.icon-button)>span { grid-column:1 }
-  .banner>.banner-action { grid-column:1; justify-self:start; min-height:var(--control-md); margin-block:0 var(--space-4) }
+  .banner>.banner-action { grid-column:1; justify-self:start; min-height:var(--control-md); margin-block:0 var(--space-3) }
   .banner>.icon-button { grid-column:2; grid-row:1; align-self:start; width:var(--control-xl); height:var(--control-xl) }
   /* A question's two answers sit side by side. */
   .banner-question { grid-template-columns:auto auto 1fr; column-gap:var(--space-3) }

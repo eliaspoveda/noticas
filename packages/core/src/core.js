@@ -1,4 +1,5 @@
 export * from './model.js';
+export { workspaceDifferences, combineByChoice } from './workspace-merge.js';
 export * from './storage.js';
 export * from './trusted-time.js';
 export * from './sync.js';

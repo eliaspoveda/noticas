@@ -1806,16 +1806,13 @@ public final class MainActivity extends Activity
             } else {
                 bindNotice("error", null, null, syncError, null, new String[0], new Runnable[0], null);
             }
-            // #sync-notice asking for attention: .banner-warning, as the review notice below.
-            noticeBanner.setBackground(UiStyle.sharpBox(
-                    androidx.core.graphics.ColorUtils.blendARGB(palette.background, palette.yellow, .2f), palette.selection, UiStyle.dp(this, 1)));
+            // #sync-notice asking for attention: .banner-warning, surface card with a crisp yellow left bar.
+            styleWarningNotice();
         } else if (BuildConfig.AUTHENTICATED && signedIn && "conflict".equals(syncStatus) && syncConflict != null) {
             bindNotice("conflict", null, null, syncConflict.optBoolean("older")
                             ? "The cloud has an older copy of your workspace." : "Edits from another device need review.", null,
                     new String[]{"Review changes"}, new Runnable[]{() -> SyncConflictDialog.show(this, this)}, null);
-            // .banner-warning: --warning, 20% yellow over the background, with the ink as it is.
-            noticeBanner.setBackground(UiStyle.sharpBox(
-                    androidx.core.graphics.ColorUtils.blendARGB(palette.background, palette.yellow, .2f), palette.selection, UiStyle.dp(this, 1)));
+            styleWarningNotice();
         } else if (BuildConfig.AUTHENTICATED && signedIn && hasPendingSync && !offlineNoticeDismissed && "offline".equals(syncStatus)) {
             // Only while something here is waiting to be sent, as on the web: with nothing to save there is nothing to say.
             bindNotice("offline", null, null, "Saved on this device. Changes will sync when you reconnect.", null,
@@ -1879,6 +1876,33 @@ public final class MainActivity extends Activity
             }
         } else {
             hideNotice();
+        }
+    }
+
+    private void styleWarningNotice() {
+        android.graphics.drawable.Drawable base = UiStyle.sharpBox(palette.card, palette.selection, UiStyle.dp(this, 1));
+        android.graphics.drawable.ColorDrawable bar = new android.graphics.drawable.ColorDrawable(palette.yellow);
+        android.graphics.drawable.LayerDrawable bg = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{base, bar});
+        bg.setLayerGravity(1, Gravity.START | Gravity.FILL_VERTICAL);
+        bg.setLayerWidth(1, UiStyle.dp(this, 3));
+        noticeBanner.setBackground(bg);
+        int fill = androidx.core.graphics.ColorUtils.setAlphaComponent(palette.accent, 22);
+        for (int i = 0; i < noticeBanner.getChildCount(); i++) {
+            View child = noticeBanner.getChildAt(i);
+            if (!(child instanceof LinearLayout)) continue;
+            LinearLayout col = (LinearLayout) child;
+            for (int j = 0; j < col.getChildCount(); j++) {
+                View row = col.getChildAt(j);
+                if (!(row instanceof LinearLayout) || row.getTag() == null) continue;
+                LinearLayout actionRow = (LinearLayout) row;
+                for (int k = 0; k < actionRow.getChildCount(); k++) {
+                    View btn = actionRow.getChildAt(k);
+                    if (btn instanceof TextView) {
+                        ((TextView) btn).setTextColor(palette.accentText);
+                        btn.setBackground(UiStyle.sharpBox(fill, palette.accentText, UiStyle.dp(this, 1)));
+                    }
+                }
+            }
         }
     }
 
@@ -1951,7 +1975,7 @@ public final class MainActivity extends Activity
         column.setOrientation(LinearLayout.VERTICAL);
         LinearLayout words = new LinearLayout(this);
         words.setOrientation(LinearLayout.VERTICAL);
-        words.setPadding(0, UiStyle.dp(this, 12), 0, UiStyle.dp(this, 12));
+        words.setPadding(0, UiStyle.dp(this, 10), 0, UiStyle.dp(this, actions.length > 0 ? 8 : 10));
         if (title != null) {
             TextView tv = new TextView(this);
             tv.setText(title);
@@ -1986,6 +2010,7 @@ public final class MainActivity extends Activity
         column.addView(words);
         if (actions.length > 0) {
             LinearLayout row = new LinearLayout(this);
+            row.setTag("notice-actions");
             row.setOrientation(LinearLayout.HORIZONTAL);
             for (int i = 0; i < actions.length; i++) {
                 TextView b = new TextView(this);
@@ -2008,7 +2033,7 @@ public final class MainActivity extends Activity
             }
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rlp.bottomMargin = UiStyle.dp(this, 16);
+            rlp.bottomMargin = UiStyle.dp(this, 12);
             column.addView(row, rlp);
         }
         noticeBanner.addView(column, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -3942,9 +3967,10 @@ public final class MainActivity extends Activity
             turn.run();
             return;
         }
-        String body = "Its " + subtasks + (subtasks == 1 ? " subtask becomes an ordinary task" : " subtasks become ordinary tasks")
-                + ". Undo puts it back as it was.";
-        UiStyle.showConfirmDialog(this, palette, fonts, "Remove checkbox?", body, "Cancel", "Remove checkbox", false, turn);
+        String body = "Notes can’t have subtasks, so its " + subtasks
+                + (subtasks == 1 ? " subtask will become a separate task" : " subtasks will become separate tasks")
+                + " in this list. You can undo this.";
+        UiStyle.showConfirmDialog(this, palette, fonts, "Turn into a note?", body, "Cancel", "Turn into note", false, turn);
     }
 
     private int subtaskCount(String taskId) {

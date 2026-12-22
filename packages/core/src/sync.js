@@ -1,7 +1,7 @@
 import { assertWorkspaceLimits, emptyState, initialState, validateState } from './model.js';
 import { save, normalizeWorkspace, serializeBackup, STORAGE_CONFLICT, workspaceStorageKey } from './storage.js';
 import { MAX_WORKSPACE_BYTES, NEWER_WORKSPACE_ERROR, NewerWorkspaceError, WORKSPACE_SIZE_ERROR, WorkspaceLimitError, workspaceSizeError } from './workspace-backup.js';
-import { mergeWorkspace } from './workspace-merge.js';
+import { mergeWorkspace, combineByChoice } from './workspace-merge.js';
 import { deviceKey, encryptWorkspace, decryptWorkspaceSnapshot, MAX_WORKSPACE_GENERATION } from './workspace-crypto.js';
 
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
@@ -20,7 +20,7 @@ const describeError = error => error instanceof Error ? `${error.name}: ${error.
 // each device's own.
 const ordered = (_, value) => value && typeof value === 'object' && !Array.isArray(value)
   ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value;
-const sameContents = (a, b) => JSON.stringify({ ...a, selectedId: null }, ordered) === JSON.stringify({ ...b, selectedId: null }, ordered);
+const sameContents = (a, b) => JSON.stringify({ ...a, selectedId: null, updatedAt: null }, ordered) === JSON.stringify({ ...b, selectedId: null, updatedAt: null }, ordered);
 
 function parseRecord(raw) {
   if (raw.length > MAX_SYNC_RECORD_LENGTH) throw workspaceSizeError();
@@ -203,11 +203,12 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     const pending = preferenceOnly ? record.pending : crypto.randomUUID();
     const base = !preferenceOnly && record.revision && !record.pending
       ? { revision: record.revision, workspace: record.workspace } : record.base;
-    const next = { ...record, workspace, pending, base };
+    const updatedAt = preferenceOnly ? record.updatedAt : Date.now();
+    const next = { ...record, workspace, pending, base, ...(updatedAt ? { updatedAt } : {}) };
     if (record.revision !== null || !record.startedBlank) delete next.startedBlank;
     if (!commit(next, { validated: true })) return false;
     if (!preferenceOnly) {
-      if (conflict && !reviewCloud(conflict.workspace, conflict.revision, conflict.generation)) return true;
+      if (conflict && !reviewCloud(conflict.workspace, conflict.revision, conflict.generation, conflict.updatedAt)) return true;
       conflict = null;
       // The edit is kept here; the notice about updating stays up rather than blinking away until the next check.
       if (newerCloud) needsUpdate();
@@ -357,7 +358,8 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
   async function upload(started = epoch) {
     const { workspace, revision, pending } = record;
     const generation = (record.generation ?? 0) + 1;
-    const ciphertext = await encryptWorkspace(key, owner, pending, workspace, generation);
+    const payload = record.updatedAt ? { ...workspace, updatedAt: record.updatedAt } : workspace;
+    const ciphertext = await encryptWorkspace(key, owner, pending, payload, generation);
     if (!active(started)) return;
     // Remember the attempted revision so a lost response can be acknowledged on the next pull.
     if (!commit({ ...record, sent: pending })) return;
@@ -389,8 +391,8 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
   }
 
   // A merged result is uploaded later with a higher generation. Choosing an older cloud copy lowers it.
-  /** @param {any} workspace @param {string} revision @param {number} generation @param {any} [merged] @param {(() => void) | null} [onMerged] */
-  function apply(workspace, revision, generation, merged = undefined, onMerged = null) {
+  /** @param {any} workspace @param {string} revision @param {number} generation @param {any} [merged] @param {(() => void) | null} [onMerged] @param {number | null} [updatedAt] */
+  function apply(workspace, revision, generation, merged = undefined, onMerged = null, updatedAt = null) {
     const selectedId = record.workspace.selectedId;
     const base = merged ? { revision, workspace } : undefined;
     const pending = merged ? crypto.randomUUID() : null;
@@ -400,7 +402,8 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
       try { assertWorkspaceLimits(preferred); workspace = preferred; }
       catch (error) { if (!(error instanceof WorkspaceLimitError)) throw error; }
     }
-    if (!commit({ workspace, revision, generation, pending, sent: null, base, keyVerified: true })) return false;
+    const nextUpdatedAt = merged ? Date.now() : (updatedAt ?? record.updatedAt);
+    if (!commit({ workspace, revision, generation, pending, sent: null, base, keyVerified: true, ...(nextUpdatedAt ? { updatedAt: nextUpdatedAt } : {}) })) return false;
     conflict = null;
     onMerged?.();
     applyWorkspace(workspace);
@@ -435,7 +438,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
   // A cloud workspace that began as something else merges too: it then reads as having removed the starter lists.
   const mergeBase = () => record.base?.workspace ?? (record.revision === null ? (record.startedBlank ? emptyState() : initialState(owner)) : null);
 
-  function reviewCloud(workspace, revision, generation) {
+  function reviewCloud(workspace, revision, generation, updatedAt = null) {
     // A snapshot older than one this device has seen must not be merged: newer tasks would look deleted.
     const older = generation < record.generation;
     // An upload that was sent and never answered may or may not be under the cloud's copy, and nothing tells which.
@@ -447,7 +450,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     const merge = canMerge ? combine(base, record.workspace, workspace) : {};
     if (merge.workspace) return { workspace: merge.workspace, applyMerged: merge.applyMerged };
     conflict = {
-      workspace, revision, generation, older, pending: record.pending, first: record.revision === null,
+      workspace, revision, generation, updatedAt, older, pending: record.pending, first: record.revision === null,
       issues: merge.issues, choices: new Map(), limit: merge.limit, complex: Boolean(canMerge && !merge.issues && !merge.limit),
     };
     setStatus(attention, 'conflict', mergeLimitDetail(merge.limit));
@@ -544,14 +547,14 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
         if (!record.pending && !canApply()) return;
         const snapshot = await openCloud(cloud, started);
         if (!snapshot || !active(started)) return;
-        const { workspace, generation } = snapshot;
+        const { workspace, generation, updatedAt } = snapshot;
         if (record.pending || generation < record.generation) {
-          const merged = reviewCloud(workspace, cloud, generation);
+          const merged = reviewCloud(workspace, cloud, generation, updatedAt);
           // A merge that comes out as the cloud's workspace leaves nothing to upload.
           if (merged?.workspace && canApply()) {
-            apply(workspace, cloud, generation, sameContents(merged.workspace, workspace) ? undefined : merged.workspace, merged.applyMerged);
+            apply(workspace, cloud, generation, sameContents(merged.workspace, workspace) ? undefined : merged.workspace, merged.applyMerged, updatedAt);
           }
-        } else if (canApply()) apply(workspace, cloud, generation);
+        } else if (canApply()) apply(workspace, cloud, generation, undefined, null, updatedAt);
       }
     } catch (error) {
       if (!stopped && started === epoch) report(error);
@@ -579,7 +582,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
       throw new Error('There is no space for the recovery copy. Download the backups below and free some site storage before continuing.');
     }
     if (choice === 'cloud') {
-      if (!apply(conflict.workspace, conflict.revision, conflict.generation)) return false;
+      if (!apply(conflict.workspace, conflict.revision, conflict.generation, undefined, null, conflict.updatedAt)) return false;
     } else {
       const { revision, workspace } = conflict;
       // The upload must be newer than both copies, or devices that saw the cloud's would take it for a restored backup.
@@ -612,6 +615,29 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     return apply(conflict.workspace, conflict.revision, Math.max(record.generation, conflict.generation), merge.workspace, merge.applyMerged);
   }
 
+  function resolveDiffs(choices, expected) {
+    if (!conflict || conflict.issues || conflict !== expected || conflict.pending !== record.pending || blocked || !current()) return false;
+    const values = [...choices.values()];
+    if (values.length && values.every(v => v === 'device')) return resolve('device', expected);
+    if (values.length && values.every(v => v === 'cloud')) return resolve('cloud', expected);
+    const merged = combineByChoice(record.workspace, conflict.workspace, choices);
+    if (!merged.workspace) {
+      if (merged.limit) {
+        conflict = { ...conflict, limit: merged.limit };
+        setStatus(attention, 'conflict', mergeLimitDetail(merged.limit));
+        return 'review';
+      }
+      return false;
+    }
+    try {
+      archive('device', record.pending ?? record.revision ?? crypto.randomUUID(), record.workspace, 'conflict-merge');
+      archive('cloud', conflict.revision, conflict.workspace, 'conflict-merge');
+    } catch {
+      throw new Error('There is no space for the recovery copies. Download both versions and free some site storage before continuing.');
+    }
+    return apply(conflict.workspace, conflict.revision, Math.max(record.generation, conflict.generation), merged.workspace);
+  }
+
   function recoveries() {
     const now = Date.now();
     pruneExpiredRecoveries(now);
@@ -638,11 +664,12 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     // upload, and nothing newer waits to be taken in, as one does while the app can't apply it.
     get inStep() { return reached && !record.pending && !readOnly && Boolean(record.revision) && cloud === record.revision; },
     get lastCheckedAt() { return lastCheckedAt; },
+    get updatedAt() { return record.updatedAt ?? null; },
     get status() { return status; },
     get error() { return error; },
     get readOnly() { return readOnly; },
     get conflict() { return conflict; },
-    storageKey, saveWorkspace, resolve, resolveMerge, recoveries, refresh, wake, stale, adopt,
+    storageKey, saveWorkspace, resolve, resolveMerge, resolveDiffs, recoveries, refresh, wake, stale, adopt,
     removeRecovery(id) { if (id.startsWith(recoveryPrefix)) storage.removeItem(id); },
     /**
      * Keeps a copy of a shared list among this device's recovery copies, as a workspace that holds only that list.

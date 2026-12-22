@@ -1614,6 +1614,11 @@ pub fn merge_workspace(
             extra.remove(k);
         }
     }
+    let dev_upd = device.extra.get("updatedAt").and_then(|v| v.as_i64()).filter(|&t| t > 0);
+    let cld_upd = cloud.extra.get("updatedAt").and_then(|v| v.as_i64()).filter(|&t| t > 0);
+    if let Some(latest) = dev_upd.into_iter().chain(cld_upd).max() {
+        extra.insert("updatedAt".into(), Value::Number(latest.into()));
+    }
 
     let mut workspace = Workspace {
         version: device.version,

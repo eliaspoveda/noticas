@@ -934,7 +934,7 @@ pub(crate) fn transition_impl(storage_dir: &str, action_json: &str, now_ms: i64)
     // What can't be made again on top of a sync's result waits for it.
     let _gate = matches!(
         kind_of.as_str(),
-        "sync.resolve" | "sync.resolveMerge" | "recovery.restore" | "recovery.remove" | "recovery.add"
+        "sync.resolve" | "sync.resolveMerge" | "sync.resolveDiffs" | "recovery.restore" | "recovery.remove" | "recovery.add"
     )
     .then(|| hold(&runtime().long_gate));
     let _store = hold(&runtime().store_lock);
@@ -1014,7 +1014,7 @@ fn transition_action_locked(dir: &Path, action: &mut Value, kind_of: &str, now_m
 
     let now = trusted_stamp(if now_ms > 0 { now_ms } else { now_unix_ms() });
     let kind = action.get("type").and_then(|v| v.as_str()).unwrap_or("");
-    if kind == "sync.resolve" || kind == "sync.resolveMerge" {
+    if kind == "sync.resolve" || kind == "sync.resolveMerge" || kind == "sync.resolveDiffs" {
         return resolve_conflict(dir, &mut store, acc.as_ref(), action, now);
     }
     if kind == "recovery.restore" {
@@ -1133,6 +1133,8 @@ fn transition_action_locked(dir: &Path, action: &mut Value, kind_of: &str, now_m
     if action_may_add_or_move_images(kind) {
         crate::images::note_change(dir, &store.workspace, &next_ws);
     }
+    let mut next_ws = next_ws;
+    next_ws.extra.insert("updatedAt".into(), Value::Number(now.into()));
     store.workspace = next_ws;
     store.pending = true;
     let saved = match write_local_store_owned(dir, store, true) {

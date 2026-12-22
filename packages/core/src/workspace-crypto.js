@@ -55,7 +55,10 @@ export async function decryptWorkspaceSnapshot(key, owner, { revision, ciphertex
   // checks then comes from a later one, as when a limit was raised without a new format version: it is reported as
   // newer, so the device asks for an update and leaves it alone, rather than taking the key for the wrong one.
   try {
-    return { workspace: parseBackup(decoder.decode(plaintext)), generation };
+    const workspace = parseBackup(decoder.decode(plaintext));
+    const updatedAt = Number.isSafeInteger(workspace?.updatedAt) && workspace.updatedAt > 0 ? workspace.updatedAt : null;
+    if (workspace && 'updatedAt' in workspace) delete workspace.updatedAt;
+    return updatedAt !== null ? { workspace, generation, updatedAt } : { workspace, generation };
   } catch (error) {
     if (error instanceof WorkspaceLimitError) throw error;
     throw new NewerWorkspaceError();

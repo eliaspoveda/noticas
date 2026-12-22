@@ -1,4 +1,4 @@
-import { fitItems, fitWorkspaceLimits, itemName, stampVersion, TRASH_LIMIT, trashExpired, validateState } from './model.js';
+import { fitItems, fitWorkspaceLimits, itemName, stampVersion, taskCount, TRASH_LIMIT, trashExpired, validateState } from './model.js';
 import { nextReminder } from './reminders.js';
 import { trustedStamp } from './trusted-time.js';
 import { WorkspaceLimitError } from './workspace-backup.js';
@@ -537,13 +537,14 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
     const categoryId = records.get(entry.listId)?.parent ?? trash.get(entry.listId)?.categoryId;
     return categoryId ? { ...entry, categoryId } : entry;
   });
-  const knownTopKeys = new Set(['version', 'categories', 'selectedId', 'trash', 'haptics']);
+  const knownTopKeys = new Set(['version', 'categories', 'selectedId', 'trash', 'haptics', 'updatedAt']);
   const extraTop = {};
   for (const key of new Set([...Object.keys(device), ...Object.keys(cloud)])) {
     if (knownTopKeys.has(key)) continue;
     const mergedExtra = settle(base?.[key], device[key], cloud[key]);
     if (mergedExtra !== undefined) extraTop[key] = mergedExtra;
   }
+  const mergedUpdatedAt = Math.max(device.updatedAt ?? 0, cloud.updatedAt ?? 0) || undefined;
   const workspace = {
     ...extraTop,
     version: device.version,
@@ -551,6 +552,7 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
     selectedId: records.has(device.selectedId) ? device.selectedId : categories[0]?.id ?? null,
     trash: positionUndoEntries(undoEntries, mergedOrders, original, trashMaps[1], trashMaps[2]),
     haptics,
+    ...(mergedUpdatedAt !== undefined ? { updatedAt: mergedUpdatedAt } : {}),
   };
   try { fitWorkspaceLimits(workspace, now); }
   catch (error) {
@@ -559,4 +561,279 @@ export function mergeWorkspace(base, device, cloud, choices = new Map(), now = t
   }
   stampVersion(workspace);
   return validateState(workspace) ? { workspace } : {};
+}
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const imageIds = images => (images ?? []).map(image => image.id);
+
+function describeCategoryForDiff(category) {
+  const lists = category.lists.length;
+  if (!lists) return 'Empty category';
+  const tasks = taskCount(category);
+  return `${plural(lists, 'list', 'lists')}, ${plural(tasks, 'item', 'items')}`;
+}
+
+function describeListForDiff(list) {
+  if (list.sharedId !== undefined) return 'Shared list';
+  const notes = list.tasks.filter(item => item.kind === 'note').length;
+  const tasks = list.tasks.length - notes;
+  if (!tasks && !notes) return 'Empty list';
+  return [tasks && plural(tasks, 'task', 'tasks'), notes && plural(notes, 'note', 'notes')].filter(Boolean).join(', ');
+}
+
+function describeItemForDiff(task) {
+  const parts = [];
+  if (task.title) parts.push(task.title);
+  if (task.details) parts.push(task.details);
+  if (task.done) parts.push('Completed');
+  if (task.reminder) parts.push(`Reminder: ${describeReminder(task.reminder)}`);
+  if (task.images?.length) parts.push(describeImages(task.images));
+  return parts.join('\n') || 'Empty';
+}
+
+function indexForDiff(workspace) {
+  const categories = new Map();
+  const lists = new Map();
+  const tasks = new Map();
+  for (const category of workspace?.categories ?? []) {
+    categories.set(category.id, category);
+    for (const list of category.lists) {
+      lists.set(list.id, { list, category });
+      if (list.sharedId !== undefined) continue;
+      for (const task of list.tasks) tasks.set(task.id, { task, list, category });
+    }
+  }
+  return { categories, lists, tasks };
+}
+
+/**
+ * Human-readable differences between the device and cloud workspaces when no common ancestor is available.
+ * Each entry carries a stable `id` (`cat:<id>`, `list:<id>`, `task:<id>`) that `combineByChoice` accepts.
+ * @returns {{ id: string, title: string, context: string, device: string, cloud: string }[]}
+ */
+export function workspaceDifferences(deviceWorkspace, cloudWorkspace) {
+  const device = indexForDiff(deviceWorkspace);
+  const cloud = indexForDiff(cloudWorkspace);
+  const diffs = [];
+
+  for (const id of new Set([...device.categories.keys(), ...cloud.categories.keys()])) {
+    const dev = device.categories.get(id);
+    const cld = cloud.categories.get(id);
+    if (dev && !cld) diffs.push({ id: `cat:${id}`, title: dev.name, context: 'Category', device: describeCategoryForDiff(dev), cloud: 'Not in cloud' });
+    else if (!dev && cld) diffs.push({ id: `cat:${id}`, title: cld.name, context: 'Category', device: 'Not on this device', cloud: describeCategoryForDiff(cld) });
+    else if (dev.name !== cld.name) diffs.push({ id: `cat:${id}`, title: dev.name, context: 'Category · Name', device: dev.name, cloud: cld.name });
+  }
+
+  for (const id of new Set([...device.lists.keys(), ...cloud.lists.keys()])) {
+    const dev = device.lists.get(id);
+    const cld = cloud.lists.get(id);
+    if (dev && !cld) {
+      if (!cloud.categories.has(dev.category.id)) continue;
+      diffs.push({ id: `list:${id}`, title: dev.list.name, context: `${dev.category.name} · List`, device: describeListForDiff(dev.list), cloud: 'Not in cloud' });
+    } else if (!dev && cld) {
+      if (!device.categories.has(cld.category.id)) continue;
+      diffs.push({ id: `list:${id}`, title: cld.list.name, context: `${cld.category.name} · List`, device: 'Not on this device', cloud: describeListForDiff(cld.list) });
+    } else {
+      const devParts = [];
+      const cldParts = [];
+      if (dev.list.name !== cld.list.name) { devParts.push(`Name: ${dev.list.name}`); cldParts.push(`Name: ${cld.list.name}`); }
+      if (dev.category.id !== cld.category.id) { devParts.push(`Category: ${dev.category.name}`); cldParts.push(`Category: ${cld.category.name}`); }
+      if (devParts.length) diffs.push({ id: `list:${id}`, title: dev.list.name, context: `${dev.category.name} · List`, device: devParts.join('\n'), cloud: cldParts.join('\n') });
+    }
+  }
+
+  for (const id of new Set([...device.tasks.keys(), ...cloud.tasks.keys()])) {
+    const dev = device.tasks.get(id);
+    const cld = cloud.tasks.get(id);
+    if (dev && !cld) {
+      if (!cloud.lists.has(dev.list.id)) continue;
+      diffs.push({ id: `task:${id}`, title: itemName(dev.task), context: `${dev.category.name} › ${dev.list.name}`, device: describeItemForDiff(dev.task), cloud: 'Not in cloud' });
+    } else if (!dev && cld) {
+      if (!device.lists.has(cld.list.id)) continue;
+      diffs.push({ id: `task:${id}`, title: itemName(cld.task), context: `${cld.category.name} › ${cld.list.name}`, device: 'Not on this device', cloud: describeItemForDiff(cld.task) });
+    } else {
+      const devParts = [];
+      const cldParts = [];
+      if (dev.list.id !== cld.list.id) {
+        devParts.push(`List: ${dev.category.name} › ${dev.list.name}`);
+        cldParts.push(`List: ${cld.category.name} › ${cld.list.name}`);
+      }
+      if ((dev.task.kind === 'note') !== (cld.task.kind === 'note')) {
+        devParts.push(dev.task.kind === 'note' ? 'Note' : 'Task');
+        cldParts.push(cld.task.kind === 'note' ? 'Note' : 'Task');
+      }
+      if ((dev.task.title ?? '') !== (cld.task.title ?? '')) {
+        devParts.push(`Title: ${dev.task.title || 'Empty'}`);
+        cldParts.push(`Title: ${cld.task.title || 'Empty'}`);
+      }
+      if ((dev.task.details ?? '') !== (cld.task.details ?? '')) {
+        devParts.push(`Details: ${dev.task.details || 'Empty'}`);
+        cldParts.push(`Details: ${cld.task.details || 'Empty'}`);
+      }
+      if (Boolean(dev.task.done) !== Boolean(cld.task.done)) {
+        devParts.push(dev.task.done ? 'Completed' : 'Open');
+        cldParts.push(cld.task.done ? 'Completed' : 'Open');
+      }
+      if (!same(withoutNext(dev.task.reminder), withoutNext(cld.task.reminder))) {
+        devParts.push(`Reminder: ${describeReminder(dev.task.reminder)}`);
+        cldParts.push(`Reminder: ${describeReminder(cld.task.reminder)}`);
+      }
+      if (!same(imageIds(dev.task.images), imageIds(cld.task.images))) {
+        devParts.push(describeImages(dev.task.images));
+        cldParts.push(describeImages(cld.task.images));
+      }
+      if ((dev.task.parentId ?? null) !== (cld.task.parentId ?? null)) {
+        devParts.push(dev.task.parentId ? 'Subtask' : 'Top-level task');
+        cldParts.push(cld.task.parentId ? 'Subtask' : 'Top-level task');
+      }
+      if (devParts.length) {
+        diffs.push({
+          id: `task:${id}`,
+          title: itemName(dev.task) || itemName(cld.task),
+          context: `${dev.category.name} › ${dev.list.name}`,
+          device: devParts.join('\n'),
+          cloud: cldParts.join('\n'),
+        });
+      }
+    }
+  }
+
+  return diffs;
+}
+
+/**
+ * Combines `device` and `cloud` workspaces using per-difference choices (`'device'` or `'cloud'`) keyed by
+ * the diff IDs returned by `workspaceDifferences`.
+ */
+export function combineByChoice(device, cloud, choices, now = Date.now()) {
+  const pick = id => choices.get(id) === 'cloud' ? 'cloud' : 'device';
+  const result = structuredClone(device);
+  const devIdx = indexForDiff(device);
+  const cldIdx = indexForDiff(cloud);
+
+  // 1. Categories: remove device-only chosen as cloud, add cloud-only chosen as cloud, update modified chosen as cloud.
+  result.categories = result.categories.filter(cat => cldIdx.categories.has(cat.id) || pick(`cat:${cat.id}`) !== 'cloud');
+  for (const cldCat of cloud.categories) {
+    if (!devIdx.categories.has(cldCat.id)) {
+      if (pick(`cat:${cldCat.id}`) === 'cloud') result.categories.push(structuredClone(cldCat));
+    } else if (pick(`cat:${cldCat.id}`) === 'cloud') {
+      const target = result.categories.find(c => c.id === cldCat.id);
+      if (target) {
+        target.name = cldCat.name;
+        if (cldCat.icon !== undefined) target.icon = cldCat.icon; else delete target.icon;
+        if (cldCat.archivedAt !== undefined) target.archivedAt = cldCat.archivedAt; else delete target.archivedAt;
+      }
+    }
+  }
+
+  const catById = new Map(result.categories.map(c => [c.id, c]));
+
+  // 2. Lists: remove device-only chosen as cloud, add cloud-only chosen as cloud, update/move modified chosen as cloud.
+  for (const cat of result.categories) {
+    cat.lists = cat.lists.filter(list => {
+      if (!devIdx.lists.has(list.id) || cldIdx.lists.has(list.id)) return true;
+      if (!cldIdx.categories.has(cat.id)) return true;
+      return pick(`list:${list.id}`) !== 'cloud';
+    });
+  }
+  const existingListIds = new Set(result.categories.flatMap(c => c.lists.map(l => l.id)));
+  for (const [listId, { list: cldList, category: cldCat }] of cldIdx.lists) {
+    if (!devIdx.lists.has(listId)) {
+      if (devIdx.categories.has(cldCat.id) && pick(`list:${listId}`) === 'cloud' && !existingListIds.has(listId)) {
+        const dest = catById.get(cldCat.id);
+        if (dest) {
+          dest.lists.push(structuredClone(cldList));
+          existingListIds.add(listId);
+        }
+      }
+    } else if (pick(`list:${listId}`) === 'cloud') {
+      /** @type {any} */ let foundCat = null;
+      let foundIdx = -1;
+      for (const c of result.categories) {
+        const idx = c.lists.findIndex(l => l.id === listId);
+        if (idx !== -1) { foundCat = c; foundIdx = idx; break; }
+      }
+      if (foundCat) {
+        const target = foundCat.lists[foundIdx];
+        target.name = cldList.name;
+        if (cldList.sortOrder !== undefined) target.sortOrder = cldList.sortOrder; else delete target.sortOrder;
+        if (cldList.archivedAt !== undefined) target.archivedAt = cldList.archivedAt; else delete target.archivedAt;
+        const destCat = catById.get(cldCat.id);
+        if (destCat && destCat.id !== foundCat.id) {
+          foundCat.lists.splice(foundIdx, 1);
+          destCat.lists.push(target);
+        }
+      }
+    }
+  }
+
+  const listById = new Map();
+  for (const cat of result.categories) for (const list of cat.lists) listById.set(list.id, list);
+
+  // 3. Tasks/Notes: remove device-only chosen as cloud, add cloud-only chosen as cloud, update/move modified chosen as cloud.
+  for (const list of listById.values()) {
+    if (list.sharedId !== undefined) continue;
+    list.tasks = list.tasks.filter(task => {
+      if (!devIdx.tasks.has(task.id) || cldIdx.tasks.has(task.id)) return true;
+      if (!cldIdx.lists.has(list.id)) return true;
+      return pick(`task:${task.id}`) !== 'cloud';
+    });
+  }
+  const existingTaskIds = new Set([...listById.values()].flatMap(l => l.tasks.map(t => t.id)));
+  for (const [taskId, { task: cldTask, list: cldList }] of cldIdx.tasks) {
+    if (!devIdx.tasks.has(taskId)) {
+      if (devIdx.lists.has(cldList.id) && pick(`task:${taskId}`) === 'cloud' && !existingTaskIds.has(taskId)) {
+        const dest = listById.get(cldList.id);
+        if (dest && dest.sharedId === undefined) {
+          dest.tasks.push(structuredClone(cldTask));
+          existingTaskIds.add(taskId);
+        }
+      }
+    } else if (pick(`task:${taskId}`) === 'cloud') {
+      /** @type {any} */ let foundList = null;
+      let foundIdx = -1;
+      for (const l of listById.values()) {
+        if (l.sharedId !== undefined) continue;
+        const idx = l.tasks.findIndex(t => t.id === taskId);
+        if (idx !== -1) { foundList = l; foundIdx = idx; break; }
+      }
+      if (foundList) {
+        const replacement = structuredClone(cldTask);
+        const destList = listById.get(cldList.id);
+        if (destList && destList.sharedId === undefined && destList.id !== foundList.id) {
+          foundList.tasks.splice(foundIdx, 1);
+          destList.tasks.push(replacement);
+        } else {
+          foundList.tasks[foundIdx] = replacement;
+        }
+      }
+    }
+  }
+
+  // 4. Repair any broken parentId references (deleted parent, moved parent, or note parent).
+  for (const list of listById.values()) {
+    if (list.sharedId !== undefined) continue;
+    const validParents = new Set(list.tasks.filter(t => t.kind !== 'note').map(t => t.id));
+    for (const task of list.tasks) {
+      if (task.parentId && (!validParents.has(task.parentId) || task.parentId === task.id)) delete task.parentId;
+    }
+  }
+
+  // 5. Deduplicate live IDs out of trash and keep valid selectedId.
+  const liveIds = new Set([
+    ...result.categories.map(c => c.id),
+    ...listById.keys(),
+    ...[...listById.values()].flatMap(l => l.tasks.map(t => t.id)),
+  ]);
+  result.trash = (result.trash ?? []).filter(entry => !liveIds.has(entry.entity?.id));
+  if (!catById.has(result.selectedId)) result.selectedId = result.categories[0]?.id ?? null;
+  result.updatedAt = Math.max(device.updatedAt ?? 0, cloud.updatedAt ?? 0, now);
+
+  try { fitWorkspaceLimits(result, now); }
+  catch (error) {
+    if (error instanceof WorkspaceLimitError) return { limit: error.message };
+    throw error;
+  }
+  stampVersion(result);
+  return validateState(result) ? { workspace: result } : {};
 }

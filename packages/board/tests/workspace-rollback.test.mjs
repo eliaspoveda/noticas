@@ -331,6 +331,31 @@ test('recovery copies are capped at 10 (evicting oldest) and storage quota error
   assert.equal(device.status.mode, 'synced');
 });
 
+test('recovery copies record why they were saved and expire automatically after 30 days', async t => {
+  const { cloud, open, waitFor, waitForCloud, storage } = await setup(t);
+  storage.removeItem = function (name) { delete this[name]; };
+  const start = await cloud.write(exampleWorkspace(), 4);
+  const device = await open({ workspace: exampleWorkspace(), revision: start.revision, generation: 4, pending: null, sent: null });
+  await waitFor(device, 'synced');
+
+  await cloud.write(add(exampleWorkspace(), 'older-cloud'), 3);
+  await waitFor(device, 'conflict');
+  assert.ok(device.resolve('cloud', device.conflict));
+  await waitForCloud(device);
+
+  const copies = device.recoveries();
+  assert.equal(copies.length, 1);
+  assert.equal(copies[0].reason, 'conflict-cloud');
+
+  // Age the stored copy past 30 days and confirm it is pruned automatically.
+  const key = copies[0].id;
+  const aged = JSON.parse(storage.getItem(key));
+  aged.savedAt = Date.now() - (30 * 24 * 60 * 60 * 1000 + 1000);
+  storage.setItem(key, JSON.stringify(aged));
+  assert.equal(device.recoveries().length, 0);
+  assert.equal(storage.getItem(key), null);
+});
+
 test('adopt() invalidates in-flight upload() so stale responses cannot regress revision, generation, or record.base', async t => {
   let holdWrite = null;
   let resumeWrite = null;

@@ -71,7 +71,15 @@ export function createSharedListsRecovery(ctx) {
       if (!stored) continue;
       if (isCategoryRecord(id)) continue;
       if (id.startsWith(COPY)) {
-        if (typeof stored.record?.copy?.backup === 'string') copies.set(id, { id, ...stored.record.copy });
+        const copy = stored.record?.copy;
+        if (typeof copy?.backup === 'string') {
+          const savedAt = Number(copy.savedAt);
+          if (Number.isFinite(savedAt) && savedAt > 0 && now() - savedAt >= 30 * 24 * 60 * 60 * 1000) {
+            await store.remove(id).catch(() => {});
+          } else {
+            copies.set(id, { id, ...copy });
+          }
+        }
         continue;
       }
       if (lists.has(id) || held.has(id) || awaited.has(id) || holderOf(sync.workspace, id)) continue;

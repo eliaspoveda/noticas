@@ -4,12 +4,16 @@
 //! as a list of their own, download, or remove. They stay on this device only.
 
 use noticas_core::model::{List, Workspace};
+use noticas_core::reminders::now_unix_ms;
 use noticas_core::seeded::random_uuid;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+
+pub const MAX_RECOVERY_COPIES: usize = 10;
+pub const RECOVERY_RETENTION_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RecoveryCopy {
@@ -19,12 +23,34 @@ pub struct RecoveryCopy {
     pub side: String,
     #[serde(default)]
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
     #[serde(rename = "savedAt")]
     pub saved_at: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub list: Option<List>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<Workspace>,
+}
+
+fn is_expired(saved_at: i64, now: i64) -> bool {
+    saved_at > 0 && now.saturating_sub(saved_at) >= RECOVERY_RETENTION_MS
+}
+
+fn prune_copies(copies: &mut Vec<RecoveryCopy>, now: i64) -> bool {
+    let before = copies.len();
+    copies.retain(|c| !is_expired(c.saved_at, now));
+    copies.len() != before
+}
+
+fn enforce_cap(copies: &mut Vec<RecoveryCopy>) {
+    while copies.len() >= MAX_RECOVERY_COPIES {
+        if let Some((idx, _)) = copies.iter().enumerate().min_by_key(|(_, c)| c.saved_at) {
+            copies.remove(idx);
+        } else {
+            break;
+        }
+    }
 }
 
 fn list_side() -> String {
@@ -59,8 +85,25 @@ fn try_read_unlocked(dir: &Path, account: &str) -> Result<Vec<RecoveryCopy>, Str
 }
 
 pub fn read(dir: &Path, account: &str) -> Vec<RecoveryCopy> {
+    read_at(dir, account, now_unix_ms())
+}
+
+pub fn read_at(dir: &Path, account: &str, now: i64) -> Vec<RecoveryCopy> {
     let _guard = crate::runtime::hold(&crate::runtime::runtime().recovery_lock);
-    try_read_unlocked(dir, account).unwrap_or_default()
+    let mut copies = try_read_unlocked(dir, account).unwrap_or_default();
+    if prune_copies(&mut copies, now) {
+        let _ = write(dir, account, &copies);
+    }
+    copies
+}
+
+fn prune_expired(dir: &Path, account: &str, now: i64) {
+    let _guard = crate::runtime::hold(&crate::runtime::runtime().recovery_lock);
+    if let Ok(mut copies) = try_read_unlocked(dir, account) {
+        if prune_copies(&mut copies, now) {
+            let _ = write(dir, account, &copies);
+        }
+    }
 }
 
 fn write(dir: &Path, account: &str, copies: &[RecoveryCopy]) -> bool {
@@ -78,6 +121,8 @@ pub fn keep(dir: &Path, account: &str, list: &List, now: i64) -> bool {
     let Ok(mut copies) = try_read_unlocked(dir, account) else {
         return false;
     };
+    prune_copies(&mut copies, now);
+    enforce_cap(&mut copies);
     let mut kept = list.clone();
     kept.shared_id = None;
     kept.shared = None;
@@ -87,6 +132,7 @@ pub fn keep(dir: &Path, account: &str, list: &List, now: i64) -> bool {
         id: random_uuid(),
         side: list_side(),
         name: list.name.clone(),
+        reason: None,
         saved_at: now,
         list: Some(kept),
         workspace: None,
@@ -96,19 +142,30 @@ pub fn keep(dir: &Path, account: &str, list: &List, now: i64) -> bool {
 
 /// Keeps a whole workspace, the side of a sync conflict that wasn't kept (sync.js archive). One copy per side and
 /// revision: keeping the same one again changes nothing.
-pub fn keep_workspace(dir: &Path, account: &str, side: &str, revision: &str, ws: &Workspace, now: i64) -> bool {
+pub fn keep_workspace(
+    dir: &Path,
+    account: &str,
+    side: &str,
+    revision: &str,
+    ws: &Workspace,
+    now: i64,
+    reason: Option<&str>,
+) -> bool {
     let _guard = crate::runtime::hold(&crate::runtime::runtime().recovery_lock);
     let Ok(mut copies) = try_read_unlocked(dir, account) else {
         return false;
     };
+    prune_copies(&mut copies, now);
     let id = format!("{side}.{revision}");
     if copies.iter().any(|c| c.id == id) {
         return true;
     }
+    enforce_cap(&mut copies);
     copies.push(RecoveryCopy {
         id,
         side: side.to_string(),
         name: String::new(),
+        reason: reason.filter(|r| !r.is_empty()).map(|r| r.to_string()),
         saved_at: now,
         list: None,
         workspace: Some(ws.clone()),
@@ -119,6 +176,10 @@ pub fn keep_workspace(dir: &Path, account: &str, side: &str, revision: &str, ws:
 /// What the Recovery copies page lists, newest first.
 /// Parses only metadata fields so full recovery workspaces/lists are not deserialized on every board response.
 pub fn summaries(dir: &Path, account: &str) -> Vec<Value> {
+    summaries_at(dir, account, now_unix_ms())
+}
+
+pub fn summaries_at(dir: &Path, account: &str, now: i64) -> Vec<Value> {
     #[derive(Deserialize)]
     struct SummaryProbe {
         id: String,
@@ -126,6 +187,8 @@ pub fn summaries(dir: &Path, account: &str) -> Vec<Value> {
         side: String,
         #[serde(default)]
         name: String,
+        #[serde(default)]
+        reason: Option<String>,
         #[serde(rename = "savedAt")]
         saved_at: i64,
     }
@@ -133,10 +196,20 @@ pub fn summaries(dir: &Path, account: &str) -> Vec<Value> {
         return Vec::new();
     };
     let mut copies: Vec<SummaryProbe> = serde_json::from_str(&text).unwrap_or_default();
+    if copies.iter().any(|c| is_expired(c.saved_at, now)) {
+        prune_expired(dir, account, now);
+        copies.retain(|c| !is_expired(c.saved_at, now));
+    }
     copies.sort_by_key(|a| std::cmp::Reverse(a.saved_at));
     copies
         .iter()
-        .map(|c| json!({ "id": c.id, "name": c.name, "savedAt": c.saved_at, "side": c.side }))
+        .map(|c| {
+            let mut obj = json!({ "id": c.id, "name": c.name, "savedAt": c.saved_at, "side": c.side });
+            if let Some(reason) = &c.reason {
+                obj["reason"] = json!(reason);
+            }
+            obj
+        })
         .collect()
 }
 
@@ -178,10 +251,11 @@ mod tests {
     fn a_copy_goes_back_as_a_list_of_ones_own() {
         let dir = std::env::temp_dir().join(format!("noticas-recovery-{}", random_uuid()));
         fs::create_dir_all(&dir).unwrap();
+        let now = now_unix_ms();
         let mut list = initial_state(Some("me")).categories[0].lists[0].clone();
         list.shared_id = Some("s1".into());
-        assert!(keep(&dir, "me", &list, 5));
-        let all = summaries(&dir, "me");
+        assert!(keep(&dir, "me", &list, now));
+        let all = summaries_at(&dir, "me", now);
         assert_eq!(all.len(), 1);
         let id = all[0]["id"].as_str().unwrap().to_string();
         let copy = find(&dir, "me", &id).unwrap();
@@ -191,7 +265,7 @@ mod tests {
         assert_eq!(own.tasks.len(), list.tasks.len());
         assert!(own.tasks.iter().all(|t| list.tasks.iter().all(|o| o.id != t.id)));
         assert!(remove(&dir, "me", &id));
-        assert!(summaries(&dir, "me").is_empty());
+        assert!(summaries_at(&dir, "me", now).is_empty());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -199,6 +273,7 @@ mod tests {
     fn a_copy_kept_from_a_notes_list_comes_back_as_notes() {
         let dir = std::env::temp_dir().join(format!("noticas-recovery-{}", random_uuid()));
         fs::create_dir_all(&dir).unwrap();
+        let now = now_unix_ms();
         let mut list = initial_state(Some("me")).categories[0].lists[0].clone();
         assert!(!list.tasks.is_empty());
         list.extra.insert("kind".into(), json!("notes"));
@@ -206,13 +281,45 @@ mod tests {
         let mut ws_value = serde_json::to_value(&ws).unwrap();
         ws_value["categories"][0]["lists"][0]["kind"] = json!("notes");
         let old_ws: Workspace = serde_json::from_value(ws_value).unwrap();
-        assert!(keep(&dir, "me", &list, 5));
-        assert!(keep_workspace(&dir, "me", "device", "r1", &old_ws, 6));
-        for copy in read(&dir, "me") {
+        assert!(keep(&dir, "me", &list, now));
+        assert!(keep_workspace(&dir, "me", "device", "r1", &old_ws, now + 1, Some("conflict-cloud")));
+        for copy in read_at(&dir, "me", now + 2) {
             let l = copy.list.as_ref().unwrap_or_else(|| &copy.workspace.as_ref().unwrap().categories[0].lists[0]);
             assert!(!l.extra.contains_key("kind"));
             assert!(l.tasks.iter().all(noticas_core::model::is_note));
         }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn recovery_copies_expire_after_30_days_and_cap_at_10() {
+        let dir = std::env::temp_dir().join(format!("noticas-recovery-{}", random_uuid()));
+        fs::create_dir_all(&dir).unwrap();
+        let ws = initial_state(Some("me"));
+        let base = 1_800_000_000_000_i64;
+        for i in 0..12 {
+            assert!(keep_workspace(
+                &dir,
+                "me",
+                "device",
+                &format!("r{i}"),
+                &ws,
+                base + i as i64 * 1000,
+                Some("conflict-cloud"),
+            ));
+        }
+        let recent = summaries_at(&dir, "me", base + 20_000);
+        assert_eq!(recent.len(), MAX_RECOVERY_COPIES);
+        assert_eq!(recent[0]["id"], "device.r11");
+        assert_eq!(recent[0]["reason"], "conflict-cloud");
+        assert_eq!(recent[9]["id"], "device.r2");
+
+        // After 30 days, expired copies are pruned automatically.
+        let later = base + 5_000 + RECOVERY_RETENTION_MS;
+        let remaining = summaries_at(&dir, "me", later);
+        assert_eq!(remaining.len(), 6);
+        assert!(remaining.iter().all(|c| c["savedAt"].as_i64().unwrap() > base + 5_000));
+        assert_eq!(read_at(&dir, "me", later).len(), 6);
         let _ = fs::remove_dir_all(&dir);
     }
 }

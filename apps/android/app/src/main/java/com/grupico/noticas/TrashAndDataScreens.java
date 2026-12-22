@@ -776,7 +776,7 @@ final class TrashAndDataScreens {
         return "list".equals(copy.optString("side", "list"));
     }
 
-    // The web's recoveryName.
+    // The web's recoveryName and recoveryReason.
     private static String recoveryTitle(JSONObject copy) {
         String side = copy.optString("side", "list");
         if ("cloud".equals(side)) return "Cloud copy";
@@ -785,10 +785,19 @@ final class TrashAndDataScreens {
         return "Shared list “" + (name.isEmpty() ? "List" : name) + "”";
     }
 
-    // new Date(savedAt).toLocaleString() in the web's en-US.
-    private static String recoverySavedAt(JSONObject copy) {
-        return new java.text.SimpleDateFormat("M/d/yyyy, h:mm:ss a", java.util.Locale.US)
-                .format(new java.util.Date(copy.optLong("savedAt")));
+    private static String recoveryReason(JSONObject copy) {
+        String reason = copy.optString("reason", "");
+        if ("conflict-cloud".equals(reason)) return "Saved when you kept the cloud copy";
+        if ("conflict-device".equals(reason)) return "Saved when you kept this device’s copy";
+        if ("conflict-merge".equals(reason)) return "Saved before merging a sync conflict";
+        if ("sync-replay".equals(reason)) return "Saved when an edit during sync couldn’t be applied";
+        return "";
+    }
+
+    private static String recoverySavedAt(Context ctx, JSONObject copy) {
+        java.util.Date when = new java.util.Date(copy.optLong("savedAt"));
+        return android.text.format.DateFormat.getDateFormat(ctx).format(when) + ", "
+                + android.text.format.DateFormat.getTimeFormat(ctx).format(when);
     }
 
     private static TextView recoveryAction(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String label) {
@@ -826,10 +835,10 @@ final class TrashAndDataScreens {
                 if (isListCopy(c)) lists = true; else workspaces = true;
             }
             if (lists) body.addView(dataText(ctx, p, fonts,
-                    "A copy of a shared list can go back on your board as a list of your own. It is not shared with anyone.", 13, 0));
+                    "Saved automatically on this device and removed after 30 days. Download a copy as a backup to keep it permanently. A copy of a shared list can go back on your board as a list of your own.", 13, 0));
             if (workspaces) body.addView(dataText(ctx, p, fonts, lists
                     ? "For a device or cloud copy, restore it directly to replace your current workspace, or download it as a backup file."
-                    : "A device or cloud copy can be restored directly, replacing your current workspace, or downloaded as a backup file.", 13, lists ? 8 : 0));
+                    : "Saved automatically on this device after a sync conflict or replay issue, and removed after 30 days. Restore a copy to replace your current workspace, or download it as a backup to keep it permanently.", 13, lists ? 8 : 0));
             TextView error = dataText(ctx, p, fonts, "", 13, 8);
             error.setTextColor(p.danger);
             error.setVisibility(View.GONE);
@@ -855,7 +864,13 @@ final class TrashAndDataScreens {
                 name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
                 name.setTextColor(p.foreground);
                 row.addView(name);
-                TextView when = dataText(ctx, p, fonts, recoverySavedAt(copy), 12, 4);
+                String reason = recoveryReason(copy);
+                if (!reason.isEmpty()) {
+                    TextView why = dataText(ctx, p, fonts, reason, 12, 4);
+                    why.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13 * 5f / 6f);
+                    row.addView(why);
+                }
+                TextView when = dataText(ctx, p, fonts, recoverySavedAt(ctx, copy), 12, 4);
                 when.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13 * 5f / 6f);
                 row.addView(when);
                 LinearLayout actions = new LinearLayout(ctx);
@@ -917,7 +932,7 @@ final class TrashAndDataScreens {
                 () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
         LinearLayout body = settingsBody(ctx);
         JSONObject copy = recoveryToRemove != null ? recoveryToRemove : new JSONObject();
-        body.addView(dataText(ctx, p, fonts, recoveryTitle(copy) + " · " + recoverySavedAt(copy), 13, 0));
+        body.addView(dataText(ctx, p, fonts, recoveryTitle(copy) + " · " + recoverySavedAt(ctx, copy), 13, 0));
         // .restore-warning: a 3px danger edge on the danger tint, what happens in bold danger, then the detail.
         LinearLayout warning = new LinearLayout(ctx);
         warning.setOrientation(LinearLayout.VERTICAL);
@@ -945,7 +960,7 @@ final class TrashAndDataScreens {
         error.setVisibility(View.GONE);
         body.addView(error);
         Button restore = new Button(ctx);
-        restore.setText("Restore backup");
+        restore.setText("Restore recovery copy");
         UiStyle.styleDangerButton(restore, ctx, p, fonts);
         restore.setOnClickListener(v -> host.recoveryAction(req("type", "recovery.restore", "id", copy.optString("id")), res -> {
             if (!res.optBoolean("ok")) {
@@ -972,7 +987,7 @@ final class TrashAndDataScreens {
                 () -> popPage(ctx, host, container, stack, dlg), dlg::dismiss);
         LinearLayout body = settingsBody(ctx);
         JSONObject copy = recoveryToRemove != null ? recoveryToRemove : new JSONObject();
-        body.addView(dataText(ctx, p, fonts, recoveryTitle(copy) + " · " + recoverySavedAt(copy), 13, 0));
+        body.addView(dataText(ctx, p, fonts, recoveryTitle(copy) + " · " + recoverySavedAt(ctx, copy), 13, 0));
         body.addView(dataText(ctx, p, fonts, "This removes the recovery copy from this device.", 13, 8));
         TextView error = dataText(ctx, p, fonts, "", 13, 8);
         error.setTextColor(p.danger);

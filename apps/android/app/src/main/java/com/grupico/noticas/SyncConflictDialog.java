@@ -244,15 +244,15 @@ final class SyncConflictDialog {
         title.setText(review ? "Review changes" : "Choose a workspace");
         String description;
         if (review) {
-            description = "Noticas can combine the other edits. Review these changes before syncing. Both original versions will be saved as recovery copies on this device.";
+            description = "Noticas can combine the other edits. Review these changes before syncing. Both original versions will be saved as recovery copies on this device for 30 days.";
         } else if (c.optBoolean("older")) {
-            description = "The cloud has an older copy of your workspace than this device has already synced. This can happen after the server is restored from a backup. Usually you should keep this device’s copy. Noticas will keep the other version as a recovery copy on this device.";
+            description = "The cloud has an older copy of your workspace than this device has already synced. This can happen after the server is restored from a backup. Usually you should keep this device’s copy. Noticas will keep the other version as a recovery copy on this device for 30 days.";
         } else {
             String lead = !c.isNull("limit") && !c.optString("limit").isEmpty() ? ""
                     : c.optBoolean("first") ? "This device and the cloud already have workspaces. "
                     : c.optBoolean("complex") ? "Some changes depend on each other and need to be kept together. "
                     : "This device and the cloud changed before Noticas could establish a shared version. ";
-            description = lead + "Choose which workspace to sync. Noticas will keep the other version as a recovery copy on this device.";
+            description = lead + "Choose which workspace to sync. Noticas will keep the other version as a recovery copy on this device for 30 days.";
         }
         text(body, description, 13, p.muted, 0);
 

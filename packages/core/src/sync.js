@@ -218,6 +218,23 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
   }
 
   const MAX_RECOVERY_COPIES = 10;
+  const RECOVERY_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
+  function isExpiredRecovery(savedAt, now = Date.now()) {
+    const time = Number(savedAt);
+    return Number.isFinite(time) && time > 0 && now - time >= RECOVERY_RETENTION_MS;
+  }
+
+  function pruneExpiredRecoveries(now = Date.now()) {
+    for (const key of storageKeysWithPrefix(recoveryPrefix)) {
+      try {
+        const savedAt = JSON.parse(storage.getItem(key) ?? '{}')?.savedAt;
+        if (isExpiredRecovery(savedAt, now) && typeof storage.removeItem === 'function') {
+          storage.removeItem(key);
+        }
+      } catch { /* Leave unreadable entries to archive eviction or explicit removal. */ }
+    }
+  }
 
   function storageKeysWithPrefix(prefix) {
     const found = [];
@@ -234,9 +251,11 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     return found;
   }
 
-  function archive(side, id, workspace) {
+  /** @param {string | null} [reason] */
+  function archive(side, id, workspace, reason = null) {
     const storageId = `${recoveryPrefix}${side}.${id}`;
     try {
+      pruneExpiredRecoveries();
       if (storage.getItem(storageId) !== null) return;
       const existing = storageKeysWithPrefix(recoveryPrefix).map(key => {
         let savedAt = 0;
@@ -248,7 +267,8 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
         if (oldest && typeof storage.removeItem === 'function') storage.removeItem(oldest.key);
         else break;
       }
-      storage.setItem(storageId, JSON.stringify({ side, savedAt: Date.now(), backup: serializeBackup(workspace) }));
+      const why = typeof reason === 'string' && reason ? { reason } : {};
+      storage.setItem(storageId, JSON.stringify({ side, savedAt: Date.now(), ...why, backup: serializeBackup(workspace) }));
     } catch { /* Recovery copies are best-effort; never fail sync on storage quota errors. */ }
   }
 
@@ -553,8 +573,8 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     if (!conflict || conflict !== expected || conflict.pending !== record.pending || blocked || !current()) return false;
     try {
       // A copy with nothing waiting to upload is the revision it was synced at, so each one is kept under its own name.
-      if (choice === 'cloud') archive('device', record.pending ?? record.revision ?? crypto.randomUUID(), record.workspace);
-      else archive('cloud', conflict.revision, conflict.workspace);
+      if (choice === 'cloud') archive('device', record.pending ?? record.revision ?? crypto.randomUUID(), record.workspace, 'conflict-cloud');
+      else archive('cloud', conflict.revision, conflict.workspace, 'conflict-device');
     } catch {
       throw new Error('There is no space for the recovery copy. Download the backups below and free some site storage before continuing.');
     }
@@ -584,8 +604,8 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
       return 'review';
     }
     try {
-      archive('device', record.pending, record.workspace);
-      archive('cloud', conflict.revision, conflict.workspace);
+      archive('device', record.pending, record.workspace, 'conflict-merge');
+      archive('cloud', conflict.revision, conflict.workspace, 'conflict-merge');
     } catch {
       throw new Error('There is no space for the recovery copies. Download both versions and free some site storage before continuing.');
     }
@@ -593,10 +613,13 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
   }
 
   function recoveries() {
-    return Object.keys(storage).filter(id => id.startsWith(recoveryPrefix)).flatMap(id => {
+    const now = Date.now();
+    pruneExpiredRecoveries(now);
+    return storageKeysWithPrefix(recoveryPrefix).flatMap(id => {
       try {
         const copy = JSON.parse(storage.getItem(id));
-        return typeof copy?.backup === 'string' ? [{ id, ...copy }] : [];
+        if (typeof copy?.backup !== 'string' || isExpiredRecovery(copy.savedAt, now)) return [];
+        return [{ id, ...copy }];
       }
       catch { return []; }
     }).sort((a, b) => b.savedAt - a.savedAt);
@@ -628,6 +651,7 @@ export function createSync({ storage, owner, client, verifySession, applyWorkspa
     keepListRecovery(id, name, workspace, sharedId) {
       const storageId = `${recoveryPrefix}list.${id}`;
       try {
+        pruneExpiredRecoveries();
         const from = typeof sharedId === 'string' ? { sharedId } : {};
         storage.setItem(storageId, JSON.stringify({ side: 'list', name, savedAt: Date.now(), ...from, backup: serializeBackup(workspace) }));
         return true;

@@ -564,7 +564,7 @@ fn preserve_failed_replay_edits(dir: &Path, disk_ws: Option<&Workspace>, failed:
     }
     if !kept_any {
         let rev = random_uuid();
-        if !crate::recovery::keep_workspace(dir, &acc.id, "device", &rev, &split_board(ws).0, now) {
+        if !crate::recovery::keep_workspace(dir, &acc.id, "device", &rev, &split_board(ws).0, now, Some("sync-replay")) {
             return Err("Could not save a recovery copy of changes made during sync.".to_string());
         }
     }

@@ -208,6 +208,7 @@ function returnToPanel(dialog, control, restore) {
 
 // What a recovery copy is a copy of: one side of a choice between two workspaces, or a shared list.
 const recoveryName = ({ side, name }) => side === 'list' ? `Shared list “${name || 'List'}”` : side === 'cloud' ? 'Cloud copy' : 'Device copy';
+const recoveryReason = ({ reason }) => (reason && t.recoveryReasons[reason]) || '';
 
 function confirmRecoveryRemoval({ sync, recovery, trigger, dialog, open, back }) {
   const copy = recoveryName(recovery);
@@ -245,7 +246,7 @@ function confirmRecoveryRestore({ recovery, email, dialog, open, back, restoreWo
       <p>${e(t.restoreDetail(t.restoreTarget(email)))}</p>
     </div>
     <p class="danger-text" role="alert" hidden></p>`, `
-    <button type="button" class="danger-button" id="confirm-restore-recovery">${t.restoreBackup}</button>`, { headerBack: true }));
+    <button type="button" class="danger-button" id="confirm-restore-recovery">${t.recoveryRestoreButton}</button>`, { headerBack: true }));
   dialog.querySelector('[data-action="dialog.back"]').onclick = back;
   dialog.querySelector('#dialog-title').focus();
 
@@ -269,15 +270,15 @@ export function showSyncDialog(options) {
 
   if (conflict) {
     const description = review
-      ? 'Noticas can combine the other edits. Review these changes before syncing. Both original versions will be saved as recovery copies on this device.'
+      ? 'Noticas can combine the other edits. Review these changes before syncing. Both original versions will be saved as recovery copies on this device for 30 days.'
       : conflict.older
         ? `The cloud has an older copy of your workspace than this device has already synced. This can happen after the server is restored from a backup.
-        Usually you should keep this device’s copy. Noticas will keep the other version as a recovery copy on this device.`
+        Usually you should keep this device’s copy. Noticas will keep the other version as a recovery copy on this device for 30 days.`
       : `${conflict.limit ? '' : conflict.first
         ? 'This device and the cloud already have workspaces.'
         : conflict.complex ? 'Some changes depend on each other and need to be kept together.'
           : 'This device and the cloud changed before Noticas could establish a shared version.'}
-        Choose which workspace to sync. Noticas will keep the other version as a recovery copy on this device.`;
+        Choose which workspace to sync. Noticas will keep the other version as a recovery copy on this device for 30 days.`;
     controls = `<p class="dialog-description">${description}</p>
       ${review ? reviewChanges(review) : diffPreview(workspace, conflict.workspace)}
       <div class="sync-copy"><div><strong>This device</strong><small>${count(workspace)}</small></div>
@@ -369,8 +370,11 @@ export function showRecoveryCopies({ sync, dialog, open, confirm, restore, downl
       ${lists ? `<p class="dialog-description">${t.recoveryListHelp}</p>` : ''}
       ${workspaces ? `<p class="dialog-description">${lists ? t.recoveryWorkspaceHelpToo : t.recoveryWorkspaceHelp}</p>` : ''}
       <p class="danger-text" role="alert" hidden></p>
-      ${recoveries.map((recovery, i) => `<div class="sync-copy"><div>
+      ${recoveries.map((recovery, i) => {
+        const reason = recoveryReason(recovery);
+        return `<div class="sync-copy"><div>
         <strong>${e(recoveryName(recovery))}</strong>
+        ${reason ? `<small>${e(reason)}</small>` : ''}
         <small>${e(new Date(recovery.savedAt).toLocaleString())}</small></div>
         <span class="sync-copy-actions">
           ${recovery.side === 'list' && addList ? `<button type="button" class="text-button" data-add-recovery="${i}">${t.recoveryAddList}</button>` : ''}
@@ -378,7 +382,8 @@ export function showRecoveryCopies({ sync, dialog, open, confirm, restore, downl
           <button type="button" class="text-button" data-recovery="${i}">Download</button>
           <button type="button" class="text-button" data-remove-recovery="${i}">Remove</button>
         </span>
-      </div>`).join('')}
+      </div>`;
+      }).join('')}
     </section>`
     : '<p class="dialog-description">There are no recovery copies on this device.</p>';
   open(compactDialogHTML(t.recoveryCopies, content, null, { wide: true, headerBack: true }));

@@ -37,7 +37,7 @@ pub(crate) fn resolve_conflict(dir: &Path, store: &mut LocalStore, acc: Option<&
         let choice = action.get("choice").and_then(|v| v.as_str()).unwrap_or("");
         if choice == "cloud" {
             let id = random_uuid();
-            if !crate::recovery::keep_workspace(dir, &a.id, "device", &id, &device_ws, now) {
+            if !crate::recovery::keep_workspace(dir, &a.id, "device", &id, &device_ws, now, Some("conflict-cloud")) {
                 return err_json("There is no space for the recovery copy. Download the backups below and free some site storage before continuing.");
             }
             let mut ws = c.workspace.clone();
@@ -49,7 +49,7 @@ pub(crate) fn resolve_conflict(dir: &Path, store: &mut LocalStore, acc: Option<&
             store.pending = false;
             store.base = None;
         } else if choice == "device" {
-            if !crate::recovery::keep_workspace(dir, &a.id, "cloud", &c.revision, &c.workspace, now) {
+            if !crate::recovery::keep_workspace(dir, &a.id, "cloud", &c.revision, &c.workspace, now, Some("conflict-device")) {
                 return err_json("There is no space for the recovery copy. Download the backups below and free some site storage before continuing.");
             }
             // The upload must be newer than both copies.
@@ -84,8 +84,8 @@ pub(crate) fn resolve_conflict(dir: &Path, store: &mut LocalStore, acc: Option<&
         match merge_workspace(&base, &device_ws, &c.workspace, &choices, now) {
             MergeOutcome::Merged(mut merged) => {
                 let pending_id = random_uuid();
-                if !crate::recovery::keep_workspace(dir, &a.id, "device", &pending_id, &device_ws, now)
-                    || !crate::recovery::keep_workspace(dir, &a.id, "cloud", &c.revision, &c.workspace, now)
+                if !crate::recovery::keep_workspace(dir, &a.id, "device", &pending_id, &device_ws, now, Some("conflict-merge"))
+                    || !crate::recovery::keep_workspace(dir, &a.id, "cloud", &c.revision, &c.workspace, now, Some("conflict-merge"))
                 {
                     return err_json("There is no space for the recovery copies. Download both versions and free some site storage before continuing.");
                 }

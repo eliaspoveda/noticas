@@ -59,7 +59,9 @@ psql "$SUPABASE_DB_URL" -X -q -At -v ON_ERROR_STOP=1 -c "set search_path = ''" -
     and c.relnamespace::regnamespace::text in ('auth', 'storage')
     and p.pronamespace::regnamespace::text not in ('auth', 'storage')
   union all
-  select format('alter publication supabase_realtime add table %I.%I;', schemaname, tablename)
+  select format('do %L;', format(
+    'begin alter publication supabase_realtime add table %I.%I; exception when duplicate_object then null; end',
+    schemaname, tablename))
   from pg_publication_tables where pubname = 'supabase_realtime' order by 1" > "$dir/supabase-schemas.sql"
 
 # Pictures. The database holds only their metadata. They are already

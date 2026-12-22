@@ -32,6 +32,14 @@ awk '/^COPY .* FROM stdin;$/ { held = $0; next }
      held != "" { copy = held; held = ""; if ($0 == "\\.") next; print copy }
      { print }' "$dir/data.sql" > "$dir/data-rows.sql"
 
+# Backups from before the idempotent DO wrapper emit bare ALTER PUBLICATION
+# lines that collide with the ones supabase db dump already puts in schema.sql.
+awk '/^alter publication supabase_realtime add table / {
+       printf "do $$ begin %s exception when duplicate_object then null; end $$;\n", $0
+       next
+     }
+     { print }' "$dir/supabase-schemas.sql" > "$dir/supabase-schemas-safe.sql"
+
 existing=$(psql "$SUPABASE_DB_URL" -X -At -c "select to_regclass('public.noticas_workspaces') is not null")
 [ "$existing" = f ] || { echo "The project already has the Noticas tables: restore only into a new one." >&2; exit 1; }
 
@@ -43,7 +51,7 @@ psql "$SUPABASE_DB_URL" -X -q --single-transaction -v ON_ERROR_STOP=1 \
   -c 'set session_replication_role = replica' \
   -f "$dir/data-rows.sql" \
   -c 'set session_replication_role = origin' \
-  -f "$dir/supabase-schemas.sql" \
+  -f "$dir/supabase-schemas-safe.sql" \
   -f "$dir/cron.sql" > /dev/null
 echo "Restored the database." >&2
 

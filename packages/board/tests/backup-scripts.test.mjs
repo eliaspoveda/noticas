@@ -114,6 +114,8 @@ elif [[ "$args" == *"-f "* ]]; then
       echo "$tok" >> "$STATE_DIR/replayed_files.log"
       if [[ "$tok" == *"data-rows.sql" ]]; then
         cp "$tok" "$STATE_DIR/data-rows.sql"
+      elif [[ "$tok" == *"supabase-schemas-safe.sql" ]]; then
+        cp "$tok" "$STATE_DIR/supabase-schemas-safe.sql"
       fi
     fi
     prev="$tok"
@@ -174,6 +176,9 @@ process.stdout.write(val.split('/').map(encodeURIComponent).join('/') + '\\n');
     const dataRows = await readFile(join(stateDir, 'data-rows.sql'), 'utf8');
     assert.doesNotMatch(dataRows, /COPY "storage"\."buckets"/);
     assert.match(dataRows, /COPY "public"\."noticas_workspaces"/);
+
+    const safeSchemas = await readFile(join(stateDir, 'supabase-schemas-safe.sql'), 'utf8');
+    assert.match(safeSchemas, /do \$\$ begin alter publication supabase_realtime add table public\.noticas_shared_lists; exception when duplicate_object then null; end \$\$;/);
 
     assert.equal(uploaded.size, 1);
     assert.equal(uploaded.get('acc/pic1.enc')?.toString('utf8'), 'ciphertext-pic-1');

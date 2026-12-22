@@ -378,7 +378,8 @@ export function createCategoryInvites(ctx) {
     const found = [];
     for (const row of grants ?? []) {
       if (row.role === 'owner' || categoryOf(sync.workspace, row.category_id)) continue;
-      if (row.accepted_at && await store?.get(acceptedCategoryKey(row.category_id)).catch(() => null)) continue;
+      // Wait for the workspace to catch up before re-offering an already-accepted category on a new device.
+      if (row.accepted_at && (!sync.inStep || await store?.get(acceptedCategoryKey(row.category_id)).catch(() => null))) continue;
       const from = await ctx.ask(client.rpc('noticas_category_owner_email', { p_category_id: row.category_id })).catch(() => null);
       const seen = await glimpse(row.category_id).catch(() => null);
       if (!seen) continue;

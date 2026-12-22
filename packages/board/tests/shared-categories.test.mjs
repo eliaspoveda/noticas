@@ -2148,3 +2148,16 @@ test('an offline failure after noticas_add_category_member landed keeps the memb
   assert.ok(pins.members.some(m => m.id === sam.id && !m.pending), 'member stays pinned when server confirms the grant');
   assert.equal(server.calls.some(call => call.rpc === 'noticas_add_category_member'), true);
 });
+
+test('a new device does not re-offer an already-accepted shared category before its initial workspace sync finishes', async t => {
+  const { server, sam } = await shared(t);
+  let synced = false;
+  const fresh = await device(t, server, sam, { online: () => synced });
+  assert.equal(fresh.sync.inStep, false);
+  assert.deepEqual(await fresh.shared.categoryOffers(), []);
+  synced = true;
+  await fresh.round();
+  assert.equal(fresh.sync.inStep, true);
+  assert.ok(fresh.category('Home'), 'the accepted shared category arrives with the workspace');
+  assert.deepEqual(await fresh.shared.categoryOffers(), []);
+});

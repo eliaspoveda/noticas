@@ -740,35 +740,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             new android.view.animation.PathInterpolator(.42f, 0f, 1f, 1f);
     private static final android.view.animation.Interpolator LANDING =
             new android.view.animation.PathInterpolator(.25f, 0f, .3f, 1f);
-
-    // The lifted card's 2px accent outline, which starts where the card does: a subtask's at its check.
-    static final class CardOutline extends android.graphics.drawable.Drawable {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final float stroke;
-        private int left;
-
-        CardOutline(float stroke, int color) {
-            this.stroke = stroke;
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(stroke);
-            paint.setColor(color);
-        }
-
-        void setLeft(int left) {
-            if (this.left == left) return;
-            this.left = left;
-            invalidateSelf();
-        }
-
-        @Override public void draw(@NonNull Canvas c) {
-            android.graphics.Rect b = getBounds();
-            float h = stroke / 2f;
-            c.drawRect(b.left + left + h, b.top + h, b.right - h, b.bottom - h, paint);
-        }
-        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
-        @Override public void setColorFilter(android.graphics.ColorFilter filter) { paint.setColorFilter(filter); }
-        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
-    }
     private static final int ITEM_COMPLETED_HEADER = 3;
     private static final int ITEM_EMPTY = 4;
     private static final int ITEM_SHOW_MORE = 5;
@@ -1718,7 +1689,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             // A row that was held is drawn at rest again, whatever its lift animation had reached.
             h.root.setScaleX(1f);
             h.root.setScaleY(1f);
-            h.root.setForeground(null);
             h.root.setTranslationY(0f);
             if (togglingOpen && row.listId.equals(togglingList) && inCompletedSection(position)
                     && android.os.SystemClock.uptimeMillis() - toggleAt < 200) {
@@ -2118,7 +2088,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 // task's, the card's full width; 1, a subtask's, starting at its check.
                 private float shape;
                 private int shownCut = -1;
-                private CardOutline outline;
+                private final Paint outlinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
                 private android.animation.ObjectAnimator scaleSettle;
                 // A parent's subtasks travel drawn under it and come back where it lands.
                 private final List<Row> carried = new ArrayList<>();
@@ -2151,8 +2121,11 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         y += b.getHeight();
                     }
                     // A subtask's card starts at its check: what applyShape cuts off the row stays off its picture.
+                    int save = c.save();
                     if (v.getClipBounds() != null) c.clipRect(v.getClipBounds());
                     v.draw(c);
+                    c.restoreToCount(save);
+                    drawOutline(c, v.getContext(), Math.max(0, shownCut), faceTop(v), w, h);
                     Carry carry = new Carry();
                     carry.taskId = dragRow.taskId;
                     carry.listId = dragRow.listId;
@@ -2211,8 +2184,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         // The held row lifts like the web's drag ghost: a 2px accent outline at its own size, over the others.
                         View v = viewHolder.itemView;
                         if (hapticsEnabled) v.performHapticFeedback(UiStyle.haptic("pickup"));
-                        outline = new CardOutline(UiStyle.dp(v.getContext(), 2), palette.accent);
-                        v.setForeground(outline);
                         int pos = viewHolder.getAdapterPosition();
                         dragRow = pos >= 0 && pos < rows.size() ? rows.get(pos) : null;
                         draggedView = v;
@@ -2331,7 +2302,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     int cut = Math.max(0, Math.round(leftIn(v, cb) - UiStyle.dp(v.getContext(), 4) * (1f - shape)));
                     if (cut == shownCut && v.getWidth() > 0) return;
                     shownCut = cut;
-                    if (outline != null) outline.setLeft(cut);
                     v.setClipBounds(cut > 0 ? new android.graphics.Rect(cut, 0, v.getWidth(), v.getHeight()) : null);
                 }
 
@@ -2468,6 +2438,23 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     fillCards(c, rv, r -> r.type == ITEM_TASK && r.done == held.done && r.listId.equals(held.listId), held, draggedView);
                 }
 
+                private int faceTop(View v) {
+                    return v instanceof ViewGroup && ((ViewGroup) v).getChildCount() > 0
+                            ? ((ViewGroup) v).getChildAt(0).getTop() : 0;
+                }
+
+                // The lifted card's 2dp accent outline, starting at the card's left edge (a subtask's at its check)
+                // and wrapping a parent together with any subtasks carried below it.
+                private void drawOutline(Canvas c, Context ctx, float left, float top, float right, float bottom) {
+                    if (right <= left || bottom <= top) return;
+                    float stroke = UiStyle.dp(ctx, 2);
+                    float half = stroke / 2f;
+                    outlinePaint.setStyle(Paint.Style.STROKE);
+                    outlinePaint.setStrokeWidth(stroke);
+                    outlinePaint.setColor(palette.accent);
+                    c.drawRect(left + half, top + half, right - half, bottom - half, outlinePaint);
+                }
+
                 @Override
                 public void onChildDrawOver(@NonNull Canvas c, @NonNull RecyclerView rv, RecyclerView.ViewHolder vh,
                                             float dX, float dY, int actionState, boolean isActive) {
@@ -2490,13 +2477,15 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         float slide = -UiStyle.dp(ctx, 4) * (1f - EASE.getInterpolation(f));
                         drawArrow(c, ctx, arrowLeft + slide, arrowTop, CSS_EASE.getInterpolation(f));
                     }
-                    if (carriedShots.isEmpty()) return;
+                    if (dragRow == null || handedOff) return;
                     float x = v.getLeft() + v.getTranslationX();
+                    float top = v.getTop() + v.getTranslationY() + faceTop(v);
                     float y = v.getBottom() + v.getTranslationY();
                     for (android.graphics.Bitmap b : carriedShots) {
                         c.drawBitmap(b, x, y, null);
                         y += b.getHeight();
                     }
+                    drawOutline(c, ctx, x + Math.max(0, shownCut), top, x + v.getWidth(), y);
                 }
 
                 @Override
@@ -2533,9 +2522,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 @Override
                 public void clearView(@NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder vh) {
                     super.clearView(rv, vh);
-                    vh.itemView.setForeground(null);
                     vh.itemView.setClipBounds(null);
-                    outline = null;
                     settleScale(vh.itemView);
                     if (cancelled) {
                         resetDrag();

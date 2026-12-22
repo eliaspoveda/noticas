@@ -168,7 +168,7 @@
 .mouse-hover .task-reminder-row>.task-inline-reminder-clear:hover { background:var(--hover) }
 .task-inline-reminder-clear { width:28px; min-width:28px; height:28px; margin-block-start:var(--space-0-5); margin-inline-start:var(--space-1) }
 .task-inline-reminder-clear>svg { width:16px; height:16px }
-@media(prefers-reduced-motion:reduce) { .task-reminder-prompt { transition:none } }
+@media(prefers-reduced-motion:reduce) { .task-reminder-prompt,.task-title-prompt,.task-details-prompt { transition:none } }
 .restore-warning {
   display:grid; gap:var(--space-1); padding:var(--space-3) var(--space-3-5);
   border-inline-start:3px solid var(--danger); background:var(--danger-tint)

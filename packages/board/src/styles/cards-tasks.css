@@ -615,19 +615,22 @@ body.category-manager-open #desktop-category-manage,
   opacity:0; transition:opacity var(--duration-quick) ease-out
 }
 .task-prompt-input:placeholder-shown+.task-input-hint { opacity:1; transition:none }
-.task-details-prompt,.task-inline-subtasks {
+.task-title-prompt,.task-details-prompt,.task-inline-subtasks {
   display:grid; grid-template-rows:0fr; opacity:0;
   transition:grid-template-rows 220ms var(--ease),opacity var(--duration-quick) ease-in
 }
 .task-inline-subtasks { position:relative }
-:is(.task-details-prompt,.task-inline-subtasks):not([inert]) { grid-template-rows:1fr; opacity:1 }
-.task-details-prompt:not([inert]) {
+:is(.task-title-prompt,.task-details-prompt,.task-inline-subtasks):not([inert]) { grid-template-rows:1fr; opacity:1 }
+:is(.task-title-prompt,.task-details-prompt):not([inert]) {
   transition:grid-template-rows 220ms var(--ease),opacity var(--duration-fast) ease-in-out 90ms
 }
 /* Keep the subtask panel opaque while its parent task stays in edit mode so toggling the checkbox slides the bottom
    edit border smoothly without snapping, while only the inner subtask row fades and glides. */
 .task-edit-panel+.task-inline-subtasks:not(.task-inline-subtasks-apart) { opacity:1 }
-:is(.task-details-prompt,.task-inline-subtasks)>div { min-height:0; overflow:hidden }
+:is(.task-title-prompt,.task-details-prompt,.task-inline-subtasks)>div { min-height:0; overflow:hidden }
+/* A titleless note expands its title and the gap below it together so its text starts at 0px shift. */
+.task-title-prompt>div { padding-block-end:var(--task-detail-spacing) }
+.task-title-prompt+p.task-field { margin-block-start:0 }
 .task-inline-subtasks .task-subtask-editor {
   opacity:0; translate:0 -4px;
   transition:opacity var(--duration-quick) ease-in,translate 220ms var(--ease)
@@ -637,7 +640,7 @@ body.category-manager-open #desktop-category-manage,
   transition:opacity var(--duration-fast) ease-in-out 90ms,translate var(--duration-fast) var(--ease) 90ms
 }
 @starting-style {
-  .task-inline-subtasks:not([inert]) { grid-template-rows:0fr; opacity:0 }
+  :is(.task-title-prompt,.task-details-prompt,.task-inline-subtasks):not([inert]) { grid-template-rows:0fr; opacity:0 }
   .task-edit-panel+.task-inline-subtasks:not(.task-inline-subtasks-apart,[inert]) { opacity:1 }
   .task-inline-subtasks:not([inert]) .task-subtask-editor { opacity:0; translate:0 -4px }
 }
@@ -708,7 +711,7 @@ body.category-manager-open #desktop-category-manage,
 .task h3.task-field>textarea { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--ink)) }
 .task h3.task-field>textarea::placeholder { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--subtle)) }
 /* A note's title is optional, so its hint is as quiet as Add description under it rather than asking to be filled. */
-.note-editing h3.task-field>textarea::placeholder { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--quiet-icon)) }
+:is(.note-editing,.task-editing.is-note) h3.task-field>textarea::placeholder { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--quiet-icon)) }
 .task h3.task-field>.task-input-hint { color:color-mix(in srgb,var(--task-title-error) var(--task-title-tint),var(--muted)) }
 .task p.task-field>.task-inline-input::placeholder { color:var(--quiet-icon); opacity:1 }
 .task-text,#task-screen textarea { font-family:var(--font) }

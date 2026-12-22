@@ -19,7 +19,6 @@ export function createCardImagesController(deps) {
     getActiveInlineEdit,
     getDragController,
     getNarrow,
-    getEditedNoteField,
     getTaskDraftImages,
     findTask,
     dispatch,
@@ -193,7 +192,7 @@ function openCardImage(card, imageId, event) {
     library: images, images: item.images, index: Math.max(0, item.images.findIndex(image => image.id === imageId)),
     returnTo() {
       const currentCard = app.querySelector(`[data-task="${CSS.escape(taskId)}"]`) ?? card;
-      const field = editedTaskField(currentCard) ?? getEditedNoteField()(currentCard);
+      const field = editedTaskField(currentCard);
       if (!field) return currentCard;
       if (!fromKeyboard) return field;
       return currentCard.querySelector(`.task-image[data-image-id="${CSS.escape(imageId)}"]`)
@@ -452,7 +451,7 @@ function swallowClick(event) {
 }
 
 function focusEditedCard(card) {
-  const field = card?.isConnected ? editedTaskField(card) ?? getEditedNoteField()(card) : null;
+  const field = card?.isConnected ? editedTaskField(card) : null;
   field?.focus({ preventScroll: true });
 }
 

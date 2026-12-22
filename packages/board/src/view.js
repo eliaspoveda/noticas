@@ -285,21 +285,31 @@ export function noteTextHTML(details) {
   return html.join('');
 }
 
+export function noteTitleRowHTML(note) {
+  const name = itemName(note);
+  const open = `<button type="button" class="task-field-trigger" data-action="note.open" aria-haspopup="dialog" aria-label="${e(p.openNote(name))}"></button>`;
+  const text = `<p class="task-field note-text"><span class="note-text-lines">${noteTextHTML(note.details)}</span>${open}</p>`;
+  return `<div class="task-title">
+    ${note.title ? `<h3 class="task-field"><span class="task-title-text">${plainLinkify(note.title)}</span>${open}</h3>` : text}
+    ${iconButton('task.menu', p.menu(name), 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
+  </div>`;
+}
+
+export function noteDetailsHTML(note) {
+  return note.title && note.details
+    ? `<p class="task-field note-text"><span class="note-text-lines">${noteTextHTML(note.details)}</span></p>`
+    : '';
+}
+
 // A note shows its title, if it has one, and the start of its text. The whole card opens the note.
 export function noteHTML(note, listId) {
   const name = itemName(note);
-  const open = `<button type="button" class="task-field-trigger" data-action="note.open" aria-haspopup="dialog" aria-label="${e(p.openNote(name))}"></button>`;
-  // A note that is only images keeps an empty text, laid over them, which holds the control that opens it.
-  const text = note.details || !note.title ? `<p class="task-field note-text"><span class="note-text-lines">${noteTextHTML(note.details)}</span>${note.title ? '' : open}</p>` : '';
   return `<article class="task note" data-task="${note.id}" data-list-id="${listId}"
     tabindex="0" aria-label="${e(p.dragNote(name))}" aria-describedby="task-move-help">
     <span class="task-highlight" aria-hidden="true"></span>
     <div class="task-text">
-      <div class="task-title">
-        ${note.title ? `<h3 class="task-field"><span class="task-title-text">${plainLinkify(note.title)}</span>${open}</h3>` : text}
-        ${iconButton('task.menu', p.menu(name), 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
-      </div>
-      ${note.title ? text : ''}
+      ${noteTitleRowHTML(note)}
+      ${noteDetailsHTML(note)}
       ${imagesHTML(note.images)}
       ${cardLinkPillsHTML(note.title, note.details)}
       ${reminderChipHTML(note)}

@@ -1,6 +1,6 @@
 import {
   transition, completedTasks, groupTasks, isSortedList, sortOrderOf, sortedTaskGroups, taskChildren, previewTaskGroupMove, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync, createRealtimeWake,
-  CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, TITLE_LIMIT, WorkspaceLimitError, hasListTitleText, importGoogleKeep, importGoogleTasks, isNote, itemCounts, itemName, listTabLabel, newTaskTitle, prepareGoogleKeepImages,
+  CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, WorkspaceLimitError, hasListTitleText, importGoogleKeep, importGoogleTasks, isNote, itemCounts, itemName, listTabLabel, prepareGoogleKeepImages,
   createImageFiles, hasImages, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, MAX_IMAGE_FILES, MAX_IMAGES_PER_ITEM, workspaceFill, workspaceSpace, WORKSPACE_NEARLY_FULL,
   archivedCategories, archivedLists, isArchivedCategory, isArchivedList, shownCategories,
   createSharedLists, deviceKey, isSharedList, isSharedCategory, inSharedCategory, restoredWorkspace, sharedListsForBackup, withBackupSharedLists, isReminderDate, isReminderTime, nextReminder,
@@ -13,12 +13,11 @@ import { ensureAccountKeyPairs, readRecoveryEnvelope } from './account-keys.js';
 import { accountDeleteSharedHTML, categoryListDeleteHTML, sharingError } from './sharing.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
-  button, iconButton, compactDialogHTML, inlineEditToolsHTML, inlineSubtasksHTML, showCheckboxTool, taskCheckHTML, taskHTML, taskDraftHTML, taskToggleLabel, workspaceHTML, listHTML, completedCards, COMPLETED_BATCH,
-  categoryPanelHTML, firstTaskHint, resizeTaskInput, showTaskTitleRequired,
-  storageWarningHTML, reorderHandleHTML, watchUntitledDraftUnload, workspaceLimitHTML, categoryIconHTML,
+  button, iconButton, compactDialogHTML, taskToggleLabel, workspaceHTML, listHTML, completedCards, COMPLETED_BATCH,
+  categoryPanelHTML, firstTaskHint,
+  storageWarningHTML, reorderHandleHTML, workspaceLimitHTML, categoryIconHTML,
 } from './view.js';
 import { icon } from './icons.js';
-import { askToDiscardDraft, draftDiscardOpen } from './draft-discard.js';
 import { hasCompleted, limitMessage, partialMoveMessage, trashGaveWay } from './limit-messages.js';
 import { CATEGORY_ICONS, categoryIcon, hasOwnCategoryIcon, suggestCategoryIcon } from './category-icons.js';
 import { showTaskScreen } from './task-screen.js';
@@ -27,9 +26,9 @@ import { cardPageSettled } from './card-page-motion.js';
 import { animateAccountPanelNavigation, confirmOver, dismissOnBackdrop, positionFullScreenDialog, snapshotAccountPanel } from './dialogs.js';
 import { createUndoHistory } from './undo-history.js';
 import { createTaskSearch } from './task-search.js';
-import {
-  attachInlineEditTools, createInlineEditing, foldSavedReminderRow, updateTaskLabels, watchInlineEdit, watchSubtaskInputs,
-} from './inline-edit.js';
+import { createInlineEditing, updateTaskLabels, watchInlineEdit } from './inline-edit.js';
+import { createInlineDraft } from './inline-draft.js';
+import { updateNoteClamps } from './note-clamp.js';
 import { rideKeyboard } from './keyboard-sheet.js';
 import { attachBoardNavigation, attachListNavigation } from './list-navigation.js';
 import { attachSheetSwipe } from './sheet-swipe.js';
@@ -42,16 +41,15 @@ import { setSidebarCollapsed, sidebarCollapsed } from './sidebar.js';
 import { attachSidebarResize, syncSidebarResize } from './sidebar-resize.js';
 import { createCategoryDialogPosition, syncCategoryManagerActions } from './category-dialog-position.js';
 import { attachTooltips } from './tooltips.js';
-import { focusQuietly, focusSubtaskInput, keyboardFocus, syncPromptValue } from './focus.js';
+import { focusQuietly, keyboardFocus } from './focus.js';
 import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachListTabDrag, attachTabDrag, prepareListFlight } from './drag.js';
 import { blinkCategory } from './category-carry.js';
 import { attachTaskDrag } from './task-drag.js';
 import { CLEARED_LENGTH, CLEARED_PAUSE, SHARE_INVITE_DELAY_MS, playSound, primeSounds, setSoundsEnabled, soundPromptDue } from './sounds.js';
 import {
-  animateClosedInlineDetails, animateTaskRows, captureListTabs, collapseInlinePanel, inlineDetailsLayout, listFadeDuration,
+  animateTaskRows, captureListTabs, listFadeDuration,
   listSlideTiming, reduce, slideListTabs, taskDeleteAfterPage, taskDeleteFade, taskDeleteGap, taskDeleteSlide, taskMoveTiming,
 } from './board-motion.js';
-import { captureNoteCard, captureNoteField, glideNoteIntoCard, glideNoteIntoField, glideTextAcross } from './note-motion.js';
 import { captureConvertingCard, conversionTiming, morphConvertedCard } from './conversion-motion.js';
 import { workspaceChanges } from './sync-changes.js';
 import { animateSyncChanges, captureSyncLayout } from './sync-motion.js';
@@ -68,7 +66,6 @@ import { accountMenuHTML, backupsHTML, storagePageHTML, dateTimeHTML, imageUsage
 import { applyCategoryListWidth, listWidthChoice, listWidthChoices, selectListWidth } from './list-width.js';
 import { aboutHTML, aboutWhatsNewHTML } from './about.js';
 import { trashEntryDetails, shownTrash, trashHTML } from './trash.js';
-import { attachBullets, showBullets } from './bullets.js';
 import { count, createBackups } from './backups.js';
 import { createToasts } from './toasts.js';
 import { closeReminderPicker, reminderPickerOpen, setReminderPickerHaptics, showReminderPicker } from './reminder-picker.js';
@@ -79,7 +76,7 @@ import { createReminderPush, webPushSupported } from './reminder-push.js';
 import { createImageLibrary, recoveryImages } from './image-library.js';
 import { shrinkImage } from './image-shrink.js';
 import {
-  addImageFiles, choosingImages, closeImageSourceMenu, closeImageViewer, imagesHTML, imageViewerOpen, pickImages, showImageViewer, showImages,
+  choosingImages, closeImageSourceMenu, closeImageViewer, pickImages, showImages,
 } from './image-views.js';
 import { closeImageEditor } from './image-editor.js';
 import { lookForRelease, noteQuietReload, onRelease, quietReloadAllowed, releaseReady, releasesWatched } from './release-update.js';
@@ -1404,9 +1401,13 @@ function undoArchiveList(banner) {
   }
   if (categoryManager.open) renderCategoryManager();
 }
-const { editTaskField, editedTaskField } = createInlineEditing({
-  canTurn: list => canTurnItems(list), turnItem: taskId => turnCardWhenShown(taskId),
-  state: () => state, activeEdit: () => activeInlineEdit, setActiveEdit: finish => { activeInlineEdit = finish; },
+const { editTaskField, editNoteInline, editedTaskField, clearEditedField } = createInlineEditing({
+  app,
+  canTurn: list => canTurnItems(list),
+  turnItem: (taskId, newSubtasks = []) => turnCardWhenShown(taskId, newSubtasks),
+  state: () => state,
+  activeEdit: () => activeInlineEdit,
+  setActiveEdit: finish => { activeInlineEdit = finish; },
   dispatch, announce, closeMenu, narrow, reminderHint, reminderSaved, reminderOptions, refreshSortedTaskCards,
   imagesFull: task => (task?.images?.length ?? 0) >= MAX_IMAGES_PER_ITEM,
   pickImagesFor: async (card, button) => {
@@ -1414,6 +1415,29 @@ const { editTaskField, editedTaskField } = createInlineEditing({
     const files = await pickImages(button);
     await addImagesTo(categoryId, card.dataset.listId, card.dataset.task, files);
   },
+  removeEditedCardImage: (...args) => removeEditedCardImage(...args),
+  refreshCardImages: (...args) => refreshCardImages(...args),
+  deleteTask: card => deleteTask(card),
+  clampNotes: list => {
+    const body = list?.querySelector?.('.list-body');
+    if (body) updateNoteClamps([body]);
+  },
+  revealTask: card => revealTask(card),
+  hasActiveOverlay: () => Boolean(activeNote || taskScreen.open),
+  wakeSync: () => sync?.wake(),
+  addTaskSelector: listId => addTaskSelector(listId),
+});
+const { addTask, getTaskDraftImages } = createInlineDraft({
+  app, state: () => state, current, images,
+  activeEdit: () => activeInlineEdit,
+  setActiveEdit: finish => { activeInlineEdit = finish; },
+  dispatch, renderApp, announce, closeMenu, reminderHint, reminderSaved, refreshSortedTaskCards,
+  markAddedTasks, revealTask, pulse, playSound,
+  addKindKey: listId => addKindKey(listId),
+  lastKind: key => lastKind(key),
+  rememberKind: (key, kind) => rememberKind(key, kind),
+  addTaskSelector: listId => addTaskSelector(listId),
+  taskOpenSelector: () => taskOpenSelector(),
 });
 function refreshSortedTaskCards(listId) {
   const list = current()?.lists.find(item => item.id === listId);
@@ -3966,7 +3990,7 @@ function editListTitle(listId, { added = false } = {}) {
       }
     }
     activeInlineEdit = null;
-    editedNoteField = () => null;
+    clearEditedField();
     events.abort();
     input.replaceWith(title);
     setup?.remove();
@@ -4014,7 +4038,7 @@ function editCategoryTitle() {
     if (activeInlineEdit !== finish) return;
     const name = input.value.trim();
     activeInlineEdit = null;
-    editedNoteField = () => null;
+    clearEditedField();
     events.abort();
     if (!cancel && name && name !== original) {
       if (dispatch({ type: 'category.rename', categoryId: cat.id, name, icon: categoryIcon(cat) }, { message: p.renamed(name) })) return;
@@ -4054,373 +4078,6 @@ function newListSetup(list, input, events, finish) {
   }, { signal: events.signal });
   events.addControl(picker);
   return picker;
-}
-
-// Adds pictures to the new task open on the board, while there is one.
-/** @type {((files: File[]) => void) | null} */
-let taskDraftImages = null;
-// Where a task added right after `after` goes in its list: just below it and its subtasks.
-function placeAfterTask(tasks, after) {
-  const index = tasks.findIndex(task => task.id === after);
-  if (index < 0) return {};
-  let next = index + 1;
-  while (tasks[next]?.parentId === after) next += 1;
-  return next < tasks.length ? { before: tasks[next].id } : { last: true };
-}
-// A draft opened below other tasks grows downward from no height, so the list can't scroll to it at once. The list
-// follows its card's lower edge while it opens, so a run of tasks that reaches the bottom of the screen, or the notice
-// floating there, keeps the fields in view.
-function followOpeningDraft(draft, card, open) {
-  const body = draft.closest('.list-body');
-  if (!body) return;
-  const until = performance.now() + 600;
-  const follow = now => {
-    if (!open() || !draft.isConnected) return;
-    const bottom = body.getBoundingClientRect().bottom - (parseFloat(getComputedStyle(body).scrollPaddingBottom) || 0);
-    const overflow = card.getBoundingClientRect().bottom - bottom;
-    if (overflow > .5) body.scrollTop += overflow;
-    if (now < until) requestAnimationFrame(follow);
-  };
-  requestAnimationFrame(follow);
-}
-// A new task or note, typed into a draft in the list. It starts with a checkbox or without one, as the item last added
-// to this list, and a button shows or hides it: with one it is a task, without one a note.
-// `after` is the task Enter just saved: the next one opens below it, so a run of tasks reads top to bottom, as typed,
-// at the top of the list. A sorted list places each task by its order instead, so its new task opens at the top.
-function addTask(listId, { after = '' } = {}) {
-  const list = current()?.lists.find(c => c.id === listId);
-  if (!list) return;
-  activeInlineEdit?.();
-  if (activeInlineEdit) return;
-  closeMenu(false);
-  const id = uid(), categoryId = state.selectedId;
-  const activeTasks = document.querySelector(`[data-list="${listId}"] .task-list`);
-  let anchor = after && !isSortedList(list) ? activeTasks.querySelector(`:scope>[data-task="${after}"]`) : null;
-  while (anchor?.nextElementSibling?.matches(`[data-parent-task="${after}"]`)) anchor = anchor.nextElementSibling;
-  if (anchor) anchor.insertAdjacentHTML('afterend', taskDraftHTML());
-  // Reopen a collapsing draft in place when Add is clicked again.
-  // A row still ticking off is inert too, but it isn't a draft.
-  else if (!activeTasks.firstElementChild?.matches('.task-draft[inert]')) activeTasks.insertAdjacentHTML('afterbegin', taskDraftHTML());
-  const draft = anchor ? anchor.nextElementSibling : activeTasks.firstElementChild;
-  const placement = anchor ? () => placeAfterTask(current().lists.find(item => item.id === listId)?.tasks ?? [], after) : () => ({});
-  // The new task stays highlighted while it's open, like a task being edited.
-  const draftCard = draft.firstElementChild;
-  const titleInput = draft.querySelector('[name="title"]');
-  const detailsInput = draft.querySelector('[name="details"]');
-  const imageStrip = draft.querySelector('.task-draft-images');
-  const imageError = draft.querySelector('.image-field-error');
-  const checkboxTool = draft.querySelector('.checkbox-tool');
-  const tools = draft.querySelector('.task-edit-tools');
-  const imageButton = tools.querySelector('.image-field-add');
-  let noteDraft = !after && lastKind(addKindKey(listId)) === 'note';
-  let reminder = null;
-  // Images picked for the new task are kept on this device and saved with it.
-  let pictures = [];
-  /** @type {Map<string, string>} */
-  const pictureNames = new Map();
-  let pickingImages = false;
-  // Once Noticas refuses the new task, leaving it asks whether to discard it; Enter tries again.
-  let refused = false, savedDraft = false;
-  const showKind = () => {
-    draft.classList.toggle('is-note', noteDraft);
-    draftCard.setAttribute('aria-label', noteDraft ? t.newNote : t.newTask);
-    titleInput.required = !noteDraft;
-    showCheckboxTool(checkboxTool, !noteDraft, savedDraft);
-  };
-  // What would be saved now. A note needs no title, and one with only pictures needs no words.
-  const draftFields = () => {
-    const details = detailsInput.value.trim();
-    if (noteDraft) return { title: titleInput.value.trim(), details, reminder };
-    const onlyName = pictures.length === 1 ? pictureNames.get(pictures[0].id) ?? '' : '';
-    return { title: newTaskTitle(titleInput.value, pictures.length, onlyName), details, reminder };
-  };
-  const canSave = ({ title, details }) => Boolean(title || (noteDraft && (details || pictures.length)));
-  function addDraft({ title, details, reminder: at }) {
-    const kind = noteDraft ? 'note' : 'task';
-    const added = noteDraft ? { kind, title, details } : { title, details };
-    if (!dispatch({ type: 'task.add', categoryId, listId, id, ...added, ...(at ? { reminder: at } : {}), ...(pictures.length ? { images: pictures } : {}), ...placement() },
-      { render: false, message: noteDraft ? t.noteAdded : 'Task added.' })) return false;
-    rememberKind(addKindKey(listId), kind);
-    return true;
-  }
-  // The draft was saved while something kept it open, and may have been typed in since.
-  function updateDraft(saved, { title, details }) {
-    if (title === saved.title && details === saved.details) return true;
-    return dispatch({ type: 'task.edit', categoryId, listId, taskId: id, title, details },
-      { render: false, message: noteDraft ? t.noteSaved : 'Task updated.' });
-  }
-  function finish({ cancel = false, focus = false, submit = false, escape = false, flush = false } = {}) {
-    if (activeInlineEdit !== finish) return;
-    // Choosing a reminder or images moves focus away; the draft stays open until that's done.
-    const keepingOpen = reminderPickerOpen() || pickingImages || imageViewerOpen();
-    if (!flush && keepingOpen) return;
-    const findSaved = () => (savedDraft ? current()?.lists.find(list => list.id === listId)?.tasks.find(task => task.id === id) : null);
-    if (flush && keepingOpen) {
-      const fields = draftFields();
-      if (!cancel && !refused && canSave(fields)) {
-        const saved = findSaved();
-        if (savedDraft ? saved && !updateDraft(saved, fields) : !addDraft(fields)) {
-          refused = true;
-          return false;
-        }
-        savedDraft = true;
-        showKind();
-      }
-      return false;
-    }
-    if (draftDiscardOpen()) return false;
-    const fields = draftFields(), { title, details } = fields;
-    // Escape on an untitled draft closes it, as there is nothing to save without a title, and so does Enter on one
-    // left empty: that ends a run of tasks added one after another.
-    const empty = !title && !details && !fields.reminder;
-    if (!noteDraft && !cancel && !escape && !title && !(submit && empty) && (submit || details)) {
-      showTaskTitleRequired(titleInput, announce);
-      return false;
-    }
-    const existingSaved = findSaved();
-    const saveDraft = !cancel && canSave(fields);
-    if (saveDraft && refused && !submit) {
-      askToDiscardDraft(events, {
-        title: noteDraft ? t.discardNoteTitle : t.discardTaskTitle, discard: () => finish({ cancel: true, focus: true }),
-        keep: () => titleInput.focus({ preventScroll: true }),
-      });
-      return false;
-    }
-    if (saveDraft && (savedDraft ? existingSaved && !updateDraft(existingSaved, fields) : !addDraft(fields))) {
-      refused = true;
-      return false;
-    }
-    if (saveDraft) { pulse('confirm'); playSound('add'); }
-    activeInlineEdit = null;
-    taskDraftImages = null;
-    events.abort();
-    if (noteDraft && (saveDraft || existingSaved)) {
-      const fieldText = captureNoteField(draftCard, detailsInput.parentElement, detailsInput);
-      const textLeft = fieldText && detailsInput.getBoundingClientRect().left;
-      renderApp(null, { listIds: [listId] });
-      const saved = app.querySelector(`[data-task="${CSS.escape(id)}"]`);
-      glideNoteIntoCard(saved, fieldText);
-      if (saved) {
-        // Its mark goes, and the words move into the card's own margin.
-        if (fieldText) glideTextAcross(saved, textLeft);
-        revealTask(saved);
-        markAddedTasks([id], { saved: true });
-        if (escape) focusQuietly(saved);
-        else if (focus || submit) saved.focus({ preventScroll: true });
-      }
-    } else if (saveDraft || existingSaved) {
-      const { tasks } = current().lists.find(list => list.id === listId);
-      const task = tasks.find(added => added.id === id);
-      const before = !reduce.matches && draft.getBoundingClientRect().height ? {
-        details: inlineDetailsLayout(detailsInput.parentElement, detailsInput),
-        // A set reminder turns into the chip in about the same space, so only a row without one folds away.
-        tools: reminder ? 0 : tools.getBoundingClientRect().height + parseFloat(getComputedStyle(tools).marginBlockStart),
-      } : null;
-      draft.outerHTML = taskHTML(task, listId);
-      if (before) {
-        const card = activeTasks.querySelector(`[data-task="${id}"]`);
-        if (before.tools) foldSavedReminderRow(card, task, before.tools);
-        animateClosedInlineDetails(card, before.details);
-      }
-      refreshSortedTaskCards(listId);
-      markAddedTasks([id]);
-      const savedCard = activeTasks.querySelector(`[data-task="${id}"]`);
-      const saved = savedCard?.querySelector(taskOpenSelector());
-      // Enter saves the task and starts the next one.
-      if (submit) addTask(listId, { after: id });
-      else {
-        if (savedCard && isSortedList(current()?.lists.find(item => item.id === listId))) revealTask(savedCard);
-        if (escape) focusQuietly(saved);
-        else if (focus) saved?.focus({ preventScroll: true });
-      }
-    } else {
-      draftCard.classList.remove('task-editing', 'task-edit-panel');
-      collapseInlinePanel(draft, () => draft.remove());
-      const addButton = document.querySelector(addTaskSelector(listId));
-      if (escape) focusQuietly(addButton);
-      else if (focus || submit) addButton?.focus({ preventScroll: true });
-      if (cancel) announce(t.inlineCancelled);
-    }
-  }
-  activeInlineEdit = finish;
-  draftCard.classList.add('task-editing', 'task-edit-panel');
-  showKind();
-  const inputs = [titleInput, detailsInput];
-  const events = watchInlineEdit(inputs, finish, () => {
-    // A note's title moves on to its text, where Enter starts new lines.
-    if (!noteDraft || document.activeElement !== titleInput) return false;
-    focusSubtaskInput(detailsInput, { preventScroll: true });
-    return true;
-  });
-  attachBullets(detailsInput, events.signal);
-  titleInput.removeAttribute('aria-invalid');
-  titleInput.addEventListener('input', () => {
-    if (titleInput.value.trim()) titleInput.removeAttribute('aria-invalid');
-  }, { signal: events.signal });
-  for (const input of inputs) {
-    input.value = '';
-    syncPromptValue(input);
-    resizeTaskInput(input);
-    input.addEventListener('input', () => resizeTaskInput(input), { signal: events.signal });
-  }
-  let updateUnloadGuard = null;
-  // Pictures still being prepared show as placeholders after the others.
-  function renderPictures(list = pictures, waiting = 0) {
-    imageStrip.innerHTML = imagesHTML(list, waiting, true);
-    imageButton.hidden = list.length + waiting >= MAX_IMAGES_PER_ITEM;
-    updateUnloadGuard?.();
-  }
-  let activePictureAdds = 0;
-  let queuedPictureFiles = 0;
-  let pictureQueue = Promise.resolve();
-  async function addPictures(files) {
-    if (!files.length) return;
-    const queued = files.length;
-    activePictureAdds++;
-    queuedPictureFiles += queued;
-    imageError.hidden = true;
-    renderPictures(pictures, Math.min(queuedPictureFiles, Math.max(0, MAX_IMAGES_PER_ITEM - pictures.length)));
-    const run = async () => {
-      queuedPictureFiles = Math.max(0, queuedPictureFiles - queued);
-      if (activeInlineEdit !== finish) return;
-      const before = [...pictures];
-      const result = await addImageFiles(images, files, before, (list, waiting) => {
-        if (activeInlineEdit === finish) {
-          renderPictures(list, Math.min(waiting + queuedPictureFiles, Math.max(0, MAX_IMAGES_PER_ITEM - list.length)));
-        }
-      });
-      if (activeInlineEdit !== finish) return;
-      const added = result.images.slice(before.length);
-      let nextError = result.error;
-      let addedCount = 0;
-      if (added.length) {
-        const existingIds = new Set(pictures.map(item => item.id));
-        const room = Math.max(0, MAX_IMAGES_PER_ITEM - pictures.length);
-        const appendable = added.filter(item => !existingIds.has(item.id)).slice(0, room);
-        addedCount = appendable.length;
-        for (const item of appendable) {
-          const name = result.names.get(item.id);
-          if (name) pictureNames.set(item.id, name);
-        }
-        if (appendable.length < added.length && !nextError) nextError = t.imageLimit;
-        pictures = [...pictures, ...appendable];
-        if (savedDraft && addedCount) {
-          dispatch({ type: 'task.images', categoryId, listId, taskId: id, images: pictures }, { render: false });
-        }
-      }
-      renderPictures();
-      imageError.textContent = nextError;
-      imageError.hidden = !nextError;
-      if (addedCount) {
-        announce(p.imagesAdded(addedCount));
-        playSound('image');
-      }
-    };
-    const pending = pictureQueue.then(run, run);
-    pictureQueue = pending;
-    try {
-      await pending;
-    } finally {
-      activePictureAdds--;
-      if (activePictureAdds === 0 && activeInlineEdit === finish) renderPictures();
-    }
-  }
-  taskDraftImages = files => void addPictures(files);
-  renderPictures();
-  let lastField = titleInput;
-  for (const input of inputs) input.addEventListener('focus', () => { lastField = input; }, { signal: events.signal });
-  attachInlineEditTools({
-    tools, events, finish,
-    isInside: focused => draft.contains(focused),
-    isKeepingOpen: () => pickingImages || reminderPickerOpen() || imageViewerOpen(),
-    isActive: () => activeInlineEdit === finish,
-    onToggleKind(keyboard) {
-      if (activeInlineEdit !== finish) return;
-      noteDraft = !noteDraft;
-      titleInput.removeAttribute('aria-invalid');
-      showKind();
-      updateUnloadGuard?.();
-      if (!keyboard) lastField.focus({ preventScroll: true });
-    },
-    canAddImages: () => pictures.length + queuedPictureFiles < MAX_IMAGES_PER_ITEM,
-    async onPickImages() {
-      pickingImages = true;
-      const files = await pickImages();
-      pickingImages = false;
-      if (activeInlineEdit !== finish) return;
-      await addPictures(files);
-    },
-    reminderTitle: () => titleInput.value.trim() || (noteDraft ? t.newNote : t.newTask),
-    getReminder: () => reminder,
-    reminderHint,
-    onSaveReminder(next) {
-      if (savedDraft && !dispatch({ type: 'task.reminder', categoryId, listId, taskId: id, reminder: next }, { render: false })) return false;
-      reminder = next;
-      updateUnloadGuard?.();
-      if (next) reminderSaved(next);
-      return true;
-    },
-    getLastField: () => lastField,
-  });
-  imageStrip.addEventListener('click', event => {
-    // The new task isn't saved yet, so a picture taken off it just goes, like words deleted from it.
-    const removeButton = event.target.closest('[data-remove-image]');
-    if (removeButton) {
-      event.stopPropagation();
-      const next = pictures.filter(image => image.id !== removeButton.dataset.removeImage);
-      if (savedDraft && !dispatch({ type: 'task.images', categoryId, listId, taskId: id, images: next }, { render: false })) return;
-      pictures = next;
-      renderPictures();
-      announce(t.imageRemoved);
-      playSound('delete');
-      lastField.focus({ preventScroll: true });
-      return;
-    }
-    const tile = event.target.closest('.task-image[data-image-id]');
-    if (!tile) return;
-    event.stopPropagation();
-    const fromKeyboard = event.detail === 0;
-    const imageId = tile.dataset.imageId;
-    showImageViewer({
-      library: images, images: [...pictures], index: pictures.findIndex(image => image.id === imageId),
-      returnTo: () => fromKeyboard
-        ? imageStrip.querySelector(`.task-image[data-image-id="${CSS.escape(imageId)}"]`)
-          ?? imageStrip.querySelector('.task-image[data-image-id]') ?? lastField
-        : lastField,
-      remove(image) {
-        const next = pictures.filter(kept => kept.id !== image.id);
-        if (savedDraft && !dispatch({ type: 'task.images', categoryId, listId, taskId: id, images: next }, { render: false })) return false;
-        pictures = next;
-        renderPictures();
-        return true;
-      },
-      replace(image, edited) {
-        if (activeInlineEdit !== finish || !pictures.some(kept => kept.id === image.id)) return false;
-        const name = pictureNames.get(image.id);
-        if (name) pictureNames.set(edited.id, name);
-        const next = pictures.map(kept => kept.id === image.id ? edited : kept);
-        if (savedDraft && !dispatch({ type: 'task.images', categoryId, listId, taskId: id, images: next }, { render: false })) return false;
-        pictures = next;
-        renderPictures();
-        return true;
-      },
-    });
-  }, { signal: events.signal });
-  events.addControl(imageStrip);
-  // A note, or one with a picture, can be saved without a title, so it needs no warning.
-  updateUnloadGuard = watchUntitledDraftUnload(draft, titleInput,
-    () => !noteDraft && !pictures.length && (detailsInput.value.trim() || reminder), events.signal);
-  // Measure the collapsed layout before starting the first transition.
-  if (!reduce.matches) draft.getBoundingClientRect();
-  draft.inert = false;
-  if (!anchor) {
-    const body = draft.closest('.list-body');
-    if (body) body.scrollTop = 0;
-  }
-  draftCard.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-  if (anchor) followOpeningDraft(draft, draftCard, () => activeInlineEdit === finish);
-  // The open card is highlighted, so its title needs no focus ring as well, after Enter saved the last task included.
-  focusSubtaskInput(titleInput, { preventScroll: true });
 }
 // Copies a category's tab before it is deleted. The returned function shows the copy where the tab was and fades it
 // out, so the tab doesn't vanish in one frame while the others slide over its place. The copy sits above the page,
@@ -5530,224 +5187,6 @@ function openNote(options) {
   return inlineNotes() ? editNoteInline(options) : openNoteScreen(options);
 }
 
-function noteInput(name, value, label, limit) {
-  const input = document.createElement('textarea');
-  input.className = 'task-inline-input';
-  input.name = name;
-  input.rows = 1;
-  input.maxLength = limit;
-  input.value = value;
-  input.placeholder = label;
-  input.setAttribute('aria-label', label);
-  input.setAttribute('aria-describedby', 'inline-edit-help');
-  return input;
-}
-
-let editedNoteField = () => null;
-
-// A saved note's title and text become fields in its card. Leaving them saves the note, as the note editor does when it
-// closes: an emptied note is deleted, with Undo. A new note is typed into addTask's draft. Enter in the title moves on to the text, where it starts a new line; Escape saves.
-function editNoteInline({ card, atTitle = false }) {
-  if (activeNote || taskScreen.open) return false;
-  activeInlineEdit?.();
-  if (activeInlineEdit) return false;
-  closeMenu(false);
-  // A click on this note that also ended the edit of another has redrawn the list under it: open the card that
-  // took its place.
-  if (!card.isConnected) {
-    card = app.querySelector(`[data-task="${CSS.escape(card.dataset.task)}"]`);
-    if (!card) return false;
-  }
-  const categoryId = state.selectedId;
-  const listId = card.dataset.listId;
-  const findList = () => state.categories.find(c => c.id === categoryId)?.lists.find(list => list.id === listId);
-  const existing = findList()?.tasks.find(item => item.id === card.dataset.task);
-  if (!existing) return false;
-  const { id } = existing;
-  const cardText = captureNoteCard(card);
-  const titleInput = noteInput('title', existing.title, t.noteTitle, TITLE_LIMIT);
-  // Lines written as Markdown lists show as bullets here too, as on the card; left untouched, the note isn't saved again.
-  const shownDetails = showBullets(existing.details);
-  const detailsInput = noteInput('details', shownDetails, t.addDescription, 10000);
-  detailsInput.setAttribute('aria-label', t.description);
-  detailsInput.setAttribute('data-multiline', '');
-  const titleField = document.createElement('h3');
-  const detailsField = document.createElement('p');
-  titleField.className = detailsField.className = 'task-field is-editing';
-  titleField.append(titleInput);
-  detailsField.append(detailsInput);
-  // The note's images stay under its fields, and its tools under them, as a task's do: its checkbox, Add image and Add
-  // reminder, as icons. Its menu stays out of the way until the edit closes, so the fields take the card's full width.
-  const strip = card.querySelector('.task-images');
-  const tools = document.createElement('div');
-  tools.className = 'task-edit-tools';
-  tools.innerHTML = inlineEditToolsHTML(false).replace(/^<div class="task-edit-tools">|<\/div>$/g, '');
-  const textNode = card.querySelector('.task-text');
-  textNode.replaceChildren(titleField, detailsField, ...(strip ? [strip] : []));
-  if (!card.querySelector(':scope>.task-check')) textNode.insertAdjacentHTML('beforebegin', taskCheckHTML());
-  card.append(tools);
-  // Commit the collapsed checkbox column before adding `.task-editing` so opening a note never triggers a grid slide.
-  card.classList.add('note-editing', 'is-note');
-  if (!reduce.matches) card.getBoundingClientRect();
-  card.classList.add('task-editing');
-  if (existing.images?.length) refreshCardImages(id, existing);
-  const savedReminder = () => findList()?.tasks.find(item => item.id === id)?.reminder ?? null;
-  let pickingImages = false, noteMode = true;
-  let subtaskEditor = null, readSubtasks = null;
-  // Once Noticas refuses the note, leaving it asks whether to discard it.
-  let refused = false, discarded = false;
-
-  function finish({ escape = false, flush = false } = {}) {
-    if (activeInlineEdit !== finish) return;
-    // The file picker, image viewer and reminder picker take focus from the fields; the edit stays open until they close.
-    const keepingOpen = pickingImages || imageViewerOpen() || reminderPickerOpen();
-    if (!flush && keepingOpen) return;
-    const title = titleInput.value.trim(), details = detailsInput.value.trim();
-    // A note with images is kept without words. One deleted meanwhile, as on another device, is added again.
-    const latest = findList()?.tasks.find(item => item.id === id);
-    const empty = !title && !details && !latest?.images?.length;
-    const changed = !discarded && !empty && (!latest || title !== latest.title || (details !== latest.details && details !== showBullets(latest.details)));
-    if (flush && keepingOpen) {
-      if (changed && !refused) {
-        if (!latest) {
-          if (!dispatch({ type: 'task.add', kind: 'note', categoryId, listId, id, title, details }, { render: false, message: t.noteAdded })) refused = true;
-        } else if (!dispatch({ type: 'task.edit', categoryId, listId, taskId: id, title, details }, { render: false, message: t.noteSaved })) {
-          refused = true;
-        }
-      }
-      return false;
-    }
-    if (draftDiscardOpen()) return false;
-    if (changed && refused) {
-      askToDiscardDraft(events, {
-        title: latest ? t.discardTitle : t.discardNoteTitle,
-        // Put back what the note held, or nothing for one deleted meanwhile, and close it as if nothing was typed.
-        discard: () => {
-          discarded = true;
-          titleInput.value = latest?.title ?? '';
-          detailsInput.value = latest ? showBullets(latest.details) : '';
-          finish({ escape });
-        },
-        keep: () => detailsInput.focus({ preventScroll: true }),
-      });
-      return false;
-    }
-    if (changed && !latest) {
-      if (!dispatch({ type: 'task.add', kind: 'note', categoryId, listId, id, title, details }, { render: false, message: t.noteAdded })) { refused = true; return false; }
-    } else if (changed) {
-      if (!dispatch({ type: 'task.edit', categoryId, listId, taskId: id, title, details },
-        { render: false, message: t.noteSaved })) { refused = true; return false; }
-    }
-    activeInlineEdit = null;
-    editedNoteField = () => null;
-    events.abort();
-    const newSubtasks = !noteMode ? (readSubtasks?.() ?? []).map(fields => ({ ...fields, id: uid() })) : [];
-    if (categoryId !== state.selectedId) {
-      tools.remove();
-      subtaskEditor?.remove();
-      return;
-    }
-    if (!noteMode && !empty) {
-      tools.remove();
-      subtaskEditor?.remove();
-      card.classList.remove('is-note', 'task-edit-panel');
-      turnCardWhenShown(id, newSubtasks);
-      sync?.wake();
-      return;
-    }
-    // Measured with the tools still under the fields, so the space they leave closes up instead of going at once.
-    const fieldText = empty ? null : captureNoteField(card, detailsField, detailsInput);
-    tools.remove();
-    subtaskEditor?.remove();
-    card.classList.remove('task-edit-panel');
-    renderApp(null, { listIds: [listId] });
-    const restored = app.querySelector(`[data-task="${CSS.escape(id)}"]`);
-    glideNoteIntoCard(restored, fieldText);
-    if (latest && empty) deleteTask(restored);
-    if (escape) focusQuietly(restored ?? app.querySelector(addTaskSelector(listId)));
-    sync?.wake();
-  }
-  activeInlineEdit = finish;
-  const events = watchInlineEdit([titleInput, detailsInput], finish, () => {
-    if (document.activeElement !== titleInput) return false;
-    focusSubtaskInput(detailsInput, { preventScroll: true });
-    return true;
-  });
-  const input = existing.title && (atTitle || !existing.details) ? titleInput : detailsInput;
-  let lastField = input;
-  editedNoteField = target => target === card ? lastField : null;
-  for (const field of [titleInput, detailsInput]) field.addEventListener('focus', () => { lastField = field; }, { signal: events.signal });
-  // A press on the card around the fields keeps the edit open.
-  events.addControl(card);
-  card.addEventListener('click', event => {
-    const removeButton = event.target.closest('[data-remove-image]');
-    if (!removeButton) return;
-    event.stopPropagation();
-    const focused = lastField;
-    removeEditedCardImage(categoryId, listId, id, removeButton.dataset.removeImage);
-    if (activeInlineEdit === finish) {
-      showImageButton();
-      focused.focus({ preventScroll: true });
-    }
-  }, { signal: events.signal });
-  const { checkboxTool, showImageButton } = attachInlineEditTools({
-    tools, events, finish,
-    isInside: focused => card.contains(focused) || Boolean(focused?.closest('.task-inline-subtasks')),
-    isKeepingOpen: () => pickingImages || reminderPickerOpen() || imageViewerOpen(),
-    isActive: () => activeInlineEdit === finish,
-    canTurn: canTurnItems(findList()),
-    onToggleKind(keyboard) {
-      if (activeInlineEdit !== finish) return;
-      noteMode = !noteMode;
-      card.classList.toggle('is-note', noteMode);
-      showCheckboxTool(checkboxTool, !noteMode);
-      if (!narrow.matches) {
-        if (!noteMode && !subtaskEditor) {
-          card.insertAdjacentHTML('afterend', inlineSubtasksHTML);
-          subtaskEditor = card.nextElementSibling;
-          subtaskEditor.inert = true;
-          readSubtasks = watchSubtaskInputs(subtaskEditor.querySelector('.task-subtask-inputs'), events);
-          card.classList.add('task-edit-panel');
-          if (!reduce.matches) subtaskEditor.getBoundingClientRect();
-          subtaskEditor.inert = false;
-        } else if (subtaskEditor) {
-          subtaskEditor.inert = noteMode;
-        }
-      }
-      if (!keyboard) lastField.focus({ preventScroll: true });
-    },
-    canAddImages: () => (findList()?.tasks.find(item => item.id === id)?.images?.length ?? 0) < MAX_IMAGES_PER_ITEM,
-    async onPickImages() {
-      pickingImages = true;
-      const files = await pickImages();
-      pickingImages = false;
-      if (activeInlineEdit !== finish) return;
-      await addImagesTo(categoryId, listId, id, files);
-    },
-    reminderTitle: () => titleInput.value.trim() || itemName(existing),
-    getReminder: savedReminder,
-    reminderHint,
-    onSaveReminder(next) {
-      if (!dispatch({ type: 'task.reminder', categoryId, listId, taskId: id, reminder: next },
-        reminderOptions(id, next, { render: false }))) return false;
-      if (next) reminderSaved(next);
-      return true;
-    },
-    getLastField: () => lastField,
-  });
-  attachBullets(detailsInput, events.signal);
-  for (const field of [titleInput, detailsInput]) {
-    resizeTaskInput(field);
-    field.addEventListener('input', () => resizeTaskInput(field), { signal: events.signal });
-  }
-  revealTask(card);
-  glideNoteIntoField(card, titleField, detailsField, detailsInput, cardText);
-  // A note picks up where its text ends. One with only a title opens at its title, as does one whose title was clicked.
-  input.focus({ preventScroll: true });
-  input.setSelectionRange(input.value.length, input.value.length);
-  return true;
-}
-
 // A note opens in its own editor, from its card. It is saved as the editor closes.
 function openNoteScreen({ card, listId: newListId, swap = false }) {
   if (activeNote || taskScreen.open) return false;
@@ -6083,8 +5522,7 @@ const {
   getActiveInlineEdit: () => activeInlineEdit,
   getDragController: () => dragController,
   getNarrow: () => narrow,
-  getEditedNoteField: () => editedNoteField,
-  getTaskDraftImages: () => taskDraftImages,
+  getTaskDraftImages,
   findTask,
   dispatch,
   renderApp,

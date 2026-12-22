@@ -1,0 +1,427 @@
+import assert from 'node:assert/strict';
+import { execFile, spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import http from 'node:http';
+import { tmpdir } from 'node:os';
+import { extname, join } from 'node:path';
+import test from 'node:test';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
+
+const run = promisify(execFile);
+const webDir = fileURLToPath(new URL('../../../apps/web', import.meta.url));
+const buildScript = join(webDir, 'scripts/build.mjs');
+
+const mimeTypes = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+  '.jpg': 'image/jpeg',
+  '.png': 'image/png',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+function findChromium() {
+  const candidates = [
+    process.env.CHROMIUM_BIN,
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/google-chrome',
+  ].filter(Boolean);
+  return candidates.find(p => existsSync(p)) ?? null;
+}
+
+async function waitForWsUrl(proc, profileDir) {
+  return new Promise((resolve, reject) => {
+    let stderr = '';
+    let settled = false;
+    const finish = (err, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      clearInterval(poller);
+      if (err) reject(err);
+      else resolve(value);
+    };
+    const timer = setTimeout(() => finish(new Error(`Chromium DevTools did not start:\n${stderr}`)), 45_000);
+    const activePortPath = join(profileDir, 'DevToolsActivePort');
+    const poller = setInterval(async () => {
+      try {
+        const [portLine, pathLine] = (await readFile(activePortPath, 'utf8')).trim().split(/\r?\n/);
+        if (portLine && pathLine) finish(null, `ws://127.0.0.1:${portLine}${pathLine}`);
+      } catch { /* not written yet */ }
+    }, 150);
+    proc.stderr.on('data', chunk => {
+      stderr += chunk.toString('utf8');
+      const match = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/);
+      if (match) finish(null, match[1]);
+    });
+    proc.once('exit', code => finish(new Error(`Chromium exited early (${code}):\n${stderr}`)));
+  });
+}
+
+test('desktop inline editing invariants for saved tasks, saved notes, and new drafts', async t => {
+  const chromium = findChromium();
+  if (!chromium) {
+    t.skip('Chromium not available in this environment');
+    return;
+  }
+
+  const outDir = await mkdtemp(join(tmpdir(), 'noticas-inline-dist-'));
+  const profileDir = await mkdtemp(join(tmpdir(), 'noticas-inline-profile-'));
+  let server;
+  let chrome;
+  let ws;
+
+  try {
+    await run(process.execPath, [buildScript], {
+      cwd: webDir,
+      env: { ...process.env, NOTICAS_OUT_DIR: outDir },
+    });
+
+    server = http.createServer(async (req, res) => {
+      const reqPath = (req.url || '/').split('?')[0];
+      const rel = reqPath === '/' ? 'index.html' : reqPath.replace(/^\/+/, '');
+      const fullPath = join(outDir, rel);
+      try {
+        const data = await readFile(fullPath);
+        res.writeHead(200, { 'Content-Type': mimeTypes[extname(fullPath)] || 'application/octet-stream' });
+        res.end(data);
+      } catch {
+        res.writeHead(404).end('not found');
+      }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
+    const url = `http://127.0.0.1:${port}/`;
+
+    const chromeEnv = { ...process.env };
+    delete chromeEnv.DBUS_SESSION_BUS_ADDRESS;
+    delete chromeEnv.DBUS_SYSTEM_BUS_ADDRESS;
+
+    chrome = spawn(chromium, [
+      '--headless=new',
+      '--no-sandbox',
+      '--disable-gpu',
+      '--disable-dev-shm-usage',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-extensions',
+      '--disable-sync',
+      '--disable-background-networking',
+      '--disable-component-update',
+      '--mute-audio',
+      '--remote-debugging-port=0',
+      `--user-data-dir=${profileDir}`,
+      '--window-size=1280,900',
+      'about:blank',
+    ], { stdio: ['ignore', 'ignore', 'pipe'], env: chromeEnv });
+
+    const browserWsUrl = await waitForWsUrl(chrome, profileDir);
+    const debugPort = new URL(browserWsUrl).port;
+    const targetsRes = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
+    const targets = await targetsRes.json();
+    const pageTarget = targets.find(entry => entry.type === 'page');
+    assert.ok(pageTarget?.webSocketDebuggerUrl, 'headless page target available');
+
+    ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      ws.addEventListener('open', resolve, { once: true });
+      ws.addEventListener('error', reject, { once: true });
+    });
+
+    let nextId = 1;
+    const pending = new Map();
+    const errors = [];
+    ws.addEventListener('message', event => {
+      const msg = JSON.parse(String(event.data));
+      if (msg.id && pending.has(msg.id)) {
+        const { resolve, reject } = pending.get(msg.id);
+        pending.delete(msg.id);
+        if (msg.error) reject(new Error(`${msg.error.message} (${msg.error.code})`));
+        else resolve(msg.result);
+      } else if (msg.method === 'Runtime.exceptionThrown') {
+        errors.push(msg.params.exceptionDetails.exception?.description || msg.params.exceptionDetails.text);
+      }
+    });
+
+    const send = (method, params = {}) => new Promise((resolve, reject) => {
+      const id = nextId++;
+      pending.set(id, { resolve, reject });
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+    const evaluate = async expression => {
+      const res = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+      if (res.exceptionDetails) {
+        throw new Error(`Page eval error: ${res.exceptionDetails.exception?.description || res.exceptionDetails.text}`);
+      }
+      return res.result.value;
+    };
+    const waitFor = async (expr, label, timeoutMs = 10_000) => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        if (await evaluate(expr)) return;
+        await new Promise(r => setTimeout(r, 50));
+      }
+      throw new Error(`Timed out waiting for: ${label}`);
+    };
+    const settle = () => new Promise(r => setTimeout(r, 320));
+    const pressEscape = async () => {
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    };
+
+    await send('Page.enable');
+    await send('Runtime.enable');
+    await send('Page.navigate', { url });
+    await waitFor('Boolean(document.querySelector(".list .task-add-button"))', 'board rendered');
+
+    // Seed one saved task (with title + details) and one saved note (with title + details) in the first list.
+    await evaluate(`document.querySelector('.list .task-add-button').click()`);
+    await waitFor('Boolean(document.querySelector(".task-draft:not([inert]) [name=title]"))', 'new task draft open');
+    await settle();
+
+    // 1. New draft invariants: Description indented under Title when checkbox ON, slides to edge when OFF,
+    //    toolbar icons stay left-aligned with 0px shift.
+    const draftCheck = await evaluate(`(async () => {
+      const draft = document.querySelector('.task-draft');
+      const card = draft.querySelector('.task');
+      const title = draft.querySelector('[name="title"]');
+      const details = draft.querySelector('[name="details"]');
+      const checkbox = draft.querySelector('.checkbox-tool');
+      const img = draft.querySelector('.image-field-add');
+      const rem = draft.querySelector('.task-inline-reminder');
+      const rect = el => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
+      const onTitle = rect(title);
+      const onDetails = rect(details);
+      const onTools = { checkbox: rect(checkbox), img: rect(img), rem: rect(rem) };
+      const cardLeft = card.getBoundingClientRect().left;
+      checkbox.click();
+      await new Promise(r => setTimeout(r, 320));
+      const offTitle = rect(title);
+      const offDetails = rect(details);
+      const offTools = { checkbox: rect(checkbox), img: rect(img), rem: rect(rem) };
+      checkbox.click();
+      await new Promise(r => setTimeout(r, 320));
+      return { cardLeft, onTitle, onDetails, offTitle, offDetails, onTools, offTools };
+    })()`);
+
+    assert.ok(Math.abs(draftCheck.onTitle.left - draftCheck.onDetails.left) < 0.5, 'draft description indented under title');
+    assert.ok(draftCheck.onTitle.left > draftCheck.offTitle.left + 15, 'draft title slides left when checkbox turned off');
+    assert.ok(Math.abs(draftCheck.offTitle.left - draftCheck.offDetails.left) < 0.5, 'draft note title and description align at edge');
+    for (const key of ['checkbox', 'img', 'rem']) {
+      assert.ok(Math.abs(draftCheck.onTools[key].left - draftCheck.offTools[key].left) < 0.5, `draft ${key} icon has 0px horizontal shift`);
+      assert.ok(Math.abs(draftCheck.onTools[key].top - draftCheck.offTools[key].top) < 0.5, `draft ${key} icon has 0px vertical shift`);
+    }
+
+    // Save this draft as a task with Title + Description.
+    await evaluate(`(() => {
+      const draft = document.querySelector('.task-draft');
+      const title = draft.querySelector('[name="title"]');
+      const details = draft.querySelector('[name="details"]');
+      title.value = 'Invariant Task';
+      title.dispatchEvent(new Event('input', { bubbles: true }));
+      details.value = 'Task description line';
+      details.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await pressEscape();
+    await waitFor('!document.querySelector(".task-draft")', 'task draft saved');
+    await settle();
+
+    // 2. Saved task invariants: 0px shift on open, unified DOM, no left-edge clipping, checkbox toggle stays in edit
+    //    mode with 0px toolbar shift, and commits kind change on close.
+    const savedTaskId = await evaluate(`
+      [...document.querySelectorAll('[data-task]')].find(el => el.textContent.includes('Invariant Task'))?.dataset.task ?? null
+    `);
+    assert.ok(savedTaskId, 'saved task exists');
+
+    const taskOpenCheck = await evaluate(`(async () => {
+      const card = document.querySelector('[data-task="${savedTaskId}"]');
+      const rect = el => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width }; };
+      const titleBefore = rect(card.querySelector('.task-title .task-title-text'));
+      const detailsBefore = rect(card.querySelector('.task-text > p.task-field .note-text-lines'));
+      card.querySelector('[data-field="title"]').click();
+      await new Promise(r => setTimeout(r, 320));
+      const titleAfter = rect(card.querySelector('[name="title"]'));
+      const detailsAfter = rect(card.querySelector('[name="details"]'));
+      const prompt = card.querySelector(':scope > .task-reminder-prompt');
+      const promptInner = prompt?.firstElementChild;
+      const tools = prompt?.querySelector('.task-edit-tools');
+      const checkbox = tools?.querySelector('.checkbox-tool');
+      const img = tools?.querySelector('.image-field-add');
+      const rem = tools?.querySelector('.task-inline-reminder');
+      const subtasks = card.nextElementSibling?.matches('.task-inline-subtasks') ? card.nextElementSibling : null;
+      return {
+        titleBefore, detailsBefore, titleAfter, detailsAfter,
+        hasUnifiedPrompt: Boolean(prompt && tools),
+        hasSubtasks: Boolean(subtasks && !subtasks.inert),
+        hasPanelClass: card.classList.contains('task-edit-panel'),
+        promptInnerLeft: promptInner?.getBoundingClientRect().left,
+        checkboxRect: checkbox ? rect(checkbox) : null,
+        imgRect: img ? rect(img) : null,
+        remRect: rem ? rect(rem) : null,
+        subtasksTop: subtasks?.getBoundingClientRect().top,
+      };
+    })()`);
+
+    assert.equal(taskOpenCheck.hasUnifiedPrompt, true, 'saved task uses unified .task-reminder-prompt > .task-edit-tools');
+    assert.equal(taskOpenCheck.hasSubtasks, true, 'saved task opens .task-inline-subtasks');
+    assert.equal(taskOpenCheck.hasPanelClass, true, 'saved task has .task-edit-panel');
+    assert.ok(Math.abs(taskOpenCheck.titleAfter.left - taskOpenCheck.titleBefore.left) < 0.5, 'saved task title 0px horizontal shift on open');
+    assert.ok(Math.abs(taskOpenCheck.titleAfter.top - taskOpenCheck.titleBefore.top) < 0.5, 'saved task title 0px vertical shift on open');
+    assert.ok(Math.abs(taskOpenCheck.detailsAfter.left - taskOpenCheck.detailsBefore.left) < 0.5, 'saved task details 0px horizontal shift on open');
+    assert.ok(Math.abs(taskOpenCheck.detailsAfter.top - taskOpenCheck.detailsBefore.top) < 0.5, 'saved task details 0px vertical shift on open');
+    assert.ok(taskOpenCheck.promptInnerLeft <= taskOpenCheck.checkboxRect.left + 0.5, 'no left-edge hover clipping on task toolbar');
+    assert.ok(taskOpenCheck.checkboxRect.top > taskOpenCheck.detailsAfter.bottom - 1, 'toolbar sits below description');
+    assert.ok(taskOpenCheck.checkboxRect.bottom <= taskOpenCheck.subtasksTop + 1, 'toolbar sits above Add subtask');
+
+    // Toggle checkbox OFF while editing saved task: stays in edit mode, slides to edge, 0px toolbar shift, subtasks collapse.
+    const taskToggleCheck = await evaluate(`(async () => {
+      const card = document.querySelector('[data-task="${savedTaskId}"]');
+      const rect = el => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top }; };
+      const checkbox = card.querySelector('.checkbox-tool');
+      const img = card.querySelector('.image-field-add');
+      const rem = card.querySelector('.task-inline-reminder');
+      const before = {
+        title: rect(card.querySelector('[name="title"]')),
+        details: rect(card.querySelector('[name="details"]')),
+        checkbox: rect(checkbox), img: rect(img), rem: rect(rem),
+      };
+      checkbox.click();
+      await new Promise(r => setTimeout(r, 320));
+      const after = {
+        stillEditing: card.classList.contains('task-editing'),
+        isNote: card.classList.contains('is-note'),
+        subtasksInert: Boolean(card.nextElementSibling?.matches('.task-inline-subtasks[inert]')),
+        keepsPanelClass: card.classList.contains('task-edit-panel'),
+        title: rect(card.querySelector('[name="title"]')),
+        details: rect(card.querySelector('[name="details"]')),
+        checkbox: rect(checkbox), img: rect(img), rem: rect(rem),
+      };
+      return { before, after };
+    })()`);
+
+    assert.equal(taskToggleCheck.after.stillEditing, true, 'toggling checkbox on saved task stays in edit mode');
+    assert.equal(taskToggleCheck.after.isNote, true, 'toggling checkbox off sets .is-note');
+    assert.equal(taskToggleCheck.after.subtasksInert, true, 'toggling checkbox off collapses .task-inline-subtasks');
+    assert.equal(taskToggleCheck.after.keepsPanelClass, true, 'keeps .task-edit-panel so border does not snap');
+    assert.ok(taskToggleCheck.before.details.left > taskToggleCheck.after.details.left + 15, 'description slides left to card edge');
+    assert.ok(Math.abs(taskToggleCheck.after.title.left - taskToggleCheck.after.details.left) < 0.5, 'title and description align at edge');
+    for (const key of ['checkbox', 'img', 'rem']) {
+      assert.ok(Math.abs(taskToggleCheck.before[key].left - taskToggleCheck.after[key].left) < 0.5, `saved task ${key} icon 0px horizontal shift on toggle`);
+      assert.ok(Math.abs(taskToggleCheck.before[key].top - taskToggleCheck.after[key].top) < 0.5, `saved task ${key} icon 0px vertical shift on toggle`);
+    }
+
+    // Close edit -> commits task -> note conversion!
+    await pressEscape();
+    await waitFor(`Boolean(document.querySelector('[data-task="${savedTaskId}"].note:not(.task-editing)'))`, 'task committed as note');
+    await settle();
+
+    // 3. Saved note invariants: 0px shift on open, NO checkbox flash, unified DOM, no left-edge hover clipping.
+    const noteOpenCheck = await evaluate(`(async () => {
+      const card = document.querySelector('[data-task="${savedTaskId}"]');
+      const rect = el => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, bottom: r.bottom, width: r.width }; };
+      const titleBefore = rect(card.querySelector('.task-title .task-title-text'));
+      const detailsBefore = rect(card.querySelector('.task-text > p.note-text .note-text-lines'));
+      card.querySelector('[data-action="note.open"]').click();
+      // Immediately check checkbox visibility on the very first frame (no checkbox flash).
+      const checkEl = card.querySelector(':scope > .task-check');
+      const immediateCheck = checkEl ? {
+        opacity: getComputedStyle(checkEl).opacity,
+        visibility: getComputedStyle(checkEl).visibility,
+        columns: getComputedStyle(card).gridTemplateColumns,
+      } : null;
+      await new Promise(r => setTimeout(r, 320));
+      const titleAfter = rect(card.querySelector('[name="title"]'));
+      const detailsAfter = rect(card.querySelector('[name="details"]'));
+      const prompt = card.querySelector(':scope > .task-reminder-prompt');
+      const promptInner = prompt?.firstElementChild;
+      const tools = prompt?.querySelector('.task-edit-tools');
+      const checkbox = tools?.querySelector('.checkbox-tool');
+      return {
+        titleBefore, detailsBefore, titleAfter, detailsAfter, immediateCheck,
+        hasUnifiedPrompt: Boolean(prompt && tools),
+        promptInnerLeft: promptInner?.getBoundingClientRect().left,
+        checkboxRect: checkbox ? rect(checkbox) : null,
+      };
+    })()`);
+
+    assert.equal(noteOpenCheck.hasUnifiedPrompt, true, 'saved note uses unified .task-reminder-prompt > .task-edit-tools');
+    assert.equal(noteOpenCheck.immediateCheck?.opacity, '0', 'note checkbox starts at opacity 0 (no flash)');
+    assert.equal(noteOpenCheck.immediateCheck?.visibility, 'hidden', 'note checkbox starts hidden (no flash)');
+    assert.ok(noteOpenCheck.immediateCheck?.columns.startsWith('0px '), 'note checkbox column starts at 0px width');
+    assert.ok(Math.abs(noteOpenCheck.titleAfter.left - noteOpenCheck.titleBefore.left) < 0.5, 'saved note title 0px horizontal shift on open');
+    assert.ok(Math.abs(noteOpenCheck.titleAfter.top - noteOpenCheck.titleBefore.top) < 0.5, 'saved note title 0px vertical shift on open');
+    assert.ok(Math.abs(noteOpenCheck.detailsAfter.left - noteOpenCheck.detailsBefore.left) < 0.5, 'saved note details 0px horizontal shift on open');
+    assert.ok(Math.abs(noteOpenCheck.detailsAfter.top - noteOpenCheck.detailsBefore.top) < 0.5, 'saved note details 0px vertical shift on open');
+    assert.ok(noteOpenCheck.promptInnerLeft <= noteOpenCheck.checkboxRect.left + 0.5, 'no left-edge hover clipping on note toolbar');
+
+    // 4. Toggle checkbox ON while editing saved note: stays in edit mode, expands Add subtask, 0px toolbar shift,
+    //    and commits kind change + new subtask on close.
+    const noteToggleCheck = await evaluate(`(async () => {
+      const card = document.querySelector('[data-task="${savedTaskId}"]');
+      const rect = el => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top }; };
+      const checkbox = card.querySelector('.checkbox-tool');
+      const img = card.querySelector('.image-field-add');
+      const rem = card.querySelector('.task-inline-reminder');
+      const before = {
+        title: rect(card.querySelector('[name="title"]')),
+        details: rect(card.querySelector('[name="details"]')),
+        checkbox: rect(checkbox), img: rect(img), rem: rect(rem),
+      };
+      checkbox.click();
+      await new Promise(r => setTimeout(r, 320));
+      const subtasks = card.nextElementSibling?.matches('.task-inline-subtasks') ? card.nextElementSibling : null;
+      const subInput = subtasks?.querySelector('textarea');
+      if (subInput) {
+        subInput.value = 'Converted subtask';
+        subInput.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      const after = {
+        stillEditing: card.classList.contains('task-editing'),
+        isNote: card.classList.contains('is-note'),
+        subtasksOpen: Boolean(subtasks && !subtasks.inert),
+        hasPanelClass: card.classList.contains('task-edit-panel'),
+        title: rect(card.querySelector('[name="title"]')),
+        details: rect(card.querySelector('[name="details"]')),
+        checkbox: rect(checkbox), img: rect(img), rem: rect(rem),
+      };
+      return { before, after };
+    })()`);
+
+    assert.equal(noteToggleCheck.after.stillEditing, true, 'toggling checkbox on saved note stays in edit mode');
+    assert.equal(noteToggleCheck.after.isNote, false, 'toggling checkbox on removes .is-note');
+    assert.equal(noteToggleCheck.after.subtasksOpen, true, 'toggling checkbox on expands .task-inline-subtasks');
+    assert.equal(noteToggleCheck.after.hasPanelClass, true, 'adds .task-edit-panel for smooth subtask border');
+    assert.ok(noteToggleCheck.after.details.left > noteToggleCheck.before.details.left + 15, 'description indents under checkbox');
+    assert.ok(Math.abs(noteToggleCheck.after.title.left - noteToggleCheck.after.details.left) < 0.5, 'title and description stay aligned when indented');
+    for (const key of ['checkbox', 'img', 'rem']) {
+      assert.ok(Math.abs(noteToggleCheck.before[key].left - noteToggleCheck.after[key].left) < 0.5, `saved note ${key} icon 0px horizontal shift on toggle`);
+      assert.ok(Math.abs(noteToggleCheck.before[key].top - noteToggleCheck.after[key].top) < 0.5, `saved note ${key} icon 0px vertical shift on toggle`);
+    }
+
+    // Close edit -> commits note -> task conversion AND saves the new subtask!
+    await pressEscape();
+    await waitFor(`Boolean(document.querySelector('[data-task="${savedTaskId}"]:not(.note):not(.task-editing)'))`, 'note committed back to task');
+    await waitFor(`Boolean([...document.querySelectorAll('[data-parent-task="${savedTaskId}"]')].some(el => el.textContent.includes('Converted subtask')))`, 'new subtask committed on close');
+
+    assert.deepEqual(errors, [], `unexpected browser errors: ${errors.join('; ')}`);
+  } finally {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.close();
+    if (chrome && chrome.exitCode === null) {
+      const exited = new Promise(resolve => chrome.once('exit', resolve));
+      chrome.kill('SIGTERM');
+      await Promise.race([exited, new Promise(resolve => setTimeout(resolve, 3_000))]);
+      if (chrome.exitCode === null) chrome.kill('SIGKILL');
+    }
+    if (server) {
+      server.closeAllConnections?.();
+      await new Promise(resolve => server.close(resolve));
+    }
+    await rm(outDir, { recursive: true, force: true });
+    await rm(profileDir, { recursive: true, force: true, maxRetries: 3 });
+  }
+});

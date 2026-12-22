@@ -270,8 +270,15 @@ async function fixture(initialWorkspace = exampleWorkspace(), options = {}) {
             }
             const name = selector.match(/^\[name="([^"]+)"\]$/)?.[1];
             if (name) {
-              const live = card.taskText.children.flatMap(child => child?.children ?? []).find(input => input?.name === name);
-              return live ?? inputs[name];
+              const findByName = parent => {
+                for (const child of parent?.children ?? []) {
+                  if (child?.name === name) return child;
+                  const nested = findByName(child);
+                  if (nested) return nested;
+                }
+                return null;
+              };
+              return findByName(card.taskText) ?? inputs[name];
             }
             if (selector === '.task-title>.task-field') return fields.title.container;
             if (selector === '.task-text>p.task-field') return fields.details.container;

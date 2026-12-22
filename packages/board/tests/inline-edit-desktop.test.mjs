@@ -315,9 +315,17 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
       assert.ok(Math.abs(taskToggleCheck.before[key].top - taskToggleCheck.after[key].top) < 0.5, `saved task ${key} icon 0px vertical shift on toggle`);
     }
 
-    // Close edit -> commits task -> note conversion!
+    // Close edit -> commits task -> note conversion without replaying the conversion morph animation!
     await pressEscape();
     await waitFor(`Boolean(document.querySelector('[data-task="${savedTaskId}"].note:not(.task-editing)'))`, 'task committed as note');
+    const taskToNoteMotion = await evaluate(`(() => {
+      const card = document.querySelector('[data-task="${savedTaskId}"]');
+      const textAnims = card?.querySelector(':scope > .task-text')?.getAnimations().length ?? 0;
+      const ghostCheck = Boolean(card?.querySelector(':scope > .task-check'));
+      return { textAnims, ghostCheck };
+    })()`);
+    assert.equal(taskToNoteMotion.textAnims, 0, 'task->note commit does not replay .task-text conversion animation');
+    assert.equal(taskToNoteMotion.ghostCheck, false, 'task->note commit does not spawn ghost checkbox fade-out');
     await settle();
 
     // 3. Saved note invariants: 0px shift on open, NO checkbox flash, unified DOM, no left-edge hover clipping.
@@ -403,9 +411,17 @@ test('desktop inline editing invariants for saved tasks, saved notes, and new dr
       assert.ok(Math.abs(noteToggleCheck.before[key].top - noteToggleCheck.after[key].top) < 0.5, `saved note ${key} icon 0px vertical shift on toggle`);
     }
 
-    // Close edit -> commits note -> task conversion AND saves the new subtask!
+    // Close edit -> commits note -> task conversion AND saves the new subtask without replaying the morph animation!
     await pressEscape();
     await waitFor(`Boolean(document.querySelector('[data-task="${savedTaskId}"]:not(.note):not(.task-editing)'))`, 'note committed back to task');
+    const noteToTaskMotion = await evaluate(`(() => {
+      const card = document.querySelector('[data-task="${savedTaskId}"]');
+      const textAnims = card?.querySelector(':scope > .task-text')?.getAnimations().length ?? 0;
+      const checkAnims = card?.querySelector(':scope > .task-check')?.getAnimations().length ?? 0;
+      return { textAnims, checkAnims };
+    })()`);
+    assert.equal(noteToTaskMotion.textAnims, 0, 'note->task commit does not replay .task-text conversion animation');
+    assert.equal(noteToTaskMotion.checkAnims, 0, 'note->task commit does not replay .task-check fade-in animation');
     await waitFor(`Boolean([...document.querySelectorAll('[data-parent-task="${savedTaskId}"]')].some(el => el.textContent.includes('Converted subtask')))`, 'new subtask committed on close');
 
     assert.deepEqual(errors, [], `unexpected browser errors: ${errors.join('; ')}`);

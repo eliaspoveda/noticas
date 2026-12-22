@@ -532,7 +532,7 @@ export function createInlineEditing({
           subtaskEditor?.remove();
           card.querySelector(':scope>span.task-check')?.remove();
           card.classList.remove('task-editing', 'note-editing', 'is-note', 'task-edit-panel');
-          turnItem(taskId, newSubtasks);
+          turnItem(taskId, newSubtasks, { morph: false });
           wakeSync?.();
           return;
         }
@@ -649,7 +649,7 @@ export function createInlineEditing({
         for (const row of panelRows) row.classList.remove('task-edit-panel');
         toolsPrompt.remove();
         subtaskEditor?.remove();
-        turnItem(taskId);
+        turnItem(taskId, [], { morph: false });
         return;
       }
       const animate = !reduce.matches;

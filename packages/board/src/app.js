@@ -1402,7 +1402,7 @@ function undoArchiveList(banner) {
 const { editTaskField, editNoteInline, editedTaskField, clearEditedField } = createInlineEditing({
   app,
   canTurn: list => canTurnItems(list),
-  turnItem: (taskId, newSubtasks = []) => turnCardWhenShown(taskId, newSubtasks),
+  turnItem: (taskId, newSubtasks = [], options) => turnCardWhenShown(taskId, newSubtasks, options),
   state: () => state,
   activeEdit: () => activeInlineEdit,
   setActiveEdit: finish => { activeInlineEdit = finish; },
@@ -1953,7 +1953,7 @@ function finishConversion() {
   // The cards change form where they landed while the rows around them make room for their new height.
   const card = id => app.querySelector(`#board [data-task="${CSS.escape(id)}"]`);
   const ids = pending.taskIds;
-  const before = reduce.matches ? null : ids.map(id => [id, captureConvertingCard(card(id))]);
+  const before = reduce.matches || pending.morph === false ? null : ids.map(id => [id, captureConvertingCard(card(id))]);
   slideTaskRows(pending.listIds, () => renderApp(null, { listIds: pending.listIds }), conversionTiming);
   if (before) for (const [id, snapshot] of before) morphConvertedCard(card(id), snapshot);
 }
@@ -5184,7 +5184,7 @@ function openNoteScreen({ card, listId: newListId, swap = false }) {
 // turning one that has some asks first. Undo puts the item, and any subtasks, back as they were; toggling the
 // checkbox button directly (`quiet`) skips the Undo banner unless subtasks were detached. `before` runs once
 // the turn is settled, and can stop it; `after` hears the kind the item has become, and the banner with its Undo, if any.
-function turnItemKind(card, returnTo, { confirmed = false, before, after, quiet = false } = {}) {
+function turnItemKind(card, returnTo, { confirmed = false, before, after, quiet = false, morph = true } = {}) {
   const listId = card.dataset.listId;
   const itemId = card.dataset.task;
   const find = () => {
@@ -5203,7 +5203,7 @@ function turnItemKind(card, returnTo, { confirmed = false, before, after, quiet 
       confirmLabel: t.removeCheckbox,
       danger: false,
       returnTo,
-      onConfirm: () => turnItemKind(card, returnTo, { confirmed: true, before, after, quiet }),
+      onConfirm: () => turnItemKind(card, returnTo, { confirmed: true, before, after, quiet, morph }),
     });
     return;
   }
@@ -5217,7 +5217,7 @@ function turnItemKind(card, returnTo, { confirmed = false, before, after, quiet 
     : { message, undoAction: 'note.undo-convert', undoMessage: 'Put back.', wrap: true, restore: { categoryId: state.selectedId, listId, ...savedItems(list, item) } };
   if (!dispatch({ type: 'task.kind', listId, taskId: item.id, kind }, { render: false, message: '' })) return;
   // The card changes into its new form where it is, with an Undo when turned from the menu or when subtasks were detached.
-  pendingConversion = { taskIds: [item.id], listIds: [listId], banner };
+  pendingConversion = { taskIds: [item.id], listIds: [listId], banner, morph };
   finishConversion();
   if (!banner) announce(message);
   after?.(kind, banner);
@@ -5344,12 +5344,13 @@ function turnOpenItem(id) {
 }
 
 // Turns an item whose inline edit just closed, once its card is back on the board.
-function turnCardWhenShown(taskId, newSubtasks = []) {
+function turnCardWhenShown(taskId, newSubtasks = [], { morph = true } = {}) {
   const card = app.querySelector(`[data-task="${CSS.escape(taskId)}"]`);
   if (!card) return;
   const listId = card.dataset.listId;
   turnItemKind(card, card.querySelector(taskOpenSelector()) ?? card, {
     quiet: true,
+    morph,
     after(kind) {
       if (kind !== 'task' || !newSubtasks.length) return;
       const task = current()?.lists.find(list => list.id === listId)?.tasks.find(item => item.id === taskId);

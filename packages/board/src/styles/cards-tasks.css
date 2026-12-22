@@ -10,7 +10,7 @@
 .task-list:has(>:not(.note,[hidden]):nth-child(1 of :not([hidden]))) { padding-block-start:var(--space-2) }
 .task-list:has(>:not(.note,[hidden]):nth-last-child(1 of :not([hidden]))) { padding-block-end:var(--space-2) }
 /* Tasks after a note start a card a gap below it, the gap being the note's. */
-.task-list>:not(.note,[hidden]):not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*)):not(:nth-child(1 of :not([hidden]))) { margin-block-start:calc(2 * var(--space-2)) }
+.task-list>:not(.note,[hidden],.task-inline-subtasks):not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*)):not(:nth-child(1 of :not([hidden]))) { margin-block-start:calc(2 * var(--space-2)) }
 .list .task-list>:is(.note) {
   --gap-above:0 0 transparent; --gap-below:0 0 transparent;
   box-shadow:var(--gap-above),var(--gap-below)
@@ -21,20 +21,19 @@
 /* After tasks, a note leaves their card its padding before its gap. */
 .list .task-list>:is(.note):is(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*)) { margin-block-start:calc(2 * var(--space-2)) }
 .list .task-list>:is(.note):has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden])) { --gap-below:0 var(--space-2) var(--paper) }
+.list .task-list>.note.note-editing:has(+.task-inline-subtasks) { --gap-below:0 0 transparent }
+.task-list>.note.note-editing+.task-inline-subtasks { margin-block-start:0 }
 .task-draft {
   display:grid; grid-template-rows:minmax(0,1fr); overflow:clip;
   transition:grid-template-rows var(--duration-medium) var(--ease),opacity var(--duration-fast) ease
 }
 .task-draft[inert] { grid-template-rows:minmax(0,0fr); opacity:0 }
 .task-draft>.task {
-  align-self:start; grid-template-columns:minmax(0,1fr);
+  align-self:start;
   --task-row-padding:var(--space-4); padding-block-end:calc(var(--task-row-padding) - 7px)
 }
-.task-draft-title {
-  display:grid; grid-template-columns:var(--task-circle-size) minmax(0,1fr); column-gap:var(--task-circle-gap)
-}
-/* Give an edited item's title, description, images and tools room to breathe so each row and icon is easy to target. */
-.task.task-editing :is(p.task-field,.task-images) { margin-block-start:var(--space-4) }
+/* Give an edited item's images room to breathe while keeping title-to-description spacing identical to the saved card. */
+.task.task-editing .task-images { margin-block-start:var(--space-4) }
 /* A new task's highlight reaches up to its card's top edge when first, and down to its bottom edge when last.
    The draft clips its task while it opens and closes, letting only the active edge reach show past it. */
 .task-list>.task-draft:is(:not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*)),:not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden])))) {
@@ -238,7 +237,7 @@ body.category-manager-open #desktop-category-manage,
   --task-child-indent:calc(var(--task-circle-gap) + var(--task-circle-size) * .92);
   --task-detail-size:var(--text-md);
   --task-detail-line-height:20px;
-  --task-detail-spacing:var(--space-0-5)
+  --task-detail-spacing:var(--space-1-5)
 }
 .task,.task-subtask-prompt {
   --task-row-padding:var(--space-2);
@@ -546,7 +545,7 @@ body.category-manager-open #desktop-category-manage,
 /* JetBrains Mono sits high in its line box, so text centred on its line rides about a pixel above the middle of the box
    or icon beside it. A card's title, description and subtasks drop by that pixel, read or being typed, placeholders
    included, to line up with them. */
-.task :is(.task-title-text,.task-field>:is(textarea.task-inline-input,textarea.task-prompt-input,.task-input-hint),.task-done-subtask>.task-field) {
+.task :is(.task-title-text,.note-text-lines,.task-field>:is(textarea.task-inline-input,textarea.task-prompt-input,.task-input-hint),.task-done-subtask>.task-field) {
   translate:0 1px
 }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) {
@@ -618,12 +617,29 @@ body.category-manager-open #desktop-category-manage,
 .task-prompt-input:placeholder-shown+.task-input-hint { opacity:1; transition:none }
 .task-details-prompt,.task-inline-subtasks {
   display:grid; grid-template-rows:0fr; opacity:0;
-  transition:grid-template-rows var(--duration-medium) var(--ease),opacity var(--duration-fast) ease
+  transition:grid-template-rows 220ms var(--ease),opacity var(--duration-quick) ease-in
 }
+.task-inline-subtasks { position:relative }
 :is(.task-details-prompt,.task-inline-subtasks):not([inert]) { grid-template-rows:1fr; opacity:1 }
+.task-details-prompt:not([inert]) {
+  transition:grid-template-rows 220ms var(--ease),opacity var(--duration-fast) ease-in-out 90ms
+}
+/* Keep the subtask panel opaque while its parent task stays in edit mode so toggling the checkbox slides the bottom
+   edit border smoothly without snapping, while only the inner subtask row fades and glides. */
+.task-edit-panel+.task-inline-subtasks:not(.task-inline-subtasks-apart) { opacity:1 }
 :is(.task-details-prompt,.task-inline-subtasks)>div { min-height:0; overflow:hidden }
+.task-inline-subtasks .task-subtask-editor {
+  opacity:0; translate:0 -4px;
+  transition:opacity var(--duration-quick) ease-in,translate 220ms var(--ease)
+}
+.task-inline-subtasks:not([inert]) .task-subtask-editor {
+  opacity:1; translate:0 0;
+  transition:opacity var(--duration-fast) ease-in-out 90ms,translate var(--duration-fast) var(--ease) 90ms
+}
 @starting-style {
   .task-inline-subtasks:not([inert]) { grid-template-rows:0fr; opacity:0 }
+  .task-edit-panel+.task-inline-subtasks:not(.task-inline-subtasks-apart,[inert]) { opacity:1 }
+  .task-inline-subtasks:not([inert]) .task-subtask-editor { opacity:0; translate:0 -4px }
 }
 .task.task-editing:has(+.task[data-parent-task],+.task-inline-subtasks:not([inert])) { padding-block-end:var(--space-1) }
 .task.task-subtask-editor { min-height:0; padding-block:0 var(--space-3); border-block:0 }
@@ -639,15 +655,15 @@ body.category-manager-open #desktop-category-manage,
    The panel's highlights are opaque so their overlaps at those borders don't show as dividers. */
 .task.task-edit-panel { --hover-highlight-opacity:1 }
 .task.task-edit-panel>.task-highlight,
-.task-inline-subtasks:not([inert],.task-inline-subtasks-apart) .task-subtask-editor::before {
+.task-edit-panel+.task-inline-subtasks:not(.task-inline-subtasks-apart)>div {
   background:linear-gradient(var(--hover-highlight) 0 0),var(--surface)
 }
 .task.task-edit-panel>.task-highlight { inset-block-end:-1px }
 .task.task-edit-panel+.task.task-edit-panel>.task-highlight {
   inset-block-start:-1px; border-radius:0
 }
-.task-inline-subtasks:not([inert],.task-inline-subtasks-apart) .task-subtask-editor::before {
-  content:''; position:absolute; z-index:-1; pointer-events:none; inset:0 -1px
+.task-edit-panel+.task-inline-subtasks:not(.task-inline-subtasks-apart)::after {
+  content:''; position:absolute; z-index:2; pointer-events:none; inset:-2px -1px 0
 }
 /* The task being edited is also outlined in the accent, so it stands apart from a row the pointer is on. A panel is
    outlined as one: each piece draws the sides, its first row the top and its last piece the bottom. Where a highlight
@@ -655,7 +671,7 @@ body.category-manager-open #desktop-category-manage,
 .task:is(.task-editing,.task-edit-panel)>.task-highlight,
 .task:is(.task-editing,.task-edit-panel)>.task-highlight::before,
 .task:is(.task-editing,.task-edit-panel)>.task-highlight::after,
-.task-inline-subtasks:not([inert],.task-inline-subtasks-apart) .task-subtask-editor::before {
+.task-edit-panel+.task-inline-subtasks:not(.task-inline-subtasks-apart)::after {
   --edit-stroke:2px; --edit-stroke-top:0 0 transparent; --edit-stroke-bottom:0 0 transparent;
   box-shadow:inset var(--edit-stroke) 0 var(--accent),inset calc(-1 * var(--edit-stroke)) 0 var(--accent),
     var(--edit-stroke-top),var(--edit-stroke-bottom)
@@ -669,11 +685,11 @@ body.category-manager-open #desktop-category-manage,
   >.task-highlight {
   --edit-stroke-top:0 0 transparent
 }
-.task:is(.task-editing,.task-edit-panel):not(:has(+.task-edit-panel,+.task-inline-subtasks:not([inert],.task-inline-subtasks-apart))
+.task:is(.task-editing,.task-edit-panel):not(:has(+.task-edit-panel,+.task-inline-subtasks:not(.task-inline-subtasks-apart))
   )>.task-highlight,
 :is(.task-list>.task:not(.note):not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])),.task-list>.task-draft:not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden])))>.task):is(.task-editing,.task-edit-panel)
   >.task-highlight::after,
-.task-inline-subtasks:not([inert],.task-inline-subtasks-apart) .task-subtask-editor::before {
+.task-edit-panel+.task-inline-subtasks:not(.task-inline-subtasks-apart)::after {
   --edit-stroke-bottom:inset 0 calc(-1 * var(--edit-stroke)) var(--accent)
 }
 :is(.task-list>.task:not(.note):not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])),.task-list>.task-draft:not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden])))>.task):is(.task-editing,.task-edit-panel)
@@ -1267,19 +1283,22 @@ dialog.account-panel-dialog[open].dialog-closing {
   flex:none; padding:var(--space-3) var(--space-5) 0
 }
 #task-screen.task-sheet .task-screen-sheet-header>.task-screen-list { margin:var(--space-1-5) 0 var(--space-2); min-width:0 }
-/* On the board and in the new-item sheet alike, a note's title starts at the edge and slides over to make room when
-   the checkbox is shown. */
-.task-draft .task-check { pointer-events:none }
-.task-draft .task-check,.task-sheet:not(.task-sheet-full) .task-screen-title .task-check {
+/* On the board, drafts and edited items collapse the checkbox column in note mode so their title and description start
+   at the edge and slide over to make room when the checkbox is shown; in the new-item sheet only the title slides. */
+.task-draft .task-check,.task.note.note-editing>.task-check { pointer-events:none }
+.task-draft .task-check,.task.task-editing>.task-check,.task-sheet:not(.task-sheet-full) .task-screen-title .task-check {
   transition:opacity var(--duration-fast) ease,visibility var(--duration-fast)
 }
-:is(.task-draft.is-note,.task-sheet-note) .task-check { opacity:0; visibility:hidden }
-.task-draft.is-note .task-draft-title,.task-sheet-note .task-screen-title {
+:is(.task-draft.is-note,.task.task-editing.is-note,.task.note.note-editing.is-note,.task-sheet-note) .task-check { opacity:0; visibility:hidden }
+.task.note.note-editing:not(.is-note) {
+  grid-template-columns:var(--task-circle-size) minmax(0,1fr); column-gap:var(--task-circle-gap)
+}
+.task-draft.is-note>.task,.task.task-editing.is-note,.task.note.note-editing.is-note,.task-sheet-note .task-screen-title {
   grid-template-columns:0 minmax(0,1fr); column-gap:0
 }
 @media(prefers-reduced-motion:no-preference) {
-  .task-draft-title,.task-sheet:not(.task-sheet-full) .task-screen-title {
-    transition:grid-template-columns var(--duration-medium) var(--ease),column-gap var(--duration-medium) var(--ease)
+  .task-draft>.task,.task.task-editing,.task-sheet:not(.task-sheet-full) .task-screen-title {
+    transition:grid-template-columns var(--duration-medium) var(--ease),column-gap var(--duration-medium) var(--ease),padding-block-end 220ms var(--ease)
   }
 }
 #task-screen.task-sheet .task-screen-panel {

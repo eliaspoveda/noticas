@@ -13,7 +13,7 @@ import { ensureAccountKeyPairs, readRecoveryEnvelope } from './account-keys.js';
 import { accountDeleteSharedHTML, categoryListDeleteHTML, sharingError } from './sharing.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
-  attachCheckboxTool, checkboxToolHTML, button, iconButton, compactDialogHTML, showCheckboxTool, taskHTML, taskDraftHTML, taskToggleLabel, workspaceHTML, listHTML, completedCards, COMPLETED_BATCH,
+  button, iconButton, compactDialogHTML, inlineEditToolsHTML, inlineSubtasksHTML, showCheckboxTool, taskCheckHTML, taskHTML, taskDraftHTML, taskToggleLabel, workspaceHTML, listHTML, completedCards, COMPLETED_BATCH,
   categoryPanelHTML, firstTaskHint, resizeTaskInput, showTaskTitleRequired,
   storageWarningHTML, reorderHandleHTML, watchUntitledDraftUnload, workspaceLimitHTML, categoryIconHTML,
 } from './view.js';
@@ -28,7 +28,7 @@ import { animateAccountPanelNavigation, confirmOver, dismissOnBackdrop, position
 import { createUndoHistory } from './undo-history.js';
 import { createTaskSearch } from './task-search.js';
 import {
-  createInlineEditing, foldSavedReminderRow, reminderToolHTML, renderReminderButton, updateTaskLabels, watchInlineEdit,
+  attachInlineEditTools, createInlineEditing, foldSavedReminderRow, updateTaskLabels, watchInlineEdit, watchSubtaskInputs,
 } from './inline-edit.js';
 import { rideKeyboard } from './keyboard-sheet.js';
 import { attachBoardNavigation, attachListNavigation } from './list-navigation.js';
@@ -79,7 +79,7 @@ import { createReminderPush, webPushSupported } from './reminder-push.js';
 import { createImageLibrary, recoveryImages } from './image-library.js';
 import { shrinkImage } from './image-shrink.js';
 import {
-  addImageFiles, choosingImages, closeImageSourceMenu, closeImageViewer, imageAddHTML, imagesHTML, imageViewerOpen, pickImages, showImageViewer, showImages,
+  addImageFiles, choosingImages, closeImageSourceMenu, closeImageViewer, imagesHTML, imageViewerOpen, pickImages, showImageViewer, showImages,
 } from './image-views.js';
 import { closeImageEditor } from './image-editor.js';
 import { lookForRelease, noteQuietReload, onRelease, quietReloadAllowed, releaseReady, releasesWatched } from './release-update.js';
@@ -1407,7 +1407,7 @@ function undoArchiveList(banner) {
 const { editTaskField, editedTaskField } = createInlineEditing({
   canTurn: list => canTurnItems(list), turnItem: taskId => turnCardWhenShown(taskId),
   state: () => state, activeEdit: () => activeInlineEdit, setActiveEdit: finish => { activeInlineEdit = finish; },
-  dispatch, announce, closeMenu, narrow, findTask, reminderHint, reminderSaved, reminderOptions, refreshSortedTaskCards,
+  dispatch, announce, closeMenu, narrow, reminderHint, reminderSaved, reminderOptions, refreshSortedTaskCards,
   imagesFull: task => (task?.images?.length ?? 0) >= MAX_IMAGES_PER_ITEM,
   pickImagesFor: async (card, button) => {
     const categoryId = state.selectedId;
@@ -4107,13 +4107,11 @@ function addTask(listId, { after = '' } = {}) {
   const draftCard = draft.firstElementChild;
   const titleInput = draft.querySelector('[name="title"]');
   const detailsInput = draft.querySelector('[name="details"]');
-  const reminderButton = draft.querySelector('.task-inline-reminder');
-  const reminderClear = draft.querySelector('.task-inline-reminder-clear');
-  const imageButton = draft.querySelector('.image-field-add');
   const imageStrip = draft.querySelector('.task-draft-images');
   const imageError = draft.querySelector('.image-field-error');
   const checkboxTool = draft.querySelector('.checkbox-tool');
   const tools = draft.querySelector('.task-edit-tools');
+  const imageButton = tools.querySelector('.image-field-add');
   let noteDraft = !after && lastKind(addKindKey(listId)) === 'note';
   let reminder = null;
   // Images picked for the new task are kept on this device and saved with it.
@@ -4123,7 +4121,6 @@ function addTask(listId, { after = '' } = {}) {
   let pickingImages = false;
   // Once Noticas refuses the new task, leaving it asks whether to discard it; Enter tries again.
   let refused = false, savedDraft = false;
-  renderReminderButton(reminderButton, reminder, reminderClear);
   const showKind = () => {
     draft.classList.toggle('is-note', noteDraft);
     draftCard.setAttribute('aria-label', noteDraft ? t.newNote : t.newTask);
@@ -4267,38 +4264,6 @@ function addTask(listId, { after = '' } = {}) {
     input.addEventListener('input', () => resizeTaskInput(input), { signal: events.signal });
   }
   let updateUnloadGuard = null;
-  reminderButton.addEventListener('click', () => {
-    showReminderPicker({
-      trigger: reminderButton, title: titleInput.value.trim() || (noteDraft ? t.newNote : t.newTask), reminder, hint: reminderHint(),
-      save(next) {
-        if (savedDraft && !dispatch({ type: 'task.reminder', categoryId, listId, taskId: id, reminder: next }, { render: false })) return false;
-        reminder = next;
-        renderReminderButton(reminderButton, reminder, reminderClear);
-        updateUnloadGuard?.();
-        reminderSaved(reminder);
-        return true;
-      },
-    });
-  }, { signal: events.signal });
-  reminderClear.addEventListener('click', () => {
-    if (savedDraft && !dispatch({ type: 'task.reminder', categoryId, listId, taskId: id, reminder: null }, { render: false })) return;
-    reminder = null;
-    renderReminderButton(reminderButton, reminder, reminderClear);
-    updateUnloadGuard?.();
-    reminderButton.focus({ preventScroll: true });
-  }, { signal: events.signal });
-  for (const control of [reminderButton, reminderClear]) {
-    events.addControl(control);
-    control.addEventListener('keydown', event => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      finish({ escape: true });
-    }, { signal: events.signal });
-    // Tabbing away from the reminder row finishes the draft like leaving its fields.
-    control.addEventListener('blur', () => setTimeout(() => {
-      if (!reminderPickerOpen() && !draft.contains(document.activeElement)) finish();
-    }, 0), { signal: events.signal });
-  }
   // Pictures still being prepared show as placeholders after the others.
   function renderPictures(list = pictures, waiting = 0) {
     imageStrip.innerHTML = imagesHTML(list, waiting, true);
@@ -4364,15 +4329,39 @@ function addTask(listId, { after = '' } = {}) {
   renderPictures();
   let lastField = titleInput;
   for (const input of inputs) input.addEventListener('focus', () => { lastField = input; }, { signal: events.signal });
-  imageButton.addEventListener('click', async () => {
-    const focused = lastField;
-    pickingImages = true;
-    const files = await pickImages();
-    pickingImages = false;
-    if (activeInlineEdit !== finish) return;
-    await addPictures(files);
-    focused.focus({ preventScroll: true });
-  }, { signal: events.signal });
+  attachInlineEditTools({
+    tools, events, finish,
+    isInside: focused => draft.contains(focused),
+    isKeepingOpen: () => pickingImages || reminderPickerOpen() || imageViewerOpen(),
+    isActive: () => activeInlineEdit === finish,
+    onToggleKind(keyboard) {
+      if (activeInlineEdit !== finish) return;
+      noteDraft = !noteDraft;
+      titleInput.removeAttribute('aria-invalid');
+      showKind();
+      updateUnloadGuard?.();
+      if (!keyboard) lastField.focus({ preventScroll: true });
+    },
+    canAddImages: () => pictures.length + queuedPictureFiles < MAX_IMAGES_PER_ITEM,
+    async onPickImages() {
+      pickingImages = true;
+      const files = await pickImages();
+      pickingImages = false;
+      if (activeInlineEdit !== finish) return;
+      await addPictures(files);
+    },
+    reminderTitle: () => titleInput.value.trim() || (noteDraft ? t.newNote : t.newTask),
+    getReminder: () => reminder,
+    reminderHint,
+    onSaveReminder(next) {
+      if (savedDraft && !dispatch({ type: 'task.reminder', categoryId, listId, taskId: id, reminder: next }, { render: false })) return false;
+      reminder = next;
+      updateUnloadGuard?.();
+      if (next) reminderSaved(next);
+      return true;
+    },
+    getLastField: () => lastField,
+  });
   imageStrip.addEventListener('click', event => {
     // The new task isn't saved yet, so a picture taken off it just goes, like words deleted from it.
     const removeButton = event.target.closest('[data-remove-image]');
@@ -4417,26 +4406,7 @@ function addTask(listId, { after = '' } = {}) {
       },
     });
   }, { signal: events.signal });
-  attachCheckboxTool(checkboxTool, keyboard => {
-    if (activeInlineEdit !== finish) return;
-    noteDraft = !noteDraft;
-    titleInput.removeAttribute('aria-invalid');
-    showKind();
-    updateUnloadGuard?.();
-    if (!keyboard) lastField.focus({ preventScroll: true });
-  }, events.signal);
-  events.addControl(checkboxTool);
   events.addControl(imageStrip);
-  events.addControl(imageButton);
-  imageButton.addEventListener('keydown', event => {
-    if (event.key !== 'Escape') return;
-    event.preventDefault();
-    finish({ escape: true });
-  }, { signal: events.signal });
-  // Tabbing away from Add image finishes the draft like leaving its fields.
-  imageButton.addEventListener('blur', () => setTimeout(() => {
-    if (!pickingImages && !imageViewerOpen() && !draft.contains(document.activeElement)) finish();
-  }, 0), { signal: events.signal });
   // A note, or one with a picture, can be saved without a title, so it needs no warning.
   updateUnloadGuard = watchUntitledDraftUnload(draft, titleInput,
     () => !noteDraft && !pictures.length && (detailsInput.value.trim() || reminder), events.signal);
@@ -5611,20 +5581,19 @@ function editNoteInline({ card, atTitle = false }) {
   const strip = card.querySelector('.task-images');
   const tools = document.createElement('div');
   tools.className = 'task-edit-tools';
-  tools.innerHTML = checkboxToolHTML(false) + imageAddHTML + reminderToolHTML;
-  card.querySelector('.task-text').replaceChildren(titleField, detailsField, ...(strip ? [strip] : []), tools);
-  card.classList.add('task-editing', 'note-editing');
+  tools.innerHTML = inlineEditToolsHTML(false).replace(/^<div class="task-edit-tools">|<\/div>$/g, '');
+  const textNode = card.querySelector('.task-text');
+  textNode.replaceChildren(titleField, detailsField, ...(strip ? [strip] : []));
+  if (!card.querySelector(':scope>.task-check')) textNode.insertAdjacentHTML('beforebegin', taskCheckHTML());
+  card.append(tools);
+  // Commit the collapsed checkbox column before adding `.task-editing` so opening a note never triggers a grid slide.
+  card.classList.add('note-editing', 'is-note');
+  if (!reduce.matches) card.getBoundingClientRect();
+  card.classList.add('task-editing');
   if (existing.images?.length) refreshCardImages(id, existing);
-  const imageButton = /** @type {HTMLButtonElement} */ (tools.querySelector('.image-field-add'));
-  const showImageButton = () => {
-    imageButton.hidden = (findList()?.tasks.find(item => item.id === id)?.images?.length ?? 0) >= MAX_IMAGES_PER_ITEM;
-  };
-  showImageButton();
-  const reminderButton = tools.querySelector('.task-inline-reminder');
-  const reminderClear = tools.querySelector('.task-inline-reminder-clear');
   const savedReminder = () => findList()?.tasks.find(item => item.id === id)?.reminder ?? null;
-  renderReminderButton(reminderButton, existing.reminder, reminderClear);
-  let pickingImages = false;
+  let pickingImages = false, noteMode = true;
+  let subtaskEditor = null, readSubtasks = null;
   // Once Noticas refuses the note, leaving it asks whether to discard it.
   let refused = false, discarded = false;
 
@@ -5672,13 +5641,25 @@ function editNoteInline({ card, atTitle = false }) {
     activeInlineEdit = null;
     editedNoteField = () => null;
     events.abort();
+    const newSubtasks = !noteMode ? (readSubtasks?.() ?? []).map(fields => ({ ...fields, id: uid() })) : [];
     if (categoryId !== state.selectedId) {
       tools.remove();
+      subtaskEditor?.remove();
+      return;
+    }
+    if (!noteMode && !empty) {
+      tools.remove();
+      subtaskEditor?.remove();
+      card.classList.remove('is-note', 'task-edit-panel');
+      turnCardWhenShown(id, newSubtasks);
+      sync?.wake();
       return;
     }
     // Measured with the tools still under the fields, so the space they leave closes up instead of going at once.
     const fieldText = empty ? null : captureNoteField(card, detailsField, detailsInput);
     tools.remove();
+    subtaskEditor?.remove();
+    card.classList.remove('task-edit-panel');
     renderApp(null, { listIds: [listId] });
     const restored = app.querySelector(`[data-task="${CSS.escape(id)}"]`);
     glideNoteIntoCard(restored, fieldText);
@@ -5709,57 +5690,51 @@ function editNoteInline({ card, atTitle = false }) {
       focused.focus({ preventScroll: true });
     }
   }, { signal: events.signal });
-  imageButton.addEventListener('click', async () => {
-    const focused = lastField;
-    pickingImages = true;
-    const files = await pickImages();
-    pickingImages = false;
-    if (activeInlineEdit !== finish) return;
-    await addImagesTo(categoryId, listId, id, files);
-    if (activeInlineEdit !== finish) return;
-    showImageButton();
-    focused.focus({ preventScroll: true });
-  }, { signal: events.signal });
-  const checkboxTool = tools.querySelector('.checkbox-tool');
-  checkboxTool.hidden = !canTurnItems(findList());
-  attachCheckboxTool(checkboxTool, () => {
-    finish({ submit: true });
-    if (activeInlineEdit !== finish) turnCardWhenShown(id);
-  }, events.signal);
-  // A reminder is saved at once, as an image is, and the edit stays open.
-  const saveReminder = reminder => {
-    if (!dispatch({ type: 'task.reminder', categoryId, listId, taskId: id, reminder }, reminderOptions(id, reminder, { render: false }))) return false;
-    renderReminderButton(reminderButton, reminder, reminderClear);
-    return true;
-  };
-  reminderButton.addEventListener('click', event => {
-    // The board's own reminder action would end the edit first.
-    event.stopPropagation();
-    showReminderPicker({
-      trigger: reminderButton, title: titleInput.value.trim() || itemName(existing), reminder: savedReminder(), hint: reminderHint(),
-      save(next) {
-        if (!saveReminder(next)) return false;
-        reminderSaved(next);
-        return true;
-      },
-    });
-  }, { signal: events.signal });
-  reminderClear.addEventListener('click', event => {
-    event.stopPropagation();
-    if (saveReminder(null)) reminderButton.focus({ preventScroll: true });
-  }, { signal: events.signal });
-  for (const control of [reminderButton, reminderClear]) {
-    control.addEventListener('keydown', event => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      event.stopPropagation();
-      finish({ escape: true });
-    }, { signal: events.signal });
-    // Tabbing away from the reminder finishes the edit like leaving its fields.
-    control.addEventListener('blur', () => setTimeout(() => {
-      if (!card.contains(document.activeElement)) finish();
-    }, 0), { signal: events.signal });
-  }
+  const { checkboxTool, showImageButton } = attachInlineEditTools({
+    tools, events, finish,
+    isInside: focused => card.contains(focused) || Boolean(focused?.closest('.task-inline-subtasks')),
+    isKeepingOpen: () => pickingImages || reminderPickerOpen() || imageViewerOpen(),
+    isActive: () => activeInlineEdit === finish,
+    canTurn: canTurnItems(findList()),
+    onToggleKind(keyboard) {
+      if (activeInlineEdit !== finish) return;
+      noteMode = !noteMode;
+      card.classList.toggle('is-note', noteMode);
+      showCheckboxTool(checkboxTool, !noteMode);
+      if (!narrow.matches) {
+        if (!noteMode && !subtaskEditor) {
+          card.insertAdjacentHTML('afterend', inlineSubtasksHTML);
+          subtaskEditor = card.nextElementSibling;
+          subtaskEditor.inert = true;
+          readSubtasks = watchSubtaskInputs(subtaskEditor.querySelector('.task-subtask-inputs'), events);
+          card.classList.add('task-edit-panel');
+          if (!reduce.matches) subtaskEditor.getBoundingClientRect();
+          subtaskEditor.inert = false;
+        } else if (subtaskEditor) {
+          subtaskEditor.inert = noteMode;
+        }
+      }
+      if (!keyboard) lastField.focus({ preventScroll: true });
+    },
+    canAddImages: () => (findList()?.tasks.find(item => item.id === id)?.images?.length ?? 0) < MAX_IMAGES_PER_ITEM,
+    async onPickImages() {
+      pickingImages = true;
+      const files = await pickImages();
+      pickingImages = false;
+      if (activeInlineEdit !== finish) return;
+      await addImagesTo(categoryId, listId, id, files);
+    },
+    reminderTitle: () => titleInput.value.trim() || itemName(existing),
+    getReminder: savedReminder,
+    reminderHint,
+    onSaveReminder(next) {
+      if (!dispatch({ type: 'task.reminder', categoryId, listId, taskId: id, reminder: next },
+        reminderOptions(id, next, { render: false }))) return false;
+      if (next) reminderSaved(next);
+      return true;
+    },
+    getLastField: () => lastField,
+  });
   attachBullets(detailsInput, events.signal);
   for (const field of [titleInput, detailsInput]) {
     resizeTaskInput(field);
@@ -6025,10 +6000,23 @@ function turnOpenItem(id) {
   });
 }
 
-// Turns an item whose page just closed, once its card is back on the board.
-function turnCardWhenShown(taskId) {
+// Turns an item whose inline edit just closed, once its card is back on the board.
+function turnCardWhenShown(taskId, newSubtasks = []) {
   const card = app.querySelector(`[data-task="${CSS.escape(taskId)}"]`);
-  if (card) turnItemKind(card, card.querySelector(taskOpenSelector()) ?? card, { quiet: true });
+  if (!card) return;
+  const listId = card.dataset.listId;
+  turnItemKind(card, card.querySelector(taskOpenSelector()) ?? card, {
+    quiet: true,
+    after(kind) {
+      if (kind !== 'task' || !newSubtasks.length) return;
+      const task = current()?.lists.find(list => list.id === listId)?.tasks.find(item => item.id === taskId);
+      if (!task) return;
+      if (dispatch({ type: 'task.edit', categoryId: state.selectedId, listId, taskId, title: task.title, details: task.details, subtasks: newSubtasks, subtaskParentId: taskId },
+        { render: false, message: newSubtasks.length > 1 ? t.subtasksAdded : t.subtaskAdded })) {
+        renderApp(null, { listIds: [listId] });
+      }
+    },
+  });
 }
 
 function restoreTaskScreen() {

@@ -122,14 +122,18 @@
 .task-details-prompt p.task-field>.task-input-hint,.task-draft p.task-field>.task-input-hint { color:var(--quiet-icon) }
 .task-reminder-prompt {
   grid-column:1/-1; display:grid; grid-template-rows:0fr; opacity:0; visibility:hidden;
-  transition:grid-template-rows var(--duration-medium) var(--ease),opacity var(--duration-fast) ease,visibility 0s var(--duration-medium)
+  margin-inline:calc(-1 * var(--space-2));
+  transition:grid-template-rows 220ms var(--ease),opacity var(--duration-quick) ease-in,visibility 0s 220ms
 }
-.task-editing>.task-reminder-prompt { grid-template-rows:1fr; opacity:1; visibility:visible; transition-delay:0s }
+.task-editing>.task-reminder-prompt {
+  grid-template-rows:1fr; opacity:1; visibility:visible;
+  transition:grid-template-rows 220ms var(--ease),opacity var(--duration-fast) ease-in-out 90ms,visibility 0s
+}
 /* A set reminder glides between its chip and this row instead (board-motion.js). */
 .task-reminder-prompt.is-instant { transition:none }
 .task-reminder-prompt.is-instant>div { overflow:visible }
 @starting-style { .task-editing>.task-reminder-prompt { grid-template-rows:0fr; opacity:0 } }
-.task-reminder-prompt>div { min-height:0; overflow:hidden }
+.task-reminder-prompt>div { min-height:0; overflow:hidden; padding-inline:var(--space-2) }
 .task-inline-reminder {
   justify-content:flex-start; gap:calc(var(--task-ring-offset) - var(--space-2)); width:100%; min-height:var(--control-sm); margin-top:var(--space-0-5);
   padding:0; border-radius:0; color:var(--task-placeholder); font-size:var(--text-md); line-height:20px; text-align:start
@@ -227,14 +231,14 @@
 
 /* Notes have no checkbox. */
 .task.note {
-  grid-template-columns:minmax(0,1fr); padding-block:var(--space-4); background:var(--surface); cursor:pointer
+  grid-template-columns:minmax(0,1fr); column-gap:0; padding-block:var(--space-4); background:var(--surface); cursor:pointer
 }
 /* A note's title is set heavier than its text, so each note starts with a heading and reads as one piece, apart
    from the notes around it. A note with no title keeps its text at the usual weight. */
 .task.note h3 { font-weight:600 }
 /* The title stands a little apart from the text it heads, though less than the text's own paragraphs stand from
    each other, so it still reads as part of the note. Editing in place keeps the gap, so nothing moves. */
-:root .task.note { --task-detail-spacing:var(--space-1) }
+:root .task.note { --task-detail-spacing:var(--space-2) }
 /* The gap a dragged note will land in is the page between the cards, not an empty card. */
 .task.note.task-drop-placeholder { background:var(--paper) }
 /* A note edited in place: its title and text become fields at the size they show at, as a task's do, so nothing
@@ -762,8 +766,8 @@ button.note-screen-list svg { flex:none; width:16px; height:16px }
 .task-edit-tools .task-inline-reminder-clear { margin-block-start:0; margin-inline-start:0 }
 /* An item with a checkbox lights the button that takes it off. */
 :is(.task-edit-tools,.task-sheet-tools)>.checkbox-tool[aria-pressed="true"] { color:var(--accent-text) }
-/* In a task's own card the row starts under the check, so it steps in to the text. */
-.task>.task-reminder-prompt .task-edit-tools { padding-inline-start:calc(var(--task-circle-size) + var(--task-circle-gap)) }
+/* In drafts and subtask editors the tool row spans the full card width so its icons stay left-aligned. */
+.task>.task-edit-tools { grid-column:1/-1 }
 .image-field { display:flex; flex-direction:column; align-items:flex-start; gap:var(--space-2); margin-block:var(--space-2) }
 .image-field-images { display:flex; flex-wrap:wrap; gap:var(--space-2) }
 .image-field-images[hidden] { display:none }

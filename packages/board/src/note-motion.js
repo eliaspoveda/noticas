@@ -101,7 +101,12 @@ export function captureNoteCard(card) {
 // Where the fields show the note, before it goes back to its card.
 export function captureNoteField(card, field, input) {
   if (reduce.matches) return null;
-  const before = { end: contentEnd(card), below: spaceBelowImages(card), text: null };
+  const tools = card.querySelector(':scope>.task-edit-tools');
+  const toolsHeight = tools
+    ? tools.getBoundingClientRect().height + parseFloat(getComputedStyle(tools).marginBlockStart)
+    : 0;
+  const toolsGhost = tools && toolsHeight >= 0.5 ? tools.cloneNode(true) : null;
+  const before = { end: contentEnd(card), below: spaceBelowImages(card), toolsHeight, toolsGhost, text: null };
   if (input.value.trim()) {
     const { copy, paragraphs } = layOutLikeField(field, input);
     before.text = {
@@ -128,13 +133,18 @@ function growField(field, from, timing) {
   return field.animate([{ blockSize: `${from}px`, overflow: 'clip' }, { blockSize: `${to}px`, overflow: 'clip' }], timing);
 }
 
-// A field the card didn't show, a title or a description, opens out from nothing and fades in.
+// A field the card didn't show, a title, description or toolbar, expands smoothly and then gently fades in once open.
 function openField(field) {
   const { blockSize, marginBlockStart } = getComputedStyle(field);
-  return field.animate([
-    { blockSize: '0px', marginBlockStart: '0px', opacity: 0, overflow: 'clip' },
-    { blockSize, marginBlockStart, opacity: 1, overflow: 'clip' },
-  ], inlineEditTiming);
+  const expand = field.animate([
+    { blockSize: '0px', marginBlockStart: '0px', overflow: 'clip' },
+    { blockSize, marginBlockStart, overflow: 'clip' },
+  ], { duration: 220, easing: inlineEditTiming.easing });
+  const fade = field.animate([
+    { opacity: 0 },
+    { opacity: 1 },
+  ], { duration: 150, delay: 90, easing: 'ease-in-out', fill: 'backwards' });
+  return { cancel() { expand.cancel(); fade.cancel(); } };
 }
 
 // The card has become fields. One the card didn't show opens out, moving what is below it along. The text field's
@@ -145,7 +155,7 @@ export function glideNoteIntoField(card, titleField, field, input, before) {
   const animations = [];
   if (!before.hadTitle) animations.push(openField(titleField));
   // The tools under the fields, Add image, open out the same way, so the card grows to them instead of jumping.
-  const tools = card.querySelector('.task-text>.task-edit-tools');
+  const tools = card.querySelector(':scope>.task-edit-tools');
   if (tools) animations.push(openField(tools));
   if (!before.text) {
     animations.push(openField(field));
@@ -158,7 +168,7 @@ export function glideNoteIntoField(card, titleField, field, input, before) {
   }
   const { copy, paragraphs } = layOutLikeField(field, input);
   const moves = shifts(before.text.tops, topsFrom(paragraphs, field.getBoundingClientRect().top));
-  const glides = paragraphs.map((paragraph, index) => moves[index]
+  const glides = paragraphs.map((paragraph, index) => Math.abs(moves[index]) >= .5
     && paragraph.animate({ translate: [`0 ${moves[index]}px`, '0 0'] }, inlineEditTiming)).filter(Boolean);
   const grow = growField(field, before.text.height, inlineEditTiming);
   if (grow) glides.push(grow);
@@ -196,7 +206,7 @@ export function glideNoteIntoCard(card, before) {
     const paragraphs = [...text.querySelectorAll('.note-paragraph')];
     const moves = shifts(before.text.tops, topsFrom(paragraphs, text.getBoundingClientRect().top));
     paragraphs.forEach((paragraph, index) => {
-      if (moves[index]) paragraph.animate({ translate: [`0 ${moves[index]}px`, '0 0'] }, inlineEditCloseTiming);
+      if (Math.abs(moves[index]) >= .5) paragraph.animate({ translate: [`0 ${moves[index]}px`, '0 0'] }, inlineEditCloseTiming);
     });
     // Text that loses the title above it starts where it was and moves up into the title's place.
     const margin = parseFloat(getComputedStyle(text).marginBlockStart);
@@ -210,4 +220,18 @@ export function glideNoteIntoCard(card, before) {
   }
   closeGap(card, before.end, inlineEditCloseTiming);
   closeGapBelow(card, before.below, inlineEditCloseTiming);
+  if (before.toolsHeight >= 0.5) {
+    const spacer = document.createElement('div');
+    spacer.setAttribute('aria-hidden', 'true');
+    Object.assign(spacer.style, { gridColumn: '1 / -1', overflow: 'clip', pointerEvents: 'none' });
+    if (before.toolsGhost) {
+      before.toolsGhost.setAttribute('inert', '');
+      spacer.append(before.toolsGhost);
+      before.toolsGhost.animate({ opacity: [1, 0] }, { duration: 120, easing: 'ease-in', fill: 'forwards' });
+    }
+    card.append(spacer);
+    const remove = () => spacer.remove();
+    spacer.animate({ blockSize: [`${before.toolsHeight}px`, '0px'] },
+      { duration: 220, easing: inlineEditTiming.easing }).finished.then(remove, remove);
+  }
 }

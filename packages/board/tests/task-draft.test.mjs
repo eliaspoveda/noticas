@@ -224,11 +224,13 @@ async function fixture(initialWorkspace = exampleWorkspace(), options = {}) {
           card.insertAdjacentHTML = (position, markup) => {
             if (position === 'beforeend') {
               assert.match(markup, /\btask-reminder-prompt\b/);
-              const button = node(), label = node(), addImage = node();
+              const button = node(), label = node(), addImage = node(), clear = node(), checkbox = Object.assign(node(), { dataset: {} });
               button.querySelector = () => label;
               card.reminderRow = card.lastElementChild = Object.assign(node(), {
                 parentElement: card,
-                querySelector: selector => selector === '.image-field-add' ? addImage : button,
+                querySelector: selector => selector === '.image-field-add' ? addImage
+                  : selector === '.checkbox-tool' ? checkbox
+                  : selector === '.task-inline-reminder-clear' ? clear : button,
               });
               return;
             }
@@ -255,7 +257,7 @@ async function fixture(initialWorkspace = exampleWorkspace(), options = {}) {
             if (selector === '.task-inline-reminder-clear') return (reminderClear ??= node());
             if (selector === '.image-field-add') return (imageButton ??= node());
             if (selector === '.checkbox-tool') return (checkboxTool ??= Object.assign(node(), { parentElement: card, dataset: {} }));
-            if (selector === '.task-edit-tools') return (tools ??= node());
+            if (selector === '.task-edit-tools') return (tools ??= Object.assign(node(), { querySelector: sel => card.querySelector(sel) }));
             if (selector === '.task-draft-images') return (imageStrip ??= node());
             if (selector === '.image-field-error') return (imageError ??= node());
             if (selector === '.task-text') return card.taskText;

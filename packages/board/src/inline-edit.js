@@ -1,9 +1,9 @@
 // Editing a task in place on the board: its title and details become text fields, a reminder row opens under them,
 // and on wider screens a field for new subtasks opens below its group. Leaving the fields saves the edit.
-import { TITLE_LIMIT, groupTasks, parentForNewSubtasks, uid } from './core.js';
+import { TITLE_LIMIT, groupTasks, parentForNewSubtasks, taskChildren, uid } from './core.js';
 import { copy as t, phrases as p } from './text.js';
 import {
-  attachCheckboxTool, checkboxToolHTML, taskHTML, taskFieldHTML, inlineSubtasksHTML, inlineDoneSubtaskHTML, taskSubtaskPromptHTML, taskToggleLabel, resizeTaskInput, showTaskTitleRequired,
+  attachCheckboxTool, inlineEditToolsHTML, showCheckboxTool, taskHTML, taskFieldHTML, inlineSubtasksHTML, inlineDoneSubtaskHTML, taskSubtaskPromptHTML, taskToggleLabel, resizeTaskInput, showTaskTitleRequired,
   watchUntitledDraftUnload,
 } from './view.js';
 import { focusQuietly, focusSubtaskInput, syncPromptValue } from './focus.js';
@@ -14,9 +14,8 @@ import {
 import { reminderPickerOpen, showReminderPicker } from './reminder-picker.js';
 import { askToDiscardDraft, draftDiscardOpen } from './draft-discard.js';
 import { formatReminder, isOverdue, reminderChipHTML } from './reminder-format.js';
-import { icon } from './icons.js';
 import { attachBullets } from './bullets.js';
-import { imageAddHTML, imageViewerOpen } from './image-views.js';
+import { imageViewerOpen } from './image-views.js';
 
 export function updateTaskLabels(card, task) {
   card.querySelector('[data-action="task.toggle"]').setAttribute('aria-label', taskToggleLabel(task));
@@ -96,7 +95,7 @@ export function watchInlineEdit(inputs, finish, onEnter) {
   };
   return { signal, addInput, addControl, abort: () => events.abort() };
 }
-function watchSubtaskInputs(group, events) {
+export function watchSubtaskInputs(group, events) {
   const inputs = [];
   function addInput(animate = false) {
     group.insertAdjacentHTML('beforeend', taskSubtaskPromptHTML());
@@ -146,20 +145,82 @@ function taskEditInput(task, field) {
   return input;
 }
 
-export const reminderToolHTML = `<div class="task-reminder-row">
-      <button type="button" class="task-inline-reminder" data-action="task.reminder" aria-haspopup="dialog" aria-expanded="false">
-        ${icon('bell')}<span></span></button>
-      <button type="button" class="icon-button task-inline-reminder-clear" aria-label="Remove reminder" hidden>${icon('close')}</button></div>`;
+// Shared toolbar controller for desktop inline editing (new drafts, saved tasks, and saved notes):
+// wires Checkbox, Add image, and Add/Change/Remove reminder with consistent Escape/blur handling.
+export function attachInlineEditTools({
+  tools, events, finish, isInside, isKeepingOpen, isActive = () => true,
+  canTurn = true, onToggleKind,
+  canAddImages = () => true, onPickImages,
+  reminderTitle, getReminder, reminderHint, onSaveReminder,
+  getLastField,
+}) {
+  const { signal } = events;
+  const checkboxTool = /** @type {HTMLButtonElement} */ (tools.querySelector('.checkbox-tool'));
+  const imageButton = /** @type {HTMLButtonElement} */ (tools.querySelector('.image-field-add'));
+  const reminderButton = /** @type {HTMLButtonElement} */ (tools.querySelector('.task-inline-reminder'));
+  const reminderClear = /** @type {HTMLButtonElement} */ (tools.querySelector('.task-inline-reminder-clear'));
 
-// While a card is edited, a row of its tools sits under its description: its checkbox, Add image and Add reminder, as
-// icons, the reminder's date beside its bell once one is set.
+  checkboxTool.hidden = !canTurn;
+  events.addControl(checkboxTool);
+  attachCheckboxTool(checkboxTool, keyboard => onToggleKind(keyboard), signal);
+
+  const showImageButton = () => { imageButton.hidden = !canAddImages(); };
+  showImageButton();
+  imageButton.addEventListener('click', async event => {
+    event.stopPropagation();
+    const focused = getLastField();
+    await onPickImages(imageButton);
+    if (!isActive()) return;
+    showImageButton();
+    focused?.focus({ preventScroll: true });
+  }, { signal });
+
+  const renderReminder = (value = getReminder()) => renderReminderButton(reminderButton, value, reminderClear);
+  renderReminder();
+  reminderButton.addEventListener('click', event => {
+    event.stopPropagation();
+    showReminderPicker({
+      trigger: reminderButton, title: reminderTitle(), reminder: getReminder(), hint: reminderHint(),
+      save(next) {
+        if (!onSaveReminder(next)) return false;
+        renderReminder(next);
+        return true;
+      },
+    });
+  }, { signal });
+  reminderClear.addEventListener('click', event => {
+    event.stopPropagation();
+    if (!onSaveReminder(null)) return;
+    renderReminder(null);
+    reminderButton.focus({ preventScroll: true });
+  }, { signal });
+
+  for (const control of [imageButton, reminderButton, reminderClear]) {
+    events.addControl(control);
+    control.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      finish({ escape: true });
+    }, { signal });
+    control.addEventListener('blur', () => setTimeout(() => {
+      if (!isKeepingOpen() && !isInside(document.activeElement)) finish();
+    }, 0), { signal });
+  }
+
+  return { checkboxTool, imageButton, reminderButton, reminderClear, showImageButton, renderReminder };
+}
+
+// While a card is edited, a row of its tools sits under its description and above subtasks: its checkbox, Add image
+// and Add reminder, as icons, the reminder's date beside its bell once one is set.
 function showInlineReminderRow(card, task) {
   let row = card.querySelector(':scope>.task-reminder-prompt');
   if (!row) {
-    card.insertAdjacentHTML('beforeend', `<div class="task-reminder-prompt"><div><div class="task-edit-tools">${checkboxToolHTML(true)}${imageAddHTML}${reminderToolHTML}</div></div></div>`);
+    card.insertAdjacentHTML('beforeend', `<div class="task-reminder-prompt"><div>${inlineEditToolsHTML(true)}</div></div>`);
     row = card.lastElementChild;
   }
   renderReminderButton(row.querySelector('.task-inline-reminder'), task.reminder, row.querySelector('.task-inline-reminder-clear'));
+  return row;
 }
 // A saved draft's empty reminder row folds away with its details, as when an edit closes, instead of vanishing at once.
 export function foldSavedReminderRow(card, task, height) {
@@ -225,55 +286,9 @@ function insertSubtaskCards(list, subtasks, listElement, editor) {
  * edit's finish function with the rest of the board, which closes it before acting.
  */
 export function createInlineEditing({
-  state, activeEdit, setActiveEdit, dispatch, announce, closeMenu, narrow, findTask, reminderHint, reminderSaved, reminderOptions,
+  state, activeEdit, setActiveEdit, dispatch, announce, closeMenu, narrow, reminderHint, reminderSaved, reminderOptions,
   refreshSortedTaskCards, imagesFull, pickImagesFor, canTurn, turnItem,
 }) {
-  // The reminder row of a card being edited saves right away, like in the task sheet, and keeps the edit open.
-  function watchInlineReminder(card, events, finish, { title, reminder, save }) {
-    const button = card.querySelector(':scope>.task-reminder-prompt .task-inline-reminder');
-    const clear = card.querySelector(':scope>.task-reminder-prompt .task-inline-reminder-clear');
-    const { signal } = events;
-    const saved = next => {
-      renderReminderButton(button, next, clear);
-      card.querySelector('.reminder-chip-row')?.remove();
-      const task = findTask(card.dataset.listId, card.dataset.task);
-      if (task) card.querySelector('.task-text').insertAdjacentHTML('beforeend', reminderChipHTML(task));
-    };
-    button.addEventListener('click', event => {
-      // The board's own reminder action would end the edit first.
-      event.stopPropagation();
-      showReminderPicker({
-        trigger: button, title: title(), reminder: reminder(), hint: reminderHint(),
-        save(next) {
-          if (!save(next)) return false;
-          saved(next);
-          reminderSaved(next);
-          return true;
-        },
-      });
-    }, { signal });
-    clear.addEventListener('click', event => {
-      event.stopPropagation();
-      if (!save(null)) return;
-      saved(null);
-      button.focus({ preventScroll: true });
-    }, { signal });
-    for (const control of [button, clear]) {
-      events.addControl(control);
-      control.addEventListener('keydown', event => {
-        if (event.key !== 'Escape') return;
-        event.preventDefault();
-        event.stopPropagation();
-        finish({ escape: true });
-      }, { signal });
-      // Tabbing away from the reminder row finishes the edit like leaving its fields.
-      control.addEventListener('blur', () => setTimeout(() => {
-        const focused = document.activeElement;
-        if (!reminderPickerOpen() && !imageViewerOpen() && !card.contains(focused) && !focused?.closest('.task-inline-subtasks')) finish();
-      }, 0), { signal });
-    }
-  }
-
   let editedField = null;
 
   function editTaskField(trigger) {
@@ -289,8 +304,6 @@ export function createInlineEditing({
     closeMenu(false);
     // Where the reminder chip's bell was, for the reminder row to glide from.
     const chipBefore = !reduce.matches && card.querySelector('.reminder-chip>svg')?.getBoundingClientRect();
-    showInlineReminderRow(card, task);
-    holdReminderRow(card, Boolean(chipBefore));
     const titleField = card.querySelector('.task-title>.task-field');
     const prompt = card.querySelector('.task-details-prompt');
     const detailsField = prompt || card.querySelector('.task-text>p.task-field');
@@ -311,7 +324,7 @@ export function createInlineEditing({
     let subtaskEditor, readSubtasks;
     if (!narrow.matches && subtaskParentId) {
       // A completed subtask can be shown apart from the rest of its group.
-      if (subtaskParentId !== taskId && card.dataset.parentTask !== subtaskParentId) {
+      if (task.done && subtaskParentId !== taskId && card.dataset.parentTask !== subtaskParentId) {
         const parentCard = card.closest('.list').querySelector(`[data-task="${subtaskParentId}"]:not([hidden])`);
         if (parentCard && !parentCard.closest('.completed-section:not([open])')) subtaskAnchor = parentCard;
       }
@@ -327,6 +340,8 @@ export function createInlineEditing({
     const editingSubtask = Boolean(card.dataset.parentTask);
     subtaskEditor?.classList.toggle('task-inline-subtasks-apart', editingSubtask);
     const panelRows = subtaskEditor && !editingSubtask ? inlineEditPanelRows(card, subtaskParentId, subtaskAnchor) : [];
+    const toolsPrompt = showInlineReminderRow(card, task);
+    holdReminderRow(card, Boolean(chipBefore));
     const clearError = () => {
       card.querySelector('.inline-edit-error')?.remove();
       titleInput.removeAttribute('aria-invalid');
@@ -343,7 +358,7 @@ export function createInlineEditing({
       titleInput.setAttribute('aria-describedby', `inline-edit-help ${error.id}`);
       announce(message);
     };
-    let pickingImages = false, refused = false;
+    let pickingImages = false, refused = false, noteMode = false;
     function finish({ cancel = false, focus = false, submit = false, escape = false, flush = false } = {}) {
       if (activeEdit() !== finish) return;
       // Choosing a reminder moves focus into its picker, and pictures into the file picker or viewer; the edit stays open meanwhile.
@@ -376,16 +391,16 @@ export function createInlineEditing({
       const latest = findTask();
       if (!latest) return;
       const value = titleInput.value.trim();
-      const invalid = !cancel && !value;
+      const invalid = !cancel && !noteMode && !value;
       const details = detailsInput.value.trim();
-      const subtasks = cancel ? [] : readSubtasks?.() ?? [];
+      const subtasks = cancel || noteMode ? [] : readSubtasks?.() ?? [];
       // Escape with the title cleared keeps the previous title, so it can always close the edit.
       if (invalid && !escape && (focus || submit || details !== latest.details || subtasks.length)) {
         showTaskTitleRequired(titleInput, announce);
         return false;
       }
       clearError();
-      const title = value || latest.title;
+      const title = noteMode ? value : (value || latest.title);
       const newSubtasks = subtasks.map(fields => ({ ...fields, id: uid() }));
       if (!cancel && (title !== latest.title || details !== latest.details || newSubtasks.length)) {
         // Once Noticas refuses the change, leaving the edit asks whether to discard it; Enter tries again.
@@ -405,10 +420,18 @@ export function createInlineEditing({
       setActiveEdit(null);
       editedField = null;
       events.abort();
+      card.classList.remove('is-note');
+      if (!cancel && noteMode) {
+        card.classList.remove('task-editing');
+        for (const row of panelRows) row.classList.remove('task-edit-panel');
+        subtaskEditor?.remove();
+        turnItem(taskId);
+        return;
+      }
       const animate = !reduce.matches;
-      // A set reminder glides from the reminder row back to its chip.
+      // A set reminder glides from the reminder row back to its chip while the toolbar collapses smoothly.
       const pillBefore = animate && reminderPill(card)?.querySelector('svg').getBoundingClientRect();
-      holdReminderRow(card, Boolean(pillBefore));
+      holdReminderRow(card, false);
       card.classList.remove('task-editing');
       for (const row of panelRows) row.classList.remove('task-edit-panel');
       if (invalid) showError(t.inlineTitleKept);
@@ -449,6 +472,7 @@ export function createInlineEditing({
     clearError();
     setActiveEdit(finish);
     titleField.classList.add('is-editing');
+    if (!reduce.matches) toolsPrompt.getBoundingClientRect();
     card.classList.add('task-editing');
     for (const row of panelRows) row.classList.add('task-edit-panel');
     titleField.replaceChildren(titleInput);
@@ -466,29 +490,52 @@ export function createInlineEditing({
     const stopTitleMotion = animateInlineTitle(titleInput, titleBefore);
     titleInput.addEventListener('input', () => { stopTitleMotion(); clearError(); resizeTaskInput(titleInput); }, { signal: events.signal });
     attachBullets(detailsInput, events.signal);
-    watchInlineReminder(card, events, finish, {
-      title: () => titleInput.value.trim() || findTask()?.title || '',
-      reminder: () => findTask()?.reminder ?? null,
-      save: reminder => dispatch({ type: 'task.reminder', categoryId, listId, taskId, reminder },
-        reminderOptions(taskId, reminder, { render: false })),
-    });
-    // Add image adds pictures to the saved task at once, as its menu's Add image does, and keeps the edit open.
-    const toolsPrompt = card.querySelector(':scope>.task-reminder-prompt');
-    const imageButton = /** @type {HTMLButtonElement} */ (toolsPrompt.querySelector('.image-field-add'));
-    const showImageButton = () => { imageButton.hidden = imagesFull(findTask()); };
-    showImageButton();
-    events.addControl(imageButton);
-    const checkboxTool = /** @type {HTMLButtonElement} */ (toolsPrompt.querySelector('.checkbox-tool'));
-    checkboxTool.hidden = !canTurn(findList());
-    events.addControl(checkboxTool);
-    attachCheckboxTool(checkboxTool, () => {
-      finish({ submit: true });
-      if (activeEdit() !== finish) turnItem(taskId);
-    }, events.signal);
     // The field last typed in gets the focus back once pictures are chosen or viewed.
     let lastField = input;
     editedField = target => target === card ? lastField : null;
     for (const field of [titleInput, detailsInput]) field.addEventListener('focus', () => { lastField = field; }, { signal: events.signal });
+    const { checkboxTool } = attachInlineEditTools({
+      tools: toolsPrompt, events, finish,
+      isInside: focused => card.contains(focused) || Boolean(focused?.closest('.task-inline-subtasks')),
+      isKeepingOpen: () => pickingImages || reminderPickerOpen() || imageViewerOpen(),
+      isActive: () => activeEdit() === finish,
+      canTurn: canTurn(findList()),
+      onToggleKind(keyboard) {
+        if (activeEdit() !== finish) return;
+        const hasSubtasks = taskChildren(findList()?.tasks ?? [], taskId).length > 0;
+        if (!noteMode && hasSubtasks) {
+          finish({ submit: true });
+          if (activeEdit() !== finish) turnItem(taskId);
+          return;
+        }
+        noteMode = !noteMode;
+        card.classList.toggle('is-note', noteMode);
+        titleInput.required = !noteMode;
+        if (noteMode) clearError();
+        showCheckboxTool(checkboxTool, !noteMode);
+        if (subtaskEditor) subtaskEditor.inert = noteMode;
+        if (!keyboard) lastField.focus({ preventScroll: true });
+      },
+      canAddImages: () => !imagesFull(findTask()),
+      async onPickImages(button) {
+        pickingImages = true;
+        await pickImagesFor(card, button);
+        pickingImages = false;
+      },
+      reminderTitle: () => titleInput.value.trim() || findTask()?.title || '',
+      getReminder: () => findTask()?.reminder ?? null,
+      reminderHint,
+      onSaveReminder(next) {
+        if (!dispatch({ type: 'task.reminder', categoryId, listId, taskId, reminder: next },
+          reminderOptions(taskId, next, { render: false }))) return false;
+        card.querySelector('.reminder-chip-row')?.remove();
+        const latest = findTask();
+        if (latest) card.querySelector('.task-text').insertAdjacentHTML('beforeend', reminderChipHTML(latest));
+        if (next) reminderSaved(next);
+        return true;
+      },
+      getLastField: () => lastField,
+    });
     const taskText = titleField.closest?.('.task-text');
     if (taskText) {
       events.addControl(taskText);
@@ -496,20 +543,6 @@ export function createInlineEditing({
         if (!event.target.closest('a, button, input, label, textarea')) lastField.focus({ preventScroll: true });
       }, { signal: events.signal });
     }
-    imageButton.addEventListener('click', async event => {
-      event.stopPropagation();
-      const focused = lastField;
-      pickingImages = true;
-      await pickImagesFor(card, imageButton);
-      pickingImages = false;
-      if (activeEdit() !== finish) return;
-      showImageButton();
-      focused.focus({ preventScroll: true });
-    }, { signal: events.signal });
-    imageButton.addEventListener('blur', () => setTimeout(() => {
-      const focused = document.activeElement;
-      if (!pickingImages && !reminderPickerOpen() && !imageViewerOpen() && !card.contains(focused) && !focused?.closest('.task-inline-subtasks')) finish();
-    }, 0), { signal: events.signal });
     const stopDetailsMotion = animateInlineDetails(detailsField, detailsInput, detailsBefore);
     detailsInput.addEventListener('input', () => {
       stopDetailsMotion();
@@ -517,6 +550,7 @@ export function createInlineEditing({
     }, { signal: events.signal });
     if (subtaskEditor) {
       readSubtasks = watchSubtaskInputs(subtaskEditor.querySelector('.task-subtask-inputs'), events);
+      if (!reduce.matches) subtaskEditor.getBoundingClientRect();
       subtaskEditor.inert = false;
       if (!reduce.matches) {
         subtaskEditor.getAnimations().find(animation => animation.id === inlineEditCloseTiming.id)?.cancel();

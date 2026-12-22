@@ -324,7 +324,7 @@ export function taskSubtaskPromptHTML() {
 
 // A task edited in place lists its completed subtasks above the field for new ones, as its page does on phones;
 // on the board they show only in Completed.
-export const inlineSubtasksHTML = `<div class="task-inline-subtasks"><div>
+export const inlineSubtasksHTML = `<div class="task-inline-subtasks" inert><div>
   <div class="task task-subtask-editor"><div class="task-done-subtasks" hidden></div><div class="task-text task-subtask-inputs"></div></div>
 </div></div>`;
 
@@ -339,6 +339,13 @@ export function inlineDoneSubtaskHTML(task) {
 export function checkboxToolHTML(on) {
   return `<button type="button" class="icon-button checkbox-tool" aria-label="${t.checkbox}" aria-pressed="${on}"
     data-tooltip="${on ? t.removeCheckbox : t.addCheckbox}">${icon('checkbox')}</button>`;
+}
+// Shared bottom-left toolbar for desktop inline editing (new drafts, saved tasks, and saved notes).
+export function inlineEditToolsHTML(checked) {
+  return `<div class="task-edit-tools">${checkboxToolHTML(checked)}${imageAddHTML}<div class="task-reminder-row">
+      <button type="button" class="task-inline-reminder" data-action="task.reminder" aria-haspopup="dialog" aria-expanded="false">
+        ${icon('bell')}<span></span></button>
+      <button type="button" class="icon-button task-inline-reminder-clear" aria-label="Remove reminder" hidden>${icon('close')}</button></div></div>`;
 }
 // `locked` once a draft has been saved, as leaving the page does: from then on its card's menu changes it.
 export function showCheckboxTool(tool, on, locked = false) {
@@ -383,22 +390,14 @@ export function taskDraftHTML() {
   return `<div class="task-draft" inert>
     <article class="task" aria-label="New task">
       <span class="task-highlight" aria-hidden="true"></span>
+      ${taskCheckHTML()}
       <div class="task-text">
-        <div class="task-draft-title">
-          ${taskCheckHTML()}
-          ${taskPromptFieldHTML('title', 'Title')}
-        </div>
+        ${taskPromptFieldHTML('title', 'Title')}
         ${taskPromptFieldHTML('details', t.addDescription, t.description)}
         <div class="task-draft-images"></div>
         <p class="danger-text image-field-error" role="alert" hidden></p>
-        <div class="task-edit-tools">
-          ${checkboxToolHTML(true)}${imageAddHTML}
-          <div class="task-reminder-row">
-            <button type="button" class="task-inline-reminder" aria-haspopup="dialog" aria-expanded="false">${icon('bell')}<span></span></button>
-            <button type="button" class="icon-button task-inline-reminder-clear" aria-label="Remove reminder" hidden>${icon('close')}</button>
-          </div>
-        </div>
       </div>
+      ${inlineEditToolsHTML(true)}
     </article>
   </div>`;
 }

@@ -228,18 +228,24 @@ export function sortedTaskGroups(tasks, sortOrder) {
   return { ...groups, active, completed: sortOrder === 'name' ? sort(groups.completed) : groups.completed };
 }
 
-const canAddSubtasks = (task, tasks) => !tasks.some(parent => parent.id === task.parentId);
+const groupedParent = (task, tasks) => {
+  if (!task.parentId) return null;
+  const parentId = task.done ? task.parentId : groupTasks(tasks).parents.get(task.id);
+  return parentId ? tasks.find(candidate => candidate.id === parentId) ?? null : null;
+};
+const canAddSubtasks = (task, tasks) => !groupedParent(task, tasks);
 export const taskChildren = (tasks, parentId) => tasks.filter(task => task.parentId === parentId);
 
 const doneParent = (tasks, task) => tasks.find(item => item.id === task.parentId && item.done && !item.parentId) ?? null;
 
 export function parentForNewSubtasks(task, tasks) {
-  const parent = tasks.find(candidate => candidate.id === task.parentId) ?? task;
+  const parent = groupedParent(task, tasks) ?? task;
   return canAddSubtasks(parent, tasks) ? parent : null;
 }
 
 function addSubtasks(tasks, parent, subtasks) {
   if (!subtasks.length || !canAddSubtasks(parent, tasks)) return;
+  delete parent.parentId;
   const children = subtasks.map(fields => ({ id: fields.id || uid(), ...taskValue(fields), done: false, parentId: parent.id }));
   let index = tasks.indexOf(parent) + 1;
   while (index < tasks.length && (tasks[index].parentId === parent.id || tasks[index].done)) index++;

@@ -696,47 +696,21 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .list-body { margin-inline-end:calc(-1 * var(--list-inset) - var(--list-menu-gutter,0px)) }
   .list-head { margin-inline-end:calc(-1 * var(--list-inset)) }
   /* The space between the list tabs' line and the first card scrolls with the cards, so a scrolled list runs up to
-     the line instead of being cut off short of it. Inside the content, it counts wherever its height is measured.
-     The top bar, list tabs and bottom category bar overlay the scrolling board so hiding them on scroll never
-     reflows the list. */
-  main:not(.signin-page,.app-status) {
-    position:relative;
-    --topbar-height:52px;
-    --list-nav-height:48px;
-    --bars-hide-duration:var(--duration-medium);
-    --bars-hide-ease:var(--ease)
-  }
-  body { --bars-hide:0 }
+     the line instead of being cut off short of it. Inside the content, it counts wherever its height is measured. */
   main:has(.add-task-fab) .list-navigation { margin-block-end:0 }
   main:has(.add-task-fab) .list-body { margin-block-start:0 }
-  main:has(.add-task-fab) .list-content { padding-block-start:calc(var(--topbar-height) + var(--list-nav-height) + var(--space-4)) }
+  main:has(.add-task-fab) .list-content { padding-block-start:var(--space-4) }
   /* While a list is renamed its header shows above the cards, with the usual gaps around it. */
   main:has(.add-task-fab) .list-head:not(:has(.list-title-input)) { display:none }
-  main:has(.add-task-fab) .list-head:has(.list-title-input) { margin-block-start:calc(var(--topbar-height) + var(--list-nav-height) + var(--space-2)) }
+  main:has(.add-task-fab) .list-head:has(.list-title-input) { margin-block-start:var(--space-2) }
   main:has(.add-task-fab) .list-head:has(.list-title-input)+.list-body .list-content { padding-block-start:var(--space-2) }
   /* On phones the title sits on the page; the category bar along the bottom is the solid band instead. */
-  .topbar {
-    position:absolute; inset-block-start:0; inset-inline:0; z-index:3;
-    height:var(--topbar-height); min-height:var(--topbar-height); flex-wrap:wrap; gap:0 var(--space-3); background:var(--paper);
-    box-shadow:0 1px 0 var(--paper);
-    translate:0 calc(-1 * var(--topbar-height) * var(--bars-hide,0))
-  }
-  body:has(>.list-flight-ghost) .topbar { position:absolute }
-  body.bars-hidden .topbar { pointer-events:none }
+  .topbar { min-height:0; flex-wrap:wrap; gap:0 var(--space-3); background:none }
   .sidebar { display:none }
   .category-navigation { display:flex; flex:1; min-width:0; align-self:stretch; align-items:center; gap:var(--space-2); order:3; flex-basis:100%; min-height:52px; margin-bottom:var(--space-3) }
   main:has(.list-navigation) .category-navigation { margin-bottom:0 }
-  .list-navigation {
-    position:absolute; inset-block-start:var(--topbar-height); inset-inline:0; z-index:3;
-    display:flex; margin-block:0; padding-block-start:var(--space-1);
-    background:linear-gradient(var(--panel-line),var(--panel-line)) no-repeat left bottom / 100% 1px,var(--paper);
-    translate:0 calc(-1 * var(--topbar-height) * var(--bars-hide,0))
-  }
-  body.bars-settling :is(.topbar,.list-navigation,.category-bar,#board-notices,body > .toast-stack) {
-    transition:translate var(--bars-hide-duration) var(--bars-hide-ease)
-  }
+  .list-navigation { display:flex }
   .desktop-category-navigation { display:none }
-  .board>.empty-list-slot { margin-block-start:calc(var(--topbar-height) + var(--space-3)) }
   .board > .list[data-overflowing] {
     --list-end-gap:var(--space-3);
     /* How far above the screen's bottom the card ends once the list is scrolled to its end. */
@@ -773,14 +747,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .banner-question>.banner-action { grid-column:auto }
   /* On phones the invite spans the board below the list tabs. */
   #share-invite:not([hidden]) { left:var(--board-gutter); right:var(--board-gutter); inline-size:auto; max-inline-size:none }
-  .category-panel>#share-invite { top:calc(var(--topbar-height) + var(--space-3)) }
-  .category-panel:has(>.list-navigation)>#share-invite {
-    top:calc(var(--topbar-height) + var(--list-nav-height) + var(--space-3));
-    transform:translateY(calc(-1 * var(--topbar-height) * var(--bars-hide,0)))
-  }
-  body.bars-settling .category-panel:has(>.list-navigation)>#share-invite {
-    transition:transform var(--bars-hide-duration) var(--bars-hide-ease)
-  }
+  .category-panel:has(>.list-navigation)>#share-invite { top:calc(var(--space-1) + 44px + var(--space-3)) }
   #task-screen-warning:not([hidden]) { inline-size:auto; max-inline-size:none; margin:var(--space-3) var(--space-5) max(var(--space-4),env(safe-area-inset-bottom)) }
   .toast { gap:var(--space-2) }
   .toast>span { max-width:160px }
@@ -791,13 +758,13 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   dialog { padding:var(--space-5); max-height:calc(100dvh - 24px) }
   input:not([type="checkbox"],[type="radio"]),textarea { font-size:var(--text-lg) }
   .dialog-actions { margin-top:var(--space-5) }
-  .board-empty { padding:calc(var(--topbar-height) + var(--space-5)) var(--space-5) calc(var(--category-bar-space,0px) + var(--space-5)) }
+  .board-empty { padding:0 var(--space-5) }
   body {
     --fab-height:56px;
     /* As far above the category bar as from the right edge. */
     --fab-bottom:calc(24px + max(var(--category-bar-space),var(--safe-area-bottom)));
-    /* Measured from the bottom of the screen, which the board spans behind the category bar. */
-    --fab-clearance:calc(var(--fab-bottom) + var(--fab-height) + var(--space-3))
+    /* Measured from the bottom of the board, which ends at the category bar. */
+    --fab-clearance:calc(var(--fab-bottom) - var(--category-bar-space) + var(--fab-height) + var(--space-3))
   }
   /* Banners sit above the floating add button, never below it. */
   body:has(.add-task-fab) { --notice-bottom:calc(var(--fab-bottom) + var(--fab-height) + 12px) }
@@ -805,13 +772,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     position:fixed; z-index:3; inset-inline-end:max(24px,env(safe-area-inset-right)); bottom:var(--fab-bottom);
     display:flex; align-items:center; justify-content:center; width:var(--fab-height); height:var(--fab-height); padding:0;
     border:0; border-radius:0; background:var(--primary-fill); color:var(--primary-ink);
-    transition:opacity var(--duration-fast) var(--ease)
+    transition:opacity var(--duration-fast) var(--ease), translate var(--duration-fast) var(--ease)
   }
-  body.bars-settling .add-task-fab {
-    transition:opacity var(--duration-fast) var(--ease), translate var(--bars-hide-duration,var(--duration-medium)) var(--bars-hide-ease,var(--ease))
-  }
-  body:has(.category-bar) .add-task-fab { translate:0 calc(var(--category-bar-height) * var(--bars-hide,0)) }
-  body:has(.category-bar) :is(#board-notices,body > .toast-stack) { translate:0 calc(var(--category-bar-height) * var(--bars-hide,0)) }
   /* Tasks scroll under the button, so a tap that only just misses it would open a task. An unseen margin around it
      takes those taps as its own. */
   .add-task-fab::before { content:""; position:absolute; inset:-12px }
@@ -843,6 +805,8 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     --category-bar-space:0px
   }
   body:has(.category-bar) { --category-bar-space:calc(var(--category-bar-height) + var(--safe-area-bottom)) }
+  /* The board ends at the bar, which keeps the screen's bottom inset itself. */
+  main:has(.category-bar) .category-panel { --safe-area-bottom:0px }
   .category-title-trigger {
     position:relative; isolation:isolate; display:flex; flex:0 1 auto; align-items:center; gap:var(--space-1); min-width:0
   }
@@ -884,14 +848,12 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .category-share-button svg,.category-menu-button svg { width:18px; height:18px }
   .category-bar {
     --category-bar-slot:56px;
-    position:absolute; inset-block-end:0; inset-inline:0; z-index:3; isolation:isolate; display:flex; flex:none; align-items:stretch;
+    position:relative; isolation:isolate; display:flex; flex:none; align-items:stretch;
     padding:0 max(var(--space-1),env(safe-area-inset-right)) var(--safe-area-bottom) max(var(--space-1),env(safe-area-inset-left));
     /* The page's colour, like the bar across the top, so the two frame the lists instead of reading as more of them.
        The line that runs under the list tabs marks its top edge. */
-    background:var(--paper); box-shadow:inset 0 1px var(--panel-line);
-    translate:0 calc(100% * var(--bars-hide,0))
+    background:var(--paper); box-shadow:inset 0 1px var(--panel-line)
   }
-  body.bars-hidden .category-bar { pointer-events:none }
   .category-bar>[hidden] { display:none }
   .category-bar-tab {
     flex:1 1 0; min-width:0; height:var(--category-bar-height); padding:var(--space-2) var(--space-0-5); color:var(--quiet-icon)

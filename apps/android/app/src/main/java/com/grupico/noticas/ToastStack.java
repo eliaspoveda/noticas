@@ -67,19 +67,6 @@ final class ToastStack {
         }
     }
 
-    private float chromeTranslationY;
-
-    void setChromeTranslationY(float dy, long durationMs, PathInterpolator ease) {
-        chromeTranslationY = dy;
-        if (stack.getParent() != home) return;
-        stack.animate().cancel();
-        if (durationMs > 0) {
-            stack.animate().translationY(dy).setDuration(durationMs).setInterpolator(ease).start();
-        } else {
-            stack.setTranslationY(dy);
-        }
-    }
-
     void resume() {
         hidden = false;
         for (Entry e : entries) startTimer(e);
@@ -147,8 +134,6 @@ final class ToastStack {
         if (stack.getParent() != null) ((ViewGroup) stack.getParent()).removeView(stack);
         parent.addView(stack);
         setBottomMargin(parent == home ? homeMargin : UiStyle.dp(ctx, 16));
-        stack.animate().cancel();
-        stack.setTranslationY(parent == home ? chromeTranslationY : 0f);
         // A page closing into its card fades out everything on it, these too (UiStyle.shrinkIntoCard).
         stack.setAlpha(1f);
     }

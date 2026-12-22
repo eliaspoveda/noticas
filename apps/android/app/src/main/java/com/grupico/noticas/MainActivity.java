@@ -130,9 +130,7 @@ public final class MainActivity extends Activity
 
     private FrameLayout rootContainer;
     private FrameLayout boardOverlay;
-    private FrameLayout boardColumn;
-    private LinearLayout topChrome;
-    private ScrollBarChrome scrollBarChrome;
+    private LinearLayout boardColumn;
     private CategoryFade categoryFade;
     private SyncLineView syncBar;
     private LinearLayout topBar;
@@ -145,7 +143,6 @@ public final class MainActivity extends Activity
     private LinearLayout noticeBanner;
     private ToastStack toasts;
     private String noticeKey = "";
-    private boolean noticeEntering;
     private FrameLayout fabView;
     private NoticasIcons.IconView fabIcon;
     private android.animation.ValueAnimator fabPulse;
@@ -311,7 +308,6 @@ public final class MainActivity extends Activity
         }
         if (typing == typingOnBoard) return;
         typingOnBoard = typing;
-        if (typing) showScrollBars(false);
         if (fabView == null) return;
         fabView.animate().cancel();
         fabView.setClickable(!typing);
@@ -613,7 +609,6 @@ public final class MainActivity extends Activity
             if (categoryBar != null) {
                 categoryBar.setBottomInset(catVisible ? insetBottom : 0);
             }
-            syncPhoneChromeInsets();
             positionFloatingControls();
         } else {
             rootContainer.setPadding(insetLeft, insetTop, insetRight, insetBottom);
@@ -867,28 +862,24 @@ public final class MainActivity extends Activity
 
         boardOverlay = new FrameLayout(this);
 
-        boardColumn = new FrameLayout(this);
+        boardColumn = new LinearLayout(this);
+        boardColumn.setOrientation(LinearLayout.VERTICAL);
         categoryFade = new CategoryFade(boardColumn);
-        scrollBarChrome = new ScrollBarChrome(getResources().getDisplayMetrics().density);
-
-        // Top chrome overlay: top bar + list tabs, so hiding top bar slides list tabs up cleanly without reflow.
-        topChrome = new LinearLayout(this);
-        topChrome.setOrientation(LinearLayout.VERTICAL);
 
         // Top bar (rebuilt cleanly for phone vs tablet mode)
         topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topChrome.addView(topBar, new LinearLayout.LayoutParams(
+        boardColumn.addView(topBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // List tab navigation bar (.list-navigation)
         listTabBar = new ListTabBarView(this, palette, fonts, this);
-        // 5dp top padding inside listTabBar (matching .list-navigation's opaque top strip) so sliding it to y=0
-        // leaves no transparent gap where cards could peek through.
-        listTabBar.setPadding(0, UiStyle.dp(this, 5), 0, 0);
-        topChrome.addView(listTabBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // 8dp under the title row, as .list-navigation's 4px margin below the 52px top bar puts it.
+        LinearLayout.LayoutParams tblp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tblp.topMargin = UiStyle.dp(this, 5);
+        boardColumn.addView(listTabBar, tblp);
 
         // Main board area: horizontal list pager (phone) or side-by-side columns (tablet) + empty state
         boardArea = new FrameLayout(this);
@@ -965,9 +956,8 @@ public final class MainActivity extends Activity
                     if (snapped != null) {
                         int pos = boardLayoutManager.getPosition(snapped);
                         if (pos >= 0 && pos < boardAdapter.getItemCount()) {
-                            if (pos != currentListIndex) {
-                                if (hapticsEnabled) rv.performHapticFeedback(UiStyle.haptic("list"));
-                                syncScrollBarsForList(pos, true);
+                            if (pos != currentListIndex && hapticsEnabled) {
+                                rv.performHapticFeedback(UiStyle.haptic("list"));
                             }
                             currentListIndex = pos;
                             saveActiveListForCurrentCategory();
@@ -988,23 +978,13 @@ public final class MainActivity extends Activity
         boardArea.addView(emptyCategoryView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        boardColumn.addView(boardArea, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        boardColumn.addView(topChrome, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
+        boardColumn.addView(boardArea, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         // Bottom category icon bar (phone mode, >= 2 categories)
         categoryBar = new CategoryBarView(this, palette, this);
-        boardColumn.addView(categoryBar, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
-
-        topChrome.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            if ((b - t) != (ob - ot)) syncPhoneChromeInsets();
-        });
-        categoryBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            if ((b - t) != (ob - ot)) syncPhoneChromeInsets();
-        });
+        boardColumn.addView(categoryBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         boardOverlay.addView(boardColumn, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -1361,143 +1341,6 @@ public final class MainActivity extends Activity
         fabView.setVisibility(!tabletMode && listCount > 0 && !activeListUnavailable ? View.VISIBLE : View.GONE);
 
         applyCurrentInsets();
-        applyBarsHidden(false);
-    }
-
-    private void showScrollBars(boolean animate) {
-        if (scrollBarChrome != null && scrollBarChrome.show()) {
-            applyBarsHidden(animate);
-        }
-    }
-
-    private void syncScrollBarsForList(int listIndex, boolean animate) {
-        if (scrollBarChrome == null) return;
-        JSONObject list = boardAdapter != null ? boardAdapter.getListAt(listIndex) : null;
-        String listId = list != null ? list.optString("id") : null;
-        int[] state = (boardAdapter != null && listId != null) ? boardAdapter.getListScrollState(listId) : new int[] { 0, 0 };
-        if (scrollBarChrome.onListSwitched(listId, state[0], state[1])) {
-            applyBarsHidden(animate);
-        }
-    }
-
-    private void syncPhoneChromeInsets() {
-        if (boardArea == null || boardAdapter == null || topChrome == null) return;
-        boolean tablet = isTabletMode();
-        FrameLayout.LayoutParams balp = (FrameLayout.LayoutParams) boardArea.getLayoutParams();
-        int topH = topChrome.getHeight();
-        if (topH <= 0) {
-            int barDp = tablet ? 68 : 52;
-            int tabsDp = (!tablet && listTabBar != null && listTabBar.getVisibility() == View.VISIBLE) ? 53 : 0;
-            topH = UiStyle.dp(this, barDp + tabsDp);
-        }
-        if (tablet) {
-            if (balp.topMargin != topH || balp.bottomMargin != 0) {
-                balp.topMargin = topH;
-                balp.bottomMargin = 0;
-                boardArea.setLayoutParams(balp);
-            }
-            boardAdapter.setPhoneChromeInsets(0, 0);
-            if (emptyCategoryView != null) {
-                int pad = UiStyle.dp(this, 24);
-                emptyCategoryView.setPadding(pad, pad, pad, pad);
-            }
-            showScrollBars(false);
-        } else {
-            if (balp.topMargin != 0 || balp.bottomMargin != 0) {
-                balp.topMargin = 0;
-                balp.bottomMargin = 0;
-                boardArea.setLayoutParams(balp);
-            }
-            boolean catVisible = categoryBar != null && categoryBar.getVisibility() == View.VISIBLE;
-            int bottomH = catVisible
-                    ? (categoryBar.getHeight() > 0 ? categoryBar.getHeight() : UiStyle.dp(this, 56) + insetBottom)
-                    : 0;
-            boardAdapter.setPhoneChromeInsets(topH, bottomH);
-            if (emptyCategoryView != null) {
-                int pad = UiStyle.dp(this, 24);
-                emptyCategoryView.setPadding(pad, topH + pad, pad, bottomH + pad);
-            }
-        }
-    }
-
-    private float currentFabShift() {
-        float progress = (!isTabletMode() && !typingOnBoard && scrollBarChrome != null)
-                ? scrollBarChrome.getProgress() : 0f;
-        boolean catVisible = categoryBar != null && categoryBar.getVisibility() == View.VISIBLE;
-        return catVisible ? (UiStyle.dp(this, 56) * progress) : 0f;
-    }
-
-    private void applyBarsHidden(boolean animate) {
-        if (topChrome == null || topBar == null) return;
-        float progress = (!isTabletMode() && !typingOnBoard && scrollBarChrome != null)
-                ? scrollBarChrome.getProgress() : 0f;
-        int topBarH = topBar.getHeight() > 0 ? topBar.getHeight() : UiStyle.dp(this, 52);
-        float topShift = -topBarH * progress;
-        boolean catVisible = categoryBar != null && categoryBar.getVisibility() == View.VISIBLE;
-        int catH = categoryBar != null && categoryBar.getHeight() > 0 ? categoryBar.getHeight() : (UiStyle.dp(this, 56) + insetBottom);
-        float catShift = catVisible ? (catH * progress) : 0f;
-        float fabShift = catVisible ? (UiStyle.dp(this, 56) * progress) : 0f;
-        long dur = animate ? 200L : 0L;
-        android.view.animation.PathInterpolator ease = new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f);
-
-        topChrome.animate().cancel();
-        if (animate) {
-            topChrome.animate().translationY(topShift).setDuration(dur).setInterpolator(ease).start();
-        } else {
-            topChrome.setTranslationY(topShift);
-        }
-
-        if (inviteBanner != null && inviteBanner.getVisibility() == View.VISIBLE && !inviteBanner.isTransitioning()) {
-            inviteBanner.animate().cancel();
-            if (animate) inviteBanner.animate().translationY(topShift).setDuration(dur).setInterpolator(ease).start();
-            else inviteBanner.setTranslationY(topShift);
-        }
-
-        if (categoryBar != null) {
-            categoryBar.animate().cancel();
-            if (animate) categoryBar.animate().translationY(catShift).setDuration(dur).setInterpolator(ease).start();
-            else categoryBar.setTranslationY(catShift);
-        }
-
-        if (fabView != null && !typingOnBoard) {
-            if (animate || fabView.getAlpha() >= 1f) {
-                fabView.animate().cancel();
-                fabView.setAlpha(1f);
-                if (animate) fabView.animate().translationY(fabShift).setDuration(dur).setInterpolator(ease).start();
-                else fabView.setTranslationY(fabShift);
-            }
-        }
-
-        if (noticeBanner != null && !noticeKey.isEmpty() && noticeBanner.getVisibility() == View.VISIBLE) {
-            if (noticeEntering && !animate) {
-                // Keep the banner-enter fade/slide running instead of cancelling it at alpha 0.
-            } else {
-                noticeEntering = false;
-                noticeBanner.animate().cancel();
-                noticeBanner.setAlpha(1f);
-                if (animate) noticeBanner.animate().translationY(fabShift).setDuration(dur).setInterpolator(ease).start();
-                else noticeBanner.setTranslationY(fabShift);
-            }
-        }
-
-        if (toasts != null) {
-            toasts.setChromeTranslationY(fabShift, dur, ease);
-        }
-    }
-
-    @Override
-    public void onListScrolled(String listId, int scrollTop, int maxScroll, int dy) {
-        if (isTabletMode() || typingOnBoard || scrollBarChrome == null) return;
-        JSONObject active = getCurrentVisibleList();
-        if (active == null || !listId.equals(active.optString("id"))) return;
-        if (scrollBarChrome.onScrolled(listId, scrollTop, maxScroll, dy)) {
-            applyBarsHidden(false);
-        }
-    }
-
-    @Override
-    public void onTaskDragStarted() {
-        showScrollBars(true);
     }
 
     private void buildTopBar(boolean tabletMode, JSONArray cats, String activeCatId, String activeCatName) {
@@ -1968,7 +1811,6 @@ public final class MainActivity extends Activity
     }
 
     private void hideNotice() {
-        noticeEntering = false;
         if (noticeBanner.getVisibility() != View.VISIBLE) {
             noticeKey = "";
             return;
@@ -1976,7 +1818,7 @@ public final class MainActivity extends Activity
         noticeKey = "";
         // A notice slides back out toward its edge once it is dealt with (banner-exit, --duration-medium).
         noticeBanner.animate().cancel();
-        noticeBanner.animate().alpha(0f).translationY(currentFabShift() + UiStyle.dp(this, 12)).setDuration(200)
+        noticeBanner.animate().alpha(0f).translationY(UiStyle.dp(this, 12)).setDuration(200)
                 .setInterpolator(new android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f))
                 .withEndAction(() -> {
                     noticeBanner.setVisibility(View.GONE);
@@ -2077,17 +1919,11 @@ public final class MainActivity extends Activity
         noticeBanner.setVisibility(View.VISIBLE);
         if (entering) {
             // It slides in from its edge once when it comes on screen (banner-enter, --duration-slow, --ease).
-            noticeEntering = true;
-            float targetY = currentFabShift();
             noticeBanner.animate().cancel();
             noticeBanner.setAlpha(0f);
-            noticeBanner.setTranslationY(targetY + UiStyle.dp(this, 12));
-            noticeBanner.animate().alpha(1f).translationY(targetY).setDuration(260)
-                    .setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0.8f, 0.2f, 1f))
-                    .withEndAction(() -> noticeEntering = false)
-                    .start();
-        } else if (!noticeEntering) {
-            noticeBanner.setAlpha(1f);
+            noticeBanner.setTranslationY(UiStyle.dp(this, 12));
+            noticeBanner.animate().alpha(1f).translationY(0f).setDuration(260)
+                    .setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0.8f, 0.2f, 1f)).start();
         }
         noticeBanner.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override
@@ -2103,8 +1939,7 @@ public final class MainActivity extends Activity
         int[] tabs = new int[2], overlay = new int[2];
         listTabBar.getLocationInWindow(tabs);
         boardOverlay.getLocationInWindow(overlay);
-        int chromeOffset = topChrome != null ? Math.round(topChrome.getTranslationY()) : 0;
-        int top = tabs[1] - chromeOffset - overlay[1] + listTabBar.getHeight() + UiStyle.dp(this, 8);
+        int top = tabs[1] - overlay[1] + listTabBar.getHeight() + UiStyle.dp(this, 8);
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) inviteBanner.getLayoutParams();
         if (lp.topMargin == top) return;
         lp.topMargin = top;
@@ -2246,7 +2081,6 @@ public final class MainActivity extends Activity
 
     @Override
     public void onSelectList(int index, String listId) {
-        syncScrollBarsForList(index, true);
         currentListIndex = index;
         saveActiveListForCurrentCategory();
         if (!isTabletMode()) {
@@ -2608,7 +2442,6 @@ public final class MainActivity extends Activity
 
     @Override
     public void onSelectCategory(String categoryId) {
-        showScrollBars(true);
         JSONObject action;
         try {
             action = new JSONObject().put("type", "category.select").put("id", categoryId);

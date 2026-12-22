@@ -110,17 +110,7 @@ if (hosted) {
   await writeFile(join(stageDir, 'auth-config.js'), authConfig({ supabaseUrl: SUPABASE_URL, publishableKey: SUPABASE_PUBLISHABLE_KEY }));
 }
 
-// Collapse initial chrome setup (theme, list-width, sidebar) into the entry chunk executed before auth/app.
-await writeFile(join(stageDir, '_init-chrome.js'), [
-  "import { initializeTheme } from './theme.js';",
-  "import { applyListWidth } from './list-width.js';",
-  "import { applySidebar, applySidebarWidth } from './sidebar.js';",
-  'initializeTheme();',
-  'applyListWidth();',
-  'applySidebar();',
-  'applySidebarWidth();',
-].join('\n'));
-
+// Collapse initial chrome setup (init-chrome.js) into the entry chunk executed before auth/app.
 const entryPoints = hosted
   ? {
       startup: join(stageDir, '_entry-startup.js'),
@@ -133,7 +123,7 @@ const entryPoints = hosted
     };
 
 if (hosted) {
-  await writeFile(join(stageDir, '_entry-auth.js'), "import './_init-chrome.js';\nimport './auth.js';\n");
+  await writeFile(join(stageDir, '_entry-auth.js'), "import './init-chrome.js';\nimport './auth.js';\n");
   await writeFile(join(stageDir, '_entry-startup.js'), [
     "import { showRecovery } from './recovery.js';",
     "const app = document.querySelector('#app');",
@@ -141,7 +131,7 @@ if (hosted) {
     "catch (error) { showRecovery(app, 'startup'); console.error(error); }",
   ].join('\n'));
 } else {
-  await writeFile(join(stageDir, '_entry-app.js'), "import './_init-chrome.js';\nimport './app.js';\n");
+  await writeFile(join(stageDir, '_entry-app.js'), "import './init-chrome.js';\nimport './app.js';\n");
   await writeFile(join(stageDir, '_entry-startup.js'), [
     "import { showRecovery } from './recovery.js';",
     "const app = document.querySelector('#app');",

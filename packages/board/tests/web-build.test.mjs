@@ -37,6 +37,9 @@ test('offline web build bundles and minifies JS, CSS, and HTML into optimal chun
     const css = await readFile(join(out, 'src/styles.css'), 'utf8');
     assert.ok(css.includes('./jetbrains-mono-latin-wght-normal.woff2'), 'preserves relative font URLs');
     assert.ok(!css.includes('/* Omarchy'), 'strips CSS comments');
+
+    const appJs = await readFile(join(out, 'src/app.js'), 'utf8');
+    assert.ok(appJs.includes('noticas.topbar.v1') && appJs.includes('dataset.topbar="hidden"'), 'bundles topbar startup setup');
   } finally {
     await rm(out, { recursive: true, force: true });
   }
@@ -78,6 +81,10 @@ test('hosted web build emits release chunks, CSP headers, service worker, static
     assert.ok(!index.includes(`rel="modulepreload" href="/releases/${version}/src/app.js"`), 'does not preload board app.js on sign-in');
     assert.ok(index.includes(`rel="modulepreload" href="/releases/${version}/src/auth.js"`), 'preloads sign-in auth.js');
     assert.ok(download.includes('Get Noticas'));
+    // The hosted entry (auth.js + its preloaded chunks) applies the saved desktop top bar preference before app.js loads.
+    const authPreloads = [...index.matchAll(new RegExp(`href="/releases/${version}/src/([\\w.-]+\\.js)"`, 'g'))].map(m => m[1]);
+    const authBundle = (await Promise.all(authPreloads.map(file => readFile(join(releaseSrc, file), 'utf8')))).join('\n');
+    assert.ok(authBundle.includes('noticas.topbar.v1') && authBundle.includes('dataset.topbar="hidden"'), 'hosted entry applies saved topbar preference on startup');
 
     const headers = await readFile(join(out, '_headers'), 'utf8');
     assert.ok(headers.includes(`Content-Security-Policy: ${contentSecurityPolicy(index)}`));

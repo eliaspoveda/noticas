@@ -183,6 +183,13 @@ test('workspace renders categories and Archived in the sidebar and title, Search
     responsiveCss,
     /\.category-add-row\s*\.category-name\s*\{\s*opacity:0\s*\}/,
   );
+  // Chromium/WebKit must reset scrollbar-width/color after responsive-a11y.css sets scrollbar-width:thin
+  // so ::-webkit-scrollbar keeps its --list-scrollbar-width gutter and collapsed category highlights stay square.
+  const thinScrollbarIndex = responsiveCss.indexOf('scrollbar-gutter:stable; scrollbar-width:thin');
+  const webkitResetMatch = responsiveCss.match(
+    /@supports selector\(::-webkit-scrollbar-thumb\)\s*\{\s*:root:not\(\[data-platform="android"\]\)\s*\.category-tabs\s*\{\s*scrollbar-width:auto;\s*scrollbar-color:auto\s*\}\s*\}/,
+  );
+  assert.ok(thinScrollbarIndex >= 0 && webkitResetMatch && webkitResetMatch.index > thinScrollbarIndex);
 });
 
 test('board background drag-pan works on list padding and gaps while ignoring cards and native scrollbars', async () => {

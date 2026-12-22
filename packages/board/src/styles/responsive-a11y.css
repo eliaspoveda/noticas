@@ -511,6 +511,10 @@ button.note-screen-list { display:flex; align-items:center; gap:var(--space-2) }
   }
   :where(.mouse-hover) .sidebar:hover .category-tabs,
   :where(:root:not(.pointer-focus)) .category-tabs:has(:focus-visible) { --list-scrollbar-opacity:1 }
+  /* Reset standard scrollbar properties after the rule above so ::-webkit-scrollbar keeps its --list-scrollbar-width gutter. */
+  @supports selector(::-webkit-scrollbar-thumb) {
+    :root:not([data-platform="android"]) .category-tabs { scrollbar-width:auto; scrollbar-color:auto }
+  }
   /* Categories cut off at the top or bottom fade out, as a task's page does, and each fade goes as that end scrolls
      into view. The scrollbar beside them stays whole. A category reached with the keyboard stops clear of the fades. */
   @supports (animation-timeline:scroll()) {

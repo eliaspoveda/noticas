@@ -37,7 +37,7 @@ import {
 } from './list-scroll.js';
 import { attachCategoryBar } from './category-bar.js';
 import { setSidebarCollapsed, sidebarCollapsed } from './sidebar.js';
-import { setTopbarHidden, topbarHidden } from './topbar.js';
+import { setTopbarHidden } from './topbar.js';
 import { attachSidebarResize, syncSidebarResize } from './sidebar-resize.js';
 import { createCategoryDialogPosition, syncCategoryManagerActions } from './category-dialog-position.js';
 import { attachTooltips } from './tooltips.js';
@@ -4147,7 +4147,7 @@ function isSettingsPanel() {
   return dialog.classList.contains('account-panel-dialog');
 }
 function desktopHiddenTopbar() {
-  return !isAndroid && !narrow.matches && topbarHidden();
+  return !isAndroid && !narrow.matches && document.documentElement.dataset.topbar === 'hidden';
 }
 function searchTrigger() {
   return app.querySelector(desktopHiddenTopbar() ? '#desktop-sidebar-search' : '.category-actions [data-action="search"]');

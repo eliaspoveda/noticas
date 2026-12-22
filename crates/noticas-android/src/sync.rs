@@ -423,6 +423,11 @@ fn sync_core(
         client: &client,
         token: &token,
     };
+    let pre_shared_base = store
+        .base
+        .is_none()
+        .then(|| store.revision.as_ref().map(|rev| SyncBase { revision: rev.clone(), workspace: split_board(&store.workspace).0 }))
+        .flatten();
     let (shared_dirty, confirmed_lists) = crate::sharing::hydrate_and_sync_shared_with_heads(
         &share_session,
         &mut store,
@@ -432,6 +437,9 @@ fn sync_core(
     );
     let mut follow_up_conflict = false;
     if shared_dirty {
+        if store.base.is_none() {
+            store.base = pre_shared_base;
+        }
         store.pending = true;
         if let Err(err) = sync_workspace_row(&acc, &ws_key, &client, &token, &mut store, now) {
             match err {
@@ -493,15 +501,16 @@ fn sync_core(
         && !runtime().has_gone_notices()
         && crate::conflict::read(&dir, &acc.id).is_none()
     {
+        let waiting_images = crate::images::waiting(&dir) > 0;
         let needs_maintenance = !runtime().last_maintenance_matches(&dir, store.revision.as_deref())
-            || crate::images::waiting(&dir) > 0;
+            || waiting_images;
         return json!({
             "ok": true,
             "signedIn": true,
             "unchanged": true,
             "needsMaintenance": needs_maintenance,
             "syncStatus": "synced",
-            "hasPendingSync": false,
+            "hasPendingSync": waiting_images,
             "syncError": "",
             "sessionEnded": false,
         })
@@ -525,9 +534,17 @@ fn run_sync_maintenance(
     before_commit: Option<&LocalStore>,
 ) {
     // 2b. The owner's upkeep of the lists it shares.
+    let pre_upkeep_base = store
+        .base
+        .is_none()
+        .then(|| store.revision.as_ref().map(|rev| SyncBase { revision: rev.clone(), workspace: split_board(&store.workspace).0 }))
+        .flatten();
     if !*follow_up_conflict
         && crate::sharing::owner_upkeep(dir, acc, ws_key, client, token, store, now)
     {
+        if store.base.is_none() {
+            store.base = pre_upkeep_base;
+        }
         store.pending = true;
         if let Err(err) = sync_workspace_row(acc, ws_key, client, token, store, now) {
             match err {
@@ -545,6 +562,7 @@ fn run_sync_maintenance(
     }
 
     // 3. Publish reminder schedule RPC, only when it differs from the last one published from here.
+    let mut reminders_ok = true;
     if let Some(ref rev) = store.revision {
         let planned = planned_reminders(&store.workspace, now, reminder_due_ms);
         let fingerprint = {
@@ -571,6 +589,8 @@ fn run_sync_maintenance(
             // The server answers false when the workspace moved on meanwhile: the schedule is sent again next time.
             if matches!(sent, Ok(Value::Bool(true))) {
                 let _ = write_atomic(&published, fingerprint.as_bytes());
+            } else {
+                reminders_ok = false;
             }
         }
     }
@@ -589,7 +609,7 @@ fn run_sync_maintenance(
     if !store.pending && !*follow_up_conflict {
         crate::images::collect(dir, acc, client, token, store, confirmed_lists, now);
     }
-    if !store.pending && !*follow_up_conflict {
+    if !store.pending && !*follow_up_conflict && reminders_ok {
         runtime().note_maintenance_rev(dir, store.revision.as_deref());
     }
 }

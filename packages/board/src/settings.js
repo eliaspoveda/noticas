@@ -18,7 +18,7 @@ export function appearanceHTML() {
   return baseAppearanceHTML({ headerBack: true });
 }
 
-export function accountMenuHTML({ recoveryCodeSetUp = null } = {}) {
+export function accountMenuHTML({ recoveryCodeSetUp = null, syncStatus = null } = {}) {
   const recoveryStatus = recoveryCodeSetUp === false ? t.recoveryCodeNotSetUp : '';
   const emailValue = account.emailChangeUnfinished ? t.finishEmailChange : (account.email || '');
   const nameRow = account.setName ? `<button type="button" data-action="account.name" aria-haspopup="dialog">
@@ -31,6 +31,9 @@ export function accountMenuHTML({ recoveryCodeSetUp = null } = {}) {
       </button>` : account.email ? `<div class="settings-choice">
         <span>${t.accountEmail}</span><span class="settings-value">${e(account.email)}</span>
       </div>` : '';
+  const syncRow = syncStatus ? `<button type="button" data-action="${e(syncStatus.action)}"${syncStatus.action === 'sync' ? ' aria-haspopup="dialog"' : ''}>
+        <span>Sync</span><span class="settings-value account-sync-status${syncStatus.danger ? ' danger-text' : ''}">${e(syncStatus.label)}</span>
+      </button>` : '';
   const content = `<div class="settings-page">
     <section class="settings-actions">
       ${nameRow}
@@ -40,6 +43,7 @@ export function accountMenuHTML({ recoveryCodeSetUp = null } = {}) {
         <span>${t.recoveryCode}</span><span class="settings-value recovery-code-status">${e(recoveryStatus)}</span>
       </button>
       ${account.id ? button('account.blocked', t.blockedPeopleTitle, null, '', 'aria-haspopup="dialog"') : ''}
+      ${syncRow}
     </section>
     ${account.signOut || account.deleteAccount ? `<section class="settings-actions">
       ${account.signOut ? button('account.signOut', t.signOut, null, '', 'aria-haspopup="dialog"') : ''}

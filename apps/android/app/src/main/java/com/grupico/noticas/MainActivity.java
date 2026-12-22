@@ -676,6 +676,9 @@ public final class MainActivity extends Activity
         String status = obj.optString("syncStatus", syncStatus);
         if (!"unchanged".equals(status)) syncStatus = status;
         hasPendingSync = obj.optBoolean("hasPendingSync", hasPendingSync);
+        if (!hasPendingSync || (!"offline".equals(syncStatus) && !"unavailable".equals(syncStatus))) {
+            offlineNoticeDismissed = false;
+        }
         if (obj.has("syncError")) syncError = obj.optString("syncError", "");
         if (obj.has("sessionEnded")) sessionEnded = obj.optBoolean("sessionEnded");
 
@@ -1358,8 +1361,7 @@ public final class MainActivity extends Activity
 
     private void syncScrollBarsForList(int listIndex, boolean animate) {
         if (scrollBarChrome == null) return;
-        JSONObject list = currentCategory != null ? currentCategory.optJSONArray("lists") != null
-                ? currentCategory.optJSONArray("lists").optJSONObject(listIndex) : null : null;
+        JSONObject list = boardAdapter != null ? boardAdapter.getListAt(listIndex) : null;
         String listId = list != null ? list.optString("id") : null;
         int[] state = (boardAdapter != null && listId != null) ? boardAdapter.getListScrollState(listId) : new int[] { 0, 0 };
         if (scrollBarChrome.onListSwitched(listId, state[0], state[1])) {
@@ -1434,7 +1436,7 @@ public final class MainActivity extends Activity
             topChrome.setTranslationY(topShift);
         }
 
-        if (inviteBanner != null && inviteBanner.getVisibility() == View.VISIBLE && inviteBanner.getAlpha() >= 1f) {
+        if (inviteBanner != null && inviteBanner.getVisibility() == View.VISIBLE && !inviteBanner.isTransitioning()) {
             inviteBanner.animate().cancel();
             if (animate) inviteBanner.animate().translationY(topShift).setDuration(dur).setInterpolator(ease).start();
             else inviteBanner.setTranslationY(topShift);
@@ -2044,7 +2046,8 @@ public final class MainActivity extends Activity
         int[] tabs = new int[2], overlay = new int[2];
         listTabBar.getLocationInWindow(tabs);
         boardOverlay.getLocationInWindow(overlay);
-        int top = tabs[1] - overlay[1] + listTabBar.getHeight() + UiStyle.dp(this, 8);
+        int chromeOffset = topChrome != null ? Math.round(topChrome.getTranslationY()) : 0;
+        int top = tabs[1] - chromeOffset - overlay[1] + listTabBar.getHeight() + UiStyle.dp(this, 8);
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) inviteBanner.getLayoutParams();
         if (lp.topMargin == top) return;
         lp.topMargin = top;
@@ -2565,8 +2568,7 @@ public final class MainActivity extends Activity
                 String activeId = active != null ? active.optString("id") : null;
                 boolean scrolled = activeId != null && boardAdapter.smoothScrollListToTop(activeId);
                 if (!scrolled && currentListIndex > 0 && currentCategory != null) {
-                    JSONArray lists = currentCategory.optJSONArray("lists");
-                    JSONObject first = lists != null ? lists.optJSONObject(0) : null;
+                    JSONObject first = boardAdapter.getListAt(0);
                     if (first != null) onSelectList(0, first.optString("id"));
                 }
             }
@@ -3412,6 +3414,10 @@ public final class MainActivity extends Activity
     @Override public String accountEmail() { return accountEmail; }
     @Override public String accountName() { return accountName; }
     @Override public boolean hasPendingSync() { return hasPendingSync; }
+    @Override public String syncStatus() { return syncStatus; }
+    @Override public String syncError() { return syncError; }
+    @Override public boolean hasSyncConflict() { return syncConflict != null; }
+    @Override public void openSyncConflict() { SyncConflictDialog.show(this, this); }
     @Override public int pendingOffersCount() { return pendingOffersCount; }
     @Override public String themeMode() { return themeMode; }
     @Override public String lightTheme() { return lightTheme; }
@@ -4663,6 +4669,7 @@ public final class MainActivity extends Activity
             SharedTask.forget(getApplicationContext());
             mainHandler.post(() -> {
                 clearSignedOutState();
+                offlineNoticeDismissed = false;
                 board = null;
                 heldSync = null;
                 heldSyncStamp = -1;

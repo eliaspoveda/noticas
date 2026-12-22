@@ -97,6 +97,27 @@ final class AccountSettingsScreens {
                 () -> pushPage(ctx, host, container, stack, dlg, "account.recovery")));
         body.addView(settingsRow(ctx, p, fonts, "Blocked people", null, true,
                 () -> pushPage(ctx, host, container, stack, dlg, "account.blocked")));
+        String status = host.syncStatus();
+        String syncErr = host.syncError();
+        boolean hasConflict = "conflict".equals(status) && host.hasSyncConflict();
+        boolean hasErr = syncErr != null && !syncErr.isEmpty();
+        String syncLabel = hasErr ? "Sync paused"
+                : hasConflict ? "Needs review"
+                : "offline".equals(status) ? "Offline"
+                : "unavailable".equals(status) ? "Server unavailable"
+                : host.hasPendingSync() ? "Waiting to sync"
+                : "In sync";
+        TextView syncValue = settingsValue(ctx, p, fonts, syncLabel);
+        if (hasErr || hasConflict) syncValue.setTextColor(p.danger);
+        body.addView(settingsRow(ctx, p, fonts, "Sync", syncValue, hasConflict, () -> {
+            if (hasConflict) {
+                dlg.dismiss();
+                host.openSyncConflict();
+            } else {
+                host.requestSync();
+                syncValue.setText("Checking…");
+            }
+        }));
         settingsBreak(ctx, p, body);
         body.addView(settingsRow(ctx, p, fonts, "Sign out", null, true, () -> confirmSignOut(ctx, host, dlg)));
         LinearLayout delete = settingsRow(ctx, p, fonts, "Delete account", null, true,

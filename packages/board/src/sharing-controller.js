@@ -14,7 +14,10 @@ import { button, compactDialogHTML } from './view.js';
  */
 export function createSharingController(deps) {
   const {
-    accountKeys, animateArrival, announce, app, backups, boardNavigation, categoryManager, closeDialog, confirmChange, current, dialog, dispatch, images, menu, narrow, noticesChanged, openAccountDetails, openBackupsPanel, openDialog, openSettingsSurface, refreshNotificationPrompt, refreshSoundPrompt, refreshWhatsNewNotice, renderApp, restoreWorkspace, scheduleCatchUp, selectCategory, shareInviteFocused, shared, showActionError, showList, showMenu, showTrash, showingShareInvite, storage, toasts,
+    accountKeys, animateArrival, announce, app, backups, categoryManager, closeDialog, confirmChange, current, dialog, dispatch, images, narrow, noticesChanged, openAccountDetails, openBackupsPanel, openDialog, openSettingsSurface, refreshNotificationPrompt, refreshSoundPrompt, refreshWhatsNewNotice, renderApp, restoreWorkspace, scheduleCatchUp, selectCategory, shared, showActionError, showList, showMenu, showTrash, showingShareInvite, storage, toasts,
+    getBoardNavigation,
+    getMenu,
+    getShareInviteFocused,
     getState,
     setState,
     getSync,
@@ -315,7 +318,7 @@ function refreshShareInvite() {
     // The answer's buttons replace the ones pressed, and a redraw replaces the banner: someone on it with the keyboard
     // stays on it, on Show once the list is on the board.
     const active = /** @type {HTMLElement | null} */ (document.activeElement);
-    if (shareInviteFocused && (!active || active === document.body || active === banner || active.hidden)) {
+    if (getShareInviteFocused() && (!active || active === document.body || active === banner || active.hidden)) {
       (showButton.hidden ? banner : showButton).focus({ preventScroll: true });
     }
   } else if (show) {
@@ -367,7 +370,7 @@ function holdShareAnswer() {
   shareAnswerTimer = setTimeout(() => {
     const banner = app.querySelector('#share-invite');
     const showing = banner?.querySelector('[data-action="shareInvite.show"]:not([hidden])');
-    if (banner && (banner.matches(':hover') || (shareInviteFocused && showing))) return holdShareAnswer();
+    if (banner && (banner.matches(':hover') || (getShareInviteFocused() && showing))) return holdShareAnswer();
     endShareAnswer();
   }, SHARE_ANSWER_TIME);
 }
@@ -375,7 +378,7 @@ function endShareAnswer() {
   if (!shareAnswer) return;
   clearTimeout(shareAnswerTimer);
   const { accepted } = shareAnswer;
-  const focused = shareInviteFocused;
+  const focused = getShareInviteFocused();
   shareAnswer = null;
   refreshShareInvite();
   if (focused) app.querySelector(shareOffers.length ? '#share-invite [data-action="shareInvite.accept"]' : '#board')?.focus({ preventScroll: true });
@@ -399,7 +402,8 @@ function showShareAnswer() {
     const element = app.querySelector(`#board-list-${CSS.escape(found.list.id)}`);
     showList(found.list.id, { animate: true });
     if (element && !narrow.matches) {
-      if (boardNavigation) boardNavigation.reveal(element);
+      const nav = getBoardNavigation();
+      if (nav) nav.reveal(element);
       else element.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     }
     animateArrival(element);
@@ -691,7 +695,7 @@ function showShareEntity({
 function showShareCategory(categoryId, trigger = null) {
   const find = () => getState().categories.find(each => each.id === categoryId);
   if (!find() || !shared) return;
-  const returnTo = menu?.trigger || trigger;
+  const returnTo = getMenu()?.trigger || trigger;
   let from = '';
   const sharedId = () => find()?.sharedCategoryId ?? null;
   const owner = () => !sharedId() || find()?.sharedCategory?.owner === getAccount().id;
@@ -819,7 +823,7 @@ function showCategoryDeleted(categoryId) {
   const find = () => getState().categories.find(each => each.id === categoryId);
   const category = find();
   if (!category?.sharedCategoryId || !shared) return;
-  const returnTo = menu?.trigger;
+  const returnTo = getMenu()?.trigger;
   const owner = category.sharedCategory.owner === getAccount().id;
   let lists = null;
   const draw = (error = '') => {
@@ -863,7 +867,7 @@ function showShare(listId, trigger = null) {
   const find = () => getState().categories.flatMap(each => each.lists).find(list => list.id === listId);
   const list = category?.lists.find(each => each.id === listId);
   if (!list || !shared || list.unavailable) return;
-  const returnTo = menu?.trigger || trigger;
+  const returnTo = getMenu()?.trigger || trigger;
   let sharedId = list.sharedId ?? null;
   const owner = () => !sharedId || find()?.shared?.owner === getAccount().id || !find()?.shared;
   // What the list's owner is called, read once the page is open.
@@ -966,7 +970,7 @@ function confirmDeleteForEveryone(list, sharedId, returnTo) {
 // nobody can take the list, only deleting it for everyone is offered.
 function confirmDeleteOwnedList(list) {
   const { sharedId } = list;
-  const returnTo = menu?.trigger;
+  const returnTo = getMenu()?.trigger;
   /** Who can be asked: undefined until the server has said. And the request waiting, if there is one. */
   let heirs;
   let request = null;
@@ -1033,7 +1037,7 @@ function confirmLeaveList(listId) {
   const list = getState().categories.flatMap(category => category.lists).find(each => each.id === listId);
   if (!list?.sharedId || !shared) return;
   if (list.shared?.owner === getAccount().id) return confirmDeleteOwnedList(list);
-  const returnTo = menu?.trigger;
+  const returnTo = getMenu()?.trigger;
   openDialog(listLeaveHTML(list), returnTo);
   const confirm = dialog.querySelector('#confirm-list-leave');
   // Once told that their latest changes can't be sent, the person leaves without them when they confirm again.

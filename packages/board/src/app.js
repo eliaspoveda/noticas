@@ -4272,8 +4272,19 @@ function deleteAllCompleted(count) {
 }
 /** @type {boolean | null} */
 let recoveryCodeSetUp = null;
+function accountSyncStatus() {
+  if (!sync) return null;
+  const { mode } = sync.status;
+  if (mode === 'conflict') return { label: 'Needs review', danger: true, action: 'sync' };
+  if (['password', 'error', 'update', 'reload'].includes(mode) || sync.error) {
+    return { label: 'Sync paused', danger: true, action: 'sync' };
+  }
+  if (!navigator.onLine) return { label: 'Offline', danger: false, action: 'account.syncNow' };
+  if (sync.hasPendingChanges || waitingImages > 0) return { label: 'Waiting to sync', danger: false, action: 'account.syncNow' };
+  return { label: 'In sync', danger: false, action: 'account.syncNow' };
+}
 function showAccountMenu(returnAction) {
-  openSettingsSurface(accountMenuHTML({ recoveryCodeSetUp }), returnAction ? 'back' : 'forward', {
+  openSettingsSurface(accountMenuHTML({ recoveryCodeSetUp, syncStatus: accountSyncStatus() }), returnAction ? 'back' : 'forward', {
     onBack: () => settings('account.menu'),
     focus: returnAction,
   });
@@ -6083,6 +6094,20 @@ document.addEventListener('click', event => {
     case 'account.blocked':
       void openBlockedPeoplePage();
       break;
+    case 'account.syncNow': {
+      const statusEl = dialog.querySelector('.account-sync-status');
+      if (statusEl) statusEl.textContent = 'Checking…';
+      void sync?.refresh?.().finally(() => {
+        const next = accountSyncStatus();
+        if (statusEl?.isConnected && next) {
+          statusEl.textContent = next.label;
+          statusEl.classList.toggle('danger-text', Boolean(next.danger));
+          const btn = statusEl.closest('button');
+          if (btn) btn.dataset.action = next.action;
+        }
+      });
+      break;
+    }
     case 'backup.recovery': showRecoveryCopiesPage(); break;
     case 'sync':
       activeInlineEdit?.();
@@ -6415,7 +6440,10 @@ const {
   requestClearSharedImages,
   sharedListsChanged, sharedMoveNotice, ownedSharedLists, collectSharedImages, takeSharedLists, sharedListNotice, showClashReview, showReplaced, recoveryCopies, showRecoveryCopiesPage, ownLists, checkShareInvites, acceptShareInvite, refreshShareInvite, showShareAnswer, answerShareInvite, blockShareInviteSender, openBlockedPeoplePage, startSharing, showShareCategory, confirmLeaveCategory, showCategoryDeleted, showShare, confirmLeaveList, confirmDeleteSharedCategory,
 } = createSharingController({
-  accountKeys, animateArrival, announce, app, backups, boardNavigation, categoryManager, closeDialog, confirmChange, current, dialog, dispatch, images, menu, narrow, noticesChanged, openAccountDetails, openBackupsPanel, openDialog, openSettingsSurface, refreshNotificationPrompt, refreshSoundPrompt, refreshWhatsNewNotice, renderApp, restoreWorkspace, scheduleCatchUp, selectCategory, shareInviteFocused, shared, showActionError, showList, showMenu, showTrash, showingShareInvite, storage, toasts,
+  accountKeys, animateArrival, announce, app, backups, categoryManager, closeDialog, confirmChange, current, dialog, dispatch, images, narrow, noticesChanged, openAccountDetails, openBackupsPanel, openDialog, openSettingsSurface, refreshNotificationPrompt, refreshSoundPrompt, refreshWhatsNewNotice, renderApp, restoreWorkspace, scheduleCatchUp, selectCategory, shared, showActionError, showList, showMenu, showTrash, showingShareInvite, storage, toasts,
+  getBoardNavigation: () => boardNavigation,
+  getMenu: () => menu,
+  getShareInviteFocused: () => shareInviteFocused,
   getState: () => state,
   setState: next => { state = next; },
   getSync: () => sync,

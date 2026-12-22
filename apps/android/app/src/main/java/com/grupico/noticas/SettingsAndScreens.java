@@ -75,6 +75,11 @@ final class SettingsAndScreens {
         String accountEmail();
         String accountName();
         boolean hasPendingSync();
+        String syncStatus();
+        String syncError();
+        boolean hasSyncConflict();
+        void openSyncConflict();
+        void requestSync();
         int pendingOffersCount();
         String themeMode();
         String lightTheme();

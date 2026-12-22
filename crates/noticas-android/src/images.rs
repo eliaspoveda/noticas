@@ -357,10 +357,20 @@ fn megabytes(bytes: u64) -> String {
 
 /// Sends what the queue holds. Run at the end of each sync, with the board just synced.
 pub(crate) fn upload_pending(dir: &Path, acc: &AccountState, client: &SupabaseClient, token: &str, ws: &Workspace) {
-    let queue = read_queue(dir);
-    if queue.is_empty() {
-        return;
-    }
+    // Snapshot the queue and on-disk workspace together under store_lock -> queue_lock so an image
+    // attached right after commit is never seen in the queue without also being present on `ws`.
+    let (queue, latest_ws) = {
+        let _s = crate::runtime::hold(&crate::runtime::runtime().store_lock);
+        let q = {
+            let _q = queue_lock();
+            read_queue(dir)
+        };
+        if q.is_empty() {
+            return;
+        }
+        (q, crate::store::read_local_store(dir).map(|s| s.workspace))
+    };
+    let ws = latest_ws.as_ref().unwrap_or(ws);
     let on_board = placed(ws);
     let unavailable_folders: HashSet<String> = ws
         .categories

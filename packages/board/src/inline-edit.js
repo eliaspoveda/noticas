@@ -625,7 +625,10 @@ export function createInlineEditing({
       clearError();
       const title = noteMode ? rawTitle : (rawTitle || latest.title);
       const newSubtasks = subtasks.map(fields => ({ ...fields, id: uid() }));
-      if (!cancel && (title !== latest.title || rawDetails !== latest.details || newSubtasks.length)) {
+      const needsEdit = !cancel && (title !== latest.title || rawDetails !== latest.details || newSubtasks.length);
+      // A task converted to a note with its title cleared only validates once its kind is 'note'.
+      const deferEditForNote = needsEdit && noteMode && !rawTitle && (rawDetails || latest.images?.length);
+      if (needsEdit && !deferEditForNote) {
         // Once Noticas refuses the change, leaving the edit asks whether to discard it; Enter tries again.
         if (refused && !submit) {
           askToDiscardDraft(events, {
@@ -650,6 +653,10 @@ export function createInlineEditing({
         toolsPrompt.remove();
         subtaskEditor?.remove();
         turnItem(taskId, [], { morph: false });
+        if (deferEditForNote) {
+          dispatch({ type: 'task.edit', categoryId, listId, taskId, title, details: rawDetails, subtasks: [], subtaskParentId },
+            { message: 'Note updated.' });
+        }
         return;
       }
       const animate = !reduce.matches;

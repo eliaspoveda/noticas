@@ -42,7 +42,7 @@ export function createBannerMotion({ places, schedule = queueMicrotask, enter = 
       // A banner that changed what it says slides in again in place; one that went slides out.
       if (last.banner && last.banner.id !== banner?.id) {
         const live = banners.find(element => element.id === last.banner.id);
-        if (live) leave(last.banner, live);
+        if (live?.hidden) leave(last.banner, live);
       }
       shown[index] = { key, banner };
       if (!banner) return;
@@ -75,9 +75,10 @@ export function createBannerMotion({ places, schedule = queueMicrotask, enter = 
 export function slideOut(banner, live, anchor) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   // Measured where it stands now, not where it stood, as the board may have moved under it since.
+  const wasHidden = live.hidden;
   live.hidden = false;
   const bounds = live.getBoundingClientRect();
-  live.hidden = true;
+  live.hidden = wasHidden;
   if (!bounds.width || !bounds.height) return;
   const copy = /** @type {HTMLElement} */ (banner.cloneNode(true));
   copy.hidden = false;

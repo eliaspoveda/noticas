@@ -761,8 +761,7 @@ final class CategoryAndListManagerScreens {
                         try {
                             host.dispatch(new JSONObject()
                                     .put("type", "list.archive")
-                                    .put("categoryId", categoryId)
-                                    .put("listId", listId));
+                                    .put("id", listId));
                             refreshSelf.run();
                         } catch (JSONException ignored) {}
                     });
@@ -843,8 +842,7 @@ final class CategoryAndListManagerScreens {
                 try {
                     host.dispatch(new JSONObject()
                             .put("type", "list.rename")
-                            .put("categoryId", categoryId)
-                            .put("listId", listId)
+                            .put("id", listId)
                             .put("name", next));
                     refreshSelf.run();
                 } catch (JSONException ignored) {}

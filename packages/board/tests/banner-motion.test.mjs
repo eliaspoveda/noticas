@@ -116,6 +116,18 @@ test('a banner that goes with the board does not slide out', () => {
   assert.deepEqual(view.left, []);
 });
 
+test('a lower-priority banner superseded by a higher-priority one does not slide out or get hidden', () => {
+  const view = board();
+  view.render(['whats-new-notice']);
+  const superseded = view.render(['sync-notice', 'whats-new-notice'], 'offline');
+  assert.equal(superseded['sync-notice'].entering(), true);
+  assert.equal(superseded['whats-new-notice'].hidden, false);
+  assert.deepEqual(view.left, []);
+  const restored = view.render(['whats-new-notice']);
+  assert.equal(restored['whats-new-notice'].entering(), true);
+  assert.deepEqual(view.left, [{ id: 'sync-notice', live: true, mode: 'offline' }]);
+});
+
 test('enter runs once for each share invite offer, not on redraws, and pulse finishes independently of slide-in', () => {
   const view = board();
   const first = view.render(['share-invite'], undefined, 'offer:list-1')['share-invite'];

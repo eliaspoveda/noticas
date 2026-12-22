@@ -250,6 +250,79 @@ test('offline web bundle loads, adds/persists/completes a task, and opens Settin
     await waitFor('Boolean(document.querySelector("#category-heading"))', 'category heading restored');
     assert.equal(await evaluate(`getComputedStyle(document.querySelector('#category-menu')).display`), 'flex');
 
+    // 5b. Drag an image to another card while inline-editing a note, then back while inline-editing a task
+    const dragMouse = async (from, to) => {
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x + 12, y: from.y, buttons: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: to.x, y: to.y, buttons: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: to.x, y: to.y, button: 'left', clickCount: 1 });
+    };
+    const settleAnimations = () => new Promise(r => setTimeout(r, 250));
+    const pairCenters = (fromSelector, toSelector) => evaluate(`(() => {
+      const from = document.querySelector(${JSON.stringify(fromSelector)});
+      const to = document.querySelector(${JSON.stringify(toSelector)});
+      if (!from || !to) return null;
+      const fr = from.getBoundingClientRect();
+      const tr = to.getBoundingClientRect();
+      return {
+        from: { x: fr.left + fr.width / 2, y: fr.top + fr.height / 2 },
+        to: { x: tr.left + tr.width / 2, y: tr.top + tr.height / 2 },
+      };
+    })()`);
+    const ids = await evaluate(`(() => {
+      const cards = [...document.querySelectorAll('[data-task]')];
+      const note = cards.find(el => el.classList.contains('note') && el.querySelector('.task-image[data-image-id]'));
+      const otherNote = cards.find(el => el.classList.contains('note') && el !== note);
+      const task = cards.find(el => !el.classList.contains('note') && (el.textContent || '').includes('Order flowers'));
+      return {
+        noteId: note?.dataset.task ?? null,
+        otherNoteId: otherNote?.dataset.task ?? null,
+        taskId: task?.dataset.task ?? null,
+        imageId: note?.querySelector('.task-image[data-image-id]')?.dataset.imageId ?? null,
+      };
+    })()`);
+    assert.ok(ids.noteId && ids.otherNoteId && ids.taskId && ids.imageId, 'starter notes and target task found');
+
+    // Open the note inline and drag its image onto the task while keeping the note edit open.
+    await evaluate(`document.querySelector('[data-task="${ids.noteId}"] [data-action="note.open"]').click()`);
+    await waitFor(`Boolean(document.querySelector('[data-task="${ids.noteId}"].note-editing .task-image[data-image-id="${ids.imageId}"]'))`, 'note inline editing with image');
+    await settleAnimations();
+    const noteToTask = await pairCenters(`[data-task="${ids.noteId}"] .task-image[data-image-id="${ids.imageId}"]`, `[data-task="${ids.taskId}"]`);
+    assert.ok(noteToTask, 'note image and task coordinates found');
+    await dragMouse(noteToTask.from, noteToTask.to);
+    await waitFor(`Boolean(document.querySelector('[data-task="${ids.taskId}"] .task-image[data-image-id="${ids.imageId}"]'))`, 'image moved from edited note to task');
+    const afterNoteDrag = await evaluate(`(() => {
+      const note = document.querySelector('[data-task="${ids.noteId}"]');
+      return {
+        stillEditing: Boolean(note?.classList.contains('note-editing')),
+        focusedInNote: Boolean(note?.contains(document.activeElement) && document.activeElement?.tagName === 'TEXTAREA'),
+        noteHasImage: Boolean(note?.querySelector('.task-image[data-image-id="${ids.imageId}"]')),
+      };
+    })()`);
+    assert.deepEqual(afterNoteDrag, { stillEditing: true, focusedInNote: true, noteHasImage: false });
+    await pressEscape();
+    await waitFor(`!document.querySelector('[data-task="${ids.noteId}"].note-editing')`, 'note inline edit closed');
+
+    // Open the task inline and drag the image onto a note in another list while keeping the task edit open.
+    await evaluate(`document.querySelector('[data-task="${ids.taskId}"] [data-field="title"]').click()`);
+    await waitFor(`Boolean(document.querySelector('[data-task="${ids.taskId}"].task-editing .task-image[data-image-id="${ids.imageId}"]'))`, 'task inline editing with image');
+    await settleAnimations();
+    const taskToNote = await pairCenters(`[data-task="${ids.taskId}"] .task-image[data-image-id="${ids.imageId}"]`, `[data-task="${ids.otherNoteId}"]`);
+    assert.ok(taskToNote, 'task image and note coordinates found');
+    await dragMouse(taskToNote.from, taskToNote.to);
+    await waitFor(`Boolean(document.querySelector('[data-task="${ids.otherNoteId}"] .task-image[data-image-id="${ids.imageId}"]'))`, 'image moved from edited task to note');
+    const afterTaskDrag = await evaluate(`(() => {
+      const task = document.querySelector('[data-task="${ids.taskId}"]');
+      return {
+        stillEditing: Boolean(task?.classList.contains('task-editing')),
+        focusedInTask: Boolean(task?.contains(document.activeElement) && document.activeElement?.tagName === 'TEXTAREA'),
+        taskHasImage: Boolean(task?.querySelector('.task-image[data-image-id="${ids.imageId}"]')),
+      };
+    })()`);
+    assert.deepEqual(afterTaskDrag, { stillEditing: true, focusedInTask: true, taskHasImage: false });
+    await pressEscape();
+    await waitFor(`!document.querySelector('[data-task="${ids.taskId}"].task-editing')`, 'task inline edit closed');
+
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
     await waitFor('Boolean(document.querySelector("#category-heading"))', 'mobile category header');
     await evaluate(`document.querySelector('#category-menu').click()`);

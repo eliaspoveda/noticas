@@ -142,16 +142,6 @@ export function cloneWithoutIds(node) {
   return clone;
 }
 
-/** Suppresses the synthetic click event immediately following a completed drag/pan gesture. */
-export function swallowNextClick(target = document) {
-  const swallow = event => {
-    event.preventDefault();
-    event.stopImmediatePropagation();
-  };
-  target.addEventListener('click', swallow, true);
-  setTimeout(() => target.removeEventListener('click', swallow, true), 0);
-}
-
 export function createDragGhost(element, host, rect, extraClass, lockHeight = false, marker = extraClass) {
   const ghost = cloneWithoutIds(element);
   // A copy keeps what a field was given in its markup, not what was typed in it since.

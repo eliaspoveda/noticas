@@ -600,8 +600,9 @@ function showShareEntity({
     }
   }
   async function loadPeople() {
-    const found = await loadMembers(owner => { if (owner) people = []; });
-    if (found !== undefined) people = found;
+    const result = await loadMembers();
+    if (!result?.loaded) return;
+    if ('people' in result) people = result.people;
     if (dialog.open && isPeopleTarget()) {
       draw(
         dialog.querySelector('[role="alert"]')?.textContent ?? '',
@@ -639,11 +640,11 @@ function showShareEntity({
       announce(message);
       if (reloadIfNull && people === null) void loadPeople();
     } catch (error) {
+      if (!getSharedId()) people = null;
       draw(sharingError(error), address, ownName);
-      if (!reloadSkipOnError(error)) void loadPeople();
+      if (getSharedId()) void loadPeople();
     }
   }
-  const reloadSkipOnError = () => !getSharedId();
   function confirmRemove(person, opener) {
     if (!person) return;
     confirmOver(dialog, {
@@ -711,16 +712,15 @@ function showShareCategory(categoryId, trigger = null) {
       const check = state.shared ? null : shared.categoryShareCheck(category.id);
       return shareCategoryDialogHTML({ category, ...state, from, room, check });
     },
-    async loadMembers(onError) {
-      if (!sharedId()) return undefined;
+    async loadMembers() {
+      if (!sharedId()) return { loaded: false };
       try {
         const found = await shared.categoryPeople(sharedId());
-        if (owner()) return found;
+        if (owner()) return { loaded: true, people: found };
         from = p.person(found[0]?.name, found[0]?.email);
-        return undefined;
+        return { loaded: true };
       } catch {
-        onError(owner());
-        return undefined;
+        return { loaded: true, people: [] };
       }
     },
     isPeopleTarget: () => Boolean(dialog.querySelector('.share-invite, #share-email, .share-people, .dialog-description')),
@@ -881,10 +881,10 @@ function showShare(listId, trigger = null) {
         handedOver: Boolean(shown.shared?.handedOver),
       });
     },
-    async loadMembers(onError) {
-      if (!sharedId || !owner()) return undefined;
-      try { return await shared.people(sharedId); }
-      catch { onError(owner()); return undefined; }
+    async loadMembers() {
+      if (!sharedId || !owner()) return { loaded: false };
+      try { return { loaded: true, people: await shared.people(sharedId) }; }
+      catch { return { loaded: true, people: [] }; }
     },
     isPeopleTarget: () => Boolean(dialog.querySelector('.share-people')),
     alreadyMessage: (person, email) => p.shareAlready(p.person(person?.name, email), person?.state ?? 'accepted'),

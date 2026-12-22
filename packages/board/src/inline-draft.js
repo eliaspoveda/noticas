@@ -219,7 +219,7 @@ export function createInlineDraft({
       if (!noteDraft || document.activeElement !== titleInput) return false;
       focusSubtaskInput(detailsInput, { preventScroll: true });
       return true;
-    });
+    }, { isInsideFocus: focused => draft.contains(focused) });
     attachBullets(detailsInput, events.signal);
     titleInput.removeAttribute('aria-invalid');
     titleInput.addEventListener('input', () => {
@@ -271,9 +271,7 @@ export function createInlineDraft({
     let lastField = titleInput;
     for (const input of inputs) input.addEventListener('focus', () => { lastField = input; }, { signal: events.signal });
     attachInlineEditTools({
-      tools, events, finish,
-      isInside: focused => draft.contains(focused),
-      isKeepingOpen: () => pickingImages || reminderPickerOpen() || imageViewerOpen(),
+      tools, events,
       isActive: () => activeEdit() === finish,
       onToggleKind(keyboard) {
         if (activeEdit() !== finish) return;

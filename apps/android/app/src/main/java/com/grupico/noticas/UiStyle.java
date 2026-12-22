@@ -43,11 +43,7 @@ final class UiStyle {
 
     // Shared motion curves matching packages/board/src/motion.js and tokens-themes.css.
     static final Interpolator EASE = new PathInterpolator(.2f, .8f, .2f, 1f);
-    static final Interpolator EASE_EXIT = new PathInterpolator(.4f, 0f, 1f, 1f);
-    static final Interpolator EASE_MOVE = new PathInterpolator(.4f, 0f, .2f, 1f);
     static final Interpolator SHEET_EXIT = new PathInterpolator(.3f, 0f, 1f, 1f);
-    static final Interpolator CSS_EASE_OUT = new PathInterpolator(0f, 0f, .58f, 1f);
-    static final Interpolator CSS_EASE_IN = new PathInterpolator(.42f, 0f, 1f, 1f);
 
     static final class Fonts {
         final Typeface regular;
@@ -983,12 +979,6 @@ final class UiStyle {
         if (v == null) return;
         InputMethodManager imm = (InputMethodManager) v.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null) imm.hideSoftInputFromWindow(v.getWindowToken(), 0);
-    }
-
-    static void showKeyboard(View v) {
-        if (v == null) return;
-        InputMethodManager imm = (InputMethodManager) v.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
-        if (imm != null) imm.showSoftInput(v, InputMethodManager.SHOW_IMPLICIT);
     }
 
     static EditText styledInput(

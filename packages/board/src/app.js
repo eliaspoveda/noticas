@@ -3003,7 +3003,7 @@ function showMenu(kind, id, trigger, point) {
     : fromTab || trigger.id === 'category-menu' || (choosingCategory && !id && !fromBar) ? 'left'
     : 'right';
   const { backdrop, collapsedTransform } = mountPopoverMenu({
-    anchor, menu: el, point, align, heightCap, animate: !reduce.matches, onClose: () => closeMenu(),
+    anchor, trigger, menu: el, point, align, heightCap, animate: !reduce.matches, onClose: () => closeMenu(),
   });
   menu = { element: el, backdrop, trigger, kind, point, collapsedTransform, batch };
   taskMenuCard(trigger)?.classList.add('task-menu-open');

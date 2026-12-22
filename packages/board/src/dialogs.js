@@ -257,13 +257,13 @@ export function animateDialogClose(surface, {
 /**
  * Creates a `.popover-backdrop`, appends both backdrop and `menu` to `anchor`'s enclosing `<dialog>` or `body`,
  * positions `menu` inside the viewport (accounting for `--android-bottom-inset`), plays the entrance animation,
- * and sets `aria-expanded` on `anchor`.
- * @param {{ anchor: Element, menu: HTMLElement, point?: { x: number, y: number } | null,
+ * and sets `aria-expanded` on `trigger` (defaulting to `anchor`).
+ * @param {{ anchor: Element, trigger?: Element, menu: HTMLElement, point?: { x: number, y: number } | null,
  *   align?: 'left' | 'right' | 'center', heightCap?: number, preserveFocus?: boolean,
  *   animate?: boolean, onClose: () => void }} options
  */
 export function mountPopoverMenu({
-  anchor, menu, point = null, align = 'right', heightCap = Infinity, preserveFocus = false,
+  anchor, trigger = anchor, menu, point = null, align = 'right', heightCap = Infinity, preserveFocus = false,
   animate = !prefersReducedMotion(), onClose,
 }) {
   const backdrop = document.createElement('div');
@@ -284,13 +284,10 @@ export function mountPopoverMenu({
   const spaceBelow = viewportBottom - rect.bottom - gap - margin;
   const spaceAbove = rect.top - gap - margin;
   const openAbove = !point && Math.min(menu.offsetHeight, heightCap) > spaceBelow && spaceAbove > spaceBelow;
-  if (Number.isFinite(heightCap)) {
-    const available = point ? viewportBottom - 2 * margin : Math.max(0, openAbove ? spaceAbove : spaceBelow);
-    menu.style.maxHeight = `${Math.min(available, heightCap)}px`;
-  } else if (point || spaceBelow < menu.offsetHeight || spaceAbove < menu.offsetHeight) {
-    // Allow callers without explicit heightCap to still clamp if menu is taller than viewport space.
-    const available = point ? viewportBottom - 2 * margin : Math.max(0, openAbove ? spaceAbove : spaceBelow);
-    if (menu.offsetHeight > available && available > 0) menu.style.maxHeight = `${available}px`;
+  const available = point ? viewportBottom - 2 * margin : Math.max(0, openAbove ? spaceAbove : spaceBelow);
+  const maxH = Math.min(available, heightCap);
+  if (Number.isFinite(heightCap) || (menu.offsetHeight > available && available > 0)) {
+    menu.style.maxHeight = `${maxH}px`;
   }
   const width = menu.offsetWidth, height = menu.offsetHeight;
   const anchorLeft = align === 'center' ? rect.left + (rect.width - width) / 2
@@ -310,7 +307,7 @@ export function mountPopoverMenu({
       duration: 165, easing: ease, fill: 'backwards',
     });
   }
-  if (!anchor.matches('summary')) anchor.setAttribute('aria-expanded', 'true');
+  if (!trigger.matches('summary')) trigger.setAttribute('aria-expanded', 'true');
   return { backdrop, collapsedTransform };
 }
 

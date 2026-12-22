@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { confirmOver, dismissOnBackdrop, isOwnPress, pushHistoryOverlay } from '../src/dialogs.js';
+import { confirmOver, dismissOnBackdrop, isOwnPress, mountPopoverMenu, pushHistoryOverlay } from '../src/dialogs.js';
 
 test('a press inside a confirmation opened on top of a dialog is not that dialog’s backdrop', () => {
   const blade = { name: 'Settings' };
@@ -132,5 +132,45 @@ test('confirmOver supports custom cancelLabel, confirmAction, className, onMount
     assert.equal(cancelled, 1);
   } finally {
     globalThis.document = previousDocument;
+  }
+});
+
+test('mountPopoverMenu sets aria-expanded on trigger rather than anchor when they differ', () => {
+  const previousDocument = globalThis.document;
+  const previousInnerWidth = globalThis.innerWidth;
+  const previousInnerHeight = globalThis.innerHeight;
+  const makeEl = () => {
+    const attrs = {};
+    return {
+      attrs,
+      style: {},
+      offsetWidth: 120,
+      offsetHeight: 80,
+      setAttribute(k, v) { attrs[k] = v; },
+      addEventListener() {},
+      matches: () => false,
+      closest: () => null,
+      getBoundingClientRect: () => ({ left: 100, right: 220, top: 40, bottom: 80, width: 120, height: 40 }),
+      append() {},
+    };
+  };
+  globalThis.innerWidth = 400;
+  globalThis.innerHeight = 800;
+  globalThis.document = {
+    createElement: makeEl,
+    documentElement: { style: { getPropertyValue: () => '0' } },
+    body: { append() {} },
+  };
+  try {
+    const anchor = makeEl();
+    const trigger = makeEl();
+    const menu = makeEl();
+    mountPopoverMenu({ anchor, trigger, menu, animate: false, onClose() {} });
+    assert.equal(anchor.attrs['aria-expanded'], undefined);
+    assert.equal(trigger.attrs['aria-expanded'], 'true');
+  } finally {
+    globalThis.document = previousDocument;
+    globalThis.innerWidth = previousInnerWidth;
+    globalThis.innerHeight = previousInnerHeight;
   }
 });

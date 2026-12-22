@@ -32,7 +32,7 @@ export function updateTaskLabels(card, task) {
   card.setAttribute('aria-label', p.dragTask(task.title));
 }
 
-export function watchInlineEdit(inputs, finish, onEnter) {
+export function watchInlineEdit(inputs, finish, onEnter, { isInsideFocus } = {}) {
   const events = new AbortController();
   const { signal } = events;
   const fields = new Set();
@@ -95,7 +95,7 @@ export function watchInlineEdit(inputs, finish, onEnter) {
       finish({ escape: true });
     }, { signal });
     control.addEventListener?.('focusout', () => setTimeout(() => {
-      if (outsidePointer === null && controlPointer === null && !owns(document.activeElement)) finish();
+      if (outsidePointer === null && controlPointer === null && !owns(document.activeElement) && !isInsideFocus?.(document.activeElement)) finish();
     }, 0), { signal });
   };
   return { signal, addInput, addControl, abort: () => events.abort() };
@@ -721,7 +721,7 @@ export function createInlineEditing({
       if (!subtaskEditor || card.dataset.parentTask !== subtaskParentId || subtaskAnchor !== card || !titleInput.value.trim()) return false;
       focusSubtaskInput(subtaskEditor.querySelector('textarea'));
       return true;
-    });
+    }, { isInsideFocus: focused => card.contains(focused) || Boolean(focused?.closest('.task-inline-subtasks')) });
 
     const stopTitleMotion = !startedAsNote ? animateInlineTitle(titleInput, titleBefore) : () => {};
     titleInput.addEventListener('input', () => { stopTitleMotion(); clearError(); resizeTaskInput(titleInput); }, { signal: events.signal });
@@ -735,9 +735,7 @@ export function createInlineEditing({
     for (const f of [titleInput, detailsInput]) f.addEventListener('focus', () => { lastField = f; }, { signal: events.signal });
 
     const { checkboxTool, showImageButton } = attachInlineEditTools({
-      tools: toolsPrompt, events, finish,
-      isInside: focused => card.contains(focused) || Boolean(focused?.closest('.task-inline-subtasks')),
-      isKeepingOpen: () => pickingImages || reminderPickerOpen() || imageViewerOpen(),
+      tools: toolsPrompt, events,
       isActive: () => activeEdit() === finish,
       canTurn: canTurn(findList()),
       onToggleKind(keyboard) {

@@ -112,7 +112,7 @@ See [its README](apps/cli/README.md) for scopes, shared lists and categories, an
 
 Production is the `noticas` Cloudflare Worker and Supabase project `yvvuhiqhqhaafekhdxvv`.
 
-Pushes to `main` that touch `apps/web/`, `packages/`, `VERSION` or `.github/workflows/deploy.yml` are deployed by the [Deploy workflow](.github/workflows/deploy.yml). Run it from the Actions tab to redeploy; roll back from the Worker's Deployments tab. It uses the GitHub `production` environment: secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, variable `SUPABASE_PUBLISHABLE_KEY`.
+Pushes to `main` that touch `apps/web/`, `packages/`, `VERSION` or `.github/workflows/ci.yml` are deployed by the [CI workflow](.github/workflows/ci.yml). Run it from the Actions tab to redeploy; roll back from the Worker's Deployments tab. It uses the GitHub `production` environment: secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, variable `SUPABASE_PUBLISHABLE_KEY`.
 
 Database and edge functions are deployed by hand from the repository root. Before a `db push`, run `gh workflow run backup.yml` and wait for it to succeed (`gh run watch`), so there is a [backup](#backups) from just before the migration. Review the dry run first, and deploy a function together with any migration it depends on:
 
@@ -173,7 +173,7 @@ SUPABASE_DB_URL=… SUPABASE_URL=https://<new ref>.supabase.co SUPABASE_SECRET_K
   supabase/backup/restore.sh noticas-….tar.gz.age noticas-backup.key
 ```
 
-It refuses a project that already has the Noticas tables. Then repeat [Hosted release](#hosted-release) for the new project: functions, secrets, Vault entries, Auth settings, and the URL and publishable key in [`deploy.yml`](.github/workflows/deploy.yml). Passwords and workspace keys come back unchanged, but everyone signs in again. To bring back only some rows (a list emptied by a bug, say), restore into a local stack and copy the rows across by hand. For the local stack, copy `supabase/config.toml` and `supabase/templates/` to `supabase/` in an empty folder, give it another `project_id` and ports, and run `supabase start` there: with no migrations it starts as empty as a new project. It runs at `http://127.0.0.1:<api port>` with the secret key `supabase status` prints.
+It refuses a project that already has the Noticas tables. Then repeat [Hosted release](#hosted-release) for the new project: functions, secrets, Vault entries, Auth settings, and the URL and publishable key in [`ci.yml`](.github/workflows/ci.yml). Passwords and workspace keys come back unchanged, but everyone signs in again. To bring back only some rows (a list emptied by a bug, say), restore into a local stack and copy the rows across by hand. For the local stack, copy `supabase/config.toml` and `supabase/templates/` to `supabase/` in an empty folder, give it another `project_id` and ports, and run `supabase start` there: with no migrations it starts as empty as a new project. It runs at `http://127.0.0.1:<api port>` with the secret key `supabase status` prints.
 
 About every three months, test a restore into a local stack that way and sign in to it. A backup that has never been restored doesn't count.
 

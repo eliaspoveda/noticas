@@ -544,7 +544,7 @@ public final class MainActivity extends Activity
     private void showToastsOverPage() {
         if (toasts == null) return;
         toastPage = null;
-        for (Dialog d : openDialogs.keySet()) if (d.isShowing()) toastPage = d;
+        for (Dialog d : openDialogs.keySet()) if (d.isShowing() && !UiStyle.isClosing(d)) toastPage = d;
         android.view.Window w = toastPage != null ? toastPage.getWindow() : null;
         toasts.showIn(w != null ? w.getDecorView().findViewById(android.R.id.content) : null);
     }
@@ -3929,11 +3929,12 @@ public final class MainActivity extends Activity
         undoWithAll(restore, page == null ? null : () -> swapPage(id, page));
     }
 
-    // Shows the page of the kind an item has become in place of its other page, which goes at once underneath it.
+    // Shows the page of the kind an item has become in place of its other page, which stays behind it until the new
+    // page has committed its first frame so the content never disappears between windows.
     private void swapPage(String taskId, Dialog page) {
         UiStyle.passPageOn(page);
         openTaskById(taskId);
-        UiStyle.dismissAtOnce(page);
+        UiStyle.finishSwap(page);
         showToastsOverPage();
     }
 

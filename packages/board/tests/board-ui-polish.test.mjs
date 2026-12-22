@@ -174,6 +174,15 @@ test('workspace renders categories and Archived in the sidebar and title, Search
     responsiveCss,
     /\.category-title-trigger:not\(:has\(>input\.category-title-input\)\)>?\.category-menu-button:not\(\[hidden\]\)/,
   );
+  // Archived and Collapse show their labels at rest when the sidebar is open, fading out only when collapsed.
+  assert.match(
+    responsiveCss,
+    /\[data-sidebar="collapsed"\]\s*:is\(\.category-tab,\.category-archived-row,\.sidebar-toggle-row\)\s*\.category-name\s*\{\s*opacity:0\s*\}/,
+  );
+  assert.doesNotMatch(
+    responsiveCss,
+    /\.category-add-row\s*\.category-name\s*\{\s*opacity:0\s*\}/,
+  );
 });
 
 test('board background drag-pan works on list padding and gaps while ignoring cards and native scrollbars', async () => {

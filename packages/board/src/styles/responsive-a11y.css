@@ -556,7 +556,7 @@ button.note-screen-list { display:flex; align-items:center; gap:var(--space-2) }
     outline-offset:-2px
   }
   :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-tab { min-width:0 }
-  :root:not([data-platform="android"])[data-sidebar="collapsed"] .category-tab .category-name { opacity:0 }
+  :root:not([data-platform="android"])[data-sidebar="collapsed"] :is(.category-tab,.category-archived-row,.sidebar-toggle-row) .category-name { opacity:0 }
   :root:not([data-platform="android"]) .category-tab-actions { justify-content:flex-start }
   :root:not([data-platform="android"]) .category-add-row { display:flex; flex:1; min-width:0 }
   :root:not([data-platform="android"]) .category-add-row .category-tab-content { display:grid; justify-content:start }
@@ -565,12 +565,13 @@ button.note-screen-list { display:flex; align-items:center; gap:var(--space-2) }
   }
   /* Manage categories is in each category's menu, which a right-click opens, so the sidebar has no pencil. */
   :root:not([data-platform="android"]) #desktop-category-manage { display:none }
-  /* New category and Archived show their icon alone at rest, lined up with the categories' icons, so the categories
-     lead. Pointed at or reached with the keyboard, each writes its name beside its icon; collapsed, where there is no
-     room for that, it names itself in a tooltip instead. */
-  :root:not([data-platform="android"]) .category-add-row .category-name { opacity:0 }
-  :root.mouse-hover:not([data-platform="android"]):not([data-sidebar="collapsed"]) .category-add-row:hover .category-name,
-  :root:not([data-platform="android"]):not([data-sidebar="collapsed"]) :is(.category-add-row[data-pointer-over],.category-add-row:focus-visible,body.category-editor-picker #desktop-category-add) .category-name {
+  /* New category shows its icon alone at rest, lined up with the categories' icons, so the categories lead.
+     Pointed at or reached with the keyboard, it writes its name beside its icon; collapsed, where there is no room
+     for that, it names itself in a tooltip instead. Archived and Collapse always show their names while the sidebar
+     is open, and fade out with the category names when collapsed. */
+  :root:not([data-platform="android"]) #desktop-category-add .category-name { opacity:0 }
+  :root.mouse-hover:not([data-platform="android"]):not([data-sidebar="collapsed"]) #desktop-category-add:hover .category-name,
+  :root:not([data-platform="android"]):not([data-sidebar="collapsed"]) :is(#desktop-category-add[data-pointer-over],#desktop-category-add:focus-visible,body.category-editor-picker #desktop-category-add) .category-name {
     opacity:1
   }
   /* All sidebar utility rows read in the quiet colour of the lists' options at rest, and light fully on hover/focus. */
@@ -624,8 +625,8 @@ button.note-screen-list { display:flex; align-items:center; gap:var(--space-2) }
   :root:not([data-platform="android"])[data-sidebar="collapsed"] :is(.category-tab .category-name,.category-add-row .category-name) {
     transition:opacity var(--duration-fast) var(--ease)
   }
-  /* Utility row names fade in and out with the pointer at once, rather than waiting on the sidebar's width. */
-  :root:not([data-platform="android"]):not([data-sidebar="collapsed"]) .category-add-row .category-name {
+  /* New category's name fades in and out with the pointer at once, rather than waiting on the sidebar's width. */
+  :root:not([data-platform="android"]):not([data-sidebar="collapsed"]) #desktop-category-add .category-name {
     transition:opacity var(--duration-fast) var(--ease)
   }
   /* The desktop search box and its results panel share one accent frame, so they move and fade as a single unit

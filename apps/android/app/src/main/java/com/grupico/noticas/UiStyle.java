@@ -136,6 +136,11 @@ final class UiStyle {
         d.show();
         Window w = d.getWindow();
         if (w != null) exactText(w.getDecorView());
+        if (pendingSwapOut != null && pendingSwapOut != d) {
+            Dialog outgoing = pendingSwapOut;
+            pendingSwapOut = null;
+            dismissAfterFirstFrame(d, outgoing);
+        }
     }
 
     /** Thin bordered modal dialog shell (2dp accent frame, 0.44f dim, width clamp, dialogIn). */
@@ -370,12 +375,15 @@ final class UiStyle {
 
     // Where the title and text of a page giving way to the other kind's page were on screen, or null if none is.
     private static float[][] pendingSwapFrom;
+    // The page giving way to the other kind's page, kept on screen until the replacement has committed its first frame.
+    private static Dialog pendingSwapOut;
 
     /**
      * Readies the item's page that is about to give way to the other kind's page: that one, shown next, takes over its
      * card, appears at once, and slides its title and text over from where these were.
      */
     static void passPageOn(Dialog from) {
+        pendingSwapOut = from;
         pendingCard = pageCards.remove(from);
         pendingTaskId = pageTaskIds.remove(from);
         pendingCardView = pageCardViews.remove(from);
@@ -383,6 +391,55 @@ final class UiStyle {
         pendingParts = onCard != null ? onCard : new java.util.HashMap<>();
         View[] parts = pageParts.get(from);
         pendingSwapFrom = new float[][]{screenAt(parts != null ? parts[1] : null), screenAt(parts != null ? parts[2] : null)};
+    }
+
+    /** Dismisses the outgoing page immediately if no replacement page was shown after {@link #passPageOn(Dialog)}. */
+    static void finishSwap(Dialog page) {
+        if (pendingSwapOut == page) {
+            pendingSwapOut = null;
+            dismissAtOnce(page);
+        }
+    }
+
+    /** Whether {@code d} is already on its way out. */
+    static boolean isClosing(Dialog d) {
+        return Boolean.TRUE.equals(closingDialogs.get(d));
+    }
+
+    /**
+     * Dismisses {@code outgoing} once {@code incoming} has drawn and committed its first frame to the compositor, so
+     * swapping between a task's and a note's full-screen pages never drops the content for a few frames.
+     */
+    private static void dismissAfterFirstFrame(Dialog incoming, Dialog outgoing) {
+        closingDialogs.put(outgoing, Boolean.TRUE);
+        Runnable dismiss = new Runnable() {
+            private boolean done;
+            @Override
+            public void run() {
+                if (done) return;
+                done = true;
+                if (outgoing.isShowing()) dismissAtOnce(outgoing);
+            }
+        };
+        Window w = incoming.getWindow();
+        if (w == null) {
+            dismiss.run();
+            return;
+        }
+        View decor = w.getDecorView();
+        // Safety net if the incoming dialog is dismissed or detached before a frame commits.
+        decor.postDelayed(dismiss, 150);
+        decor.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                decor.getViewTreeObserver().removeOnPreDrawListener(this);
+                decor.getViewTreeObserver().registerFrameCommitCallback(() -> {
+                    decor.removeCallbacks(dismiss);
+                    dismiss.run();
+                });
+                return true;
+            }
+        });
     }
 
     /** Drops the card a page was to grow out of, for a page that shows without one. */
@@ -428,7 +485,14 @@ final class UiStyle {
         pendingCardView = null;
         pendingSwapFrom = null;
         Window w = d.getWindow();
-        if (w != null && swapFrom != null) w.setWindowAnimations(0);
+        if (w != null && swapFrom != null) {
+            w.setWindowAnimations(0);
+            if (card == null) {
+                if (taskId != null) pageTaskIds.put(d, taskId);
+                slideInPlace(d, w.getDecorView(), swapFrom);
+                return;
+            }
+        }
         if (w == null || card == null) return;
         pageCards.put(d, card);
         if (taskId != null) pageTaskIds.put(d, taskId);

@@ -4297,10 +4297,13 @@ public final class MainActivity extends Activity
     }
 
     /** Saves what an import returned to the board, and syncs it. */
-    private void applyImport(String raw) {
+    private void applyImport(String raw, String confirmation) {
         JSONObject obj = coreResult(raw);
         mainHandler.post(() -> {
             applyCoreResponse(obj);
+            if (obj.optBoolean("ok") && confirmation != null && toasts != null) {
+                toasts.showTimed(confirmation, true);
+            }
             if (BuildConfig.AUTHENTICATED && signedIn) requestSync();
         });
     }
@@ -4334,7 +4337,7 @@ public final class MainActivity extends Activity
             String body = "This backup holds " + String.join(", ", parts) + "." + missingNote + " " + target
                     + ", including its undo history, will be replaced, and this can’t be undone.";
             UiStyle.showConfirmDialog(this, palette, fonts, "Replace your workspace?", body, "Cancel", "Restore backup", true,
-                    () -> ioPool.execute(() -> applyImport(NoticasCore.nativeImportBackup(storageDir, bytes))));
+                    () -> ioPool.execute(() -> applyImport(NoticasCore.nativeImportBackup(storageDir, bytes), "Workspace restored.")));
         });
     }
 
@@ -4366,10 +4369,12 @@ public final class MainActivity extends Activity
                                 ? " oldest completed task will be left out so everything fits."
                                 : " oldest completed tasks will be left out so everything fits.");
             }
+            String importedToast = "Imported " + lists + (lists == 1 ? " list (" : " lists (")
+                    + tasks + (tasks == 1 ? " task)." : " tasks).");
             UiStyle.showConfirmDialog(this, palette, fonts, "Import from Google Tasks?", body.toString(),
                     "Cancel", "Import", false,
                     () -> ioPool.execute(() -> applyImport(
-                            NoticasCore.nativeImportGoogleTasksWithTz(storageDir, bytes, tzOffsetMinutes))));
+                            NoticasCore.nativeImportGoogleTasksWithTz(storageDir, bytes, tzOffsetMinutes), importedToast)));
         });
     }
 
@@ -4407,11 +4412,14 @@ public final class MainActivity extends Activity
                                 ? " attachment (such as audio or images past 10 per note) won’t be imported."
                                 : " attachments (such as audio or images past 10 per note) won’t be imported.");
             }
+            int totalItems = notes + tasks;
+            String importedToast = "Imported " + lists + (lists == 1 ? " list (" : " lists (")
+                    + totalItems + (totalItems == 1 ? " item)." : " items).");
             UiStyle.showConfirmDialog(this, palette, fonts, "Import from Google Keep?", body.toString(),
                     "Cancel", "Import", false,
                     () -> ioPool.execute(() -> {
                         String storedImagesJson = storeGoogleKeepImages(bytes, imageEntries);
-                        applyImport(NoticasCore.nativeImportGoogleKeep(storageDir, bytes, storedImagesJson));
+                        applyImport(NoticasCore.nativeImportGoogleKeep(storageDir, bytes, storedImagesJson), importedToast);
                     }));
         });
     }

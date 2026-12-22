@@ -117,7 +117,7 @@ function returnToPanel(dialog, control, restore) {
 const recoveryName = ({ side, name }) => side === 'list' ? `Shared list “${name || 'List'}”` : side === 'cloud' ? 'Cloud copy' : 'Device copy';
 const recoveryReason = ({ reason }) => (reason && t.recoveryReasons[reason]) || '';
 
-function confirmRecoveryRemoval({ sync, recovery, trigger, dialog, open, back }) {
+function confirmRecoveryRemoval({ sync, recovery, trigger, dialog, open, back, notify }) {
   const copy = recoveryName(recovery);
   const savedAt = new Date(recovery.savedAt).toLocaleString();
   open(compactDialogHTML('Remove recovery copy?', `
@@ -140,6 +140,7 @@ function confirmRecoveryRemoval({ sync, recovery, trigger, dialog, open, back })
     }
     trigger.closest('.sync-copy').remove();
     back();
+    notify?.(t.recoveryRemoved);
   };
 }
 
@@ -258,14 +259,14 @@ export function showSyncDialog(options) {
         try {
           const result = review ? sync.resolveMerge(choices, conflict) : sync.resolveDiffs(choices, conflict);
           if (result === 'review') showSyncDialog(options);
-          else if (result) { resolved?.(); close(); }
+          else if (result) { close(); resolved?.(); }
           else showError(resolveError(sync));
         } catch (error) { showError(error.message); }
       };
     } else for (const choice of ['device', 'cloud']) {
       dialog.querySelector(`#sync-use-${choice}`).onclick = () => {
         try {
-          if (sync.resolve(choice, conflict)) { resolved?.(); close(); }
+          if (sync.resolve(choice, conflict)) { close(); resolved?.(); }
           else showError(resolveError(sync));
         } catch (error) { showError(error.message); }
       };
@@ -288,7 +289,7 @@ function resolveError(sync) {
 
 // A copy of a shared list goes back onto the board as a list of the person's own; the other copies are whole
 // workspaces, which can be restored directly (replacing everything) or downloaded as a backup file.
-export function showRecoveryCopies({ sync, dialog, open, confirm, restore, download, addList, restoreWorkspace, email }) {
+export function showRecoveryCopies({ sync, dialog, open, confirm, restore, download, addList, restoreWorkspace, email, notify }) {
   const recoveries = sync.recoveries();
   const lists = recoveries.some(recovery => recovery.side === 'list');
   const workspaces = recoveries.some(recovery => recovery.side !== 'list');
@@ -341,6 +342,6 @@ export function showRecoveryCopies({ sync, dialog, open, confirm, restore, downl
   }
   for (const trigger of dialog.querySelectorAll('[data-remove-recovery]')) {
     const recovery = recoveries[trigger.dataset.removeRecovery];
-    trigger.onclick = () => confirmRecoveryRemoval({ sync, recovery, trigger, dialog, open: confirm, back: returnToPanel(dialog, trigger, restore) });
+    trigger.onclick = () => confirmRecoveryRemoval({ sync, recovery, trigger, dialog, open: confirm, back: returnToPanel(dialog, trigger, restore), notify });
   }
 }

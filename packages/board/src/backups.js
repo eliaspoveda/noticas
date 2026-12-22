@@ -24,7 +24,7 @@ export function exportedWhen(at, now = Date.now()) {
  * own dialog where there is one, and says whether it took the file.
  */
 export function createBackups({
-  dialog, openPanel, restore, exportToFiles, announce, canExport, exportedKey,
+  dialog, openPanel, restore, exportToFiles, announce, confirm = announce, canExport, exportedKey,
   planGoogleTasks, importGoogleTasks, planGoogleKeep, importGoogleKeep,
   picture = async () => null, storage = globalThis.localStorage, online = () => globalThis.navigator?.onLine !== false,
 }) {
@@ -50,7 +50,7 @@ export function createBackups({
     const zip = typeof backup !== 'string';
     const date = new Date().toISOString().slice(0, 10);
     const filename = `${name}-${date}${suffix ? '-' + suffix : ''}.${zip ? 'zip' : 'json'}`;
-    if (exportToFiles?.(backup, filename, onSaved)) return;
+    if (exportToFiles?.(backup, filename, () => { onSaved?.(); confirm?.(saved); })) return;
     const url = URL.createObjectURL(new Blob([backup], { type: zip ? 'application/zip' : 'application/json' }));
     const link = document.createElement('a');
     link.href = url;
@@ -59,7 +59,7 @@ export function createBackups({
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    announce(saved);
+    confirm?.(saved);
     onSaved?.();
   }
 

@@ -639,6 +639,7 @@ final class SyncConflictDialog {
                 return;
             }
             dialog.dismiss();
+            host.notice("Sync conflict resolved.");
         });
     }
 

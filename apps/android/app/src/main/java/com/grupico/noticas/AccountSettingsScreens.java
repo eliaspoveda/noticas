@@ -251,6 +251,8 @@ final class AccountSettingsScreens {
                                 if (senderId.equals(rows.get(k).optString("id"))) rows.remove(k);
                             }
                             render[0].run();
+                            String who = !name.isEmpty() ? name : email;
+                            showDialogToast(ctx, host, container, !who.isEmpty() ? who + " unblocked." : "Person unblocked.");
                         });
                     } catch (JSONException ignored) {
                         busy[0] = false;
@@ -553,15 +555,23 @@ final class AccountSettingsScreens {
         return o;
     }
 
-    /** done: back to the account's rows, with a toast saying what changed. */
-    private static void accountDone(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg, String message) {
-        while (stack.size() > 1 && !"account".equals(stack.get(stack.size() - 1))) stack.remove(stack.size() - 1);
-        renderSettingsTop(ctx, host, container, stack, dlg, -1);
-        ToastStack toast = new ToastStack(ctx, container);
+    static void showDialogToast(Context ctx, Host host, FrameLayout container, String message) {
+        ToastStack toast = container.getTag() instanceof ToastStack ? (ToastStack) container.getTag() : null;
+        if (toast == null || !toast.isAttachedTo(container)) {
+            toast = new ToastStack(ctx, container);
+            container.setTag(toast);
+        }
         toast.setTheme(host.palette(), host.fonts());
         int w = ctx.getResources().getDisplayMetrics().widthPixels;
         toast.place(UiStyle.dp(ctx, 16), w);
         toast.showTimed(message, true);
+    }
+
+    /** done: back to the account's rows, with a toast saying what changed. */
+    private static void accountDone(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg, String message) {
+        while (stack.size() > 1 && !"account".equals(stack.get(stack.size() - 1))) stack.remove(stack.size() - 1);
+        renderSettingsTop(ctx, host, container, stack, dlg, -1);
+        showDialogToast(ctx, host, container, message);
     }
 
     static View buildAccountNamePage(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {

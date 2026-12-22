@@ -39,6 +39,10 @@ final class ToastStack {
     private ThemePalette palette;
     private UiStyle.Fonts fonts;
 
+    boolean isAttachedTo(FrameLayout parent) {
+        return stack.getParent() == parent;
+    }
+
     private static final class Entry {
         View view;
         Runnable expire;

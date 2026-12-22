@@ -85,7 +85,10 @@ final class TrashAndDataScreens {
         JSONObject board = host.currentBoard();
         java.util.Set<String> owned = ownedSharedLists(host);
         JSONArray trash = shownTrash(board, owned);
-        Runnable redraw = () -> afterBoardChange(host, () -> renderSettingsTop(ctx, host, container, stack, dlg, 0));
+        java.util.function.Consumer<String> redraw = msg -> afterBoardChange(host, () -> {
+            renderSettingsTop(ctx, host, container, stack, dlg, 0);
+            if (msg != null) AccountSettingsScreens.showDialogToast(ctx, host, container, msg);
+        });
         if (trash.length() == 0) {
             TextView empty = new TextView(ctx);
             empty.setText("Nothing deleted recently.");
@@ -111,6 +114,7 @@ final class TrashAndDataScreens {
             }
             if (purgeable > 0) {
                 final int count = purgeable;
+                final String emptyMsg = trash.length() > count ? "Your items are deleted forever." : "Recently deleted is empty.";
                 LinearLayout header = new LinearLayout(ctx);
                 header.setGravity(Gravity.END);
                 Button emptyAll = new Button(ctx);
@@ -122,7 +126,7 @@ final class TrashAndDataScreens {
                         "They can’t be restored afterwards, on any of your devices.",
                         "Cancel", "Delete forever", () -> {
                             try {
-                                redraw.run();
+                                redraw.accept(emptyMsg);
                                 host.dispatch(new JSONObject().put("type", "trash.purge").put("owned", new JSONArray(owned)));
                                 Sounds.play("delete");
                             } catch (JSONException ignored) {}
@@ -208,7 +212,7 @@ final class TrashAndDataScreens {
                 restore.setOnClickListener(v -> {
                     try {
                         Sounds.play("undo");
-                        redraw.run();
+                        redraw.accept("“" + name + "” restored.");
                         host.dispatch(new JSONObject().put("type", "undo").put("id", id));
                     } catch (JSONException ignored) {}
                 });
@@ -224,7 +228,7 @@ final class TrashAndDataScreens {
                             "It can’t be restored afterwards, on any of your devices.",
                             "Cancel", "Delete forever", () -> {
                                 try {
-                                    redraw.run();
+                                    redraw.accept("“" + name + "” deleted forever.");
                                     host.dispatch(new JSONObject().put("type", "trash.purge").put("id", id)
                                             .put("owned", new JSONArray(owned)));
                                     Sounds.play("delete");
@@ -444,11 +448,13 @@ final class TrashAndDataScreens {
         body.addView(settingsRow(ctx, p, fonts, "download", "Export backup",
                 settingsValue(ctx, p, fonts, lastExport > 0 ? "Last: " + exportedWhen(lastExport) : "Not yet"), false, () -> {
                     dlg.dismiss();
+            if (host instanceof SharingDialogs.Host) ((SharingDialogs.Host) host).notice("Workspace restored.");
                     host.requestExportBackup("backup");
                 }));
         // The file is chosen first, and what it holds is shown in the question before it replaces anything.
         body.addView(settingsRow(ctx, p, fonts, "upload", "Restore from backup", null, true, () -> {
             dlg.dismiss();
+            if (host instanceof SharingDialogs.Host) ((SharingDialogs.Host) host).notice("Workspace restored.");
             host.requestImportBackup();
         }));
         // Recovery copies shows only while this device has some (settings.js hasRecoveryCopies).
@@ -462,6 +468,7 @@ final class TrashAndDataScreens {
         body.addView(pageHeading(ctx, p, fonts, "Other apps"));
         body.addView(settingsRow(ctx, p, fonts, "download", "Export as Markdown", null, false, () -> {
             dlg.dismiss();
+            if (host instanceof SharingDialogs.Host) ((SharingDialogs.Host) host).notice("Workspace restored.");
             host.requestExportBackup("markdown");
         }));
         body.addView(settingsRow(ctx, p, fonts, "upload", "Import from Google Tasks", null, true, () ->
@@ -621,13 +628,18 @@ final class TrashAndDataScreens {
             }
         }
         if (completedCount > 0) {
+            final int delCount = completedCount;
             Button del = new Button(ctx);
             del.setText("Delete completed tasks");
             storageButton(del, ctx, p, fonts);
             del.setOnClickListener(v -> UiStyle.showDiscardDialog(ctx, p, fonts, "Delete completed tasks?",
-                    "This permanently deletes " + completedCount + " completed " + (completedCount == 1 ? "task" : "tasks") + ".",
+                    "This permanently deletes " + delCount + " completed " + (delCount == 1 ? "task" : "tasks") + ".",
                     "Cancel", "Delete", () -> {
-                        afterBoardChange(host, () -> renderSettingsTop(ctx, host, container, stack, dlg, 0));
+                        afterBoardChange(host, () -> {
+                            renderSettingsTop(ctx, host, container, stack, dlg, 0);
+                            AccountSettingsScreens.showDialogToast(ctx, host, container,
+                                    "Deleted " + delCount + " completed " + (delCount == 1 ? "task." : "tasks."));
+                        });
                         clearAllCompleted(host);
                     }));
             storage.addView(del, storageButtonParams(ctx));
@@ -635,6 +647,8 @@ final class TrashAndDataScreens {
         if (purgeable > 0) {
             final int purgeCount = purgeable;
             final boolean hasImgs = trashHasImages;
+            final String emptyMsg = trash != null && trash.length() > purgeCount
+                    ? "Your items are deleted forever." : "Recently deleted is empty.";
             Button empty = new Button(ctx);
             empty.setText("Empty Recently deleted");
             storageButton(empty, ctx, p, fonts);
@@ -648,7 +662,10 @@ final class TrashAndDataScreens {
                     purgeMsg,
                     "Cancel", "Delete forever", () -> {
                         try {
-                            afterBoardChange(host, () -> renderSettingsTop(ctx, host, container, stack, dlg, 0));
+                            afterBoardChange(host, () -> {
+                                renderSettingsTop(ctx, host, container, stack, dlg, 0);
+                                AccountSettingsScreens.showDialogToast(ctx, host, container, emptyMsg);
+                            });
                             host.dispatch(new JSONObject().put("type", "trash.purge").put("owned", new JSONArray(owned)));
                         } catch (JSONException ignored) {}
                     }));
@@ -837,6 +854,7 @@ final class TrashAndDataScreens {
                     host.recoveryAction(req("type", "recovery.add", "id", copy.optString("id")), res -> {
                         if (res.optBoolean("ok")) {
                             dlg.dismiss();
+            if (host instanceof SharingDialogs.Host) ((SharingDialogs.Host) host).notice("Workspace restored.");
                             if (host instanceof SharingDialogs.Host) ((SharingDialogs.Host) host).notice(
                                     "“" + copy.optString("name", "List") + "” is on your board again, as a list of your own.");
                             return;
@@ -916,6 +934,7 @@ final class TrashAndDataScreens {
                 return;
             }
             dlg.dismiss();
+            if (host instanceof SharingDialogs.Host) ((SharingDialogs.Host) host).notice("Workspace restored.");
         }));
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -950,6 +969,7 @@ final class TrashAndDataScreens {
                 return;
             }
             popPage(ctx, host, container, stack, dlg);
+            AccountSettingsScreens.showDialogToast(ctx, host, container, "Recovery copy removed.");
         }));
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);

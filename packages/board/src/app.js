@@ -254,7 +254,7 @@ const hideTooltip = attachTooltips();
 const notification = document.querySelector('#toast');
 const dialog = document.querySelector('#editor');
 const backups = createBackups({
-  dialog, openPanel: openBackupsPanel, restore: restoreWorkspace, exportToFiles: android?.exportToFiles, announce,
+  dialog, openPanel: openBackupsPanel, restore: restoreWorkspace, exportToFiles: android?.exportToFiles, announce, confirm: confirmChange,
   exportedKey: account.id ? `noticas.account.${account.id}.last-backup-export` : 'noticas.last-backup-export',
   canExport: () => sync?.hasWorkspace ?? !loaded.error,
   picture: image => images.picture(image),
@@ -4244,7 +4244,7 @@ function redrawStorage(page, message) {
   page.replaceWith(next.querySelector('.storage-page'));
   if (images.synced) showImageUsage();
   dialog.querySelector('#dialog-title').focus({ preventScroll: true });
-  announce(message);
+  confirmChange(message);
 }
 // Asks before deleting every completed task in the person's own lists for good, over the Storage page.
 function confirmDeleteAllCompleted() {
@@ -4346,7 +4346,7 @@ function restoreFromTrash(id) {
   const restoreButtons = [...dialog.querySelectorAll('.trash-restore')];
   const focus = restoreButtons[Math.min(index, restoreButtons.length - 1)] || dialog.querySelector('#dialog-title');
   focus.focus({ preventScroll: true });
-  dialog.querySelector('.trash-page [role="status"]').textContent = p.restored(name);
+  confirmChange(p.restored(name));
 }
 // Asks before deleting for good, on top of Recently deleted as a draft's discard is asked: one deletion by its ID, or
 // with none the whole trash.
@@ -4390,7 +4390,7 @@ function purgeFromTrash(id, name, withImages) {
   const restoreButtons = [...dialog.querySelectorAll('.trash-restore')];
   const focus = restoreButtons[Math.min(index, restoreButtons.length - 1)] || dialog.querySelector('#dialog-title');
   focus.focus({ preventScroll: true });
-  dialog.querySelector('.trash-page [role="status"]').textContent = id === undefined ? emptied : p.deletedForever(name);
+  confirmChange(id === undefined ? emptied : p.deletedForever(name));
 }
 function openBackupsPanel(action, content) {
   openSettingsSurface(content, 'forward', { onBack: () => showBackups(action) });
@@ -4591,7 +4591,7 @@ function addGoogleTasks(lists) {
   closeDialog(true);
   renderApp();
   focusCategory();
-  announce(t.googleTasksImported(count(plan.lists, 'list'), count(plan.tasks, 'task')));
+  confirmChange(t.googleTasksImported(count(plan.lists, 'list'), count(plan.tasks, 'task')));
 }
 
 async function addGoogleKeep(parsed, onProgress) {
@@ -4612,7 +4612,7 @@ async function addGoogleKeep(parsed, onProgress) {
   renderApp();
   focusCategory();
   const totalItems = plan.notes + plan.tasks;
-  announce(t.googleKeepImported(count(plan.lists, 'list'), count(totalItems, 'item')));
+  confirmChange(t.googleKeepImported(count(plan.lists, 'list'), count(totalItems, 'item')));
   if (prepared?.pictures.size) {
     images.collectSoon();
     void images.restore(prepared.pictures).then(() => imageViews.refresh());
@@ -6115,7 +6115,7 @@ document.addEventListener('click', event => {
         sync, workspace: state, dialog, close: closeDialog, download: backups.downloadCopy,
         open: content => openDialog(content, target),
         // The copy just kept may hold pictures the board no longer does: the next collection fetches and keeps them.
-        resolved: () => images.collectSoon(),
+        resolved: () => { images.collectSoon(); confirmChange(t.syncConflictResolved); },
       });
       break;
     case 'settings':
@@ -6138,7 +6138,11 @@ document.addEventListener('click', event => {
     case 'dialog.keep': target.closest('dialog')?.close(); break;
     case 'dialog.discard': closeDialog(true); break;
     case 'workspace.reload': location.reload(); break;
-    case 'retry': persist(); announce(storageError || t.saved); break;
+    case 'retry':
+      persist();
+      if (storageError) announce(storageError);
+      else confirmChange(t.saved);
+      break;
   }
 });
 function canUseBoardArrowKeys() {

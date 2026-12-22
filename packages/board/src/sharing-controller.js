@@ -220,7 +220,7 @@ function restoreRecoveryCopy(recovery) {
 }
 function showRecoveryCopiesPage() {
   showRecoveryCopies({ sync: recoveryCopies, dialog, download: backups.downloadCopy, addList: addRecoveredList,
-    restoreWorkspace: restoreRecoveryCopy, email: getAccount().email,
+    restoreWorkspace: restoreRecoveryCopy, email: getAccount().email, notify: confirmChange,
     open: content => openBackupsPanel('backup.recovery', content),
     confirm: content => openSettingsSurface(content, 'forward'),
     restore: content => openSettingsSurface(content, 'back'),
@@ -495,9 +495,11 @@ async function openBlockedPeoplePage() {
         const alert = /** @type {HTMLElement | null} */ (dialog.querySelector('.share-error'));
         if (alert) { alert.textContent = ''; alert.hidden = true; }
         try {
+          const person = (people ?? []).find(each => each.id === senderId);
           await shared.unblockSender(senderId);
           people = (people ?? []).filter(each => each.id !== senderId);
           draw();
+          confirmChange(person ? p.personUnblocked(person.name || person.email) : t.personUnblocked);
         } catch (error) {
           if (alert) { alert.textContent = sharingError(error); alert.hidden = false; }
         } finally {
@@ -848,7 +850,7 @@ function showCategoryDeleted(categoryId) {
           else await shared.purgeCategoryList(category.sharedCategoryId, id);
           lists = lists.filter(each => each.id !== id);
           draw();
-          announce(control.dataset.restoreList ? p.categoryRestored(name) : p.categoryPurged(name));
+          confirmChange(control.dataset.restoreList ? p.categoryRestored(name) : p.categoryPurged(name));
         } catch (failure) {
           draw(sharingError(failure));
         }
@@ -1012,7 +1014,7 @@ function confirmDeleteOwnedList(list) {
         await shared.withdrawHandover(sharedId);
         if (!here()) return;
         request = null;
-        announce(t.listHandOverWithdrawn);
+        confirmChange(t.listHandOverWithdrawn);
         void load();
       } catch (error) {
         if (!here()) return;

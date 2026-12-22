@@ -62,10 +62,9 @@ final class SharedListDelete {
             this.fonts = new UiStyle.Fonts(host.monoFont());
             this.listName = listName;
             this.sharedId = sharedId;
-            dialog = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
-            LinearLayout root = new LinearLayout(ctx);
-            root.setOrientation(LinearLayout.VERTICAL);
-            root.setBackground(UiStyle.sharpBox(p.background, p.accent, dp(2)));
+            UiStyle.CompactDialog cd = new UiStyle.CompactDialog(ctx, p);
+            dialog = cd.dialog;
+            LinearLayout root = cd.root;
             TextView title = new TextView(ctx);
             title.setText("Delete “" + listName + "”?");
             title.setTypeface(fonts.bold);
@@ -88,14 +87,7 @@ final class SharedListDelete {
             actions.setOrientation(LinearLayout.VERTICAL);
             actions.setPadding(dp(16), dp(12), dp(16), dp(12));
             root.addView(actions);
-            dialog.setContentView(root);
-            Window w = dialog.getWindow();
-            if (w != null) {
-                w.setLayout(Math.min(ctx.getResources().getDisplayMetrics().widthPixels - dp(24), dp(350)), ViewGroup.LayoutParams.WRAP_CONTENT);
-                w.setBackgroundDrawable(new ColorDrawable(0));
-                w.setDimAmount(0.44f);
-            }
-            UiStyle.dialogIn(dialog, root);
+            cd.prepare(350, 24);
         }
 
         void start() {

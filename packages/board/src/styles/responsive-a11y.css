@@ -274,41 +274,23 @@
 /* The note editor is a dialog on wide screens and a full page on phones. Either way it is the note's card opened up,
    so it takes the card's colour. */
 #note-screen { width:min(600px,calc(100vw - 32px)); padding:0; overflow:hidden; background:var(--surface) }
-/* It moves in from its card, or rises into place, as it opens (note-screen.js), in place of the usual dialog motion. */
-#note-screen[open] { display:flex; flex-direction:column; animation:none }
 .note-screen-surface { display:flex; flex:1; flex-direction:column; min-height:0; max-height:calc(100dvh - 64px) }
 .note-screen-surface>header { display:flex; align-items:center; gap:var(--space-1); padding:var(--space-1) var(--space-1) 0 }
-.note-screen-surface>header .icon-button { width:var(--control-xl); height:var(--control-xl); flex:none }
-.note-screen-surface>header .icon-button svg { width:22px; height:22px }
+.note-screen-surface>header .icon-button { flex:none }
 .note-screen-list {
   flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
-  font-size:var(--text-md); font-weight:600
+  font-size:var(--text-md)
 }
-button.note-screen-list {
-  display:flex; flex:0 1 auto; align-items:center; gap:var(--space-2); min-height:var(--control-lg); margin-inline-end:auto;
-  padding:0 var(--space-2); text-align:start
-}
-button.note-screen-list>span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-button.note-screen-list svg { flex:none; width:16px; height:16px }
+button.note-screen-list { display:flex; align-items:center; gap:var(--space-2) }
 /* A note's page shares its bands and spacing with a task's page, so turning the checkbox on or off moves only the title. */
 .note-screen-body {
   display:flex; flex:1; flex-direction:column; min-height:240px; overflow:auto;
   padding:var(--space-3) var(--space-5) var(--space-8); cursor:text
 }
-#note-screen textarea {
-  display:block; field-sizing:content; width:100%; min-width:0; min-height:0; max-height:none; margin:0; padding:0; border:0;
-  resize:none; overflow:hidden; overflow-wrap:anywhere; background:transparent; outline:0; font-family:var(--font)
-}
-#note-screen textarea[name="title"] {
-  flex:none; min-height:var(--control-lg); padding-block:calc((var(--control-lg) - var(--text-xl) * 1.3) / 2);
-  color:var(--ink); font-size:var(--text-xl); font-weight:600; line-height:1.3
-}
+#note-screen textarea { min-height:0; overflow:hidden; background:transparent; outline:0 }
+#note-screen textarea[name="title"] { flex:none; color:var(--ink); font-weight:600 }
 #note-screen textarea[name="title"]::placeholder { color:var(--muted); opacity:1 }
-#note-screen textarea[name="details"] {
-  flex:none; min-height:var(--control-lg); margin-block-start:var(--space-3); padding-block:var(--space-2-5);
-  color:var(--ink); font-size:var(--text-lg); line-height:24px; translate:0 1px
-}
-#note-screen textarea[name="details"]::placeholder { color:var(--quiet-icon); opacity:1 }
+#note-screen textarea[name="details"] { flex:none; margin-block-start:var(--space-3) }
 #note-screen [data-workspace-limit] { margin:0 var(--space-5) var(--space-4) }
 @media (width <= 720px), ((pointer:coarse) and (height <= 540px)) {
   #note-screen {

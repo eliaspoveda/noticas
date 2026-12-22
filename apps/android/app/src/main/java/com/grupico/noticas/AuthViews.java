@@ -460,19 +460,12 @@ final class AuthViews {
             et.setBackground(UiStyle.sharpBox(0, p.fieldLine, dp(1)));
             et.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_YES);
             // Typing clears the field's mark as wrong.
-            et.addTextChangedListener(new android.text.TextWatcher() {
-                @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
-                @Override public void onTextChanged(CharSequence c, int a, int b, int d) {}
-                @Override public void afterTextChanged(android.text.Editable e) { markInvalid(et, false); }
-            });
+            UiStyle.clearInvalidOnEdit(et, p);
             return et;
         }
 
         void markInvalid(EditText et, boolean invalid) {
-            Object tag = et.getTag();
-            if (invalid == Boolean.TRUE.equals(tag)) return;
-            et.setTag(invalid);
-            et.setBackground(UiStyle.sharpBox(0, invalid ? p.danger : p.fieldLine, dp(invalid ? 2 : 1)));
+            UiStyle.markFieldInvalid(et, p, invalid);
         }
 
         EditText email(String value) {
@@ -504,40 +497,12 @@ final class AuthViews {
                 lp.bottomMargin = dp(8) - dp((44 - labelH) / 2f);
                 fields().addView(row, lp);
             }
-            FrameLayout box = new FrameLayout(ctx);
             EditText et = input(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
             et.setAutofillHints("newPassword".equals(kind) || "confirm".equals(kind)
                     ? "newPassword" : View.AUTOFILL_HINT_PASSWORD);
-            et.setPadding(dp(12), dp(10), dp(48), dp(10));
-            box.addView(et, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
-            final boolean[] visible = {false};
-            NoticasIcons.IconView eye = new NoticasIcons.IconView(ctx, "eye", 20f, p.muted);
-            eye.setContentDescription("Show password");
-            Runnable setHidden = () -> {
-                if (!visible[0]) return;
-                visible[0] = false;
-                int sel = et.getSelectionEnd();
-                et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-                et.setTypeface(fonts.regular);
-                if (sel >= 0) et.setSelection(Math.min(sel, et.length()));
-                eye.setIcon("eye");
-                eye.setContentDescription("Show password");
-            };
-            hidePasswords.add(setHidden);
-            eye.setOnClickListener(v -> {
-                if (visible[0]) { setHidden.run(); return; }
-                visible[0] = true;
-                int sel = et.getSelectionEnd();
-                et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
-                et.setTypeface(fonts.regular);
-                if (sel >= 0) et.setSelection(Math.min(sel, et.length()));
-                eye.setIcon("eye-off");
-                eye.setContentDescription("Hide password");
-            });
-            FrameLayout.LayoutParams elp = new FrameLayout.LayoutParams(dp(44), dp(44));
-            elp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
-            elp.rightMargin = dp(2);
-            box.addView(eye, elp);
+            UiStyle.PasswordBox pb = UiStyle.wrapPasswordWithEye(ctx, et, dp(46), p, fonts);
+            hidePasswords.add(pb.hide);
+            FrameLayout box = pb.view;
             fields().addView(box, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
             checked.add(new Object[]{et, kind});
             lastField = box;
@@ -561,24 +526,7 @@ final class AuthViews {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.topMargin = dp(8);
             fields().addView(match, lp);
-            match.setVisibility(View.GONE);
-            Runnable update = () -> {
-                String typed = confirm.getText().toString();
-                String first = pw.getText().toString();
-                boolean matches = !typed.isEmpty() && typed.equals(first);
-                boolean wrong = !matches && !typed.isEmpty()
-                        && typed.codePointCount(0, typed.length()) >= first.codePointCount(0, first.length());
-                match.setText(matches ? "✓ The passwords match" : wrong ? "The passwords don’t match." : "");
-                match.setTextColor(matches ? p.success : wrong ? p.danger : p.muted);
-                match.setVisibility(matches || wrong ? View.VISIBLE : View.GONE);
-            };
-            android.text.TextWatcher w = new android.text.TextWatcher() {
-                @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
-                @Override public void onTextChanged(CharSequence c, int a, int b, int d) {}
-                @Override public void afterTextChanged(android.text.Editable e) { update.run(); }
-            };
-            pw.addTextChangedListener(w);
-            confirm.addTextChangedListener(w);
+            UiStyle.bindPasswordMatchHint(pw, confirm, match, p);
             lastField = match;
             return new EditText[]{pw, confirm};
         }
@@ -1133,20 +1081,7 @@ final class AuthViews {
         }
 
         void submitOnDone(EditText et, Runnable go) {
-            et.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
-            et.setOnEditorActionListener((v, id, ev) -> {
-                // A hardware Enter comes as a key down and up: acting on the up keeps it from reaching the next screen.
-                if (ev != null) {
-                    if (ev.getKeyCode() != android.view.KeyEvent.KEYCODE_ENTER) return false;
-                    if (ev.getAction() == android.view.KeyEvent.ACTION_UP && !busy) go.run();
-                    return true;
-                }
-                if (id == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
-                    if (!busy) go.run();
-                    return true;
-                }
-                return false;
-            });
+            UiStyle.submitOnDone(et, () -> { if (!busy) go.run(); });
         }
 
         static android.graphics.drawable.Drawable topRule(int color) {

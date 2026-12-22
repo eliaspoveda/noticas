@@ -86,11 +86,8 @@
 .search-scope-option:focus-visible { outline-offset:-2px }
 :where(.mouse-hover) .search-scope-option:not([aria-pressed="true"]):hover { color:var(--ink) }
 :is(#task-search-screen,#task-screen) {
-  inset:var(--dialog-viewport-top,0px) auto auto var(--dialog-viewport-left,0px);
-  width:var(--dialog-viewport-width,100%); height:var(--dialog-viewport-height,100dvh)
-}
-:is(#task-search-screen,#task-screen) {
-  position:fixed;
+  position:fixed; inset:var(--dialog-viewport-top,0px) auto auto var(--dialog-viewport-left,0px);
+  width:var(--dialog-viewport-width,100%); height:var(--dialog-viewport-height,100dvh);
   max-width:none; max-height:none; margin:0; padding:0; border:0; border-radius:0;
   background:var(--paper); box-shadow:none; overflow:hidden
 }
@@ -268,23 +265,6 @@
 .category-title-trigger { display:contents }
 .category-share-button,.category-menu-button { display:none }
 .category-menu-button svg { transform:rotate(90deg) }
-/* Category options hides until the top bar is hovered or focused while a mouse is in use, matching list options. */
-:where(.menus-on-hover) .category-title-trigger>.category-menu-button {
-  transition:background var(--duration-fast),box-shadow var(--duration-fast),color var(--duration-fast),opacity var(--hover-highlight-transition)
-}
-:where(.menus-on-hover) .category-title-trigger>.category-menu-button:not([aria-expanded="true"]) {
-  opacity:0; pointer-events:none
-}
-:where(.menus-on-hover.mouse-hover body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
-  .category-navigation:hover .category-title-trigger>.category-menu-button,
-:where(.menus-on-hover:not(.pointer-focus) body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
-  .category-navigation:focus-within .category-title-trigger>.category-menu-button {
-  opacity:1; pointer-events:auto
-}
-:where(body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
-  .category-title-trigger>.category-menu-button {
-  visibility:hidden; opacity:0; transition:none
-}
 /* A category's icon goes before its name wherever the name appears, in the tabs, menus and manager. */
 .category-icon { flex:none; width:18px; height:18px }
 /* New category and Manage categories follow the categories: a plus and a pencil where the tabs run along the top
@@ -591,13 +571,17 @@ input.list-title-input[type="text"] {
 .list-head>[data-action="list.menu"] {
   grid-area:1 / 3; z-index:1; border-radius:0; color:var(--quiet-icon); margin-inline-end:calc(-1 * var(--list-menu-overhang))
 }
-/* List options sits at the top right corner of the list and hides until the title row is hovered or focused while a mouse is in use. */
-:where(.menus-on-hover) .list-head>[data-action="list.menu"] {
+/* Category and list options hide until their bar or title row is hovered or focused while a mouse is in use. */
+:where(.menus-on-hover) :is(.category-title-trigger>.category-menu-button,.list-head>[data-action="list.menu"]) {
   transition:background var(--duration-fast),box-shadow var(--duration-fast),color var(--duration-fast),opacity var(--hover-highlight-transition)
 }
-:where(.menus-on-hover) .list-head>[data-action="list.menu"]:not([aria-expanded="true"]) {
+:where(.menus-on-hover) :is(.category-title-trigger>.category-menu-button,.list-head>[data-action="list.menu"]):not([aria-expanded="true"]) {
   opacity:0; pointer-events:none
 }
+:where(.menus-on-hover.mouse-hover body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
+  .category-navigation:hover .category-title-trigger>.category-menu-button,
+:where(.menus-on-hover:not(.pointer-focus) body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
+  .category-navigation:focus-within .category-title-trigger>.category-menu-button,
 :where(.menus-on-hover.mouse-hover body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
   .list-head:hover:not(:has(>.task-add-button:hover))>[data-action="list.menu"],
 :where(.menus-on-hover:not(.pointer-focus) body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
@@ -605,7 +589,7 @@ input.list-title-input[type="text"] {
   opacity:1; pointer-events:auto
 }
 :where(body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
-  .list-head>[data-action="list.menu"] {
+  :is(.category-title-trigger>.category-menu-button,.list-head>[data-action="list.menu"]) {
   visibility:hidden; opacity:0; transition:none
 }
 .list-head [data-action="list.menu"] svg { transform:rotate(90deg) }

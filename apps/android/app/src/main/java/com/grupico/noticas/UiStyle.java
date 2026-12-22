@@ -26,6 +26,7 @@ import android.view.animation.PathInterpolator;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -141,16 +142,46 @@ final class UiStyle {
         if (w != null) exactText(w.getDecorView());
     }
 
-    /** Shows a compact bordered dialog sized up to maxWidthDp with dimmed scrim. */
-    static void showCompactDialog(Dialog d, Context ctx, ThemePalette p, int maxWidthDp) {
-        Window w = d.getWindow();
-        if (w != null) {
-            int maxW = Math.min(ctx.getResources().getDisplayMetrics().widthPixels - dp(ctx, 24), dp(ctx, maxWidthDp));
-            w.setLayout(maxW, ViewGroup.LayoutParams.WRAP_CONTENT);
-            w.setBackgroundDrawable(new ColorDrawable(0));
-            w.setDimAmount(0.44f);
+    /** Thin bordered modal dialog shell (2dp accent frame, 0.44f dim, width clamp, dialogIn). */
+    static final class CompactDialog {
+        final Dialog dialog;
+        final LinearLayout root;
+        private final Context ctx;
+
+        CompactDialog(Context ctx, ThemePalette p) {
+            this.ctx = ctx;
+            this.dialog = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+            this.root = new LinearLayout(ctx);
+            root.setOrientation(LinearLayout.VERTICAL);
+            root.setBackground(sharpBox(p.background, p.accent, dp(ctx, 2)));
         }
-        show(d);
+
+        void prepare(int maxWidthDp, int marginDp) {
+            prepare(root, maxWidthDp, marginDp, 0);
+        }
+
+        void prepare(View contentView, int maxWidthDp, int marginDp, int softInputMode) {
+            dialog.setContentView(contentView);
+            Window w = dialog.getWindow();
+            if (w != null) {
+                int avail = ctx.getResources().getDisplayMetrics().widthPixels - dp(ctx, marginDp);
+                int width = maxWidthDp > 0 ? Math.min(avail, dp(ctx, maxWidthDp)) : avail;
+                w.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+                w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+                w.setDimAmount(0.44f);
+                if (softInputMode != 0) w.setSoftInputMode(softInputMode);
+            }
+            dialogIn(dialog, root);
+        }
+
+        void show(int maxWidthDp, int marginDp) {
+            show(maxWidthDp, marginDp, 0);
+        }
+
+        void show(int maxWidthDp, int marginDp, int softInputMode) {
+            prepare(root, maxWidthDp, marginDp, softInputMode);
+            UiStyle.show(dialog);
+        }
     }
 
     static void stylePrimaryButton(Button btn, Context ctx, ThemePalette p, Fonts fonts) {
@@ -714,6 +745,101 @@ final class UiStyle {
         return n < MIN_PASSWORD ? "Use at least " + MIN_PASSWORD + " characters. This one has " + n + "." : null;
     }
 
+    static void markFieldInvalid(EditText et, ThemePalette p, boolean invalid) {
+        if (invalid == Boolean.TRUE.equals(et.getTag())) return;
+        et.setTag(invalid);
+        et.setBackground(sharpBox(0, invalid ? p.danger : p.fieldLine, dp(et.getContext(), invalid ? 2 : 1)));
+    }
+
+    static void clearInvalidOnEdit(EditText et, ThemePalette p) {
+        et.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
+            @Override public void onTextChanged(CharSequence c, int a, int b, int d) {}
+            @Override public void afterTextChanged(android.text.Editable e) { markFieldInvalid(et, p, false); }
+        });
+    }
+
+    static final class PasswordBox {
+        final FrameLayout view;
+        final Runnable hide;
+
+        PasswordBox(FrameLayout view, Runnable hide) {
+            this.view = view;
+            this.hide = hide;
+        }
+    }
+
+    /** Wraps a password EditText with a trailing 44dp eye visibility toggle button. */
+    static PasswordBox wrapPasswordWithEye(Context ctx, EditText et, int heightPx, ThemePalette p, Fonts fonts) {
+        FrameLayout box = new FrameLayout(ctx);
+        et.setPadding(et.getPaddingLeft(), et.getPaddingTop(), dp(ctx, 48), et.getPaddingBottom());
+        box.addView(et, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, heightPx));
+        final boolean[] visible = {false};
+        NoticasIcons.IconView eye = new NoticasIcons.IconView(ctx, "eye", 20f, p.muted);
+        eye.setContentDescription("Show password");
+        Runnable apply = () -> {
+            int sel = et.getSelectionEnd();
+            et.setInputType(InputType.TYPE_CLASS_TEXT | (visible[0]
+                    ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD : InputType.TYPE_TEXT_VARIATION_PASSWORD));
+            et.setTypeface(fonts.regular);
+            if (sel >= 0) et.setSelection(Math.min(sel, et.length()));
+            eye.setIcon(visible[0] ? "eye-off" : "eye");
+            eye.setContentDescription(visible[0] ? "Hide password" : "Show password");
+        };
+        Runnable hide = () -> {
+            if (!visible[0]) return;
+            visible[0] = false;
+            apply.run();
+        };
+        eye.setOnClickListener(v -> {
+            visible[0] = !visible[0];
+            apply.run();
+        });
+        FrameLayout.LayoutParams elp = new FrameLayout.LayoutParams(
+                dp(ctx, 44), dp(ctx, 44), Gravity.END | Gravity.CENTER_VERTICAL);
+        elp.rightMargin = dp(ctx, 2);
+        box.addView(eye, elp);
+        return new PasswordBox(box, hide);
+    }
+
+    /** Live watcher showing whether confirm password matches password. */
+    static void bindPasswordMatchHint(EditText password, EditText confirm, TextView match, ThemePalette p) {
+        match.setVisibility(View.GONE);
+        Runnable update = () -> {
+            String typed = confirm.getText().toString();
+            String first = password.getText().toString();
+            boolean matches = !typed.isEmpty() && typed.equals(first);
+            boolean wrong = !matches && !typed.isEmpty() && passwordChars(typed) >= passwordChars(first);
+            match.setText(matches ? "✓ The passwords match" : wrong ? "The passwords don’t match." : "");
+            match.setTextColor(matches ? p.success : wrong ? p.danger : p.muted);
+            match.setVisibility(matches || wrong ? View.VISIBLE : View.GONE);
+        };
+        android.text.TextWatcher w = new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
+            @Override public void onTextChanged(CharSequence c, int a, int b, int d) {}
+            @Override public void afterTextChanged(android.text.Editable e) { update.run(); }
+        };
+        password.addTextChangedListener(w);
+        confirm.addTextChangedListener(w);
+    }
+
+    /** Submits on IME Done or hardware Enter key-up (keeping key-down from leaking to the next screen). */
+    static void submitOnDone(EditText et, Runnable onSubmit) {
+        et.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        et.setOnEditorActionListener((v, id, ev) -> {
+            if (ev != null) {
+                if (ev.getKeyCode() != android.view.KeyEvent.KEYCODE_ENTER) return false;
+                if (ev.getAction() == android.view.KeyEvent.ACTION_UP) onSubmit.run();
+                return true;
+            }
+            if (id == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
+                onSubmit.run();
+                return true;
+            }
+            return false;
+        });
+    }
+
     static Dialog createFullScreenDialog(Context ctx, int bgColor, int softInputMode) {
         Dialog d = new PageDialog(ctx);
         Window w = d.getWindow();
@@ -925,10 +1051,9 @@ final class UiStyle {
             Context ctx, ThemePalette p, Fonts fonts,
             String title, String body, String cancelText, String confirmText,
             boolean danger, boolean discard, Runnable onConfirm) {
-        Dialog d = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
-        LinearLayout root = new LinearLayout(ctx);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(sharpBox(p.background, p.accent, dp(ctx, 2)));
+        CompactDialog cd = new CompactDialog(ctx, p);
+        Dialog d = cd.dialog;
+        LinearLayout root = cd.root;
 
         TextView titleView = new TextView(ctx);
         titleView.setText(title);
@@ -1023,16 +1148,7 @@ final class UiStyle {
         actions.addView(okBtn, olp);
         root.addView(actions);
 
-        d.setContentView(root);
-        Window w = d.getWindow();
-        if (w != null) {
-            int maxW = Math.min(ctx.getResources().getDisplayMetrics().widthPixels - dp(ctx, 48), dp(ctx, 350));
-            w.setLayout(maxW, ViewGroup.LayoutParams.WRAP_CONTENT);
-            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
-            w.setDimAmount(0.44f);
-        }
-        dialogIn(d, root);
-        show(d);
+        cd.show(350, 48);
         return d;
     }
 

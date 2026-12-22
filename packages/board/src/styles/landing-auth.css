@@ -139,8 +139,6 @@ a { color:inherit; text-underline-offset:3px }
 .download-platform h3 svg { width:24px; height:24px; color:var(--accent-text) }
 .download-actions { display:grid; justify-items:end; gap:var(--space-1-5) }
 .download-action { display:inline-flex; align-items:center; gap:var(--space-2); min-height:var(--control-lg); text-decoration:none }
-.download-actions .primary-button { border-color:var(--primary-fill); background:var(--primary-fill); color:var(--primary-ink) }
-.mouse-hover .download-actions .primary-button:hover { background:var(--primary-fill-pressed) }
 .download-soon,.download-version { color:var(--muted); font-size:var(--text-sm); white-space:nowrap }
 /* Phones put the download under the name, at full width, within reach of a thumb. */
 @media (width <= 600px) {
@@ -148,9 +146,6 @@ a { color:inherit; text-underline-offset:3px }
   .download-actions:has(.download-action) { justify-items:stretch }
   .download-actions .download-action { justify-content:center }
   .download-actions .download-version { justify-self:center }
-}
-@media(forced-colors:active) {
-  .download-actions .primary-button { border-color:ButtonText }
 }
 .landing-layout { display:grid; gap:var(--space-14); align-items:center; width:var(--landing-width); margin:auto; isolation:isolate }
 .landing-copy { display:grid; gap:var(--space-8); container-type:inline-size }
@@ -183,10 +178,9 @@ a { color:inherit; text-underline-offset:3px }
 /* The one filled button in the app: everything else is outlined, so this is where a newcomer's eye lands. */
 .landing-actions .primary-button {
   display:inline-flex; align-items:center; gap:var(--space-2); min-height:52px; padding-inline:var(--space-7) var(--space-5);
-  border-color:var(--primary-fill); background:var(--primary-fill); color:var(--primary-ink); font-size:var(--text-lg)
+  font-size:var(--text-lg)
 }
 .landing-actions .primary-button svg { width:20px; height:20px; stroke-width:2.2; transition:translate var(--duration-fast) var(--ease) }
-.mouse-hover .landing-actions .primary-button:enabled:hover { background:var(--primary-fill-pressed) }
 .mouse-hover .landing-actions .primary-button:enabled:hover svg { translate:3px 0 }
 /* Sign in sits beside Create account at the same size, so returning visitors find it where the page's eye goes. */
 .landing-actions .secondary-button {
@@ -198,9 +192,6 @@ a { color:inherit; text-underline-offset:3px }
 @media (width <= 600px) {
   .landing-actions:not([hidden]) { display:grid }
   .landing-actions .primary-button { justify-content:center; padding-inline:var(--space-5) }
-}
-@media(forced-colors:active) {
-  .landing-actions .primary-button { border-color:ButtonText }
 }
 /* The Android app's first screen: the brand in the middle, and Create account and Sign in at the bottom, full width and
    within reach of a thumb. */
@@ -215,12 +206,8 @@ a { color:inherit; text-underline-offset:3px }
 .android-landing-brand em { font-style:normal; color:var(--accent-text) }
 .android-landing-actions { display:grid; gap:var(--space-3) }
 .android-landing-actions button { min-height:52px; font-size:var(--text-lg); font-weight:600 }
-.android-landing-actions .primary-button { border-color:var(--primary-fill); background:var(--primary-fill); color:var(--primary-ink) }
 .android-landing-actions .secondary-button { border-color:var(--field-line); color:var(--ink) }
 .android-landing-actions button:focus-visible { outline:var(--focus-ring); outline-offset:3px }
-@media(forced-colors:active) {
-  .android-landing-actions .primary-button { border-color:ButtonText }
-}
 /* Short screens, such as a phone on its side, keep both buttons and the footer on one screen. */
 @media (height <= 480px) {
   .android-landing { gap:var(--space-5) }
@@ -262,14 +249,9 @@ a { color:inherit; text-underline-offset:3px }
 .signin-auth .signin-fields>.signin-hint[role="status"]:not(:empty) { margin-top:var(--space-3) }
 /* Like the landing page's Create account, the form's one action is filled, so it reads before the links around it. */
 .signin-auth .signin-form .primary-button {
-  min-height:var(--control-xl); margin-top:var(--space-6); border-color:var(--primary-fill); background:var(--primary-fill); color:var(--primary-ink);
-  font-size:var(--text-lg); font-weight:600
+  min-height:var(--control-xl); margin-top:var(--space-6); font-size:var(--text-lg); font-weight:600
 }
-.mouse-hover .signin-auth .signin-form .primary-button:enabled:hover { background:var(--primary-fill-pressed) }
 .signin-auth .signin-form .primary-button:focus-visible { outline:var(--focus-ring); outline-offset:3px }
-@media(forced-colors:active) {
-  .signin-auth .signin-form .primary-button { border-color:ButtonText }
-}
 .signin-switch { margin:var(--space-6) 0 0; color:var(--muted); text-align:center }
 .signin-switch .text-button {
   min-height:var(--control-lg); padding-inline:var(--space-1); color:var(--accent-text); font-weight:600; text-decoration:underline; text-underline-offset:3px

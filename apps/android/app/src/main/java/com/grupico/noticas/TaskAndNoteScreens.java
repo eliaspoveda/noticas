@@ -142,155 +142,9 @@ final class TaskAndNoteScreens {
         final String[] savedId = {null};
 
         // A tap above the sheet or Back asks before a draft with anything in it goes, as the web sheet does.
-        final Runnable[] closeRequest = {null};
-        Dialog dialog = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar) {
-            @Override
-            public boolean onTouchEvent(android.view.MotionEvent ev) {
-                if (ev.getAction() == android.view.MotionEvent.ACTION_OUTSIDE
-                        || (ev.getAction() == android.view.MotionEvent.ACTION_UP && isOutside(ev))) {
-                    if (closeRequest[0] != null) closeRequest[0].run();
-                    return true;
-                }
-                return super.onTouchEvent(ev);
-            }
-
-            private boolean isOutside(android.view.MotionEvent ev) {
-                View decor = getWindow() != null ? getWindow().getDecorView() : null;
-                if (decor == null) return false;
-                int slop = android.view.ViewConfiguration.get(ctx).getScaledWindowTouchSlop();
-                float x = ev.getX(), y = ev.getY();
-                return x < -slop || y < -slop || x > decor.getWidth() + slop || y > decor.getHeight() + slop;
-            }
-
-            @Override
-            public void onBackPressed() {
-                if (closeRequest[0] != null) closeRequest[0].run();
-                else super.onBackPressed();
-            }
-        };
-        dialog.setCanceledOnTouchOutside(false);
-        // The sheet slides away 200ms cubic(.3,0,1,1) as the web's does, and can be swiped down to close it
-        // (sheet-swipe.js: starts past 10px downward, closes past 30% of its height or a 0.4px/ms flick).
-        final boolean[] leaving = {false};
-        final View[] mover = new View[1];
-        final Runnable slideAway = () -> {
-            if (leaving[0]) return;
-            leaving[0] = true;
-            View focused = dialog.getCurrentFocus();
-            if (focused != null) {
-                android.view.inputmethod.InputMethodManager imm =
-                        (android.view.inputmethod.InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
-                if (imm != null) imm.hideSoftInputFromWindow(focused.getWindowToken(), 0);
-            }
-            View root = mover[0];
-            if (root == null || root.getHeight() == 0 || dialog.getWindow() == null) { dialog.dismiss(); return; }
-            Window win = dialog.getWindow();
-            float startDim = win.getAttributes().dimAmount;
-            android.animation.ValueAnimator out = android.animation.ValueAnimator.ofFloat(0f, 1f);
-            out.setDuration(200);
-            out.setInterpolator(new android.view.animation.PathInterpolator(.3f, 0f, 1f, 1f));
-            float from = root.getTranslationY();
-            out.addUpdateListener(a -> {
-                float f = (float) a.getAnimatedValue();
-                root.setTranslationY(from + (root.getHeight() - from) * f);
-                WindowManager.LayoutParams lp = win.getAttributes();
-                lp.dimAmount = startDim * (1f - f);
-                win.setAttributes(lp);
-            });
-            out.addListener(new android.animation.AnimatorListenerAdapter() {
-                @Override public void onAnimationEnd(android.animation.Animator a) { dialog.dismiss(); }
-            });
-            out.start();
-        };
-        LinearLayout surface = new LinearLayout(ctx) {
-            private float downX, downY, lastY;
-            private long lastT;
-            private float velocity;
-            private boolean dragging;
-
-            private boolean scrolledDown(View v, float x, float y) {
-                if (v instanceof ScrollView) {
-                    ScrollView sv = (ScrollView) v;
-                    if (sv.getScrollY() > 0) return true;
-                    if (sv.getChildCount() > 0 && sv.getChildAt(0).getHeight() > sv.getHeight()) return true;
-                }
-                if (v.canScrollVertically(-1) || v.canScrollVertically(1)) return true;
-                if (v instanceof ViewGroup) {
-                    ViewGroup g = (ViewGroup) v;
-                    for (int i = 0; i < g.getChildCount(); i++) {
-                        View c = g.getChildAt(i);
-                        if (x >= c.getLeft() && x < c.getRight() && y >= c.getTop() && y < c.getBottom()
-                                && scrolledDown(c, x - c.getLeft() + c.getScrollX(), y - c.getTop() + c.getScrollY())) return true;
-                    }
-                }
-                return false;
-            }
-
-            @Override
-            public boolean onInterceptTouchEvent(android.view.MotionEvent ev) {
-                switch (ev.getActionMasked()) {
-                    case android.view.MotionEvent.ACTION_DOWN:
-                        downX = ev.getRawX(); downY = ev.getRawY(); lastY = downY; lastT = ev.getEventTime();
-                        velocity = 0; dragging = false;
-                        if (scrolledDown(this, ev.getX(), ev.getY())) downY = Float.NaN;
-                        break;
-                    case android.view.MotionEvent.ACTION_MOVE:
-                        if (Float.isNaN(downY) || leaving[0]) break;
-                        float dy = ev.getRawY() - downY, dx = ev.getRawX() - downX;
-                        float start = UiStyle.dp(ctx, 10);
-                        if (Math.abs(dx) < start && Math.abs(dy) < start) break;
-                        if (dy <= Math.abs(dx)) { downY = Float.NaN; break; }
-                        dragging = true;
-                        downY = ev.getRawY();
-                        return true;
-                }
-                return false;
-            }
-
-            @Override
-            public boolean onTouchEvent(android.view.MotionEvent ev) {
-                if (!dragging) return super.onTouchEvent(ev);
-                View root = this;
-                switch (ev.getActionMasked()) {
-                    case android.view.MotionEvent.ACTION_MOVE: {
-                        long dt = ev.getEventTime() - lastT;
-                        if (dt > 0) velocity = (ev.getRawY() - lastY) / dt / getResources().getDisplayMetrics().density;
-                        lastY = ev.getRawY(); lastT = ev.getEventTime();
-                        float d = Math.max(0, ev.getRawY() - downY);
-                        root.setTranslationY(d);
-                        WindowManager.LayoutParams lp = dialog.getWindow().getAttributes();
-                        lp.dimAmount = .44f * (1f - Math.min(1f, d / Math.max(1, root.getHeight())));
-                        dialog.getWindow().setAttributes(lp);
-                        return true;
-                    }
-                    case android.view.MotionEvent.ACTION_UP:
-                    case android.view.MotionEvent.ACTION_CANCEL: {
-                        dragging = false;
-                        float d = root.getTranslationY();
-                        boolean far = d > root.getHeight() * .3f;
-                        boolean flicked = velocity > .4f;
-                        boolean closing = ev.getActionMasked() == android.view.MotionEvent.ACTION_UP
-                                && velocity >= -.2f && (far || flicked);
-                        if (closing && closeRequest[0] != null) closeRequest[0].run();
-                        if (!leaving[0]) {
-                            // A sheet that stays, as when a draft asks first, springs back.
-                            root.animate().translationY(0).setDuration(200)
-                                    .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f))
-                                    .setUpdateListener(a -> {
-                                        WindowManager.LayoutParams lp = dialog.getWindow().getAttributes();
-                                        lp.dimAmount = .44f * (1f - Math.min(1f, root.getTranslationY() / Math.max(1, root.getHeight())));
-                                        dialog.getWindow().setAttributes(lp);
-                                    }).start();
-                        }
-                        return true;
-                    }
-                }
-                return true;
-            }
-        };
-        surface.setOrientation(LinearLayout.VERTICAL);
-        surface.setBackgroundColor(p.background);
-        mover[0] = surface;
+        KeyboardBottomSheet kbs = new KeyboardBottomSheet(ctx, p);
+        Dialog dialog = kbs.dialog;
+        LinearLayout surface = kbs.surface;
 
         ScrollView scroll = UiStyle.bottomFadeScroll(ctx);
         scroll.setFillViewport(false);
@@ -574,7 +428,7 @@ final class TaskAndNoteScreens {
                 host.addItem(addAct, new ArrayList<>(stagedImages));
             } catch (JSONException ignored) {}
             if (host.hapticsEnabled()) saveBtn.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
-            slideAway.run();
+            kbs.slideAway();
         };
 
         saveBtn.setOnClickListener(v -> doSave.run());
@@ -598,144 +452,15 @@ final class TaskAndNoteScreens {
                     || !stagedImages.isEmpty() || preparing[0] > 0
                     || draftReminder[0] != null;
             if (!dirty) {
-                slideAway.run();
+                kbs.slideAway();
                 return;
             }
             discardPrompt[0] = UiStyle.showDiscardDialog(ctx, p, fonts,
                     noteDraft[0] ? "Discard current note?" : "Discard current task?",
                     "Are you sure that you want to discard the current draft?",
-                    "Cancel", "Discard", slideAway);
+                    "Cancel", "Discard", kbs::slideAway);
         };
 
-        closeRequest[0] = requestClose;
-
-        // keyboard-sheet.js: the sheet rides on top of the keyboard. The window fills the screen and lays the keyboard
-        // over it; the sheet waits below the screen, slides in with the keyboard's own timing, and follows it frame by
-        // frame. A keyboard that never opens still shows the sheet after 400ms. Back hiding the keyboard while a field
-        // has the focus closes the sheet too, as there.
-        FrameLayout container = new FrameLayout(ctx);
-        FrameLayout lift = new FrameLayout(ctx);
-        int maxW = Math.min(ctx.getResources().getDisplayMetrics().widthPixels, UiStyle.dp(ctx, 640));
-        lift.addView(surface, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        container.addView(lift, new FrameLayout.LayoutParams(maxW, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
-        container.setOnTouchListener((v, ev) -> {
-            if (ev.getActionMasked() == android.view.MotionEvent.ACTION_UP && ev.getY() < lift.getY()
-                    && closeRequest[0] != null) closeRequest[0].run();
-            return true;
-        });
-        final int[] imeShown = {0};
-        final boolean[] imeVisible = {false};
-        final int[] navBottom = {0};
-        final boolean[] imeAnimating = {false};
-        // The sheet has started coming in. A keyboard slide that was prepared but never ran doesn't count.
-        final boolean[] entered = {false};
-        java.util.function.IntConsumer place = ime -> lift.setTranslationY(-Math.max(0, ime - navBottom[0]));
-        container.setOnApplyWindowInsetsListener((v, insets) -> {
-            android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars());
-            navBottom[0] = bars.bottom;
-            v.setPadding(0, bars.top, 0, bars.bottom);
-            int ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
-            imeShown[0] = ime;
-            // Visibility, not height: a keyboard still open can report no height, as a floating or resizing one may.
-            boolean visible = insets.isVisible(android.view.WindowInsets.Type.ime());
-            boolean hidden = imeVisible[0] && !visible;
-            imeVisible[0] = visible;
-            if (!imeAnimating[0] && entered[0]) place.accept(ime);
-            if (hidden && !leaving[0] && dialog.getWindow() != null && dialog.getWindow().getDecorView().hasWindowFocus()
-                    && dialog.getCurrentFocus() instanceof EditText && closeRequest[0] != null) {
-                closeRequest[0].run();
-            }
-            return insets;
-        });
-        container.setWindowInsetsAnimationCallback(new android.view.WindowInsetsAnimation.Callback(
-                android.view.WindowInsetsAnimation.Callback.DISPATCH_MODE_STOP) {
-            private boolean entering;
-            private boolean started;
-            private int prepareSeq;
-
-            @Override
-            public void onPrepare(android.view.WindowInsetsAnimation a) {
-                if ((a.getTypeMask() & android.view.WindowInsets.Type.ime()) == 0) return;
-                imeAnimating[0] = true;
-                started = false;
-                entering = !entered[0];
-                int seq = ++prepareSeq;
-                // onPrepare is not guaranteed to be followed by onStart/onEnd if the inset bounds don't change.
-                container.postDelayed(() -> {
-                    if (prepareSeq == seq && !started && imeAnimating[0]) {
-                        imeAnimating[0] = false;
-                        entering = false;
-                        if (entered[0]) place.accept(imeShown[0]);
-                    }
-                }, 50);
-            }
-
-            @Override
-            public android.view.WindowInsetsAnimation.Bounds onStart(
-                    android.view.WindowInsetsAnimation a,
-                    android.view.WindowInsetsAnimation.Bounds bounds) {
-                if ((a.getTypeMask() & android.view.WindowInsets.Type.ime()) != 0) {
-                    started = true;
-                    imeAnimating[0] = true;
-                    if (!entered[0]) entering = true;
-                }
-                return bounds;
-            }
-
-            @Override
-            public android.view.WindowInsets onProgress(android.view.WindowInsets insets,
-                                                        java.util.List<android.view.WindowInsetsAnimation> running) {
-                android.view.WindowInsetsAnimation slide = null;
-                for (android.view.WindowInsetsAnimation a : running) {
-                    if ((a.getTypeMask() & android.view.WindowInsets.Type.ime()) != 0) slide = a;
-                }
-                if (slide == null) return insets;
-                // A slide that runs after the sheet came in without it only moves the sheet with the keyboard.
-                if (entered[0] && !imeAnimating[0]) entering = false;
-                lift.animate().cancel();
-                imeAnimating[0] = true;
-                entered[0] = true;
-                int ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
-                float f = slide.getInterpolatedFraction();
-                float lifted = -Math.max(0, ime - navBottom[0]);
-                // Coming in, the sheet travels up from below the screen over the keyboard's slide.
-                if (entering) lifted += (1f - f) * (lift.getHeight() + navBottom[0]);
-                lift.setTranslationY(lifted);
-                return insets;
-            }
-
-            @Override
-            public void onEnd(android.view.WindowInsetsAnimation a) {
-                if ((a.getTypeMask() & android.view.WindowInsets.Type.ime()) == 0) return;
-                started = false;
-                imeAnimating[0] = false;
-                entering = false;
-                entered[0] = true;
-                place.accept(imeShown[0]);
-            }
-        });
-        dialog.setContentView(container);
-        Window w = dialog.getWindow();
-        if (w != null) {
-            w.setGravity(Gravity.BOTTOM);
-            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
-            w.setDimAmount(0.44f);
-            w.setDecorFitsSystemWindows(false);
-            w.setWindowAnimations(0);
-            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
-                    | WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
-        }
-        lift.setTranslationY(ctx.getResources().getDisplayMetrics().heightPixels);
-        lift.postDelayed(() -> {
-            if (entered[0] || leaving[0]) return;
-            entered[0] = true;
-            imeAnimating[0] = false;
-            lift.setTranslationY(lift.getHeight() + navBottom[0]);
-            lift.animate().translationY(-Math.max(0, imeShown[0] - navBottom[0])).setDuration(200)
-                    .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start();
-        }, 400);
         if (prefill != null) {
             titleInput.setText(prefill.title);
             detailsInput.setText(prefill.details);
@@ -746,15 +471,14 @@ final class TaskAndNoteScreens {
             renderStagedImages[0].run();
         }
         syncSaveEnabled.run();
-        host.setKeyboardOverlay(true);
         host.registerOpenDialog(dialog, null);
-        dialog.setOnDismissListener(d -> {
-            host.unregisterOpenDialog(dialog);
-            host.setKeyboardOverlay(false);
-            if (onClosed != null) onClosed.accept(saved[0] ? destList[0].optString("id") : null, noteDraft[0]);
-        });
-        UiStyle.show(dialog);
-        titleInput.requestFocus();
+        kbs.setOnCloseRequest(requestClose)
+                .onKeyboardOverlay(host::setKeyboardOverlay)
+                .onDismiss(() -> {
+                    host.unregisterOpenDialog(dialog);
+                    if (onClosed != null) onClosed.accept(saved[0] ? destList[0].optString("id") : null, noteDraft[0]);
+                })
+                .show(titleInput);
     }
 
     // =========================================================================
@@ -787,39 +511,13 @@ final class TaskAndNoteScreens {
         root.setBackgroundColor(p.surface);
 
         // Sticky Header
-        LinearLayout header = new LinearLayout(ctx);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 3), 0);
-
-        NoticasIcons.IconView backBtn = new NoticasIcons.IconView(ctx, "back", 22f, p.muted);
-        backBtn.setContentDescription("Back");
-        header.addView(backBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
-
-        LinearLayout placeBtn = new LinearLayout(ctx);
-        placeBtn.setOrientation(LinearLayout.HORIZONTAL);
-        placeBtn.setGravity(Gravity.CENTER_VERTICAL);
-        placeBtn.setMinimumHeight(UiStyle.dp(ctx, 44));
-        // main's header: the list button 4px after Back, its words 8px into it (at 64px), the chevron 8px after them.
-        placeBtn.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 6), 0);
-        TextView placeText = new TextView(ctx);
-        placeText.setTypeface(fonts.regular);
-        placeText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        placeText.setSingleLine(true);
-        placeText.setEllipsize(TextUtils.TruncateAt.END);
-        placeText.setText(formatPlaceSpan(curCatName[0], curList[0].optString("name", "List"), p, fonts, false));
-        placeBtn.addView(placeText);
-        NoticasIcons.IconView placeChev = new NoticasIcons.IconView(ctx, "chevron-down", 16f, p.muted);
-        LinearLayout.LayoutParams pclp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16));
-        pclp.leftMargin = UiStyle.dp(ctx, 8);
-        placeBtn.addView(placeChev, pclp);
-        if (isSubtask) placeBtn.setVisibility(View.INVISIBLE);
-        header.addView(placeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        NoticasIcons.IconView menuBtn = new NoticasIcons.IconView(ctx, "dots-vertical", 22f, p.muted);
-        menuBtn.setContentDescription("Task options");
-        header.addView(menuBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
-        root.addView(header);
+        ItemHeader itemHeader = buildItemHeader(
+                ctx, p, fonts, curCatName[0], curList[0].optString("name", "List"), "Task options", isSubtask);
+        View backBtn = itemHeader.backBtn;
+        View placeBtn = itemHeader.placeBtn;
+        TextView placeText = itemHeader.placeText;
+        View menuBtn = itemHeader.menuBtn;
+        root.addView(itemHeader.bar);
 
         // Scrollable Body
         ScrollView scroll = UiStyle.bottomFadeScroll(ctx);
@@ -900,16 +598,7 @@ final class TaskAndNoteScreens {
         panel.addView(detailsRow, drlp);
 
         // URL links row
-        // .item-links: wraps compact domain-only pills with a 6px gap.
-        LinearLayout linksRow = new WrapRow(ctx, UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 6));
-        LinearLayout.LayoutParams lrlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lrlp.topMargin = UiStyle.dp(ctx, 8);
-        panel.addView(linksRow, lrlp);
-
-        Runnable refreshLinks = () -> populateLinkPills(ctx, linksRow, p, fonts,
-                titleInput.getText().toString() + "\n" + detailsInput.getText().toString());
-        refreshLinks.run();
+        Runnable refreshLinks = addLinksRow(ctx, panel, p, fonts, titleInput, detailsInput);
 
         NoticasIcons.IconView addImgBtn = new NoticasIcons.IconView(ctx, "image", 20f, p.quietIcon);
         addImgBtn.setContentDescription("Add image");
@@ -1305,29 +994,11 @@ final class TaskAndNoteScreens {
             } catch (JSONException ignored) {}
         });
 
-        placeBtn.setOnClickListener(v -> PopoverMenus.showListPickerSheet(
-                ctx, "Move to", host.currentBoard(), curList[0].optString("id"), p, fonts,
-                (catName, pickedList) -> {
-                    flushEdits.run();
-                    String targetId = pickedList.optString("id");
-                    if (!targetId.equals(curList[0].optString("id"))) {
-                        try {
-                            host.dispatch(new JSONObject()
-                                    .put("type", "task.move")
-                                    .put("id", taskId)
-                                    .put("listId", targetId)
-                                    .put("first", true));
-                        } catch (JSONException ignored) {}
-                        curCatName[0] = catName;
-                        curList[0] = pickedList;
-                        placeText.setText(formatPlaceSpan(catName, pickedList.optString("name", "List"), p, fonts, false));
-                        if (!pickedList.optString("sharedId").isEmpty() && curReminder[0] != null) {
-                            curReminder[0].remove("repeat");
-                        }
-                        refreshReminder[0].run();
-                        if (renderSubtasks[0] != null) renderSubtasks[0].run();
-                    }
-                }));
+        bindMoveToList(ctx, host, placeBtn, placeText, p, fonts, taskId, curCatName, curList, curReminder,
+                flushEdits, () -> {
+                    refreshReminder[0].run();
+                    if (renderSubtasks[0] != null) renderSubtasks[0].run();
+                });
 
         final java.util.function.BiConsumer<List<ImageShrinker.Shrunk>, Runnable> attachPicked = (picked, done) ->
                 host.attachStagedImages(taskId, picked, () -> {
@@ -1348,14 +1019,8 @@ final class TaskAndNoteScreens {
             });
         };
         checkboxBtn.setOnClickListener(v -> turnTask.run());
-        menuBtn.setOnClickListener(v -> PopoverMenus.showItemMenu(v, false, null, p, fonts, () -> {
-            autoSaveHandler.removeCallbacksAndMessages(null);
-            deletedOrClosed[0] = true;
-            UiStyle.sinkAway(dialog, dialog::dismiss);
-            try {
-                host.dispatch(new JSONObject().put("type", "task.delete").put("id", taskId));
-            } catch (JSONException ignored) {}
-        }));
+        menuBtn.setOnClickListener(v -> PopoverMenus.showItemMenu(v, false, null, p, fonts,
+                () -> deleteAndSinkAway(host, dialog, autoSaveHandler, deletedOrClosed, taskId)));
 
         backBtn.setOnClickListener(v -> {
             flushEdits.run();
@@ -1408,37 +1073,13 @@ final class TaskAndNoteScreens {
                 : new ColorDrawable(p.surface));
 
         // Sticky Header (matches showTaskScreen so turning the checkbox on or off keeps every row in place)
-        LinearLayout header = new LinearLayout(ctx);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 3), 0);
-
-        NoticasIcons.IconView backBtn = new NoticasIcons.IconView(ctx, "back", 22f, p.muted);
-        backBtn.setContentDescription("Back");
-        header.addView(backBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
-
-        LinearLayout placeBtn = new LinearLayout(ctx);
-        placeBtn.setOrientation(LinearLayout.HORIZONTAL);
-        placeBtn.setGravity(Gravity.CENTER_VERTICAL);
-        placeBtn.setMinimumHeight(UiStyle.dp(ctx, 44));
-        placeBtn.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 6), 0);
-        TextView placeText = new TextView(ctx);
-        placeText.setTypeface(fonts.regular);
-        placeText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        placeText.setSingleLine(true);
-        placeText.setEllipsize(TextUtils.TruncateAt.END);
-        placeText.setText(formatPlaceSpan(curCatName[0], curList[0].optString("name", "List"), p, fonts, false));
-        placeBtn.addView(placeText);
-        NoticasIcons.IconView placeChev = new NoticasIcons.IconView(ctx, "chevron-down", 16f, p.muted);
-        LinearLayout.LayoutParams pclp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16));
-        pclp.leftMargin = UiStyle.dp(ctx, 8);
-        placeBtn.addView(placeChev, pclp);
-        header.addView(placeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        NoticasIcons.IconView menuBtn = new NoticasIcons.IconView(ctx, "dots-vertical", 22f, p.muted);
-        menuBtn.setContentDescription("Note options");
-        header.addView(menuBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
-        root.addView(header);
+        ItemHeader itemHeader = buildItemHeader(
+                ctx, p, fonts, curCatName[0], curList[0].optString("name", "List"), "Note options", false);
+        View backBtn = itemHeader.backBtn;
+        View placeBtn = itemHeader.placeBtn;
+        TextView placeText = itemHeader.placeText;
+        View menuBtn = itemHeader.menuBtn;
+        root.addView(itemHeader.bar);
 
         // Scrollable Body: shares bands and spacing with showTaskScreen so only the title moves for the checkbox.
         ScrollView scroll = UiStyle.bottomFadeScroll(ctx);
@@ -1478,12 +1119,8 @@ final class TaskAndNoteScreens {
             if (imm != null) imm.showSoftInput(detailsInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
         });
 
-        // .item-links: wraps compact domain-only pills with a 6px gap.
-        LinearLayout linksRow = new WrapRow(ctx, UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 6));
-        LinearLayout.LayoutParams lrlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lrlp.topMargin = UiStyle.dp(ctx, 8);
-        body.addView(linksRow, lrlp);
+        // URL links row
+        Runnable refreshLinks = addLinksRow(ctx, body, p, fonts, titleInput, detailsInput);
 
         // .image-field-images: wraps with an 8px gap.
         LinearLayout imgRow = new WrapRow(ctx, UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 8));
@@ -1525,10 +1162,6 @@ final class TaskAndNoteScreens {
                     pickReminder, () -> setReminder.accept(null));
         };
         refreshReminder[0].run();
-
-        Runnable refreshLinks = () -> populateLinkPills(ctx, linksRow, p, fonts,
-                titleInput.getText().toString() + "\n" + detailsInput.getText().toString());
-        refreshLinks.run();
 
         final Handler autoSaveHandler = new Handler(Looper.getMainLooper());
         Runnable dispatchNoteTextEdit = () -> {
@@ -1650,29 +1283,8 @@ final class TaskAndNoteScreens {
             dispatchNoteTextEdit.run();
         };
 
-        placeBtn.setOnClickListener(v -> PopoverMenus.showListPickerSheet(
-                ctx, "Move to", host.currentBoard(), curList[0].optString("id"), p, fonts,
-                (catName, pickedList) -> {
-                    flushOrDelete.run();
-                    String targetId = pickedList.optString("id");
-                    if (!targetId.equals(curList[0].optString("id"))) {
-                        try {
-                            host.dispatch(new JSONObject()
-                                    .put("type", "task.move")
-                                    .put("id", noteId)
-                                    .put("listId", targetId)
-                                    .put("first", true));
-                        } catch (JSONException ignored) {}
-                        curCatName[0] = catName;
-                        curList[0] = pickedList;
-                        placeText.setText(formatPlaceSpan(catName, pickedList.optString("name", "List"), p, fonts, false));
-                        // A reminder on a shared list's item can't repeat.
-                        if (!pickedList.optString("sharedId").isEmpty() && curReminder[0] != null) {
-                            curReminder[0].remove("repeat");
-                        }
-                        refreshReminder[0].run();
-                    }
-                }));
+        bindMoveToList(ctx, host, placeBtn, placeText, p, fonts, noteId, curCatName, curList, curReminder,
+                flushOrDelete, () -> refreshReminder[0].run());
 
         final java.util.function.BiConsumer<List<ImageShrinker.Shrunk>, Runnable> attachPicked = (picked, done) ->
                 host.attachStagedImages(noteId, picked, () -> {
@@ -1719,14 +1331,8 @@ final class TaskAndNoteScreens {
         };
         checkboxBtn.setOnClickListener(v -> turnNote.run());
         menuBtn.setOnClickListener(v -> PopoverMenus.showItemMenu(v, true,
-                ReminderFormatter.isOverdue(curReminder[0], false, System.currentTimeMillis()) ? reminderDone : null, p, fonts, () -> {
-            autoSaveHandler.removeCallbacksAndMessages(null);
-            deletedOrClosed[0] = true;
-            UiStyle.sinkAway(dialog, dialog::dismiss);
-            try {
-                host.dispatch(new JSONObject().put("type", "task.delete").put("id", noteId));
-            } catch (JSONException ignored) {}
-        }));
+                ReminderFormatter.isOverdue(curReminder[0], false, System.currentTimeMillis()) ? reminderDone : null, p, fonts,
+                () -> deleteAndSinkAway(host, dialog, autoSaveHandler, deletedOrClosed, noteId)));
 
         backBtn.setOnClickListener(v -> {
             flushOrDelete.run();
@@ -2019,6 +1625,113 @@ final class TaskAndNoteScreens {
     }
 
     // ---- Shared helpers ----
+
+    private static final class ItemHeader {
+        final LinearLayout bar;
+        final View backBtn, placeBtn, menuBtn;
+        final TextView placeText;
+
+        ItemHeader(LinearLayout bar, View backBtn, View placeBtn, TextView placeText, View menuBtn) {
+            this.bar = bar;
+            this.backBtn = backBtn;
+            this.placeBtn = placeBtn;
+            this.placeText = placeText;
+            this.menuBtn = menuBtn;
+        }
+    }
+
+    private static ItemHeader buildItemHeader(
+            Context ctx, ThemePalette p, UiStyle.Fonts fonts,
+            String catName, String listName, String menuDesc, boolean hidePlace) {
+        LinearLayout header = new LinearLayout(ctx);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 3), 0);
+
+        NoticasIcons.IconView backBtn = new NoticasIcons.IconView(ctx, "back", 22f, p.muted);
+        backBtn.setContentDescription("Back");
+        header.addView(backBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
+
+        LinearLayout placeBtn = new LinearLayout(ctx);
+        placeBtn.setOrientation(LinearLayout.HORIZONTAL);
+        placeBtn.setGravity(Gravity.CENTER_VERTICAL);
+        placeBtn.setMinimumHeight(UiStyle.dp(ctx, 44));
+        // main's header: the list button 4px after Back, its words 8px into it (at 64px), the chevron 8px after them.
+        placeBtn.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 6), 0);
+        TextView placeText = new TextView(ctx);
+        placeText.setTypeface(fonts.regular);
+        placeText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        placeText.setSingleLine(true);
+        placeText.setEllipsize(TextUtils.TruncateAt.END);
+        placeText.setText(formatPlaceSpan(catName, listName, p, fonts, false));
+        placeBtn.addView(placeText);
+        NoticasIcons.IconView placeChev = new NoticasIcons.IconView(ctx, "chevron-down", 16f, p.muted);
+        LinearLayout.LayoutParams pclp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16));
+        pclp.leftMargin = UiStyle.dp(ctx, 8);
+        placeBtn.addView(placeChev, pclp);
+        if (hidePlace) placeBtn.setVisibility(View.INVISIBLE);
+        header.addView(placeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        NoticasIcons.IconView menuBtn = new NoticasIcons.IconView(ctx, "dots-vertical", 22f, p.muted);
+        menuBtn.setContentDescription(menuDesc);
+        header.addView(menuBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48)));
+        return new ItemHeader(header, backBtn, placeBtn, placeText, menuBtn);
+    }
+
+    private static Runnable addLinksRow(
+            Context ctx, LinearLayout parent, ThemePalette p, UiStyle.Fonts fonts,
+            EditText titleInput, EditText detailsInput) {
+        // .item-links: wraps compact domain-only pills with a 6px gap.
+        LinearLayout linksRow = new WrapRow(ctx, UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 6));
+        LinearLayout.LayoutParams lrlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lrlp.topMargin = UiStyle.dp(ctx, 8);
+        parent.addView(linksRow, lrlp);
+        Runnable refreshLinks = () -> populateLinkPills(ctx, linksRow, p, fonts,
+                titleInput.getText().toString() + "\n" + detailsInput.getText().toString());
+        refreshLinks.run();
+        return refreshLinks;
+    }
+
+    private static void bindMoveToList(
+            Context ctx, Host host, View placeBtn, TextView placeText,
+            ThemePalette p, UiStyle.Fonts fonts, String itemId,
+            String[] curCatName, JSONObject[] curList, JSONObject[] curReminder,
+            Runnable beforeMove, Runnable afterMove) {
+        placeBtn.setOnClickListener(v -> PopoverMenus.showListPickerSheet(
+                ctx, "Move to", host.currentBoard(), curList[0].optString("id"), p, fonts,
+                (catName, pickedList) -> {
+                    beforeMove.run();
+                    String targetId = pickedList.optString("id");
+                    if (!targetId.equals(curList[0].optString("id"))) {
+                        try {
+                            host.dispatch(new JSONObject()
+                                    .put("type", "task.move")
+                                    .put("id", itemId)
+                                    .put("listId", targetId)
+                                    .put("first", true));
+                        } catch (JSONException ignored) {}
+                        curCatName[0] = catName;
+                        curList[0] = pickedList;
+                        placeText.setText(formatPlaceSpan(catName, pickedList.optString("name", "List"), p, fonts, false));
+                        // A reminder on a shared list's item can't repeat.
+                        if (!pickedList.optString("sharedId").isEmpty() && curReminder[0] != null) {
+                            curReminder[0].remove("repeat");
+                        }
+                        afterMove.run();
+                    }
+                }));
+    }
+
+    private static void deleteAndSinkAway(
+            Host host, Dialog dialog, Handler autoSaveHandler, boolean[] deletedOrClosed, String itemId) {
+        autoSaveHandler.removeCallbacksAndMessages(null);
+        deletedOrClosed[0] = true;
+        UiStyle.sinkAway(dialog, dialog::dismiss);
+        try {
+            host.dispatch(new JSONObject().put("type", "task.delete").put("id", itemId));
+        } catch (JSONException ignored) {}
+    }
 
     /**
      * Dragging a subtask by its handle: the row lifts (2px accent outline, keeping its size) and follows the finger,
@@ -2587,7 +2300,6 @@ final class TaskAndNoteScreens {
         return ImageRemoveAction.UPDATE_IMAGES_ONLY;
     }
 
-    private static final int TASK_TITLE_LIMIT = 1024;
     private static final Pattern NON_MEANINGFUL_IMAGE_NAME = Pattern.compile(
             "^(?:image|blob|\\d+|[\\da-f]{8}-[\\da-f]{4}-[\\da-f]{4}-[\\da-f]{4}-[\\da-f]{12}|[\\da-f]{16,}|(?:img|pxl|dsc|dcim|mvimg|vid)[_-]?\\d[\\d_-]*(?:[_-]?wa\\d+)?)$",
             Pattern.CASE_INSENSITIVE);
@@ -2601,9 +2313,9 @@ final class TaskAndNoteScreens {
         String stem = dot >= 0 ? leaf.substring(0, dot) : leaf;
         String base = stem.replaceAll("[\\r\\n]+", " ").trim();
         if (base.isEmpty() || NON_MEANINGFUL_IMAGE_NAME.matcher(base).matches()) return "";
-        if (base.length() > TASK_TITLE_LIMIT) {
-            int cut = Character.isHighSurrogate(base.charAt(TASK_TITLE_LIMIT - 1))
-                    ? TASK_TITLE_LIMIT - 1 : TASK_TITLE_LIMIT;
+        if (base.length() > TITLE_LIMIT) {
+            int cut = Character.isHighSurrogate(base.charAt(TITLE_LIMIT - 1))
+                    ? TITLE_LIMIT - 1 : TITLE_LIMIT;
             base = base.substring(0, cut).trim();
         }
         return base;

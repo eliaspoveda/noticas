@@ -45,16 +45,6 @@ final class PopoverMenus {
         return false;
     }
 
-    private static PopupWindow showAnchored(
-            View anchor, View content, int minWidthDp, ThemePalette palette, boolean alignRight) {
-        return showAnchored(anchor, content, minWidthDp, palette, alignRight, false, false);
-    }
-
-    private static PopupWindow showAnchored(
-            View anchor, View content, int minWidthDp, ThemePalette palette, boolean alignRight, boolean keepKeyboard) {
-        return showAnchored(anchor, content, minWidthDp, palette, alignRight, keepKeyboard, false);
-    }
-
     /**
      * With {@code keepKeyboard}, the menu leaves the phone's keyboard to the field being typed in: it still takes
      * taps and Back, but does not become the keyboard's target, so a keyboard that is up stays up under it, as the
@@ -242,6 +232,88 @@ final class PopoverMenus {
         return row;
     }
 
+    private static final class MenuBuilder {
+        final Context ctx;
+        final ThemePalette p;
+        final UiStyle.Fonts fonts;
+        final View content;
+        final LinearLayout col;
+        final PopupWindow[] holder = new PopupWindow[1];
+        final Runnable dismiss = () -> { if (holder[0] != null) holder[0].dismiss(); };
+
+        private MenuBuilder(Context ctx, ThemePalette p, UiStyle.Fonts fonts, View content, LinearLayout col) {
+            this.ctx = ctx;
+            this.p = p;
+            this.fonts = fonts;
+            this.content = content;
+            this.col = col;
+        }
+
+        static MenuBuilder scrollable(Context ctx, ThemePalette p, UiStyle.Fonts fonts) {
+            ScrollView scroll = new ScrollView(ctx);
+            LinearLayout col = new LinearLayout(ctx);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
+            scroll.addView(col);
+            return new MenuBuilder(ctx, p, fonts, scroll, col);
+        }
+
+        static MenuBuilder fixed(Context ctx, ThemePalette p, UiStyle.Fonts fonts) {
+            LinearLayout col = new LinearLayout(ctx);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
+            return new MenuBuilder(ctx, p, fonts, col, col);
+        }
+
+        LinearLayout makeItem(String iconName, float iconSizeDp, String label, int textColor, boolean enabled, boolean bold, Runnable onClick) {
+            return menuRow(ctx, p, fonts, iconName, iconSizeDp, label, textColor, enabled, bold, false, v -> {
+                dismiss.run();
+                if (onClick != null) onClick.run();
+            });
+        }
+
+        LinearLayout item(String iconName, float iconSizeDp, String label, int textColor, boolean enabled, boolean bold, Runnable onClick) {
+            LinearLayout row = makeItem(iconName, iconSizeDp, label, textColor, enabled, bold, onClick);
+            col.addView(row);
+            return row;
+        }
+
+        LinearLayout item(String iconName, float iconSizeDp, String label, Runnable onClick) {
+            return item(iconName, iconSizeDp, label, p.foreground, true, false, onClick);
+        }
+
+        LinearLayout dangerItem(String iconName, float iconSizeDp, String label, boolean enabled, Runnable onClick) {
+            return item(iconName, iconSizeDp, label, p.danger, enabled, false, onClick);
+        }
+
+        void divider() {
+            col.addView(menuDivider(ctx, p));
+        }
+
+        void section(String text) {
+            col.addView(menuSectionLabel(ctx, p, fonts, text));
+        }
+
+        void radio(String label, boolean selected, Runnable onClick) {
+            col.addView(sortRadioRow(ctx, p, fonts, label, selected, v -> {
+                dismiss.run();
+                if (onClick != null) onClick.run();
+            }));
+        }
+
+        void show(View anchor, int minWidthDp, boolean alignRight) {
+            show(anchor, minWidthDp, alignRight, false, false);
+        }
+
+        void show(View anchor, int minWidthDp, boolean alignRight, boolean keepKeyboard, boolean centerHorizontal) {
+            holder[0] = showAnchored(anchor, content, minWidthDp, p, alignRight, keepKeyboard, centerHorizontal);
+        }
+
+        void showContent(View anchor, View customContent, int minWidthDp, boolean alignRight) {
+            holder[0] = showAnchored(anchor, customContent, minWidthDp, p, alignRight, false, false);
+        }
+    }
+
     /** Exact List Options Menu (`.list-sort-menu`, Section 1.2a). */
     static void showListOptionsMenu(
             View anchor, JSONObject list, JSONObject board, String currentCategoryId,
@@ -256,7 +328,6 @@ final class PopoverMenus {
         boolean isShared = !sharedId.isEmpty();
         JSONObject sh = list.optJSONObject("shared");
         boolean inSharedCategory = sh != null && !sh.optString("category").isEmpty();
-        boolean isViewer = sh != null && sh.optBoolean("viewer", false);
         boolean isOwner = !isShared || (sh != null && accountId != null && accountId.equals(sh.optString("owner")));
         String sortOrder = list.optString("sortOrder", "manual");
         if (sortOrder.isEmpty()) sortOrder = "manual";
@@ -270,30 +341,16 @@ final class PopoverMenus {
             }
         }
 
-        ScrollView scroll = new ScrollView(ctx);
-        LinearLayout col = new LinearLayout(ctx);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
-        scroll.addView(col);
-
-        final PopupWindow[] holder = new PopupWindow[1];
-        Runnable dismiss = () -> { if (holder[0] != null) holder[0].dismiss(); };
+        MenuBuilder m = MenuBuilder.scrollable(ctx, p, fonts);
 
         if (!unavailable) {
-            col.addView(menuRow(ctx, p, fonts, "edit", 18f, "Rename list", p.foreground, true, false, false, v -> {
-                dismiss.run();
-                onRename.run();
-            }));
+            m.item("edit", 18f, "Rename list", onRename);
         }
 
         if (onArchiveToggle != null) {
             boolean archivedList = ArchivedCategories.isArchivedList(list);
-            col.addView(menuRow(ctx, p, fonts, archivedList ? "unarchive" : "archive", 18f,
-                    archivedList ? "Unarchive" : "Archive list",
-                    p.foreground, true, false, false, v -> {
-                        dismiss.run();
-                        onArchiveToggle.run();
-                    }));
+            m.item(archivedList ? "unarchive" : "archive", 18f,
+                    archivedList ? "Unarchive" : "Archive list", onArchiveToggle);
         }
 
         if (authenticated && !unavailable) {
@@ -309,68 +366,38 @@ final class PopoverMenus {
                         }
                     }
                 }
-                col.addView(menuRow(ctx, p, fonts, "people", 18f, "Shared with “" + catName + "”…",
-                        p.foreground, true, false, false, v -> {
-                            dismiss.run();
-                            onShare.run();
-                        }));
+                m.item("people", 18f, "Shared with “" + catName + "”…", onShare);
             } else {
-                col.addView(menuRow(ctx, p, fonts, "people", 18f, isShared ? "Sharing…" : "Share list…",
-                        p.foreground, true, false, false, v -> {
-                            dismiss.run();
-                            onShare.run();
-                        }));
+                m.item("people", 18f, isShared ? "Sharing…" : "Share list…", onShare);
             }
         }
 
         JSONArray cats = board != null
                 ? ArchivedCategories.destinations(board.optJSONArray("categories"), currentCategoryId) : null;
         if (cats != null && cats.length() > 1) {
-            col.addView(menuRow(ctx, p, fonts, "move", 18f, "Move to category",
-                    p.foreground, true, false, false, v -> {
-                        dismiss.run();
-                        showMoveToCategoryPopover(anchor, cats, currentCategoryId, p, fonts, onMoveToCategory);
-                    }));
+            m.item("move", 18f, "Move to category",
+                    () -> showMoveToCategoryPopover(anchor, cats, currentCategoryId, p, fonts, onMoveToCategory));
         }
 
-        col.addView(menuDivider(ctx, p));
-        col.addView(menuSectionLabel(ctx, p, fonts, "Sort by"));
-        col.addView(sortRadioRow(ctx, p, fonts, "My order", "manual".equals(sortOrder), v -> {
-            dismiss.run();
-            onSort.accept("manual");
-        }));
-        col.addView(sortRadioRow(ctx, p, fonts, "By name", "name".equals(sortOrder), v -> {
-            dismiss.run();
-            onSort.accept("name");
-        }));
-        col.addView(sortRadioRow(ctx, p, fonts, "By reminder", "reminder".equals(sortOrder), v -> {
-            dismiss.run();
-            onSort.accept("reminder");
-        }));
+        m.divider();
+        m.section("Sort by");
+        m.radio("My order", "manual".equals(sortOrder), () -> onSort.accept("manual"));
+        m.radio("By name", "name".equals(sortOrder), () -> onSort.accept("name"));
+        m.radio("By reminder", "reminder".equals(sortOrder), () -> onSort.accept("reminder"));
 
-        col.addView(menuDivider(ctx, p));
+        m.divider();
 
         if (!unavailable && isOwner) {
-            col.addView(menuRow(ctx, p, fonts, "trash", 18f, "Delete completed tasks",
-                    p.danger, completedCount > 0, false, false, v -> {
-                        dismiss.run();
-                        onDeleteCompleted.run();
-                    }));
+            m.dangerItem("trash", 18f, "Delete completed tasks", completedCount > 0, onDeleteCompleted);
         }
 
         if (isShared && !inSharedCategory) {
-            col.addView(menuRow(ctx, p, fonts, "trash", 18f, isOwner ? "Delete list…" : "Leave list…", p.danger, true, false, false, v -> {
-                dismiss.run();
-                onLeaveSharedList.run();
-            }));
+            m.dangerItem("trash", 18f, isOwner ? "Delete list…" : "Leave list…", true, onLeaveSharedList);
         } else {
-            col.addView(menuRow(ctx, p, fonts, "trash", 18f, "Delete list", p.danger, true, false, false, v -> {
-                dismiss.run();
-                onDeleteList.run();
-            }));
+            m.dangerItem("trash", 18f, "Delete list", true, onDeleteList);
         }
 
-        holder[0] = showAnchored(anchor, scroll, 200, p, true, false, true);
+        m.show(anchor, 200, true, false, true);
     }
 
     /** Category options menu (`.category-options-menu`), matching web's category dropdown. */
@@ -386,117 +413,71 @@ final class PopoverMenus {
         JSONObject sc = category.optJSONObject("sharedCategory");
         boolean isOwner = !isShared || (sc != null && accountId != null && accountId.equals(sc.optString("owner")));
 
-        ScrollView scroll = new ScrollView(ctx);
-        LinearLayout col = new LinearLayout(ctx);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
-        scroll.addView(col);
-
-        final PopupWindow[] holder = new PopupWindow[1];
-        Runnable dismiss = () -> { if (holder[0] != null) holder[0].dismiss(); };
-
-        col.addView(menuRow(ctx, p, fonts, "edit", 18f, "Edit category", p.foreground, true, false, false, v -> {
-            dismiss.run();
-            onRename.run();
-        }));
+        MenuBuilder m = MenuBuilder.scrollable(ctx, p, fonts);
+        m.item("edit", 18f, "Edit category", onRename);
 
         if (archived || canArchive) {
-            col.addView(menuRow(ctx, p, fonts, archived ? "unarchive" : "archive", 18f,
-                    archived ? "Unarchive" : "Archive category", p.foreground, true, false, false, v -> {
-                        dismiss.run();
-                        onArchiveToggle.run();
-                    }));
+            m.item(archived ? "unarchive" : "archive", 18f,
+                    archived ? "Unarchive" : "Archive category", onArchiveToggle);
         }
 
         if (authenticated) {
-            col.addView(menuRow(ctx, p, fonts, "people", 18f, isShared ? "Sharing…" : "Share category…",
-                    p.foreground, true, false, false, v -> {
-                        dismiss.run();
-                        onShare.run();
-                    }));
+            m.item("people", 18f, isShared ? "Sharing…" : "Share category…", onShare);
             if (isShared) {
-                col.addView(menuRow(ctx, p, fonts, "trash", 18f, "Recently deleted lists…",
-                        p.foreground, true, false, false, v -> {
-                            dismiss.run();
-                            onDeletedLists.run();
-                        }));
+                m.item("trash", 18f, "Recently deleted lists…", onDeletedLists);
             }
         }
 
         if (onListWidth != null) {
-            col.addView(menuDivider(ctx, p));
-            col.addView(menuSectionLabel(ctx, p, fonts, "List width"));
+            m.divider();
+            m.section("List width");
             boolean wide = "wide".equals(listWidth);
-            col.addView(sortRadioRow(ctx, p, fonts, "Standard", !wide, v -> {
-                dismiss.run();
-                onListWidth.accept("standard");
-            }));
-            col.addView(sortRadioRow(ctx, p, fonts, "Wide", wide, v -> {
-                dismiss.run();
-                onListWidth.accept("wide");
-            }));
+            m.radio("Standard", !wide, () -> onListWidth.accept("standard"));
+            m.radio("Wide", wide, () -> onListWidth.accept("wide"));
         }
 
-        col.addView(menuDivider(ctx, p));
-        col.addView(menuRow(ctx, p, fonts, "trash", 18f, isShared && !isOwner ? "Leave category…" : "Delete category", p.danger, true, false, false, v -> {
-            dismiss.run();
-            onDelete.run();
-        }));
-
-        holder[0] = showAnchored(anchor, scroll, 220, p, false);
+        m.divider();
+        m.dangerItem("trash", 18f, isShared && !isOwner ? "Leave category…" : "Delete category", true, onDelete);
+        m.show(anchor, 220, false);
     }
 
     private static void showMoveToCategoryPopover(
             View anchor, JSONArray cats, String currentCatId,
             ThemePalette p, UiStyle.Fonts fonts, Consumer<String> onMoveToCategory) {
-        Context ctx = anchor.getContext();
-        ScrollView scroll = new ScrollView(ctx);
-        LinearLayout col = new LinearLayout(ctx);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
-        scroll.addView(col);
-
-        final PopupWindow[] holder = new PopupWindow[1];
+        MenuBuilder m = MenuBuilder.scrollable(anchor.getContext(), p, fonts);
         for (int i = 0; i < cats.length(); i++) {
             JSONObject c = cats.optJSONObject(i);
             if (c == null) continue;
             String cid = c.optString("id");
             if (cid.equals(currentCatId)) continue;
-            col.addView(menuRow(ctx, p, fonts, NoticasIcons.resolveCategoryIcon(c), 18f,
-                    c.optString("name", "Category"), p.foreground, true, true, false, v -> {
-                        if (holder[0] != null) holder[0].dismiss();
-                        onMoveToCategory.accept(cid);
-                    }));
+            m.item(NoticasIcons.resolveCategoryIcon(c), 18f,
+                    c.optString("name", "Category"), p.foreground, true, true,
+                    () -> onMoveToCategory.accept(cid));
         }
-        holder[0] = showAnchored(anchor, scroll, 180, p, true);
+        m.show(anchor, 180, true);
     }
 
     /** The web's share-accept menu: "Add to category" over every category, the open one ticked. */
     static void showAcceptToMenu(
             View anchor, JSONArray cats, String currentCatId,
             ThemePalette p, UiStyle.Fonts fonts, Consumer<String> onPick) {
-        Context ctx = anchor.getContext();
-        ScrollView scroll = new ScrollView(ctx);
-        LinearLayout col = new LinearLayout(ctx);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
-        scroll.addView(col);
-        col.addView(menuSectionLabel(ctx, p, fonts, "Add to category"));
-        final PopupWindow[] holder = new PopupWindow[1];
+        MenuBuilder m = MenuBuilder.scrollable(anchor.getContext(), p, fonts);
+        m.section("Add to category");
         for (int i = 0; i < cats.length(); i++) {
             JSONObject c = cats.optJSONObject(i);
             if (c == null) continue;
             String cid = c.optString("id");
             boolean full = c.optJSONArray("lists") != null && c.optJSONArray("lists").length() >= 30;
-            LinearLayout row = menuRow(ctx, p, fonts, NoticasIcons.resolveCategoryIcon(c), 18f,
-                    c.optString("name", "Category"), cid.equals(currentCatId) ? p.accentText : p.foreground, true, true, false, v -> {
-                        if (holder[0] != null) holder[0].dismiss();
-                        onPick.accept(cid);
-                    });
-            if (full) { row.setEnabled(false); row.setAlpha(.5f); row.setOnClickListener(null); }
-            col.addView(row);
+            LinearLayout row = m.item(NoticasIcons.resolveCategoryIcon(c), 18f,
+                    c.optString("name", "Category"), cid.equals(currentCatId) ? p.accentText : p.foreground, true, true,
+                    () -> onPick.accept(cid));
+            if (full) {
+                row.setEnabled(false);
+                row.setAlpha(.5f);
+                row.setOnClickListener(null);
+            }
         }
-        holder[0] = showAnchored(anchor, scroll, 200, p, true, false, true);
+        m.show(anchor, 200, true, false, true);
     }
 
     /** Category `⋯` overflow menu anchored above `#category-bar-more` (Section 1.2c). */
@@ -505,46 +486,30 @@ final class PopoverMenus {
             long nowMs, Consumer<String> onSelectCategory, Runnable onManageCategories,
             int archivedCount, Runnable onArchived) {
         Context ctx = anchor.getContext();
-        LinearLayout root = new LinearLayout(ctx);
-        root.setOrientation(LinearLayout.VERTICAL);
-
-        final PopupWindow[] holder = new PopupWindow[1];
-        boolean hasHidden = hiddenCategories != null && !hiddenCategories.isEmpty();
-        LinearLayout header = new LinearLayout(ctx);
-        header.setOrientation(LinearLayout.VERTICAL);
-        header.setPadding(0, UiStyle.dp(ctx, 8), 0, hasHidden ? 0 : UiStyle.dp(ctx, 8));
-        header.addView(menuRow(ctx, p, fonts, "edit", 17f, "Manage categories",
-                p.foreground, true, false, false, v -> {
-                    if (holder[0] != null) holder[0].dismiss();
-                    onManageCategories.run();
-                }));
+        MenuBuilder m = MenuBuilder.fixed(ctx, p, fonts);
+        m.item("edit", 17f, "Manage categories", onManageCategories);
         // Archived categories are a tap away from the bar's More menu, as from the web's sidebar.
         if (archivedCount > 0) {
-            header.addView(menuRow(ctx, p, fonts, "archive", 17f, "Archived",
-                    p.foreground, true, false, false, v -> {
-                        if (holder[0] != null) holder[0].dismiss();
-                        onArchived.run();
-                    }));
+            m.item("archive", 17f, "Archived", onArchived);
         }
-        root.addView(header);
 
-        if (hasHidden) {
+        if (hiddenCategories != null && !hiddenCategories.isEmpty()) {
+            m.col.setPadding(0, UiStyle.dp(ctx, 8), 0, 0);
+            LinearLayout root = new LinearLayout(ctx);
+            root.setOrientation(LinearLayout.VERTICAL);
+            root.addView(m.col);
             root.addView(menuDivider(ctx, p));
             ScrollView scroll = new ScrollView(ctx);
             LinearLayout listCol = new LinearLayout(ctx);
             listCol.setOrientation(LinearLayout.VERTICAL);
             listCol.setPadding(0, 0, 0, UiStyle.dp(ctx, 8));
             scroll.addView(listCol);
-
             for (JSONObject c : hiddenCategories) {
                 String cid = c.optString("id");
                 String label = c.optString("name", "Category");
                 boolean overdue = ReminderFormatter.categoryHasOverdue(c, nowMs);
-                LinearLayout row = menuRow(ctx, p, fonts, NoticasIcons.resolveCategoryIcon(c), 18f,
-                        label, p.foreground, true, true, false, v -> {
-                            if (holder[0] != null) holder[0].dismiss();
-                            onSelectCategory.accept(cid);
-                        });
+                LinearLayout row = m.makeItem(NoticasIcons.resolveCategoryIcon(c), 18f,
+                        label, p.foreground, true, true, () -> onSelectCategory.accept(cid));
                 if (overdue) {
                     View dot = new View(ctx);
                     dot.setBackgroundColor(p.danger);
@@ -556,53 +521,32 @@ final class PopoverMenus {
             }
             root.addView(scroll, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            m.showContent(anchor, root, 180, true);
+            return;
         }
-
-        holder[0] = showAnchored(anchor, root, 180, p, true);
+        m.show(anchor, 180, true);
     }
 
     /** Add-image source popover menu (`.image-source-menu`, Section 1.2d): Take photo / Choose images. */
     static void showImageSourceMenu(
             View anchor, ThemePalette p, UiStyle.Fonts fonts,
             Runnable onTakePhoto, Runnable onChooseImages) {
-        Context ctx = anchor.getContext();
-        LinearLayout col = new LinearLayout(ctx);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
-
-        final PopupWindow[] holder = new PopupWindow[1];
-        col.addView(menuRow(ctx, p, fonts, "camera", 20f, "Take photo", p.foreground, true, false, false, v -> {
-            if (holder[0] != null) holder[0].dismiss();
-            onTakePhoto.run();
-        }));
-        col.addView(menuRow(ctx, p, fonts, "image", 20f, "Choose images", p.foreground, true, false, false, v -> {
-            if (holder[0] != null) holder[0].dismiss();
-            onChooseImages.run();
-        }));
+        MenuBuilder m = MenuBuilder.fixed(anchor.getContext(), p, fonts);
+        m.item("camera", 20f, "Take photo", onTakePhoto);
+        m.item("image", 20f, "Choose images", onChooseImages);
         // Opened while a task or note is typed, it keeps the keyboard up for the typing to go on.
-        holder[0] = showAnchored(anchor, col, 180, p, true, true);
+        m.show(anchor, 180, true, true, false);
     }
 
     /** A task's or a note's page menu: delete it (plus mark a note's due reminder done when {@code onReminderDone} is set). */
     static void showItemMenu(
             View anchor, boolean note, Runnable onReminderDone, ThemePalette p, UiStyle.Fonts fonts, Runnable onDelete) {
-        Context ctx = anchor.getContext();
-        LinearLayout col = new LinearLayout(ctx);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
-
-        final PopupWindow[] holder = new PopupWindow[1];
+        MenuBuilder m = MenuBuilder.fixed(anchor.getContext(), p, fonts);
         if (onReminderDone != null) {
-            col.addView(menuRow(ctx, p, fonts, "check", 20f, "Reminder done", p.foreground, true, false, false, v -> {
-                if (holder[0] != null) holder[0].dismiss();
-                onReminderDone.run();
-            }));
+            m.item("check", 20f, "Reminder done", onReminderDone);
         }
-        col.addView(menuRow(ctx, p, fonts, "trash", 20f, note ? "Delete note" : "Delete task", p.danger, true, false, false, v -> {
-            if (holder[0] != null) holder[0].dismiss();
-            onDelete.run();
-        }));
-        holder[0] = showAnchored(anchor, col, 190, p, true);
+        m.dangerItem("trash", 20f, note ? "Delete note" : "Delete task", true, onDelete);
+        m.show(anchor, 190, true);
     }
 
     /** Bottom destination list picker sheet (`dialog.list-picker`, Section 6.3): `"Add to"` or `"Move to"`. */

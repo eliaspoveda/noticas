@@ -68,10 +68,9 @@ final class ShareListDialog {
         this.sharedId = sharedId;
         this.owner = owner;
 
-        dialog = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
-        LinearLayout root = new LinearLayout(ctx);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(UiStyle.sharpBox(p.background, p.accent, dp(2)));
+        UiStyle.CompactDialog cd = new UiStyle.CompactDialog(ctx, p);
+        dialog = cd.dialog;
+        LinearLayout root = cd.root;
 
         title = new TextView(ctx);
         title.setTypeface(fonts.bold);
@@ -109,16 +108,7 @@ final class ShareListDialog {
         holder.addView(root, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         scroll.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        dialog.setContentView(holder);
-        Window w = dialog.getWindow();
-        if (w != null) {
-            int width = Math.min(ctx.getResources().getDisplayMetrics().widthPixels - dp(24), dp(350));
-            w.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
-            w.setBackgroundDrawable(new ColorDrawable(0));
-            w.setDimAmount(0.44f);
-            w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        }
-        UiStyle.dialogIn(dialog, root);
+        cd.prepare(holder, 350, 24, android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     }
 
     static void show(Context ctx, SharingDialogs.Host host, String listId, String listName, String sharedId, boolean owner, Runnable onLeave) {

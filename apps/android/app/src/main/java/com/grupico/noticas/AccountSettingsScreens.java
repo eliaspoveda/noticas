@@ -385,19 +385,13 @@ final class AccountSettingsScreens {
             et.setTextColor(p.foreground);
             et.setPadding(dp(12), 0, dp(12), 0);
             et.setBackground(UiStyle.sharpBox(0, p.fieldLine, dp(1)));
-            et.addTextChangedListener(new android.text.TextWatcher() {
-                @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
-                @Override public void onTextChanged(CharSequence c, int a, int b, int d) {}
-                @Override public void afterTextChanged(android.text.Editable e) { mark(et, false); }
-            });
+            UiStyle.clearInvalidOnEdit(et, p);
             controls.add(et);
             return et;
         }
 
         void mark(EditText et, boolean invalid) {
-            if (invalid == Boolean.TRUE.equals(et.getTag())) return;
-            et.setTag(invalid);
-            et.setBackground(UiStyle.sharpBox(0, invalid ? p.danger : p.fieldLine, dp(invalid ? 2 : 1)));
+            UiStyle.markFieldInvalid(et, p, invalid);
         }
 
         EditText field(int type, String kind, int top) {
@@ -427,27 +421,9 @@ final class AccountSettingsScreens {
                 last = row;
                 controls.add(action);
             }
-            FrameLayout box = new FrameLayout(ctx);
             EditText et = input(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-            et.setPadding(dp(12), 0, dp(48), 0);
-            box.addView(et, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(49)));
-            final boolean[] shown = {false};
-            NoticasIcons.IconView eye = new NoticasIcons.IconView(ctx, "eye", 20f, p.muted);
-            eye.setContentDescription("Show password");
-            eye.setOnClickListener(v -> {
-                shown[0] = !shown[0];
-                int sel = et.getSelectionEnd();
-                et.setInputType(InputType.TYPE_CLASS_TEXT | (shown[0]
-                        ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD : InputType.TYPE_TEXT_VARIATION_PASSWORD));
-                et.setTypeface(fonts.regular);
-                if (sel >= 0) et.setSelection(Math.min(sel, et.length()));
-                eye.setIcon(shown[0] ? "eye-off" : "eye");
-                eye.setContentDescription(shown[0] ? "Hide password" : "Show password");
-            });
-            FrameLayout.LayoutParams elp = new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END | Gravity.CENTER_VERTICAL);
-            elp.rightMargin = dp(2);
-            box.addView(eye, elp);
-            add(box, dp(49), labelGap);
+            UiStyle.PasswordBox pb = UiStyle.wrapPasswordWithEye(ctx, et, dp(49), p, fonts);
+            add(pb.view, dp(49), labelGap);
             checked.add(new Object[]{et, kind});
             if ("newPassword".equals(kind)) {
                 TextView h = text("", 12, p.muted, 1.5f);
@@ -462,22 +438,7 @@ final class AccountSettingsScreens {
             EditText confirm = password("Confirm password", "confirm", null, dp(8));
             TextView match = text("", 12, p.muted, 1.5f);
             add(match, ViewGroup.LayoutParams.WRAP_CONTENT, dp(8));
-            match.setVisibility(View.GONE);
-            android.text.TextWatcher w = new android.text.TextWatcher() {
-                @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
-                @Override public void onTextChanged(CharSequence c, int a, int b, int d) {}
-                @Override public void afterTextChanged(android.text.Editable e) {
-                    String typed = confirm.getText().toString(), first = pw.getText().toString();
-                    boolean matches = !typed.isEmpty() && typed.equals(first);
-                    boolean wrong = !matches && !typed.isEmpty()
-                            && typed.codePointCount(0, typed.length()) >= first.codePointCount(0, first.length());
-                    match.setText(matches ? "✓ The passwords match" : wrong ? "The passwords don’t match." : "");
-                    match.setTextColor(matches ? p.success : wrong ? p.danger : p.muted);
-                    match.setVisibility(matches || wrong ? View.VISIBLE : View.GONE);
-                }
-            };
-            pw.addTextChangedListener(w);
-            confirm.addTextChangedListener(w);
+            UiStyle.bindPasswordMatchHint(pw, confirm, match, p);
             return new EditText[]{pw, confirm};
         }
 
@@ -555,18 +516,7 @@ final class AccountSettingsScreens {
         }
 
         void submitOnDone(EditText et) {
-            et.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
-            et.setOnEditorActionListener((v, id, ev) -> {
-                // A hardware Enter comes as a key down and up: acting on the up keeps it from reaching the next page.
-                if (ev != null) {
-                    if (ev.getKeyCode() != android.view.KeyEvent.KEYCODE_ENTER) return false;
-                    if (ev.getAction() == android.view.KeyEvent.ACTION_UP) submit();
-                    return true;
-                }
-                if (id != android.view.inputmethod.EditorInfo.IME_ACTION_DONE) return false;
-                submit();
-                return true;
-            });
+            UiStyle.submitOnDone(et, this::submit);
         }
     }
 

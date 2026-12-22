@@ -488,10 +488,9 @@ final class TrashAndDataScreens {
     private static void showGoogleImportDialog(
             Context ctx, ThemePalette p, UiStyle.Fonts fonts, Dialog parentDlg,
             String title, String step1Prefix, String step1Suffix, String takeoutUrl, Runnable onChooseFile) {
-        Dialog importDlg = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
-        LinearLayout panel = new LinearLayout(ctx);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackground(UiStyle.sharpBox(p.background, p.accent, UiStyle.dp(ctx, 2)));
+        UiStyle.CompactDialog cd = new UiStyle.CompactDialog(ctx, p);
+        Dialog importDlg = cd.dialog;
+        LinearLayout panel = cd.root;
         panel.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16));
 
         TextView heading = new TextView(ctx);
@@ -548,8 +547,7 @@ final class TrashAndDataScreens {
         footer.addView(pick, plp);
         panel.addView(footer);
 
-        importDlg.setContentView(panel);
-        UiStyle.showCompactDialog(importDlg, ctx, p, 360);
+        cd.show(360, 24);
     }
 
     // ---- Storage (settings.js storagePageHTML): what takes the space, and the deletions that free it ----

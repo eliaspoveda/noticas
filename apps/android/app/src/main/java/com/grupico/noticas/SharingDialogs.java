@@ -320,10 +320,9 @@ final class SharingDialogs {
         ThemePalette p = host.palette();
         UiStyle.Fonts fonts = new UiStyle.Fonts(host.monoFont());
 
-        Dialog dlg = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
-        LinearLayout panel = new LinearLayout(ctx);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackground(UiStyle.sharpBox(p.background, p.accent, UiStyle.dp(ctx, 2)));
+        UiStyle.CompactDialog cd = new UiStyle.CompactDialog(ctx, p);
+        Dialog dlg = cd.dialog;
+        LinearLayout panel = cd.root;
         panel.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16));
 
         TextView titleTv = new TextView(ctx);
@@ -487,8 +486,7 @@ final class SharingDialogs {
             } catch (JSONException ignored) {}
         };
 
-        dlg.setContentView(panel);
-        UiStyle.showCompactDialog(dlg, ctx, p, 380);
+        cd.show(380, 24);
         load[0].run();
     }
 
@@ -580,10 +578,9 @@ final class SharingDialogs {
         UiStyle.Fonts fonts = new UiStyle.Fonts(host.monoFont());
         String myId = host.accountId();
 
-        Dialog dlg = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
-        LinearLayout panel = new LinearLayout(ctx);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackground(UiStyle.sharpBox(p.background, p.accent, UiStyle.dp(ctx, 2)));
+        UiStyle.CompactDialog cd = new UiStyle.CompactDialog(ctx, p);
+        Dialog dlg = cd.dialog;
+        LinearLayout panel = cd.root;
         panel.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16));
 
         TextView titleTv = new TextView(ctx);
@@ -869,8 +866,7 @@ final class SharingDialogs {
             step[0].run();
         });
 
-        dlg.setContentView(panel);
-        UiStyle.showCompactDialog(dlg, ctx, p, 390);
+        cd.show(390, 24);
     }
 
     private static RadioButton styledRadio(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String label) {

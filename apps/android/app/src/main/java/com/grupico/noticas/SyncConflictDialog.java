@@ -199,10 +199,9 @@ final class SyncConflictDialog {
         this.host = host;
         this.p = host.palette();
         this.fonts = new UiStyle.Fonts(host.monoFont());
-        dialog = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
-        LinearLayout root = new LinearLayout(ctx);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(UiStyle.sharpBox(p.background, p.accent, dp(2)));
+        UiStyle.CompactDialog cd = new UiStyle.CompactDialog(ctx, p);
+        dialog = cd.dialog;
+        LinearLayout root = cd.root;
         title = new TextView(ctx);
         title.setTypeface(fonts.bold);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
@@ -225,15 +224,8 @@ final class SyncConflictDialog {
         actions.setOrientation(LinearLayout.VERTICAL);
         actions.setPadding(dp(16), dp(12), dp(16), dp(12));
         root.addView(actions);
-        dialog.setContentView(root);
-        Window w = dialog.getWindow();
-        if (w != null) {
-            // A wide dialog: the screen less its margins.
-            w.setLayout(ctx.getResources().getDisplayMetrics().widthPixels - dp(24), ViewGroup.LayoutParams.WRAP_CONTENT);
-            w.setBackgroundDrawable(new ColorDrawable(0));
-            w.setDimAmount(0.44f);
-        }
-        UiStyle.dialogIn(dialog, root);
+        // A wide dialog: the screen less its margins.
+        cd.prepare(0, 24);
     }
 
     private void render(JSONObject c) {

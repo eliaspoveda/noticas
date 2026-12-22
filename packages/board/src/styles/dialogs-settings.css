@@ -145,19 +145,37 @@
   display:inline-flex; align-items:center; gap:var(--space-1-5); margin-inline-end:auto;
   border-color:var(--field-line); color:var(--ink); font-weight:600
 }
+/* Consolidated filled primary CTAs across download, landing, Android landing, auth, and full-screen category manager. */
+.download-actions .primary-button,
+.landing-actions .primary-button,
+.android-landing-actions .primary-button,
+.signin-auth .signin-form .primary-button,
 #category-manager:is([data-full-screen],.account-panel-dialog) .dialog-actions>.category-manager-add {
-  width:100%; justify-content:center; margin-inline-end:0;
-  border-color:var(--primary-fill); background:var(--primary-fill); color:var(--primary-ink); font-weight:700
+  border-color:var(--primary-fill); background:var(--primary-fill); color:var(--primary-ink)
+}
+.mouse-hover .download-actions .primary-button:hover,
+.mouse-hover .landing-actions .primary-button:enabled:hover,
+.mouse-hover .signin-auth .signin-form .primary-button:enabled:hover {
+  background:var(--primary-fill-pressed)
 }
 .mouse-hover #category-manager:is([data-full-screen],.account-panel-dialog) .dialog-actions>.category-manager-add:enabled:hover,
 #category-manager:is([data-full-screen],.account-panel-dialog) .dialog-actions>.category-manager-add:enabled:active {
   border-color:var(--primary-fill-pressed); background:var(--primary-fill-pressed); color:var(--primary-ink)
 }
+@media(forced-colors:active) {
+  .download-actions .primary-button,
+  .landing-actions .primary-button,
+  .android-landing-actions .primary-button,
+  .signin-auth .signin-form .primary-button,
+  #category-manager:is([data-full-screen],.account-panel-dialog) .dialog-actions>.category-manager-add {
+    border-color:ButtonText
+  }
+}
+#category-manager:is([data-full-screen],.account-panel-dialog) .dialog-actions>.category-manager-add {
+  width:100%; justify-content:center; margin-inline-end:0; font-weight:700
+}
 #category-manager:is([data-full-screen],.account-panel-dialog) .dialog-actions>.category-manager-add:focus-visible {
   outline:var(--focus-ring); outline-offset:3px
-}
-@media(forced-colors:active) {
-  #category-manager:is([data-full-screen],.account-panel-dialog) .dialog-actions>.category-manager-add { border-color:ButtonText }
 }
 #category-manager .category-manager-add svg { width:18px; height:18px }
 .danger-button { min-height:var(--control-md); padding:var(--space-2-5) var(--space-5); background:var(--danger); color:var(--danger-ink); border-radius:0; font-size:var(--text-md) }
@@ -624,8 +642,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   :root:not([data-platform="android"]) .board-add-list { display:inline-flex }
   /* The first list sits as far from the screen's edge as the lists sit apart, in line with the list tabs above. */
   .board { --board-side-padding:var(--board-gutter) }
-}
-@media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) {
   /* On wider screens, Android tablets included, Add is a compact labelled row under the name,
      as wide as the cards below it. */
   .list-head>.task-add-button {
@@ -641,6 +657,21 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   :root { --list-width:316px }
   :root[data-list-width="normal"] { --list-width:420px }
 }
+/* Phones add from one floating button at the bottom right, where the thumb rests, for the list on screen: a square plus.
+   Wider screens keep it in each list's header, where it's clear which list it adds to. */
+.add-task-fab { display:none }
+/* Phones switch categories from a bar of icons along the bottom, in reach of the thumb. The open category's name is
+   the screen's title above, beside Search and the account button, and More at the bar's end adds and manages them. */
+.category-bar { display:none }
+.category-icon-picker { display:grid; gap:var(--space-1-5) }
+.category-icon-label { color:var(--muted); font-size:var(--text-sm) }
+.category-icon-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(40px,1fr)); gap:var(--space-1) }
+.category-icon-option {
+  position:relative; display:grid; place-items:center; height:var(--control-md); padding:0; border:1px solid transparent; color:var(--muted)
+}
+.category-icon-option svg { width:20px; height:20px }
+.category-icon-option[aria-checked="true"] { border-color:var(--accent); background:var(--selected); color:var(--ink) }
+.category-icon-option:focus-visible { outline-offset:-2px }
 @media (width <= 720px), ((pointer:coarse) and (height <= 540px)) {
   .list-width-setting { display:none }
   .task-title>[data-action="task.menu"] { display:none }
@@ -759,11 +790,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   input:not([type="checkbox"],[type="radio"]),textarea { font-size:var(--text-lg) }
   .dialog-actions { margin-top:var(--space-5) }
   .board-empty { padding:calc(var(--topbar-height) + var(--space-5)) var(--space-5) calc(var(--category-bar-space,0px) + var(--space-5)) }
-}
-/* Phones add from one floating button at the bottom right, where the thumb rests, for the list on screen: a square plus.
-   Wider screens keep it in each list's header, where it's clear which list it adds to. */
-.add-task-fab { display:none }
-@media (width <= 720px), ((pointer:coarse) and (height <= 540px)) {
   body {
     --fab-height:56px;
     /* As far above the category bar as from the right edge. */
@@ -810,21 +836,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   /* Messages show above the button (and above any banner sitting over it). */
   body:has(.add-task-fab) :is(body > .toast-stack,#category-manager .toast-stack) { bottom:calc(var(--fab-bottom) + var(--fab-height) + 12px) }
   body:has(.add-task-fab):has(#board-notices>:not([hidden])) > .toast-stack { bottom:calc(var(--notice-bottom) + var(--notice-height,0px) + 12px) }
-}
-@media(forced-colors:active) { .add-task-fab { border:1px solid ButtonText } }
-.category-icon-picker { display:grid; gap:var(--space-1-5) }
-.category-icon-label { color:var(--muted); font-size:var(--text-sm) }
-.category-icon-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(40px,1fr)); gap:var(--space-1) }
-.category-icon-option {
-  position:relative; display:grid; place-items:center; height:var(--control-md); padding:0; border:1px solid transparent; color:var(--muted)
-}
-.category-icon-option svg { width:20px; height:20px }
-.category-icon-option[aria-checked="true"] { border-color:var(--accent); background:var(--selected); color:var(--ink) }
-.category-icon-option:focus-visible { outline-offset:-2px }
-/* Phones switch categories from a bar of icons along the bottom, in reach of the thumb. The open category's name is
-   the screen's title above, beside Search and the account button, and More at the bar's end adds and manages them. */
-.category-bar { display:none }
-@media (width <= 720px), ((pointer:coarse) and (height <= 540px)) {
   body {
     --category-bar-height:56px;
     --category-bar-space:0px
@@ -930,6 +941,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   body:has(.category-bar):not(:has(.add-task-fab)) #category-manager .toast-stack { bottom:calc(var(--category-bar-space) + 12px) }
 }
 @media(forced-colors:active) {
+  .add-task-fab { border:1px solid ButtonText }
   .category-bar-indicator { background:Highlight }
   .category-bar-tab[aria-current] { color:HighlightText }
 }

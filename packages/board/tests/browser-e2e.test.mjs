@@ -116,6 +116,7 @@ test('offline web bundle loads, adds/persists/completes a task, and opens Settin
       '--mute-audio',
       `--user-data-dir=${profileDir}`,
       '--remote-debugging-port=0',
+      '--window-size=1280,900',
       'about:blank',
     ], { stdio: ['ignore', 'ignore', 'pipe'], env: chromeEnv });
 
@@ -262,12 +263,14 @@ test('offline web bundle loads, adds/persists/completes a task, and opens Settin
       const from = document.querySelector(${JSON.stringify(fromSelector)});
       const to = document.querySelector(${JSON.stringify(toSelector)});
       if (!from || !to) return null;
-      const fr = from.getBoundingClientRect();
-      const tr = to.getBoundingClientRect();
-      return {
-        from: { x: fr.left + fr.width / 2, y: fr.top + fr.height / 2 },
-        to: { x: tr.left + tr.width / 2, y: tr.top + tr.height / 2 },
+      const visibleCenter = el => {
+        const r = el.getBoundingClientRect();
+        const body = el.closest('.list-body')?.getBoundingClientRect();
+        const top = body ? Math.max(r.top, body.top + 4) : r.top;
+        const bottom = body ? Math.min(r.bottom, body.bottom - 4) : r.bottom;
+        return { x: r.left + r.width / 2, y: (top + bottom) / 2 };
       };
+      return { from: visibleCenter(from), to: visibleCenter(to) };
     })()`);
     const ids = await evaluate(`(() => {
       const cards = [...document.querySelectorAll('[data-task]')];

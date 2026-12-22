@@ -563,7 +563,7 @@ pub fn combine_by_choice(
             .entity
             .get("id")
             .and_then(|v| v.as_str())
-            .map_or(true, |id| !live_ids.contains(id))
+            .is_none_or(|id| !live_ids.contains(id))
     });
     if !result
         .selected_id

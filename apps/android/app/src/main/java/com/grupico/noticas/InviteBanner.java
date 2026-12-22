@@ -396,21 +396,13 @@ final class InviteBanner extends LinearLayout {
     // ---- motion ----
 
     /** banner-enter from 12px above; an invite then pulses and chimes (share-invite-pulse with sounds.js shareInvite). */
-    private boolean transitioning;
-
-    boolean isTransitioning() {
-        return transitioning;
-    }
-
     private void enter(boolean offer) {
-        transitioning = true;
         animate().cancel();
         setVisibility(VISIBLE);
         setAlpha(0f);
         setTranslationY(-dp(12));
         animate().alpha(1f).translationY(0f).setDuration(ENTER_MS)
-                .setInterpolator(new PathInterpolator(0.2f, 0.8f, 0.2f, 1f))
-                .withEndAction(() -> transitioning = false).start();
+                .setInterpolator(new PathInterpolator(0.2f, 0.8f, 0.2f, 1f)).start();
         if (!offer) return;
         Sounds.play("shareInvite", ENTER_MS);
         if (pulse != null) pulse.cancel();
@@ -435,14 +427,12 @@ final class InviteBanner extends LinearLayout {
     }
 
     private void leave() {
-        transitioning = true;
         animate().cancel();
         if (pulse != null) pulse.cancel();
         pulseRing = pulseTint = 0;
         animate().alpha(0f).translationY(-dp(12)).setDuration(200)
                 .setInterpolator(new PathInterpolator(0.4f, 0f, 1f, 1f))
                 .withEndAction(() -> {
-                    transitioning = false;
                     setVisibility(GONE);
                     setAlpha(1f);
                     setTranslationY(0f);

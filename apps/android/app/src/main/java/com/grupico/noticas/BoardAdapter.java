@@ -71,8 +71,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         default void onReopenByDrag(String taskId, String listId, String afterTaskId, String parentId) {}
         void onRefreshSync();
         void loadImageAsync(String listSharedId, JSONObject imageRef, Consumer<byte[]> onLoaded);
-        default void onListScrolled(String listId, int scrollTop, int maxScroll, int dy) {}
-        default void onTaskDragStarted() {}
     }
 
     private static final Object PAYLOAD_LIST_UPDATE = new Object();
@@ -92,40 +90,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
     private final Set<SwipeRefreshLayout> activeRefreshers = new HashSet<>();
     private final Set<RecyclerView> activeListRecyclers = new HashSet<>();
     private final Set<PageHolder> activePages = new HashSet<>();
-    private int phoneChromeTopPx = 0;
-    private int phoneChromeBottomPx = 0;
     private final RecyclerView.RecycledViewPool sharedRowPool = new RecyclerView.RecycledViewPool();
     private final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
-    void setPhoneChromeInsets(int topPx, int bottomPx) {
-        if (topPx == phoneChromeTopPx && bottomPx == phoneChromeBottomPx) return;
-        phoneChromeTopPx = topPx;
-        phoneChromeBottomPx = bottomPx;
-        for (PageHolder h : activePages) {
-            if (h.page.isAttachedToWindow()) applyPageChromeInsets(h);
-        }
-    }
-
-    private void applyPageChromeInsets(PageHolder h) {
-        Context ctx = h.page.getContext();
-        if (tabletMode) {
-            h.page.setPadding(UiStyle.dp(ctx, 9), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 9), 0);
-            h.srl.setProgressViewOffset(false, 0, UiStyle.dp(ctx, 64));
-            h.rv.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 64));
-            return;
-        }
-        boolean renaming = h.boundListId != null && h.boundListId.equals(renamingListId);
-        if (renaming) {
-            h.page.setPadding(0, phoneChromeTopPx, 0, 0);
-            h.srl.setProgressViewOffset(false, 0, UiStyle.dp(ctx, 48));
-            h.rv.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 12), phoneChromeBottomPx + UiStyle.dp(ctx, 104));
-        } else {
-            h.page.setPadding(0, 0, 0, 0);
-            h.srl.setProgressViewOffset(false, phoneChromeTopPx, phoneChromeTopPx + UiStyle.dp(ctx, 48));
-            // 16dp top padding below list-tabs hairline, 12dp board gutter, 104dp bottom clearance above the add
-            // button (24dp + 56dp, then 24dp) plus the overlaid bottom category bar.
-            h.rv.setPadding(UiStyle.dp(ctx, 12), phoneChromeTopPx + UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), phoneChromeBottomPx + UiStyle.dp(ctx, 104));
-        }
-    }
 
     void clearImageCache() {
         ImageRepository.clearBitmaps();
@@ -378,30 +344,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         activeRefreshers.add(srl);
         PageHolder holder = new PageHolder(page, tabletHead, srl, rv, listAdapter);
         activePages.add(holder);
-        rv.addOnScrollListener(new RecyclerView.OnScrollListener() {
-            @Override
-            public void onScrolled(@NonNull RecyclerView view, int dx, int dy) {
-                if (tabletMode || dy == 0 || holder.boundListId == null) return;
-                int extent = view.computeVerticalScrollExtent();
-                int range = view.computeVerticalScrollRange();
-                int offset = view.computeVerticalScrollOffset();
-                listener.onListScrolled(holder.boundListId, offset, Math.max(0, range - extent), dy);
-            }
-        });
         return holder;
-    }
-
-    int[] getListScrollState(String listId) {
-        if (listId == null) return new int[] { 0, 0 };
-        for (PageHolder h : activePages) {
-            if (listId.equals(h.boundListId) && h.rv != null) {
-                int offset = h.rv.computeVerticalScrollOffset();
-                int extent = h.rv.computeVerticalScrollExtent();
-                int range = h.rv.computeVerticalScrollRange();
-                return new int[] { offset, Math.max(0, range - extent) };
-            }
-        }
-        return new int[] { 0, 0 };
     }
 
     boolean smoothScrollListToTop(String listId) {
@@ -462,22 +405,26 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             boolean unavailable = !list.optString("unavailable").isEmpty();
             bindTabletHeader(ctx, h.tabletHead, listId, listName, isShared, inSharedCategory, unavailable);
             UiStyle.applyExactText(h.tabletHead);
+            h.rv.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 64));
         } else if (listId.equals(renamingListId)) {
             h.tabletHead.setVisibility(View.VISIBLE);
             if (!inPlacePayload || renameField == null || !renameField.isAttachedToWindow()) {
                 bindRenameHead(ctx, h.tabletHead, listName);
                 UiStyle.applyExactText(h.tabletHead);
             }
+            h.rv.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 104));
         } else {
             h.tabletHead.setVisibility(View.GONE);
             if (h.tabletHead.getChildCount() > 0) h.tabletHead.removeAllViews();
+            // 16dp top padding below list-tabs hairline, 12dp board gutter, 104dp bottom clearance above the add
+            // button (24dp + 56dp, then 24dp)
+            h.rv.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 104));
         }
 
         if (h.boundListId != null && !h.boundListId.equals(listId) && pagesByList.get(h.boundListId) == h.listAdapter) {
             pagesByList.remove(h.boundListId);
         }
         h.boundListId = listId;
-        applyPageChromeInsets(h);
         h.listAdapter.recycler = h.rv;
         pagesByList.put(listId, h.listAdapter);
         h.listAdapter.bindList(list, use24Hour);
@@ -2180,7 +2127,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 public void onSelectedChanged(RecyclerView.ViewHolder viewHolder, int actionState) {
                     super.onSelectedChanged(viewHolder, actionState);
                     if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && viewHolder != null) {
-                        listener.onTaskDragStarted();
                         // The held row lifts like the web's drag ghost: a 2px accent outline at its own size, over the others.
                         View v = viewHolder.itemView;
                         if (hapticsEnabled) v.performHapticFeedback(UiStyle.haptic("pickup"));

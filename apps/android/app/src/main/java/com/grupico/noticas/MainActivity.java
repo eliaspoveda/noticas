@@ -1000,6 +1000,22 @@ public final class MainActivity extends Activity
                     super.calculateExtraLayoutSpace(state, extraLayoutSpace);
                 }
             }
+
+            @Override
+            public int scrollHorizontallyBy(int dx, RecyclerView.Recycler recycler, RecyclerView.State state) {
+                if (!isTabletMode() && snapAttached && snapHelper != null && snapHelper.hasActiveDrag() && dx != 0) {
+                    int count = getItemCount();
+                    if (dx > 0) {
+                        View maxView = findViewByPosition(snapHelper.dragMaxIndex(count));
+                        if (maxView != null) dx = Math.max(0, Math.min(dx, maxView.getLeft()));
+                    } else {
+                        View minView = findViewByPosition(snapHelper.dragMinIndex(count));
+                        if (minView != null) dx = Math.min(0, Math.max(dx, minView.getLeft()));
+                    }
+                    if (dx == 0) return 0;
+                }
+                return super.scrollHorizontallyBy(dx, recycler, state);
+            }
         };
         boardRecycler.setLayoutManager(boardLayoutManager);
         boardRecycler.setItemViewCacheSize(4);
@@ -1035,9 +1051,10 @@ public final class MainActivity extends Activity
                     listTabBar.stopScrolling();
                     snapHelper.startDrag(currentListIndex);
                 }
-                if (newState == RecyclerView.SCROLL_STATE_IDLE && !isTabletMode() && snapAttached) {
+                if (newState == RecyclerView.SCROLL_STATE_IDLE && rv.getScrollState() == RecyclerView.SCROLL_STATE_IDLE
+                        && !isTabletMode() && snapAttached) {
                     View snapped = snapHelper.findSnapView(boardLayoutManager);
-                    if (snapped != null) {
+                    if (snapped != null && snapped.getLeft() == 0) {
                         int pos = boardLayoutManager.getPosition(snapped);
                         if (pos >= 0 && pos < boardAdapter.getItemCount()) {
                             if (pos != currentListIndex && hapticsEnabled) {
@@ -1047,7 +1064,7 @@ public final class MainActivity extends Activity
                             saveActiveListForCurrentCategory();
                             listTabBar.setScrollPosition(pos, 0f);
                         }
-                        if (snapped.getLeft() == 0) snapHelper.clearDrag();
+                        snapHelper.clearDrag();
                     }
                 }
             }

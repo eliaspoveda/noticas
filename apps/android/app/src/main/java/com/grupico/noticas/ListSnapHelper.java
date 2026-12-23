@@ -73,6 +73,30 @@ final class ListSnapHelper extends PagerSnapHelper {
         boosted = false;
     }
 
+    boolean hasActiveDrag() {
+        return dragFrom != RecyclerView.NO_POSITION;
+    }
+
+    /** Furthest lower list index this swipe may drag to (clamped to one list from dragFrom, or caughtTarget). */
+    int dragMinIndex(int itemCount) {
+        if (dragFrom == RecyclerView.NO_POSITION || itemCount <= 0) return 0;
+        int min = Math.max(0, dragFrom - 1);
+        if (caughtTarget != RecyclerView.NO_POSITION && caughtTarget < dragFrom) {
+            min = Math.max(min, Math.min(itemCount - 1, caughtTarget));
+        }
+        return min;
+    }
+
+    /** Furthest upper list index this swipe may drag to (clamped to one list from dragFrom, or caughtTarget). */
+    int dragMaxIndex(int itemCount) {
+        if (dragFrom == RecyclerView.NO_POSITION || itemCount <= 0) return Math.max(0, itemCount - 1);
+        int max = Math.min(itemCount - 1, dragFrom + 1);
+        if (caughtTarget != RecyclerView.NO_POSITION && caughtTarget > dragFrom) {
+            max = Math.min(max, Math.max(0, caughtTarget));
+        }
+        return max;
+    }
+
     private int movedFrom(RecyclerView.LayoutManager lm, int from) {
         View v = lm.findViewByPosition(from);
         return v == null ? Integer.MIN_VALUE : -v.getLeft();

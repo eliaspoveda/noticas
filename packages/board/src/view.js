@@ -596,6 +596,7 @@ export function listHTML(list, expanded, emptyHint = '') {
     <div class="list-body">
       <div class="list-scrollbar-track">
         <input class="list-scrollbar" type="range" min="0" aria-orientation="vertical" aria-label="${t.scrollTasks}" hidden>
+        <span class="list-touch-scrollbar" aria-hidden="true"></span>
       </div>
       <div class="list-content">
         <div class="task-list">${activeCardsHTML(active, list.id, parents)}</div>

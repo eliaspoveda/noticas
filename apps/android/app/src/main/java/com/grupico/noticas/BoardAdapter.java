@@ -289,6 +289,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 listAdapter.fillCarryCards(c, view);
             }
         });
+        FadingScrollbarDecoration scrollbar = new FadingScrollbarDecoration(ctx);
+        rv.addItemDecoration(scrollbar);
+        rv.addOnScrollListener(scrollbar.scrollListener);
         activeListRecyclers.add(rv);
         liveLists.add(listAdapter);
         ItemTouchHelper dragHelper = listAdapter.createDragHelper();
@@ -3146,6 +3149,122 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 48));
                 root.addView(slot, slotLp);
             }
+        }
+    }
+
+    /** Thin theme-matched overlay scrollbar that fades in while scrolling and fades out after idle. */
+    private final class FadingScrollbarDecoration extends RecyclerView.ItemDecoration {
+        private static final long FADE_IN_MS = 120L;
+        private static final long HIDE_DELAY_MS = 600L;
+        private static final long FADE_OUT_MS = 250L;
+
+        private final float thumbW;
+        private final float insetEnd;
+        private final float padV;
+        private final float minThumbH;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF rect = new android.graphics.RectF();
+        private float alpha = 0f;
+        private float targetAlpha = 0f;
+        private android.animation.ValueAnimator fadeAnim;
+        private Runnable pendingHide;
+
+        final RecyclerView.OnScrollListener scrollListener = new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
+                if (dy != 0 && isScrollable(rv)) {
+                    fadeIn(rv);
+                    if (rv.getScrollState() == RecyclerView.SCROLL_STATE_IDLE) scheduleFadeOut(rv);
+                }
+            }
+
+            @Override
+            public void onScrollStateChanged(@NonNull RecyclerView rv, int newState) {
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING || newState == RecyclerView.SCROLL_STATE_SETTLING) {
+                    if (isScrollable(rv)) fadeIn(rv);
+                } else if (newState == RecyclerView.SCROLL_STATE_IDLE) {
+                    scheduleFadeOut(rv);
+                }
+            }
+        };
+
+        FadingScrollbarDecoration(Context ctx) {
+            thumbW = UiStyle.dp(ctx, 3);
+            insetEnd = UiStyle.dp(ctx, 3);
+            padV = UiStyle.dp(ctx, 4);
+            minThumbH = UiStyle.dp(ctx, 24);
+            paint.setStyle(Paint.Style.FILL);
+        }
+
+        private boolean isScrollable(RecyclerView rv) {
+            int extent = rv.computeVerticalScrollExtent();
+            return extent > 0 && rv.computeVerticalScrollRange() > extent;
+        }
+
+        private void cancelPendingHide(RecyclerView rv) {
+            if (pendingHide != null) {
+                rv.removeCallbacks(pendingHide);
+                pendingHide = null;
+            }
+        }
+
+        private void animateTo(RecyclerView rv, float target, long durationMs) {
+            targetAlpha = target;
+            if (fadeAnim != null) {
+                fadeAnim.cancel();
+                fadeAnim = null;
+            }
+            if (Math.abs(alpha - target) < 0.005f) {
+                alpha = target;
+                rv.invalidate();
+                return;
+            }
+            fadeAnim = android.animation.ValueAnimator.ofFloat(alpha, target);
+            fadeAnim.setDuration(durationMs);
+            fadeAnim.setInterpolator(new android.view.animation.DecelerateInterpolator());
+            fadeAnim.addUpdateListener(a -> {
+                alpha = (float) a.getAnimatedValue();
+                rv.invalidate();
+            });
+            fadeAnim.start();
+        }
+
+        private void fadeIn(RecyclerView rv) {
+            cancelPendingHide(rv);
+            if (targetAlpha < 1f) animateTo(rv, 1f, FADE_IN_MS);
+        }
+
+        private void scheduleFadeOut(RecyclerView rv) {
+            cancelPendingHide(rv);
+            if (alpha <= 0.005f) return;
+            pendingHide = () -> {
+                pendingHide = null;
+                animateTo(rv, 0f, FADE_OUT_MS);
+            };
+            rv.postDelayed(pendingHide, HIDE_DELAY_MS);
+        }
+
+        @Override
+        public void onDrawOver(@NonNull Canvas c, @NonNull RecyclerView rv, @NonNull RecyclerView.State state) {
+            if (alpha <= 0.005f) return;
+            int range = rv.computeVerticalScrollRange();
+            int extent = rv.computeVerticalScrollExtent();
+            if (extent <= 0 || range <= extent) return;
+            int offset = rv.computeVerticalScrollOffset();
+            float trackTop = padV;
+            float trackH = Math.max(0f, rv.getHeight() - 2f * padV);
+            if (trackH <= 0f) return;
+            float thumbH = Math.min(trackH, Math.max(minThumbH, trackH * (extent / (float) range)));
+            float fraction = Math.max(0f, Math.min(1f, offset / (float) (range - extent)));
+            float top = trackTop + (trackH - thumbH) * fraction;
+            float right = rv.getWidth() - insetEnd;
+            float left = right - thumbW;
+            int baseColor = androidx.core.graphics.ColorUtils.blendARGB(palette.background, palette.foreground, 0.32f);
+            paint.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(baseColor, Math.round(255 * alpha)));
+            rect.set(left, top, right, top + thumbH);
+            float radius = palette.surfaceStyle.radiusCheckDp > 0 ? thumbW / 2f : 0f;
+            if (radius > 0f) c.drawRoundRect(rect, radius, radius, paint);
+            else c.drawRect(rect, paint);
         }
     }
 

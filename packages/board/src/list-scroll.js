@@ -5,6 +5,10 @@ import { updateNoteClamps } from './note-clamp.js';
 
 // Firefox draws the board's own list scrollbar, styled through its range thumb.
 const hasListScrollbar = globalThis.CSS?.supports('selector(::-moz-range-thumb)');
+const touchScrollbarQuery = globalThis.matchMedia?.('(any-hover: none) and (pointer: coarse)');
+/** @type {WeakMap<HTMLElement, ReturnType<typeof setTimeout>>} */
+const touchScrollTimers = new WeakMap();
+const TOUCH_SCROLLBAR_HIDE_MS = 600;
 /** @type {WeakMap<HTMLElement, symbol>} */
 const completedToggleTokens = new WeakMap();
 /** @type {WeakMap<HTMLElement, string>} */
@@ -154,8 +158,36 @@ function applyListScroll({ list, control, scrollTop, limit }) {
   if (limit !== null) list.style.setProperty('--list-scroll-remaining', `${Math.max(0, limit - scrollTop)}px`);
 }
 
+/** @param {HTMLElement} body */
+function showTouchScrollbar(body) {
+  if (!touchScrollbarQuery?.matches) return;
+  const thumb = /** @type {HTMLElement | null} */ (body.querySelector('.list-touch-scrollbar'));
+  if (!thumb) return;
+  const { clientHeight, scrollHeight, scrollTop } = body;
+  const limit = scrollHeight - clientHeight;
+  if (clientHeight <= 0 || limit <= 0) {
+    body.classList.remove('is-scrolling');
+    return;
+  }
+  const padV = 4;
+  const trackH = Math.max(0, clientHeight - 2 * padV);
+  const thumbH = Math.min(trackH, Math.max(24, trackH * (clientHeight / scrollHeight)));
+  const fraction = Math.max(0, Math.min(1, scrollTop / limit));
+  const thumbTop = padV + (trackH - thumbH) * fraction;
+  thumb.style.setProperty('--touch-thumb-height', `${thumbH}px`);
+  thumb.style.setProperty('--touch-thumb-top', `${thumbTop}px`);
+  body.classList.add('is-scrolling');
+  const prev = touchScrollTimers.get(body);
+  if (prev !== undefined) clearTimeout(prev);
+  touchScrollTimers.set(body, setTimeout(() => {
+    touchScrollTimers.delete(body);
+    body.classList.remove('is-scrolling');
+  }, TOUCH_SCROLLBAR_HIDE_MS));
+}
+
 export function updateListScroll(body) {
   applyListScroll(measureListScroll(body));
+  showTouchScrollbar(body);
 }
 
 function updateListScrolls(bodies) {

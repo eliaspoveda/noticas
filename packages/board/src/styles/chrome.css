@@ -434,6 +434,7 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
 :where(body.has-task-drag-ghost) .list-body { overflow-anchor:none }
 .list-content { display:flow-root }
 .list-scrollbar-track { display:none }
+.list-touch-scrollbar { display:none }
 @supports selector(::-moz-range-thumb) {
   @media (any-hover:hover) and (forced-colors:none) {
     .list-body { scrollbar-width:none }
@@ -504,6 +505,22 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
   .list-body::-webkit-scrollbar-thumb:active,
   .task-move-menu>.menu-scroll::-webkit-scrollbar-thumb:active,
   .category-tabs::-webkit-scrollbar-thumb:active { background-color:var(--scroll-thumb-active) }
+}
+@media (any-hover:none) and (pointer:coarse) {
+  .list-body { scrollbar-width:none }
+  .list-body::-webkit-scrollbar { display:none }
+  .list-scrollbar-track {
+    display:block; position:sticky; inset-block-start:0; z-index:2; height:0; pointer-events:none
+  }
+  .list-touch-scrollbar {
+    display:block; position:absolute; inset-block-start:0; inset-inline-end:3px;
+    width:var(--scrollbar-thumb-size); height:var(--touch-thumb-height,0px);
+    background:var(--scroll-thumb); border-radius:min(var(--radius-check),calc(var(--scrollbar-thumb-size) / 2));
+    opacity:0; transform:translateY(var(--touch-thumb-top,0px));
+    transition:opacity 250ms ease-out; will-change:transform,opacity
+  }
+  .list-body.is-scrolling .list-touch-scrollbar { opacity:1; transition:opacity 120ms ease-out }
+  @media (prefers-reduced-motion:reduce) { .list-touch-scrollbar { transition:none } }
 }
 .list-title-drag {
   display:block; width:fit-content; max-width:100%; min-height:var(--control-md); padding:var(--space-1) 0;

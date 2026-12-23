@@ -259,7 +259,7 @@ final class CategoryBarView extends LinearLayout {
                 dot.setBackgroundColor(palette.danger);
                 FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 6));
                 dlp.gravity = Gravity.TOP | Gravity.START;
-                dlp.leftMargin = UiStyle.dp(ctx, 4);
+                dlp.setMarginStart(UiStyle.dp(ctx, 4));
                 dlp.topMargin = UiStyle.dp(ctx, 4);
                 pill.addView(dot, dlp);
             }

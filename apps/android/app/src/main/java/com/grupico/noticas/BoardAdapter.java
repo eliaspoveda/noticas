@@ -936,6 +936,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 }
                 private void drawCard(android.graphics.Canvas c, android.graphics.Rect area) {
                     float t = now[0];
+                    float cr = palette.surfaceStyle.radiusCardDp * density;
+                    android.graphics.RectF areaF = cr > 0f ? new android.graphics.RectF(area) : null;
                     c.save();
                     c.clipRect(area);
                     float g = (t - 244f) / 700f;
@@ -944,18 +946,25 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         float w = e < .12f ? e / .12f : 1f - (e - .12f) / .88f;
                         paint.setStyle(android.graphics.Paint.Style.FILL);
                         paint.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(accent, Math.round(255 * .07f * w)));
-                        c.drawRect(area, paint);
+                        if (areaF != null) c.drawRoundRect(areaF, cr, cr, paint);
+                        else c.drawRect(area, paint);
                         paint.setStyle(android.graphics.Paint.Style.STROKE);
                         paint.setStrokeWidth(density);
                         paint.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(accent, Math.round(255 * w)));
-                        c.drawRect(area.left + density / 2, area.top + density / 2, area.right - density / 2, area.bottom - density / 2, paint);
+                        if (areaF != null) {
+                            c.drawRoundRect(area.left + density / 2, area.top + density / 2,
+                                    area.right - density / 2, area.bottom - density / 2, cr, cr, paint);
+                        } else {
+                            c.drawRect(area.left + density / 2, area.top + density / 2,
+                                    area.right - density / 2, area.bottom - density / 2, paint);
+                        }
                     }
                     float sw = (t - 34f) / 480f;
                     if (sw >= 0f && sw <= 1f) {
                         // The band is three widths wide and slides from right to left across its background.
                         float width = area.width();
                         float pos = inOut.getInterpolation(sw);
-                        float bandCenter = area.left + width * (-.5f + 2f * pos) ;
+                        float bandCenter = area.left + width * (-.5f + 2f * pos);
                         float half = width * .3f;
                         int peak = androidx.core.graphics.ColorUtils.setAlphaComponent(accent, Math.round(255 * .32f));
                         android.graphics.LinearGradient lg = new android.graphics.LinearGradient(
@@ -963,7 +972,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                                 new int[]{0, peak, 0}, new float[]{0f, .5f, 1f}, android.graphics.Shader.TileMode.CLAMP);
                         paint.setStyle(android.graphics.Paint.Style.FILL);
                         paint.setShader(lg);
-                        c.drawRect(area, paint);
+                        if (areaF != null) c.drawRoundRect(areaF, cr, cr, paint);
+                        else c.drawRect(area, paint);
                         paint.setShader(null);
                     }
                     c.restore();
@@ -2889,7 +2899,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 det.setTag(UiStyle.PART_TEXT);
                 det.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
                 det.setLineSpacing(UiStyle.dp(ctx, 2), 1f);
-                det.setMaxLines(6);
+                det.setMaxLines(3);
                 det.setEllipsize(TextUtils.TruncateAt.END);
                 det.setPadding(0, UiStyle.dp(ctx, 2), 0, 0);
                 det.setVisibility(View.GONE);

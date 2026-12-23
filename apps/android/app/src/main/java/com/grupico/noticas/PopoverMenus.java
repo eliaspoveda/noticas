@@ -59,7 +59,8 @@ final class PopoverMenus {
         int edgeMargin = UiStyle.dp(ctx, 8);
         int gap = UiStyle.dp(ctx, 6);
 
-        content.setBackground(UiStyle.sharpBox(palette.background, palette.accent, UiStyle.dp(ctx, 2)));
+        content.setBackground(UiStyle.panelBox(ctx, palette));
+        content.setElevation(UiStyle.dp(ctx, palette.surfaceStyle.panelElevationDp));
         content.setMinimumWidth(UiStyle.dp(ctx, minWidthDp));
 
         int maxW = screenW - 2 * edgeMargin;
@@ -791,7 +792,7 @@ final class PopoverMenus {
                 super.onSelectedChanged(vh, state);
                 if (state == ItemTouchHelper.ACTION_STATE_DRAG && vh != null) {
                     if (haptics) vh.itemView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                    vh.itemView.setBackground(UiStyle.sharpBox(p.background, p.accent, UiStyle.dp(ctx, 2)));
+                    vh.itemView.setBackground(UiStyle.panelBox(ctx, p));
                 }
             }
 

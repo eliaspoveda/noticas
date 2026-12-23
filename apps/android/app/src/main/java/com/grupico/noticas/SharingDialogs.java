@@ -399,7 +399,7 @@ final class SharingDialogs {
 
                         LinearLayout row = new LinearLayout(ctx);
                         row.setOrientation(LinearLayout.VERTICAL);
-                        row.setBackground(UiStyle.sharpBox(p.card, p.line, UiStyle.dp(ctx, 1)));
+                        row.setBackground(UiStyle.controlBox(ctx, p, p.card, p.line, 1f));
                         row.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 10));
 
                         TextView nameTv = new TextView(ctx);
@@ -656,7 +656,7 @@ final class SharingDialogs {
 
             LinearLayout card = new LinearLayout(ctx);
             card.setOrientation(LinearLayout.VERTICAL);
-            card.setBackground(UiStyle.sharpBox(p.card, p.line, UiStyle.dp(ctx, 1)));
+            card.setBackground(UiStyle.surfaceBox(p.card, 0, p.line, UiStyle.dp(ctx, 1), UiStyle.dp(ctx, p.surfaceStyle.radiusCardDp)));
             card.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 10));
 
             TextView lTitle = new TextView(ctx);
@@ -976,11 +976,8 @@ final class SharingDialogs {
         btn.setText(label);
         btn.setAllCaps(false);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        btn.setTextColor(danger ? 0xFFffffff : (p.dark ? 0xFF0a0b0c : 0xFFffffff));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(0f);
-        bg.setColor(danger ? p.danger : p.accent);
-        btn.setBackground(bg);
+        btn.setTextColor(p.primaryInk);
+        btn.setBackground(UiStyle.controlBox(ctx, p, danger ? p.danger : p.primaryFill, 0, 0f));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = UiStyle.dp(ctx, 6);

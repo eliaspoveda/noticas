@@ -322,7 +322,7 @@ final class SyncConflictDialog {
             LinearLayout card = new LinearLayout(ctx);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setPadding(dp(10), dp(8), dp(10), dp(8));
-            card.setBackground(UiStyle.sharpBox(p.card, p.line, dp(1)));
+            card.setBackground(UiStyle.surfaceBox(p.card, 0, p.line, dp(1), UiStyle.dp(ctx, p.surfaceStyle.radiusCardDp)));
             TextView heading = text(card, sides[i][0], 12, p.foreground, 0);
             heading.setTypeface(fonts.bold);
             if (!sides[i][1].isEmpty()) {
@@ -359,7 +359,7 @@ final class SyncConflictDialog {
             pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             pill.setTextColor(p.foreground);
             pill.setPadding(dp(10), dp(6), dp(10), dp(6));
-            pill.setBackground(UiStyle.sharpBox(0, p.line, dp(1)));
+            pill.setBackground(UiStyle.surfaceBox(0, 0, p.line, dp(1), UiStyle.dp(ctx, p.surfaceStyle.radiusChipDp)));
             final boolean isDevice = "device".equals(b[1]);
             pill.setOnClickListener(v -> {
                 for (Choice ch : choices) {
@@ -482,7 +482,7 @@ final class SyncConflictDialog {
             LinearLayout box = new LinearLayout(ctx);
             box.setOrientation(LinearLayout.VERTICAL);
             box.setPadding(dp(8), dp(8), dp(8), dp(8));
-            box.setBackground(UiStyle.sharpBox(0, p.line, dp(1)));
+            box.setBackground(UiStyle.controlBox(ctx, p, 0, p.line, 1f));
             RadioButton rb = new RadioButton(ctx);
             rb.setText(sides[i][0]);
             rb.setTypeface(fonts.regular);
@@ -519,7 +519,7 @@ final class SyncConflictDialog {
             text.setTypeface(fonts.regular);
             text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             text.setTextColor(p.foreground);
-            text.setBackground(UiStyle.sharpBox(0, p.fieldLine, dp(1)));
+            text.setBackground(UiStyle.controlBox(ctx, p, 0, p.fieldLine, 1f));
             text.setPadding(dp(8), dp(8), dp(8), dp(8));
             text.setMinLines(3);
             text.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(10000)});
@@ -541,7 +541,7 @@ final class SyncConflictDialog {
                 int tint = androidx.core.graphics.ColorUtils.setAlphaComponent(p.accent, 22);
                 for (int i = 0; i < 2; i++) {
                     boolean checked = group.get(i).isChecked();
-                    boxes[i].setBackground(UiStyle.sharpBox(checked ? tint : 0, checked ? p.accentText : p.line, dp(1)));
+                    boxes[i].setBackground(UiStyle.controlBox(ctx, p, checked ? tint : 0, checked ? p.accentText : p.line, 1f));
                 }
                 if (choice.text != null) {
                     boolean writing = b == choice.combine;
@@ -585,7 +585,7 @@ final class SyncConflictDialog {
                 LinearLayout side = new LinearLayout(ctx);
                 side.setOrientation(LinearLayout.VERTICAL);
                 side.setPadding(dp(8), dp(8), dp(8), dp(8));
-                side.setBackground(UiStyle.sharpBox(0, p.line, dp(1)));
+                side.setBackground(UiStyle.controlBox(ctx, p, 0, p.line, 1f));
                 text(side, both[s][0], 13, p.foreground, 0);
                 TextView v = text(side, both[s][1], 13, p.muted, 4);
                 v.setMaxLines(8);

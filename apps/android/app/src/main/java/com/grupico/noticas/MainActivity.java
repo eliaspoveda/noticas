@@ -1815,7 +1815,8 @@ public final class MainActivity extends Activity
     }
 
     private void styleWarningNotice() {
-        android.graphics.drawable.Drawable base = UiStyle.sharpBox(palette.card, palette.selection, UiStyle.dp(this, 1));
+        android.graphics.drawable.Drawable base = UiStyle.surfaceBox(
+                palette.card, 0, palette.selection, UiStyle.dp(this, 1), UiStyle.dp(this, palette.surfaceStyle.radiusPanelDp));
         android.graphics.drawable.ColorDrawable bar = new android.graphics.drawable.ColorDrawable(palette.yellow);
         android.graphics.drawable.LayerDrawable bg = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{base, bar});
         bg.setLayerGravity(1, Gravity.START | Gravity.FILL_VERTICAL);
@@ -1834,7 +1835,7 @@ public final class MainActivity extends Activity
                     View btn = actionRow.getChildAt(k);
                     if (btn instanceof TextView) {
                         ((TextView) btn).setTextColor(palette.accentText);
-                        btn.setBackground(UiStyle.sharpBox(fill, palette.accentText, UiStyle.dp(this, 1)));
+                        btn.setBackground(UiStyle.controlBox(MainActivity.this, palette, fill, palette.accentText, 1f));
                     }
                 }
             }
@@ -1895,7 +1896,8 @@ public final class MainActivity extends Activity
         boolean entering = noticeBanner.getVisibility() != View.VISIBLE || !key.equals(noticeKey);
         noticeKey = key;
         noticeBanner.removeAllViews();
-        noticeBanner.setBackground(UiStyle.sharpBox(palette.card, palette.selection, UiStyle.dp(this, 1)));
+        noticeBanner.setBackground(UiStyle.surfaceBox(
+                palette.card, 0, palette.selection, UiStyle.dp(this, 1), UiStyle.dp(this, palette.surfaceStyle.radiusPanelDp)));
         noticeBanner.setPadding(UiStyle.dp(this, 16), 0, UiStyle.dp(this, 16), 0);
         // A titled banner's icon leads its title; what it means starts below the icon, at the banner's edge.
         if (icon != null && title == null) {
@@ -1954,7 +1956,7 @@ public final class MainActivity extends Activity
                 b.setTextColor(palette.foreground);
                 b.setGravity(Gravity.CENTER);
                 b.setPadding(UiStyle.dp(this, 14), 0, UiStyle.dp(this, 14), 0);
-                b.setBackground(UiStyle.sharpBox(0, (palette.foreground & 0x00FFFFFF) | 0x66000000, UiStyle.dp(this, 1)));
+                b.setBackground(UiStyle.controlBox(this, palette, 0, (palette.foreground & 0x00FFFFFF) | 0x66000000, 1f));
                 Runnable h = handlers[i];
                 b.setOnClickListener(v -> {
                     if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);

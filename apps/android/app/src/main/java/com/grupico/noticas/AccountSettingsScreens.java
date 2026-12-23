@@ -349,8 +349,8 @@ final class AccountSettingsScreens {
             submit.setGravity(Gravity.CENTER);
             submit.setPadding(dp(20), 0, dp(20), 0);
             submit.setTextColor(danger ? p.background : p.foreground);
-            submit.setBackground(danger ? UiStyle.sharpBox(p.danger, p.danger, dp(1))
-                    : UiStyle.sharpBox(p.accentTint, p.accent, dp(1)));
+            submit.setBackground(danger ? UiStyle.controlBox(ctx, p, p.danger, p.danger, 1f)
+                    : UiStyle.controlBox(ctx, p, p.accentTint, p.accent, 1f));
             submit.setForeground(pressedBackground(p));
             submit.setClickable(true);
             submit.setFocusable(true);
@@ -407,7 +407,7 @@ final class AccountSettingsScreens {
             et.setTypeface(fonts.regular);
             et.setTextColor(p.foreground);
             et.setPadding(dp(12), 0, dp(12), 0);
-            et.setBackground(UiStyle.sharpBox(0, p.fieldLine, dp(1)));
+            et.setBackground(UiStyle.controlBox(ctx, p, 0, p.fieldLine, 1f));
             UiStyle.clearInvalidOnEdit(et, p);
             controls.add(et);
             return et;
@@ -981,7 +981,7 @@ final class AccountSettingsScreens {
                 ask.setGravity(Gravity.CENTER);
                 ask.setPadding(f.dp(20), f.dp(8), f.dp(20), f.dp(8));
                 ask.setMinHeight(f.dp(44));
-                ask.setBackground(UiStyle.sharpBox(0, f.p.line, Math.max(1, f.dp(.625f))));
+                ask.setBackground(UiStyle.controlBox(ctx, f.p, 0, f.p.line, .625f));
                 ask.setForeground(pressedBackground(f.p));
                 ask.setClickable(true);
                 ask.setFocusable(true);
@@ -1036,7 +1036,7 @@ final class AccountSettingsScreens {
         // .recovery-saved: a success card in place of the intro once a code is set up.
         LinearLayout saved = new LinearLayout(ctx);
         saved.setPadding(f.dp(16), f.dp(14), f.dp(16), f.dp(14));
-        saved.setBackground(UiStyle.sharpBox(p.successFill, (p.success & 0x00FFFFFF) | 0x59000000, f.dp(1)));
+        saved.setBackground(UiStyle.controlBox(ctx, p, p.successFill, (p.success & 0x00FFFFFF) | 0x59000000, 1f));
         NoticasIcons.IconView mark = new NoticasIcons.IconView(ctx, "check", 20f, p.background);
         mark.setBackgroundColor(p.success);
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(f.dp(36), f.dp(36));
@@ -1066,7 +1066,7 @@ final class AccountSettingsScreens {
         generate.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         generate.setTextColor(p.muted);
         generate.setGravity(Gravity.CENTER);
-        generate.setBackground(UiStyle.sharpBox(0, p.line, f.dp(1)));
+        generate.setBackground(UiStyle.controlBox(ctx, p, 0, p.line, 1f));
         generate.setForeground(pressedBackground(p));
         generate.setEnabled(false);
         generate.setAlpha(.4f);
@@ -1092,7 +1092,7 @@ final class AccountSettingsScreens {
         code.setTypeface(f.fonts.regular);
         code.setTextColor(p.foreground);
         code.setPadding(f.dp(12), 0, f.dp(12), 0);
-        code.setBackground(UiStyle.sharpBox(0, p.fieldLine, f.dp(1)));
+        code.setBackground(UiStyle.controlBox(ctx, p, 0, p.fieldLine, 1f));
         codeRow.addView(code, new LinearLayout.LayoutParams(0, f.dp(50), 1f));
         TextView copyCode = new TextView(ctx);
         copyCode.setText("Copy code");
@@ -1220,7 +1220,6 @@ final class AccountSettingsScreens {
                 saved.setAlpha(0f);
                 saved.setTranslationY(f.dp(8));
                 saved.animate().alpha(1f).translationY(0).setDuration(320).setInterpolator(EASE).start();
-                Sounds.play("confirm");
             });
         });
         return f.build();

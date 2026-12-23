@@ -462,3 +462,151 @@ test('pressElement dips down quickly, snaps back past rest, and skips animation 
     globalThis.matchMedia = previousMatchMedia;
   }
 });
+
+test('category switch fade on web and Android shares two-phase timing, curves, FAB exit, and reduced-motion guards', async () => {
+  const previousMatchMedia = globalThis.matchMedia;
+  globalThis.matchMedia = () => ({ matches: false });
+  try {
+    const { easeExit } = await import('../src/motion.js');
+    const { categoryFadeOutDuration, categoryFadeInDuration, categoryFadeOutTiming, categoryFadeInTiming } = await import('../src/board-motion.js');
+    const androidFade = readFileSync(new URL('../../../apps/android/app/src/main/java/com/grupico/noticas/CategoryFade.java', import.meta.url), 'utf8');
+    const outMatch = androidFade.match(/static final long OUT_MS = (\d+)L;/);
+    const inMatch = androidFade.match(/static final long IN_MS = (\d+)L;/);
+    assert.ok(outMatch && inMatch, 'Android CategoryFade OUT_MS and IN_MS constants should exist');
+    const androidOut = Number(outMatch[1]);
+    const androidIn = Number(inMatch[1]);
+
+    assert.equal(categoryFadeOutDuration, androidOut);
+    assert.equal(categoryFadeInDuration, androidIn);
+    assert.deepEqual(categoryFadeOutTiming, { duration: androidOut, easing: easeExit, fill: 'forwards' });
+    assert.deepEqual(categoryFadeInTiming, { delay: androidOut, duration: androidIn, easing: ease, fill: 'backwards' });
+    assert.match(androidFade, /ValueAnimator\.areAnimatorsEnabled\(\)/);
+    assert.match(androidFade, /UiStyle\.EASE_EXIT/);
+    assert.match(androidFade, /UiStyle\.EASE\)/);
+
+    const chromeCss = readFileSync(new URL('../src/styles/chrome.css', import.meta.url), 'utf8');
+    const dialogsCss = readFileSync(new URL('../src/styles/dialogs.css', import.meta.url), 'utf8');
+    assert.match(chromeCss, /\.board-outgoing\.category-fade-outgoing,\.list-tabs-outgoing\.category-fade-outgoing/);
+    assert.match(chromeCss, /\.category-navigation\.category-title-outgoing/);
+    assert.match(chromeCss, /\.add-task-fab\.fab-outgoing/);
+    assert.match(dialogsCss, /\.board-outgoing\[data-has-fab\]/);
+    assert.match(dialogsCss, /\.board-outgoing,\.list-tabs-outgoing,\.list-nav-outgoing,\.category-title-outgoing,\.fab-outgoing\s*\{\s*display:none\s*\}/);
+  } finally {
+    globalThis.matchMedia = previousMatchMedia;
+  }
+});
+
+test('createCategoryFade fades outgoing copies out, fades incoming elements in, handles empty-category FAB exit, and settles cleanly', async () => {
+  const previousMatchMedia = globalThis.matchMedia;
+  const previousGetComputedStyle = globalThis.getComputedStyle;
+  globalThis.matchMedia = () => ({ matches: false });
+  const styles = new WeakMap();
+  globalThis.getComputedStyle = el => styles.get(el) ?? { opacity: '1', paddingBlockEnd: '0px', getPropertyValue: () => '' };
+  try {
+    const { categoryFadeOutTiming, categoryFadeInTiming } = await import('../src/board-motion.js');
+    const { createCategoryFade } = await import('../src/category-fade.js');
+
+    const makeEl = ({ id = '', rect = { left: 0, top: 0, width: 100, height: 40 }, opacity = 1, hidden = false, parent = null } = {}) => {
+      const classes = new Set();
+      const animations = [];
+      let removed = false;
+      const el = {
+        id,
+        hidden,
+        dataset: {},
+        style: { setProperty() {} },
+        classList: { add: name => classes.add(name), contains: name => classes.has(name) },
+        getBoundingClientRect: () => rect,
+        getAttribute: () => null,
+        removeAttribute: name => { if (name === 'id') el.id = ''; },
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        closest: sel => (sel === '.list-navigation' ? parent : null),
+        cloneNode: () => makeEl({ id, rect, opacity, hidden }),
+        append: () => {},
+        remove: () => { removed = true; },
+        get removed() { return removed; },
+        get classes() { return classes; },
+        get animations() { return animations; },
+        animate(keyframes, timing) {
+          let resolveFinished;
+          const finished = new Promise(resolve => { resolveFinished = resolve; });
+          const anim = {
+            keyframes,
+            timing,
+            cancelled: false,
+            finished,
+            cancel() { anim.cancelled = true; resolveFinished(); },
+            finish() { resolveFinished(); },
+          };
+          animations.push(anim);
+          return anim;
+        },
+      };
+      styles.set(el, { opacity: String(opacity), paddingBlockEnd: '12px', getPropertyValue: () => '0px' });
+      return el;
+    };
+
+    const oldNav = makeEl({ rect: { left: 0, top: 52, width: 390, height: 44 } });
+    const oldTabs = makeEl({ rect: { left: 0, top: 52, width: 390, height: 44 }, parent: oldNav });
+    const oldFab = makeEl({ id: 'old-fab', rect: { left: 310, top: 720, width: 56, height: 56 } });
+    const oldBoard = makeEl({ id: 'board', rect: { left: 0, top: 96, width: 390, height: 680 } });
+    const panel = {
+      querySelector: sel => (sel === ':scope > .add-task-fab' ? oldFab : null),
+    };
+    styles.set(panel, { getPropertyValue: () => '0px' });
+    const heading = makeEl({ id: 'category-heading', rect: { left: 12, top: 4, width: 80, height: 44 } });
+    const trigger = makeEl({ rect: { left: 12, top: 4, width: 80, height: 44 } });
+    const nav = {
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 390, height: 52 }),
+      querySelector: sel => (sel === '.category-title-trigger' ? trigger : null),
+    };
+
+    const placed = [];
+    const doc = {
+      documentElement: { classList: { contains: () => false } },
+      createElement: () => makeEl({ rect: { left: 0, top: 0, width: 390, height: 52 } }),
+      querySelector: sel => ({
+        '#category-panel': panel,
+        '.category-navigation': nav,
+        '#category-heading': heading,
+        '#category-menu': null,
+        '#category-share': null,
+      }[sel] ?? null),
+      querySelectorAll: sel => (sel === '#category-share,#category-heading,#category-menu' ? [heading] : []),
+    };
+    const app = { querySelector: () => null };
+    const fade = createCategoryFade({
+      app,
+      reducedMotion: () => false,
+      placeOutgoingBoard: (el, bounds) => placed.push({ kind: 'board', el, bounds }),
+      placeOutgoingSurface: (el, bounds, className) => placed.push({ kind: className, el, bounds }),
+      doc,
+    });
+
+    // Switching from a category with lists to an empty category fades out board, full list-navigation, title, and FAB.
+    const captured = fade.capture({
+      outgoing: oldBoard, boardScroll: 0, listScroll: new Map(),
+      previousListTabs: oldTabs, listTabsScroll: 0, nextHasLists: false,
+    });
+    const newBoard = makeEl({ id: 'board', rect: { left: 0, top: 52, width: 390, height: 724 } });
+    fade.play(captured, { board: newBoard, listTabs: null });
+
+    assert.deepEqual(placed.map(p => p.kind), ['board', 'list-nav-outgoing', 'category-title-outgoing', 'fab-outgoing']);
+    assert.equal(oldBoard.dataset.hasFab, '');
+    assert.deepEqual(oldBoard.animations[0].timing, categoryFadeOutTiming);
+    assert.deepEqual(oldNav.animations[0].timing, categoryFadeOutTiming);
+    assert.deepEqual(newBoard.animations[0].timing, categoryFadeInTiming);
+    assert.deepEqual(heading.animations[0].timing, categoryFadeInTiming);
+
+    // Settling cancels all active animations and removes outgoing copies immediately.
+    fade.settle();
+    assert.equal(oldBoard.removed, true);
+    assert.equal(oldNav.removed, true);
+    assert.equal(newBoard.animations[0].cancelled, true);
+    assert.equal(heading.animations[0].cancelled, true);
+  } finally {
+    globalThis.matchMedia = previousMatchMedia;
+    globalThis.getComputedStyle = previousGetComputedStyle;
+  }
+});

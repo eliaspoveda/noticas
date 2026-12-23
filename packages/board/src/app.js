@@ -2,7 +2,7 @@ import {
   transition, completedTasks, groupTasks, isSortedList, sortOrderOf, sortedTaskGroups, taskChildren, previewTaskGroupMove, uid, load, save, STORAGE_CONFLICT, STORAGE_KEY, createSync, createRealtimeWake,
   CATEGORY_NAME_LIMIT, LIST_NAME_LIMIT, WorkspaceLimitError, hasListTitleText, importGoogleKeep, importGoogleTasks, isNote, itemCounts, itemName, listTabLabel, prepareGoogleKeepImages,
   createImageFiles, hasImages, IMAGE_NEARLY_FULL_BYTES, IMAGE_QUOTA_BYTES, MAX_IMAGE_FILES, MAX_IMAGES_PER_ITEM, workspaceFill, workspaceSpace, WORKSPACE_NEARLY_FULL,
-  archivedCategories, archivedLists, isArchivedCategory, isArchivedList, shownCategories,
+  archivedCategories, archivedLists, isArchivedCategory, isArchivedList, shownCategories, shownLists,
   createSharedLists, deviceKey, isSharedList, isSharedCategory, inSharedCategory, restoredWorkspace, sharedListsForBackup, withBackupSharedLists, isReminderDate, isReminderTime, nextReminder,
 } from './core.js';
 import { createSharingController } from './sharing-controller.js';
@@ -50,6 +50,7 @@ import {
   animateTaskRows, captureListTabs, listFadeDuration,
   listSlideTiming, reduce, slideListTabs, taskDeleteAfterPage, taskDeleteFade, taskDeleteGap, taskDeleteSlide, taskMoveTiming,
 } from './board-motion.js';
+import { createCategoryFade } from './category-fade.js';
 import { captureConvertingCard, conversionTiming, morphConvertedCard } from './conversion-motion.js';
 import { workspaceChanges } from './sync-changes.js';
 import { animateSyncChanges, captureSyncLayout } from './sync-motion.js';
@@ -2636,38 +2637,12 @@ function renderableLists(listIds) {
 // `listIds` names the lists a change touched. When they are all on the open board, only those
 // lists are replaced: the browser then lays out just them instead of every card, and the
 // navigation, drag and highlight handlers attached to the board stay in place.
-// The new category's lists come in from the side of the tab that was chosen, so the switch reads as a move along the
-// tabs. Phones only fade them: there a sideways move means going to the next list. The lists are usable at once, and
-// the next switch replaces them, animation and all. Moving the board as a whole leaves its scroll snap points alone.
-// On phones the category's name is the title above, with the people icon after it when shared. They fade with the
-// lists, so the header and content change as one and the pulse on the bar's new tab is the only movement.
-function animateCategorySwitch(previousId, nextId, board, listTabs) {
-  if (reduce.matches || !board || !previousId || previousId === nextId) return;
-  const ids = shownCategories(state).map(category => category.id);
-  const direction = Math.sign(ids.indexOf(nextId) - ids.indexOf(previousId)) || 1;
-  const slide = !isAndroid && !narrow.matches;
-  const timing = { duration: 180, easing: ease };
-  const motion = slide
-    ? { opacity: [.4, 1], transform: [`translateX(${direction * 14}px)`, 'none'] }
-    : { opacity: [.4, 1] };
-  board.animate(slide
-    ? { opacity: [.4, 1], translate: [`${direction * 14}px 0`, '0 0'] }
-    : { opacity: [.4, 1] }, timing);
-  listTabs?.animate({ opacity: [.4, 1] }, timing);
-  const rootClasses = document.documentElement.classList;
-  for (const part of document.querySelectorAll('#category-share,#category-heading,#category-menu')) {
-    if (part.id === 'category-menu' && rootClasses.contains('menus-on-hover') && part.getAttribute('aria-expanded') !== 'true') {
-      const nav = part.closest('.category-navigation');
-      const shown = (rootClasses.contains('mouse-hover') && nav?.matches(':hover'))
-        || (!rootClasses.contains('pointer-focus') && nav?.matches(':focus-within'));
-      if (!shown) {
-        if (slide) part.animate({ transform: motion.transform }, timing);
-        continue;
-      }
-    }
-    part.animate(motion, timing);
-  }
-}
+const categoryFade = createCategoryFade({
+  app,
+  reducedMotion: () => reduce.matches,
+  placeOutgoingBoard,
+  placeOutgoingSurface,
+});
 
 function renderApp(focus = null, { addingList = false, switchingCategory = false, nextListId, listIds } = {}) {
   if (taskSearch.closing() || searchScreen.open || switchingCategory) taskSearch.close(false, { animate: false });
@@ -2701,6 +2676,13 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   const previousList = previousListTabs?.querySelector('[aria-current]')?.dataset.id;
   closeMenu(false);
   const cat = current();
+  const canFadeCategory = switchingCategory && !reduce.matches && Boolean(previousCategory)
+    && Boolean(cat) && previousCategory !== cat.id && !loadingStatus();
+  const categoryFadeOut = canFadeCategory ? categoryFade.capture({
+    outgoing, boardScroll, listScroll, previousListTabs, listTabsScroll,
+    nextHasLists: shownLists(cat, openArchivedListId).length > 0,
+  }) : null;
+  if (!canFadeCategory) categoryFade.settle();
   if (cat) applyCategoryListWidth(cat.id);
   settleTaskStatus?.();
   // An archived category has a place in the bar and the sidebar only while it is open, so opening or leaving one
@@ -2754,6 +2736,9 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
       return true;
     },
   });
+  if (switchingCategory && !keepNavigation && !partialLists && previousCategory && previousCategory !== cat?.id) {
+    categoryBar?.pulseSelected();
+  }
   if (!partialLists) {
     boardNavigation = !isAndroid && board
       ? attachBoardNavigation(board, () => reduce.matches, canUseBoardArrowKeys) : null;
@@ -2778,7 +2763,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
     if (nextTab) listNavigation.show(nextTab);
     else restoreActiveList(cat.id, sameCategory ? previousList : null, { preserveScroll: addingList });
   }
-  if (keepNavigation) animateCategorySwitch(previousCategory, cat.id, board, listTabs);
+  if (categoryFadeOut) categoryFade.play(categoryFadeOut, { board, listTabs });
   markOverdueReminders();
   refreshStatus();
   paintSelection();
@@ -6340,6 +6325,7 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('resize', () => {
   cancelDialogMotion();
   settleBoardExit?.();
+  categoryFade.settle();
   boardNavigation?.cancel();
   listNavigation?.cancel();
   dragController?.cancel();

@@ -50,7 +50,8 @@ final class UiStyle {
 
     // Shared motion curves matching packages/board/src/motion.js and tokens-themes.css.
     static final Interpolator EASE = new PathInterpolator(.2f, .8f, .2f, 1f);
-    static final Interpolator SHEET_EXIT = new PathInterpolator(.4f, 0f, 1f, 1f);
+    static final Interpolator EASE_EXIT = new PathInterpolator(.4f, 0f, 1f, 1f);
+    static final Interpolator SHEET_EXIT = EASE_EXIT;
     static final Interpolator EASE_MOVE = new PathInterpolator(.4f, 0f, .2f, 1f);
 
     static final class Fonts {

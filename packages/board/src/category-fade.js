@@ -1,0 +1,185 @@
+// Switching categories fades the old content out quickly (easeExit), then settles the new content in (ease), matching
+// Android's CategoryFade. Outgoing copies fade in place while the new content waits at opacity 0, so header, list tabs,
+// lists and the mobile FAB change as one without sliding. When both categories have lists, the tab hairline stays put.
+import { categoryFadeInTiming, categoryFadeOutTiming } from './board-motion.js';
+
+function stripElementIds(element) {
+  element.removeAttribute('id');
+  element.querySelectorAll?.('[id]').forEach(child => child.removeAttribute('id'));
+}
+
+function visibleBox(element, minSize = 0) {
+  if (!element || element.hidden) return null;
+  const bounds = element.getBoundingClientRect();
+  if (bounds.width <= minSize || bounds.height <= minSize) return null;
+  const opacity = Number(getComputedStyle(element).opacity);
+  return opacity > 0 ? { bounds, opacity } : null;
+}
+
+function isCategoryMenuShown(part, doc = document) {
+  const rootClasses = doc.documentElement.classList;
+  if (!rootClasses.contains('menus-on-hover') || part.getAttribute('aria-expanded') === 'true') return true;
+  const nav = part.closest('.category-navigation');
+  return (rootClasses.contains('mouse-hover') && Boolean(nav?.matches(':hover')))
+    || (!rootClasses.contains('pointer-focus') && Boolean(nav?.matches(':focus-within')));
+}
+
+export function createCategoryFade({
+  app,
+  reducedMotion,
+  placeOutgoingBoard,
+  placeOutgoingSurface,
+  doc = document,
+}) {
+  const leaving = new Set();
+  const arriving = new Set();
+
+  function cancelArriving() {
+    for (const animation of arriving) animation.cancel();
+    arriving.clear();
+  }
+
+  function settle() {
+    cancelArriving();
+    for (const entry of leaving) {
+      entry.animation.cancel();
+      entry.element.remove();
+    }
+    leaving.clear();
+  }
+
+  function capture({ outgoing, boardScroll, listScroll, previousListTabs, listTabsScroll, nextHasLists }) {
+    const panel = doc.querySelector('#category-panel');
+    const boardBox = visibleBox(outgoing);
+    const board = boardBox ? {
+      element: outgoing,
+      bounds: boardBox.bounds,
+      opacity: boardBox.opacity,
+      scrollLeft: boardScroll,
+      listScroll,
+      paddingBlockEnd: getComputedStyle(outgoing).paddingBlockEnd,
+      hasFab: Boolean(panel?.querySelector(':scope > .add-task-fab')),
+      safeAreaBottom: panel ? getComputedStyle(panel).getPropertyValue('--safe-area-bottom') : '',
+    } : null;
+
+    const prevNav = previousListTabs?.closest('.list-navigation') ?? null;
+    const prevNavBounds = prevNav?.getBoundingClientRect();
+    const prevHasLists = Boolean(prevNav && prevNavBounds && prevNavBounds.width > 0 && prevNavBounds.height > 0);
+    let tabs = null;
+    if (prevHasLists) {
+      const isFullNav = !nextHasLists;
+      const source = isFullNav ? prevNav : previousListTabs;
+      const box = visibleBox(source);
+      if (box) tabs = { element: source, bounds: box.bounds, opacity: box.opacity, scrollLeft: listTabsScroll, isFullNav };
+    }
+
+    let title = null;
+    const nav = doc.querySelector('.category-navigation');
+    const navBounds = nav?.getBoundingClientRect();
+    const trigger = nav?.querySelector('.category-title-trigger');
+    const headingBox = visibleBox(doc.querySelector('#category-heading'), 1);
+    if (nav && navBounds && navBounds.width > 0 && navBounds.height > 0 && trigger && headingBox) {
+      const wrapper = doc.createElement('div');
+      wrapper.className = 'category-navigation';
+      const triggerClone = trigger.cloneNode(true);
+      stripElementIds(triggerClone);
+      triggerClone.style.width = `${trigger.getBoundingClientRect().width}px`;
+      const menuBtn = doc.querySelector('#category-menu');
+      const menuVisible = Boolean(visibleBox(menuBtn, 1) && isCategoryMenuShown(menuBtn, doc));
+      if (!menuVisible) triggerClone.querySelector('.category-menu-button')?.remove();
+      wrapper.append(triggerClone);
+      const shareBtn = doc.querySelector('#category-share');
+      if (visibleBox(shareBtn)) {
+        const shareClone = shareBtn.cloneNode(true);
+        stripElementIds(shareClone);
+        wrapper.append(shareClone);
+      }
+      title = { element: wrapper, bounds: navBounds, opacity: headingBox.opacity };
+    }
+
+    let fab = null;
+    if (prevHasLists && !nextHasLists) {
+      const prevFab = panel?.querySelector(':scope > .add-task-fab');
+      const fabBox = visibleBox(prevFab);
+      if (fabBox) {
+        const fabClone = prevFab.cloneNode(true);
+        stripElementIds(fabClone);
+        fab = { element: fabClone, bounds: fabBox.bounds, opacity: fabBox.opacity };
+      }
+    }
+
+    // Cancel any still-running fade-in from a quick previous switch; already-leaving copies finish fading out on their own.
+    cancelArriving();
+    return { board, tabs, title, fab, prevHasLists, nextHasLists };
+  }
+
+  function play(captured, { board, listTabs }) {
+    if (!captured || reducedMotion()) return;
+    const startOutgoing = (element, opacity) => {
+      const animation = element.animate([{ opacity }, { opacity: 0 }], categoryFadeOutTiming);
+      const entry = { element, animation };
+      leaving.add(entry);
+      const cleanup = () => {
+        leaving.delete(entry);
+        element.remove();
+      };
+      animation.finished.then(cleanup, cleanup);
+    };
+
+    if (captured.board) {
+      const { element, bounds, scrollLeft, listScroll, opacity, paddingBlockEnd, hasFab, safeAreaBottom } = captured.board;
+      element.style.paddingBlockEnd = paddingBlockEnd;
+      if (hasFab) element.dataset.hasFab = '';
+      if (safeAreaBottom) element.style.setProperty('--safe-area-bottom', safeAreaBottom);
+      placeOutgoingBoard(element, bounds, scrollLeft, listScroll);
+      element.classList.add('category-fade-outgoing');
+      startOutgoing(element, opacity);
+    }
+    if (captured.tabs) {
+      const { element, bounds, scrollLeft, opacity, isFullNav } = captured.tabs;
+      stripElementIds(element);
+      placeOutgoingSurface(element, bounds, isFullNav ? 'list-nav-outgoing' : 'list-tabs-outgoing');
+      if (!isFullNav) element.classList.add('category-fade-outgoing');
+      const strip = isFullNav ? element.querySelector('.list-tabs') : element;
+      if (strip) strip.scrollLeft = scrollLeft;
+      startOutgoing(element, opacity);
+    }
+    if (captured.title) {
+      placeOutgoingSurface(captured.title.element, captured.title.bounds, 'category-title-outgoing');
+      startOutgoing(captured.title.element, captured.title.opacity);
+    }
+    if (captured.fab) {
+      placeOutgoingSurface(captured.fab.element, captured.fab.bounds, 'fab-outgoing');
+      startOutgoing(captured.fab.element, captured.fab.opacity);
+    }
+
+    const incoming = [];
+    if (board) incoming.push(board);
+    if (captured.nextHasLists && listTabs) {
+      const listNav = listTabs.closest('.list-navigation');
+      if (listNav && listNav.getBoundingClientRect().height > 0) {
+        incoming.push(captured.prevHasLists ? listTabs : listNav);
+      }
+    }
+    if (!captured.prevHasLists && captured.nextHasLists) {
+      const fab = app.querySelector('.add-task-fab');
+      if (fab && fab.getBoundingClientRect().width > 0) incoming.push(fab);
+    }
+    for (const part of doc.querySelectorAll('#category-share,#category-heading,#category-menu')) {
+      if (part.hidden) continue;
+      const rect = part.getBoundingClientRect();
+      if (part.id === 'category-heading' && (rect.width <= 1 || rect.height <= 1)) continue;
+      if (part.id === 'category-share' && (rect.width <= 0 || rect.height <= 0)) continue;
+      if (part.id === 'category-menu' && (rect.width <= 1 || rect.height <= 1 || !isCategoryMenuShown(part, doc))) continue;
+      incoming.push(part);
+    }
+    for (const element of incoming) {
+      const animation = element.animate([{ opacity: 0 }, { opacity: 1 }], categoryFadeInTiming);
+      arriving.add(animation);
+      const cleanup = () => arriving.delete(animation);
+      animation.finished.then(cleanup, cleanup);
+    }
+  }
+
+  return { capture, play, settle };
+}

@@ -929,7 +929,7 @@ public final class MainActivity extends Activity
 
         boardColumn = new LinearLayout(this);
         boardColumn.setOrientation(LinearLayout.VERTICAL);
-        categoryFade = new CategoryFade(boardColumn);
+        categoryFade = new CategoryFade(boardOverlay);
 
         // Top bar (rebuilt cleanly for phone vs tablet mode)
         topBar = new LinearLayout(this);
@@ -990,6 +990,10 @@ public final class MainActivity extends Activity
         boardRecycler.setLayoutManager(boardLayoutManager);
         boardRecycler.setOverScrollMode(View.OVER_SCROLL_NEVER);
         RecyclerView.ItemAnimator pageAnim = boardRecycler.getItemAnimator();
+        if (pageAnim != null) {
+            pageAnim.setRemoveDuration(CategoryFade.OUT_MS);
+            pageAnim.setAddDuration(CategoryFade.IN_MS);
+        }
         if (pageAnim instanceof androidx.recyclerview.widget.SimpleItemAnimator) {
             ((androidx.recyclerview.widget.SimpleItemAnimator) pageAnim).setSupportsChangeAnimations(false);
         }
@@ -1262,8 +1266,10 @@ public final class MainActivity extends Activity
         String activeCatName = activeCat != null ? activeCat.optString("name", "Noticas") : "Noticas";
 
         // On a phone, the title and the list tabs fade out and in along with the lists when the category changes.
-        boolean categoryFades = !tabletMode && !lastTabletMode && !lastRenderedCategoryId.isEmpty()
+        // On a tablet, empty-category transitions fade boardArea as well so they don't snap.
+        boolean switchingSameMode = tabletMode == lastTabletMode && !lastRenderedCategoryId.isEmpty()
                 && !activeCatId.equals(lastRenderedCategoryId);
+        boolean categoryFades = switchingSameMode && !tabletMode;
         if (categoryFades) for (View v : categoryTitle) categoryFade.out(v);
 
         // Rebuild top bar for phone vs tablet
@@ -1330,11 +1336,21 @@ public final class MainActivity extends Activity
         }
 
         // The pager fades its own pages. To or from a category with no lists there are none on one side, so the whole
-        // tab row and board area fade instead.
-        boolean areaFades = categoryFades && (listCount == 0 || listTabBar.getVisibility() != View.VISIBLE);
+        // tab row and board area fade instead (on tablets too, where boardArea otherwise snaps to/from empty).
+        boolean areaFades = (categoryFades && (listCount == 0 || listTabBar.getVisibility() != View.VISIBLE))
+                || (switchingSameMode && tabletMode && (listCount == 0 || boardRecycler.getVisibility() != View.VISIBLE));
         View fadingTabs = areaFades ? listTabBar : listTabBar.tabs();
         if (categoryFades) categoryFade.out(fadingTabs);
         if (areaFades) categoryFade.out(boardArea);
+
+        boolean activeListUnavailable = false;
+        if (!tabletMode && listCount > 0 && currentListIndex >= 0 && currentListIndex < lists.length()) {
+            JSONObject activeL = lists.optJSONObject(currentListIndex);
+            activeListUnavailable = activeL != null && !activeL.optString("unavailable").isEmpty();
+        }
+        boolean fabWasVisible = fabView.getVisibility() == View.VISIBLE;
+        boolean fabWillShow = !tabletMode && listCount > 0 && !activeListUnavailable;
+        if (categoryFades && fabWasVisible && !fabWillShow) categoryFade.out(fabView);
 
         // Update list tabs (.list-navigation). Another category's tabs open where they rest, without gliding there.
         listTabBar.update(lists, currentListIndex, palette, fonts, hapticsEnabled, nowMs);
@@ -1367,9 +1383,21 @@ public final class MainActivity extends Activity
             }
         }
 
-        if (categoryFades) {
-            List<View> arriving = new ArrayList<>(categoryTitle);
-            arriving.add(fadingTabs);
+        // Update the 56dp FAB (phone mode with >= 1 list)
+        if (paletteChanged) {
+            fabView.setBackground(UiStyle.pressedFillBox(
+                    this, palette.primaryFill, palette.foreground, palette.surfaceStyle.radiusControlDp));
+            fabIcon.setTint(palette.primaryInk);
+        }
+        fabView.setVisibility(fabWillShow ? View.VISIBLE : View.GONE);
+
+        if (categoryFades || areaFades) {
+            List<View> arriving = new ArrayList<>();
+            if (categoryFades) {
+                arriving.addAll(categoryTitle);
+                arriving.add(fadingTabs);
+                if (!fabWasVisible && fabWillShow) arriving.add(fabView);
+            }
             if (areaFades) {
                 arriving.add(boardArea);
                 // The pager only places its pages then: hidden while there were no lists, it still holds older ones.
@@ -1392,19 +1420,6 @@ public final class MainActivity extends Activity
 
         // Update notice banner (sound question, pending sharing offers or offline status)
         refreshNotices();
-
-        // Update the 56dp FAB (phone mode with >= 1 list)
-        if (paletteChanged) {
-            fabView.setBackground(UiStyle.pressedFillBox(
-                    this, palette.primaryFill, palette.foreground, palette.surfaceStyle.radiusControlDp));
-            fabIcon.setTint(palette.primaryInk);
-        }
-        boolean activeListUnavailable = false;
-        if (!tabletMode && listCount > 0 && currentListIndex >= 0 && currentListIndex < lists.length()) {
-            JSONObject activeL = lists.optJSONObject(currentListIndex);
-            activeListUnavailable = activeL != null && !activeL.optString("unavailable").isEmpty();
-        }
-        fabView.setVisibility(!tabletMode && listCount > 0 && !activeListUnavailable ? View.VISIBLE : View.GONE);
 
         applyCurrentInsets();
     }

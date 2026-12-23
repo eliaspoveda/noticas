@@ -374,13 +374,26 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
 .board:not(.drag-active,.list-switching,.list-swiping,.list-layout-moving,.board-outgoing) { scroll-snap-type:var(--board-snap,none) }
 /* Dragging the background scrolls the board sideways (see the board navigation). */
 .board.board-panning,.board.board-panning * { cursor:grabbing; user-select:none }
-.board-outgoing,.list-tabs-outgoing { position:fixed; z-index:1; pointer-events:none; background:var(--paper) }
+.board-outgoing,.list-tabs-outgoing,.list-nav-outgoing { position:fixed; z-index:1; pointer-events:none; background:var(--paper) }
 /* The leaving strip covers the tab row, so it carries its stretch of the row's hairline. */
 .list-tabs-outgoing {
   margin:0;
   background:linear-gradient(var(--panel-line),var(--panel-line)) no-repeat
     left bottom / 100% 1px,var(--paper)
 }
+/* During a category switch the new content waits at opacity 0 while the old fades out, so outgoing copies stay transparent
+   and the tab row's hairline stays steady when both categories have lists. */
+.board-outgoing.category-fade-outgoing,.list-tabs-outgoing.category-fade-outgoing { background:transparent }
+.list-navigation.list-nav-outgoing {
+  margin:0;
+  background:linear-gradient(var(--panel-line),var(--panel-line)) no-repeat
+    left bottom / 100% 1px
+}
+.category-navigation.category-title-outgoing {
+  position:fixed; z-index:2; margin:0; pointer-events:none;
+  background:none; backdrop-filter:none; box-shadow:none
+}
+.add-task-fab.fab-outgoing { position:fixed; z-index:3; margin:0; pointer-events:none }
 .list {
   flex:0 0 var(--list-width,316px); width:var(--list-width,316px); max-height:100%; position:relative;
   display:flex; flex-direction:column; overflow:clip;

@@ -3,6 +3,7 @@ package com.grupico.noticas;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Rect;
@@ -16,13 +17,14 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The fade from one category to another on a phone. The pager fades the old lists out, then the new ones in
- * (DefaultItemAnimator); the category's title and the list tabs keep step with it. Their views take the new category's
- * content at once, so what fades out is a picture of how they looked.
+ * The fade from one category to another. The pager fades the old lists out, then the new ones in
+ * (DefaultItemAnimator); the category's title, list tabs and FAB (when entering or leaving an empty category) keep
+ * step with it. Their views take the new category's content at once, so what fades out is a picture of how they looked.
  */
 final class CategoryFade {
-    /** Each half's length: DefaultItemAnimator's remove and add durations. */
-    private static final long HALF = 120L;
+    /** Outgoing content clears quickly (easeExit), then incoming content settles smoothly (ease). */
+    static final long OUT_MS = 90L;
+    static final long IN_MS = 140L;
 
     private final ViewGroup host;
     private final List<View> waiting = new ArrayList<>();
@@ -37,6 +39,7 @@ final class CategoryFade {
 
     /** Leaves a picture of the view in its place, to fade out. Call it before the view changes, and in() after. */
     void out(View view) {
+        if (!ValueAnimator.areAnimatorsEnabled()) return;
         int w = view.getWidth();
         int h = view.getHeight();
         if (!view.isShown() || w <= 0 || h <= 0 || view.getAlpha() == 0f) return;
@@ -55,7 +58,8 @@ final class CategoryFade {
         picture.setAlpha(from);
         host.getOverlay().add(picture);
         ObjectAnimator fade = ObjectAnimator.ofInt(picture, "alpha", from, 0);
-        fade.setDuration(HALF);
+        fade.setDuration(OUT_MS);
+        fade.setInterpolator(UiStyle.EASE_EXIT);
         fade.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator a) { host.getOverlay().remove(picture); }
         });
@@ -69,6 +73,10 @@ final class CategoryFade {
         // Views a quick second switch caught still waiting may not be among these.
         for (View view : waiting) view.setAlpha(1f);
         waiting.clear();
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            leaving.clear();
+            return;
+        }
         waiting.addAll(views);
         for (View view : waiting) {
             view.animate().cancel();
@@ -85,11 +93,13 @@ final class CategoryFade {
         for (Animator fade : leaving) fade.start();
         leaving.clear();
         // A posted wait, as DefaultItemAnimator's is, keeps step with it whatever speed the phone plays animations at.
-        host.postOnAnimationDelayed(fadeIn, HALF);
+        host.postOnAnimationDelayed(fadeIn, OUT_MS);
     }
 
     private void fadeIn() {
-        for (View view : waiting) view.animate().alpha(1f).setDuration(HALF).start();
+        for (View view : waiting) {
+            view.animate().alpha(1f).setDuration(IN_MS).setInterpolator(UiStyle.EASE).start();
+        }
         waiting.clear();
     }
 }

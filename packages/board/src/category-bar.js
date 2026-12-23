@@ -174,12 +174,20 @@ export function attachCategoryBar(bar, { onChange, onSelect, onHold = () => {}, 
   fit();
   // The icons settle once the web font has loaded and the bar's height is final.
   document.fonts?.ready.then(() => { if (connected) fit(); });
+  function pulseSelected() {
+    const current = selectedTab();
+    if (!current || !bar.offsetWidth) return;
+    onSelect?.();
+    if (!prefersReducedMotion()) pulseIcon(current.querySelector('.category-icon'));
+  }
+
   return {
     get hiddenIds() { return hiddenIds; },
     shown: () => bar.offsetWidth > 0,
     tab: id => tabs.find(tab => tab.dataset.id === id && !tab.hidden),
     more,
     select,
+    pulseSelected,
     disconnect() {
       connected = false;
       observer.disconnect();

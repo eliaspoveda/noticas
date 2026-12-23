@@ -1849,6 +1849,14 @@ function placeChildCards(listId, { active, completed, parents }, children, previ
   }
 }
 
+// Dropping at the end of open tasks after a parent shouldn't slip between it and its completed subtasks.
+function afterCompletedChildren(rest, index, after, parents, done) {
+  if (!after || done) return index;
+  const root = parents.get(after.id) ?? after.id;
+  while (rest[index]?.done && rest[index].parentId === root) index += 1;
+  return index;
+}
+
 function taskDrop(taskId, listId, toListId, index, done, parentId) {
   const lists = current()?.lists ?? [];
   const destination = lists.find(list => list.id === toListId);
@@ -1868,7 +1876,8 @@ function taskDrop(taskId, listId, toListId, index, done, parentId) {
   const peers = destinationGroup.filter(peer => peer !== task);
   const before = peers[index];
   const after = peers[index - 1];
-  const savedIndex = before ? rest.indexOf(before) : after ? rest.indexOf(after) + 1 : rest.length;
+  const savedIndex = before ? rest.indexOf(before)
+    : after ? afterCompletedChildren(rest, rest.indexOf(after) + 1, after, shown.parents, done) : rest.length;
   const action = {
     type: 'task.move', taskId, listId, toListId, index: savedIndex, done, parentId,
     completedIndex: done ? index : undefined, withSubtasks: childIds.size > 0,
@@ -2291,7 +2300,8 @@ function placeTaskBeside(taskId, anchorId, before, fromCategory = current(), rec
   const rest = destination.tasks.filter(peer => peer !== task && !childIds.has(peer.id));
   const next = group[at];
   const previous = group[at - 1];
-  const index = next ? rest.indexOf(next) : previous ? rest.indexOf(previous) + 1 : rest.length;
+  const index = next ? rest.indexOf(next)
+    : previous ? afterCompletedChildren(rest, rest.indexOf(previous) + 1, previous, parents, done) : rest.length;
   const crossing = fromCategory.id !== target.id;
   const action = {
     type: 'task.move', taskId, listId: source.id, toListId: destination.id, index, done, parentId,

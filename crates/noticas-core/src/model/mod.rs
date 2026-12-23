@@ -82,6 +82,46 @@ mod toggle_parent_tests {
     }
 
     #[test]
+    fn detached_open_task_with_stale_parent_id_is_not_treated_as_child() {
+        let mut ws = sample_board(Some("me"));
+        let list_id = ws.categories[0].lists[0].id.clone();
+        ws.categories[0].lists[0].tasks = vec![
+            Item { id: "parent".into(), title: "Parent".into(), ..Default::default() },
+            Item { id: "done-child".into(), title: "Done".into(), done: true, completed_order: Some(1), parent_id: Some("parent".into()), ..Default::default() },
+            Item { id: "other".into(), title: "Between".into(), ..Default::default() },
+            Item { id: "detached".into(), title: "Detached".into(), parent_id: Some("parent".into()), ..Default::default() },
+        ];
+        assert_eq!(
+            task_children(&ws.categories[0].lists[0].tasks, "parent")
+                .iter()
+                .map(|t| t.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["done-child"]
+        );
+
+        let moved = transition(&ws, &json!({ "type": "task.move", "id": "parent", "toListId": list_id, "toIndex": 2 }), 1).unwrap();
+        let open_ids: Vec<&str> = moved.categories[0].lists[0].tasks.iter().filter(|t| !t.done).map(|t| t.id.as_str()).collect();
+        assert_eq!(open_ids, vec!["other", "detached", "parent"]);
+
+        // Moving the old parent directly above the detached task, or removing the task between them, never re-adopts it.
+        let moved_above = transition(&ws, &json!({ "type": "task.move", "id": "parent", "toListId": list_id, "toIndex": 1 }), 1).unwrap();
+        assert!(!group_tasks(&moved_above.categories[0].lists[0].tasks).parents.contains_key("detached"));
+
+        let between_deleted = transition(&ws, &json!({ "type": "task.delete", "id": "other" }), 1).unwrap();
+        assert!(!group_tasks(&between_deleted.categories[0].lists[0].tasks).parents.contains_key("detached"));
+
+        let between_done = transition(&ws, &json!({ "type": "task.toggle", "id": "other" }), 1).unwrap();
+        assert!(!group_tasks(&between_done.categories[0].lists[0].tasks).parents.contains_key("detached"));
+
+        let toggled = transition(&ws, &json!({ "type": "task.toggle", "id": "parent" }), 2).unwrap();
+        assert!(!toggled.categories[0].lists[0].tasks.iter().find(|t| t.id == "detached").unwrap().done);
+
+        let deleted = transition(&ws, &json!({ "type": "task.delete", "id": "parent" }), 3).unwrap();
+        let remaining: Vec<&str> = deleted.categories[0].lists[0].tasks.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(remaining, vec!["other", "detached"]);
+    }
+
+    #[test]
     fn withdraw_next_occurrence_preserves_images_subtasks_and_reminder_edits() {
         let base_now = crate::reminders::ymd_hm_to_epoch_ms(2026, 12, 8, 12, 0);
         let img = json!({

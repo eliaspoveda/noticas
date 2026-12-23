@@ -4,7 +4,7 @@ import starter from '../../core/src/starter.json' with { type: 'json' };
 import sampleContent from './sample-board.json' with { type: 'json' };
 import { blankBoard, exampleWorkspace, sampleBoard } from './fixtures.mjs';
 import {
-  emptyState, starterImage, transition as act, validateState, completedTasks, groupTasks, sortedTaskGroups, isSortedList, sortOrderOf, previewTaskGroupMove, searchTasks, load, save, serializeBackup, parseBackup, createSync, STORAGE_CONFLICT, STORAGE_KEY,
+  emptyState, starterImage, transition as act, validateState, completedTasks, groupTasks, sortedTaskGroups, isSortedList, sortOrderOf, taskChildren, previewTaskGroupMove, searchTasks, load, save, serializeBackup, parseBackup, createSync, STORAGE_CONFLICT, STORAGE_KEY,
 } from '../src/core.js';
 import { linkify, plainLinkify, cardLinkPillsHTML, linkButtonsHTML, linkLabel, linkDomain } from '../src/text.js';
 const memory = () => { const data = new Map(); return { getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), data }; };
@@ -788,6 +788,39 @@ test('reordering a parent moves its active children as a block and keeps complet
   assert.deepEqual(completedTasks(tasks).map(task => task.id), ['review', 'done-child']);
   assert.equal(groupTasks(tasks).parents.get('child'), 'draft');
   assert.equal(tasks.find(task => task.id === 'done-child').parentId, 'draft');
+});
+
+test('an open task separated from its saved parent is not treated as its child', () => {
+  const workspace = blankBoard();
+  const list = workspace.categories[0].lists[0];
+  list.tasks = [
+    { id: 'parent', title: 'Parent', details: '', done: false },
+    { id: 'done-child', title: 'Done child', details: '', done: true, completedOrder: 1, parentId: 'parent' },
+    { id: 'other', title: 'Between', details: '', done: false },
+    { id: 'detached', title: 'Detached', details: '', done: false, parentId: 'parent' },
+  ];
+  assert.deepEqual(taskChildren(list.tasks, 'parent').map(task => task.id), ['done-child']);
+
+  const moved = act(workspace, { type: 'task.move', listId: list.id, taskId: 'parent', toListId: list.id, index: 2, withSubtasks: true });
+  assert.deepEqual(moved.categories[0].lists[0].tasks.filter(t => !t.done).map(t => t.id), ['other', 'detached', 'parent']);
+  assert.equal(groupTasks(moved.categories[0].lists[0].tasks).parents.get('detached'), undefined);
+
+  // Moving the old parent directly above the detached task, or removing the task between them, never re-adopts it.
+  const movedAbove = act(workspace, { type: 'task.move', listId: list.id, taskId: 'parent', toListId: list.id, index: 1, withSubtasks: true });
+  assert.deepEqual(movedAbove.categories[0].lists[0].tasks.filter(t => !t.done).map(t => t.id), ['other', 'parent', 'detached']);
+  assert.equal(groupTasks(movedAbove.categories[0].lists[0].tasks).parents.get('detached'), undefined);
+
+  const betweenDeleted = act(workspace, { type: 'task.delete', listId: list.id, taskId: 'other' });
+  assert.equal(groupTasks(betweenDeleted.categories[0].lists[0].tasks).parents.get('detached'), undefined);
+
+  const betweenDone = act(workspace, { type: 'task.toggle', listId: list.id, taskId: 'other' });
+  assert.equal(groupTasks(betweenDone.categories[0].lists[0].tasks).parents.get('detached'), undefined);
+
+  const toggled = act(workspace, { type: 'task.toggle', listId: list.id, taskId: 'parent' });
+  assert.equal(toggled.categories[0].lists[0].tasks.find(t => t.id === 'detached').done, false);
+
+  const deleted = act(workspace, { type: 'task.delete', listId: list.id, taskId: 'parent' });
+  assert.deepEqual(deleted.categories[0].lists[0].tasks.map(t => t.id), ['other', 'detached']);
 });
 
 test('a subtask put in another place under its own parent stays its subtask, whichever of them is completed', () => {

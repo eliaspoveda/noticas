@@ -75,7 +75,7 @@ test('a task turned into a note is reopened and keeps its reminder, and its subt
   state = act(state, { type: 'task.subtask.add', listId: 'today', taskId: 'draft', id: 'outline', title: 'Outline' });
   const before = structuredClone(list(state, 'today').tasks);
   state = act(state, { type: 'task.kind', listId: 'today', taskId: 'draft', kind: 'note', now: T + 50 });
-  assert.deepEqual(list(state, 'today').tasks.map(each => each.id), ['draft', 'review', 'outline']);
+  assert.deepEqual(list(state, 'today').tasks.map(each => each.id), ['draft', 'outline', 'review']);
   assert.deepEqual(item(state, 'today', 'draft'),
     { id: 'draft', kind: 'note', title: 'Draft the brief', details: 'Start with the outline', done: false, reminder: { date: '2030-01-01' }, created: T + 50, edited: T + 50 });
   assert.deepEqual(item(state, 'today', 'outline'), { id: 'outline', title: 'Outline', details: '', done: false });

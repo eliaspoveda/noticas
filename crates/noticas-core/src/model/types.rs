@@ -358,10 +358,31 @@ pub fn is_shared_category(cat: &Category) -> bool {
 }
 
 pub fn task_children<'a>(tasks: &'a [Item], parent_id: &str) -> Vec<&'a Item> {
+    let parents = group_tasks(tasks).parents;
     tasks
         .iter()
-        .filter(|t| t.parent_id.as_deref() == Some(parent_id))
+        .filter(|t| {
+            t.parent_id.as_deref() == Some(parent_id)
+                && (t.done || parents.get(&t.id).map(String::as_str) == Some(parent_id))
+        })
         .collect()
+}
+
+/// An open task separated from its open (or missing) parent is already shown at the top level; drop the stale link
+/// before a later move, completion, or deletion can put them back together and silently re-adopt it.
+pub fn clear_detached_parents(tasks: &mut [Item]) {
+    let parents = group_tasks(tasks).parents;
+    let done_by_id: HashMap<String, bool> = tasks.iter().map(|t| (t.id.clone(), t.done)).collect();
+    for task in tasks.iter_mut() {
+        if task.done || parents.contains_key(&task.id) {
+            continue;
+        }
+        if let Some(ref pid) = task.parent_id {
+            if !done_by_id.get(pid).copied().unwrap_or(false) {
+                task.parent_id = None;
+            }
+        }
+    }
 }
 
 /// An item's reminder as a shared list's pointer keeps it: marked as a note's, since the workspace holds it apart from

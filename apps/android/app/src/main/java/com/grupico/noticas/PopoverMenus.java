@@ -99,11 +99,19 @@ final class PopoverMenus {
         int insetX = fullWidthHighlight ? 0 : Math.max(0, (anchor.getWidth() - lit) / 2);
         int insetY = Math.max(0, (anchor.getHeight() - lit) / 2);
         anchor.setBackground(new android.graphics.drawable.InsetDrawable(
-                new ColorDrawable(palette.card), insetX, insetY, insetX, insetY));
+                UiStyle.controlBox(ctx, palette, palette.hoverHighlight, 0, 0f), insetX, insetY, insetX, insetY));
         anchor.setPadding(padL, padT, padR, padB);
+        final List<NoticasIcons.IconView> litIcons = new ArrayList<>();
+        collectAnchorIcons(anchor, litIcons);
+        final int[] priorTints = new int[litIcons.size()];
+        for (int i = 0; i < litIcons.size(); i++) {
+            priorTints[i] = litIcons.get(i).getTint();
+            litIcons.get(i).setTint(palette.foreground);
+        }
         final Runnable unlight = () -> {
             anchor.setBackground(anchorBackground);
             anchor.setPadding(padL, padT, padR, padB);
+            for (int i = 0; i < litIcons.size(); i++) litIcons.get(i).setTint(priorTints[i]);
             // It was let go of mid-press: settle it at rest rather than where its fade stopped.
             if (anchorBackground != null) {
                 anchorBackground.setState(anchor.getDrawableState());
@@ -150,6 +158,15 @@ final class PopoverMenus {
         return pw;
     }
 
+    private static void collectAnchorIcons(View v, List<NoticasIcons.IconView> out) {
+        if (v instanceof NoticasIcons.IconView) {
+            out.add((NoticasIcons.IconView) v);
+        } else if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) collectAnchorIcons(g.getChildAt(i), out);
+        }
+    }
+
     private static LinearLayout menuRow(
             Context ctx, ThemePalette p, UiStyle.Fonts fonts,
             String iconName, float iconSizeDp, String label, int textColor,
@@ -162,6 +179,7 @@ final class PopoverMenus {
         row.setPadding(startPad, UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 32), UiStyle.dp(ctx, 8));
         row.setEnabled(enabled);
         row.setAlpha(enabled ? 1f : 0.4f);
+        if (enabled && onClick != null) row.setBackground(UiStyle.pressedBg(p.hoverHighlight, 120));
 
         if (iconName != null) {
             NoticasIcons.IconView iv = new NoticasIcons.IconView(ctx, iconName, iconSizeDp, textColor);
@@ -176,8 +194,6 @@ final class PopoverMenus {
         tv.setTypeface(bold ? fonts.semiBold : fonts.regular);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         tv.setTextColor(textColor);
-        tv.setSingleLine(true);
-        tv.setEllipsize(TextUtils.TruncateAt.END);
         row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         if (enabled && onClick != null) {
@@ -213,13 +229,14 @@ final class PopoverMenus {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(UiStyle.dp(ctx, 44));
-        row.setPadding(UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 28), UiStyle.dp(ctx, 8));
+        row.setPadding(UiStyle.dp(ctx, 28), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 32), UiStyle.dp(ctx, 8));
+        row.setBackground(UiStyle.pressedBg(p.hoverHighlight, 120));
 
         NoticasIcons.IconView check = new NoticasIcons.IconView(ctx, "check", 16f, p.foreground);
         check.setBaseStrokeWidth(2.2f);
         check.setVisibility(selected ? View.VISIBLE : View.INVISIBLE);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16));
-        clp.rightMargin = UiStyle.dp(ctx, 10);
+        clp.rightMargin = UiStyle.dp(ctx, 12);
         row.addView(check, clp);
 
         TextView tv = new TextView(ctx);
@@ -469,12 +486,16 @@ final class PopoverMenus {
             if (c == null) continue;
             String cid = c.optString("id");
             boolean full = c.optJSONArray("lists") != null && c.optJSONArray("lists").length() >= 30;
+            boolean current = cid.equals(currentCatId);
             LinearLayout row = m.item(NoticasIcons.resolveCategoryIcon(c), 18f,
-                    c.optString("name", "Category"), cid.equals(currentCatId) ? p.accentText : p.foreground, true, true,
+                    c.optString("name", "Category"), p.foreground, true, true,
                     () -> onPick.accept(cid));
+            if (current) {
+                row.setBackground(UiStyle.pressedBox(anchor.getContext(), p, p.selection, 0, 0f, p.hoverHighlight, 0f));
+            }
             if (full) {
                 row.setEnabled(false);
-                row.setAlpha(.5f);
+                row.setAlpha(.4f);
                 row.setOnClickListener(null);
             }
         }
@@ -491,7 +512,7 @@ final class PopoverMenus {
         m.item("edit", 17f, "Manage categories", onManageCategories);
         // Archived categories are a tap away from the bar's More menu, as from the web's sidebar.
         if (archivedCount > 0) {
-            m.item("archive", 17f, "Archived", onArchived);
+            m.item("archive", 20f, "Archived", onArchived);
         }
 
         if (hiddenCategories != null && !hiddenCategories.isEmpty()) {
@@ -515,8 +536,8 @@ final class PopoverMenus {
                     View dot = new View(ctx);
                     dot.setBackgroundColor(p.danger);
                     LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 6));
-                    dlp.leftMargin = UiStyle.dp(ctx, 8);
-                    row.addView(dot, dlp);
+                    dlp.rightMargin = UiStyle.dp(ctx, 6);
+                    row.addView(dot, 0, dlp);
                 }
                 listCol.addView(row);
             }
@@ -608,16 +629,17 @@ final class PopoverMenus {
                 LinearLayout chRow = new LinearLayout(ctx);
                 chRow.setOrientation(LinearLayout.HORIZONTAL);
                 chRow.setGravity(Gravity.CENTER_VERTICAL);
-                chRow.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, firstGroup ? 4 : 18), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 4));
+                chRow.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, firstGroup ? 0 : 20), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 4));
                 NoticasIcons.IconView catIcon = new NoticasIcons.IconView(
-                        ctx, NoticasIcons.resolveCategoryIcon(c), 14f, p.accentText);
-                LinearLayout.LayoutParams cilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 14));
+                        ctx, NoticasIcons.resolveCategoryIcon(c), 15f, p.accentText);
+                LinearLayout.LayoutParams cilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 15), UiStyle.dp(ctx, 15));
                 cilp.rightMargin = UiStyle.dp(ctx, 8);
                 chRow.addView(catIcon, cilp);
                 TextView ch = new TextView(ctx);
                 ch.setText(catName);
                 ch.setTypeface(fonts.bold);
                 ch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                ch.setLetterSpacing(0.02f);
                 ch.setTextColor(p.accentText);
                 chRow.addView(ch);
                 body.addView(chRow);
@@ -635,6 +657,7 @@ final class PopoverMenus {
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setMinimumHeight(UiStyle.dp(ctx, 52));
                 row.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 10));
+                row.setBackground(UiStyle.pressedControl(ctx, p));
 
                 NoticasIcons.IconView check = new NoticasIcons.IconView(ctx, "check", 20f, p.foreground);
                 check.setBaseStrokeWidth(2.2f);

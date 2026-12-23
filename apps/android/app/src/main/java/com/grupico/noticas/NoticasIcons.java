@@ -393,6 +393,10 @@ public final class NoticasIcons {
             invalidate();
         }
 
+        int getTint() {
+            return paint.getColor();
+        }
+
         void setBaseStrokeWidth(float sw) {
             this.baseStrokeWidth = sw;
             invalidate();

@@ -97,9 +97,9 @@ final class TrashAndDataScreens {
             empty.setTextColor(p.muted);
             // .trash-empty: a hairline above, 21px under the note, and 8px from the line to the words.
             View line = new View(ctx);
-            line.setBackgroundColor(p.line);
+            line.setBackgroundColor(p.selection);
             LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Math.round(ctx.getResources().getDisplayMetrics().density * 0.625f)));
+                    ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 1));
             llp.topMargin = UiStyle.dp(ctx, 21);
             body.addView(line, llp);
             LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(
@@ -151,7 +151,7 @@ final class TrashAndDataScreens {
 
                 if (!first) {
                     View line = new View(ctx);
-                    line.setBackgroundColor(p.line);
+                    line.setBackgroundColor(p.selection);
                     body.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 1)));
                 }
                 first = false;
@@ -207,7 +207,7 @@ final class TrashAndDataScreens {
                 restore.setContentDescription("Restore “" + name + "”");
                 if (!blocked.isEmpty()) {
                     restore.setEnabled(false);
-                    restore.setAlpha(0.45f);
+                    restore.setAlpha(0.4f);
                 }
                 restore.setOnClickListener(v -> {
                     try {
@@ -234,8 +234,8 @@ final class TrashAndDataScreens {
                                     Sounds.play("delete");
                                 } catch (JSONException ignored) {}
                             }));
-                    LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44));
-                    dlp.leftMargin = UiStyle.dp(ctx, 8);
+                    LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 48));
+                    dlp.leftMargin = UiStyle.dp(ctx, 4);
                     row.addView(del, dlp);
                 }
                 body.addView(row);
@@ -246,9 +246,10 @@ final class TrashAndDataScreens {
         return shell;
     }
 
-    // A compact .secondary-button (32dp, 4/12 padding, 13sp), as the trash header and rows use.
+    // A compact .secondary-button (32dp, 4/12 padding, 12sp), as the trash header and rows use.
     private static void smallSecondary(Button b, Context ctx, ThemePalette p, UiStyle.Fonts fonts, int textColor) {
         UiStyle.styleSecondaryButton(b, ctx, p, fonts);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         b.setTextColor(textColor);
         b.setMinimumHeight(UiStyle.dp(ctx, 32));
         b.setMinHeight(UiStyle.dp(ctx, 32));
@@ -498,13 +499,13 @@ final class TrashAndDataScreens {
         UiStyle.CompactDialog cd = new UiStyle.CompactDialog(ctx, p);
         Dialog importDlg = cd.dialog;
         LinearLayout panel = cd.root;
-        panel.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16));
 
         TextView heading = new TextView(ctx);
         heading.setText(title);
         heading.setTypeface(fonts.bold);
-        heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         heading.setTextColor(p.foreground);
+        heading.setPadding(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12));
         panel.addView(heading);
 
         String takeoutLabel = "Google Takeout";
@@ -527,22 +528,32 @@ final class TrashAndDataScreens {
         msg.setHighlightColor(0);
         msg.setTypeface(fonts.regular);
         msg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        msg.setLineSpacing(0, 1.35f);
+        UiStyle.cssLines(msg, 13 * 1.45f);
         msg.setTextColor(p.muted);
-        msg.setPadding(0, UiStyle.dp(ctx, 10), 0, UiStyle.dp(ctx, 16));
+        msg.setPadding(UiStyle.dp(ctx, 16), msg.getPaddingTop() + UiStyle.dp(ctx, 3),
+                UiStyle.dp(ctx, 16), msg.getPaddingBottom() + UiStyle.dp(ctx, 16));
         panel.addView(msg);
+
+        panel.addView(UiStyle.lineView(ctx, p.selection));
 
         LinearLayout footer = new LinearLayout(ctx);
         footer.setOrientation(LinearLayout.HORIZONTAL);
-        footer.setGravity(Gravity.END);
+        footer.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        footer.setPadding(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12));
         Button cancel = new Button(ctx);
         cancel.setText("Cancel");
-        UiStyle.styleSecondaryButton(cancel, ctx, p, fonts);
+        UiStyle.styleTextButton(cancel, ctx, p.foreground, fonts);
+        cancel.setBackground(UiStyle.pressedControl(ctx, p));
+        cancel.setPadding(UiStyle.dp(ctx, 20), 0, UiStyle.dp(ctx, 20), 0);
+        cancel.setMinHeight(UiStyle.dp(ctx, 44));
+        cancel.setMinimumHeight(UiStyle.dp(ctx, 44));
         cancel.setOnClickListener(v -> importDlg.dismiss());
         footer.addView(cancel);
         Button pick = new Button(ctx);
         pick.setText("Choose file");
         UiStyle.stylePrimaryButton(pick, ctx, p, fonts);
+        pick.setMinHeight(UiStyle.dp(ctx, 44));
+        pick.setMinimumHeight(UiStyle.dp(ctx, 44));
         pick.setOnClickListener(v -> {
             importDlg.dismiss();
             parentDlg.dismiss();
@@ -550,11 +561,11 @@ final class TrashAndDataScreens {
         });
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        plp.leftMargin = UiStyle.dp(ctx, 10);
+        plp.leftMargin = UiStyle.dp(ctx, 8);
         footer.addView(pick, plp);
         panel.addView(footer);
 
-        cd.show(360, 24);
+        cd.show(350, 24);
     }
 
     // ---- Storage (settings.js storagePageHTML): what takes the space, and the deletions that free it ----
@@ -581,7 +592,7 @@ final class TrashAndDataScreens {
         LinearLayout used = new LinearLayout(ctx);
         used.setOrientation(LinearLayout.HORIZONTAL);
         used.setGravity(Gravity.CENTER_VERTICAL);
-        used.setMinimumHeight(UiStyle.dp(ctx, 52));
+        used.setMinimumHeight(UiStyle.dp(ctx, 56));
         TextView usedLabel = dataText(ctx, p, fonts, "Tasks and notes", 15, 0);
         usedLabel.setTextColor(p.foreground);
         used.addView(usedLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -627,6 +638,8 @@ final class TrashAndDataScreens {
                 }
             }
         }
+        LinearLayout storageActions = new LinearLayout(ctx);
+        storageActions.setOrientation(LinearLayout.VERTICAL);
         if (completedCount > 0) {
             final int delCount = completedCount;
             Button del = new Button(ctx);
@@ -642,7 +655,7 @@ final class TrashAndDataScreens {
                         });
                         clearAllCompleted(host);
                     }));
-            storage.addView(del, storageButtonParams(ctx));
+            storageActions.addView(del, storageButtonParams(ctx));
         }
         if (purgeable > 0) {
             final int purgeCount = purgeable;
@@ -669,24 +682,36 @@ final class TrashAndDataScreens {
                             host.dispatch(new JSONObject().put("type", "trash.purge").put("owned", new JSONArray(owned)));
                         } catch (JSONException ignored) {}
                     }));
-            storage.addView(empty, storageButtonParams(ctx));
+            storageActions.addView(empty, storageButtonParams(ctx));
         }
-        storage.addView(dataText(ctx, p, fonts,
+        if (storageActions.getChildCount() > 0) {
+            storage.addView(storageActions, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        TextView wsNote = dataText(ctx, p, fonts,
                 "When Noticas is full, it makes room by permanently deleting the oldest items in Recently deleted first.",
-                13, 12));
+                12, 12);
+        UiStyle.cssLines(wsNote, 12 * 1.5f);
+        wsNote.setPadding(0, wsNote.getPaddingTop() + UiStyle.dp(ctx, 12), 0, wsNote.getPaddingBottom());
+        storage.addView(wsNote);
         body.addView(storage);
 
         // .image-usage: the account's image storage, shown while images go to the account (settings.js
         // storageSectionsHTML). It opens with the figure this device last learned and shows the server's once it
         // arrives (app.js showImageUsage).
         if (BuildConfig.AUTHENTICATED && host.isSignedIn()) {
+            View secRule = UiStyle.lineView(ctx, p.selection);
+            LinearLayout.LayoutParams srlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 1));
+            srlp.setMargins(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 20), 0);
+            body.addView(secRule, srlp);
             LinearLayout images = new LinearLayout(ctx);
             images.setOrientation(LinearLayout.VERTICAL);
             images.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 24));
             LinearLayout row = new LinearLayout(ctx);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setMinimumHeight(UiStyle.dp(ctx, 52));
+            row.setMinimumHeight(UiStyle.dp(ctx, 56));
             TextView label = dataText(ctx, p, fonts, "Images", 15, 0);
             label.setTextColor(p.foreground);
             row.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -698,7 +723,10 @@ final class TrashAndDataScreens {
             meterLp.topMargin = UiStyle.dp(ctx, 4);
             meterLp.bottomMargin = UiStyle.dp(ctx, 8);
             images.addView(meter, meterLp);
-            images.addView(dataText(ctx, p, fonts, "Removed images free space once they leave Recently deleted.", 13, 12));
+            TextView imgNote = dataText(ctx, p, fonts, "Removed images free space once they leave Recently deleted.", 12, 12);
+            UiStyle.cssLines(imgNote, 12 * 1.5f);
+            imgNote.setPadding(0, imgNote.getPaddingTop() + UiStyle.dp(ctx, 12), 0, imgNote.getPaddingBottom());
+            images.addView(imgNote);
             java.util.function.LongConsumer show = usedBytes -> {
                 value.setText(usedBytes < 0 ? "Shows when online"
                         : megabytes(usedBytes) + " of " + megabytes(IMAGE_QUOTA_BYTES));
@@ -994,14 +1022,14 @@ final class TrashAndDataScreens {
     private static void storageButton(Button b, Context ctx, ThemePalette p, UiStyle.Fonts fonts) {
         UiStyle.styleSecondaryButton(b, ctx, p, fonts);
         b.setTextColor(p.danger);
-        b.setBackground(UiStyle.controlBox(ctx, p, 0x00000000, p.danger, 1f));
+        b.setBackground(UiStyle.pressedBox(ctx, p, 0x00000000, p.danger, 1f, p.dangerTint, p.surfaceStyle.radiusControlDp));
         b.setMinWidth(0);
         b.setMinimumWidth(0);
     }
 
     private static LinearLayout.LayoutParams storageButtonParams(Context ctx) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = UiStyle.dp(ctx, 8);
         return lp;
     }
@@ -1089,6 +1117,7 @@ final class TrashAndDataScreens {
         private final ThemePalette p;
         private final int active, completed, trash, budget;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path clip = new android.graphics.Path();
 
         StorageBarView(Context ctx, ThemePalette p, int active, int completed, int trash, int budget) {
             super(ctx);
@@ -1103,6 +1132,13 @@ final class TrashAndDataScreens {
         protected void onDraw(Canvas canvas) {
             float w = getWidth();
             float h = getHeight();
+            float r = UiStyle.dp(getContext(), p.surfaceStyle.radiusChipDp);
+            if (r > 0f) {
+                canvas.save();
+                clip.reset();
+                clip.addRoundRect(0, 0, w, h, r, r, android.graphics.Path.Direction.CW);
+                canvas.clipPath(clip);
+            }
             paint.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(p.foreground, 26));
             canvas.drawRect(0, 0, w, h, paint);
             float x = 0f;
@@ -1123,6 +1159,7 @@ final class TrashAndDataScreens {
                 paint.setColor(p.quietIcon);
                 canvas.drawRect(x, 0, x + tw, h, paint);
             }
+            if (r > 0f) canvas.restore();
         }
 
         /** --accent 45% over the page. */

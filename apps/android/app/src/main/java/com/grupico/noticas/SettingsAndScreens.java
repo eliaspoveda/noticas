@@ -608,12 +608,21 @@ final class SettingsAndScreens {
 
     // A tiny theme card: the theme's background with its highlight and text colours as two lines (.theme-swatch).
     private static View themeSwatch(Context ctx, ThemePalette theme, ThemePalette shown) {
+        float chipR = UiStyle.dp(ctx, shown.surfaceStyle.radiusChipDp);
         View v = new View(ctx) {
-            final Paint fill = new Paint();
+            final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+            final android.graphics.Path clip = new android.graphics.Path();
             @Override
             protected void onDraw(Canvas c) {
                 float d = getResources().getDisplayMetrics().density;
                 float w = getWidth(), h = getHeight();
+                if (chipR > 0f) {
+                    c.save();
+                    clip.reset();
+                    clip.addRoundRect(d, d, w - d, h - d, Math.max(0f, chipR - d), Math.max(0f, chipR - d),
+                            android.graphics.Path.Direction.CW);
+                    c.clipPath(clip);
+                }
                 fill.setColor(theme.background);
                 c.drawRect(d, d, w - d, h - d, fill);
                 float barW = w - 2 * d - 14 * d;
@@ -622,9 +631,10 @@ final class SettingsAndScreens {
                 c.drawRect(d + 7 * d, top, d + 7 * d + barW, top + 3 * d, fill);
                 fill.setColor(theme.foreground);
                 c.drawRect(d + 7 * d, top + 8 * d, d + 7 * d + barW * 0.7f, top + 11 * d, fill);
+                if (chipR > 0f) c.restore();
             }
         };
-        v.setBackground(UiStyle.controlBox(ctx, shown, 0, shown.line, 1f));
+        v.setBackground(UiStyle.surfaceBox(0, 0, shown.line, UiStyle.dp(ctx, 1), chipR));
         return v;
     }
 
@@ -706,7 +716,7 @@ final class SettingsAndScreens {
         TextView aboutBadge = null;
         if (apkUpdate != null) {
             aboutBadge = settingsValue(ctx, p, fonts, "Update");
-            aboutBadge.setTextColor(p.accent);
+            aboutBadge.setTextColor(p.accentText);
         }
         body.addView(settingsRow(ctx, p, fonts, "About", aboutBadge, true,
                 () -> pushPage(ctx, host, container, stack, dlg, "about")));
@@ -721,7 +731,8 @@ final class SettingsAndScreens {
 
     // A choice in Settings (.theme-option): 1px --line frame, the picked one framed in --accent on --accent-tint-strong.
     static void styleOption(Context ctx, ThemePalette p, View v, boolean selected) {
-        v.setBackground(UiStyle.controlBox(ctx, p, selected ? p.accentTintStrong : 0, selected ? p.accent : p.line, 1f));
+        v.setBackground(UiStyle.pressedBox(ctx, p, selected ? p.accentTintStrong : 0, selected ? p.accent : p.line, 1f,
+                selected ? p.accentTintStrong : p.hoverHighlight, p.surfaceStyle.radiusControlDp));
     }
 
     // A section's title on a settings page (.settings-page h3 on touch screens): 17px, weight 700, the page's text
@@ -1006,7 +1017,7 @@ final class SettingsAndScreens {
                 name.setTypeface(fonts.regular);
                 name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
                 name.setTextColor(selected ? p.foreground : p.muted);
-                name.setLineSpacing(0f, 1.1f);
+                UiStyle.cssLines(name, 12 * 1.3f);
                 LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 nlp.topMargin = UiStyle.dp(ctx, 6);
@@ -1046,8 +1057,8 @@ final class SettingsAndScreens {
             float d = getResources().getDisplayMetrics().density;
             ThemePalette.Surface sf = tp.surfaceStyle;
             float outerR = Math.min(sf.radiusControlDp * d, h * 0.25f);
-            float cardR = Math.min(sf.radiusCardDp * d * 0.5f, (h - 12 * d) * 0.25f);
-            float checkR = Math.min(sf.radiusCheckDp * d * 0.5f, 3.5f * d);
+            float cardR = Math.min(sf.radiusCardDp * d, (h - 12 * d) * 0.25f);
+            float checkR = 0f;
             paint.setStyle(Paint.Style.FILL);
             if (sf.paperGradientEnd != 0) {
                 paint.setShader(new android.graphics.LinearGradient(
@@ -1196,7 +1207,7 @@ final class SettingsAndScreens {
             value.setTypeface(fonts.regular);
             value.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
             value.setTextColor(p.foreground);
-            value.setLineSpacing(0f, 1.2f);
+            UiStyle.cssLines(value, 15 * 1.45f);
             LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             vlp.topMargin = UiStyle.dp(ctx, 2);
@@ -1208,7 +1219,7 @@ final class SettingsAndScreens {
         note.setTypeface(fonts.regular);
         note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         note.setTextColor(p.muted);
-        note.setLineSpacing(0f, 1.25f);
+        UiStyle.cssLines(note, 12 * 1.5f);
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         nlp.topMargin = UiStyle.dp(ctx, 12);
@@ -1220,7 +1231,8 @@ final class SettingsAndScreens {
                         android.net.Uri.parse("https://noticas.org/download")));
             } catch (RuntimeException ignored) { /* No browser. */ }
         });
-        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams glp = (LinearLayout.LayoutParams) getApp.getLayoutParams();
+        if (glp == null) glp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         glp.topMargin = UiStyle.dp(ctx, 16);
         body.addView(getApp, glp);
@@ -1300,6 +1312,7 @@ final class SettingsAndScreens {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(UiStyle.dp(ctx, 56));
         row.setPadding(0, UiStyle.dp(ctx, 4), 0, UiStyle.dp(ctx, 4));
+        row.setBackground(UiStyle.pressedControl(ctx, p));
 
         TextView tv = new TextView(ctx);
         tv.setText(label);

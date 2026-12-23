@@ -151,7 +151,11 @@ public final class ListTabBarView extends LinearLayout {
 
         Context ctx = getContext();
         int padH = UiStyle.dp(ctx, 16);
-        int maxTabW = UiStyle.dp(ctx, 210);
+        int iconW = UiStyle.dp(ctx, 16);
+        int iconMargin = UiStyle.dp(ctx, 2);
+        int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
+        int maxWholeTabW = Math.min(UiStyle.dp(ctx, 210), Math.round(screenW * 0.75f));
+        int maxLabelW = Math.max(UiStyle.dp(ctx, 48), maxWholeTabW - padH * 2 - iconW - iconMargin);
         int minTabW = UiStyle.dp(ctx, 48);
         int tabH = UiStyle.dp(ctx, 48);
 
@@ -162,11 +166,13 @@ public final class ListTabBarView extends LinearLayout {
             final String listId = list.optString("id");
             String label = listTabLabel(list.optString("name", "List"));
             boolean overdue = ReminderFormatter.listHasOverdue(list, nowMs);
+            boolean archivedList = ArchivedCategories.isArchivedList(list);
 
             FrameLayout tab = new FrameLayout(ctx);
             tab.setMinimumWidth(minTabW);
             tab.setClickable(true);
             tab.setFocusable(true);
+            tab.setBackground(UiStyle.pressedControl(ctx, palette));
 
             LinearLayout row = new LinearLayout(ctx);
             row.setOrientation(HORIZONTAL);
@@ -179,15 +185,14 @@ public final class ListTabBarView extends LinearLayout {
             tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             tv.setSingleLine(true);
             tv.setEllipsize(TextUtils.TruncateAt.END);
-            tv.setMaxWidth(maxTabW);
+            tv.setMaxWidth(maxLabelW);
             tv.setGravity(Gravity.CENTER_VERTICAL);
             tv.setTextColor(idx == activeIndex ? palette.foreground : palette.muted);
+            if (archivedList) tv.setAlpha(0.7f);
             row.addView(tv, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
             boolean isActive = idx == activeIndex;
             NoticasIcons.IconView menuIcon = new NoticasIcons.IconView(ctx, "dots-vertical", 16f, palette.quietIcon);
-            int iconW = UiStyle.dp(ctx, 16);
-            int iconMargin = UiStyle.dp(ctx, 2);
             LayoutParams clp = new LayoutParams(isActive ? iconW : 0, iconW);
             clp.leftMargin = isActive ? iconMargin : 0;
             menuIcon.setAlpha(isActive ? 1f : 0f);
@@ -204,8 +209,8 @@ public final class ListTabBarView extends LinearLayout {
                 dot.setBackgroundColor(palette.danger);
                 FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 6));
                 dlp.gravity = Gravity.TOP | Gravity.START;
-                dlp.setMarginStart(UiStyle.dp(ctx, 6));
-                dlp.topMargin = UiStyle.dp(ctx, 8);
+                dlp.setMarginStart(UiStyle.dp(ctx, 4));
+                dlp.topMargin = UiStyle.dp(ctx, 10);
                 tab.addView(dot, dlp);
             }
 
@@ -226,7 +231,7 @@ public final class ListTabBarView extends LinearLayout {
         // Inline '+' button immediately after the last list tab
         NoticasIcons.IconView addBtn = new NoticasIcons.IconView(ctx, "plus", 20f, palette.quietIcon);
         addBtn.setContentDescription("Add list");
-        addBtn.setBackground(UiStyle.pressedSquare(palette));
+        addBtn.setBackground(UiStyle.pressedToolbarSquare(ctx, palette));
         addBtn.setOnClickListener(v -> {
             if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             listener.onAddList();
@@ -284,7 +289,7 @@ public final class ListTabBarView extends LinearLayout {
         for (int i = 0; i < starts.length; i++) starts[i] = tabMenuProgress.get(i);
         menuIconAnimator = android.animation.ValueAnimator.ofFloat(0f, 1f);
         menuIconAnimator.setDuration(200);
-        menuIconAnimator.setInterpolator(ListSnapHelper.EASE_OUT_CUBIC);
+        menuIconAnimator.setInterpolator(UiStyle.EASE);
         menuIconAnimator.addUpdateListener(a -> {
             float f = (float) a.getAnimatedValue();
             for (int i = 0; i < starts.length; i++) {
@@ -503,8 +508,8 @@ public final class ListTabBarView extends LinearLayout {
                             getParent().requestDisallowInterceptTouchEvent(true);
                             View t = tabViews.get(pressed);
                             if (hapticsEnabled) t.performHapticFeedback(UiStyle.haptic("pickup"));
-                            t.setElevation(UiStyle.dp(getContext(), 6));
-                            t.setBackground(UiStyle.controlBox(getContext(), palette, palette.background, palette.accent, 2f));
+                            t.setElevation(0f);
+                            t.setBackground(UiStyle.controlBox(getContext(), palette, palette.surface, palette.accent, 2f));
                             invalidate();
                             t.animate().scaleX(1.06f).scaleY(1.06f).setDuration(160).setInterpolator(ease).start();
                         };

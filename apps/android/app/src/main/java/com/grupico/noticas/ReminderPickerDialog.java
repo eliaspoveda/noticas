@@ -182,6 +182,7 @@ final class ReminderPickerDialog {
         FrameLayout stage = new FrameLayout(ctx);
         stage.setBackground(UiStyle.panelBox(ctx, palette));
         stage.setElevation(UiStyle.dp(ctx, palette.surfaceStyle.panelElevationDp));
+        if (palette.surfaceStyle.radiusPanelDp > 0f) stage.setClipToOutline(true);
         int padH = UiStyle.dp(ctx, 16);
         stage.setPadding(padH, UiStyle.dp(ctx, 20), padH, UiStyle.dp(ctx, 16));
 
@@ -230,6 +231,7 @@ final class ReminderPickerDialog {
             prevM.setEnabled(canPrevMonth);
             prevM.setAlpha(canPrevMonth ? 1f : 0.4f);
             if (canPrevMonth) {
+                prevM.setBackground(UiStyle.pressedToolbarSquare(ctx, palette));
                 prevM.setOnClickListener(v -> {
                     shownMonth[0] = shownMonth[0].minusMonths(1);
                     showDateView[0].run();
@@ -239,11 +241,14 @@ final class ReminderPickerDialog {
 
             NoticasIcons.IconView nextM = new NoticasIcons.IconView(ctx, "chevron-right", 20f, palette.muted);
             nextM.setContentDescription("Next month");
+            nextM.setBackground(UiStyle.pressedToolbarSquare(ctx, palette));
             nextM.setOnClickListener(v -> {
                 shownMonth[0] = shownMonth[0].plusMonths(1);
                 showDateView[0].run();
             });
-            monthHdr.addView(nextM, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 40), UiStyle.dp(ctx, 40)));
+            LinearLayout.LayoutParams nmlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 40), UiStyle.dp(ctx, 40));
+            nmlp.leftMargin = UiStyle.dp(ctx, 4);
+            monthHdr.addView(nextM, nmlp);
             root.addView(monthHdr);
 
             // 7-column calendar grid
@@ -275,6 +280,8 @@ final class ReminderPickerDialog {
             int totalCells = lead + shownMonth[0].lengthOfMonth();
             int rows = totalCells > 35 ? 6 : 5;
 
+            int dialogMaxW = Math.min(ctx.getResources().getDisplayMetrics().widthPixels - UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 360));
+            int cellSize = Math.min(UiStyle.dp(ctx, 38), Math.max(UiStyle.dp(ctx, 28), (dialogMaxW - UiStyle.dp(ctx, 32)) / 7 - UiStyle.dp(ctx, 4)));
             for (int c = 0; c < rows * 7; c++) {
                 final LocalDate cellDate = cursor;
                 boolean inMonth = YearMonth.from(cellDate).equals(shownMonth[0]);
@@ -291,12 +298,13 @@ final class ReminderPickerDialog {
                     dayTv.setPaintFlags(dayTv.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
                 }
                 if (isSel) {
-                    dayTv.setBackgroundColor(palette.primaryFill);
+                    dayTv.setBackground(UiStyle.controlBox(ctx, palette, palette.primaryFill, 0, 0f));
                     dayTv.setTextColor(palette.primaryInk);
                 } else if (isPast) {
                     dayTv.setTextColor(palette.subtle);
                     dayTv.setAlpha(0.45f);
                 } else {
+                    dayTv.setBackground(UiStyle.pressedControl(ctx, palette));
                     dayTv.setTextColor(inMonth ? palette.foreground : palette.subtle);
                 }
                 if (!isPast) {
@@ -315,9 +323,10 @@ final class ReminderPickerDialog {
                 }
 
                 GridLayout.LayoutParams glp = new GridLayout.LayoutParams();
-                glp.width = 0;
-                glp.height = UiStyle.dp(ctx, 38);
+                glp.width = cellSize;
+                glp.height = cellSize;
                 glp.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
+                glp.setGravity(Gravity.CENTER);
                 glp.setMargins(UiStyle.dp(ctx, 2), UiStyle.dp(ctx, 2), UiStyle.dp(ctx, 2), UiStyle.dp(ctx, 2));
                 grid.addView(dayTv, glp);
                 cursor = cursor.plusDays(1);
@@ -362,12 +371,12 @@ final class ReminderPickerDialog {
             TextView dateError = new TextView(ctx);
             dateErrorRef[0] = dateError;
             dateError.setTypeface(fonts.regular);
-            dateError.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            dateError.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             dateError.setTextColor(palette.danger);
             dateError.setVisibility(View.GONE);
             LinearLayout.LayoutParams delp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            delp.topMargin = UiStyle.dp(ctx, 10);
+            delp.setMargins(UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8), 0);
             root.addView(dateError, delp);
 
             // Footer
@@ -376,7 +385,7 @@ final class ReminderPickerDialog {
             footer.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            flp.topMargin = UiStyle.dp(ctx, 18);
+            flp.topMargin = UiStyle.dp(ctx, 20);
 
             if (hasInitial) {
                 Button removeBtn = new Button(ctx);
@@ -400,7 +409,7 @@ final class ReminderPickerDialog {
             Button doneBtn = new Button(ctx);
             doneBtn.setText("Done");
             UiStyle.stylePrimaryButton(doneBtn, ctx, palette, fonts);
-            doneBtn.setMinWidth(UiStyle.dp(ctx, 84));
+            doneBtn.setMinWidth(UiStyle.dp(ctx, 88));
             doneBtn.setOnClickListener(v -> {
                 if (isPastReminder.test(selectedDate[0], selectedTime[0])) {
                     dateError.setText(pastTimeError(selectedDate[0], selectedTime[0], "date", is24Hour, LocalDate.now()));
@@ -452,7 +461,7 @@ final class ReminderPickerDialog {
             heading.setTypeface(fonts.medium);
             heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             heading.setTextColor(palette.muted);
-            heading.setPadding(0, 0, 0, UiStyle.dp(ctx, 14));
+            heading.setPadding(0, 0, 0, UiStyle.dp(ctx, 16));
             root.addView(heading);
 
             FrameLayout contentSlot = new FrameLayout(ctx);
@@ -463,7 +472,7 @@ final class ReminderPickerDialog {
             timeError.setTypeface(fonts.regular);
             timeError.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             timeError.setTextColor(palette.danger);
-            timeError.setPadding(0, UiStyle.dp(ctx, 10), 0, 0);
+            timeError.setPadding(UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8), 0);
             timeError.setVisibility(View.GONE);
             root.addView(timeError, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -477,10 +486,11 @@ final class ReminderPickerDialog {
             footer.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            flp.topMargin = UiStyle.dp(ctx, 16);
+            flp.topMargin = UiStyle.dp(ctx, 20);
 
             NoticasIcons.IconView modeToggle = new NoticasIcons.IconView(ctx, "keyboard", 20f, palette.muted);
             modeToggle.setContentDescription("Type the time");
+            modeToggle.setBackground(UiStyle.pressedToolbarSquare(ctx, palette));
             footer.addView(modeToggle, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 40), UiStyle.dp(ctx, 40)));
 
             footer.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
@@ -494,7 +504,7 @@ final class ReminderPickerDialog {
             Button okBtn = new Button(ctx);
             okBtn.setText("OK");
             UiStyle.stylePrimaryButton(okBtn, ctx, palette, fonts);
-            okBtn.setMinWidth(UiStyle.dp(ctx, 72));
+            okBtn.setMinWidth(UiStyle.dp(ctx, 88));
             LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             olp.leftMargin = UiStyle.dp(ctx, 8);
@@ -543,11 +553,11 @@ final class ReminderPickerDialog {
                     LinearLayout hCol = new LinearLayout(ctx);
                     hCol.setOrientation(LinearLayout.VERTICAL);
                     hCol.setGravity(Gravity.CENTER_HORIZONTAL);
-                    hCol.addView(typedH[0], new LinearLayout.LayoutParams(UiStyle.dp(ctx, 84), UiStyle.dp(ctx, 68)));
+                    hCol.addView(typedH[0], new LinearLayout.LayoutParams(UiStyle.dp(ctx, 88), UiStyle.dp(ctx, 72)));
                     TextView hLbl = new TextView(ctx);
                     hLbl.setText("Hour");
                     hLbl.setTypeface(fonts.regular);
-                    hLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                    hLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
                     hLbl.setTextColor(palette.muted);
                     hLbl.setPadding(0, UiStyle.dp(ctx, 6), 0, 0);
                     hCol.addView(hLbl);
@@ -556,7 +566,7 @@ final class ReminderPickerDialog {
                     TextView colon = new TextView(ctx);
                     colon.setText(":");
                     colon.setTypeface(fonts.regular);
-                    colon.setTextSize(TypedValue.COMPLEX_UNIT_SP, 40);
+                    colon.setTextSize(TypedValue.COMPLEX_UNIT_SP, 44);
                     colon.setTextColor(palette.muted);
                     colon.setPadding(UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 18));
                     row.addView(colon);
@@ -564,11 +574,11 @@ final class ReminderPickerDialog {
                     LinearLayout mCol = new LinearLayout(ctx);
                     mCol.setOrientation(LinearLayout.VERTICAL);
                     mCol.setGravity(Gravity.CENTER_HORIZONTAL);
-                    mCol.addView(typedM[0], new LinearLayout.LayoutParams(UiStyle.dp(ctx, 84), UiStyle.dp(ctx, 68)));
+                    mCol.addView(typedM[0], new LinearLayout.LayoutParams(UiStyle.dp(ctx, 88), UiStyle.dp(ctx, 72)));
                     TextView mLbl = new TextView(ctx);
                     mLbl.setText("Minute");
                     mLbl.setTypeface(fonts.regular);
-                    mLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                    mLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
                     mLbl.setTextColor(palette.muted);
                     mLbl.setPadding(0, UiStyle.dp(ctx, 6), 0, 0);
                     mCol.addView(mLbl);
@@ -603,13 +613,13 @@ final class ReminderPickerDialog {
                     TextView colon = new TextView(ctx);
                     colon.setText(":");
                     colon.setTypeface(fonts.regular);
-                    colon.setTextSize(TypedValue.COMPLEX_UNIT_SP, 40);
+                    colon.setTextSize(TypedValue.COMPLEX_UNIT_SP, 44);
                     colon.setTextColor(palette.muted);
                     colon.setPadding(UiStyle.dp(ctx, 6), 0, UiStyle.dp(ctx, 6), 0);
 
-                    headRow.addView(hBox, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 84), UiStyle.dp(ctx, 68)));
+                    headRow.addView(hBox, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 88), UiStyle.dp(ctx, 72)));
                     headRow.addView(colon);
-                    headRow.addView(mBox, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 84), UiStyle.dp(ctx, 68)));
+                    headRow.addView(mBox, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 88), UiStyle.dp(ctx, 72)));
 
                     AnalogClockDialView dial = new AnalogClockDialView(
                             ctx, palette, fonts, is24Hour, haptics, selectedDate[0],
@@ -624,26 +634,26 @@ final class ReminderPickerDialog {
                                 mBox.setText(String.format(Locale.US, "%02d", newM));
                                 if (switchToMin && !pickingMinute[0]) {
                                     pickingMinute[0] = true;
-                                    hBox.setBackgroundColor(palette.card);
+                                    hBox.setBackground(UiStyle.controlBox(ctx, palette, palette.card, 0, 0f));
                                     hBox.setTextColor(palette.muted);
-                                    mBox.setBackgroundColor(palette.accentTintStrong);
+                                    mBox.setBackground(UiStyle.controlBox(ctx, palette, palette.accentTintStrong, 0, 0f));
                                     mBox.setTextColor(palette.foreground);
                                 }
                             });
 
                     hBox.setOnClickListener(v -> {
                         pickingMinute[0] = false;
-                        hBox.setBackgroundColor(palette.accentTintStrong);
+                        hBox.setBackground(UiStyle.controlBox(ctx, palette, palette.accentTintStrong, 0, 0f));
                         hBox.setTextColor(palette.foreground);
-                        mBox.setBackgroundColor(palette.card);
+                        mBox.setBackground(UiStyle.controlBox(ctx, palette, palette.card, 0, 0f));
                         mBox.setTextColor(palette.muted);
                         dial.setPickingMinute(false);
                     });
                     mBox.setOnClickListener(v -> {
                         pickingMinute[0] = true;
-                        hBox.setBackgroundColor(palette.card);
+                        hBox.setBackground(UiStyle.controlBox(ctx, palette, palette.card, 0, 0f));
                         hBox.setTextColor(palette.muted);
-                        mBox.setBackgroundColor(palette.accentTintStrong);
+                        mBox.setBackground(UiStyle.controlBox(ctx, palette, palette.accentTintStrong, 0, 0f));
                         mBox.setTextColor(palette.foreground);
                         dial.setPickingMinute(true);
                     });
@@ -672,9 +682,10 @@ final class ReminderPickerDialog {
                     }
                     body.addView(headRow);
 
-                    int dialPx = UiStyle.dp(ctx, 256);
+                    int dialPx = Math.min(UiStyle.dp(ctx, 288),
+                            ctx.getResources().getDisplayMetrics().widthPixels - UiStyle.dp(ctx, 64));
                     LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dialPx, dialPx);
-                    dlp.topMargin = UiStyle.dp(ctx, 18);
+                    dlp.topMargin = UiStyle.dp(ctx, 20);
                     body.addView(dial, dlp);
                 }
                 contentSlot.addView(body);
@@ -804,7 +815,7 @@ final class ReminderPickerDialog {
                 b.setGravity(Gravity.CENTER);
                 Runnable paint = () -> {
                     boolean on = weekdays.contains(dVal);
-                    b.setBackgroundColor(on ? palette.primaryFill : palette.card);
+                    b.setBackground(UiStyle.controlBox(ctx, palette, on ? palette.primaryFill : palette.card, 0, 0f));
                     b.setTextColor(on ? palette.primaryInk : palette.foreground);
                 };
                 paint.run();
@@ -944,7 +955,7 @@ final class ReminderPickerDialog {
 
             TextView error = new TextView(ctx);
             error.setTypeface(fonts.regular);
-            error.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            error.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             error.setTextColor(palette.danger);
             error.setVisibility(View.GONE);
             LinearLayout.LayoutParams erp = new LinearLayout.LayoutParams(
@@ -957,7 +968,7 @@ final class ReminderPickerDialog {
             footer.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
             LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            flp.topMargin = UiStyle.dp(ctx, 18);
+            flp.topMargin = UiStyle.dp(ctx, 20);
 
             Button cancelBtn = new Button(ctx);
             cancelBtn.setText("Cancel");
@@ -968,6 +979,7 @@ final class ReminderPickerDialog {
             Button doneBtn = new Button(ctx);
             doneBtn.setText("Done");
             UiStyle.stylePrimaryButton(doneBtn, ctx, palette, fonts);
+            doneBtn.setMinWidth(UiStyle.dp(ctx, 88));
             java.util.function.BooleanSupplier applyRepeat = () -> {
                 String problem = null;
                 int every = -1;
@@ -1065,7 +1077,9 @@ final class ReminderPickerDialog {
             w.setLayout(maxW, ViewGroup.LayoutParams.WRAP_CONTENT);
             w.setBackgroundDrawable(new ColorDrawable(0x00000000));
             w.setDimAmount(0.44f);
+            UiStyle.applyWindowBlur(w, ctx, palette);
         }
+        UiStyle.dialogIn(dialog, stage);
         UiStyle.show(dialog);
     }
 
@@ -1119,10 +1133,11 @@ final class ReminderPickerDialog {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(UiStyle.dp(ctx, 48));
-        row.setPadding(UiStyle.dp(ctx, 8), 0, 0, 0);
+        row.setPadding(UiStyle.dp(ctx, 14), 0, 0, 0);
+        row.setBackground(UiStyle.pressedControl(ctx, p));
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rlp.topMargin = UiStyle.dp(ctx, 8);
+        rlp.topMargin = UiStyle.dp(ctx, 10);
         row.setLayoutParams(rlp);
 
         NoticasIcons.IconView iv = new NoticasIcons.IconView(ctx, iconName, 20f, p.muted);
@@ -1134,14 +1149,15 @@ final class ReminderPickerDialog {
         tv.setText(label);
         tv.setTypeface(fonts.regular);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        tv.setTextColor(hasValue ? p.foreground : p.muted);
-        tv.setPadding(UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 10));
-        tv.setOnClickListener(v -> onTap.run());
+        tv.setTextColor(p.foreground);
+        tv.setPadding(0, UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 10));
+        row.setOnClickListener(v -> onTap.run());
         row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         if (hasValue) {
-            NoticasIcons.IconView clr = new NoticasIcons.IconView(ctx, "close", 18f, p.muted);
+            NoticasIcons.IconView clr = new NoticasIcons.IconView(ctx, "close", 20f, p.muted);
             clr.setContentDescription("Clear");
+            clr.setBackground(UiStyle.pressedToolbarSquare(ctx, p));
             clr.setOnClickListener(v -> onClear.run());
             row.addView(clr, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 40), UiStyle.dp(ctx, 40)));
         }
@@ -1152,9 +1168,9 @@ final class ReminderPickerDialog {
         TextView tv = new TextView(ctx);
         tv.setText(text);
         tv.setTypeface(fonts.regular);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 40);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 44);
         tv.setGravity(Gravity.CENTER);
-        tv.setBackgroundColor(active ? p.accentTintStrong : p.card);
+        tv.setBackground(UiStyle.controlBox(ctx, p, active ? p.accentTintStrong : p.card, 0, 0f));
         tv.setTextColor(active ? p.foreground : p.muted);
         return tv;
     }
@@ -1164,10 +1180,13 @@ final class ReminderPickerDialog {
         et.setText(text);
         et.setInputType(InputType.TYPE_CLASS_NUMBER);
         et.setTypeface(fonts.regular);
-        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 38);
+        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 44);
         et.setTextColor(p.foreground);
         et.setGravity(Gravity.CENTER);
-        et.setBackground(UiStyle.controlBox(ctx, p, p.card, p.accent, 1f));
+        android.graphics.drawable.StateListDrawable bg = new android.graphics.drawable.StateListDrawable();
+        bg.addState(new int[]{android.R.attr.state_focused}, underlined(ctx, p.card, p.accentText));
+        bg.addState(new int[]{}, new ColorDrawable(p.card));
+        et.setBackground(bg);
         return et;
     }
 
@@ -1176,8 +1195,8 @@ final class ReminderPickerDialog {
             boolean amDisabled, boolean pmDisabled, Runnable onChanged) {
         LinearLayout stack = new LinearLayout(ctx);
         stack.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 68));
-        slp.leftMargin = UiStyle.dp(ctx, 8);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 72));
+        slp.leftMargin = UiStyle.dp(ctx, 16);
         stack.setLayoutParams(slp);
 
         TextView am = new TextView(ctx);
@@ -1332,7 +1351,7 @@ final class ReminderPickerDialog {
 
             int min = minMinute(selectedDate, LocalDateTime.now());
             if (pickingMinute) {
-                textPaint.setTextSize(14f * density);
+                textPaint.setTextSize(15f * density);
                 for (int i = 0; i < 12; i++) {
                     int m = i * 5;
                     double a = Math.toRadians(i * 30.0 - 90.0);
@@ -1344,7 +1363,7 @@ final class ReminderPickerDialog {
                     drawCenteredText(canvas, String.format(Locale.US, "%02d", m), x, y);
                 }
             } else {
-                textPaint.setTextSize(14f * density);
+                textPaint.setTextSize(15f * density);
                 boolean isPm = hour24 >= 12;
                 for (int i = 0; i < 12; i++) {
                     int hVal = is24Hour ? i : (i + (isPm ? 12 : 0));
@@ -1358,7 +1377,7 @@ final class ReminderPickerDialog {
                     drawCenteredText(canvas, is24Hour ? String.format(Locale.US, "%02d", disp) : String.valueOf(disp), x, y);
                 }
                 if (is24Hour) {
-                    textPaint.setTextSize(12f * density);
+                    textPaint.setTextSize(13f * density);
                     for (int i = 0; i < 12; i++) {
                         int h = i + 12;
                         double a = Math.toRadians(i * 30.0 - 90.0);

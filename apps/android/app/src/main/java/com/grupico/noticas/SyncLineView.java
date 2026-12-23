@@ -32,6 +32,25 @@ final class SyncLineView extends View {
         invalidate();
     }
 
+    /** Matches web `#sync-progress`: fades opacity in/out over 200ms. */
+    void setShowing(boolean show) {
+        animate().cancel();
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            setAlpha(show ? 1f : 0f);
+            setVisibility(show ? VISIBLE : GONE);
+            return;
+        }
+        if (show) {
+            if (getVisibility() != VISIBLE) {
+                setAlpha(0f);
+                setVisibility(VISIBLE);
+            }
+            animate().alpha(1f).setDuration(200).start();
+        } else if (getVisibility() == VISIBLE) {
+            animate().alpha(0f).setDuration(200).withEndAction(() -> setVisibility(GONE)).start();
+        }
+    }
+
     // Runs only while the line can be seen, so a hidden one costs nothing.
     @Override
     public void onVisibilityAggregated(boolean visible) {

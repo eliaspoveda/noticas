@@ -76,14 +76,13 @@ final class InviteBanner extends LinearLayout {
         setWillNotDraw(false);
         setVisibility(GONE);
         setClickable(true);
-        setPadding(dp(16), 0, dp(12), dp(16));
+        setPadding(dp(16), 0, dp(16), dp(12));
         text = new TextView(ctx);
-        text.setPadding(0, dp(12), 0, dp(12));
+        text.setPadding(0, dp(10), 0, dp(10));
         addView(text, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         buttons = new LinearLayout(ctx);
         buttons.setOrientation(HORIZONTAL);
         LayoutParams bl = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bl.topMargin = dp(4);
         addView(buttons, bl);
         ring.setStyle(Paint.Style.STROKE);
         setTheme(palette, fonts);
@@ -100,8 +99,8 @@ final class InviteBanner extends LinearLayout {
         text.setTextColor(p.foreground);
         UiStyle.cssLines(text, 13 * 1.4f);
         text.setPadding(0, text.getPaddingTop(), 0, text.getPaddingBottom());
-        ((LayoutParams) text.getLayoutParams()).topMargin = dp(12);
-        ((LayoutParams) text.getLayoutParams()).bottomMargin = dp(12);
+        ((LayoutParams) text.getLayoutParams()).topMargin = dp(10);
+        ((LayoutParams) text.getLayoutParams()).bottomMargin = dp(10);
         rebuildButtons();
         invalidate();
     }
@@ -446,7 +445,9 @@ final class InviteBanner extends LinearLayout {
         float w = getWidth(), h = getHeight();
         if (pulseTint > 0) {
             tint.setColor((p.accent & 0x00FFFFFF) | (Math.round(pulseTint * 255) << 24));
-            c.drawRect(0, 0, w, h, tint);
+            float r = dp(p.surfaceStyle.radiusPanelDp);
+            if (r > 0f) c.drawRoundRect(0, 0, w, h, r, r, tint);
+            else c.drawRect(0, 0, w, h, tint);
         }
     }
 
@@ -454,14 +455,17 @@ final class InviteBanner extends LinearLayout {
     public void draw(Canvas c) {
         // The panel's 2px accent ring (--panel-shadow) and the pulse's halo, outside the banner.
         float density = getResources().getDisplayMetrics().density;
+        float r = dp(p.surfaceStyle.radiusPanelDp);
         ring.setColor(p.accent);
         ring.setStrokeWidth(2 * density);
-        c.drawRect(-density, -density, getWidth() + density, getHeight() + density, ring);
+        if (r > 0f) c.drawRoundRect(-density, -density, getWidth() + density, getHeight() + density, r + density, r + density, ring);
+        else c.drawRect(-density, -density, getWidth() + density, getHeight() + density, ring);
         if (pulseRing > 0) {
             float s = pulseSpread * density;
             ring.setColor((p.accent & 0x00FFFFFF) | (Math.round(pulseRing * 255) << 24));
             ring.setStrokeWidth(s);
-            c.drawRect(-s / 2, -s / 2, getWidth() + s / 2, getHeight() + s / 2, ring);
+            if (r > 0f) c.drawRoundRect(-s / 2, -s / 2, getWidth() + s / 2, getHeight() + s / 2, r + s / 2, r + s / 2, ring);
+            else c.drawRect(-s / 2, -s / 2, getWidth() + s / 2, getHeight() + s / 2, ring);
         }
         super.draw(c);
     }

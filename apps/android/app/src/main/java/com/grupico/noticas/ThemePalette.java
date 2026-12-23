@@ -77,10 +77,13 @@ public final class ThemePalette {
     public final int accent;          // --accent / --theme-accent
     public final int accentText;      // --accent-text / --primary-fill
     public final int primaryFill;     // --primary-fill (= accentText)
+    public final int primaryFillPressed; // --primary-fill-pressed (86% primaryFill over fg)
     public final int primaryInk;      // --primary-ink (= background)
     public final int accentTint;      // --accent-tint (8% accent)
     public final int accentTintStrong;// --accent-tint-strong (16% accent)
+    public final int accentSelected;  // --accent-selected (24% accent over surface)
     public final int dangerTint;      // --danger-tint (8% danger)
+    public final int dangerBorderSoft;// 45% danger alpha (overdue reminder pill border)
     public final int green;           // --theme-green (raw green for --success-fill)
     public final int successFill;     // --success-fill (16% --theme-green over bg)
     public final int yellow;          // --search-match-fill (--theme-yellow)
@@ -115,10 +118,13 @@ public final class ThemePalette {
         this.accent = accent;
         this.accentText = accentText;
         this.primaryFill = accentText;
+        this.primaryFillPressed = mix(accentText, foreground, 86);
         this.primaryInk = background;
         this.accentTint = (accent & 0x00FFFFFF) | 0x14000000;
         this.accentTintStrong = (accent & 0x00FFFFFF) | 0x29000000;
+        this.accentSelected = mix(accent, surface, 24);
         this.dangerTint = (danger & 0x00FFFFFF) | 0x14000000;
+        this.dangerBorderSoft = (danger & 0x00FFFFFF) | 0x73000000;
         this.green = green;
         this.successFill = mix(green, background, 16);
         this.yellow = yellow;
@@ -148,10 +154,13 @@ public final class ThemePalette {
         this.accent = base.accent;
         this.accentText = base.accentText;
         this.primaryFill = base.primaryFill;
+        this.primaryFillPressed = base.primaryFillPressed;
         this.primaryInk = base.primaryInk;
         this.accentTint = base.accentTint;
         this.accentTintStrong = base.accentTintStrong;
+        this.accentSelected = base.accentSelected;
         this.dangerTint = base.dangerTint;
+        this.dangerBorderSoft = base.dangerBorderSoft;
         this.green = base.green;
         this.successFill = base.successFill;
         this.yellow = base.yellow;

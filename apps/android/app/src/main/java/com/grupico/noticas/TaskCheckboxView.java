@@ -50,7 +50,7 @@ final class TaskCheckboxView extends View {
         borderPaint.setStrokeJoin(Paint.Join.MITER);
 
         checkPaint.setStyle(Paint.Style.STROKE);
-        checkPaint.setStrokeWidth(2.2f * density);
+        checkPaint.setStrokeWidth(2.5f * density);
         checkPaint.setStrokeCap(Paint.Cap.SQUARE);
         checkPaint.setStrokeJoin(Paint.Join.MITER);
 
@@ -186,7 +186,7 @@ final class TaskCheckboxView extends View {
         } else if (moving) {
             float f = clamp01(elapsed / 340f);
             scale = track(f, UNCOMPLETE_STOPS, UNCOMPLETE_SCALE);
-            ringAlpha = f < .58f ? f / .58f : 1f;
+            ringAlpha = f < .58f ? EASE.getInterpolation(f / .58f) : 1f;
             tickProgress = 1f - EASE_OUT.getInterpolation(clamp01(elapsed / 200f));
         }
 
@@ -201,8 +201,8 @@ final class TaskCheckboxView extends View {
             }
         }
         if (tickProgress > 0f) {
-            // The tick at its done size: M5 12 L9 16 L19 6 on a 24 grid drawn 25dp wide.
-            float s = (25f * density) / 24f;
+            // The tick at its done size: M5 12 L9 16 L19 6 on a 24 grid drawn 22.7dp wide (20 * 0.84 * 1.35).
+            float s = (22.7f * density) / 24f;
             float ox = cx - 12f * s;
             float oy = cy - 12f * s;
             checkPath.reset();

@@ -96,9 +96,10 @@ final class CategoryAndListManagerScreens {
                 TextView h = new TextView(ctx);
                 h.setText("CATEGORIES");
                 h.setTypeface(fonts.semiBold);
-                h.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                h.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                h.setLetterSpacing(0.04f);
                 h.setTextColor(p.muted);
-                h.setPadding(0, UiStyle.dp(ctx, 4), 0, UiStyle.dp(ctx, 4));
+                h.setPadding(0, 0, 0, UiStyle.dp(ctx, 4));
                 body.addView(h);
             }
             boolean firstCat = true;
@@ -112,9 +113,10 @@ final class CategoryAndListManagerScreens {
                 TextView h = new TextView(ctx);
                 h.setText("LISTS");
                 h.setTypeface(fonts.semiBold);
-                h.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                h.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                h.setLetterSpacing(0.04f);
                 h.setTextColor(p.muted);
-                h.setPadding(0, UiStyle.dp(ctx, 16), 0, UiStyle.dp(ctx, 4));
+                h.setPadding(0, UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 4));
                 body.addView(h);
             }
             boolean firstList = true;
@@ -272,21 +274,21 @@ final class CategoryAndListManagerScreens {
         LinearLayout link = new LinearLayout(ctx);
         link.setOrientation(LinearLayout.HORIZONTAL);
         link.setGravity(Gravity.CENTER_VERTICAL);
-        link.setMinimumHeight(UiStyle.dp(ctx, 52));
-        link.setPadding(UiStyle.dp(ctx, 4), 0, UiStyle.dp(ctx, 4), 0);
+        link.setMinimumHeight(UiStyle.dp(ctx, 44));
+        link.setPadding(UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8), 0);
         link.setBackground(UiStyle.edgeRule(pressedBackground(p), p.line, UiStyle.dp(ctx, 1), Gravity.TOP));
         NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, "archive", 18f, p.muted);
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
-        ilp.rightMargin = UiStyle.dp(ctx, 10);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 18), UiStyle.dp(ctx, 18));
+        ilp.rightMargin = UiStyle.dp(ctx, 8);
         link.addView(ic, ilp);
         TextView label = new TextView(ctx);
         label.setText("Archived");
         label.setTypeface(fonts.regular);
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         label.setTextColor(p.muted);
         link.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         link.addView(new NoticasIcons.IconView(ctx, "chevron-right", 18f, p.muted),
-                new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20)));
+                new LinearLayout.LayoutParams(UiStyle.dp(ctx, 18), UiStyle.dp(ctx, 18)));
         link.setOnClickListener(v -> showArchivedCategories(ctx, host, closeParent));
         RecyclerView.LayoutParams llp = new RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -309,6 +311,7 @@ final class CategoryAndListManagerScreens {
         // Quiet at rest; red while pressed.
         NoticasIcons.IconView del = new NoticasIcons.IconView(ctx, "trash", 20f, p.muted);
         del.setContentDescription(contentDesc);
+        del.setBackground(pressedBackground(p));
         del.setOnTouchListener((v, ev) -> {
             int a = ev.getActionMasked();
             if (a == MotionEvent.ACTION_DOWN) del.setTint(p.danger);
@@ -415,7 +418,7 @@ final class CategoryAndListManagerScreens {
 
         // The CTA follows the last row, and floats at the bottom only when the list overflows.
         LinearLayout footer = new LinearLayout(ctx);
-        footer.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 15), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
+        footer.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16));
         wrap.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             LinearLayout.LayoutParams rlp = (LinearLayout.LayoutParams) rv.getLayoutParams();
             boolean overflow = rv.computeVerticalScrollRange() + footer.getHeight() > wrap.getHeight();
@@ -426,9 +429,24 @@ final class CategoryAndListManagerScreens {
                 rv.post(() -> rv.setLayoutParams(rlp));
             }
         });
-        Button btn = new Button(ctx);
-        btn.setText(label);
-        UiStyle.styleFilledCtaButton(btn, ctx, p, fonts);
+        LinearLayout btn = new LinearLayout(ctx);
+        btn.setOrientation(LinearLayout.HORIZONTAL);
+        btn.setGravity(Gravity.CENTER);
+        btn.setBackground(UiStyle.pressedBox(ctx, p, p.primaryFill, p.primaryFill, 1f,
+                p.primaryFillPressed, p.surfaceStyle.radiusControlDp));
+        btn.setClickable(true);
+        btn.setFocusable(true);
+        btn.setContentDescription(label);
+        NoticasIcons.IconView plus = new NoticasIcons.IconView(ctx, "plus", 18f, p.primaryInk);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 18), UiStyle.dp(ctx, 18));
+        plp.rightMargin = UiStyle.dp(ctx, 6);
+        btn.addView(plus, plp);
+        TextView tv = new TextView(ctx);
+        tv.setText(label);
+        tv.setTypeface(fonts.bold);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextColor(p.primaryInk);
+        btn.addView(tv);
         btn.setOnClickListener(v -> onClick.run());
         footer.addView(btn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 44)));
         wrap.addView(footer);
@@ -660,7 +678,7 @@ final class CategoryAndListManagerScreens {
             } catch (JSONException ignored) {}
         });
 
-        attachStickyCtaFooter(ctx, wrap, rv, "+  New category", p, fonts,
+        attachStickyCtaFooter(ctx, wrap, rv, "New category", p, fonts,
                 () -> showCategoryEditorDialog(ctx, host, null, closeParent, refreshSelf));
 
         return wrap;
@@ -790,7 +808,7 @@ final class CategoryAndListManagerScreens {
                     } catch (JSONException ignored) {}
                 });
 
-        attachStickyCtaFooter(ctx, wrap, rv, "+  New list", p, fonts,
+        attachStickyCtaFooter(ctx, wrap, rv, "New list", p, fonts,
                 () -> showNewListScreen(ctx, host, categoryId, refreshSelf));
 
         return wrap;
@@ -803,32 +821,39 @@ final class CategoryAndListManagerScreens {
         UiStyle.CompactDialog cd = new UiStyle.CompactDialog(ctx, p);
         Dialog dlg = cd.dialog;
         LinearLayout box = cd.root;
-        box.setPadding(UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 16));
 
         TextView title = new TextView(ctx);
         title.setText("Rename list");
         title.setTypeface(fonts.bold);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         title.setTextColor(p.foreground);
-        title.setPadding(0, 0, 0, UiStyle.dp(ctx, 14));
+        title.setPadding(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12));
         box.addView(title);
 
+        LinearLayout body = new LinearLayout(ctx);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 3), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16));
         EditText input = UiStyle.styledInput(ctx, p, fonts, "List name", currentName,
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(40)});
-        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        input.setBackground(UiStyle.controlBox(ctx, p, p.background, p.fieldLine, 1f));
         input.setImeOptions(EditorInfo.IME_ACTION_DONE);
-        box.addView(input, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 48)));
+        body.addView(input, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 42)));
+        box.addView(body);
+
+        box.addView(UiStyle.lineView(ctx, p.selection));
 
         LinearLayout actions = new LinearLayout(ctx);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setGravity(Gravity.END);
-        actions.setPadding(0, UiStyle.dp(ctx, 20), 0, 0);
+        actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        actions.setPadding(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12));
 
         Button cancel = new Button(ctx);
         cancel.setText("Cancel");
-        UiStyle.styleSecondaryButton(cancel, ctx, p, fonts);
+        UiStyle.styleTextButton(cancel, ctx, p.foreground, fonts);
+        cancel.setBackground(UiStyle.pressedControl(ctx, p));
+        cancel.setPadding(UiStyle.dp(ctx, 20), 0, UiStyle.dp(ctx, 20), 0);
+        cancel.setMinHeight(UiStyle.dp(ctx, 44));
+        cancel.setMinimumHeight(UiStyle.dp(ctx, 44));
         cancel.setOnClickListener(v -> dlg.dismiss());
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -853,12 +878,14 @@ final class CategoryAndListManagerScreens {
         Button saveBtn = new Button(ctx);
         saveBtn.setText("Save");
         UiStyle.stylePrimaryButton(saveBtn, ctx, p, fonts);
+        saveBtn.setMinHeight(UiStyle.dp(ctx, 44));
+        saveBtn.setMinimumHeight(UiStyle.dp(ctx, 44));
         saveBtn.setOnClickListener(v -> save.run());
         input.setOnEditorActionListener((v, actionId, ev) -> { save.run(); return true; });
         actions.addView(saveBtn);
         box.addView(actions);
 
-        cd.show(400, 48, WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        cd.show(350, 24, WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
         input.requestFocus();
         input.setSelection(input.getText().length());
     }
@@ -886,6 +913,7 @@ final class CategoryAndListManagerScreens {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackground(UiStyle.panelBox(ctx, p));
         root.setElevation(UiStyle.dp(ctx, p.surfaceStyle.panelElevationDp));
+        if (p.surfaceStyle.radiusPanelDp > 0f) root.setClipToOutline(true);
 
         // .compact-dialog: heading 16/16/12, a body that scrolls (3/16/16), a line, then the actions (12/16).
         TextView title = new TextView(ctx);
@@ -918,7 +946,7 @@ final class CategoryAndListManagerScreens {
         nameInput.setSelectAllOnFocus(true);
         nameInput.setTextColor(p.foreground);
         nameInput.setTypeface(fonts.regular);
-        nameInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        nameInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         nameInput.setSingleLine(true);
         nameInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         nameInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
@@ -937,7 +965,7 @@ final class CategoryAndListManagerScreens {
 
         // .category-icon-grid: as many 40px-or-wider columns as fit, 4px apart, 40px tall, 20px icons.
         GridLayout iconGrid = new GridLayout(ctx);
-        int dialogW = Math.min(ctx.getResources().getDisplayMetrics().widthPixels - UiStyle.dp(ctx, 48), UiStyle.dp(ctx, 350));
+        int dialogW = Math.min(ctx.getResources().getDisplayMetrics().widthPixels - UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 350));
         int gridW = dialogW - UiStyle.dp(ctx, 32);
         int gap = UiStyle.dp(ctx, 4);
         int cols = Math.max(1, (gridW + gap) / (UiStyle.dp(ctx, 40) + gap));
@@ -950,7 +978,8 @@ final class CategoryAndListManagerScreens {
                 String icName = NoticasIcons.CATEGORY_ICONS[i];
                 boolean sel = icName.equals(selectedIcon[0]);
                 FrameLayout cell = iconCells.get(i);
-                cell.setBackground(UiStyle.controlBox(ctx, p, sel ? p.selection : 0x00000000, sel ? p.accent : 0x00000000, 1f));
+                cell.setBackground(UiStyle.pressedBox(ctx, p, sel ? p.selection : 0x00000000,
+                        sel ? p.accent : 0x00000000, 1f, p.hoverHighlight, 0f));
                 ((NoticasIcons.IconView) cell.getChildAt(0)).setTint(sel ? p.foreground : p.muted);
             }
         };
@@ -1040,15 +1069,10 @@ final class CategoryAndListManagerScreens {
         // .primary-button in a compact dialog: 8% accent, a 1px accent border, bold ink.
         Button save = new Button(ctx);
         save.setText(isEdit ? "Save changes" : "Create");
-        save.setAllCaps(false);
-        save.setStateListAnimator(null);
-        save.setTypeface(fonts.bold);
-        save.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        save.setTextColor(p.foreground);
-        save.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 12), 0);
+        UiStyle.stylePrimaryButton(save, ctx, p, fonts);
+        save.setPadding(UiStyle.dp(ctx, 20), 0, UiStyle.dp(ctx, 20), 0);
         save.setMinWidth(UiStyle.dp(ctx, 88));
         save.setMinimumWidth(UiStyle.dp(ctx, 88));
-        save.setBackground(UiStyle.controlBox(ctx, p, p.accentTint, p.accent, 1f));
         LinearLayout.LayoutParams svlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 44));
         svlp.leftMargin = UiStyle.dp(ctx, 8);
         save.setOnClickListener(v -> {
@@ -1103,7 +1127,8 @@ final class CategoryAndListManagerScreens {
             w.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
             w.setDecorFitsSystemWindows(false);
             w.setBackgroundDrawable(new ColorDrawable(0x00000000));
-            w.setDimAmount(0.45f);
+            w.setDimAmount(0.44f);
+            UiStyle.applyWindowBlur(w, ctx, p);
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
                     | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         }

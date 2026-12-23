@@ -30,10 +30,13 @@ public final class ThemePaletteTest {
             assertNotEquals(0, p.subtle);
             assertNotEquals(0, p.quietIcon);
             assertEquals(p.accentText, p.primaryFill);
+            assertNotEquals(0, p.primaryFillPressed);
             assertEquals(p.background, p.primaryInk);
             assertNotEquals(0, p.accentTint);
             assertNotEquals(0, p.accentTintStrong);
+            assertNotEquals(0, p.accentSelected);
             assertNotEquals(0, p.dangerTint);
+            assertNotEquals(0, p.dangerBorderSoft);
             assertNotEquals(0, p.successFill);
             assertNotEquals(0, p.yellow);
             assertNotEquals(0, p.yellowInk);
@@ -49,10 +52,13 @@ public final class ThemePaletteTest {
             assertNotEquals(0, p.subtle);
             assertNotEquals(0, p.quietIcon);
             assertEquals(p.accentText, p.primaryFill);
+            assertNotEquals(0, p.primaryFillPressed);
             assertEquals(p.background, p.primaryInk);
             assertNotEquals(0, p.accentTint);
             assertNotEquals(0, p.accentTintStrong);
+            assertNotEquals(0, p.accentSelected);
             assertNotEquals(0, p.dangerTint);
+            assertNotEquals(0, p.dangerBorderSoft);
             assertNotEquals(0, p.successFill);
             assertNotEquals(0, p.yellow);
             assertNotEquals(0, p.yellowInk);

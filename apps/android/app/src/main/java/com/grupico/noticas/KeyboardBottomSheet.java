@@ -212,7 +212,7 @@ final class KeyboardBottomSheet {
         float to = Math.max(surface.getHeight(), UiStyle.dp(ctx, 240));
         ValueAnimator out = ValueAnimator.ofFloat(0f, 1f);
         out.setDuration(200);
-        out.setInterpolator(UiStyle.SHEET_EXIT);
+        out.setInterpolator(new android.view.animation.PathInterpolator(.3f, 0f, 1f, 1f));
         out.addUpdateListener(a -> {
             float f = (float) a.getAnimatedValue();
             surface.setTranslationY(from + (to - from) * f);
@@ -348,7 +348,7 @@ final class KeyboardBottomSheet {
             entered[0] = true;
             imeAnimating[0] = false;
             lift.setTranslationY(lift.getHeight() + navBottom[0]);
-            lift.animate().translationY(-Math.max(0, imeShown[0] - navBottom[0])).setDuration(200)
+            lift.animate().translationY(-Math.max(0, imeShown[0] - navBottom[0])).setDuration(260)
                     .setInterpolator(UiStyle.EASE).start();
         };
         lift.postDelayed(fallbackEnter, 400);

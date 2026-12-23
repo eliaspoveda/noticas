@@ -288,8 +288,8 @@ final class UiStyle {
         btn.setTypeface(fonts.bold);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         btn.setTextColor(p.foreground);
-        btn.setBackground(controlBox(ctx, p, p.accentTint, p.accent, 1f));
-        btn.setPadding(dp(ctx, 20), dp(ctx, 8), dp(ctx, 20), dp(ctx, 8));
+        btn.setBackground(pressedBox(ctx, p, p.accentTint, p.accent, 1f, p.accentTintStrong, p.surfaceStyle.radiusControlDp));
+        btn.setPadding(dp(ctx, 20), dp(ctx, 10), dp(ctx, 20), dp(ctx, 10));
         btn.setMinimumHeight(dp(ctx, 40));
         btn.setStateListAnimator(null);
         btn.setElevation(0f);
@@ -317,10 +317,10 @@ final class UiStyle {
     static void styleFilledCtaButton(Button btn, Context ctx, ThemePalette p, Fonts fonts) {
         btn.setAllCaps(false);
         btn.setTypeface(fonts.bold);
-        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         btn.setTextColor(p.primaryInk);
-        btn.setBackground(controlBox(ctx, p, p.primaryFill, p.primaryFill, 1f));
-        btn.setPadding(dp(ctx, 20), dp(ctx, 8), dp(ctx, 20), dp(ctx, 8));
+        btn.setBackground(pressedBox(ctx, p, p.primaryFill, p.primaryFill, 1f, p.primaryFillPressed, p.surfaceStyle.radiusControlDp));
+        btn.setPadding(dp(ctx, 20), dp(ctx, 10), dp(ctx, 20), dp(ctx, 10));
         btn.setMinimumHeight(dp(ctx, 44));
         btn.setStateListAnimator(null);
         btn.setElevation(0f);
@@ -332,7 +332,7 @@ final class UiStyle {
         btn.setTypeface(fonts.regular);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         btn.setTextColor(p.muted);
-        btn.setBackground(controlBox(ctx, p, 0x00000000, p.line, 1f));
+        btn.setBackground(pressedBox(ctx, p, 0x00000000, p.line, 1f, p.hoverHighlight, p.surfaceStyle.radiusControlDp));
         btn.setPadding(dp(ctx, 20), dp(ctx, 8), dp(ctx, 20), dp(ctx, 8));
         btn.setMinimumHeight(dp(ctx, 40));
         btn.setStateListAnimator(null);
@@ -345,8 +345,9 @@ final class UiStyle {
         btn.setTypeface(fonts.regular);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         btn.setTextColor(p.background);
-        btn.setBackground(controlBox(ctx, p, p.danger, p.danger, 0f));
-        btn.setPadding(dp(ctx, 20), dp(ctx, 8), dp(ctx, 20), dp(ctx, 8));
+        int dangerPressed = ThemePalette.mix(p.danger, p.foreground, 86);
+        btn.setBackground(pressedBox(ctx, p, p.danger, p.danger, 0f, dangerPressed, p.surfaceStyle.radiusControlDp));
+        btn.setPadding(dp(ctx, 20), dp(ctx, 10), dp(ctx, 20), dp(ctx, 10));
         btn.setMinimumHeight(dp(ctx, 40));
         btn.setStateListAnimator(null);
         btn.setElevation(0f);
@@ -358,7 +359,7 @@ final class UiStyle {
         btn.setTypeface(fonts.regular);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         btn.setTextColor(color);
-        btn.setBackground(null);
+        btn.setBackground(pressedBg((color & 0x00FFFFFF) | 0x1A000000, 120));
         btn.setPadding(dp(ctx, 14), dp(ctx, 8), dp(ctx, 14), dp(ctx, 8));
         btn.setMinimumHeight(dp(ctx, 40));
         btn.setMinimumWidth(0);
@@ -1168,24 +1169,88 @@ final class UiStyle {
         et.setHintTextColor(p.subtle);
         et.setText(value != null ? value : "");
         et.setTextColor(p.foreground);
-        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         // Single line first: setting it after the input type would drop a password's masking.
         et.setSingleLine(true);
         et.setInputType(inputType);
         et.setTypeface(fonts.regular);
-        et.setBackground(controlBox(ctx, p, p.surface, p.fieldLine, 1f));
+        et.setBackground(controlBox(ctx, p, 0x00000000, p.fieldLine, 1f));
         et.setPadding(dp(ctx, 12), 0, dp(ctx, 12), 0);
         return et;
     }
 
+    /** Radius-aware button/control background with a pressed fill state and 120ms exit fade. */
+    static StateListDrawable pressedBox(
+            Context ctx, ThemePalette p, int fillColor, int strokeColor, float strokeDp,
+            int pressedFillColor, float radiusDp) {
+        int strokePx = strokeDp > 0f ? dp(ctx, strokeDp) : 0;
+        float r = dp(ctx, radiusDp);
+        StateListDrawable d = new StateListDrawable();
+        d.setExitFadeDuration(120);
+        d.addState(new int[]{android.R.attr.state_pressed},
+                surfaceBox(pressedFillColor, 0, strokeColor, strokePx, r));
+        d.addState(new int[]{}, surfaceBox(fillColor, 0, strokeColor, strokePx, r));
+        return d;
+    }
+
+    /** Radius-aware transparent control that highlights with --hover-highlight on press. */
+    static StateListDrawable pressedControl(Context ctx, ThemePalette p) {
+        return pressedBox(ctx, p, 0x00000000, 0, 0f, p.hoverHighlight, p.surfaceStyle.radiusControlDp);
+    }
+
+    /**
+     * Radius-aware card slice (task row, note card, completed header/more) that layers --hover-highlight
+     * over the slice fill while pressed, preserving top/bottom outer corners.
+     */
+    static StateListDrawable interactiveCardSlice(
+            Context ctx, ThemePalette p, int fillColor, boolean roundTop, boolean roundBottom) {
+        GradientDrawable base = cardSliceBox(ctx, p, fillColor, roundTop, roundBottom);
+        GradientDrawable overlay = cardSliceBox(ctx, p, p.hoverHighlight, roundTop, roundBottom);
+        LayerDrawable pressed = new LayerDrawable(new Drawable[]{
+                cardSliceBox(ctx, p, fillColor, roundTop, roundBottom), overlay
+        });
+        StateListDrawable d = new StateListDrawable();
+        d.setExitFadeDuration(120);
+        d.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        d.addState(new int[]{}, base);
+        return d;
+    }
+
+    /** Centered 36x36dp (--toolbar-highlight-size) radius-aware highlight for toolbar/chrome icon buttons. */
+    static Drawable pressedToolbarSquare(Context ctx, ThemePalette p) {
+        int sizePx = dp(ctx, 36);
+        float r = dp(ctx, p.surfaceStyle.radiusControlDp);
+        GradientDrawable box = surfaceBox(p.hoverHighlight, 0, 0, 0, r);
+        LayerDrawable centered = new LayerDrawable(new Drawable[]{box});
+        centered.setLayerSize(0, sizePx, sizePx);
+        centered.setLayerGravity(0, Gravity.CENTER);
+        StateListDrawable d = new StateListDrawable();
+        d.setExitFadeDuration(120);
+        d.addState(new int[]{android.R.attr.state_pressed}, centered);
+        d.addState(new int[]{}, new ColorDrawable(0x00000000));
+        return d;
+    }
+
     /** Icon buttons light a --hover square while pressed. */
     static Drawable pressedSquare(ThemePalette p) {
-        return pressedBg(p.card, 150);
+        return pressedBg(p.hoverHighlight, 120);
+    }
+
+    /** Radius-aware filled button that darkens to --primary-fill-pressed (86% fill, 14% ink) while pressed. */
+    static Drawable pressedFillBox(Context ctx, int fill, int ink, float radiusDp) {
+        float r = dp(ctx, radiusDp);
+        int pressed = androidx.core.graphics.ColorUtils.blendARGB(fill, ink, .14f);
+        StateListDrawable d = new StateListDrawable();
+        d.setExitFadeDuration(120);
+        d.addState(new int[]{android.R.attr.state_pressed}, surfaceBox(pressed, 0, 0, 0, r));
+        d.addState(new int[]{}, surfaceBox(fill, 0, 0, 0, r));
+        return d;
     }
 
     /** A filled button that darkens to --primary-fill-pressed (86% fill, 14% ink) while pressed. */
     static android.graphics.drawable.Drawable pressedFill(int fill, int ink) {
         android.graphics.drawable.StateListDrawable d = new android.graphics.drawable.StateListDrawable();
+        d.setExitFadeDuration(120);
         d.addState(new int[]{android.R.attr.state_pressed},
                 new ColorDrawable(androidx.core.graphics.ColorUtils.blendARGB(fill, ink, .14f)));
         d.addState(new int[]{}, new ColorDrawable(fill));
@@ -1246,17 +1311,16 @@ final class UiStyle {
             bodyView.setText(body);
             bodyView.setTypeface(fonts.regular);
             bodyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            bodyView.setLineSpacing(0, 1.3f);
             bodyView.setTextColor(p.muted);
-            bodyView.setPadding(dp(ctx, 16), dp(ctx, 3), dp(ctx, 16), dp(ctx, 16));
+            cssLines(bodyView, 13 * 1.45f);
             if (discard) {
                 // cssLines owns the vertical padding, so the 16 under the text is a margin.
-                cssLines(bodyView, 13 * 1.45f);
                 bodyView.setPadding(dp(ctx, 24), bodyView.getPaddingTop(), dp(ctx, 24), bodyView.getPaddingBottom());
                 LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 bl.bottomMargin = dp(ctx, 16);
                 root.addView(bodyView, bl);
             } else {
+                bodyView.setPadding(dp(ctx, 16), bodyView.getPaddingTop() + dp(ctx, 3), dp(ctx, 16), bodyView.getPaddingBottom() + dp(ctx, 16));
                 root.addView(bodyView);
             }
         }
@@ -1271,31 +1335,25 @@ final class UiStyle {
         Button cancelBtn = new Button(ctx);
         cancelBtn.setText(cancelText != null ? cancelText : "Cancel");
         styleTextButton(cancelBtn, ctx, p.foreground, fonts);
+        cancelBtn.setBackground(pressedControl(ctx, p));
         cancelBtn.setTypeface(fonts.regular);
         cancelBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         cancelBtn.setPadding(dp(ctx, 20), 0, dp(ctx, 20), 0);
-        cancelBtn.setMinHeight(dp(ctx, 43));
-        cancelBtn.setMinimumHeight(dp(ctx, 43));
+        cancelBtn.setMinHeight(dp(ctx, 44));
+        cancelBtn.setMinimumHeight(dp(ctx, 44));
         cancelBtn.setOnClickListener(v -> d.dismiss());
         actions.addView(cancelBtn);
 
         Button okBtn = new Button(ctx);
         okBtn.setText(confirmText);
         if (danger) {
-            // .danger-button: filled --danger, --danger-ink text, 10/20 padding.
-            okBtn.setAllCaps(false);
-            okBtn.setTypeface(fonts.regular);
-            okBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            okBtn.setTextColor(p.background);
-            okBtn.setBackground(new ColorDrawable(p.danger));
-            okBtn.setStateListAnimator(null);
-            okBtn.setElevation(0f);
+            styleDangerButton(okBtn, ctx, p, fonts);
         } else {
             stylePrimaryButton(okBtn, ctx, p, fonts);
         }
         okBtn.setPadding(dp(ctx, 20), 0, dp(ctx, 20), 0);
-        okBtn.setMinHeight(dp(ctx, 43));
-        okBtn.setMinimumHeight(dp(ctx, 43));
+        okBtn.setMinHeight(dp(ctx, 44));
+        okBtn.setMinimumHeight(dp(ctx, 44));
         okBtn.setMinWidth(0);
         okBtn.setMinimumWidth(0);
         LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
@@ -1303,6 +1361,7 @@ final class UiStyle {
         olp.leftMargin = dp(ctx, 8);
         if (discard) {
             styleTextButton(okBtn, ctx, p.danger, fonts);
+            okBtn.setBackground(pressedControl(ctx, p));
             for (Button b : new Button[] {cancelBtn, okBtn}) {
                 b.setTypeface(fonts.regular);
                 b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
@@ -1318,7 +1377,7 @@ final class UiStyle {
         actions.addView(okBtn, olp);
         root.addView(actions);
 
-        cd.show(350, 48);
+        cd.show(350, discard ? 48 : 24);
         return d;
     }
 
@@ -1368,13 +1427,15 @@ final class UiStyle {
         }
     }
 
-    /** 52x30dp sharp 0dp square toggle switch matching `.settings-switch` in `styles.css`. */
+    /** 52x30dp square/rounded toggle switch matching `.settings-switch` in `dialogs.css`. */
     static final class OmarchySwitchView extends View {
         private final float density;
         private final Paint trackFill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint trackStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint knobPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private boolean checked;
+        private float progress;
+        private android.animation.ValueAnimator anim;
         private ThemePalette palette;
 
         OmarchySwitchView(Context ctx, ThemePalette palette, boolean checked) {
@@ -1382,6 +1443,7 @@ final class UiStyle {
             this.density = ctx.getResources().getDisplayMetrics().density;
             this.palette = palette;
             this.checked = checked;
+            this.progress = checked ? 1f : 0f;
             trackFill.setStyle(Paint.Style.FILL);
             trackStroke.setStyle(Paint.Style.STROKE);
             trackStroke.setStrokeWidth(1f * density);
@@ -1389,8 +1451,23 @@ final class UiStyle {
         }
 
         void setChecked(boolean c) {
+            if (this.checked == c) return;
             this.checked = c;
-            invalidate();
+            if (anim != null) anim.cancel();
+            float target = c ? 1f : 0f;
+            if (!isAttachedToWindow() || !android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                this.progress = target;
+                invalidate();
+                return;
+            }
+            anim = android.animation.ValueAnimator.ofFloat(progress, target);
+            anim.setDuration(150);
+            anim.setInterpolator(EASE);
+            anim.addUpdateListener(a -> {
+                progress = (float) a.getAnimatedValue();
+                invalidate();
+            });
+            anim.start();
         }
 
         boolean isChecked() { return checked; }
@@ -1406,23 +1483,26 @@ final class UiStyle {
             float h = getHeight();
             float halfStroke = 0.5f * density;
             float r = palette.surfaceStyle.radiusControlDp * density;
-            if (checked) {
-                trackFill.setColor(palette.primaryFill);
-                trackStroke.setColor(palette.primaryFill);
-                knobPaint.setColor(palette.primaryInk);
+            if (progress > 0f) {
+                int fillAlpha = Math.round(255f * progress);
+                trackFill.setColor((palette.primaryFill & 0x00FFFFFF) | (fillAlpha << 24));
                 if (r > 0f) canvas.drawRoundRect(0, 0, w, h, r, r, trackFill);
                 else canvas.drawRect(0, 0, w, h, trackFill);
-            } else {
-                trackStroke.setColor(palette.muted);
-                knobPaint.setColor(palette.muted);
+            }
+            if (progress < 1f) {
+                int strokeColor = androidx.core.graphics.ColorUtils.blendARGB(palette.muted, palette.primaryFill, progress);
+                trackStroke.setColor(strokeColor);
                 if (r > 0f) canvas.drawRoundRect(halfStroke, halfStroke, w - halfStroke, h - halfStroke, r, r, trackStroke);
                 else canvas.drawRect(halfStroke, halfStroke, w - halfStroke, h - halfStroke, trackStroke);
             }
+            knobPaint.setColor(androidx.core.graphics.ColorUtils.blendARGB(palette.muted, palette.primaryInk, progress));
             float pad = 5f * density;
             float knob = 20f * density;
-            float left = checked ? (w - pad - knob) : pad;
+            float offLeft = pad;
+            float onLeft = w - pad - knob;
+            float left = offLeft + (onLeft - offLeft) * progress;
             float top = (h - knob) * 0.5f;
-            float kr = Math.max(0f, r - pad * 0.5f);
+            float kr = Math.max(0f, r - 3f * density);
             if (kr > 0f) canvas.drawRoundRect(left, top, left + knob, top + knob, kr, kr, knobPaint);
             else canvas.drawRect(left, top, left + knob, top + knob, knobPaint);
         }

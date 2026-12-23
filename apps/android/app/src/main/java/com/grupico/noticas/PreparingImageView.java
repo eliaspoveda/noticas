@@ -21,7 +21,9 @@ final class PreparingImageView extends View {
         super(ctx);
         line = p.line;
         muted = p.muted;
-        setBackgroundColor(p.card);
+        float r = UiStyle.dp(ctx, p.surfaceStyle.radiusCardDp);
+        setBackground(UiStyle.surfaceBox(p.card, 0, 0, 0, r));
+        if (r > 0f) setClipToOutline(true);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         ring.setStyle(Paint.Style.STROKE);
         ring.setStrokeWidth(UiStyle.dp(ctx, 2));

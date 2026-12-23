@@ -137,9 +137,12 @@ final class NewListScreen {
         EditText nameInput = styledInput(ctx, p, fonts, "List name", "",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         nameInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(40)});
-        nameInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        nameInput.setHintTextColor(p.quietIcon);
+        nameInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         nameInput.setTypeface(fonts.regular);
-        nameInput.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 10));
+        nameInput.setMinHeight(UiStyle.dp(ctx, 48));
+        nameInput.setMinimumHeight(UiStyle.dp(ctx, 48));
+        nameInput.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
         nameInput.setBackground(null);
         nameInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
         body.addView(nameInput, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -157,7 +160,7 @@ final class NewListScreen {
         Runnable syncCreate = () -> {
             boolean ok = !nameInput.getText().toString().trim().isEmpty();
             createBtn.setEnabled(ok);
-            createBtn.setAlpha(ok ? 1f : .45f);
+            createBtn.setAlpha(ok ? 1f : .4f);
         };
         syncCreate.run();
         nameInput.addTextChangedListener(new TextWatcher() {

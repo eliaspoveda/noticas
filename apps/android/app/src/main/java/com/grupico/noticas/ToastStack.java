@@ -190,7 +190,7 @@ final class ToastStack {
         box.setOrientation(LinearLayout.HORIZONTAL);
         box.setGravity(Gravity.CENTER_VERTICAL);
         ThemePalette.Surface s = palette.surfaceStyle;
-        box.setBackground(UiStyle.surfaceBox(palette.background, 0, error ? palette.danger : palette.accent,
+        box.setBackground(UiStyle.surfaceBox(palette.background, 0, palette.accent,
                 s.panelBorderDp > 0f ? UiStyle.dp(ctx, s.panelBorderDp) : 0, UiStyle.dp(ctx, s.radiusPanelDp)));
         box.setElevation(UiStyle.dp(ctx, s.panelElevationDp));
         int pad = UiStyle.dp(ctx, 8);
@@ -202,7 +202,7 @@ final class ToastStack {
         text.setText(message);
         text.setTypeface(fonts.regular);
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        text.setLineSpacing(0, 1.15f);
+        UiStyle.cssLines(text, 12 * 1.4f);
         text.setTextColor(palette.foreground);
         int reserved = UiStyle.dp(ctx, actionLabel != null ? 140 : 68);
         int available = Math.max(UiStyle.dp(ctx, 160), maxWidth - reserved);
@@ -213,8 +213,8 @@ final class ToastStack {
             text.setEllipsize(TextUtils.TruncateAt.END);
             text.setMaxWidth(available);
         }
-        box.addView(text, new LinearLayout.LayoutParams(wrap ? 0 : ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, wrap ? 1f : 0f));
+        box.addView(text, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         if (actionLabel != null) {
             TextView action = new TextView(ctx);
@@ -243,8 +243,9 @@ final class ToastStack {
             box.addView(action, alp);
         }
 
-        NoticasIcons.IconView close = new NoticasIcons.IconView(ctx, "close", 16f, palette.muted);
+        NoticasIcons.IconView close = new NoticasIcons.IconView(ctx, "close", 20f, palette.muted);
         close.setContentDescription("Dismiss notification");
+        close.setBackground(UiStyle.pressedToolbarSquare(ctx, palette));
         close.setOnClickListener(v -> remove(entry, true));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 36), UiStyle.dp(ctx, 40));
         clp.leftMargin = UiStyle.dp(ctx, 8);
@@ -257,7 +258,7 @@ final class ToastStack {
         }
         entries.add(0, entry);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                wrap ? maxWidth : ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = UiStyle.dp(ctx, 8);
         lp.gravity = Gravity.CENTER_HORIZONTAL;
         stack.addView(box, 0, lp);

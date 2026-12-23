@@ -142,10 +142,17 @@ final class Links {
         pill.setMinimumHeight(UiStyle.dp(ctx, minHeightDp));
         int padH = UiStyle.dp(ctx, 8);
         pill.setPadding(padH, 0, padH, 0);
+        float r = UiStyle.dp(ctx, palette.surfaceStyle.radiusChipDp);
+        android.graphics.drawable.GradientDrawable base = UiStyle.surfaceBox(palette.selection, 0, 0, 0, r);
+        android.graphics.drawable.LayerDrawable pressed = new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{
+                        UiStyle.surfaceBox(palette.selection, 0, 0, 0, r),
+                        UiStyle.surfaceBox(palette.hoverHighlight, 0, 0, 0, r)
+                });
         android.graphics.drawable.StateListDrawable bg = new android.graphics.drawable.StateListDrawable();
-        bg.addState(new int[]{android.R.attr.state_pressed},
-                new android.graphics.drawable.ColorDrawable(palette.hoverHighlight));
-        bg.addState(new int[0], new android.graphics.drawable.ColorDrawable(palette.selection));
+        bg.setExitFadeDuration(120);
+        bg.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        bg.addState(new int[0], base);
         pill.setBackground(bg);
         pill.setContentDescription(text);
         pill.setOnClickListener(v -> open(ctx, href));
@@ -154,7 +161,7 @@ final class Links {
         NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, "link", 13f, ink);
         android.widget.LinearLayout.LayoutParams ilp =
                 new android.widget.LinearLayout.LayoutParams(iconSize, iconSize);
-        ilp.rightMargin = UiStyle.dp(ctx, 5);
+        ilp.rightMargin = UiStyle.dp(ctx, 6);
         pill.addView(ic, ilp);
 
         TextView tv = new TextView(ctx);

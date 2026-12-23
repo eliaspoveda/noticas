@@ -22,13 +22,19 @@ final class SquareCheck extends View {
     private boolean checked;
     private int ink;
     private int line;
+    private float radiusDp;
     private OnChange onChange;
 
     SquareCheck(Context ctx, int ink, int line, int page) {
+        this(ctx, ink, line, page, 0f);
+    }
+
+    SquareCheck(Context ctx, int ink, int line, int page, float radiusDp) {
         super(ctx);
         density = ctx.getResources().getDisplayMetrics().density;
         this.ink = ink;
         this.line = line;
+        this.radiusDp = radiusDp;
         box.setStyle(Paint.Style.STROKE);
         box.setStrokeWidth(1.5f * density);
         fill.setStyle(Paint.Style.FILL);
@@ -65,9 +71,11 @@ final class SquareCheck extends View {
         float s = Math.min(w, h);
         float l = (w - s) / 2f, t = (h - s) / 2f;
         float half = box.getStrokeWidth() / 2f;
+        float r = radiusDp * density;
         if (checked) {
             fill.setColor(ink);
-            c.drawRect(l, t, l + s, t + s, fill);
+            if (r > 0f) c.drawRoundRect(l, t, l + s, t + s, r, r, fill);
+            else c.drawRect(l, t, l + s, t + s, fill);
             path.reset();
             path.moveTo(l + s * .24f, t + s * .52f);
             path.lineTo(l + s * .42f, t + s * .70f);
@@ -75,7 +83,8 @@ final class SquareCheck extends View {
             c.drawPath(path, tick);
         } else {
             box.setColor(line);
-            c.drawRect(l + half, t + half, l + s - half, t + s - half, box);
+            if (r > 0f) c.drawRoundRect(l + half, t + half, l + s - half, t + s - half, r, r, box);
+            else c.drawRect(l + half, t + half, l + s - half, t + s - half, box);
         }
     }
 

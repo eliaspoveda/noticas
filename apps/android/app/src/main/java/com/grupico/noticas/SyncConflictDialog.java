@@ -224,8 +224,8 @@ final class SyncConflictDialog {
         actions.setOrientation(LinearLayout.VERTICAL);
         actions.setPadding(dp(16), dp(12), dp(16), dp(12));
         root.addView(actions);
-        // A wide dialog: the screen less its margins.
-        cd.prepare(0, 24);
+        // A wide dialog (.compact-dialog-wide): max 464dp, screen less its margins.
+        cd.prepare(464, 24);
     }
 
     private void render(JSONObject c) {
@@ -285,7 +285,8 @@ final class SyncConflictDialog {
 
         // The compact dialog's Cancel has no border of its own.
         Button cancel = secondary("Cancel", v -> dialog.dismiss());
-        cancel.setBackground(UiStyle.sharpBox(0, 0, 0));
+        cancel.setTextColor(p.foreground);
+        cancel.setBackground(UiStyle.pressedControl(ctx, p));
         List<Button> buttons = new ArrayList<>();
         buttons.add(cancel);
         if (perItem) {
@@ -322,7 +323,7 @@ final class SyncConflictDialog {
             LinearLayout card = new LinearLayout(ctx);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setPadding(dp(10), dp(8), dp(10), dp(8));
-            card.setBackground(UiStyle.surfaceBox(p.card, 0, p.line, dp(1), UiStyle.dp(ctx, p.surfaceStyle.radiusCardDp)));
+            card.setBackground(UiStyle.surfaceBox(p.surface, 0, p.line, dp(1), 0f));
             TextView heading = text(card, sides[i][0], 12, p.foreground, 0);
             heading.setTypeface(fonts.bold);
             if (!sides[i][1].isEmpty()) {
@@ -355,11 +356,11 @@ final class SyncConflictDialog {
         for (String[] b : btns) {
             TextView pill = new TextView(ctx);
             pill.setText(b[0]);
-            pill.setTypeface(fonts.semiBold);
+            pill.setTypeface(fonts.regular);
             pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             pill.setTextColor(p.foreground);
-            pill.setPadding(dp(10), dp(6), dp(10), dp(6));
-            pill.setBackground(UiStyle.surfaceBox(0, 0, p.line, dp(1), UiStyle.dp(ctx, p.surfaceStyle.radiusChipDp)));
+            pill.setPadding(dp(8), dp(2), dp(8), dp(2));
+            pill.setBackground(UiStyle.pressedBox(ctx, p, 0, p.line, 1f, p.hoverHighlight, 0f));
             final boolean isDevice = "device".equals(b[1]);
             pill.setOnClickListener(v -> {
                 for (Choice ch : choices) {
@@ -538,7 +539,7 @@ final class SyncConflictDialog {
             rb.setOnCheckedChangeListener((b, on) -> {
                 if (!on) return;
                 for (RadioButton other : group) if (other != b) other.setChecked(false);
-                int tint = androidx.core.graphics.ColorUtils.setAlphaComponent(p.accent, 22);
+                int tint = p.accentTint;
                 for (int i = 0; i < 2; i++) {
                     boolean checked = group.get(i).isChecked();
                     boxes[i].setBackground(UiStyle.controlBox(ctx, p, checked ? tint : 0, checked ? p.accentText : p.line, 1f));
@@ -669,7 +670,8 @@ final class SyncConflictDialog {
         Button b = new Button(ctx);
         b.setText(label);
         UiStyle.styleSecondaryButton(b, ctx, p, fonts);
-        b.setTextColor(p.foreground);
+        b.setMinHeight(dp(44));
+        b.setMinimumHeight(dp(44));
         b.setOnClickListener(l);
         return b;
     }

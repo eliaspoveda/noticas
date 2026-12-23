@@ -109,8 +109,9 @@ final class SearchScreen {
         inputWrap.addView(queryInput, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 48)));
 
-        NoticasIcons.IconView clearBtn = new NoticasIcons.IconView(ctx, "close", 16f, p.muted);
+        NoticasIcons.IconView clearBtn = new NoticasIcons.IconView(ctx, "close", 20f, p.muted);
         clearBtn.setContentDescription("Clear");
+        clearBtn.setBackground(UiStyle.pressedToolbarSquare(ctx, p));
         clearBtn.setVisibility(View.GONE);
         clearBtn.setOnClickListener(v -> queryInput.setText(""));
         inputWrap.addView(clearBtn, new FrameLayout.LayoutParams(
@@ -153,7 +154,7 @@ final class SearchScreen {
         if (currentCat != null) {
             LinearLayout scopeSection = new LinearLayout(ctx);
             scopeSection.setOrientation(LinearLayout.VERTICAL);
-            scopeSection.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8));
+            scopeSection.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 12));
 
             TextView scopeLabel = new TextView(ctx);
             scopeLabel.setText("Search in");
@@ -165,9 +166,7 @@ final class SearchScreen {
             sllp.bottomMargin = UiStyle.dp(ctx, 6);
             scopeSection.addView(scopeLabel, sllp);
 
-            LinearLayout scopeBar = new LinearLayout(ctx);
-            scopeBar.setOrientation(LinearLayout.HORIZONTAL);
-            scopeBar.setGravity(Gravity.CENTER_VERTICAL);
+            WrapRow scopeBar = new WrapRow(ctx, UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 8));
 
             TextView allBtn = new TextView(ctx);
             allBtn.setText("All categories");
@@ -185,8 +184,8 @@ final class SearchScreen {
             catBtn.setPadding(UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 6));
 
             NoticasIcons.IconView catIcon = new NoticasIcons.IconView(
-                    ctx, NoticasIcons.resolveCategoryIcon(currentCat), 14f, p.muted);
-            LinearLayout.LayoutParams cilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 14));
+                    ctx, NoticasIcons.resolveCategoryIcon(currentCat), 13f, p.muted);
+            LinearLayout.LayoutParams cilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 13), UiStyle.dp(ctx, 13));
             cilp.rightMargin = UiStyle.dp(ctx, 6);
             catBtn.addView(catIcon, cilp);
 
@@ -231,20 +230,19 @@ final class SearchScreen {
                 renderRef[0].run();
             });
 
-            LinearLayout.LayoutParams allLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            allLp.rightMargin = UiStyle.dp(ctx, 8);
-            scopeBar.addView(allBtn, allLp);
+            scopeBar.addView(allBtn, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             scopeBar.addView(catBtn, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             scopeSection.addView(scopeBar);
             root.addView(scopeSection);
+            root.addView(divider(ctx, p.selection));
         }
 
         ScrollView scroll = new ScrollView(ctx);
         LinearLayout content = new LinearLayout(ctx);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
+        content.setPadding(0, 0, 0, UiStyle.dp(ctx, 8));
         scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -273,6 +271,7 @@ final class SearchScreen {
                 if (recents.isEmpty()) return;
                 // .search-history-row: the query as a result row, a 48px remove button; Clear all under a line.
                 for (int i = 0; i < recents.size(); i++) {
+                    if (i > 0) content.addView(divider(ctx, p.selection));
                     String rec = recents.get(i);
                     LinearLayout row = new LinearLayout(ctx);
                     row.setOrientation(LinearLayout.HORIZONTAL);
@@ -362,8 +361,10 @@ final class SearchScreen {
                         empty.setText("Nothing matches.");
                         empty.setTypeface(fonts.regular);
                         empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                        UiStyle.cssLines(empty, 13 * 1.45f);
                         empty.setTextColor(p.muted);
-                        empty.setPadding(UiStyle.dp(ctx, 22), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 22), UiStyle.dp(ctx, 8));
+                        empty.setPadding(UiStyle.dp(ctx, 22), empty.getPaddingTop() + UiStyle.dp(ctx, 8),
+                                UiStyle.dp(ctx, 22), empty.getPaddingBottom() + UiStyle.dp(ctx, 8));
                         content.addView(empty);
                         return;
                     }
@@ -408,7 +409,7 @@ final class SearchScreen {
                         tv.setText(!title.isEmpty() ? highlightMatches(title, q, p.yellow, p.yellowInk) : displayTitle);
                         tv.setTypeface(fonts.semiBold);
                         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-                        tv.setLineSpacing(0, 1.15f);
+                        UiStyle.cssLines(tv, 13 * 1.4f);
                         tv.setTextColor(p.foreground);
                         item.addView(tv);
 
@@ -417,11 +418,11 @@ final class SearchScreen {
                             nv.setText(highlightMatches(excerpt.replace('\n', ' '), q, p.yellow, p.yellowInk));
                             nv.setTypeface(fonts.regular);
                             nv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-                            nv.setLineSpacing(0, 1.15f);
+                            UiStyle.cssLines(nv, 12 * 1.4f);
                             nv.setTextColor(p.muted);
                             nv.setMaxLines(2);
                             nv.setEllipsize(TextUtils.TruncateAt.END);
-                            nv.setPadding(0, UiStyle.dp(ctx, 3), 0, 0);
+                            nv.setPadding(0, nv.getPaddingTop() + UiStyle.dp(ctx, 3), 0, nv.getPaddingBottom());
                             item.addView(nv);
                         }
 
@@ -432,6 +433,7 @@ final class SearchScreen {
                         cv.setText(place + (done ? " · Completed" : ""));
                         cv.setTypeface(fonts.regular);
                         cv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                        UiStyle.cssLines(cv, 12 * 1.4f);
                         cv.setTextColor(p.muted);
                         boolean archived = archivedIds.contains(r.optString("categoryId")) || archivedListIds.contains(r.optString("listId"));
                         JSONObject resultCat = restrictToCategory ? null : categoriesById.get(r.optString("categoryId"));

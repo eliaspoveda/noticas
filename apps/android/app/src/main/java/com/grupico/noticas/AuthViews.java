@@ -113,10 +113,10 @@ final class AuthViews {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER_HORIZONTAL);
         root.setBackgroundColor(palette.surface);
-        // .signin-page.signin-landing: clamp(16px, 5vw, 24px) around (21.4px on a phone), 16px below.
+        // .signin-page: clamp(20px, 5vw, 64px) around.
         float density = ctx.getResources().getDisplayMetrics().density;
         float widthDp = ctx.getResources().getDisplayMetrics().widthPixels / density;
-        int pad = Math.round(Math.max(16f, Math.min(24f, widthDp * .05f)) * density);
+        int pad = Math.round(Math.max(20f, Math.min(64f, widthDp * .05f)) * density);
         root.setPadding(pad, pad, pad, UiStyle.dp(ctx, 16));
 
         // Centered brand hero
@@ -177,7 +177,8 @@ final class AuthViews {
         createBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         createBtn.setAllCaps(false);
         createBtn.setTextColor(palette.primaryInk);
-        createBtn.setBackground(UiStyle.controlBox(ctx, palette, palette.primaryFill, palette.primaryFill, 1f));
+        createBtn.setBackground(UiStyle.pressedBox(ctx, palette, palette.primaryFill, palette.primaryFill, 1f,
+                palette.primaryFillPressed, palette.surfaceStyle.radiusControlDp));
         createBtn.setStateListAnimator(null);
         createBtn.setElevation(0f);
         createBtn.setOnClickListener(v -> onCreateAccount.run());
@@ -192,7 +193,8 @@ final class AuthViews {
         signInBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         signInBtn.setAllCaps(false);
         signInBtn.setTextColor(palette.foreground);
-        signInBtn.setBackground(UiStyle.controlBox(ctx, palette, 0x00000000, palette.fieldLine, 1f));
+        signInBtn.setBackground(UiStyle.pressedBox(ctx, palette, 0x00000000, palette.fieldLine, 1f,
+                palette.hoverHighlight, palette.surfaceStyle.radiusControlDp));
         signInBtn.setStateListAnimator(null);
         signInBtn.setElevation(0f);
         signInBtn.setOnClickListener(v -> onSignIn.run());
@@ -237,6 +239,7 @@ final class AuthViews {
             link.setPaintFlags(link.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
             // .text-button: 1px 6px.
             link.setPadding(UiStyle.dp(ctx, 6), 0, UiStyle.dp(ctx, 6), 0);
+            link.setBackground(UiStyle.pressedControl(ctx, palette));
             final Runnable run = actionsFor[k];
             link.setOnClickListener(v -> run.run());
             LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
@@ -316,11 +319,11 @@ final class AuthViews {
             LinearLayout outer = new LinearLayout(ctx);
             outer.setOrientation(LinearLayout.VERTICAL);
             outer.setGravity(Gravity.CENTER_HORIZONTAL);
-            // padding-block: 16px (phones) above, and the footer 16px from the bottom as on the landing page.
-            outer.setPadding(0, dp(16), 0, dp(16));
+            // .signin-auth: padding-block: 16px above, 8px below; horizontal clamp(20px, 5vw, 64px).
+            outer.setPadding(0, dp(16), 0, dp(8));
             scroll.addView(outer, new ScrollView.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            int pagePad = Math.round(Math.max(16f, Math.min(24f,
+            int pagePad = Math.round(Math.max(20f, Math.min(64f,
                     ctx.getResources().getDisplayMetrics().widthPixels / ctx.getResources().getDisplayMetrics().density * .05f)) * ctx.getResources().getDisplayMetrics().density);
             int colW = Math.min(ctx.getResources().getDisplayMetrics().widthPixels - 2 * pagePad, dp(360));
             LinearLayout col = new LinearLayout(ctx);
@@ -593,7 +596,8 @@ final class AuthViews {
             b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
             b.setTextColor(p.primaryInk);
             b.setGravity(Gravity.CENTER);
-            b.setBackground(UiStyle.controlBox(ctx, p, p.primaryFill, p.primaryFill, 1f));
+            b.setBackground(UiStyle.pressedBox(ctx, p, p.primaryFill, p.primaryFill, 1f,
+                    p.primaryFillPressed, p.surfaceStyle.radiusControlDp));
             b.setClickable(true);
             b.setFocusable(true);
             b.setAccessibilityDelegate(BUTTON_ROLE);
@@ -614,6 +618,7 @@ final class AuthViews {
             b.setGravity(Gravity.CENTER);
             b.setPadding(padH, 0, padH, 0);
             if (underline) b.setPaintFlags(b.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
+            b.setBackground(UiStyle.pressedControl(ctx, p));
             b.setClickable(true);
             b.setFocusable(true);
             b.setAccessibilityDelegate(BUTTON_ROLE);

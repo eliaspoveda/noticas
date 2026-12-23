@@ -104,9 +104,9 @@ final class CategoryBarView extends LinearLayout {
         String was = dropTargetId;
         dropTargetId = categoryId;
         FrameLayout off = was != null ? dropPills.get(was) : null;
-        if (off != null) off.setBackground(UiStyle.pressedSquare(palette));
+        if (off != null) off.setBackground(UiStyle.pressedControl(getContext(), palette));
         FrameLayout on = categoryId != null ? dropPills.get(categoryId) : null;
-        if (on != null) on.setBackgroundColor(palette.hoverHighlight);
+        if (on != null) on.setBackground(UiStyle.controlBox(getContext(), palette, palette.hoverHighlight, 0, 0f));
     }
 
     void setHapticsEnabled(boolean haptics) {
@@ -201,7 +201,7 @@ final class CategoryBarView extends LinearLayout {
                         startPulse(ts.icon, true);
                     } else {
                         ts.pill.setDuplicateParentStateEnabled(true);
-                        ts.pill.setBackground(UiStyle.pressedSquare(palette));
+                        ts.pill.setBackground(UiStyle.pressedControl(getContext(), palette));
                         ts.icon.setTint(palette.quietIcon);
                         dropPills.put(ts.id, ts.pill);
                     }
@@ -218,7 +218,7 @@ final class CategoryBarView extends LinearLayout {
 
         Context ctx = getContext();
         int slotH = UiStyle.dp(ctx, 56);
-        int pillW = UiStyle.dp(ctx, 46);
+        int pillW = UiStyle.dp(ctx, 48);
         int pillH = UiStyle.dp(ctx, 40);
 
         for (int i = 0; i < visible.size(); i++) {
@@ -233,8 +233,6 @@ final class CategoryBarView extends LinearLayout {
             slot.setFocusable(true);
             boolean archived = ArchivedCategories.isArchived(cat);
             slot.setContentDescription(archived ? cname + ", Archived" : cname);
-            // The open archived category holds a place at the end only while it is open, dimmed to say so.
-            if (archived) slot.setAlpha(.6f);
 
             FrameLayout pill = new FrameLayout(ctx);
             View highlight = new View(ctx);
@@ -243,13 +241,14 @@ final class CategoryBarView extends LinearLayout {
             pill.addView(highlight, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
             if (!isActive) {
-                // Another category's tab lights --hover while pressed.
+                // Another category's tab lights --hover-highlight while pressed.
                 pill.setDuplicateParentStateEnabled(true);
-                pill.setBackground(UiStyle.pressedSquare(palette));
+                pill.setBackground(UiStyle.pressedControl(ctx, palette));
             }
             NoticasIcons.IconView icon = new NoticasIcons.IconView(
                     ctx, NoticasIcons.resolveCategoryIcon(cat), 24f,
                     isActive ? palette.foreground : palette.quietIcon);
+            if (archived) icon.setAlpha(.6f);
             FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
             pill.addView(icon, ilp);
@@ -300,7 +299,7 @@ final class CategoryBarView extends LinearLayout {
             FrameLayout moreSlot = new FrameLayout(ctx);
             moreSlot.setClickable(true);
             moreSlot.setFocusable(true);
-            moreSlot.setBackground(UiStyle.pressedSquare(palette));
+            moreSlot.setBackground(UiStyle.pressedToolbarSquare(ctx, palette));
             moreSlot.setContentDescription("More categories");
 
             NoticasIcons.IconView dots = new NoticasIcons.IconView(ctx, "dots", 24f, palette.quietIcon);
@@ -312,15 +311,17 @@ final class CategoryBarView extends LinearLayout {
                 dot.setBackgroundColor(palette.danger);
                 FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 6));
                 dlp.gravity = Gravity.TOP | Gravity.START;
-                dlp.leftMargin = UiStyle.dp(ctx, 12);
+                dlp.setMarginStart(UiStyle.dp(ctx, 12));
                 dlp.topMargin = UiStyle.dp(ctx, 12);
                 moreSlot.addView(dot, dlp);
             }
 
             moreSlot.setOnClickListener(v -> {
                 if (hapticsEnabled) v.performHapticFeedback(UiStyle.haptic("step"));
-                dots.animate().scaleX(1.15f).scaleY(1.15f).setDuration(90).withEndAction(
-                        () -> dots.animate().scaleX(1f).scaleY(1f).setDuration(120).start()).start();
+                dots.animate().scaleX(1.16f).scaleY(1.16f).setDuration(90)
+                        .setInterpolator(UiStyle.EASE)
+                        .withEndAction(() -> dots.animate().scaleX(1f).scaleY(1f).setDuration(250)
+                                .setInterpolator(UiStyle.EASE).start()).start();
                 listener.onMoreCategories(v, overflowCategories);
             });
             moreSlot.setOnLongClickListener(v -> {

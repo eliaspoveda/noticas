@@ -156,7 +156,8 @@ final class AccountSettingsScreens {
         TextView intro = new TextView(ctx);
         intro.setText("People you blocked can’t invite you to shared lists or categories.");
         intro.setTypeface(fonts.regular);
-        intro.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        intro.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        UiStyle.cssLines(intro, 13 * 1.45f);
         intro.setTextColor(p.muted);
         LinearLayout.LayoutParams introLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -171,13 +172,13 @@ final class AccountSettingsScreens {
         TextView status = new TextView(ctx);
         status.setText("Loading…");
         status.setTypeface(fonts.regular);
-        status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         status.setTextColor(p.muted);
         listBox.addView(status);
 
         TextView errorView = new TextView(ctx);
         errorView.setTypeface(fonts.regular);
-        errorView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        errorView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         errorView.setTextColor(p.danger);
         errorView.setVisibility(View.GONE);
         LinearLayout.LayoutParams errLp = new LinearLayout.LayoutParams(
@@ -194,7 +195,7 @@ final class AccountSettingsScreens {
                 TextView empty = new TextView(ctx);
                 empty.setText("No blocked people.");
                 empty.setTypeface(fonts.regular);
-                empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+                empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
                 empty.setTextColor(p.muted);
                 listBox.addView(empty);
                 return;
@@ -207,21 +208,22 @@ final class AccountSettingsScreens {
                 LinearLayout row = new LinearLayout(ctx);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(0, UiStyle.dp(ctx, 10), 0, UiStyle.dp(ctx, 10));
+                row.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
+                row.setBackground(UiStyle.edgeRule(null, p.line, UiStyle.dp(ctx, 1), Gravity.BOTTOM));
 
                 LinearLayout info = new LinearLayout(ctx);
                 info.setOrientation(LinearLayout.VERTICAL);
                 TextView primary = new TextView(ctx);
                 primary.setText(!name.isEmpty() ? name : email);
                 primary.setTypeface(fonts.regular);
-                primary.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                primary.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
                 primary.setTextColor(p.foreground);
                 info.addView(primary);
                 if (!name.isEmpty() && !email.isEmpty()) {
                     TextView secondary = new TextView(ctx);
                     secondary.setText(email);
                     secondary.setTypeface(fonts.regular);
-                    secondary.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                    secondary.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
                     secondary.setTextColor(p.muted);
                     info.addView(secondary);
                 }
@@ -229,10 +231,12 @@ final class AccountSettingsScreens {
 
                 TextView unblock = new TextView(ctx);
                 unblock.setText("Unblock");
-                unblock.setTypeface(fonts.semiBold);
-                unblock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-                unblock.setTextColor(p.accent);
-                unblock.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8));
+                unblock.setTypeface(fonts.regular);
+                unblock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                unblock.setTextColor(p.foreground);
+                unblock.setPaintFlags(unblock.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
+                unblock.setBackground(UiStyle.pressedControl(ctx, p));
+                unblock.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 8));
                 unblock.setClickable(true);
                 unblock.setFocusable(true);
                 unblock.setOnClickListener(v -> {
@@ -981,7 +985,7 @@ final class AccountSettingsScreens {
                 ask.setGravity(Gravity.CENTER);
                 ask.setPadding(f.dp(20), f.dp(8), f.dp(20), f.dp(8));
                 ask.setMinHeight(f.dp(44));
-                ask.setBackground(UiStyle.controlBox(ctx, f.p, 0, f.p.line, .625f));
+                ask.setBackground(UiStyle.controlBox(ctx, f.p, 0, f.p.line, 1f));
                 ask.setForeground(pressedBackground(f.p));
                 ask.setClickable(true);
                 ask.setFocusable(true);
@@ -1038,7 +1042,7 @@ final class AccountSettingsScreens {
         saved.setPadding(f.dp(16), f.dp(14), f.dp(16), f.dp(14));
         saved.setBackground(UiStyle.controlBox(ctx, p, p.successFill, (p.success & 0x00FFFFFF) | 0x59000000, 1f));
         NoticasIcons.IconView mark = new NoticasIcons.IconView(ctx, "check", 20f, p.background);
-        mark.setBackgroundColor(p.success);
+        mark.setBackground(UiStyle.controlBox(ctx, p, p.success, 0, 0f));
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(f.dp(36), f.dp(36));
         mlp.rightMargin = f.dp(14);
         saved.addView(mark, mlp);
@@ -1112,7 +1116,7 @@ final class AccountSettingsScreens {
         pref.setBackground(topRule(p.line));
         TextView prefText = f.text("I saved my recovery code", 13, p.foreground, 1.3f);
         pref.addView(prefText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        SquareCheck savedBox = new SquareCheck(ctx, p.foreground, p.fieldLine, p.background);
+        SquareCheck savedBox = new SquareCheck(ctx, p.foreground, p.fieldLine, p.background, p.surfaceStyle.radiusCheckDp);
         savedBox.setContentDescription("I saved my recovery code");
         LinearLayout.LayoutParams sbl = new LinearLayout.LayoutParams(f.dp(20), f.dp(20));
         sbl.leftMargin = f.dp(20);
@@ -1193,9 +1197,12 @@ final class AccountSettingsScreens {
         });
         f.submit.setOnClickListener(v -> {
             if (!savedBox.isChecked()) {
-                // .needs-attention
+                // .needs-attention: 420ms horizontal shake (±6dp) + danger tint
                 prefText.setTextColor(p.danger);
                 savedBox.setColors(p.danger, p.danger);
+                float dx = f.dp(6);
+                android.animation.ObjectAnimator.ofFloat(pref, "translationX", 0f, -dx, dx, -dx * 0.7f, dx * 0.7f, 0f)
+                        .setDuration(420).start();
                 return;
             }
             if (envelope[0] == null || f.submit.getAlpha() < 1f) return;
@@ -1218,8 +1225,11 @@ final class AccountSettingsScreens {
                 showSaved.accept(new String[]{"Recovery code saved",
                         "Keep it in your password manager. You’ll need it to unlock your tasks and notes if you forget your password."});
                 saved.setAlpha(0f);
-                saved.setTranslationY(f.dp(8));
+                saved.setTranslationY(f.dp(6));
                 saved.animate().alpha(1f).translationY(0).setDuration(320).setInterpolator(EASE).start();
+                mark.setScaleX(0.7f);
+                mark.setScaleY(0.7f);
+                mark.animate().scaleX(1f).scaleY(1f).setDuration(460).setInterpolator(EASE).start();
             });
         });
         return f.build();

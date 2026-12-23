@@ -832,8 +832,8 @@ button.note-screen-list>span {
 :where(:root:not(.pointer-focus)) .settings-toggle input:focus-visible+.settings-switch { outline:var(--focus-ring); outline-offset:3px }
 /* On touch screens every row and choice is a full finger's size apart, with larger text to match. */
 @media (pointer:coarse) {
-  .settings-page { gap:var(--space-2); font-size:var(--text-lg) }
-  .settings-page>*+* { padding-top:var(--space-2) }
+  .settings-page,.settings-page.appearance-page { gap:var(--space-2); font-size:var(--text-lg) }
+  .settings-page>*+*,.settings-page.appearance-page>*+* { padding-top:var(--space-2) }
   .settings-page h3 { margin-block:var(--space-2) var(--space-1-5); font-size:var(--text-xl) }
   .settings-page .settings-actions>button,.settings-choice,.settings-toggle { min-height:56px }
   .settings-page .settings-actions>button { padding-block:var(--space-3) }

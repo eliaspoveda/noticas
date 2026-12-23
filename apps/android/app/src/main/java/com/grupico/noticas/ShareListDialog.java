@@ -227,11 +227,11 @@ final class ShareListDialog {
             banner.setOrientation(LinearLayout.HORIZONTAL);
             banner.setGravity(Gravity.CENTER_VERTICAL);
             banner.setPadding(dp(12), dp(10), dp(12), dp(10));
-            banner.setBackground(UiStyle.controlBox(ctx, p, p.background, p.selection, 1f));
+            banner.setBackground(UiStyle.controlBox(ctx, p, p.background, p.line, 1f));
             android.widget.ProgressBar spinner = new android.widget.ProgressBar(ctx);
             spinner.setIndeterminate(true);
             spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(p.foreground));
-            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(18), dp(18));
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(16), dp(16));
             slp.rightMargin = dp(10);
             banner.addView(spinner, slp);
             TextView msg = new TextView(ctx);
@@ -262,7 +262,7 @@ final class ShareListDialog {
                     dialog.dismiss();
                     onLeave.run();
                 });
-                actions.addView(leave, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(43)));
+                actions.addView(leave, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
                 actions.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
             }
             primary("Done", v -> dialog.dismiss());
@@ -273,7 +273,7 @@ final class ShareListDialog {
                 Button stop = textButton("Stop sharing…", p.danger);
                 stop.setPadding(dp(6), 0, dp(6), 0);
                 stop.setOnClickListener(v -> confirmStopSharing());
-                actions.addView(stop, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(43)));
+                actions.addView(stop, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
                 actions.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
             }
             primary("Done", v -> dialog.dismiss());
@@ -283,10 +283,10 @@ final class ShareListDialog {
         close.setTypeface(fonts.regular);
         close.setPadding(dp(20), 0, dp(20), 0);
         close.setOnClickListener(v -> dialog.dismiss());
-        actions.addView(close, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(43)));
+        actions.addView(close, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
         Button submit = primary("Share", v -> submit());
         submit.setEnabled(!busy);
-        submit.setAlpha(busy ? .6f : 1f);
+        submit.setAlpha(busy ? .4f : 1f);
     }
 
     private int activeMemberCount() {
@@ -303,7 +303,7 @@ final class ShareListDialog {
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(12), dp(10), dp(12), dp(10));
-        box.setBackground(UiStyle.controlBox(ctx, p, p.surface, p.line, 1f));
+        box.setBackground(UiStyle.sharpBox(p.background, p.line, dp(1)));
         TextView note = text("Repeating reminders in it will stop repeating.", 12, p.muted);
         UiStyle.cssLines(note, 12 * 1.45f);
         box.addView(note);
@@ -331,7 +331,7 @@ final class ShareListDialog {
         e.setTextColor(p.foreground);
         e.setHint("name@example.com");
         e.setHintTextColor(p.subtle);
-        e.setBackground(UiStyle.controlBox(ctx, p, p.surface, p.fieldLine, 1f));
+        e.setBackground(UiStyle.controlBox(ctx, p, 0x00000000, p.fieldLine, 1f));
         e.setPadding(dp(12), 0, dp(12), 0);
         e.setText(value);
         e.setContentDescription("Their email address");
@@ -348,7 +348,7 @@ final class ShareListDialog {
         Runnable syncEnabled = () -> {
             boolean ok = !busy && !e.getText().toString().trim().isEmpty();
             inviteBtn.setEnabled(ok);
-            inviteBtn.setAlpha(ok ? 1f : .5f);
+            inviteBtn.setAlpha(ok ? 1f : .4f);
         };
         syncEnabled.run();
         e.addTextChangedListener(new android.text.TextWatcher() {
@@ -418,12 +418,23 @@ final class ShareListDialog {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(highlighted ? dp(8) : 0, dp(8), highlighted ? dp(8) : 0, dp(8));
+        ColorDrawable fillLayer = new ColorDrawable(highlighted ? p.hoverHighlight : 0);
         android.graphics.drawable.LayerDrawable bg = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[] {
-                new ColorDrawable(highlighted ? p.hoverHighlight : 0), new ColorDrawable(p.line)});
+                fillLayer, new ColorDrawable(p.line)});
         bg.setLayerInsetTop(1, 0);
         bg.setLayerGravity(1, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL);
         bg.setLayerHeight(1, dp(1));
         row.setBackground(bg);
+        if (highlighted && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            android.animation.ValueAnimator blink = android.animation.ValueAnimator.ofFloat(0f, 1f);
+            blink.setDuration(480);
+            blink.addUpdateListener(a -> {
+                float f = (float) a.getAnimatedValue();
+                boolean litNow = (f >= .25f && f < .50f) || f >= .75f;
+                fillLayer.setColor(litNow ? p.hoverHighlight : 0);
+            });
+            row.post(blink::start);
+        }
         if (who != null) {
             LinearLayout names = new LinearLayout(ctx);
             names.setOrientation(LinearLayout.VERTICAL);
@@ -435,11 +446,10 @@ final class ShareListDialog {
         } else {
             row.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
         }
-        TextView s = text(state, 13, p.muted);
-        s.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        TextView s = text(state, 12, p.muted);
         if (who != null && !state.isEmpty()) {
-            s.setBackground(UiStyle.surfaceBox(p.surface, 0, p.line, dp(1), UiStyle.dp(ctx, p.surfaceStyle.radiusChipDp)));
-            s.setPadding(dp(6), dp(2), dp(6), dp(2));
+            s.setBackground(UiStyle.surfaceBox(p.background, 0, p.line, dp(1), UiStyle.dp(ctx, p.surfaceStyle.radiusChipDp)));
+            s.setPadding(dp(8), dp(2), dp(8), dp(2));
         }
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sl.leftMargin = dp(10);
@@ -679,7 +689,7 @@ final class ShareListDialog {
         e.setTextColor(p.foreground);
         if (hint != null) e.setHint(hint);
         e.setHintTextColor(p.subtle);
-        e.setBackground(UiStyle.controlBox(ctx, p, p.surface, p.fieldLine, 1f));
+        e.setBackground(UiStyle.controlBox(ctx, p, 0x00000000, p.fieldLine, 1f));
         e.setPadding(dp(12), 0, dp(12), 0);
         e.setText(value);
         e.setContentDescription(label);

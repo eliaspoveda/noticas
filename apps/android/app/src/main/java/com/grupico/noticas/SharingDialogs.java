@@ -186,27 +186,75 @@ final class SharingDialogs {
             } catch (JSONException ignored) {}
             return;
         }
-        new AlertDialog.Builder(ctx)
-                .setTitle("Add shared list to category")
-                .setItems(catNames.toArray(new String[0]), (d, which) -> {
-                    try {
-                        host.runShareAction(new JSONObject()
-                                .put("type", "accept_offer")
-                                .put("offerKind", "list")
-                                .put("sharedId", sharedId)
-                                .put("categoryId", catIds.get(which)), resp -> {
-                            if (resp.optBoolean("ok")) {
-                                parentDialog.dismiss();
-                                host.refreshOffersCount();
-                                host.notice("Shared list added to board.");
-                            } else {
-                                host.notice(resp.optString("error", "Could not accept."));
-                            }
-                        });
-                    } catch (JSONException ignored) {}
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+        ThemePalette p = host.palette();
+        UiStyle.Fonts fonts = new UiStyle.Fonts(host.monoFont());
+        UiStyle.CompactDialog cd = new UiStyle.CompactDialog(ctx, p);
+        Dialog pickDlg = cd.dialog;
+        LinearLayout box = cd.root;
+
+        TextView heading = new TextView(ctx);
+        heading.setText("Add shared list to category");
+        heading.setTypeface(fonts.bold);
+        heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        heading.setTextColor(p.foreground);
+        heading.setPadding(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12));
+        box.addView(heading);
+
+        ScrollView scroll = new ScrollView(ctx);
+        LinearLayout listCol = new LinearLayout(ctx);
+        listCol.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < catNames.size(); i++) {
+            final int which = i;
+            if (i > 0) listCol.addView(UiStyle.lineView(ctx, p.selection));
+            TextView item = new TextView(ctx);
+            item.setText(catNames.get(i));
+            item.setTypeface(fonts.regular);
+            item.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            item.setTextColor(p.foreground);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setMinHeight(UiStyle.dp(ctx, 48));
+            item.setPadding(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 8));
+            item.setBackground(UiStyle.pressedControl(ctx, p));
+            item.setOnClickListener(v -> {
+                pickDlg.dismiss();
+                try {
+                    host.runShareAction(new JSONObject()
+                            .put("type", "accept_offer")
+                            .put("offerKind", "list")
+                            .put("sharedId", sharedId)
+                            .put("categoryId", catIds.get(which)), resp -> {
+                        if (resp.optBoolean("ok")) {
+                            parentDialog.dismiss();
+                            host.refreshOffersCount();
+                            host.notice("Shared list added to board.");
+                        } else {
+                            host.notice(resp.optString("error", "Could not accept."));
+                        }
+                    });
+                } catch (JSONException ignored) {}
+            });
+            listCol.addView(item, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        scroll.addView(listCol);
+        box.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        box.addView(UiStyle.lineView(ctx, p.selection));
+        LinearLayout actions = new LinearLayout(ctx);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        actions.setPadding(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12));
+        Button cancel = new Button(ctx);
+        cancel.setText("Cancel");
+        UiStyle.styleTextButton(cancel, ctx, p.foreground, fonts);
+        cancel.setBackground(UiStyle.pressedControl(ctx, p));
+        cancel.setMinHeight(UiStyle.dp(ctx, 44));
+        cancel.setMinimumHeight(UiStyle.dp(ctx, 44));
+        cancel.setOnClickListener(v -> pickDlg.dismiss());
+        actions.addView(cancel);
+        box.addView(actions);
+        cd.show(350, 24);
     }
 
     private static void acceptOrDecline(
@@ -268,14 +316,11 @@ final class SharingDialogs {
 
         if (!inCatId.isEmpty()) {
             JSONObject catObj = findSharedCategoryObj(host.currentBoard(), inCatId);
-            new AlertDialog.Builder(ctx)
-                    .setTitle(listName)
-                    .setMessage("This list is shared as part of its shared category.")
-                    .setPositiveButton("Manage category sharing", (d, w) -> {
+            UiStyle.showConfirmDialog(ctx, host.palette(), new UiStyle.Fonts(host.monoFont()),
+                    listName, "This list is shared as part of its shared category.",
+                    "Close", "Manage category sharing", false, () -> {
                         if (catObj != null) showCategorySharingDialog(ctx, catObj, host);
-                    })
-                    .setNegativeButton("Close", null)
-                    .show();
+                    });
             return;
         }
 
@@ -669,27 +714,60 @@ final class SharingDialogs {
             RadioGroup rg = new RadioGroup(ctx);
             rg.setOrientation(RadioGroup.VERTICAL);
 
-            Spinner targetSpinner = null;
+            LinearLayout targetPicker = null;
             if (!targets.isEmpty()) {
                 RadioButton moveRb = styledRadio(ctx, p, fonts, "Move to another category");
                 moveRb.setTag("move");
                 rg.addView(moveRb);
 
-                targetSpinner = new Spinner(ctx);
-                ArrayAdapter<String> adapter = new ArrayAdapter<>(ctx, android.R.layout.simple_spinner_dropdown_item, targetNames);
-                targetSpinner.setAdapter(adapter);
-                targetSpinner.setSelection(defaultTargetPos);
-                targetSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-                    @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
-                        lc.targetCategoryId = targets.get(pos).optString("id");
+                targetPicker = new LinearLayout(ctx);
+                targetPicker.setOrientation(LinearLayout.HORIZONTAL);
+                targetPicker.setGravity(Gravity.CENTER_VERTICAL);
+                targetPicker.setMinimumHeight(UiStyle.dp(ctx, 40));
+                targetPicker.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 6));
+                targetPicker.setBackground(UiStyle.pressedBox(ctx, p, p.card, p.line, 1f,
+                        p.hoverHighlight, p.surfaceStyle.radiusControlDp));
+                TextView pickedLbl = new TextView(ctx);
+                pickedLbl.setText(targetNames[defaultTargetPos]);
+                pickedLbl.setTypeface(fonts.regular);
+                pickedLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                pickedLbl.setTextColor(p.foreground);
+                pickedLbl.setSingleLine(true);
+                pickedLbl.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                targetPicker.addView(pickedLbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                NoticasIcons.IconView chev = new NoticasIcons.IconView(ctx, "chevron-down", 16f, p.muted);
+                targetPicker.addView(chev, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 16)));
+                targetPicker.setOnClickListener(v -> {
+                    UiStyle.CompactDialog pcd = new UiStyle.CompactDialog(ctx, p);
+                    Dialog pd = pcd.dialog;
+                    LinearLayout pbox = pcd.root;
+                    for (int ti = 0; ti < targetNames.length; ti++) {
+                        final int pos = ti;
+                        if (ti > 0) pbox.addView(UiStyle.lineView(ctx, p.selection));
+                        TextView opt = new TextView(ctx);
+                        opt.setText(targetNames[ti]);
+                        opt.setTypeface(fonts.regular);
+                        opt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+                        opt.setTextColor(p.foreground);
+                        opt.setGravity(Gravity.CENTER_VERTICAL);
+                        opt.setMinHeight(UiStyle.dp(ctx, 44));
+                        opt.setPadding(UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 8));
+                        opt.setBackground(UiStyle.pressedControl(ctx, p));
+                        opt.setOnClickListener(ov -> {
+                            lc.targetCategoryId = targets.get(pos).optString("id");
+                            pickedLbl.setText(targetNames[pos]);
+                            pd.dismiss();
+                        });
+                        pbox.addView(opt, new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                     }
-                    @Override public void onNothingSelected(AdapterView<?> parent) {}
+                    pcd.show(300, 48);
                 });
                 LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 slp.leftMargin = UiStyle.dp(ctx, 28);
                 slp.bottomMargin = UiStyle.dp(ctx, 4);
-                rg.addView(targetSpinner, slp);
+                rg.addView(targetPicker, slp);
                 moveRb.setChecked(true);
             }
 
@@ -734,14 +812,14 @@ final class SharingDialogs {
                 if (targets.isEmpty()) leaveRb.setChecked(true);
             }
 
-            final Spinner spinnerRef = targetSpinner;
+            final View pickerRef = targetPicker;
             rg.setOnCheckedChangeListener((group, checkedId) -> {
                 View checked = group.findViewById(checkedId);
                 if (checked != null && checked.getTag() instanceof String) {
                     lc.action = (String) checked.getTag();
-                    if (spinnerRef != null) {
-                        spinnerRef.setEnabled("move".equals(lc.action));
-                        spinnerRef.setAlpha("move".equals(lc.action) ? 1f : 0.45f);
+                    if (pickerRef != null) {
+                        pickerRef.setEnabled("move".equals(lc.action));
+                        pickerRef.setAlpha("move".equals(lc.action) ? 1f : 0.4f);
                     }
                 }
             });
@@ -904,8 +982,8 @@ final class SharingDialogs {
         card.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 10));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(p.card);
-        bg.setCornerRadius(0f);
-        bg.setStroke(UiStyle.dp(ctx, 1), p.muted & 0x33FFFFFF);
+        bg.setCornerRadius(UiStyle.dp(ctx, p.surfaceStyle.radiusCardDp));
+        bg.setStroke(UiStyle.dp(ctx, 1), p.line);
         card.setBackground(bg);
 
         TextView tvTitle = new TextView(ctx);

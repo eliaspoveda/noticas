@@ -395,8 +395,16 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     board.classList.remove('list-switching');
   }
 
-  function interrupt() {
+  function interrupt(event) {
     if (!motion) return;
+    // A phone touch catching a swipe glide hands straight off to startSwipe without dropping .list-switching first,
+    // so CSS scroll-snap cannot yank the board back between capture and bubble.
+    if (event?.type === 'pointerdown' && swipeFrom !== null && phone.matches
+        && event.pointerType !== 'mouse' && event.isPrimary && tabs.length >= 2
+        && !strip.inert && !board.classList.contains('drag-active')) return;
+    swipeFrom = null;
+    glideTarget = null;
+    glideSpeed = 0;
     cancel();
     sync();
   }
@@ -411,6 +419,8 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
       return;
     }
     swipeFrom = null;
+    glideTarget = null;
+    glideSpeed = 0;
     const previous = currentTab();
     const animateSelection = animate && !reducedMotion() && previous;
     if (animateSelection && previous === tab && motion) return;
@@ -464,6 +474,8 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   const flickSpeed = .3;
   let swipe;
   let swipeFrom = null;
+  let glideTarget = null;
+  let glideSpeed = 0;
   let suppressClick = false;
   // Reordering the tabs moves them in place without a new render, so read their order at each swipe.
   const orderedTabs = () => [...strip.querySelectorAll('.list-tab')];
@@ -480,12 +492,21 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
         || strip.inert || board.classList.contains('drag-active')) return;
     const order = orderedTabs();
     const positions = listPositions(order);
-    // A swipe that catches a gliding board still counts from the list it left.
+    // A swipe that catches a gliding board still counts from the list it left, and remembers where it was headed.
     const caught = swipeFrom !== null;
+    const caughtTarget = caught ? glideTarget : null;
+    const caughtSpeed = caught ? glideSpeed : 0;
     const from = swipeFrom ?? nearestIndex(positions, board.scrollLeft);
-    swipe = { id: event.pointerId, x: event.clientX, y: event.clientY, from, order, positions, caught, active: false, samples: [] };
-    // Keep scroll snapping from pulling a caught board to a list while the finger rests on it.
-    if (caught) board.classList.add('list-swiping');
+    // Keep scroll snapping from pulling a caught board to a list before cancel() clears .list-switching.
+    if (caught) {
+      board.classList.add('list-swiping');
+      cancel();
+    }
+    swipe = {
+      id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp,
+      from, caughtTarget, caughtSpeed, startScroll: board.scrollLeft,
+      order, positions, caught, active: false, samples: [],
+    };
   }
 
   // Measure tab indicator and strip scroll positions once before a swipe or glide so neither forces layout per frame.
@@ -529,6 +550,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
       if (Math.abs(dx) < 8 || Math.abs(dx) * 1.25 < Math.abs(event.clientY - swipe.y)
           || board.classList.contains('drag-active')) return;
       swipe.active = true;
+      swipe.samples.push({ time: swipe.time, x: swipe.x });
       swipe.x = event.clientX;
       swipe.scroll = board.scrollLeft;
       swipe.track = measureTabTrack(swipe.order, swipe.positions);
@@ -556,21 +578,39 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     const ended = swipe;
     swipe = null;
     if (!ended.active) {
-      // A board caught mid-glide and let go without a swipe settles on the nearest list.
-      if (ended.caught) glide(ended.order, ended.from, nearestIndex(ended.positions, board.scrollLeft), 0);
+      if (ended.caught) {
+        const { caughtTarget, caughtSpeed, from, order, positions } = ended;
+        const glideDir = caughtTarget !== null ? Math.sign(caughtTarget - from) : 0;
+        const rawDelta = ended.x - event.clientX;
+        // Swiping or tapping without reversing a glide in progress keeps heading to the new list, faster if nudged along.
+        if (glideDir && rawDelta * glideDir >= 0) {
+          const boost = rawDelta * glideDir > 0 ? Math.max(caughtSpeed * 1.5, flickSpeed * 2.5) : caughtSpeed;
+          glide(order, from, caughtTarget, glideDir * boost, { boosted: rawDelta * glideDir > 0 });
+        } else {
+          glide(order, from, nearestIndex(positions, board.scrollLeft), 0);
+        }
+      }
       return;
     }
     if (event.type === 'pointerup') {
       suppressClick = true;
       setTimeout(() => { suppressClick = false; }, 0);
     }
-    const { order, positions, from, samples } = ended;
+    const { order, positions, from, caughtTarget, caughtSpeed, startScroll, samples } = ended;
     const first = samples[0];
     const last = samples.at(-1);
     const elapsed = last && last.time - first.time;
     // Positive when the board moves toward later lists.
     const velocity = elapsed > 0 && event.timeStamp - last.time < 100 ? (first.x - last.x) / elapsed : 0;
     const moved = board.scrollLeft - positions[from];
+    const glideDir = caughtTarget !== null ? Math.sign(caughtTarget - from) : 0;
+    const dragDelta = board.scrollLeft - startScroll;
+    // A second swipe in the same direction as an in-flight transition keeps heading to the new list and speeds it up.
+    if (glideDir && velocity * glideDir >= 0 && dragDelta * glideDir >= 0) {
+      const boostedSpeed = Math.max(Math.abs(velocity), caughtSpeed * 1.5, flickSpeed * 2.5);
+      glide(order, from, caughtTarget, glideDir * boostedSpeed, { boosted: true });
+      return;
+    }
     let target = from;
     if (Math.abs(velocity) > flickSpeed) {
       if (Math.sign(velocity) === Math.sign(moved)) target = from + Math.sign(velocity);
@@ -583,13 +623,15 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
 
   function land(order, from, target) {
     swipeFrom = null;
+    glideTarget = null;
+    glideSpeed = 0;
     cancel();
     board.classList.remove('list-swiping');
     sync();
     if (order[target] !== order[from]) onStep();
   }
 
-  function glide(order, from, target, velocity) {
+  function glide(order, from, target, velocity, { boosted = false } = {}) {
     const positions = listPositions(order);
     const end = positions[target];
     const start = board.scrollLeft;
@@ -603,10 +645,13 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     const remaining = Math.min(1, Math.abs(distance) / pageWidth);
     const baseDuration = 180 + 180 * remaining;
     const speed = Math.sign(velocity) === Math.sign(distance) ? Math.abs(velocity) : 0;
-    const duration = Math.max(160, Math.min(360, speed ? 3 * Math.abs(distance) / speed : baseDuration));
+    const minDuration = boosted ? 90 : 160;
+    const duration = Math.max(minDuration, Math.min(360, speed ? 3 * Math.abs(distance) / speed : baseDuration));
     const track = measureTabTrack(order, positions);
     const started = performance.now();
     swipeFrom = from;
+    glideTarget = target;
+    glideSpeed = speed || Math.abs(distance) / duration;
     board.classList.add('list-switching');
     board.classList.remove('list-swiping');
     motion = {};

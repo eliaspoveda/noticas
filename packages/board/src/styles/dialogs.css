@@ -489,7 +489,7 @@ button.note-screen-list>span {
   border-top:1px solid transparent; transition:border-color var(--duration-fast) ease
 }
 #task-screen.task-sheet:has(.task-screen-panel[data-overflowing]) .task-screen-footer { border-top-color:var(--panel-line) }
-#task-screen.task-sheet .task-screen-footer > .task-sheet-tools { flex:1 1 auto; min-width:0; margin-block:0 }
+#task-screen.task-sheet .task-screen-footer > .task-sheet-tools { flex:1 1 auto; min-width:0; gap:var(--space-1); margin-block:0 }
 #task-screen.task-sheet[data-short-viewport] .task-screen-footer { padding:var(--space-1) var(--space-5) var(--space-1) 0 }
 @media(prefers-reduced-motion:no-preference) {
   /* The sheet slides up from the bottom edge and back down, speeding up as it leaves. */

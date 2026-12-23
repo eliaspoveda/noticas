@@ -255,7 +255,6 @@ final class TaskAndNoteScreens {
         LinearLayout.LayoutParams trToolsLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         trToolsLp.leftMargin = -UiStyle.dp(ctx, 12);
-        trToolsLp.rightMargin = UiStyle.dp(ctx, 8);
 
         NoticasIcons.IconView addImgBtn = new NoticasIcons.IconView(ctx, "image", 22f, p.quietIcon);
         addImgBtn.setContentDescription("Add image");
@@ -315,11 +314,15 @@ final class TaskAndNoteScreens {
                 FrameLayout tile = new FrameLayout(ctx);
                 tile.setBackground(UiStyle.surfaceBox(p.card, 0, 0, 0, cardR));
                 if (cardR > 0f) tile.setClipToOutline(true);
+                tile.setClickable(true);
+                tile.setFocusable(true);
+                tile.setContentDescription("Open image");
                 ImageView iv = new ImageView(ctx);
                 iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 Bitmap bmp = ImageShrinker.decodeSampled(sh.jpeg, size);
                 if (bmp != null) iv.setImageBitmap(bmp);
                 tile.addView(iv, new FrameLayout.LayoutParams(size, size));
+                tile.setOnClickListener(v -> showStagedImageViewer(ctx, stagedImages, idx, host, renderStagedImages[0]));
                 View badge = circularRemoveBadge(ctx, () -> {
                     stagedImages.remove(idx);
                     renderStagedImages[0].run();
@@ -1395,14 +1398,125 @@ final class TaskAndNoteScreens {
     // =========================================================================
     // 4. FULL-SCREEN IMAGE VIEWER (`dialog.image-viewer`, Section 2.3)
     // =========================================================================
+    private interface ImageViewerSource {
+        int count();
+        Object tokenAt(int index);
+        void loadBytes(int index, Consumer<byte[]> onBytes);
+        String downloadName(int index);
+        boolean canEdit();
+        boolean canRemove();
+        void editAt(int index, Bitmap edited, java.util.function.IntConsumer onUpdated);
+        void removeAt(int index, java.util.function.IntConsumer onUpdated);
+    }
+
     static void showImageViewer(
             Context ctx, String listSharedId, JSONArray images, int startIndex,
             Host host, ImageRemover onRemoveAt, java.util.function.BiConsumer<Integer, JSONObject> onReplaceAt) {
         if (images == null || images.length() == 0) return;
+        final JSONArray[] curArr = {copyJsonArray(images)};
+        showImageViewerWithSource(ctx, startIndex, host, new ImageViewerSource() {
+            @Override public int count() { return curArr[0].length(); }
+            @Override public Object tokenAt(int i) { return curArr[0].optJSONObject(i); }
+            @Override public void loadBytes(int i, Consumer<byte[]> onBytes) {
+                JSONObject ref = curArr[0].optJSONObject(i);
+                if (ref == null) onBytes.accept(null);
+                else host.loadImageAsync(listSharedId, ref, onBytes);
+            }
+            @Override public String downloadName(int i) {
+                JSONObject ref = curArr[0].optJSONObject(i);
+                String id = ref != null ? ref.optString("id", "image") : "image";
+                return "noticas-" + id.substring(0, Math.min(8, id.length())) + ".jpg";
+            }
+            @Override public boolean canEdit() { return onReplaceAt != null; }
+            @Override public boolean canRemove() { return onRemoveAt != null; }
+            @Override public void editAt(int i, Bitmap edited, java.util.function.IntConsumer onUpdated) {
+                JSONObject ref = curArr[0].optJSONObject(i);
+                if (ref == null || onReplaceAt == null) { edited.recycle(); return; }
+                host.storeEditedImage(edited, stored -> {
+                    if (stored == null) return;
+                    int at = -1;
+                    for (int k = 0; k < curArr[0].length(); k++) if (curArr[0].opt(k) == ref) at = k;
+                    if (at < 0) return;
+                    try { curArr[0].put(at, stored); } catch (JSONException ignored) { return; }
+                    onReplaceAt.accept(at, stored);
+                    onUpdated.accept(at);
+                });
+            }
+            @Override public void removeAt(int i, java.util.function.IntConsumer onUpdated) {
+                JSONObject ref = curArr[0].optJSONObject(i);
+                String removedId = ref != null ? ref.optString("id", "") : "";
+                curArr[0] = removeAtIndex(curArr[0], i);
+                if (onRemoveAt != null) onRemoveAt.removeAt(i, restored -> {
+                    // Undo brings the picture back on screen.
+                    if (restored == null) return;
+                    curArr[0] = copyJsonArray(restored);
+                    int next = i;
+                    for (int k = 0; k < curArr[0].length(); k++) {
+                        JSONObject image = curArr[0].optJSONObject(k);
+                        if (image != null && removedId.equals(image.optString("id", ""))) next = k;
+                    }
+                    onUpdated.accept(next);
+                });
+                onUpdated.accept(i);
+            }
+        });
+    }
+
+    /** Full-screen viewer and editor for staged (unsaved or shared) images on the new-item sheet. */
+    private static void showStagedImageViewer(
+            Context ctx, List<ImageShrinker.Shrunk> stagedImages, int startIndex, Host host, Runnable onChanged) {
+        if (stagedImages == null || stagedImages.isEmpty()) return;
+        showImageViewerWithSource(ctx, startIndex, host, new ImageViewerSource() {
+            @Override public int count() { return stagedImages.size(); }
+            @Override public Object tokenAt(int i) { return i >= 0 && i < stagedImages.size() ? stagedImages.get(i) : null; }
+            @Override public void loadBytes(int i, Consumer<byte[]> onBytes) {
+                ImageShrinker.Shrunk sh = i >= 0 && i < stagedImages.size() ? stagedImages.get(i) : null;
+                onBytes.accept(sh != null ? sh.jpeg : null);
+            }
+            @Override public String downloadName(int i) { return "noticas-image-" + (i + 1) + ".jpg"; }
+            @Override public boolean canEdit() { return true; }
+            @Override public boolean canRemove() { return true; }
+            @Override public void editAt(int i, Bitmap edited, java.util.function.IntConsumer onUpdated) {
+                ImageShrinker.Shrunk target = i >= 0 && i < stagedImages.size() ? stagedImages.get(i) : null;
+                if (target == null) { edited.recycle(); return; }
+                ImageRepository.runDecode(() -> {
+                    ImageShrinker.Shrunk next = null;
+                    try {
+                        ImageShrinker.Shrunk shrunk = ImageShrinker.shrinkBitmap(edited);
+                        next = target.displayName != null
+                                ? new ImageShrinker.Shrunk(shrunk.jpeg, shrunk.width, shrunk.height, target.displayName)
+                                : shrunk;
+                    } catch (java.io.IOException | RuntimeException ignored) {}
+                    edited.recycle();
+                    final ImageShrinker.Shrunk replacement = next;
+                    imgMainHandler.post(() -> {
+                        if (replacement == null) {
+                            android.widget.Toast.makeText(ctx, "The image couldn’t be saved. Try again.",
+                                    android.widget.Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        int at = stagedImages.indexOf(target);
+                        if (at < 0) return;
+                        stagedImages.set(at, replacement);
+                        if (onChanged != null) onChanged.run();
+                        onUpdated.accept(at);
+                    });
+                });
+            }
+            @Override public void removeAt(int i, java.util.function.IntConsumer onUpdated) {
+                if (i < 0 || i >= stagedImages.size()) return;
+                stagedImages.remove(i);
+                if (onChanged != null) onChanged.run();
+                onUpdated.accept(i);
+            }
+        });
+    }
+
+    private static void showImageViewerWithSource(Context ctx, int startIndex, Host host, ImageViewerSource source) {
+        if (source.count() == 0) return;
         final Bitmap[] shownBitmap = {null};
         final byte[][] shownBytes = {null};
-        final int[] curIdx = {Math.max(0, Math.min(startIndex, images.length() - 1))};
-        final JSONArray[] curArr = {copyJsonArray(images)};
+        final int[] curIdx = {Math.max(0, Math.min(startIndex, source.count() - 1))};
 
         Dialog d = UiStyle.createFullScreenDialog(ctx, 0xF7000000, WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
         LinearLayout root = new LinearLayout(ctx);
@@ -1438,13 +1552,13 @@ final class TaskAndNoteScreens {
         // Edit and Remove are named as well as drawn, on a light fill, so they stand out against the dark
         // (.image-viewer-action).
         View editBtn = viewerAction(ctx, host.fonts(), controlR, "edit", "Edit", "Edit image");
-        editBtn.setVisibility(onReplaceAt != null ? View.VISIBLE : View.GONE);
+        editBtn.setVisibility(source.canEdit() ? View.VISIBLE : View.GONE);
         LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 44));
         elp.leftMargin = UiStyle.dp(ctx, 8);
         hdr.addView(editBtn, elp);
 
         View trashBtn = viewerAction(ctx, host.fonts(), controlR, "trash", "Remove", "Remove image");
-        trashBtn.setVisibility(onRemoveAt != null ? View.VISIBLE : View.GONE);
+        trashBtn.setVisibility(source.canRemove() ? View.VISIBLE : View.GONE);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 44));
         tlp.leftMargin = UiStyle.dp(ctx, 12);
         hdr.addView(trashBtn, tlp);
@@ -1483,7 +1597,7 @@ final class TaskAndNoteScreens {
         root.addView(stage, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         Runnable render = () -> {
-            int total = curArr[0].length();
+            int total = source.count();
             if (total == 0) {
                 d.dismiss();
                 return;
@@ -1502,13 +1616,13 @@ final class TaskAndNoteScreens {
             editBtn.setAlpha(0.35f);
             statusTv.setText("Loading the image…");
             statusTv.setVisibility(View.VISIBLE);
-            JSONObject ref = curArr[0].optJSONObject(curIdx[0]);
-            if (ref != null) {
-                host.loadImageAsync(listSharedId, ref, bytes -> {
-                    if (ref != curArr[0].optJSONObject(curIdx[0])) return;
+            Object token = source.tokenAt(curIdx[0]);
+            if (token != null) {
+                source.loadBytes(curIdx[0], bytes -> {
+                    if (token != source.tokenAt(curIdx[0])) return;
                     if (bytes == null || bytes.length == 0) {
                         imgMainHandler.post(() -> {
-                            if (d.isShowing() && ref == curArr[0].optJSONObject(curIdx[0])) {
+                            if (d.isShowing() && token == source.tokenAt(curIdx[0])) {
                                 statusTv.setText("This image isn’t on this device yet.");
                                 statusTv.setVisibility(View.VISIBLE);
                             }
@@ -1518,7 +1632,7 @@ final class TaskAndNoteScreens {
                     ImageRepository.runDecode(() -> {
                         Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
                         imgMainHandler.post(() -> {
-                            if (d.isShowing() && ref == curArr[0].optJSONObject(curIdx[0])) {
+                            if (d.isShowing() && token == source.tokenAt(curIdx[0])) {
                                 if (bmp == null) {
                                     statusTv.setText("This image couldn’t be opened.");
                                     statusTv.setVisibility(View.VISIBLE);
@@ -1539,16 +1653,14 @@ final class TaskAndNoteScreens {
         };
 
         Runnable goPrev = () -> { if (curIdx[0] > 0) { curIdx[0]--; render.run(); } };
-        Runnable goNext = () -> { if (curIdx[0] < curArr[0].length() - 1) { curIdx[0]++; render.run(); } };
+        Runnable goNext = () -> { if (curIdx[0] < source.count() - 1) { curIdx[0]++; render.run(); } };
         prevBtn.setOnClickListener(v -> goPrev.run());
         nextBtn.setOnClickListener(v -> goNext.run());
         photo.setOnSwipe(goPrev, goNext);
         downloadBtn.setOnClickListener(v -> {
             byte[] bytes = shownBytes[0];
-            JSONObject ref = curArr[0].optJSONObject(curIdx[0]);
-            if (bytes == null || bytes.length == 0 || ref == null) return;
-            String id = ref.optString("id", "image");
-            String name = "noticas-" + id.substring(0, Math.min(8, id.length())) + ".jpg";
+            if (bytes == null || bytes.length == 0) return;
+            String name = source.downloadName(curIdx[0]);
             ImageRepository.runDecode(() -> {
                 boolean saved = saveImageToPictures(ctx, name, bytes);
                 imgMainHandler.post(() -> android.widget.Toast.makeText(
@@ -1557,36 +1669,21 @@ final class TaskAndNoteScreens {
         });
         editBtn.setOnClickListener(v -> {
             Bitmap bmp = shownBitmap[0];
-            JSONObject ref = curArr[0].optJSONObject(curIdx[0]);
-            if (bmp == null || ref == null || onReplaceAt == null) return;
-            ImageEditor.show(ctx, bmp, host.fonts(), edited -> host.storeEditedImage(edited, stored -> {
-                if (stored == null || !d.isShowing()) return;
-                int at = -1;
-                for (int i = 0; i < curArr[0].length(); i++) if (curArr[0].opt(i) == ref) at = i;
-                if (at < 0) return;
-                try { curArr[0].put(at, stored); } catch (JSONException ignored) { return; }
-                onReplaceAt.accept(at, stored);
-                curIdx[0] = at;
+            if (bmp == null || !source.canEdit()) return;
+            int idx = curIdx[0];
+            ImageEditor.show(ctx, bmp, host.fonts(), edited -> source.editAt(idx, edited, nextIdx -> {
+                if (!d.isShowing()) return;
+                curIdx[0] = nextIdx;
                 render.run();
             }));
         });
         trashBtn.setOnClickListener(v -> {
-            int removed = curIdx[0];
-            JSONObject ref = curArr[0].optJSONObject(removed);
-            String removedId = ref != null ? ref.optString("id", "") : "";
-            curArr[0] = removeAtIndex(curArr[0], removed);
-            if (onRemoveAt != null) onRemoveAt.removeAt(removed, restored -> {
-                // Undo brings the picture back on screen.
-                if (!d.isShowing() || restored == null) return;
-                curArr[0] = copyJsonArray(restored);
-                curIdx[0] = removed;
-                for (int i = 0; i < curArr[0].length(); i++) {
-                    JSONObject image = curArr[0].optJSONObject(i);
-                    if (image != null && removedId.equals(image.optString("id", ""))) curIdx[0] = i;
-                }
+            if (!source.canRemove()) return;
+            source.removeAt(curIdx[0], nextIdx -> {
+                if (!d.isShowing()) return;
+                curIdx[0] = nextIdx;
                 render.run();
             });
-            render.run();
         });
 
         render.run();
@@ -2021,7 +2118,7 @@ final class TaskAndNoteScreens {
         NoticasIcons.IconView tool = new NoticasIcons.IconView(ctx, "checkbox", 22f, p.quietIcon);
         showCheckboxTool(tool, on, p);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44));
-        lp.rightMargin = UiStyle.dp(ctx, 12);
+        lp.rightMargin = UiStyle.dp(ctx, 4);
         // First in the row, where it never moves: Add image can go and the reminder grows.
         row.addView(tool, 0, lp);
         return tool;
@@ -2046,7 +2143,7 @@ final class TaskAndNoteScreens {
                 Gravity.START | Gravity.CENTER_VERTICAL));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp.leftMargin = UiStyle.dp(ctx, 12);
+        lp.leftMargin = UiStyle.dp(ctx, 4);
         row.addView(slot, lp);
         return reminder;
     }
@@ -2085,12 +2182,11 @@ final class TaskAndNoteScreens {
             pill.setOrientation(LinearLayout.HORIZONTAL);
             pill.setGravity(Gravity.CENTER_VERTICAL);
             pill.setMinimumHeight(UiStyle.dp(ctx, 30));
-            pill.setPadding(UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 4));
+            pill.setPadding(UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4));
             pill.setBackground(UiStyle.surfaceBox(0x00000000, 0, overdue ? p.dangerBorderSoft : p.line,
                     UiStyle.dp(ctx, 1), UiStyle.dp(ctx, p.surfaceStyle.radiusChipDp)));
             LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (compactIconOnly) pillLp.leftMargin = UiStyle.dp(ctx, 12);
             pickGroup.addView(pill, pillLp);
             content = pill;
         }
@@ -2143,7 +2239,6 @@ final class TaskAndNoteScreens {
             clr.setBackground(UiStyle.pressedToolbarSquare(ctx, p));
             clr.setOnClickListener(v -> onClear.run());
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44));
-            clp.leftMargin = UiStyle.dp(ctx, 4);
             row.addView(clr, clp);
         }
     }

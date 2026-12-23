@@ -625,3 +625,22 @@ test('overdue dot follows rounded corners, list kebab shows on list hover, list 
   assert.doesNotMatch(androidTabs, /onMoveList/);
   assert.doesNotMatch(androidMain, /soundPromptDue/);
 });
+
+test('consecutive same-direction swipes keep heading to the target, completion focus avoids scroll, reminder pill avoids extra margin, and staged Android images open viewer/editor', () => {
+  const listNavJs = readFileSync(new URL('../src/list-navigation.js', import.meta.url), 'utf8');
+  const appJs = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  const mediaCss = readFileSync(new URL('../src/styles/media.css', import.meta.url), 'utf8');
+  const dialogsCss = readFileSync(new URL('../src/styles/dialogs.css', import.meta.url), 'utf8');
+  const snapHelper = readFileSync(new URL('../../../apps/android/app/src/main/java/com/grupico/noticas/ListSnapHelper.java', import.meta.url), 'utf8');
+  const taskScreens = readFileSync(new URL('../../../apps/android/app/src/main/java/com/grupico/noticas/TaskAndNoteScreens.java', import.meta.url), 'utf8');
+
+  assert.match(listNavJs, /caughtTarget/);
+  assert.match(listNavJs, /boosted:\s*true/);
+  assert.match(snapHelper, /caughtTarget/);
+  assert.match(snapHelper, /boosted = true/);
+  assert.match(appJs, /document\.querySelector\(focus\)\?\.focus\(\{\s*preventScroll:\s*true\s*\}\)/);
+  assert.doesNotMatch(mediaCss, /\.task-sheet-tools \.task-screen-reminder-button\.has-value\s*\{[^}]*margin-inline-start/);
+  assert.match(dialogsCss, /#task-screen\.task-sheet \.task-screen-footer > \.task-sheet-tools\s*\{[^}]*gap:var\(--space-1\)/);
+  assert.match(taskScreens, /showStagedImageViewer\(/);
+  assert.doesNotMatch(taskScreens, /if \(compactIconOnly\) pillLp\.leftMargin/);
+});

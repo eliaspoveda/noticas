@@ -1047,6 +1047,7 @@ public final class MainActivity extends Activity
                             saveActiveListForCurrentCategory();
                             listTabBar.setScrollPosition(pos, 0f);
                         }
+                        if (snapped.getLeft() == 0) snapHelper.clearDrag();
                     }
                 }
             }

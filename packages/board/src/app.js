@@ -2726,7 +2726,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   paintSelection();
   restoreAddedTaskPulses();
   restoreAddedReminderPulses();
-  if (focus) requestAnimationFrame(() => document.querySelector(focus)?.focus());
+  if (focus) requestAnimationFrame(() => document.querySelector(focus)?.focus({ preventScroll: true }));
 }
 // The open menu's task keeps its highlight; a class avoids a :has() check on every card.
 function taskMenuCard(trigger) {

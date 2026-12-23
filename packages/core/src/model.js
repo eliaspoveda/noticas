@@ -234,7 +234,22 @@ const groupedParent = (task, tasks) => {
   return parentId ? tasks.find(candidate => candidate.id === parentId) ?? null : null;
 };
 const canAddSubtasks = (task, tasks) => !groupedParent(task, tasks);
-export const taskChildren = (tasks, parentId) => tasks.filter(task => task.parentId === parentId);
+export const taskChildren = (tasks, parentId) => {
+  const { parents } = groupTasks(tasks);
+  return tasks.filter(task => task.parentId === parentId && (task.done || parents.get(task.id) === parentId));
+};
+
+// An open task separated from its open (or missing) parent is already shown at the top level; drop the stale link
+// before a later move, completion, or deletion can put them back together and silently re-adopt it.
+function clearDetachedParents(tasks) {
+  const { parents } = groupTasks(tasks);
+  const byId = new Map(tasks.map(task => [task.id, task]));
+  for (const task of tasks) {
+    if (task.done || !task.parentId || parents.has(task.id)) continue;
+    const parent = byId.get(task.parentId);
+    if (!parent || !parent.done) delete task.parentId;
+  }
+}
 
 const doneParent = (tasks, task) => tasks.find(item => item.id === task.parentId && item.done && !item.parentId) ?? null;
 
@@ -248,7 +263,11 @@ function addSubtasks(tasks, parent, subtasks) {
   delete parent.parentId;
   const children = subtasks.map(fields => ({ id: fields.id || uid(), ...taskValue(fields), done: false, parentId: parent.id }));
   let index = tasks.indexOf(parent) + 1;
-  while (index < tasks.length && (tasks[index].parentId === parent.id || tasks[index].done)) index++;
+  let scan = index;
+  while (scan < tasks.length && (tasks[scan].parentId === parent.id || tasks[scan].done)) {
+    if (tasks[scan].parentId === parent.id) index = scan + 1;
+    scan++;
+  }
   tasks.splice(index, 0, ...children);
 }
 
@@ -400,7 +419,7 @@ export function fitItems(items, now) {
 function setItemKind(list, item, kind, now) {
   if (kind === 'note') {
     if (isNote(item)) return;
-    for (const child of taskChildren(list.tasks, item.id)) delete child.parentId;
+    for (const child of list.tasks) if (child.parentId === item.id) delete child.parentId;
     toNote(item, now);
     item.created = now;
     item.edited = now;
@@ -1224,6 +1243,7 @@ export function transition(current, action, report) {
     }
     case 'task.toggle': {
       if (!item || isNote(item)) break;
+      clearDetachedParents(list.tasks);
       if (item.done) {
         const children = taskChildren(list.tasks, item.id);
         const actionNow = action.now ? new Date(action.now) : new Date(now);
@@ -1243,6 +1263,7 @@ export function transition(current, action, report) {
           child.done = false;
           delete child.completedOrder;
         }
+        clearDetachedParents(list.tasks);
         break;
       }
       // Completing a parent's last open subtask leaves the parent open: it is done only when it is ticked itself.
@@ -1294,6 +1315,7 @@ export function transition(current, action, report) {
     case 'task.kind': if (item && itemKinds.includes(action.kind)) setItemKind(list, item, action.kind, now); break;
     case 'task.delete': {
       if (!item) break;
+      clearDetachedParents(list.tasks);
       // A parent takes its child tasks with it. They wait in its undo entry and come back with it.
       const children = taskChildren(list.tasks, item.id);
       if (children.length) {
@@ -1310,6 +1332,8 @@ export function transition(current, action, report) {
       const destinationCategory = action.toCategoryId === undefined ? category : categories.find(c => c.id === action.toCategoryId);
       const destination = destinationCategory?.lists.find(c => c.id === action.toListId);
       if (!item || !destination || !Number.isInteger(action.index)) break;
+      clearDetachedParents(list.tasks);
+      if (destination !== list) clearDetachedParents(destination.tasks);
       // A note has no completion or nesting, and goes wherever it is put, except between a task and its subtasks:
       // it goes after them.
       if (isNote(item)) {

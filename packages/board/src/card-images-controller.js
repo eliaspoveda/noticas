@@ -5,6 +5,7 @@ import { ease } from './motion.js';
 import { isAndroid } from './platform.js';
 import { playSound } from './sounds.js';
 import { copy as t, phrases as p } from './text.js';
+import { insertBeforeItem, syncListCards } from './view.js';
 
 /**
  * Manages card image rendering, editing, drag-and-drop reordering/moving, and file drop targets.
@@ -254,13 +255,19 @@ function clearImageDropGap() {
   const gap = imageDropGap;
   imageDropGap = null;
   imageDropGapPlace = null;
-  if (!gap?.isConnected || reduce.matches) return gap?.remove();
+  if (!gap) return;
+  const removeGap = () => {
+    const taskList = gap.closest('.task-list');
+    gap.remove();
+    syncListCards(taskList);
+  };
+  if (!gap.isConnected || reduce.matches) return removeGap();
   const { closed, open } = imageDropGapShape(gap);
   gap.getAnimations().forEach(animation => animation.cancel());
   gap.classList.add('closing');
   gap.animate([open, closed], { ...IMAGE_DROP_GAP_MOTION, fill: 'forwards' });
   // A timer, not the animation's end: animations stand still in a window that isn't showing.
-  setTimeout(() => gap.remove(), IMAGE_DROP_GAP_MOTION.duration);
+  setTimeout(removeGap, IMAGE_DROP_GAP_MOTION.duration);
 }
 
 /** @returns {ImageDropPlace | null} */
@@ -280,7 +287,7 @@ function imageDropPlace(event) {
   const canAdd = list && !getActiveInlineEdit();
   // Only a list in its own order has a place to choose; a sorted one puts the new one where it belongs.
   const ordered = canAdd && (list.dataset.sortOrder || 'manual') === 'manual';
-  const cards = /** @type {HTMLElement[]} */ ([...list?.querySelector('.task-list')?.children ?? []].filter(element => !element.classList.contains('image-drop-gap')));
+  const cards = /** @type {HTMLElement[]} */ ([...list?.querySelector('.task-list')?.querySelectorAll('[data-task]') ?? []]);
   // A subtask stays with its task: nothing goes between them.
   const slot = index => {
     while (cards[index]?.dataset.parentTask) index += 1;
@@ -310,11 +317,11 @@ function imageDropPlace(event) {
 function imageDropMakesNote(place) {
   const container = place.list.querySelector('.task-list');
   if (!container) return false;
-  const card = element => element?.matches('[data-task]:not([hidden])');
   if (!place.gap) return !container.querySelector('.task:not(.note)') && Boolean(container.querySelector('.note'));
-  let above = place.before ? place.before.previousElementSibling : container.lastElementChild;
-  while (above && !card(above)) above = above.previousElementSibling;
-  const near = above ?? (card(place.before) ? place.before : null);
+  const cards = /** @type {HTMLElement[]} */ ([...container.querySelectorAll('[data-task]:not([hidden])')]);
+  const beforeIndex = place.before ? cards.indexOf(place.before) : cards.length;
+  const above = beforeIndex > 0 ? cards[beforeIndex - 1] : null;
+  const near = above ?? (place.before?.matches('[data-task]:not([hidden])') ? place.before : null);
   return Boolean(near?.classList.contains('note'));
 }
 function showImageDropPlace(place, moving = false) {
@@ -341,7 +348,7 @@ function showImageDropPlace(place, moving = false) {
   gap.setAttribute('aria-hidden', 'true');
   gap.className = `image-drop-gap${notes ? ' note' : ''}`;
   gap.textContent = label;
-  container.insertBefore(gap, place.before);
+  insertBeforeItem(container, gap, place.before);
   imageDropGapPlace = place;
   if (reduce.matches) return;
   const { closed, open } = imageDropGapShape(gap);

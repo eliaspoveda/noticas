@@ -473,14 +473,106 @@ export function completedCards(list, count, { completed, parents } = sortedTaskG
   };
 }
 
+// A list holds tasks and notes in one order. Consecutive tasks share a .list-card.list-card-tasks container,
+// and each standalone note gets its own .list-card.list-card-note container.
+export function activeCardsHTML(active, listId, parents) {
+  let html = '';
+  let taskRun = '';
+  const flushTasks = () => {
+    if (!taskRun) return;
+    html += `<div class="list-card list-card-tasks">${taskRun}</div>`;
+    taskRun = '';
+  };
+  for (const item of active) {
+    if (isNote(item)) {
+      flushTasks();
+      html += `<div class="list-card list-card-note">${noteHTML(item, listId)}</div>`;
+    } else {
+      taskRun += taskHTML(item, listId, parents.get(item.id));
+    }
+  }
+  flushTasks();
+  return html;
+}
+
+// Re-groups items inside .task-list into .list-card containers so every standalone note has its own
+// .list-card.list-card-note and every maximal run of non-note items shares one .list-card.list-card-tasks.
+// Reuses existing .list-card elements in place and performs no DOM writes when already grouped.
+export function syncListCards(taskList) {
+  if (!taskList?.classList?.contains?.('task-list')) return;
+  const raw = [];
+  const existing = [];
+  for (const child of [...taskList.children]) {
+    if (child.classList?.contains('list-card')) {
+      existing.push(child);
+      for (const item of [...child.children]) raw.push(item);
+    } else {
+      raw.push(child);
+    }
+  }
+  /** @type {Array<{ kind: 'gap', item: Element } | { kind: 'note' | 'tasks', items: Element[] }>} */
+  const blocks = [];
+  /** @type {{ kind: 'tasks', items: Element[] } | null} */
+  let currentTasks = null;
+  for (const item of raw) {
+    if (item.classList?.contains('image-drop-gap')) {
+      currentTasks = null;
+      blocks.push({ kind: 'gap', item });
+    } else if (item.classList?.contains('note')) {
+      currentTasks = null;
+      blocks.push({ kind: 'note', items: [item] });
+    } else if (item.classList?.contains('task-inline-subtasks') && blocks.at(-1)?.kind === 'note') {
+      const prev = blocks.at(-1);
+      if (prev && prev.kind === 'note') prev.items.push(item);
+    } else {
+      if (!currentTasks) {
+        currentTasks = { kind: 'tasks', items: [] };
+        blocks.push(currentTasks);
+      }
+      currentTasks.items.push(item);
+    }
+  }
+  const used = new Set();
+  const desired = blocks.map(block => {
+    if (block.kind === 'gap') return block.item;
+    const className = block.kind === 'note' ? 'list-card list-card-note' : 'list-card list-card-tasks';
+    let card = block.items.map(item => item.parentElement).find(parent => parent?.classList?.contains('list-card') && !used.has(parent));
+    if (!card) {
+      card = document.createElement('div');
+    }
+    used.add(card);
+    if (card.className !== className) card.className = className;
+    for (let i = 0; i < block.items.length; i++) {
+      const item = block.items[i];
+      if (card.children[i] !== item) card.insertBefore(item, card.children[i] ?? null);
+    }
+    return card;
+  });
+  for (const card of existing) {
+    if (!used.has(card)) card.remove();
+  }
+  for (let i = 0; i < desired.length; i++) {
+    const node = desired[i];
+    if (taskList.children[i] !== node) taskList.insertBefore(node, taskList.children[i] ?? null);
+  }
+}
+
+/**
+ * @param {Element} container
+ * @param {Element} element
+ * @param {Element | null} [reference]
+ */
+export function insertBeforeItem(container, element, reference = null) {
+  if (reference && container.contains?.(reference)) reference.parentElement?.insertBefore(element, reference);
+  else if (container.append) container.append(element);
+  else container.insertBefore(element, reference);
+  if (container.classList?.contains?.('task-list')) syncListCards(container);
+}
+
 // A list can have thousands of completed tasks, and building a card for each made every change on the board slow. A
 // closed Completed section holds no cards, and an open one its first `expanded` (true for the first batch);
 // `data-undrawn` says how many were left out. The app draws them when the section opens or more are asked for
 // (drawCompleted in app.js).
-//
-// A list holds tasks and notes in one order. Tasks in a row share a card and each note is a card of its own; the
-// cards are drawn by the page's styles from the order of the items, so a card dragged elsewhere joins or leaves a
-// card of tasks as it moves.
 export function listHTML(list, expanded, emptyHint = '') {
   const groups = sortedTaskGroups(list.tasks, sortOrderOf(list));
   const { active, completed, parents } = groups;
@@ -506,7 +598,7 @@ export function listHTML(list, expanded, emptyHint = '') {
         <input class="list-scrollbar" type="range" min="0" aria-orientation="vertical" aria-label="${t.scrollTasks}" hidden>
       </div>
       <div class="list-content">
-        <div class="task-list">${active.map(item => isNote(item) ? noteHTML(item, list.id) : taskHTML(item, list.id, parents.get(item.id))).join('')}</div>
+        <div class="task-list">${activeCardsHTML(active, list.id, parents)}</div>
         ${unavailable ? `<p class="list-empty-hint">${e(unavailable)}</p>`
     : list.tasks.length ? '' : `<p class="list-empty-hint"${emptyHint ? ' data-first-task' : ''}>${e(emptyHint || p.emptyList(list.name))}</p>`}
         <div class="completed-section-container">

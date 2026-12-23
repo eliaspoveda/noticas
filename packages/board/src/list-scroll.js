@@ -196,7 +196,7 @@ export function observeListPadding(board, { narrow }) {
   const skipNextContentResize = new Set();
   // A list holds notes when it is drawn with any.
   /** @param {Element | null | undefined} list */
-  const holdsNotes = list => Boolean(list?.querySelector('.task-list > .note'));
+  const holdsNotes = list => Boolean(list?.querySelector('.task-list .note'));
   // Read each time: a note dragged into a list that had none is drawn there without the board being drawn again.
   const noteBodies = () => contents
     .map(content => /** @type {HTMLElement} */ (content.parentElement))

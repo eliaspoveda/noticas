@@ -122,9 +122,10 @@ async function fixture(initialWorkspace = exampleWorkspace(), options = {}) {
         // The draft that is open: after Enter it opens below the task just saved.
         get draft() { return this.cards.find(card => !card.dataset.task); },
         querySelector(selector) {
-          const id = selector.match(/data-task="([^"]+)"/)[1];
+          if (selector === '.task-draft[inert]') return this.cards.find(card => card.matches('.task-draft[inert]')) ?? null;
+          const id = selector.match(/data-task="([^"]+)"/)?.[1];
           const card = this.cards.find(card => card.dataset.task === id);
-          return selector.startsWith(':scope>') ? card ?? null : card?.fields.title.trigger;
+          return selector.includes(' ') ? card?.fields.title.trigger : card ?? null;
         },
         insertAdjacentHTML(position, html) {
           assert.equal(position, 'afterbegin');

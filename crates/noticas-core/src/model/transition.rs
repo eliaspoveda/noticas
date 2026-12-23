@@ -701,6 +701,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             if is_note(&list.tasks[tidx]) {
                 return Err(CoreError::InvalidInput("Notes cannot be completed.".to_string()));
             }
+            clear_detached_parents(&mut list.tasks);
             let completing = !list.tasks[tidx].done;
             let local_now_ms = action
                 .get("localNowMs")
@@ -709,11 +710,15 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             let tid = list.tasks[tidx].id.clone();
             if completing {
                 let mut group_ids = vec![tid.clone()];
+                let child_ids: HashSet<String> = task_children(&list.tasks, &tid)
+                    .into_iter()
+                    .map(|t| t.id.clone())
+                    .collect();
                 let child_indices: Vec<usize> = list
                     .tasks
                     .iter()
                     .enumerate()
-                    .filter(|(_, t)| t.parent_id.as_deref() == Some(tid.as_str()))
+                    .filter(|(_, t)| child_ids.contains(&t.id))
                     .map(|(i, _)| i)
                     .collect();
                 for &ci in &child_indices {
@@ -776,6 +781,10 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 // Reopening. A done parent has every subtask done, so reopening one of them reopens the parent as
                 // well; reopening a parent reopens its subtasks (model.js task.toggle). Undo supplies the IDs that
                 // were open before completion.
+                let child_ids: HashSet<String> = task_children(&list.tasks, &tid)
+                    .into_iter()
+                    .map(|t| t.id.clone())
+                    .collect();
                 let reopen_ids: Option<Vec<String>> = action
                     .get("reopenSubtaskIds")
                     .and_then(|v| v.as_array())
@@ -792,7 +801,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                     }
                 }
                 for t in list.tasks.iter_mut() {
-                    if t.parent_id.as_deref() != Some(tid.as_str()) {
+                    if !child_ids.contains(&t.id) {
                         continue;
                     }
                     if reopen_ids.as_ref().is_some_and(|ids| !ids.contains(&t.id)) {
@@ -801,6 +810,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                     t.done = false;
                     t.completed_order = None;
                 }
+                clear_detached_parents(&mut list.tasks);
             }
         }
         // Turns a task into a note or a note into a task, where it is (model.js setItemKind).
@@ -829,11 +839,16 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
             let (ci, li, ti, cat_id, list_id, shared_id) =
                 found.ok_or_else(|| CoreError::NotFound("Task not found.".to_string()))?;
             ensure_available(&next.categories[ci].lists[li])?;
+            clear_detached_parents(&mut next.categories[ci].lists[li].tasks);
+            let child_ids: HashSet<String> = task_children(&next.categories[ci].lists[li].tasks, task_id)
+                .into_iter()
+                .map(|t| t.id.clone())
+                .collect();
             let removed = next.categories[ci].lists[li].tasks.remove(ti);
             let mut children = Vec::new();
             let mut kept = Vec::with_capacity(next.categories[ci].lists[li].tasks.len());
             for t in next.categories[ci].lists[li].tasks.drain(..) {
-                if t.parent_id.as_deref() == Some(task_id) {
+                if child_ids.contains(&t.id) {
                     children.push(t);
                 } else {
                     kept.push(t);
@@ -875,9 +890,11 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                 .unwrap_or_else(|| next.categories[ci].lists[li].id.clone());
             if let Ok(dest) = find_list_mut(&mut next, &target_list_id) {
                 ensure_available(dest)?;
+                clear_detached_parents(&mut dest.tasks);
             } else {
                 return Err(CoreError::NotFound("List not found.".to_string()));
             }
+            clear_detached_parents(&mut next.categories[ci].lists[li].tasks);
             // A subtask put in another place under the parent it has stays there: one of the two may be completed, and
             // then they aren't in the same visible group.
             let same_parent = next.categories[ci].lists[li].id == target_list_id
@@ -885,11 +902,15 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                     .get("parentId")
                     .and_then(|v| v.as_str())
                     .is_some_and(|p| next.categories[ci].lists[li].tasks[ti].parent_id.as_deref() == Some(p));
+            let child_ids: HashSet<String> = task_children(&next.categories[ci].lists[li].tasks, task_id)
+                .into_iter()
+                .map(|t| t.id.clone())
+                .collect();
             let mut item = next.categories[ci].lists[li].tasks.remove(ti);
             let mut children = Vec::new();
             let mut kept = Vec::new();
             for t in next.categories[ci].lists[li].tasks.drain(..) {
-                if t.parent_id.as_deref() == Some(task_id) {
+                if child_ids.contains(&t.id) {
                     children.push(t);
                 } else {
                     kept.push(t);
@@ -952,7 +973,7 @@ pub fn transition(current: &Workspace, action: &Value, now_ms: i64) -> CoreResul
                     && tasks.iter().any(|p| {
                         p.id == pid && !tasks.iter().any(|t| p.parent_id.as_deref() == Some(t.id.as_str()))
                     })
-                    && !tasks.iter().any(|t| t.parent_id.as_deref() == Some(moved_id.as_str()))
+                    && task_children(tasks, &moved_id).is_empty()
             });
             if moved_has_parent && !same_parent && !joins && !group_tasks(tasks).parents.contains_key(&moved_id) {
                 if let Some(m) = target_list.tasks.iter_mut().find(|t| t.id == moved_id) {

@@ -14,7 +14,7 @@ import { accountDeleteSharedHTML, sharingError } from './sharing.js';
 import { copy as t, phrases as p, escapeHTML as e } from './text.js';
 import {
   button, iconButton, compactDialogHTML, taskToggleLabel, workspaceHTML, listHTML, completedCards, COMPLETED_BATCH,
-  categoryPanelHTML, firstTaskHint,
+  categoryPanelHTML, firstTaskHint, insertBeforeItem, syncListCards,
   storageWarningHTML, reorderHandleHTML, workspaceLimitHTML, categoryIconHTML,
 } from './view.js';
 import { icon } from './icons.js';
@@ -1448,6 +1448,7 @@ function refreshSortedTaskCards(listId) {
       const card = container.querySelector(`[data-task="${task.id}"]`);
       if (card) container.append(card);
     }
+    if (selector === '.task-list') syncListCards(container);
   }
 }
 function moveList(listId, index, { render = false } = {}) {
@@ -1765,7 +1766,7 @@ function drawCompleted(listElement, count = COMPLETED_BATCH, redraw = false) {
   markUndrawn(section, cards.undrawn);
   // Tasks just ticked are still shown among the open ones; their cards wait hidden and arrive with the rest.
   const arriving = settleTaskStatus?.destinations;
-  for (const held of arriving ? listElement.querySelectorAll('.task-list > [data-held-task]') : []) {
+  for (const held of arriving ? listElement.querySelectorAll('.task-list [data-held-task]') : []) {
     const card = group.querySelector(`[data-task="${CSS.escape(held.dataset.heldTask)}"]`);
     if (!card || arriving.includes(card)) continue;
     card.hidden = true;
@@ -1842,11 +1843,22 @@ function placeChildCards(listId, { active, completed, parents }, children, previ
           if (parentId) child.dataset.parentTask = parentId;
           else delete child.dataset.parentTask;
         }
-        if (child.parentElement !== group || child.nextElementSibling !== next) group.insertBefore(child, next);
+        if (child.parentElement !== (next?.parentElement ?? group) || child.nextElementSibling !== next) {
+          insertBeforeItem(group, child, next);
+        }
       }
       next = child ?? cards.get(task.id);
     }
+    if (selector === '.task-list') syncListCards(group);
   }
+}
+
+// Dropping at the end of open tasks after a parent shouldn't slip between it and its completed subtasks.
+function afterCompletedChildren(rest, index, after, parents, done) {
+  if (!after || done) return index;
+  const root = parents.get(after.id) ?? after.id;
+  while (rest[index]?.done && rest[index].parentId === root) index += 1;
+  return index;
 }
 
 function taskDrop(taskId, listId, toListId, index, done, parentId) {
@@ -1868,7 +1880,8 @@ function taskDrop(taskId, listId, toListId, index, done, parentId) {
   const peers = destinationGroup.filter(peer => peer !== task);
   const before = peers[index];
   const after = peers[index - 1];
-  const savedIndex = before ? rest.indexOf(before) : after ? rest.indexOf(after) + 1 : rest.length;
+  const savedIndex = before ? rest.indexOf(before)
+    : after ? afterCompletedChildren(rest, rest.indexOf(after) + 1, after, shown.parents, done) : rest.length;
   const action = {
     type: 'task.move', taskId, listId, toListId, index: savedIndex, done, parentId,
     completedIndex: done ? index : undefined, withSubtasks: childIds.size > 0,
@@ -2291,7 +2304,8 @@ function placeTaskBeside(taskId, anchorId, before, fromCategory = current(), rec
   const rest = destination.tasks.filter(peer => peer !== task && !childIds.has(peer.id));
   const next = group[at];
   const previous = group[at - 1];
-  const index = next ? rest.indexOf(next) : previous ? rest.indexOf(previous) + 1 : rest.length;
+  const index = next ? rest.indexOf(next)
+    : previous ? afterCompletedChildren(rest, rest.indexOf(previous) + 1, previous, parents, done) : rest.length;
   const crossing = fromCategory.id !== target.id;
   const action = {
     type: 'task.move', taskId, listId: source.id, toListId: destination.id, index, done, parentId,
@@ -4650,7 +4664,7 @@ function animateTaskStatus(rows, listId, taskId, completed, scrollTop,
   const completedList = section.querySelector('.completed-task-list');
   const source = completed ? activeList : completedList;
   const target = completed ? completedList : activeList;
-  const anchors = new Map([...source.children].map(card => [card.dataset.task, card]));
+  const anchors = new Map([...source.querySelectorAll('[data-task]')].map(card => [card.dataset.task, card]));
   // A Completed section has cards only for the tasks it shows (see drawCompleted): other ticked rows have none to arrive as.
   const destinations = rows.map(({ id }) => target.querySelector(`[data-task="${id}"]`)).filter(Boolean);
   const completedCount = completedList.childElementCount + Number(section.dataset.undrawn ?? 0);
@@ -4673,7 +4687,7 @@ function animateTaskStatus(rows, listId, taskId, completed, scrollTop,
     card.dataset.tickAt ??= String(now + (delays.get(id) ?? 0));
     card.style.setProperty('--cascade', `${Number(card.dataset.tickAt) - now}ms`);
     card.querySelector('[data-action="task.toggle"]').checked = completed;
-    source.insertBefore(card, anchors.get(nextId) ?? null);
+    insertBeforeItem(source, card, anchors.get(nextId) ?? null);
     anchors.set(id, card);
   }
   const relocated = relocating.map(({ id }) => completedList.querySelector(`[data-task="${id}"]`)).filter(Boolean);
@@ -4700,18 +4714,18 @@ function animateTaskStatus(rows, listId, taskId, completed, scrollTop,
   const animations = lastReopening ? [] : animateTaskRows(outgoing, false, delay);
   // The open tasks' card shrinks away with its last rows, and grows back with the first reopened ones, along with
   // the gap between it and Completed.
-  const showsOpen = () => [...activeList.children].some(card => card.matches('[data-task]:not([hidden]),.task-draft'));
+  const showsOpen = () => Boolean(activeList.querySelector('[data-task]:not([hidden]),.task-draft'));
   const emptying = completed && !showsOpen();
   const filling = !completed && !showsOpen();
-  const cardFrames = () => [
-    { paddingBlock: '0px' }, { paddingBlock: getComputedStyle(activeList).paddingBlock },
-  ];
-  if (emptying) {
-    animations.push(activeList.animate(cardFrames().toReversed(), { ...taskMoveTiming, delay }));
-    if (!firstCompletion) {
-      animations.push(container.animate([{ marginTop: getComputedStyle(container).marginTop }, { marginTop: '0px' }],
-        { ...taskMoveTiming, delay }));
-    }
+  const emptyingCards = [...activeList.querySelectorAll(':scope > .list-card-tasks')]
+    .filter(card => !card.querySelector('[data-task]:not([hidden]),.task-draft'));
+  for (const card of completed ? emptyingCards : []) {
+    animations.push(card.animate([{ paddingBlock: getComputedStyle(card).paddingBlock }, { paddingBlock: '0px' }],
+      { ...taskMoveTiming, delay }));
+  }
+  if (emptying && !firstCompletion) {
+    animations.push(container.animate([{ marginTop: getComputedStyle(container).marginTop }, { marginTop: '0px' }],
+      { ...taskMoveTiming, delay }));
   }
   if (firstCompletion || lastReopening) {
     container.classList.add('is-moving');
@@ -4725,6 +4739,7 @@ function animateTaskStatus(rows, listId, taskId, completed, scrollTop,
 
   function placeDestinations() {
     for (const card of outgoing) card.remove();
+    syncListCards(activeList);
     for (const card of destinations) card.hidden = false;
     label.textContent = p.completed(completedCount);
     if (lastReopening) section.open = false;
@@ -4753,7 +4768,10 @@ function animateTaskStatus(rows, listId, taskId, completed, scrollTop,
     if ((!completed || section.open) && !firstCompletion && !reduce.matches) {
       const arriving = animateTaskRows(destinations, true);
       if (filling) {
-        arriving.push(activeList.animate(cardFrames(), taskMoveTiming));
+        const fillingCards = new Set(destinations.map(card => card.closest('.list-card-tasks')).filter(Boolean));
+        for (const card of fillingCards) {
+          arriving.push(card.animate([{ paddingBlock: '0px' }, { paddingBlock: getComputedStyle(card).paddingBlock }], taskMoveTiming));
+        }
         if (!lastReopening) {
           arriving.push(container.animate([{ marginTop: '0px' }, { marginTop: getComputedStyle(container).marginTop }],
             taskMoveTiming));
@@ -4774,9 +4792,10 @@ function animateTaskStatus(rows, listId, taskId, completed, scrollTop,
 
 function toggleTask(task, completed) {
   const { task: taskId, listId } = task.dataset;
+  const group = task.closest('.task-list, .completed-task-list');
   // Tasks completed in a quick run stay where they are, ticked, so the next box is still under the pointer;
   // they all move to Completed together once the run ends.
-  const holding = completed && settleTaskStatus?.holds?.(listId, task.parentElement) ? settleTaskStatus : null;
+  const holding = completed && settleTaskStatus?.holds?.(listId, group) ? settleTaskStatus : null;
   if (!holding) settleTaskStatus?.();
   const list = current()?.lists.find(list => list.id === listId);
   const item = list?.tasks.find(entry => entry.id === taskId);
@@ -4789,7 +4808,7 @@ function toggleTask(task, completed) {
   const rowsOf = (cards, moves) => cards.flatMap((card, index) => moves(card) ? [{
     card, id: rowId(card), nextId: cards[index + 1] && rowId(cards[index + 1]),
   }] : []);
-  const peers = [...task.parentElement.querySelectorAll(':scope > :is([data-task],[data-held-task])')];
+  const peers = [...group.querySelectorAll(':is([data-task],[data-held-task])')];
   const moving = card => card === task || childIds.has(card.dataset.task) || (reopenedParentId && card.dataset.task === reopenedParentId)
     || Boolean(holding && card.dataset.heldTask);
   const rows = rowsOf(peers, moving);
@@ -4859,7 +4878,7 @@ function isListCleared(listId) {
 function celebrateClearedList(listId) {
   const list = app.querySelector(`[data-list="${CSS.escape(listId)}"]`);
   if (!list) return;
-  const cards = [...list.querySelectorAll('.task-list')];
+  const cards = [...list.querySelectorAll('.task-list > .list-card')];
   list.classList.remove('list-cleared');
   for (const card of cards) card.classList.remove('cleared-card');
   void list.offsetWidth; // Restart the animation when another list was cleared just before.

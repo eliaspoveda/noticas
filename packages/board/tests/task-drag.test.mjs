@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { attachTaskDrag } from '../src/task-drag.js';
+import { activeCardsHTML, insertBeforeItem, syncListCards } from '../src/view.js';
 
 // A DOM contract double checks commit boundaries and cancellation independently of layout QA.
 function fixture({ reduced = true, getChildIds, previewChildren, commitDrop, acceptDrop, ...options } = {}) {
@@ -933,4 +934,114 @@ test('a card picked up at the side of a phone\'s screen has to leave it before i
     f.tick(3800);
     assert.equal(turns.length, 1);
   } finally { f.cleanup(); }
+});
+
+test('activeCardsHTML wraps consecutive tasks and standalone notes in .list-card containers', () => {
+  assert.equal(activeCardsHTML([], 'l1', new Map()), '');
+  const html = activeCardsHTML([
+    { id: 't1', title: 'First', details: '', done: false },
+    { id: 't2', title: 'Second', details: '', done: false },
+    { id: 'n1', kind: 'note', title: 'Note A', details: '', done: false },
+    { id: 'n2', kind: 'note', title: 'Note B', details: '', done: false },
+    { id: 't3', title: 'Third', details: '', done: false },
+  ], 'l1', new Map());
+  const cards = [...html.matchAll(/<div class="(list-card [^"]+)">([\s\S]*?)<\/div>(?=<div class="list-card|$)/g)]
+    .map(([, cls, body]) => [cls, [...body.matchAll(/data-task="([^"]+)"/g)].map(m => m[1])]);
+  assert.deepEqual(cards, [
+    ['list-card list-card-tasks', ['t1', 't2']],
+    ['list-card list-card-note', ['n1']],
+    ['list-card list-card-note', ['n2']],
+    ['list-card list-card-tasks', ['t3']],
+  ]);
+});
+
+test('syncListCards splits and merges .list-card containers when moving items across notes and gaps', () => {
+  const savedDoc = globalThis.document;
+  const makeNode = (className = '', id = '') => {
+    const node = {
+      id,
+      parentElement: null,
+      children: [],
+      _classes: new Set(className.split(/\s+/).filter(Boolean)),
+      get className() { return [...this._classes].join(' '); },
+      set className(value) { this._classes = new Set(String(value).split(/\s+/).filter(Boolean)); },
+      classList: {
+        contains: name => node._classes.has(name),
+      },
+      contains(target) {
+        if (target === node) return true;
+        return node.children.some(child => child.contains(target));
+      },
+      insertBefore(child, reference) {
+        if (child.parentElement) {
+          const prev = child.parentElement.children;
+          const idx = prev.indexOf(child);
+          if (idx >= 0) prev.splice(idx, 1);
+        }
+        const at = reference ? node.children.indexOf(reference) : -1;
+        node.children.splice(at < 0 ? node.children.length : at, 0, child);
+        child.parentElement = node;
+      },
+      append(child) { node.insertBefore(child, null); },
+      remove() {
+        if (!node.parentElement) return;
+        const idx = node.parentElement.children.indexOf(node);
+        if (idx >= 0) node.parentElement.children.splice(idx, 1);
+        node.parentElement = null;
+      },
+    };
+    return node;
+  };
+  globalThis.document = /** @type {any} */ ({ createElement: () => makeNode() });
+  try {
+    const list = makeNode('task-list');
+    const t1 = makeNode('task', 't1');
+    const t2 = makeNode('task', 't2');
+    const n1 = makeNode('task note', 'n1');
+    const gap = makeNode('image-drop-gap', 'gap');
+    const shape = () => list.children.map(child => child.classList.contains('list-card')
+      ? [child.className, child.children.map(item => item.id)]
+      : [child.className, child.id]);
+
+    list.append(t1);
+    list.append(t2);
+    list.append(n1);
+    syncListCards(list);
+    assert.deepEqual(shape(), [
+      ['list-card list-card-tasks', ['t1', 't2']],
+      ['list-card list-card-note', ['n1']],
+    ]);
+
+    // Dragging a note between two tasks splits their task card into two.
+    insertBeforeItem(list, n1, t2);
+    assert.deepEqual(shape(), [
+      ['list-card list-card-tasks', ['t1']],
+      ['list-card list-card-note', ['n1']],
+      ['list-card list-card-tasks', ['t2']],
+    ]);
+
+    // Moving the note back out merges the two task cards into one again.
+    insertBeforeItem(list, n1, null);
+    assert.deepEqual(shape(), [
+      ['list-card list-card-tasks', ['t1', 't2']],
+      ['list-card list-card-note', ['n1']],
+    ]);
+
+    // An image drop gap splits a task card while open and merges it back when removed.
+    insertBeforeItem(list, gap, t2);
+    assert.deepEqual(shape(), [
+      ['list-card list-card-tasks', ['t1']],
+      ['image-drop-gap', 'gap'],
+      ['list-card list-card-tasks', ['t2']],
+      ['list-card list-card-note', ['n1']],
+    ]);
+    gap.remove();
+    syncListCards(list);
+    assert.deepEqual(shape(), [
+      ['list-card list-card-tasks', ['t1', 't2']],
+      ['list-card list-card-note', ['n1']],
+    ]);
+  } finally {
+    globalThis.document = savedDoc;
+  }
 });

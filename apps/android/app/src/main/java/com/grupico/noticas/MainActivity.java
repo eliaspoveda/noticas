@@ -36,7 +36,6 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.core.content.FileProvider;
-import androidx.core.content.res.ResourcesCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.PagerSnapHelper;
 import androidx.recyclerview.widget.RecyclerView;
@@ -251,8 +250,7 @@ public final class MainActivity extends Activity
         use24Hour = uiPrefs.contains("time_format_24h")
                 ? uiPrefs.getBoolean("time_format_24h", false)
                 : DateFormat.is24HourFormat(this);
-        monoFont = ResourcesCompat.getFont(this, R.font.jetbrains_mono);
-        if (monoFont == null) monoFont = Typeface.MONOSPACE;
+        monoFont = UiStyle.loadMonoFont(this);
         fonts = new UiStyle.Fonts(monoFont);
 
         Reminders.actionsListener = reminderListener;

@@ -79,6 +79,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   min-height:var(--control-lg); padding-block:calc((var(--control-lg) - var(--text-xl) * 1.3) / 2);
   font-size:var(--text-xl); line-height:1.3
 }
+#task-screen.task-sheet-note textarea[name="title"] { font-weight:700 }
 #task-screen textarea[name="title"] {
   color:color-mix(in srgb,var(--danger) var(--task-title-tint),var(--ink))
 }
@@ -318,7 +319,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 .compact-dialog-heading:has(>[data-dialog-control="back"]) { justify-content:flex-start; padding-inline-start:var(--space-2) }
 .compact-dialog-heading>[data-dialog-control="blade-close"] { display:none }
 .compact-dialog-heading>[data-dialog-control="close"] { margin-inline-start:auto }
-.compact-dialog-heading>h2 { padding:0; font-weight:500 }
+.compact-dialog-heading>h2 { padding:0; font-weight:700 }
 .compact-dialog-heading>h2:focus { outline:none }
 .compact-dialog-heading>.icon-button { width:var(--control-lg); min-width:var(--control-lg); height:var(--control-lg); border-radius:0 }
 .compact-dialog-heading>.icon-button:focus-visible { outline-offset:-2px }
@@ -570,7 +571,7 @@ button.note-screen-list>span {
 /* As a dialog the manager shows its title alone and closes with Done; filling a phone's screen or inside Settings it has
    a header control instead. */
 #category-manager:not([data-full-screen],.account-panel-dialog) .compact-dialog-heading { display:block; padding:0 }
-#category-manager:not([data-full-screen],.account-panel-dialog) .compact-dialog-heading>h2 { padding:var(--space-4) var(--space-4) var(--space-3); font-weight:700 }
+#category-manager:not([data-full-screen],.account-panel-dialog) .compact-dialog-heading>h2 { padding:var(--space-4) var(--space-4) var(--space-3) }
 /* The archived categories, reached from the manager, lead back to it with Back beside their title. */
 #category-manager:not([data-full-screen],.account-panel-dialog) .compact-dialog-heading:has(>[data-dialog-control="back"]) {
   display:flex; align-items:center; gap:0; padding:var(--space-2) var(--space-4) 0 var(--space-2)
@@ -673,7 +674,7 @@ button.note-screen-list>span {
    full-width primary fill there, and keep it legible beside Done in the dialog. */
 #category-manager .dialog-actions>.category-manager-add {
   display:inline-flex; align-items:center; gap:var(--space-1-5); margin-inline-end:auto;
-  border-color:var(--field-line); color:var(--ink); font-weight:600
+  border-color:var(--field-line); color:var(--ink); font-weight:700
 }
 /* Full-screen / Settings Manage categories button takes the solid primary CTA treatment. */
 #category-manager:is([data-full-screen],.account-panel-dialog) .dialog-actions>.category-manager-add {
@@ -687,7 +688,7 @@ button.note-screen-list>span {
   border-color:var(--primary-fill-pressed); background:var(--primary-fill-pressed); color:var(--primary-ink)
 }
 #category-manager:is([data-full-screen],.account-panel-dialog) .dialog-actions>.category-manager-add {
-  width:100%; justify-content:center; margin-inline-end:0; font-weight:700
+  width:100%; justify-content:center; margin-inline-end:0
 }
 #category-manager:is([data-full-screen],.account-panel-dialog) .dialog-actions>.category-manager-add:focus-visible {
   outline:var(--focus-ring); outline-offset:3px
@@ -1527,7 +1528,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .reminder-calendar button.is-outside { color:var(--subtle) }
 .reminder-calendar button.is-past:disabled { color:var(--subtle); opacity:.45; cursor:default }
 .reminder-calendar button.is-today { font-weight:700; text-decoration:underline; text-underline-offset:4px }
-.reminder-calendar button[aria-current="date"] { background:var(--primary-fill); color:var(--primary-ink) }
+.reminder-calendar button[aria-current="date"] { background:var(--primary-fill); color:var(--primary-ink); font-weight:700 }
 .reminder-row { display:flex; align-items:center; gap:var(--space-3-5); min-height:var(--control-xl); margin-block-start:var(--space-2-5); padding-inline-start:var(--space-2) }
 .reminder-row>svg { color:var(--muted) }
 .reminder-repeat-row[hidden] { display:none }
@@ -1668,7 +1669,7 @@ button.note-screen-list { display:flex; align-items:center; gap:var(--space-2) }
   padding:var(--space-3) var(--space-5) var(--space-8); cursor:text
 }
 #note-screen textarea { min-height:0; overflow:hidden; background:transparent; outline:0 }
-#note-screen textarea[name="title"] { flex:none; color:var(--ink); font-weight:600 }
+#note-screen textarea[name="title"] { flex:none; color:var(--ink); font-weight:700 }
 #note-screen textarea[name="title"]::placeholder { color:var(--muted); opacity:1 }
 #note-screen textarea[name="details"] { flex:none; margin-block-start:var(--space-3) }
 #note-screen [data-workspace-limit] { margin:0 var(--space-5) var(--space-4) }

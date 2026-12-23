@@ -909,7 +909,7 @@ body.category-manager-open #desktop-category-manage,
 }
 /* A note's title is set heavier than its text, so each note starts with a heading and reads as one piece, apart
    from the notes around it. A note with no title keeps its text at the usual weight. */
-.task.note h3 { font-weight:600 }
+:is(.task.note:not(.note-editing),.is-note) h3 { font-weight:700 }
 /* The title stands a little apart from the text it heads, though less than the text's own paragraphs stand from
    each other, so it still reads as part of the note. Editing in place keeps the gap, so nothing moves. */
 :root .task.note { --task-detail-spacing:var(--space-2) }

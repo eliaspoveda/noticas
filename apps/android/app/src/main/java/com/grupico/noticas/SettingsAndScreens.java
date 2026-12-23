@@ -474,7 +474,7 @@ final class SettingsAndScreens {
 
         TextView tv = new TextView(ctx);
         tv.setText(title);
-        tv.setTypeface(fonts.medium);
+        tv.setTypeface(fonts.bold);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         tv.setTextColor(p.foreground);
         tv.setSingleLine(true);

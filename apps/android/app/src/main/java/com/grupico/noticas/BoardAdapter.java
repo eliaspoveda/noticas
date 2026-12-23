@@ -1405,7 +1405,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             float density = ctx.getResources().getDisplayMetrics().scaledDensity;
             android.text.TextPaint titlePaint = new android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG);
             UiStyle.exactPaint(titlePaint);
-            titlePaint.setTypeface(fonts.semiBold);
+            titlePaint.setTypeface(fonts.bold);
             titlePaint.setTextSize(15 * density);
             android.text.TextPaint bodyPaint = new android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG);
             UiStyle.exactPaint(bodyPaint);
@@ -1918,7 +1918,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
             if (!row.title.isEmpty()) {
                 h.title.setVisibility(View.VISIBLE);
-                h.title.setTypeface(fonts.semiBold);
+                h.title.setTypeface(fonts.bold);
                 h.title.setPlainText(row.title);
                 h.title.setTextColor(palette.foreground);
             } else {

@@ -175,7 +175,7 @@ public final class ListTabBarView extends LinearLayout {
 
             TextView tv = new TextView(ctx);
             tv.setText(label);
-            tv.setTypeface(fonts.semiBold);
+            tv.setTypeface(fonts.bold);
             tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             tv.setSingleLine(true);
             tv.setEllipsize(TextUtils.TruncateAt.END);

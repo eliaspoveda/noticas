@@ -326,7 +326,7 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
   position:relative; flex:none; min-width:var(--control-lg); max-width:min(210px,75vw); min-height:var(--control-lg);
   padding:0 var(--space-4); color:var(--muted); font-size:var(--text-md); user-select:none; -webkit-touch-callout:none
 }
-.list-tab-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600 }
+.list-tab-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:700 }
 .list-tab-menu {
   display:inline-flex; flex:none; align-items:center; justify-content:center;
   width:0; height:16px; margin-inline:0; overflow:hidden;

@@ -645,7 +645,7 @@ final class PopoverMenus {
 
                 TextView lname = new TextView(ctx);
                 lname.setText(l.optString("name", "List"));
-                lname.setTypeface(isCurrent ? fonts.semiBold : fonts.regular);
+                lname.setTypeface(fonts.regular);
                 lname.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
                 lname.setTextColor(p.foreground);
                 row.addView(lname, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));

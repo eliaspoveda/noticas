@@ -4,9 +4,13 @@ import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.DialogInterface;
+import android.content.res.Resources;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Typeface;
+import android.graphics.fonts.Font;
+import android.graphics.fonts.FontFamily;
+import android.graphics.fonts.FontStyle;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -30,6 +34,8 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+
+import androidx.core.content.res.ResourcesCompat;
 
 import java.util.function.Consumer;
 
@@ -59,6 +65,32 @@ final class UiStyle {
             this.medium = Typeface.create(b, 500, false);
             this.semiBold = Typeface.create(b, 600, false);
             this.bold = Typeface.create(b, 700, false);
+        }
+    }
+
+    /**
+     * Loads the bundled JetBrains Mono variable font with explicit 400/500/600/700 weight instances so
+     * {@link Typeface#create(Typeface, int, boolean)} resolves true variable weights instead of synthetic faux-bold.
+     */
+    static Typeface loadMonoFont(Context ctx) {
+        try {
+            Resources res = ctx.getResources();
+            FontFamily.Builder family = null;
+            for (int weight : new int[]{400, 500, 600, 700}) {
+                Font font = new Font.Builder(res, R.font.jetbrains_mono)
+                        .setWeight(weight)
+                        .setSlant(FontStyle.FONT_SLANT_UPRIGHT)
+                        .setFontVariationSettings("'wght' " + weight)
+                        .build();
+                if (family == null) family = new FontFamily.Builder(font);
+                else family.addFont(font);
+            }
+            return new Typeface.CustomFallbackBuilder(family.build())
+                    .setSystemFallback("monospace")
+                    .build();
+        } catch (Throwable ignored) {
+            Typeface fallback = ResourcesCompat.getFont(ctx, R.font.jetbrains_mono);
+            return fallback != null ? fallback : Typeface.MONOSPACE;
         }
     }
 
@@ -1304,17 +1336,17 @@ final class UiStyle {
                 applyFontTree(decor, fonts.regular, palette);
             }
         }
-        styleDialogButton(dialog.getButton(DialogInterface.BUTTON_POSITIVE), palette.accentText, fonts);
-        styleDialogButton(dialog.getButton(DialogInterface.BUTTON_NEGATIVE), palette.muted, fonts);
-        styleDialogButton(dialog.getButton(DialogInterface.BUTTON_NEUTRAL), palette.danger, fonts);
+        styleDialogButton(dialog.getButton(DialogInterface.BUTTON_POSITIVE), palette.accentText, fonts != null ? fonts.bold : null);
+        styleDialogButton(dialog.getButton(DialogInterface.BUTTON_NEGATIVE), palette.muted, fonts != null ? fonts.regular : null);
+        styleDialogButton(dialog.getButton(DialogInterface.BUTTON_NEUTRAL), palette.danger, fonts != null ? fonts.regular : null);
         return dialog;
     }
 
-    private static void styleDialogButton(Button btn, int color, Fonts fonts) {
+    private static void styleDialogButton(Button btn, int color, Typeface font) {
         if (btn == null) return;
         btn.setAllCaps(false);
         btn.setTextColor(color);
-        if (fonts != null) btn.setTypeface(fonts.semiBold);
+        if (font != null) btn.setTypeface(font);
     }
 
     private static void applyFontTree(View v, Typeface font, ThemePalette palette) {

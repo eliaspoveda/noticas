@@ -346,6 +346,7 @@ final class TaskAndNoteScreens {
         Runnable syncMode = () -> {
             placeText.setText(formatPlaceSpan(destCatName[0], destList[0].optString("name", "List"), p, fonts, false));
             boolean isNote = noteDraft[0];
+            titleInput.setTypeface(isNote ? fonts.bold : fonts.regular);
             titleInput.setHint(isNote ? "Title (optional)" : "Title");
             detailsInput.setHint(isNote ? "Write a note…" : "Add description");
             int ime = isNote ? EditorInfo.IME_ACTION_NEXT : EditorInfo.IME_ACTION_DONE;
@@ -1091,7 +1092,7 @@ final class TaskAndNoteScreens {
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         EditText titleInput = borderlessInput(ctx, p, fonts, "Title (optional)", 17, true);
-        titleInput.setTypeface(fonts.semiBold);
+        titleInput.setTypeface(fonts.bold);
         titleInput.setHintTextColor(p.muted);
         titleInput.setText(savedTitle[0]);
         fieldLines(ctx, titleInput, 22.1f, 11, 11, 44);
@@ -1931,7 +1932,7 @@ final class TaskAndNoteScreens {
         return text.replaceAll("(?m)^([ \\t]*)[-*] ", "$1• ");
     }
 
-    /** "Category / List": the category muted and regular; on a task's page the list in ink at 600, on a note's muted. */
+    /** "Category / List": the category muted and regular; the list at 600 (ink on a task's page, muted on a note's). */
     private static SpannableString formatPlaceSpan(String catName, String listName, ThemePalette p, UiStyle.Fonts fonts, boolean note) {
         String s = catName + " / " + listName;
         SpannableString span = new SpannableString(s);
@@ -1947,7 +1948,7 @@ final class TaskAndNoteScreens {
         }
         if (android.os.Build.VERSION.SDK_INT >= 28) {
             span.setSpan(new android.text.style.TypefaceSpan(fonts.regular), 0, sepEnd, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-            span.setSpan(new android.text.style.TypefaceSpan(note ? fonts.regular : fonts.semiBold), sepEnd, s.length(),
+            span.setSpan(new android.text.style.TypefaceSpan(fonts.semiBold), sepEnd, s.length(),
                     Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         return span;

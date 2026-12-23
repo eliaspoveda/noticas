@@ -1,20 +1,21 @@
 .task-list,.completed-task-list { display:flex; flex-direction:column }
-/* A list is a column of cards, with the page showing between them. Tasks one after another share a card, and every
-   note is a card of its own: two notes are rarely about the same thing, and the gap says so in a way rows of tasks
-   don't. Completed tasks are a card of their own at the foot of the list. Each card paints its own surface and
-   rounded caps, so the gaps between cards stay transparent and every corner rounds cleanly without shadow seams.
-   A card of tasks starts as far below its top as a note's title does, and ends as far above its bottom. A task row
-   hidden while its parent is dragged still counts as one of its card's tasks, so the card keeps its size around it
-   and the list doesn't change height when the parent is put back. */
-.task-list>:not(.note,[hidden]) { background:var(--surface-fill) }
-.task-list:has(>:not(.note,[hidden]):nth-child(1 of :not([hidden]))) { padding-block-start:var(--space-2) }
-.task-list:has(>:not(.note,[hidden]):nth-last-child(1 of :not([hidden]))) { padding-block-end:var(--space-2) }
-/* Tasks after a note start a card a gap below it, the gap being the note's. */
-.task-list>:not(.note,[hidden],.task-inline-subtasks):not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*)):not(:nth-child(1 of :not([hidden]))) { margin-block-start:calc(2 * var(--space-2)) }
-.list .task-list>:is(.note):not(:nth-child(1 of :not([hidden]))) { margin-block-start:var(--space-2) }
-/* After tasks, a note leaves their card its padding before its gap. */
-.list .task-list>:is(.note):is(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*)) { margin-block-start:calc(2 * var(--space-2)) }
-.task-list>.note.note-editing+.task-inline-subtasks { margin-block-start:0 }
+/* A list is a column of cards, with the page showing between them. Tasks one after another share a .list-card, and
+   every note is a .list-card of its own: two notes are rarely about the same thing, and the gap says so in a way rows
+   of tasks don't. Completed tasks are a card of their own at the foot of the list. Each .list-card owns its own
+   surface, border, radius and shadow, so the gaps between cards stay transparent and every corner rounds cleanly
+   without seams. */
+.task-list { gap:var(--space-2) }
+.list-card {
+  display:flex; flex-direction:column;
+  background:var(--surface-fill); border:var(--card-border); border-radius:var(--radius-card); box-shadow:var(--card-shadow)
+}
+.list-card-tasks { padding-block:var(--space-2) }
+.list-card:not(:has(>:not([hidden]))) { display:none }
+/* The slot a dragged card will land in shows the page when it stands alone, rather than an empty card. */
+.list-card:has(>.task.task-drop-placeholder.task-drop-alone:not(.note)),
+.list-card:has(>.note.task-drop-placeholder) {
+  background:transparent; border-color:transparent; box-shadow:none
+}
 .task-draft {
   position:relative; isolation:isolate; display:grid; grid-template-rows:minmax(0,1fr); overflow:clip;
   transition:grid-template-rows var(--duration-medium) var(--ease),opacity var(--duration-fast) ease
@@ -28,16 +29,16 @@
 .task.task-editing .task-images { margin-block-start:var(--space-4) }
 /* A new task's highlight reaches up to its card's top edge when first, and down to its bottom edge when last.
    The draft clips its task while it opens and closes, letting only the active edge reach show past it. */
-.task-list>.task-draft:is(:not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*)),:not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden])))) {
+.list-card>.task-draft:is(:nth-child(1 of :not([hidden])),:nth-last-child(1 of :not([hidden]))) {
   overflow:visible; clip-path:inset(var(--draft-clip-top,0) -1px var(--draft-clip-bottom,0))
 }
-.task-list>.task-draft:not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*)) { --draft-clip-top:calc(-1 * var(--space-2)) }
-.task-list>.task-draft:not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden]))):not([inert]) { --draft-clip-bottom:calc(-1 * var(--space-2)) }
-.task-list>.task-draft:not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*))>.task>.task-highlight::before {
+.list-card>.task-draft:nth-child(1 of :not([hidden])) { --draft-clip-top:calc(-1 * var(--space-2)) }
+.list-card>.task-draft:nth-last-child(1 of :not([hidden])):not([inert]) { --draft-clip-bottom:calc(-1 * var(--space-2)) }
+.list-card>.task-draft:nth-child(1 of :not([hidden]))>.task>.task-highlight::before {
   content:''; position:absolute; inset-inline:0; bottom:100%; height:calc(var(--space-2) + 1px);
   border-start-start-radius:var(--radius-card); border-start-end-radius:var(--radius-card); background:inherit; pointer-events:none
 }
-.task-list>.task-draft:not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden])))>.task>.task-highlight::after {
+.list-card>.task-draft:nth-last-child(1 of :not([hidden]))>.task>.task-highlight::after {
   content:''; position:absolute; inset-inline:0; top:100%; height:var(--space-2);
   border-end-start-radius:var(--radius-card); border-end-end-radius:var(--radius-card); background:inherit; pointer-events:none
 }
@@ -92,34 +93,24 @@ body.category-manager-open #desktop-category-manage,
 /* The first open task's highlight reaches up to its card's top edge, and the last open or completed task's down to
    its card's bottom edge, across the card's padding. The reach is drawn beside the highlight, which keeps the row's
    own size, because a dropped task lands on its highlight's box. */
-.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*))>.task-highlight::before,
-:is(.task-list>.task:not(.note):not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])))>.task-highlight::after {
+.list-card>.task:not(.note):nth-child(1 of :not([hidden]))>.task-highlight::before,
+:is(.list-card,.completed-task-list)>.task:not(.note):nth-last-child(1 of :not([hidden]))>.task-highlight::after {
   content:''; position:absolute; inset-inline:0; height:var(--space-2); background:inherit; pointer-events:none
 }
-.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*))>.task-highlight::before {
+.list-card>.task:not(.note):nth-child(1 of :not([hidden]))>.task-highlight::before {
   bottom:100%; border-start-start-radius:var(--radius-card); border-start-end-radius:var(--radius-card)
 }
-:is(.task-list>.task:not(.note):not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])))>.task-highlight::after {
+:is(.list-card,.completed-task-list)>.task:not(.note):nth-last-child(1 of :not([hidden]))>.task-highlight::after {
   top:100%; border-end-start-radius:var(--radius-card); border-end-end-radius:var(--radius-card)
 }
 /* The row also takes the pointer across that reach, so hovering or clicking the card's edge is hovering or clicking
-   the row the highlight shows there. In the active list, those caps also paint the card's rounded top and bottom
-   padding behind the highlight. Rows keep their boxes, so nothing moves when another task becomes first or last. */
-.task-list>:is(.task:not(.note),.task-draft):not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*))::before,
-:is(.task-list>:is(.task:not(.note),.task-draft):not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])))::after {
-  content:''; position:absolute; inset-inline:-1px; height:calc(var(--space-2) + 1px); z-index:-2
+   the row the highlight shows there. Rows keep their boxes, so nothing moves when another task becomes first or last. */
+.list-card>.task:not(.note):nth-child(1 of :not([hidden]))::before,
+:is(.list-card,.completed-task-list)>.task:not(.note):nth-last-child(1 of :not([hidden]))::after {
+  content:''; position:absolute; inset-inline:-1px; height:var(--space-2); z-index:-2
 }
-.task-list>:is(.task:not(.note),.task-draft):not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*))::before {
-  bottom:100%; background:var(--surface-fill); border-start-start-radius:var(--radius-card); border-start-end-radius:var(--radius-card)
-}
-.task-list>:is(.task:not(.note),.task-draft):not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden])))::after {
-  top:100%; background:var(--surface-fill); border-end-start-radius:var(--radius-card); border-end-end-radius:var(--radius-card)
-}
-.completed-task-list>.task:nth-last-child(1 of :not([hidden]))::after { top:100% }
-.task-list>.task-draft:is(:not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*)),:not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden]))))::before,
-.task-list>.task-draft:is(:not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*)),:not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden]))))::after {
-  inset-inline:0; height:var(--space-2); pointer-events:none
-}
+.list-card>.task:not(.note):nth-child(1 of :not([hidden]))::before { bottom:100% }
+:is(.list-card,.completed-task-list)>.task:not(.note):nth-last-child(1 of :not([hidden]))::after { top:100% }
 /* Switch mouse hover highlights at once in both directions, so moving between rows never fades the new row in after the old one is gone. */
 :where(.mouse-hover) .task:not(.task-editing,.task-menu-open,.task-delete-held) .task-highlight { transition:none }
 .task:not(.note)>.task-highlight { border-radius:0 }
@@ -166,9 +157,13 @@ body.category-manager-open #desktop-category-manage,
 /* The Completed section shows while it has completed tasks: cards, or ones a closed section has not drawn. */
 .completed-section-container:not(:has(.completed-section[data-undrawn],.completed-drag-source,.completed-task-list>:is([data-task]:not([hidden]),.task-drop-child,.task-reopening))),
 .task[hidden] { display:none }
-.completed-section-container { display:grid; grid-template-rows:minmax(0,1fr); border-radius:var(--radius-card); overflow:clip; background:var(--surface-quiet) }
+.completed-section-container {
+  display:grid; grid-template-rows:minmax(0,1fr);
+  border:var(--card-border); border-radius:var(--radius-card); overflow:clip;
+  background:var(--surface-quiet); box-shadow:var(--card-shadow)
+}
 .completed-section-container.is-moving { overflow:clip }
-.task-list:has(>:is([data-task]:not([hidden]),[data-held-task],.task-draft,.task-drop-child)) + .completed-section-container { margin-top:var(--space-2) }
+.task-list:has(:is([data-task]:not([hidden]),[data-held-task],.task-draft,.task-drop-child)) + .completed-section-container { margin-top:var(--space-2) }
 .completed-toggle {
   align-items:center;
   /* Include the 1px border used by task rows in the text inset. */
@@ -274,14 +269,6 @@ body.category-manager-open #desktop-category-manage,
 /* A row sliding down can overlap the drop slot and take its hover during landing. */
 .task.task-drop-placeholder { z-index:1; outline:none; box-shadow:none }
 .task-drop-placeholder>* { visibility:hidden }
-/* The slot a task will land in shows the card it will be part of. Where no other task shares that card, it is the
-   page instead, a gap where the card will be (.task-drop-alone, marked by task-drag.js), the slots of the subtasks
-   carried with it included, and it takes in the card's padding and a subtask's indent too. */
-.list .task-list>.task.task-drop-placeholder.task-drop-alone:not(.note),
-.list .task-list>.task.task-drop-placeholder.task-drop-alone:not(.note)::before,
-.list .task-list>.task.task-drop-placeholder.task-drop-alone:not(.note)::after {
-  background:transparent
-}
 .list .completed-task-list>.task.task-drop-placeholder.task-drop-alone:not(.note) {
   --slot-above:0 0 transparent; --slot-below:0 0 transparent;
   background:var(--paper); box-shadow:var(--slot-above),var(--slot-below)
@@ -685,22 +672,22 @@ body.category-manager-open #desktop-category-manage,
     var(--edit-stroke-top),var(--edit-stroke-bottom)
 }
 .task:is(.task-editing,.task-edit-panel):not(.task-edit-panel+.task-edit-panel)>.task-highlight,
-:is(.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*)),.task-list>.task-draft:not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*))>.task):is(.task-editing,.task-edit-panel)
+:is(.list-card>.task:not(.note):nth-child(1 of :not([hidden])),.list-card>.task-draft:nth-child(1 of :not([hidden]))>.task):is(.task-editing,.task-edit-panel)
   >.task-highlight::before {
   --edit-stroke-top:inset 0 var(--edit-stroke) var(--accent)
 }
-:is(.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*)),.task-list>.task-draft:not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*))>.task):is(.task-editing,.task-edit-panel)
+:is(.list-card>.task:not(.note):nth-child(1 of :not([hidden])),.list-card>.task-draft:nth-child(1 of :not([hidden]))>.task):is(.task-editing,.task-edit-panel)
   >.task-highlight {
   --edit-stroke-top:0 0 transparent
 }
 .task:is(.task-editing,.task-edit-panel):not(:has(+.task-edit-panel,+.task-inline-subtasks:not(.task-inline-subtasks-apart))
   )>.task-highlight,
-:is(.task-list>.task:not(.note):not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])),.task-list>.task-draft:not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden])))>.task):is(.task-editing,.task-edit-panel)
+:is(.list-card>.task:not(.note):nth-last-child(1 of :not([hidden])),.completed-task-list>.task:nth-last-child(1 of :not([hidden])),.list-card>.task-draft:nth-last-child(1 of :not([hidden]))>.task):is(.task-editing,.task-edit-panel)
   >.task-highlight::after,
 .task-edit-panel+.task-inline-subtasks:not(.task-inline-subtasks-apart)::after {
   --edit-stroke-bottom:inset 0 calc(-1 * var(--edit-stroke)) var(--accent)
 }
-:is(.task-list>.task:not(.note):not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])),.task-list>.task-draft:not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden])))>.task):is(.task-editing,.task-edit-panel)
+:is(.list-card>.task:not(.note):nth-last-child(1 of :not([hidden])),.completed-task-list>.task:nth-last-child(1 of :not([hidden])),.list-card>.task-draft:nth-last-child(1 of :not([hidden]))>.task):is(.task-editing,.task-edit-panel)
   >.task-highlight {
   --edit-stroke-bottom:0 0 transparent
 }
@@ -918,8 +905,7 @@ body.category-manager-open #desktop-category-manage,
 
 /* Notes have no checkbox. */
 .task.note {
-  grid-template-columns:minmax(0,1fr); column-gap:0; padding-block:var(--space-4); background:var(--surface-fill);
-  border:var(--card-border); border-radius:var(--radius-card); box-shadow:var(--card-shadow); cursor:pointer
+  grid-template-columns:minmax(0,1fr); column-gap:0; padding-block:var(--space-4); cursor:pointer
 }
 /* A note's title is set heavier than its text, so each note starts with a heading and reads as one piece, apart
    from the notes around it. A note with no title keeps its text at the usual weight. */
@@ -927,8 +913,7 @@ body.category-manager-open #desktop-category-manage,
 /* The title stands a little apart from the text it heads, though less than the text's own paragraphs stand from
    each other, so it still reads as part of the note. Editing in place keeps the gap, so nothing moves. */
 :root .task.note { --task-detail-spacing:var(--space-2) }
-/* The gap a dragged note will land in is the page between the cards, not an empty card. */
-.task.note.task-drop-placeholder { background:var(--paper) }
+/* The gap a dragged note will land in is transparent via its .list-card wrapper. */
 /* A note edited in place: its title and text become fields at the size they show at, as a task's do, so nothing
    moves. */
 .note-editing { cursor:text }

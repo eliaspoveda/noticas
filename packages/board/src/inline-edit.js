@@ -4,7 +4,7 @@
 import { TITLE_LIMIT, groupTasks, isNote, itemName, parentForNewSubtasks, taskChildren, uid } from './core.js';
 import { cardLinkPillsHTML, copy as t, phrases as p } from './text.js';
 import {
-  attachCheckboxTool, inlineEditToolsHTML, noteDetailsHTML, noteTitleRowHTML, showCheckboxTool, taskCheckHTML,
+  attachCheckboxTool, inlineEditToolsHTML, noteDetailsHTML, noteTitleRowHTML, showCheckboxTool, syncListCards, taskCheckHTML,
   taskHTML, taskFieldHTML, inlineSubtasksHTML, inlineDoneSubtaskHTML, taskSubtaskPromptHTML, taskToggleLabel,
   resizeTaskInput, showTaskTitleRequired, watchUntitledDraftUnload,
 } from './view.js';
@@ -291,10 +291,11 @@ function insertSubtaskCards(list, subtasks, listElement, editor) {
   const end = index + subtasks.length;
   const next = active[end];
   const nextCard = next ? group.querySelector(`[data-task="${next.id}"]`) : null;
-  const insertionPoint = editor?.parentElement === group && editor.nextElementSibling === nextCard ? editor : nextCard;
+  const insertionPoint = editor && group.contains(editor) ? editor : nextCard;
   const rows = active.slice(index, end).map(task => taskHTML(task, list.id, parents.get(task.id))).join('');
   if (insertionPoint) insertionPoint.insertAdjacentHTML('beforebegin', rows);
   else group.insertAdjacentHTML('beforeend', rows);
+  syncListCards(group);
   return subtasks.map(({ id }) => group.querySelector(`[data-task="${id}"]`));
 }
 

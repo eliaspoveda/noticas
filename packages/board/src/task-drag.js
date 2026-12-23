@@ -6,6 +6,7 @@ import {
 import { icon } from './icons.js';
 import { phrases as p } from './text.js';
 import { ease, prefersReducedMotion } from './motion.js';
+import { insertBeforeItem, syncListCards } from './view.js';
 
 // How long a card held at a phone's side waits before turning to the list after the next one.
 const PAGE_REPEAT_MS = 650;
@@ -22,10 +23,17 @@ const TASK_LANDING_EASING = 'cubic-bezier(.25,0,.3,1)';
 // Kept in step with the rows styles.css gives a highlight reaching their card's top or bottom edge.
 // The first and last task of each card of tasks (styles.css), whose rows reach across the card's padding.
 const isNoteCard = element => Boolean(element?.classList?.contains('note'));
+const groupOf = element => element?.closest?.('.task-list, .completed-task-list') ?? element?.parentElement ?? null;
 // A slot that no other task shares a card with shows the page, as the gap where a card will be; one beside other tasks
 // shows their card. `group` is the slot and the slots of the subtasks carried with it.
 function markLoneSlot(element, group) {
   const skip = new Set(group);
+  const card = element.closest?.('.list-card');
+  if (card) {
+    const alone = ![...card.children].some(child => !child.hidden && !skip.has(child) && child.matches?.('.task:not(.note),.task-draft'));
+    for (const slot of group) slot?.classList?.toggle('task-drop-alone', alone);
+    return;
+  }
   const sharesCard = step => {
     for (let next = element[step]; next; next = next[step]) {
       if (next.hidden || skip.has(next)) continue;
@@ -36,9 +44,9 @@ function markLoneSlot(element, group) {
   const alone = !sharesCard('previousElementSibling') && !sharesCard('nextElementSibling');
   for (const slot of group) slot?.classList?.toggle('task-drop-alone', alone);
 }
-const ROW_REACHES_START = '.task-list>.task:not(.note):not(:is(:is(.task-list>:not(.note))+*,:is(.task-list>:not(.note))+.note[hidden]+*))';
-// As styles.css's reach rules: keep the two in step.
-const ROW_REACHES_END = ':is(.task-list>.task:not(.note):not(:has(+:not(.note,[hidden]),+[hidden]+:not(.note,[hidden]))),.completed-task-list>.task:nth-last-child(1 of :not([hidden])))';
+const ROW_REACHES_START = '.list-card>.task:not(.note):nth-child(1 of :not([hidden]))';
+// As board.css's reach rules: keep the two in step.
+const ROW_REACHES_END = ':is(.list-card,.completed-task-list)>.task:not(.note):nth-last-child(1 of :not([hidden]))';
 
 function copyTaskCard(element) {
   const card = element.cloneNode(true);
@@ -52,7 +60,7 @@ function copyTaskCard(element) {
 
 // The subtasks that travel in the lifted stack: those in the task's own section. An open task's completed subtasks stay
 // in Completed, or aren't drawn at all, so it can still be dropped as a subtask; they then go to its new parent.
-const liftedChildren = task => task.children.filter(child => child.element.parentElement === task.source);
+const liftedChildren = task => task.children.filter(child => groupOf(child.element) === task.source);
 
 // A lifted task as it leaves one board for another: the floating ghost stays in
 // <body> and the copied card becomes the drop placeholder on the next board.
@@ -96,7 +104,7 @@ export function attachTaskDrag({
     arrowKeys: ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'],
   });
   const lists = () => [...board.querySelectorAll(':scope > .list')];
-  const tasks = taskGroup => [...taskGroup.querySelectorAll(':scope > [data-task]')].filter(element => !element.hidden);
+  const tasks = taskGroup => [...taskGroup.querySelectorAll('[data-task]')].filter(element => !element.hidden);
   const peers = taskGroup => tasks(taskGroup).filter(element => element !== drag.element);
   const taskGroupFor = (list, completed) => list.querySelector(completed ? '.completed-task-list' : '.task-list');
   const listFor = element => element.closest('.list');
@@ -151,7 +159,7 @@ export function attachTaskDrag({
   function savedIndex(task, { taskGroup, index }) {
     if (!task.batchHidden?.size) return index;
     let count = 0;
-    for (const element of taskGroup.querySelectorAll(':scope > [data-task]')) {
+    for (const element of taskGroup.querySelectorAll('[data-task]')) {
       if (element === task.element) return count;
       if (!element.hidden || task.batchHidden.has(element)) count++;
     }
@@ -160,14 +168,18 @@ export function attachTaskDrag({
   function updateCompletedCounts() {
     for (const list of lists()) {
       const taskGroup = taskGroupFor(list, true);
-      const previews = drag?.children.filter(child => child.preview.parentElement === taskGroup).length ?? 0;
+      const previews = drag?.children.filter(child => groupOf(child.preview) === taskGroup).length ?? 0;
       taskGroup.parentElement.querySelector('.completed-label').textContent = p.completed(tasks(taskGroup).length + previews + Number(taskGroup.parentElement.dataset.undrawn ?? 0));
     }
   }
   function layoutTop(element) {
     const list = listFor(element);
     // offsetTop ignores the temporary FLIP transform of a moving neighbor.
-    return list.getBoundingClientRect().top + list.clientTop + element.offsetTop - scrollerFor(list).scrollTop;
+    let top = element.offsetTop;
+    for (let parent = element.offsetParent; parent && parent !== list && list.contains?.(parent); parent = parent.offsetParent) {
+      top += parent.offsetTop;
+    }
+    return list.getBoundingClientRect().top + list.clientTop + top - scrollerFor(list).scrollTop;
   }
   // Only the lists a move touches are measured: reading and animating every row on the
   // board made each step of a drag slow on long lists.
@@ -229,7 +241,7 @@ export function attachTaskDrag({
   }
   function location() {
     const list = listFor(drag.element);
-    const taskGroup = drag.element.parentElement;
+    const taskGroup = groupOf(drag.element);
     return { list, taskGroup, completed: taskGroup === taskGroupFor(list, true), index: tasks(taskGroup).indexOf(drag.element) };
   }
   function ghostRect(task) {
@@ -273,7 +285,7 @@ export function attachTaskDrag({
       preview.dataset.listId = drag.listId;
       if (element.dataset.parentTask) preview.dataset.parentTask = element.dataset.parentTask;
       else delete preview.dataset.parentTask;
-      anchor.parentElement.insertBefore(preview, anchor);
+      insertBeforeItem(groupOf(anchor), preview, anchor);
     }
   }
   function showTargetList(drag, list) {
@@ -298,7 +310,7 @@ export function attachTaskDrag({
     showDropStatus(drag, completed);
     const taskGroup = taskGroupFor(list, completed);
     // A carried card has no slot on this board until it first reaches a list.
-    const previous = drag.element.parentElement ? location() : { list: null, taskGroup: null, completed: false, index: -1 };
+    const previous = groupOf(drag.element) ? location() : { list: null, taskGroup: null, completed: false, index: -1 };
     const others = peers(taskGroup);
     index = Math.max(0, Math.min(others.length, index));
     // A parent moves as a group. Skip slots between another parent and its children.
@@ -327,10 +339,12 @@ export function attachTaskDrag({
       drag.revealed = completed && !section.open ? section : null;
       if (drag.revealed) drag.revealed.open = true;
     }
-    taskGroup.insertBefore(drag.element, others[index] ?? null);
+    insertBeforeItem(taskGroup, drag.element, others[index] ?? null);
+    if (previous.taskGroup && previous.taskGroup !== taskGroup) syncListCards(previous.taskGroup);
     if (drag.children.length && !previewChildren(drag.element.dataset.task, drag.listId, list.dataset.list,
       index, completed, drag.childPreviews)) {
-      drag.source.insertBefore(drag.element, drag.next);
+      insertBeforeItem(drag.source, drag.element, drag.next);
+      if (taskGroup !== drag.source) syncListCards(taskGroup);
       restoreChildPreviews();
     }
     if (completed || previous.completed || drag.children.length) updateCompletedCounts();
@@ -382,7 +396,7 @@ export function attachTaskDrag({
     if (entry && (entry.list !== target || Math.abs(y - entry.y) > 6)) drag.belowCompleted = null;
     const completed = hasCompleted && !drag.belowCompleted && drag.y >= box.top && drag.y < completedBottom;
     const taskGroup = taskGroupFor(target, completed);
-    if (hasCompleted && completedBottom > box.top && drag.y >= completedBottom && drag.element.parentElement !== taskGroup) drag.belowCompleted = { list: target, y };
+    if (hasCompleted && completedBottom > box.top && drag.y >= completedBottom && groupOf(drag.element) !== taskGroup) drag.belowCompleted = { list: target, y };
     const others = peers(taskGroup);
     const onSummary = completed && drag.y < summaryBottom;
     const next = onSummary ? 0
@@ -482,7 +496,7 @@ export function attachTaskDrag({
         drag.childPreviews.set(element.dataset.task, preview);
       }
     }
-    if (drag.completed || drag.children.some(child => child.element.parentElement === completedGroup)) {
+    if (drag.completed || drag.children.some(child => groupOf(child.element) === completedGroup)) {
       drag.completedSource = completedGroup.parentElement;
       if (!drag.children.length) drag.completedSource.classList.add('completed-drag-source');
     }
@@ -501,7 +515,7 @@ export function attachTaskDrag({
     ghost.append(parent);
     for (const child of drag.children) {
       // Children in the other status section stay there instead of joining the lifted stack.
-      if (child.element.parentElement !== drag.source) continue;
+      if (groupOf(child.element) !== drag.source) continue;
       child.ghost = copyTaskCard(child.element);
       child.ghost.dataset.parentTask = drag.element.dataset.task;
       ghost.append(child.ghost);
@@ -511,7 +525,7 @@ export function attachTaskDrag({
   function separateChildLandings({ element: parent, children, ghost: group, mouse }) {
     // Capture the starting positions before taking any rows out of the floating group.
     const separate = children
-      .filter(({ element, ghost }) => ghost && (element.parentElement !== parent.parentElement || element.dataset.parentTask !== parent.dataset.task))
+      .filter(({ element, ghost }) => ghost && (groupOf(element) !== groupOf(parent) || element.dataset.parentTask !== parent.dataset.task))
       .map(({ element, ghost }) => ({ element, row: ghost, top: ghost.querySelector('.task-highlight').getBoundingClientRect().top }));
     if (!separate.length) return [];
     const { left } = group.getBoundingClientRect();
@@ -610,6 +624,8 @@ export function attachTaskDrag({
       .map(({ element }) => element)
       .filter(element => element.classList.contains('completed') !== destination.completed)] : [];
     for (const { preview } of previous.children) preview.remove();
+    syncListCards(destination.taskGroup);
+    if (previous.source !== destination.taskGroup) syncListCards(previous.source);
     document.body.classList.remove('is-dragging');
     board.classList.remove('drag-active');
     onFinish();
@@ -632,7 +648,8 @@ export function attachTaskDrag({
       previous.element.dataset.listId = previous.listId;
       if (previous.parentId) previous.element.dataset.parentTask = previous.parentId;
       else delete previous.element.dataset.parentTask;
-      previous.source.insertBefore(previous.element, previous.next);
+      insertBeforeItem(previous.source, previous.element, previous.next);
+      if (destination.taskGroup !== previous.source) syncListCards(destination.taskGroup);
       if (previous.revealed) previous.revealed.open = false;
       if (cancelled) announce('Task move cancelled. Position unchanged.');
     }
@@ -759,16 +776,21 @@ export function attachTaskDrag({
     previous.element.classList.remove('task-drop-placeholder', 'task-drop-alone');
     previous.arrow.remove();
     if (previous.carried) {
+      const from = groupOf(previous.element);
       previous.element.remove();
+      syncListCards(from);
     } else {
+      const from = groupOf(previous.element);
       previous.element.dataset.listId = previous.listId;
       if (previous.parentId) previous.element.dataset.parentTask = previous.parentId;
       else delete previous.element.dataset.parentTask;
-      previous.source.insertBefore(previous.element, previous.next);
+      insertBeforeItem(previous.source, previous.element, previous.next);
+      if (from && from !== previous.source) syncListCards(from);
       for (const { element, preview } of previous.children) {
         preview.remove();
         element.hidden = false;
       }
+      syncListCards(previous.source);
       previous.completedSource?.classList.remove('completed-drag-source');
       showBatch(previous);
     }
@@ -831,7 +853,7 @@ export function attachTaskDrag({
   }
   function finishCarried(cancelled, droppedOnTab) {
     const previous = drag;
-    const destination = previous.element.parentElement ? location() : null;
+    const destination = groupOf(previous.element) ? location() : null;
     drag = null;
     input.release();
     document.body.classList.remove('is-dragging');
@@ -943,7 +965,7 @@ export function attachTaskDrag({
     follow();
   }
   function prepare(element, extra) {
-    const source = element.parentElement;
+    const source = groupOf(element);
     const list = listFor(element);
     const parentId = element.dataset.parentTask ?? null;
     drag = { element, highlight: element.querySelector('.task-highlight'), source, list, listId: element.dataset.listId,

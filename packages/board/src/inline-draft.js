@@ -3,7 +3,7 @@
 import { MAX_IMAGES_PER_ITEM, isSortedList, newTaskTitle, uid } from './core.js';
 import { copy as t, phrases as p } from './text.js';
 import {
-  resizeTaskInput, showCheckboxTool, showTaskTitleRequired, taskDraftHTML, taskHTML, watchUntitledDraftUnload,
+  resizeTaskInput, showCheckboxTool, showTaskTitleRequired, syncListCards, taskDraftHTML, taskHTML, watchUntitledDraftUnload,
 } from './view.js';
 import { focusQuietly, focusSubtaskInput, syncPromptValue } from './focus.js';
 import { animateClosedInlineDetails, collapseInlinePanel, inlineDetailsLayout, reduce } from './board-motion.js';
@@ -61,13 +61,23 @@ export function createInlineDraft({
     closeMenu(false);
     const id = uid(), categoryId = state().selectedId;
     const activeTasks = document.querySelector(`[data-list="${listId}"] .task-list`);
-    let anchor = after && !isSortedList(list) ? activeTasks.querySelector(`:scope>[data-task="${after}"]`) : null;
+    let anchor = after && !isSortedList(list) ? activeTasks.querySelector(`[data-task="${after}"]`) : null;
     while (anchor?.nextElementSibling?.matches(`[data-parent-task="${after}"]`)) anchor = anchor.nextElementSibling;
-    if (anchor) anchor.insertAdjacentHTML('afterend', taskDraftHTML());
-    // Reopen a collapsing draft in place when Add is clicked again.
-    // A row still ticking off is inert too, but it isn't a draft.
-    else if (!activeTasks.firstElementChild?.matches('.task-draft[inert]')) activeTasks.insertAdjacentHTML('afterbegin', taskDraftHTML());
-    const draft = anchor ? anchor.nextElementSibling : activeTasks.firstElementChild;
+    let draft;
+    if (anchor) {
+      anchor.insertAdjacentHTML('afterend', taskDraftHTML());
+      draft = anchor.nextElementSibling;
+      syncListCards(activeTasks);
+    } else {
+      // Reopen a collapsing draft in place when Add is clicked again.
+      // A row still ticking off is inert too, but it isn't a draft.
+      draft = activeTasks.querySelector('.task-draft[inert]');
+      if (!draft) {
+        activeTasks.insertAdjacentHTML('afterbegin', taskDraftHTML());
+        draft = activeTasks.firstElementChild;
+        syncListCards(activeTasks);
+      }
+    }
     const placement = anchor ? () => placeAfterTask(current().lists.find(item => item.id === listId)?.tasks ?? [], after) : () => ({});
     // The new task stays highlighted while it's open, like a task being edited.
     const draftCard = draft.firstElementChild;
@@ -203,7 +213,10 @@ export function createInlineDraft({
         }
       } else {
         draftCard.classList.remove('task-editing', 'task-edit-panel');
-        collapseInlinePanel(draft, () => draft.remove());
+        collapseInlinePanel(draft, () => {
+          draft.remove();
+          syncListCards(activeTasks);
+        });
         const addButton = document.querySelector(addTaskSelector(listId));
         if (escape) focusQuietly(addButton);
         else if (focus || submit) addButton?.focus({ preventScroll: true });

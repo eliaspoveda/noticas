@@ -98,7 +98,7 @@ export function updateNoteClamps(bodies) {
   for (const body of bodies) {
     const list = body.parentElement;
     // Only a list holding notes has notes to clamp.
-    if (!list?.querySelector('.task-list > .note')) continue;
+    if (!list?.querySelector('.task-list .note')) continue;
     if (list.querySelector('.note-editing, .task-draft')) continue;
     const content = /** @type {HTMLElement | null} */ (body.querySelector('.list-content'));
     if (!content) continue;

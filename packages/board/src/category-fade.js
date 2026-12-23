@@ -1,6 +1,7 @@
-// Switching categories fades the old content out quickly (easeExit), then settles the new content in (ease), matching
-// Android's CategoryFade. Outgoing copies fade in place while the new content waits at opacity 0, so header, list tabs,
-// lists and the mobile FAB change as one without sliding. When both categories have lists, the tab hairline stays put.
+// Switching categories fades the old content out, then the new content in (120ms each half, ease-in-out), matching
+// Android's CategoryFade. Outgoing copies stay at their starting opacity and incoming content waits at opacity 0 until
+// the next animation frame (after layout and layer promotion finish, like Android's OneShotPreDrawListener), so no
+// frames of the fade are lost to DOM replacement or paint.
 import { categoryFadeInTiming, categoryFadeOutTiming } from './board-motion.js';
 
 function stripElementIds(element) {
@@ -30,17 +31,40 @@ export function createCategoryFade({
   placeOutgoingBoard,
   placeOutgoingSurface,
   doc = document,
+  scheduleFrame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : cb => { cb(); return 0; },
+  cancelFrame = typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : () => {},
 }) {
   const leaving = new Set();
   const arriving = new Set();
+  const pendingOutgoing = new Set();
+  const pendingIncoming = new Set();
+  let pendingRaf = 0;
+
+  function clearPendingIncoming() {
+    if (pendingRaf) {
+      cancelFrame(pendingRaf);
+      pendingRaf = 0;
+    }
+    for (const element of pendingIncoming) {
+      element.style.opacity = '';
+      element.style.willChange = '';
+    }
+    pendingIncoming.clear();
+  }
 
   function cancelArriving() {
-    for (const animation of arriving) animation.cancel();
+    clearPendingIncoming();
+    for (const entry of arriving) {
+      entry.animation.cancel();
+      entry.element.style.willChange = '';
+    }
     arriving.clear();
   }
 
   function settle() {
     cancelArriving();
+    for (const entry of pendingOutgoing) entry.element.remove();
+    pendingOutgoing.clear();
     for (const entry of leaving) {
       entry.animation.cancel();
       entry.element.remove();
@@ -115,15 +139,10 @@ export function createCategoryFade({
 
   function play(captured, { board, listTabs }) {
     if (!captured || reducedMotion()) return;
-    const startOutgoing = (element, opacity) => {
-      const animation = element.animate([{ opacity }, { opacity: 0 }], categoryFadeOutTiming);
-      const entry = { element, animation };
-      leaving.add(entry);
-      const cleanup = () => {
-        leaving.delete(entry);
-        element.remove();
-      };
-      animation.finished.then(cleanup, cleanup);
+    const queueOutgoing = (element, opacity) => {
+      element.style.opacity = String(opacity);
+      element.style.willChange = 'opacity';
+      pendingOutgoing.add({ element, opacity });
     };
 
     if (captured.board) {
@@ -133,7 +152,7 @@ export function createCategoryFade({
       if (safeAreaBottom) element.style.setProperty('--safe-area-bottom', safeAreaBottom);
       placeOutgoingBoard(element, bounds, scrollLeft, listScroll);
       element.classList.add('category-fade-outgoing');
-      startOutgoing(element, opacity);
+      queueOutgoing(element, opacity);
     }
     if (captured.tabs) {
       const { element, bounds, scrollLeft, opacity, isFullNav } = captured.tabs;
@@ -142,15 +161,15 @@ export function createCategoryFade({
       if (!isFullNav) element.classList.add('category-fade-outgoing');
       const strip = isFullNav ? element.querySelector('.list-tabs') : element;
       if (strip) strip.scrollLeft = scrollLeft;
-      startOutgoing(element, opacity);
+      queueOutgoing(element, opacity);
     }
     if (captured.title) {
       placeOutgoingSurface(captured.title.element, captured.title.bounds, 'category-title-outgoing');
-      startOutgoing(captured.title.element, captured.title.opacity);
+      queueOutgoing(captured.title.element, captured.title.opacity);
     }
     if (captured.fab) {
       placeOutgoingSurface(captured.fab.element, captured.fab.bounds, 'fab-outgoing');
-      startOutgoing(captured.fab.element, captured.fab.opacity);
+      queueOutgoing(captured.fab.element, captured.fab.opacity);
     }
 
     const incoming = [];
@@ -174,11 +193,41 @@ export function createCategoryFade({
       incoming.push(part);
     }
     for (const element of incoming) {
-      const animation = element.animate([{ opacity: 0 }, { opacity: 1 }], categoryFadeInTiming);
-      arriving.add(animation);
-      const cleanup = () => arriving.delete(animation);
-      animation.finished.then(cleanup, cleanup);
+      element.style.opacity = '0';
+      element.style.willChange = 'opacity';
+      pendingIncoming.add(element);
     }
+
+    // Start both halves on the next animation frame once layout and compositor layer promotion have settled.
+    pendingRaf = scheduleFrame(() => {
+      pendingRaf = 0;
+      const outBatch = [...pendingOutgoing];
+      pendingOutgoing.clear();
+      for (const { element, opacity } of outBatch) {
+        element.style.opacity = '';
+        const animation = element.animate([{ opacity }, { opacity: 0 }], categoryFadeOutTiming);
+        const entry = { element, animation };
+        leaving.add(entry);
+        const cleanup = () => {
+          leaving.delete(entry);
+          element.remove();
+        };
+        animation.finished.then(cleanup, cleanup);
+      }
+      const inBatch = [...pendingIncoming];
+      pendingIncoming.clear();
+      for (const element of inBatch) {
+        element.style.opacity = '';
+        const animation = element.animate([{ opacity: 0 }, { opacity: 1 }], categoryFadeInTiming);
+        const entry = { element, animation };
+        arriving.add(entry);
+        const cleanup = () => {
+          arriving.delete(entry);
+          element.style.willChange = '';
+        };
+        animation.finished.then(cleanup, cleanup);
+      }
+    });
   }
 
   return { capture, play, settle };

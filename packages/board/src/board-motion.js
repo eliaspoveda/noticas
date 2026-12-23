@@ -1,14 +1,15 @@
 // Animation helpers for the board. They only measure and animate the elements they are given,
 // so they hold no board state.
-import { ease, easeExit, easeMove } from './motion.js';
+import { ease, easeMove } from './motion.js';
 
 export const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-// Switching categories fades the old content out quickly (easeExit), then settles the new content in (ease) —
-// matching Android's CategoryFade.
-export const categoryFadeOutDuration = 90;
-export const categoryFadeInDuration = 140;
-export const categoryFadeOutTiming = { duration: categoryFadeOutDuration, easing: easeExit, fill: 'forwards' };
-export const categoryFadeInTiming = { delay: categoryFadeOutDuration, duration: categoryFadeInDuration, easing: ease, fill: 'backwards' };
+// Switching categories fades the old content out, then the new content in (120ms each half, ease-in-out) —
+// matching Android's CategoryFade and DefaultItemAnimator.
+export const categoryFadeOutDuration = 120;
+export const categoryFadeInDuration = 120;
+export const categoryFadeEasing = 'ease-in-out';
+export const categoryFadeOutTiming = { duration: categoryFadeOutDuration, easing: categoryFadeEasing, fill: 'forwards' };
+export const categoryFadeInTiming = { delay: categoryFadeOutDuration, duration: categoryFadeInDuration, easing: categoryFadeEasing, fill: 'backwards' };
 export const listFadeDuration = 180;
 export const listSlideTiming = { duration: 460, easing: 'ease-in-out' };
 export const inlineEditTiming = { duration: 200, easing: ease };

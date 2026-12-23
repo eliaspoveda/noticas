@@ -467,8 +467,7 @@ test('category switch fade on web and Android shares two-phase timing, curves, F
   const previousMatchMedia = globalThis.matchMedia;
   globalThis.matchMedia = () => ({ matches: false });
   try {
-    const { easeExit } = await import('../src/motion.js');
-    const { categoryFadeOutDuration, categoryFadeInDuration, categoryFadeOutTiming, categoryFadeInTiming } = await import('../src/board-motion.js');
+    const { categoryFadeOutDuration, categoryFadeInDuration, categoryFadeEasing, categoryFadeOutTiming, categoryFadeInTiming } = await import('../src/board-motion.js');
     const androidFade = readFileSync(new URL('../../../apps/android/app/src/main/java/com/grupico/noticas/CategoryFade.java', import.meta.url), 'utf8');
     const outMatch = androidFade.match(/static final long OUT_MS = (\d+)L;/);
     const inMatch = androidFade.match(/static final long IN_MS = (\d+)L;/);
@@ -478,11 +477,9 @@ test('category switch fade on web and Android shares two-phase timing, curves, F
 
     assert.equal(categoryFadeOutDuration, androidOut);
     assert.equal(categoryFadeInDuration, androidIn);
-    assert.deepEqual(categoryFadeOutTiming, { duration: androidOut, easing: easeExit, fill: 'forwards' });
-    assert.deepEqual(categoryFadeInTiming, { delay: androidOut, duration: androidIn, easing: ease, fill: 'backwards' });
+    assert.deepEqual(categoryFadeOutTiming, { duration: androidOut, easing: categoryFadeEasing, fill: 'forwards' });
+    assert.deepEqual(categoryFadeInTiming, { delay: androidOut, duration: androidIn, easing: categoryFadeEasing, fill: 'backwards' });
     assert.match(androidFade, /ValueAnimator\.areAnimatorsEnabled\(\)/);
-    assert.match(androidFade, /UiStyle\.EASE_EXIT/);
-    assert.match(androidFade, /UiStyle\.EASE\)/);
 
     const chromeCss = readFileSync(new URL('../src/styles/chrome.css', import.meta.url), 'utf8');
     const dialogsCss = readFileSync(new URL('../src/styles/dialogs.css', import.meta.url), 'utf8');

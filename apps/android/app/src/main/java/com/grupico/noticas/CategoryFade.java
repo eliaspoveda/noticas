@@ -22,9 +22,9 @@ import java.util.List;
  * step with it. Their views take the new category's content at once, so what fades out is a picture of how they looked.
  */
 final class CategoryFade {
-    /** Outgoing content clears quickly (easeExit), then incoming content settles smoothly (ease). */
-    static final long OUT_MS = 90L;
-    static final long IN_MS = 140L;
+    /** Each half's length: DefaultItemAnimator's remove and add durations (120ms each, ease-in-out). */
+    static final long OUT_MS = 120L;
+    static final long IN_MS = 120L;
 
     private final ViewGroup host;
     private final List<View> waiting = new ArrayList<>();
@@ -59,7 +59,6 @@ final class CategoryFade {
         host.getOverlay().add(picture);
         ObjectAnimator fade = ObjectAnimator.ofInt(picture, "alpha", from, 0);
         fade.setDuration(OUT_MS);
-        fade.setInterpolator(UiStyle.EASE_EXIT);
         fade.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator a) { host.getOverlay().remove(picture); }
         });
@@ -98,7 +97,7 @@ final class CategoryFade {
 
     private void fadeIn() {
         for (View view : waiting) {
-            view.animate().alpha(1f).setDuration(IN_MS).setInterpolator(UiStyle.EASE).start();
+            view.animate().alpha(1f).setDuration(IN_MS).start();
         }
         waiting.clear();
     }

@@ -246,7 +246,7 @@
 /* A menu row is much wider than its name, so the dot keeps to the name instead, where the picker's dot sits
    beside the name it shows: 4px before it and a little above its letters. */
 .category-picker-menu .overdue-dot {
-  inset-block-start:calc(50% - .5lh - .47em); inset-inline-start:calc(var(--space-4) - 6px - var(--space-1))
+  inset-block-start:calc(50% - .5lh - .47em); inset-inline-start:calc(var(--space-2) - 6px - var(--space-1))
 }
 /* List tabs draw their box as a highlight centered in the taller button. */
 .list-tab>.overdue-dot {

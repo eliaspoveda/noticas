@@ -631,14 +631,14 @@ final class PopoverMenus {
                 chRow.setGravity(Gravity.CENTER_VERTICAL);
                 chRow.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, firstGroup ? 0 : 20), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 4));
                 NoticasIcons.IconView catIcon = new NoticasIcons.IconView(
-                        ctx, NoticasIcons.resolveCategoryIcon(c), 15f, p.accentText);
-                LinearLayout.LayoutParams cilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 15), UiStyle.dp(ctx, 15));
+                        ctx, NoticasIcons.resolveCategoryIcon(c), 18f, p.accentText);
+                LinearLayout.LayoutParams cilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 18), UiStyle.dp(ctx, 18));
                 cilp.rightMargin = UiStyle.dp(ctx, 8);
                 chRow.addView(catIcon, cilp);
                 TextView ch = new TextView(ctx);
                 ch.setText(catName);
                 ch.setTypeface(fonts.bold);
-                ch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                ch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
                 ch.setLetterSpacing(0.02f);
                 ch.setTextColor(p.accentText);
                 chRow.addView(ch);

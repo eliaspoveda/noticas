@@ -20,6 +20,7 @@ import {
 import { icon } from './icons.js';
 import { hasCompleted, limitMessage, partialMoveMessage, trashGaveWay } from './limit-messages.js';
 import { CATEGORY_ICONS, categoryIcon, hasOwnCategoryIcon, suggestCategoryIcon } from './category-icons.js';
+import { listMoveMenuHTML } from './list-picker.js';
 import { showTaskScreen } from './task-screen.js';
 import { showNoteScreen } from './note-screen.js';
 import { cardPageSettled } from './card-page-motion.js';
@@ -2193,7 +2194,7 @@ function findTaskIn(category, taskId) {
 function taskMoveGroups(fromListId) {
   const home = state.categories.find(cat => cat.lists.some(list => list.id === fromListId))?.id ?? state.selectedId;
   return destinationListGroups(home, fromListId)
-    .map(({ category, lists }) => ({ category, lists: lists.filter(list => list.id !== fromListId) }))
+    .map(group => ({ ...group, lists: group.lists.filter(list => list.id !== fromListId) }))
     .filter(group => group.lists.length);
 }
 // Moves a task, with its subtasks, or a note to the top of another list, from its menu, with an Undo.
@@ -2913,18 +2914,12 @@ function showMenu(kind, id, trigger, point) {
     const sources = new Set(batch?.map(id => locateTask(id)?.list.id));
     const groups = !card ? [] : batch ? taskMoveGroups(sources.size === 1 ? [...sources][0] : null)
       : taskMoveGroups(card.dataset.listId);
-    const choice = (category, list) => button('task.move-to', list.name, null, '',
-      `role="menuitem" data-id="${e(list.id)}" data-category-id="${e(category.id)}"`);
     const batchItems = batch ? batch.map(locateTask).filter(Boolean) : [];
     const batchNotes = batchItems.filter(({ task }) => isNote(task)).length;
     const title = batch ? p.moveTasksTo(batch.length, batchNotes, batchItems.length - batchNotes) : t.moveTo;
-    const body = groups.map(({ category, lists }, index) => (groups.length > 1
-      ? `${index ? divider : ''}<div class="menu-section-label task-move-category" role="presentation">${categoryIconHTML(category)}<span>${e(category.name)}</span></div>
-        <div role="group" aria-label="${e(category.name)}">${lists.map(list => choice(category, list)).join('')}</div>`
-      : lists.map(list => choice(category, list)).join(''))).join('');
     el.classList.add('task-move-menu');
     // The title stays pinned at the top while categories and their indented lists scroll beneath it.
-    el.innerHTML = `<div class="task-move-title" role="presentation">${e(title)}</div><div class="menu-scroll" role="none">${body}</div>`;
+    el.innerHTML = listMoveMenuHTML(title, groups);
   } else if (kind === 'completed') {
     // A right-click on a list's Completed heading offers what is done with those tasks.
     const list = current()?.lists.find(list => list.id === id);
@@ -4962,8 +4957,7 @@ function openTaskScreen(card, { addButton, prefill, onClosed, fromHistory = fals
   const screen = showTaskScreen({
     dialog: taskScreen, list, task, lists: category?.lists.length ? category.lists : [list], dismissOnBackdrop,
     // A task can be added or moved to a list in another category; its sheet lists every category in the workspace's order.
-    listGroups: !pendingList ? destinationListGroups(categoryId, activeListId)
-      .map(({ id, name, lists }) => ({ id, name, lists })) : null,
+    listGroups: !pendingList ? destinationListGroups(categoryId, activeListId) : null,
     reminderHint: reminderHint(), onReminderSet: reminderSaved, note: noteDraft,
     defaultNoteForList: isNew && !prefill ? id => lastKind(addKindKey(id)) === 'note' : null,
     canTurn: () => canTurnOnScreen(taskId), turn: () => turnOpenItem(taskId), swap, library: images, addImages: prefill?.images,

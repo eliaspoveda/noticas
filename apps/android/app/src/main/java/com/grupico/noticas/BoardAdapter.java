@@ -2316,8 +2316,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     Row r = rows.get(pos);
                     if ((r.type != ITEM_TASK && r.type != ITEM_NOTE) || r.isViewer || isSorted()) return 0;
                     if (r.done && (r.type != ITEM_TASK || doneWithSubtasks(pos))) return 0;
-                    // A completed task can be dragged out of Completed to reopen it.
-                    int sideways = r.type == ITEM_TASK && !r.done ? ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT : 0;
+                    // Open tasks and notes can move sideways (to nest a task, or carry either to another list).
+                    int sideways = !r.done ? ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT : 0;
                     return makeMovementFlags(ItemTouchHelper.UP | ItemTouchHelper.DOWN | sideways, 0);
                 }
 
@@ -2678,6 +2678,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     vh.itemView.setClipBounds(null);
                     settleScale(vh.itemView);
                     if (cancelled) {
+                        if (!carried.isEmpty()) carryEndedAt = android.os.SystemClock.uptimeMillis();
                         resetDrag();
                         rebuild();
                         return;
@@ -2702,6 +2703,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         String target = overTab;
                         listener.dragOverListTab(-1, -1, null);
                         if (!carried.isEmpty()) {
+                            carryEndedAt = android.os.SystemClock.uptimeMillis();
                             rows.addAll(at + 1, carried);
                             notifyItemRangeInserted(at + 1, carried.size());
                         }
@@ -2734,6 +2736,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     }
                     if (moved.type == ITEM_TASK && at > 0 && rows.get(at - 1).type == ITEM_COMPLETED_HEADER) {
                         if (!carried.isEmpty()) {
+                            carryEndedAt = android.os.SystemClock.uptimeMillis();
                             rows.addAll(at + 1, carried);
                             notifyItemRangeInserted(at + 1, carried.size());
                         }
@@ -2757,6 +2760,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         }
                     }
                     if (!carried.isEmpty()) {
+                        // Show restored subtasks at once where carriedShots just drew them instead of fading them in from 0.
+                        carryEndedAt = android.os.SystemClock.uptimeMillis();
                         rows.addAll(at + 1, carried);
                         notifyItemRangeInserted(at + 1, carried.size());
                     }

@@ -1,8 +1,9 @@
 import { escapeHTML as e } from './text.js';
 import { button, categoryIconHTML, workspaceLimitHTML } from './view.js';
 
-// The one list picker. A new task's or note's sheet, a saved task's page and a note's page all open it to choose a
-// list in any category. An item keeps its kind wherever it goes, since any list holds tasks and notes.
+// The one list picker. A new task's or note's sheet, a saved task's page, a note's page and the board's Move to…
+// popover all render their grouped lists through this module. An item keeps its kind wherever it goes, since any list
+// holds tasks and notes.
 export function listPickerHTML(id, title) {
   return `<dialog id="${id}" class="list-picker" aria-labelledby="${id}-title">
       <h2 id="${id}-title">${e(title)}</h2>
@@ -11,15 +12,29 @@ export function listPickerHTML(id, title) {
     </dialog>`;
 }
 
+const categoryHeadingInnerHTML = group => `${group.category ? categoryIconHTML(group.category) : ''}<span>${e(group.name)}</span>`;
+
 // Every list, grouped under its category when there are several, with the current one ticked.
 export function listChoicesHTML(groups, currentId) {
   const choice = item => button('task.choose-list', item.name, 'check', '',
     `data-id="${e(item.id)}"${item.id === currentId ? ' aria-current="true" autofocus' : ''}`);
   return groups.length > 1
     ? groups.map(group => `<section class="task-list-group" aria-labelledby="task-list-group-${e(group.id)}">
-        <h3 id="task-list-group-${e(group.id)}">${group.category ? categoryIconHTML(group.category) : ''}<span>${e(group.name)}</span></h3>${group.lists.map(choice).join('')}
+        <h3 id="task-list-group-${e(group.id)}" class="list-picker-category">${categoryHeadingInnerHTML(group)}</h3>${group.lists.map(choice).join('')}
       </section>`).join('')
     : groups.flatMap(group => group.lists).map(choice).join('');
+}
+
+// Anchored popover variant (Move to…) reusing the same category headings and group structure.
+export function listMoveMenuHTML(title, groups) {
+  const divider = '<div class="menu-divider" role="separator"></div>';
+  const choice = (group, item) => button('task.move-to', item.name, null, '',
+    `role="menuitem" data-id="${e(item.id)}" data-category-id="${e(group.id)}"`);
+  const body = groups.map((group, index) => (groups.length > 1
+    ? `${index ? divider : ''}<div class="menu-section-label list-picker-category task-move-category" role="presentation">${categoryHeadingInnerHTML(group)}</div>
+      <div role="group" aria-label="${e(group.name)}">${group.lists.map(item => choice(group, item)).join('')}</div>`
+    : group.lists.map(item => choice(group, item)).join(''))).join('');
+  return `<div class="task-move-title" role="presentation">${e(title)}</div><div class="menu-scroll" role="none">${body}</div>`;
 }
 
 /**

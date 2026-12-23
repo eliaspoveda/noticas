@@ -761,14 +761,14 @@ body.category-manager-open #desktop-category-manage,
 .workspace-loading :is(.desktop-category-navigation,.category-menu-button,[data-action="search"]) { visibility:hidden }
 .popover-backdrop { position:fixed; inset:0; z-index:var(--layer-menu); touch-action:none }
 .popover-menu {
-  position:fixed; z-index:calc(var(--layer-menu) + 1); width:max-content; max-width:calc(100vw - 16px); padding:var(--space-2) 0; background:var(--panel);
+  position:fixed; z-index:calc(var(--layer-menu) + 1); width:max-content; max-width:calc(100vw - 16px); padding:var(--space-2); background:var(--panel);
   box-shadow:var(--popover-shadow); border-radius:var(--radius-panel);
   background:var(--panel-fill); backdrop-filter:var(--panel-backdrop-filter);
   overflow:auto; overscroll-behavior:contain
 }
 .popover-menu button {
   /* Extra room on the right keeps the longest row, which sets the menu's width, off the edge. */
-  display:flex; width:100%; justify-content:flex-start; padding:var(--space-2) var(--space-8) var(--space-2) var(--space-4); min-height:var(--control-lg); border-radius:0;
+  display:flex; width:100%; justify-content:flex-start; padding:var(--space-2) var(--space-6) var(--space-2) var(--space-2); min-height:var(--control-lg); border-radius:var(--radius-control);
   font-size:var(--text-md); gap:var(--space-3); text-align:start; overflow-wrap:anywhere
 }
 /* Keyboard focus in menus and settings moves the highlighted row, as in Omarchy's own apps. The tint alone is too faint
@@ -779,12 +779,12 @@ body.category-manager-open #desktop-category-manage,
 .category-picker-menu { min-width:min(160px,calc(100vw - 16px)) }
 /* A menu whose last actions stay in view: only the rows above them scroll. */
 .popover-menu.menu-with-pinned { display:flex; flex-direction:column; padding:0; overflow:hidden }
-.menu-with-pinned>.menu-scroll { flex:0 1 auto; min-height:0; padding-top:var(--space-2); overflow:auto; overscroll-behavior:contain }
-.menu-with-pinned>.menu-pinned { flex:none; padding-bottom:var(--space-2) }
+.menu-with-pinned>.menu-scroll { flex:0 1 auto; min-height:0; padding:var(--space-2) var(--space-2) 0; overflow:auto; overscroll-behavior:contain }
+.menu-with-pinned>.menu-pinned { flex:none; padding:0 var(--space-2) var(--space-2) }
 .menu-with-pinned>.menu-pinned:first-child { padding-top:var(--space-2) }
 .category-picker-menu [data-action="category.select"] { font-weight:600 }
 .list-sort-menu { min-width:min(180px,calc(100vw - 16px)) }
-.menu-section-label { padding:var(--space-2) var(--space-4) var(--space-0-5); color:var(--subtle); font-size:var(--text-xs); font-weight:700 }
+.menu-section-label { padding:var(--space-2) var(--space-2) var(--space-0-5); color:var(--subtle); font-size:var(--text-xs); font-weight:700 }
 /* The current category takes the theme's selection colour, as Omarchy's menus highlight their chosen row, and the
    selected tab's weight. Both hold while keyboard focus is on it. */
 .category-picker-menu [role="menuitemradio"][aria-checked="true"] { background:var(--selected); font-weight:700 }
@@ -795,7 +795,7 @@ body.category-manager-open #desktop-category-manage,
   color:var(--ink); font-size:var(--text-xl); font-weight:700; line-height:1.25; letter-spacing:0
 }
 .task-move-menu>.menu-scroll {
-  flex:0 1 auto; min-height:0; padding:0 0 var(--space-2);
+  flex:0 1 auto; min-height:0; padding:0 var(--space-2) var(--space-2);
   overflow:hidden auto; overscroll-behavior:contain; scroll-padding-top:40px;
   scrollbar-width:thin; scrollbar-color:var(--scroll-thumb) transparent; --thin-scrollbar-thumb:var(--scroll-thumb)
 }
@@ -803,12 +803,11 @@ body.category-manager-open #desktop-category-manage,
 /* A category heading takes the accent colour, so it never reads as one more list; it stays in view while its lists
    scroll under it. */
 .task-move-category {
-  position:sticky; top:0; z-index:1; display:flex; align-items:center; gap:var(--space-3);
-  padding-block:var(--space-3) var(--space-2); background:var(--panel); color:var(--accent-text); font-size:var(--text-sm);
-  text-transform:uppercase; letter-spacing:.06em
+  position:sticky; top:0; z-index:1;
+  margin-inline:calc(-1 * var(--space-2)); padding:var(--space-3) var(--space-4) var(--space-2);
+  background:var(--panel)
 }
-.task-move-category svg { width:18px; height:18px }
-.task-move-menu [role="group"] button { padding-inline-start:calc(var(--space-4) + 18px + var(--space-3)) }
+.task-move-menu [role="group"] button { padding-inline-start:calc(var(--space-2) + 18px + var(--space-2)) }
 :is(.list-sort-menu,.category-options-menu) [role="menuitemradio"]>svg {
   flex:none; width:16px; height:16px; color:var(--ink); stroke-width:2.2
 }
@@ -818,7 +817,7 @@ body.category-manager-open #desktop-category-manage,
 .category-picker-menu [data-action="category.manage"]>svg { width:17px; height:17px; margin-inline:1.5px }
 :is(.list-sort-menu,.category-options-menu) button>svg { flex:none; width:18px; height:18px }
 .image-source-menu svg { flex:none; width:20px; height:20px }
-.menu-divider { height:1px; background:var(--panel-line); margin:var(--space-1) var(--space-4) }
+.menu-divider { height:1px; background:var(--panel-line); margin:var(--space-1) var(--space-2) }
 .danger-text { color:var(--danger) }
 
 /* Inline editing: the reminder icon sits under the task circle, as in the task sheet. */

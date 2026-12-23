@@ -14,7 +14,7 @@ import androidx.recyclerview.widget.RecyclerView;
 /**
  * Paging between lists as the web board's phone swipe does (list-navigation.js attachListNavigation): one swipe
  * moves at most one list; it moves once dragged past 30% of the width, or flicked faster than 0.3px/ms the way
- * it was dragged; the board then glides there in 320-460ms with an ease-out cubic, carrying on at the release speed.
+ * it was dragged; the board then glides there in 160-360ms with an ease-out cubic, carrying on at the release speed.
  */
 final class ListSnapHelper extends PagerSnapHelper {
     /** Ease-out cubic: 1 - (1 - t)^3. */
@@ -79,8 +79,10 @@ final class ListSnapHelper extends PagerSnapHelper {
         if (moved == Integer.MIN_VALUE || from == null) return super.findTargetSnapPosition(lm, velocityX, velocityY);
         int target = dragFrom;
         if (Math.abs(velocityX) > flickPxPerSecond) {
-            if (Integer.signum(velocityX) == Integer.signum(moved)) target = dragFrom + Integer.signum(velocityX);
-            releaseSpeed = Math.abs(velocityX) / 1000f;
+            if (Integer.signum(velocityX) == Integer.signum(moved)) {
+                target = dragFrom + Integer.signum(velocityX);
+                releaseSpeed = Math.abs(velocityX) / 1000f;
+            }
         } else if (Math.abs(moved) > from.getWidth() * .3f) {
             target = dragFrom + Integer.signum(moved);
         }
@@ -97,9 +99,11 @@ final class ListSnapHelper extends PagerSnapHelper {
                 int[] d = calculateDistanceToFinalSnap(lm, targetView);
                 if (d == null) return;
                 int dx = d[0];
-                int duration = 460;
+                int pageWidth = Math.max(1, targetView.getWidth());
+                float remaining = Math.min(1f, Math.abs(dx) / (float) pageWidth);
+                int duration = Math.round(180f + 180f * remaining);
                 if (releaseSpeed > 0f && dx != 0) duration = Math.round(3f * Math.abs(dx) / releaseSpeed);
-                duration = Math.max(320, Math.min(460, duration));
+                duration = Math.max(160, Math.min(360, duration));
                 if (dx != 0) action.update(dx, d[1], duration, EASE_OUT_CUBIC);
             }
 

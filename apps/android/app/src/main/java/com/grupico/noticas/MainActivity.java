@@ -146,13 +146,15 @@ public final class MainActivity extends Activity
     private ToastStack toasts;
     private String noticeKey = "";
     private FrameLayout fabView;
+    private FrameLayout fabButton;
     private NoticasIcons.IconView fabIcon;
     private android.animation.ValueAnimator fabPulse;
     private boolean fabPressed;
     private boolean fabDipRunning;
     private float fabScale = 1f;
-    // The smaller button beside the + that adds a note to the list on screen, as the + adds a task.
+    // The 56dp floating + button, wrapped in a transparent 24dp hit margin on every side so near-misses don't tap under it.
     private static final int ADD_FAB_SIZE = 56;
+    private static final int ADD_FAB_HIT_PAD = 24;
     private CategoryBarView categoryBar;
 
     private BoardAdapter boardAdapter;
@@ -986,8 +988,21 @@ public final class MainActivity extends Activity
                 super.requestDisallowInterceptTouchEvent(disallow);
             }
         };
-        boardLayoutManager = new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false);
+        boardLayoutManager = new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false) {
+            @Override
+            protected void calculateExtraLayoutSpace(@NonNull RecyclerView.State state, @NonNull int[] extraLayoutSpace) {
+                // Keep one adjacent list page laid out on each side in phone mode so swiping doesn't bind a new page mid-gesture.
+                int w = !isTabletMode() && boardRecycler != null ? boardRecycler.getWidth() : 0;
+                if (w > 0) {
+                    extraLayoutSpace[0] = w;
+                    extraLayoutSpace[1] = w;
+                } else {
+                    super.calculateExtraLayoutSpace(state, extraLayoutSpace);
+                }
+            }
+        };
         boardRecycler.setLayoutManager(boardLayoutManager);
+        boardRecycler.setItemViewCacheSize(4);
         boardRecycler.setOverScrollMode(View.OVER_SCROLL_NEVER);
         RecyclerView.ItemAnimator pageAnim = boardRecycler.getItemAnimator();
         if (pageAnim != null) {
@@ -1116,14 +1131,22 @@ public final class MainActivity extends Activity
     }
 
     private FrameLayout buildAddFab() {
-        FrameLayout fab = new FrameLayout(this);
-        fab.setClickable(true);
-        fab.setFocusable(true);
-        fab.setElevation(0f);
-        fab.setContentDescription("Add task or note");
+        FrameLayout hitArea = new FrameLayout(this);
+        hitArea.setClickable(true);
+        hitArea.setFocusable(true);
+        hitArea.setElevation(0f);
+        hitArea.setClipChildren(false);
+        hitArea.setClipToPadding(false);
+        hitArea.setContentDescription("Add task or note");
+
+        fabButton = new FrameLayout(this);
+        fabButton.setDuplicateParentStateEnabled(true);
         fabIcon = new NoticasIcons.IconView(this, "plus", 24f, palette.primaryInk);
-        fab.addView(fabIcon, new FrameLayout.LayoutParams(UiStyle.dp(this, 24), UiStyle.dp(this, 24), Gravity.CENTER));
-        fab.setOnTouchListener((v, ev) -> {
+        fabButton.addView(fabIcon, new FrameLayout.LayoutParams(UiStyle.dp(this, 24), UiStyle.dp(this, 24), Gravity.CENTER));
+        hitArea.addView(fabButton, new FrameLayout.LayoutParams(
+                UiStyle.dp(this, ADD_FAB_SIZE), UiStyle.dp(this, ADD_FAB_SIZE), Gravity.CENTER));
+
+        hitArea.setOnTouchListener((v, ev) -> {
             switch (ev.getActionMasked()) {
                 case android.view.MotionEvent.ACTION_DOWN:
                     pressFabDown();
@@ -1139,7 +1162,7 @@ public final class MainActivity extends Activity
             }
             return false;
         });
-        fab.setOnClickListener(v -> {
+        hitArea.setOnClickListener(v -> {
             if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             if (toasts != null) toasts.clearUndo();
             Sounds.play("addOpen");
@@ -1147,16 +1170,16 @@ public final class MainActivity extends Activity
             JSONObject activeList = getCurrentVisibleList();
             if (activeList != null) onQuickAdd(activeList.optString("id"));
         });
-        boardOverlay.addView(fab, new FrameLayout.LayoutParams(
-                UiStyle.dp(this, ADD_FAB_SIZE), UiStyle.dp(this, ADD_FAB_SIZE), Gravity.BOTTOM | Gravity.END));
-        return fab;
+        int hitSize = UiStyle.dp(this, ADD_FAB_SIZE + ADD_FAB_HIT_PAD * 2);
+        boardOverlay.addView(hitArea, new FrameLayout.LayoutParams(hitSize, hitSize, Gravity.BOTTOM | Gravity.END));
+        return hitArea;
     }
 
     private void setFabScale(float scale) {
         fabScale = scale;
-        if (fabView != null) {
-            fabView.setScaleX(scale);
-            fabView.setScaleY(scale);
+        if (fabButton != null) {
+            fabButton.setScaleX(scale);
+            fabButton.setScaleY(scale);
         }
     }
 
@@ -1385,7 +1408,7 @@ public final class MainActivity extends Activity
 
         // Update the 56dp FAB (phone mode with >= 1 list)
         if (paletteChanged) {
-            fabView.setBackground(UiStyle.pressedFillBox(
+            fabButton.setBackground(UiStyle.pressedFillBox(
                     this, palette.primaryFill, palette.foreground, palette.surfaceStyle.radiusControlDp));
             fabIcon.setTint(palette.primaryInk);
         }
@@ -2076,13 +2099,13 @@ public final class MainActivity extends Activity
         int baseBottom = catVisible ? (UiStyle.dp(this, 56) + insetBottom) : 0;
 
         FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) fabView.getLayoutParams();
-        // As far above the category bar as from the right edge.
-        flp.rightMargin = UiStyle.dp(this, 24);
-        flp.bottomMargin = baseBottom + UiStyle.dp(this, 24);
+        // The 24dp hit margin inside fabView keeps the visible 56dp button 24dp from the right edge and category bar.
+        flp.rightMargin = 0;
+        flp.bottomMargin = baseBottom;
         fabView.setLayoutParams(flp);
 
         boolean fabVisible = fabView.getVisibility() == View.VISIBLE;
-        int fabTop = fabVisible ? (flp.bottomMargin + UiStyle.dp(this, ADD_FAB_SIZE) + UiStyle.dp(this, 12))
+        int fabTop = fabVisible ? (baseBottom + UiStyle.dp(this, ADD_FAB_HIT_PAD + ADD_FAB_SIZE + 12))
                 : (baseBottom + UiStyle.dp(this, catVisible ? 16 : 24));
 
         boolean bannerVisible = noticeBanner.getVisibility() == View.VISIBLE;

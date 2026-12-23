@@ -176,15 +176,16 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 .list-picker h2 { margin:0; padding:var(--space-7) var(--space-6) var(--space-3); font-size:var(--text-xl); letter-spacing:normal }
 .task-list-choices { min-height:0; padding-inline:var(--space-2-5); overflow:auto; overscroll-behavior:contain }
 /* Categories head their lists in the accent colour, so they don't read as lists to pick. */
-.task-list-group h3 {
+.list-picker-category {
   display:flex; align-items:center; gap:var(--space-2);
-  margin:0; padding:var(--space-5) var(--space-3) var(--space-1); font-size:var(--text-sm); font-weight:700; letter-spacing:.02em;
+  font-size:var(--text-lg); font-weight:700; letter-spacing:.02em;
   color:var(--accent-text); overflow-wrap:anywhere
 }
-.task-list-group h3 .category-icon { flex:none; width:15px; height:15px }
+.list-picker-category .category-icon { flex:none; width:18px; height:18px }
+.task-list-group h3 { margin:0; padding:var(--space-5) var(--space-3) var(--space-1) }
 .task-list-group:first-child h3 { padding-top:0 }
 .task-list-choices button {
-  display:flex; justify-content:flex-start; width:100%; min-height:52px; padding:var(--space-2-5) var(--space-3); border-radius:0;
+  display:flex; justify-content:flex-start; width:100%; min-height:52px; padding:var(--space-2-5) var(--space-3); border-radius:var(--radius-control);
   gap:var(--space-4); font-size:var(--text-lg); text-align:start; overflow-wrap:anywhere
 }
 :where(:root:not(.pointer-focus)) .task-list-choices button:focus-visible {
@@ -717,9 +718,9 @@ button.note-screen-list>span {
 .settings-icon-row>svg { flex:none; width:18px; height:18px; color:var(--muted) }
 .settings-icon-row>svg+span { flex:1 }
 .settings-actions { display:grid }
-.settings-actions>button {
+.settings-actions>:is(button,.settings-toggle) {
   display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); min-height:var(--control-lg);
-  margin-inline:calc(-1 * var(--space-5)); padding:var(--space-2) var(--space-5); border-radius:0; text-align:start
+  margin-inline:calc(-1 * var(--space-3)); padding:var(--space-2) var(--space-3); border-radius:var(--radius-control); text-align:start
 }
 .about-details { display:grid; gap:var(--space-3); margin:0; line-height:1.45 }
 .about-details div { display:grid; gap:var(--space-0-5) }
@@ -812,9 +813,6 @@ button.note-screen-list>span {
   content:""; order:1; flex:none; width:6px; height:6px; margin-inline-end:calc(var(--settings-chevron-space) - 6px);
   border:solid var(--muted); border-width:1px 1px 0 0; rotate:45deg
 }
-.settings-toggle {
-  display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); min-height:var(--control-lg); padding-block:var(--space-1)
-}
 .settings-toggle:has(input:enabled) { cursor:pointer }
 .settings-toggle small { display:block; margin-top:var(--space-1); color:var(--muted); font-size:var(--text-xs); line-height:1.5 }
 /* Off is an empty frame with a dim knob at the start; on fills the whole switch with the accent, like a primary button,
@@ -835,8 +833,8 @@ button.note-screen-list>span {
   .settings-page,.settings-page.appearance-page { gap:var(--space-2); font-size:var(--text-lg) }
   .settings-page>*+*,.settings-page.appearance-page>*+* { padding-top:var(--space-2) }
   .settings-page h3 { margin-block:var(--space-2) var(--space-1-5); font-size:var(--text-xl) }
-  .settings-page .settings-actions>button,.settings-choice,.settings-toggle { min-height:56px }
-  .settings-page .settings-actions>button { padding-block:var(--space-3) }
+  .settings-page .settings-actions>:is(button,.settings-toggle),.settings-choice { min-height:56px }
+  .settings-page .settings-actions>:is(button,.settings-toggle) { padding-block:var(--space-3) }
   .settings-value { font-size:var(--text-md) }
   .theme-picker { gap:var(--space-3) }
   .theme-option { width:var(--control-lg); height:var(--control-lg) }
@@ -1290,9 +1288,9 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
     border:0; border-radius:var(--radius-control); background:var(--primary-bg); color:var(--primary-ink);
     transition:opacity var(--duration-fast) var(--ease), translate var(--duration-fast) var(--ease)
   }
-  /* Tasks scroll under the button, so a tap that only just misses it would open a task. An unseen margin around it
-     takes those taps as its own. */
-  .add-task-fab::before { content:""; position:absolute; inset:-12px }
+  /* Tasks scroll under the button, so a tap that misses it slightly would open a task. A generous unseen margin around
+     it (matching its 24px edge offset) takes those taps as its own while the button keeps its 56px size. */
+  .add-task-fab::before { content:""; position:absolute; inset:-24px }
   .add-task-fab svg { width:24px; height:24px }
   .add-task-fab:focus-visible { outline:var(--focus-ring); outline-offset:3px }
   .add-task-fab:active { background:var(--primary-fill-pressed) }

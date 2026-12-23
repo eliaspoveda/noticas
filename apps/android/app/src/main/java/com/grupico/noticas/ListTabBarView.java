@@ -376,19 +376,7 @@ public final class ListTabBarView extends LinearLayout {
         int nearest = Math.max(0, Math.min(Math.round(clamped + offset), tabViews.size() - 1));
         if (nearest != activeIndex) {
             activeIndex = nearest;
-            for (int i = 0; i < tabLabels.size(); i++) {
-                tabLabels.get(i).setTextColor(i == activeIndex ? palette.foreground : palette.muted);
-            }
-        }
-        if (menuIconAnimator != null) {
-            menuIconAnimator.cancel();
-            menuIconAnimator = null;
-        }
-        for (int i = 0; i < tabMenuIcons.size(); i++) {
-            float p = 0f;
-            if (i == clamped) p = 1f - offset;
-            else if (offset > 0.001f && i == clamped + 1) p = offset;
-            applyMenuIconProgress(i, p);
+            syncActiveTabStyles(true);
         }
         strip.setIndicatorState(clamped, offset, palette.accent);
         betweenLists = offset > 0.001f;

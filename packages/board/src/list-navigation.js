@@ -283,7 +283,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   }
 
   function sync() {
-    if (motion || strip.inert || !strip.clientWidth
+    if (motion || swipe?.active || strip.inert || !strip.clientWidth
         || board.classList.contains('drag-active') || strip.classList.contains('drag-active')) return;
     syncPosition(board.scrollLeft, scrollLimit());
   }
@@ -488,6 +488,38 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     if (caught) board.classList.add('list-swiping');
   }
 
+  // Measure tab indicator and strip scroll positions once before a swipe or glide so neither forces layout per frame.
+  // Keep aria-current on the starting tab until land() so .list-tab-menu width transitions don't shift tabs mid-swipe.
+  function measureTabTrack(order, positions) {
+    const stripOffset = strip.scrollLeft;
+    const viewportCenter = document.documentElement.clientWidth / 2;
+    const maxStripScroll = Math.max(0, strip.scrollWidth - strip.clientWidth);
+    const items = order.map((tab, i) => {
+      const indicator = indicatorFor(tab);
+      const rect = tab.getBoundingClientRect();
+      const left = rect.left + stripOffset + indicator.offsetLeft;
+      const width = indicator.offsetWidth;
+      const center = Math.max(0, Math.min(stripOffset + (rect.left + rect.right) / 2 - viewportCenter, maxStripScroll));
+      return { tab, indicator, pos: positions[i], left, width, center };
+    });
+    const anchor = items.find(item => item.tab === currentTab()) ?? items[0];
+    return scroll => {
+      if (reducedMotion() || !anchor) return;
+      let lo = 0;
+      while (lo + 1 < items.length && items[lo + 1].pos <= scroll) lo++;
+      const hi = Math.min(items.length - 1, lo + 1);
+      const a = items[lo];
+      const b = items[hi];
+      const span = b.pos - a.pos;
+      const progress = span > 0 ? Math.max(0, Math.min(1, (scroll - a.pos) / span)) : 0;
+      const left = mix(a.left, b.left, progress);
+      const width = mix(a.width, b.width, progress);
+      const center = mix(a.center, b.center, progress);
+      if (anchor.width > 0) transformIndicator(anchor.indicator, left - anchor.left, width / anchor.width);
+      if (strip.scrollLeft !== center) strip.scrollLeft = center;
+    };
+  }
+
   function moveSwipe(event) {
     if (!swipe || event.pointerId !== swipe.id) return;
     if (!swipe.active) {
@@ -498,13 +530,16 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
       swipe.active = true;
       swipe.x = event.clientX;
       swipe.scroll = board.scrollLeft;
+      swipe.track = measureTabTrack(swipe.order, swipe.positions);
       board.classList.add('list-swiping');
     }
     const { positions, from } = swipe;
     // One swipe moves at most one list, as scroll-snap-stop did.
     const min = positions[Math.max(0, from - 1)];
     const max = positions[Math.min(positions.length - 1, from + 1)];
-    board.scrollLeft = Math.max(min, Math.min(max, swipe.scroll - (event.clientX - swipe.x)));
+    const next = Math.max(min, Math.min(max, swipe.scroll - (event.clientX - swipe.x)));
+    board.scrollLeft = next;
+    swipe.track?.(next);
     swipe.samples.push({ time: event.timeStamp, x: event.clientX });
     while (swipe.samples.length > 2 && event.timeStamp - swipe.samples[0].time > 100) swipe.samples.shift();
   }
@@ -554,17 +589,21 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   }
 
   function glide(order, from, target, velocity) {
-    const end = listPositions(order)[target];
+    const positions = listPositions(order);
+    const end = positions[target];
     const start = board.scrollLeft;
     const distance = end - start;
     if (!distance || reducedMotion()) {
       board.scrollLeft = end;
       return land(order, from, target);
     }
-    // Carry on at the release speed when it heads the same way: an ease-out cubic starts at 3 × distance / duration,
-    // keeping the crossing calm and readable instead of snapping most of the page in the first ~100ms.
+    // Scale the resting glide to the remaining distance, and carry on at the release speed when it heads the same way.
+    const pageWidth = Math.max(1, board.clientWidth);
+    const remaining = Math.min(1, Math.abs(distance) / pageWidth);
+    const baseDuration = 180 + 180 * remaining;
     const speed = Math.sign(velocity) === Math.sign(distance) ? Math.abs(velocity) : 0;
-    const duration = Math.max(320, Math.min(460, speed ? 3 * Math.abs(distance) / speed : 460));
+    const duration = Math.max(160, Math.min(360, speed ? 3 * Math.abs(distance) / speed : baseDuration));
+    const track = measureTabTrack(order, positions);
     const started = performance.now();
     swipeFrom = from;
     board.classList.add('list-switching');
@@ -572,9 +611,10 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     motion = {};
     function step(now) {
       const time = Math.min(1, Math.max(0, (now - started) / duration));
-      board.scrollLeft = mix(start, end, 1 - (1 - time) ** 3);
+      const next = mix(start, end, 1 - (1 - time) ** 3);
+      board.scrollLeft = next;
       if (time === 1) return land(order, from, target);
-      syncPosition(board.scrollLeft, scrollLimit());
+      track(next);
       motion.frame = requestAnimationFrame(step);
     }
     motion.frame = requestAnimationFrame(step);

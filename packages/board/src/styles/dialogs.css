@@ -1103,7 +1103,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .completed-more { --completed-more-height:44px }
 }
 @media(max-width:1100px) { .topbar { gap:var(--space-5) } }
-@media (width > 720px) and ((hover:hover) or (not (pointer:coarse))) {
+@media (hover:hover), (not (pointer:coarse)) {
   :is(.task,.list-head,.completed-toggle) {
     --task-title-size:var(--text-md);
     --task-title-line-height:20px;
@@ -1248,7 +1248,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
      dismiss button beside the message. Without one, the message takes the whole width. */
   .banner {
     grid-template-columns:minmax(0,1fr) auto; align-items:start; column-gap:var(--space-1);
-    padding-inline:var(--space-4) 0; font-size:var(--text-md)
+    padding-inline:var(--space-4) 0
   }
   .banner:not([hidden]) { display:grid }
   .banner:not(:has(>.icon-button)):not([hidden]) { padding-inline-end:var(--space-4) }
@@ -1270,7 +1270,6 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .toast .icon-button { width:36px; min-width:36px; height:var(--control-md) }
   .toast-undo { min-height:var(--control-md) }
   dialog { padding:var(--space-5); max-height:calc(100dvh - 24px) }
-  input:not([type="checkbox"],[type="radio"]),textarea { font-size:var(--text-lg) }
   .dialog-actions { margin-top:var(--space-5) }
   .board-empty { padding:0 var(--space-5) }
   body {
@@ -1341,12 +1340,12 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .category-heading {
     position:static; flex:0 1 auto; width:auto; height:auto; min-width:0; margin:0; padding:0 var(--space-3);
     clip:auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
-    color:var(--ink); font-size:var(--text-xl); font-weight:700; line-height:44px; cursor:pointer; user-select:none
+    color:var(--ink); font-size:var(--text-lg); font-weight:700; line-height:44px; cursor:pointer; user-select:none
   }
   input.category-title-input[type="text"] {
     flex:1 1 auto; min-width:0; height:44px; margin:0; padding:0 var(--space-1) 0 var(--space-3);
     border:1px solid transparent; border-inline:0; border-radius:0; background:transparent;
-    color:var(--ink); font:inherit; font-size:var(--text-xl); font-weight:700; caret-color:var(--ink)
+    color:var(--ink); font:inherit; font-size:var(--text-lg); font-weight:700; caret-color:var(--ink)
   }
   /* A shared category's people icon sits after the category title trigger, keeping every title aligned at the left edge. */
   .category-navigation>.category-share-button:not([hidden]) {
@@ -1418,6 +1417,12 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   }
   body:has(.category-bar):not(:has(#board-notices>:not([hidden])),:has(.add-task-fab)) > .toast-stack,
   body:has(.category-bar):not(:has(.add-task-fab)) #category-manager .toast-stack { bottom:calc(var(--category-bar-space) + 12px) }
+  /* Only bump text sizes up on touch phones; narrow desktop windows keep the desktop type scale. */
+  @media (hover:none) and (pointer:coarse) {
+    .banner { font-size:var(--text-md) }
+    input:not([type="checkbox"],[type="radio"]),textarea { font-size:var(--text-lg) }
+    .category-heading,input.category-title-input[type="text"] { font-size:var(--text-xl) }
+  }
 }
 @media(forced-colors:active) {
   .add-task-fab { border:1px solid ButtonText }

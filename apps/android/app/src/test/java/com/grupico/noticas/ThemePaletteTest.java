@@ -68,6 +68,30 @@ public final class ThemePaletteTest {
     }
 
     @Test
+    public void cornersFollowThemeDefaultAndRespectSharpOrRoundedOverride() {
+        // Theme mode: Tokyo Night is sharp, Solitude is rounded (matching Omarchy's solitude theme).
+        ThemePalette tokyoTheme = ThemePalette.resolve("dark", "catppuccin-latte", "tokyo-night", true, "theme");
+        ThemePalette solitudeTheme = ThemePalette.resolve("dark", "catppuccin-latte", "solitude", true, "theme");
+        assertEquals(0f, tokyoTheme.surfaceStyle.radiusPanelDp, 0.001f);
+        assertEquals(6f, solitudeTheme.surfaceStyle.radiusPanelDp, 0.001f);
+        assertEquals(4f, solitudeTheme.surfaceStyle.radiusCheckDp, 0.001f);
+
+        // Overrides: Sharp forces Solitude to 0dp; Rounded forces Tokyo Night to 6dp/4dp while preserving colours.
+        ThemePalette solitudeSharp = ThemePalette.resolve("dark", "catppuccin-latte", "solitude", true, "sharp");
+        ThemePalette tokyoRounded = ThemePalette.resolve("dark", "catppuccin-latte", "tokyo-night", true, "rounded");
+        assertEquals(0f, solitudeSharp.surfaceStyle.radiusPanelDp, 0.001f);
+        assertEquals(0f, solitudeSharp.surfaceStyle.radiusCheckDp, 0.001f);
+        assertEquals(6f, tokyoRounded.surfaceStyle.radiusPanelDp, 0.001f);
+        assertEquals(6f, tokyoRounded.surfaceStyle.radiusCardDp, 0.001f);
+        assertEquals(6f, tokyoRounded.surfaceStyle.radiusControlDp, 0.001f);
+        assertEquals(4f, tokyoRounded.surfaceStyle.radiusChipDp, 0.001f);
+        assertEquals(4f, tokyoRounded.surfaceStyle.radiusCheckDp, 0.001f);
+        assertEquals(tokyoTheme.background, tokyoRounded.background);
+        assertEquals(tokyoTheme.accent, tokyoRounded.accent);
+        assertEquals(tokyoTheme.foreground, tokyoRounded.foreground);
+    }
+
+    @Test
     public void listTabLabelKeepsEmojis() {
         assertEquals("🛒 Groceries", ListTabBarView.listTabLabel("🛒 Groceries"));
         assertEquals("💼  Work   Tasks ✨", ListTabBarView.listTabLabel("  💼  Work   Tasks ✨  "));

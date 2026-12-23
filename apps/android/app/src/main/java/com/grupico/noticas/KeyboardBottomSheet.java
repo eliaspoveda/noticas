@@ -173,7 +173,7 @@ final class KeyboardBottomSheet {
             }
         };
         surface.setOrientation(LinearLayout.VERTICAL);
-        surface.setBackgroundColor(p.background);
+        UiStyle.applyTopSheetBackground(ctx, surface, p);
         surface.setClickable(true);
     }
 

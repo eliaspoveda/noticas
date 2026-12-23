@@ -100,6 +100,16 @@ final class UiStyle {
                 s.panelBorderDp > 0f ? dp(ctx, s.panelBorderDp) : 0, dp(ctx, s.radiusPanelDp));
     }
 
+    /** Bottom sheet surface: rounded top corners matching {@code --radius-panel}, flat bottom edge. */
+    static void applyTopSheetBackground(Context ctx, View v, ThemePalette p) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(p.background);
+        float r = dp(ctx, p.surfaceStyle.radiusPanelDp);
+        if (r > 0f) d.setCornerRadii(new float[]{r, r, r, r, 0f, 0f, 0f, 0f});
+        v.setBackground(d);
+        v.setClipToOutline(r > 0f);
+    }
+
     static GradientDrawable cardBox(Context ctx, ThemePalette p) {
         ThemePalette.Surface s = p.surfaceStyle;
         return surfaceBox(p.surface, s.surfaceGradientEnd, 0, 0, dp(ctx, s.radiusCardDp));

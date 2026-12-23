@@ -54,11 +54,17 @@ impl Clone for SyncStamp {
     }
 }
 
+fn default_corners() -> String {
+    "theme".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ThemePrefs {
     mode: String,
     light: String,
     dark: String,
+    #[serde(default = "default_corners")]
+    corners: String,
 }
 
 impl Default for ThemePrefs {
@@ -67,6 +73,7 @@ impl Default for ThemePrefs {
             mode: "auto".to_string(),
             light: "catppuccin-latte".to_string(),
             dark: "tokyo-night".to_string(),
+            corners: default_corners(),
         }
     }
 }
@@ -953,6 +960,11 @@ fn transition_action_locked(dir: &Path, action: &mut Value, kind_of: &str, now_m
         }
         if let Some(d) = action.get("dark").and_then(|v| v.as_str()) {
             theme.dark = d.to_string();
+        }
+        if let Some(c) = action.get("corners").and_then(|v| v.as_str()) {
+            if matches!(c, "theme" | "sharp" | "rounded") {
+                theme.corners = c.to_string();
+            }
         }
         if let Err(e) = write_theme(dir, &theme) {
             return err_json(&e);

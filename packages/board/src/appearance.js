@@ -1,9 +1,10 @@
 import { copy as t } from './text.js';
-import { colorThemes, currentAppearance, selectColorTheme, selectMode } from './theme.js';
+import { colorThemes, currentAppearance, selectColorTheme, selectCorners, selectMode } from './theme.js';
 import { icon } from './icons.js';
 import { compactDialogHTML } from './dialog-shell.js';
 
 const themeIcons = { auto: 'monitor', light: 'sun', dark: 'moon' };
+const cornerIcons = { theme: 'palette', sharp: 'corners-sharp', rounded: 'corners-rounded' };
 
 // Light and dark when the mode follows the device, otherwise only the one in use.
 const modesInUse = mode => mode === 'auto' ? ['light', 'dark'] : [mode];
@@ -32,6 +33,15 @@ export function appearanceHTML(dialogOptions = { headerBack: true }, extra = '')
         </label>`).join('')}
       </div>
     </section>
+    <section>
+      <h3 id="corners-label">${t.corners}</h3>
+      <div id="corners-picker" class="mode-picker" role="radiogroup" aria-labelledby="corners-label">
+        ${Object.keys(cornerIcons).map(corners => `<label class="theme-option mode-option">
+          <input type="radio" name="corners" value="${corners}" class="sr-only"${corners === appearance.corners ? ' checked' : ''}>
+          ${icon(cornerIcons[corners])}<span>${t.cornerModes[corners]}</span>
+        </label>`).join('')}
+      </div>
+    </section>
     ${['light', 'dark'].map(mode => `<section class="theme-cards-section"${inUse.includes(mode) ? ' data-in-use' : ' hidden'}>
       <h3 id="${mode}-themes-label" class="theme-cards-heading">${icon(themeIcons[mode])}${t.themeSets[mode]}</h3>
       <div class="theme-cards" data-mode="${mode}" role="radiogroup" aria-labelledby="${mode}-themes-label">
@@ -55,6 +65,8 @@ export function attachThemePicker(dialog) {
   const report = saved => { status.textContent = saved ? '' : t.themeSaveFailed; };
   const modes = dialog.querySelector('#theme-picker');
   if (modes) modes.onchange = ({ target }) => selectMode(target.value, target.closest('.theme-option'), report);
+  const corners = dialog.querySelector('#corners-picker');
+  if (corners) corners.onchange = ({ target }) => selectCorners(target.value, saved => { status.textContent = saved ? '' : t.cornersSaveFailed; });
   for (const cards of dialog.querySelectorAll('.theme-cards')) {
     cards.onchange = ({ target }) => selectColorTheme(cards.dataset.mode, target.value, target.closest('.theme-card'), report);
   }
@@ -62,7 +74,7 @@ export function attachThemePicker(dialog) {
 
 export function updateThemePicker(dialog) {
   const appearance = currentAppearance();
-  for (const [name, value] of [['theme', appearance.mode], ['light-theme', appearance.light], ['dark-theme', appearance.dark]]) {
+  for (const [name, value] of [['theme', appearance.mode], ['corners', appearance.corners], ['light-theme', appearance.light], ['dark-theme', appearance.dark]]) {
     const input = dialog.querySelector(`[name="${name}"][value="${value}"]`);
     if (input) input.checked = true;
   }

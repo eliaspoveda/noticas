@@ -169,7 +169,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
   position:fixed; inset:auto 0 0; width:100%; max-width:none;
   max-height:calc(100dvh - max(24px, env(safe-area-inset-top)));
   margin:0; padding:0 env(safe-area-inset-right) calc(var(--space-5) + var(--safe-area-bottom)) env(safe-area-inset-left);
-  border:0; border-radius:0; background:var(--panel); overflow:hidden; box-shadow:none
+  border:0; border-radius:var(--radius-panel) var(--radius-panel) 0 0; background:var(--panel); overflow:hidden; box-shadow:none
 }
 .list-picker[open] { display:flex; flex-direction:column; animation:sheet-slide-in var(--duration-medium) var(--ease) }
 .list-picker h2 { margin:0; padding:var(--space-7) var(--space-6) var(--space-3); font-size:var(--text-xl); letter-spacing:normal }
@@ -328,7 +328,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 .compact-dialog-body>.dialog-description { margin:0; line-height:1.45 }
 .compact-dialog-body .field-label { margin:0 0 var(--space-1) }
 .compact-dialog-body .dialog-field {
-  min-height:42px; padding:var(--space-2) var(--space-2-5); border-radius:0; background:var(--paper)
+  min-height:42px; padding:var(--space-2) var(--space-2-5); border-radius:var(--radius-control); background:var(--paper)
 }
 .compact-dialog>.dialog-actions {
   flex:none; flex-wrap:wrap; margin:0; padding:var(--space-3) var(--space-4); border-top:1px solid var(--panel-line)
@@ -341,11 +341,11 @@ dialog.account-panel-dialog[open].dialog-closing {
 .recovery-code-row { display:flex; align-items:center; gap:var(--space-2) }
 .recovery-saved {
   display:flex; align-items:flex-start; gap:var(--space-3-5); padding:var(--space-3-5) var(--space-4);
-  border:1px solid color-mix(in srgb,var(--success) 35%,transparent); border-radius:0; background:var(--success-fill)
+  border:1px solid color-mix(in srgb,var(--success) 35%,transparent); border-radius:var(--radius-control); background:var(--success-fill)
 }
 .recovery-saved[hidden] { display:none }
 .recovery-saved-mark {
-  display:grid; place-items:center; flex:none; width:36px; height:36px; border-radius:0;
+  display:grid; place-items:center; flex:none; width:36px; height:36px; border-radius:var(--radius-control);
   background:var(--success); color:var(--success-ink)
 }
 .recovery-saved-mark svg { width:20px; height:20px; stroke-width:2.6 }
@@ -365,7 +365,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 /* New list: a focused bottom sheet matching the new-task sheet, sliding up over the dimmed board. */
 #editor:has(>.new-list-page) {
   position:fixed; inset:auto 0 var(--keyboard-lift,0px); width:min(100%,640px); max-width:none; margin:0 auto;
-  overflow:hidden; border:0; border-radius:0;
+  overflow:hidden; border:0; border-radius:var(--radius-panel) var(--radius-panel) 0 0;
   padding:0 env(safe-area-inset-right) var(--safe-area-bottom) env(safe-area-inset-left);
   background:var(--panel); box-shadow:none
 }
@@ -412,7 +412,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 #task-screen.task-sheet[open] { justify-content:flex-end; align-items:center; background:var(--backdrop-dim) }
 #task-screen.task-sheet > .task-screen-surface {
   display:flex; flex:none; flex-direction:column; width:min(100%,640px); max-height:calc(100% - 24px - var(--keyboard-lift,0px));
-  border-radius:0; background:var(--panel);
+  border-radius:var(--radius-panel) var(--radius-panel) 0 0; overflow:hidden; background:var(--panel);
   padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)
 }
 #task-screen.task-sheet .task-screen-sheet-header {
@@ -475,7 +475,7 @@ button.note-screen-list>span {
   display:none
 }
 #task-screen.task-sheet[data-short-viewport] > .task-screen-surface {
-  flex-direction:row; align-items:center; max-height:calc(100% - var(--keyboard-lift,0px)); border-radius:0
+  flex-direction:row; align-items:center; max-height:calc(100% - var(--keyboard-lift,0px))
 }
 /* The switch stays, as it says which kind Save adds. */
 #task-screen.task-sheet[data-short-viewport] .task-screen-sheet-header { padding:0 0 0 var(--space-5) }
@@ -732,7 +732,7 @@ button.note-screen-list>span {
 /* Storage: a bar of the space each part takes, of the whole, with a row naming each part in the bar's colours. */
 .storage-section { display:grid; gap:var(--space-2) }
 .storage-section>.dialog-description { margin:var(--space-1) 0 0; font-size:var(--text-sm); line-height:1.5 }
-.storage-meter { display:flex; height:8px; overflow:hidden; background:color-mix(in srgb,var(--ink) 10%,transparent) }
+.storage-meter { display:flex; height:8px; overflow:hidden; border-radius:var(--radius-chip); background:color-mix(in srgb,var(--ink) 10%,transparent) }
 .storage-meter>span { flex:none; width:calc(var(--share) * 100%) }
 .storage-parts { display:grid; margin:0; padding:0; list-style:none }
 .storage-parts>li { display:flex; align-items:center; gap:var(--space-2-5); min-height:36px }
@@ -748,7 +748,7 @@ button.note-screen-list>span {
 .settings-value:has(>.theme-swatch) { display:flex; align-items:center; gap:var(--space-2) }
 .settings-value>.theme-swatch:first-of-type { margin-inline-start:var(--space-1) }
 /* A tiny theme card: the theme's background with its accent and text colours as two lines. */
-.theme-swatch { display:block; flex:none; width:32px; height:32px; border:1px solid var(--line) }
+.theme-swatch { display:block; flex:none; width:32px; height:32px; border:1px solid var(--line); border-radius:var(--radius-chip); overflow:hidden }
 .theme-swatch>[data-palette] {
   display:flex; flex-direction:column; justify-content:center; gap:5px; height:100%; padding-inline:7px; background:var(--paper)
 }
@@ -757,7 +757,7 @@ button.note-screen-list>span {
 .settings-choice { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); min-height:var(--control-lg) }
 .theme-picker { display:flex; gap:var(--space-2) }
 .theme-option {
-  display:grid; place-items:center; width:32px; height:32px; border:1px solid var(--line); border-radius:0;
+  display:grid; place-items:center; width:32px; height:32px; border:1px solid var(--line); border-radius:var(--radius-control);
   color:var(--muted); cursor:pointer; transition:background var(--duration-fast),color var(--duration-fast),box-shadow var(--duration-fast)
 }
 .theme-option svg { width:18px; height:18px }
@@ -820,7 +820,7 @@ button.note-screen-list>span {
   border:1px solid var(--muted); border-radius:var(--radius-control); background:transparent;
   transition:background-color var(--duration-fast) ease,border-color var(--duration-fast) ease
 }
-.settings-switch::before { content:""; width:14px; height:14px; border-radius:var(--radius-control); background:var(--muted) }
+.settings-switch::before { content:""; width:14px; height:14px; border-radius:max(0px,calc(var(--radius-control) - 3px)); background:var(--muted) }
 .settings-toggle input:checked+.settings-switch { justify-content:flex-end; border-color:var(--primary-fill); background:var(--primary-fill) }
 .settings-toggle input:checked+.settings-switch::before { background:var(--primary-ink) }
 @media (prefers-reduced-motion:reduce) { .settings-switch { transition:none } }
@@ -1371,7 +1371,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   }
   .category-bar-tab-content {
     position:relative; display:flex; align-items:center; justify-content:center; height:100%;
-    margin-inline:auto; padding:0 var(--space-3); transition:background-color var(--duration-fast) ease-out
+    margin-inline:auto; padding:0 var(--space-3); border-radius:var(--radius-control); transition:background-color var(--duration-fast) ease-out
   }
   .category-bar-tab-content>.category-icon { width:24px; height:24px }
   /* Names are for screen readers; the title above shows the open one. */
@@ -1382,7 +1382,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   /* One highlight, placed by category-bar.js under the open tab's icon; on a change it shows at once as the icon pulses. */
   .category-bar-indicator {
     position:absolute; z-index:-1; inset-block-start:var(--space-2); inset-inline-start:0;
-    height:calc(var(--category-bar-height) - 2 * var(--space-2)); background:var(--selected); pointer-events:none;
+    height:calc(var(--category-bar-height) - 2 * var(--space-2)); border-radius:var(--radius-control); background:var(--selected); pointer-events:none;
     transform-origin:center
   }
   .category-bar-indicator[hidden] { display:none }

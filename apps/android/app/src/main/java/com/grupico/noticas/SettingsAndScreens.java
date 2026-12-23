@@ -85,6 +85,7 @@ final class SettingsAndScreens {
         String themeMode();
         String lightTheme();
         String darkTheme();
+        default String corners() { return "theme"; }
         boolean hapticsEnabled();
         boolean soundsEnabled();
         boolean weekStartsMonday();
@@ -94,6 +95,7 @@ final class SettingsAndScreens {
 
         void dispatch(JSONObject action);
         void setTheme(String mode, String light, String dark);
+        default void setCorners(String corners) {}
         void setHapticsEnabled(boolean enabled);
         void setSoundsEnabled(boolean enabled);
         void setWeekStartsMonday(boolean monday);
@@ -324,11 +326,14 @@ final class SettingsAndScreens {
     static void renderSettingsTop(
             Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg, int direction) {
         ThemePalette p = host.palette();
-        container.setBackgroundColor(p.background);
         boolean modal = modalDialogs.contains(dlg);
         if (modal && container.getParent() instanceof ModalFrame) {
-            ((View) container.getParent()).setBackgroundColor(p.accent);
+            View frame = (View) container.getParent();
+            frame.setBackground(UiStyle.panelBox(ctx, p));
+            frame.setClipToOutline(p.surfaceStyle.radiusPanelDp > 0f);
+            container.setBackgroundColor(0);
         } else {
+            container.setBackgroundColor(p.background);
             if (container.getParent() instanceof View) ((View) container.getParent()).setBackgroundColor(p.background);
             UiStyle.fitSystemBars(dlg, p.background);
         }
@@ -745,40 +750,26 @@ final class SettingsAndScreens {
 
         // The mode first: three equal options, each with its icon and name.
         body.addView(pageHeading(ctx, p, fonts, "Mode"));
-        LinearLayout modeRow = new LinearLayout(ctx);
-        modeRow.setOrientation(LinearLayout.HORIZONTAL);
-        String[] modeIds = {"auto", "light", "dark"};
-        String[] modeLabels = {"Auto", "Light", "Dark"};
-        String[] modeIcons = {"monitor", "sun", "moon"};
-        for (int i = 0; i < modeIds.length; i++) {
-            final String mId = modeIds[i];
-            boolean selected = mId.equals(host.themeMode());
-            LinearLayout cell = new LinearLayout(ctx);
-            cell.setOrientation(LinearLayout.HORIZONTAL);
-            cell.setGravity(Gravity.CENTER);
-            styleOption(ctx, p, cell, selected);
-            int ink = selected ? p.foreground : p.muted;
-            NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, modeIcons[i], 20f, ink);
-            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
-            ilp.rightMargin = UiStyle.dp(ctx, 8);
-            cell.addView(ic, ilp);
-            TextView lbl = new TextView(ctx);
-            lbl.setText(modeLabels[i]);
-            lbl.setTypeface(fonts.regular);
-            lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-            lbl.setTextColor(ink);
-            cell.addView(lbl);
-            cell.setOnClickListener(v -> {
-                if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                if (mId.equals(host.themeMode())) return;
-                revealTheme(ctx, host, container, stack, dlg, v,
-                        () -> host.setTheme(mId, host.lightTheme(), host.darkTheme()));
-            });
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, UiStyle.dp(ctx, 52), 1f);
-            if (i > 0) clp.leftMargin = UiStyle.dp(ctx, 12);
-            modeRow.addView(cell, clp);
-        }
-        body.addView(modeRow);
+        body.addView(optionRow(ctx, host,
+                new String[]{"auto", "light", "dark"},
+                new String[]{"Auto", "Light", "Dark"},
+                new String[]{"monitor", "sun", "moon"},
+                host.themeMode(),
+                (mId, v) -> revealTheme(ctx, host, container, stack, dlg, v,
+                        () -> host.setTheme(mId, host.lightTheme(), host.darkTheme()))));
+
+        settingsBreak(ctx, p, body);
+        body.addView(pageHeading(ctx, p, fonts, "Corners"));
+        body.addView(optionRow(ctx, host,
+                new String[]{"theme", "sharp", "rounded"},
+                new String[]{"Theme", "Sharp", "Rounded"},
+                new String[]{"palette", "corners-sharp", "corners-rounded"},
+                host.corners(),
+                (cId, v) -> {
+                    Sounds.play("choose");
+                    host.setCorners(cId);
+                    renderSettingsTop(ctx, host, container, stack, dlg, 0);
+                }));
 
         // Then the theme set(s) the mode uses: Light → light themes, Dark → dark themes, Auto → both.
         String mode = host.themeMode();
@@ -799,6 +790,42 @@ final class SettingsAndScreens {
 
         shell.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         return shell;
+    }
+
+    private static LinearLayout optionRow(
+            Context ctx, Host host, String[] ids, String[] labels, String[] icons,
+            String selectedId, java.util.function.BiConsumer<String, View> onPick) {
+        ThemePalette p = host.palette();
+        UiStyle.Fonts fonts = host.fonts();
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < ids.length; i++) {
+            final String id = ids[i];
+            boolean selected = id.equals(selectedId);
+            LinearLayout cell = new LinearLayout(ctx);
+            cell.setOrientation(LinearLayout.HORIZONTAL);
+            cell.setGravity(Gravity.CENTER);
+            styleOption(ctx, p, cell, selected);
+            int ink = selected ? p.foreground : p.muted;
+            NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, icons[i], 20f, ink);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
+            ilp.rightMargin = UiStyle.dp(ctx, 8);
+            cell.addView(ic, ilp);
+            TextView lbl = new TextView(ctx);
+            lbl.setText(labels[i]);
+            lbl.setTypeface(fonts.regular);
+            lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            lbl.setTextColor(ink);
+            cell.addView(lbl);
+            cell.setOnClickListener(v -> {
+                if (host.hapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                if (!selected) onPick.accept(id, v);
+            });
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, UiStyle.dp(ctx, 52), 1f);
+            if (i > 0) clp.leftMargin = UiStyle.dp(ctx, 12);
+            row.addView(cell, clp);
+        }
+        return row;
     }
 
     private static LinearLayout themeSetHeading(Context ctx, ThemePalette p, UiStyle.Fonts fonts, String icon, String text) {
@@ -963,7 +990,7 @@ final class SettingsAndScreens {
                     row.addView(new View(ctx), clp);
                     continue;
                 }
-                ThemePalette tp = ThemePalette.byId(ids[idx]);
+                ThemePalette tp = ThemePalette.byId(ids[idx]).withCorners(host.corners());
                 boolean selected = tp.id.equals(activeId);
 
                 LinearLayout card = new LinearLayout(ctx);

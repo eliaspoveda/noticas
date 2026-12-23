@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+const stored = new Map();
+const dataset = {};
+const listeners = new Map();
+let throwOnSet = false;
+
+globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
+globalThis.getComputedStyle = () => ({ getPropertyValue: () => '#eff1f5' });
+globalThis.window = {
+  localStorage: {
+    getItem: key => stored.get(key) ?? null,
+    setItem(key, value) {
+      if (throwOnSet) throw new Error('quota');
+      stored.set(key, String(value));
+    },
+  },
+  addEventListener(type, fn) {
+    listeners.set(type, fn);
+  },
+};
+globalThis.document = {
+  documentElement: { dataset, classList: { add() {}, remove() {} }, style: { setProperty() {}, removeProperty() {} } },
+  querySelectorAll: () => [],
+  addEventListener() {},
+  dispatchEvent() { return true; },
+};
+
+const { currentAppearance, initializeTheme, selectCorners } = await import('../src/theme.js');
+const { appearanceHTML } = await import('../src/appearance.js');
+const key = 'noticas.corners.v1';
+
+test('corners follow the theme by default, and unexpected stored values fall back to theme', () => {
+  stored.clear();
+  delete dataset.corners;
+  initializeTheme();
+  assert.equal(currentAppearance().corners, 'theme');
+  assert.equal(dataset.corners, undefined);
+
+  for (const value of ['', 'square', 'yes']) {
+    stored.set(key, value);
+    initializeTheme();
+    assert.equal(currentAppearance().corners, 'theme', value);
+    assert.equal(dataset.corners, undefined, value);
+  }
+});
+
+test('choosing Theme, Sharp, or Rounded persists the choice, updates data-corners, and reflects in Appearance HTML', () => {
+  stored.clear();
+  delete dataset.corners;
+  initializeTheme();
+
+  let saved = null;
+  selectCorners('rounded', ok => { saved = ok; });
+  assert.equal(saved, true);
+  assert.equal(stored.get(key), 'rounded');
+  assert.equal(currentAppearance().corners, 'rounded');
+  assert.equal(dataset.corners, 'rounded');
+  assert.match(appearanceHTML(), /name="corners" value="rounded"[^>]*checked/);
+
+  selectCorners('sharp', ok => { saved = ok; });
+  assert.equal(saved, true);
+  assert.equal(stored.get(key), 'sharp');
+  assert.equal(currentAppearance().corners, 'sharp');
+  assert.equal(dataset.corners, 'sharp');
+  assert.match(appearanceHTML(), /name="corners" value="sharp"[^>]*checked/);
+
+  selectCorners('theme', ok => { saved = ok; });
+  assert.equal(saved, true);
+  assert.equal(stored.get(key), 'theme');
+  assert.equal(currentAppearance().corners, 'theme');
+  assert.equal(dataset.corners, undefined);
+  assert.match(appearanceHTML(), /name="corners" value="theme"[^>]*checked/);
+});
+
+test('when storage fails, the corner override still applies for the session and reports false', () => {
+  stored.clear();
+  delete dataset.corners;
+  initializeTheme();
+  throwOnSet = true;
+  try {
+    let saved = null;
+    selectCorners('rounded', ok => { saved = ok; });
+    assert.equal(saved, false);
+    assert.equal(currentAppearance().corners, 'rounded');
+    assert.equal(dataset.corners, 'rounded');
+  } finally {
+    throwOnSet = false;
+  }
+});
+
+test('cross-tab storage updates sync the corners preference', () => {
+  stored.clear();
+  delete dataset.corners;
+  initializeTheme();
+  stored.set(key, 'sharp');
+  listeners.get('storage')({ storageArea: globalThis.window.localStorage, key });
+  assert.equal(currentAppearance().corners, 'sharp');
+  assert.equal(dataset.corners, 'sharp');
+});

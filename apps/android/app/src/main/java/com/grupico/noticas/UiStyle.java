@@ -45,6 +45,7 @@ final class UiStyle {
     // Shared motion curves matching packages/board/src/motion.js and tokens-themes.css.
     static final Interpolator EASE = new PathInterpolator(.2f, .8f, .2f, 1f);
     static final Interpolator SHEET_EXIT = new PathInterpolator(.4f, 0f, 1f, 1f);
+    static final Interpolator EASE_MOVE = new PathInterpolator(.4f, 0f, .2f, 1f);
 
     static final class Fonts {
         final Typeface regular;
@@ -102,6 +103,18 @@ final class UiStyle {
     static GradientDrawable cardBox(Context ctx, ThemePalette p) {
         ThemePalette.Surface s = p.surfaceStyle;
         return surfaceBox(p.surface, s.surfaceGradientEnd, 0, 0, dp(ctx, s.radiusCardDp));
+    }
+
+    /** Grouped task card slice: rounds only the outer top/bottom edges of a contiguous task group. */
+    static GradientDrawable cardSliceBox(Context ctx, ThemePalette p, int fillColor, boolean roundTop, boolean roundBottom) {
+        float r = dp(ctx, p.surfaceStyle.radiusCardDp);
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.RECTANGLE);
+        d.setColor(fillColor);
+        float top = roundTop ? r : 0f;
+        float bot = roundBottom ? r : 0f;
+        d.setCornerRadii(new float[]{top, top, top, top, bot, bot, bot, bot});
+        return d;
     }
 
     static GradientDrawable controlBox(Context ctx, ThemePalette p, int fillColor, int strokeColor, float strokeDp) {
@@ -1332,21 +1345,26 @@ final class UiStyle {
             float w = getWidth();
             float h = getHeight();
             float halfStroke = 0.5f * density;
+            float r = palette.surfaceStyle.radiusControlDp * density;
             if (checked) {
                 trackFill.setColor(palette.primaryFill);
                 trackStroke.setColor(palette.primaryFill);
                 knobPaint.setColor(palette.primaryInk);
-                canvas.drawRect(0, 0, w, h, trackFill);
+                if (r > 0f) canvas.drawRoundRect(0, 0, w, h, r, r, trackFill);
+                else canvas.drawRect(0, 0, w, h, trackFill);
             } else {
                 trackStroke.setColor(palette.muted);
                 knobPaint.setColor(palette.muted);
-                canvas.drawRect(halfStroke, halfStroke, w - halfStroke, h - halfStroke, trackStroke);
+                if (r > 0f) canvas.drawRoundRect(halfStroke, halfStroke, w - halfStroke, h - halfStroke, r, r, trackStroke);
+                else canvas.drawRect(halfStroke, halfStroke, w - halfStroke, h - halfStroke, trackStroke);
             }
             float pad = 5f * density;
             float knob = 20f * density;
             float left = checked ? (w - pad - knob) : pad;
             float top = (h - knob) * 0.5f;
-            canvas.drawRect(left, top, left + knob, top + knob, knobPaint);
+            float kr = Math.max(0f, r - pad * 0.5f);
+            if (kr > 0f) canvas.drawRoundRect(left, top, left + knob, top + knob, kr, kr, knobPaint);
+            else canvas.drawRect(left, top, left + knob, top + knob, knobPaint);
         }
     }
 }

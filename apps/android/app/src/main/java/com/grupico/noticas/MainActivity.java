@@ -51,6 +51,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -314,7 +315,7 @@ public final class MainActivity extends Activity
         fabView.animate().cancel();
         fabView.setClickable(!typing);
         fabView.animate().alpha(typing ? 0f : 1f).translationY(typing ? UiStyle.dp(this, 8) : 0f)
-                .setDuration(150).setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f)).start();
+                .setDuration(150).setInterpolator(UiStyle.EASE).start();
     }
 
     private boolean categoryBarHiddenForTyping;
@@ -643,6 +644,63 @@ public final class MainActivity extends Activity
                 }
             });
         });
+    }
+
+    private static String taskSyncSignature(JSONObject t) {
+        JSONObject rem = t.optJSONObject("reminder");
+        return t.optString("title", "") + '\0' + t.optString("details", "") + '\0'
+                + t.optBoolean("done") + '\0' + t.optString("kind", "") + '\0'
+                + (rem != null ? rem.toString() : "");
+    }
+
+    /** Returns task/note IDs added or changed between two board snapshots for the remote sync cue. */
+    private static List<String> diffSyncedTaskIds(JSONObject before, JSONObject after) {
+        if (before == null || after == null) return Collections.emptyList();
+        Map<String, String> prev = new HashMap<>();
+        JSONArray beforeCats = before.optJSONArray("categories");
+        if (beforeCats != null) {
+            for (int c = 0; c < beforeCats.length(); c++) {
+                JSONObject cat = beforeCats.optJSONObject(c);
+                JSONArray lists = cat != null ? cat.optJSONArray("lists") : null;
+                if (lists == null) continue;
+                for (int l = 0; l < lists.length(); l++) {
+                    JSONObject list = lists.optJSONObject(l);
+                    JSONArray tasks = list != null ? list.optJSONArray("tasks") : null;
+                    if (tasks == null) continue;
+                    for (int i = 0; i < tasks.length(); i++) {
+                        JSONObject t = tasks.optJSONObject(i);
+                        if (t == null) continue;
+                        String id = t.optString("id", "");
+                        if (!id.isEmpty()) prev.put(id, taskSyncSignature(t));
+                    }
+                }
+            }
+        }
+        List<String> changed = new ArrayList<>();
+        JSONArray afterCats = after.optJSONArray("categories");
+        if (afterCats != null) {
+            for (int c = 0; c < afterCats.length(); c++) {
+                JSONObject cat = afterCats.optJSONObject(c);
+                JSONArray lists = cat != null ? cat.optJSONArray("lists") : null;
+                if (lists == null) continue;
+                for (int l = 0; l < lists.length(); l++) {
+                    JSONObject list = lists.optJSONObject(l);
+                    JSONArray tasks = list != null ? list.optJSONArray("tasks") : null;
+                    if (tasks == null) continue;
+                    for (int i = 0; i < tasks.length(); i++) {
+                        JSONObject t = tasks.optJSONObject(i);
+                        if (t == null) continue;
+                        String id = t.optString("id", "");
+                        if (id.isEmpty()) continue;
+                        String oldSig = prev.get(id);
+                        if (oldSig == null || !oldSig.equals(taskSyncSignature(t))) {
+                            changed.add(id);
+                        }
+                    }
+                }
+            }
+        }
+        return changed;
     }
 
     private void applyCoreResponse(JSONObject obj) {
@@ -4403,7 +4461,13 @@ public final class MainActivity extends Activity
                 if (canApplySync()) {
                     heldSync = null;
                     heldSyncStamp = -1;
+                    List<String> syncedIds = (board != null && obj != null && obj.optBoolean("ok")
+                            && !obj.optBoolean("unchanged", false) && obj.has("board"))
+                            ? diffSyncedTaskIds(board, obj.optJSONObject("board")) : Collections.emptyList();
                     applyCoreResponse(obj);
+                    if (!syncedIds.isEmpty() && boardAdapter != null) {
+                        boardAdapter.markSyncedChanges(syncedIds);
+                    }
                 } else {
                     holdSync(obj);
                 }

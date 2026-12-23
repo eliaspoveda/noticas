@@ -93,7 +93,8 @@ final class InviteBanner extends LinearLayout {
         this.p = palette;
         this.fonts = fonts;
         // .banner-raised: the panel colour and the panel's 2px accent ring.
-        setBackgroundColor(p.background);
+        setBackground(UiStyle.surfaceBox(p.background, 0, 0, 0, dp(p.surfaceStyle.radiusPanelDp)));
+        setElevation(dp(p.surfaceStyle.panelElevationDp));
         text.setTypeface(fonts.regular);
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         text.setTextColor(p.foreground);
@@ -225,8 +226,8 @@ final class InviteBanner extends LinearLayout {
         int border = (p.foreground & 0x00FFFFFF) | 0x66000000;
         int pressedFill = (p.foreground & 0x00FFFFFF) | 0x24000000;
         android.graphics.drawable.StateListDrawable bg = new android.graphics.drawable.StateListDrawable();
-        bg.addState(new int[]{android.R.attr.state_pressed}, UiStyle.sharpBox(pressedFill, border, dp(1)));
-        bg.addState(new int[]{}, UiStyle.sharpBox(0, border, dp(1)));
+        bg.addState(new int[]{android.R.attr.state_pressed}, UiStyle.controlBox(getContext(), p, pressedFill, border, 1f));
+        bg.addState(new int[]{}, UiStyle.controlBox(getContext(), p, 0, border, 1f));
         b.setBackground(bg);
         b.setClickable(true);
         b.setFocusable(true);
@@ -402,7 +403,7 @@ final class InviteBanner extends LinearLayout {
         setAlpha(0f);
         setTranslationY(-dp(12));
         animate().alpha(1f).translationY(0f).setDuration(ENTER_MS)
-                .setInterpolator(new PathInterpolator(0.2f, 0.8f, 0.2f, 1f)).start();
+                .setInterpolator(UiStyle.EASE).start();
         if (!offer) return;
         Sounds.play("shareInvite", ENTER_MS);
         if (pulse != null) pulse.cancel();
@@ -431,7 +432,7 @@ final class InviteBanner extends LinearLayout {
         if (pulse != null) pulse.cancel();
         pulseRing = pulseTint = 0;
         animate().alpha(0f).translationY(-dp(12)).setDuration(200)
-                .setInterpolator(new PathInterpolator(0.4f, 0f, 1f, 1f))
+                .setInterpolator(UiStyle.SHEET_EXIT)
                 .withEndAction(() -> {
                     setVisibility(GONE);
                     setAlpha(1f);

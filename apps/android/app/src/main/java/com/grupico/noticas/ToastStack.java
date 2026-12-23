@@ -28,7 +28,7 @@ final class ToastStack {
     private static final int LIMIT = 3;
     private static final long UNDO_MS = 6_000;
     private static final long TIMED_MS = 3_000;
-    private static final PathInterpolator EASE = new PathInterpolator(.2f, .8f, .2f, 1f);
+    private static final android.view.animation.Interpolator EASE = UiStyle.EASE;
 
     private final Context ctx;
     private final LinearLayout stack;
@@ -189,7 +189,10 @@ final class ToastStack {
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.HORIZONTAL);
         box.setGravity(Gravity.CENTER_VERTICAL);
-        box.setBackground(UiStyle.sharpBox(palette.surface, error ? palette.danger : palette.accent, UiStyle.dp(ctx, 2)));
+        ThemePalette.Surface s = palette.surfaceStyle;
+        box.setBackground(UiStyle.surfaceBox(palette.background, 0, error ? palette.danger : palette.accent,
+                s.panelBorderDp > 0f ? UiStyle.dp(ctx, s.panelBorderDp) : 0, UiStyle.dp(ctx, s.radiusPanelDp)));
+        box.setElevation(UiStyle.dp(ctx, s.panelElevationDp));
         int pad = UiStyle.dp(ctx, 8);
         box.setPadding(UiStyle.dp(ctx, 16), pad, pad, pad);
         Object max = stack.getTag();
@@ -226,8 +229,8 @@ final class ToastStack {
             int pressed = ColorUtils.setAlphaComponent(palette.accentText, Math.round(255 * .24f));
             int line = ColorUtils.setAlphaComponent(palette.accentText, Math.round(255 * .55f));
             android.graphics.drawable.StateListDrawable bg = new android.graphics.drawable.StateListDrawable();
-            bg.addState(new int[]{android.R.attr.state_pressed}, UiStyle.sharpBox(pressed, line, UiStyle.dp(ctx, 1)));
-            bg.addState(new int[]{}, UiStyle.sharpBox(fill, line, UiStyle.dp(ctx, 1)));
+            bg.addState(new int[]{android.R.attr.state_pressed}, UiStyle.controlBox(ctx, palette, pressed, line, 1f));
+            bg.addState(new int[]{}, UiStyle.controlBox(ctx, palette, fill, line, 1f));
             action.setBackground(bg);
             action.setMinHeight(UiStyle.dp(ctx, 40));
             action.setOnClickListener(v -> {

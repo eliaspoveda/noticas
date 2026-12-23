@@ -552,6 +552,28 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         mainHandler.postDelayed(() -> addedTasks.removeAll(ids), 1500);
     }
 
+    /** Tasks and notes added or edited by another device, highlighted as sync-motion.js does (.sync-change-cue). */
+    private final java.util.Set<String> syncedTasks = new java.util.HashSet<>();
+    private static final int SYNC_CUE_LIMIT = 24;
+    private static final long SYNC_CUE_HOLD_MS = 1400;
+    private static final long SYNC_CUE_FADE_MS = 700;
+
+    void markSyncedChanges(java.util.Collection<String> ids) {
+        if (ids == null || ids.isEmpty()) return;
+        int added = 0;
+        java.util.List<String> accepted = new ArrayList<>();
+        for (String id : ids) {
+            if (added >= SYNC_CUE_LIMIT) break;
+            if (id != null && !id.isEmpty() && !addedTasks.contains(id) && syncedTasks.add(id)) {
+                accepted.add(id);
+                added++;
+            }
+        }
+        if (accepted.isEmpty()) return;
+        for (SingleListAdapter page : pagesByList.values()) page.playSyncedIfShown();
+        mainHandler.postDelayed(() -> syncedTasks.removeAll(accepted), 1500);
+    }
+
     /** Scrolls a list to the newly added task (at the top for manual lists, or its sorted spot) so it is in view. */
     void scrollToAddedTask(String listId, String taskId) {
         SingleListAdapter page = pagesByList.get(listId);
@@ -673,12 +695,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
     private static final int ITEM_NOTE = 2;
     private static final android.view.animation.Interpolator COMPLETED_OPEN =
             new android.view.animation.PathInterpolator(.2f, 0f, 0f, 1f);
-    private static final android.view.animation.Interpolator EASE_MOVE =
-            new android.view.animation.PathInterpolator(.4f, 0f, .2f, 1f);
+    private static final android.view.animation.Interpolator EASE_MOVE = UiStyle.EASE_MOVE;
     private static final Object REVEAL_TAG = new Object();
     // motion.js ease (--ease), the CSS keywords ease, ease-out and ease-in, and TASK_LANDING_EASING.
-    private static final android.view.animation.Interpolator EASE =
-            new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f);
+    private static final android.view.animation.Interpolator EASE = UiStyle.EASE;
     private static final android.view.animation.Interpolator CSS_EASE =
             new android.view.animation.PathInterpolator(.25f, .1f, .25f, 1f);
     private static final android.view.animation.Interpolator CSS_EASE_OUT =
@@ -1484,6 +1504,63 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             }
         }
 
+        void playSyncedIfShown() {
+            for (String id : new ArrayList<>(syncedTasks)) {
+                View rowView = rowViews.get(id);
+                if (rowView != null && rowView.isAttachedToWindow()) {
+                    syncedTasks.remove(id);
+                    playSyncCue(rowView);
+                }
+            }
+        }
+
+        /** Matches web `.sync-change-cue`: 22% accent fill + 3dp start bar, held 1400ms then faded over 700ms. */
+        private void playSyncCue(View host) {
+            int accent = palette.accent;
+            int fillColor = androidx.core.graphics.ColorUtils.setAlphaComponent(accent, Math.round(255 * 0.22f));
+            int barPx = UiStyle.dp(host.getContext(), 3);
+            boolean rtl = host.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            android.graphics.drawable.Drawable cue = new android.graphics.drawable.Drawable() {
+                private final android.graphics.Paint paint = new android.graphics.Paint();
+                private int alpha = 255;
+
+                @Override public void draw(@NonNull android.graphics.Canvas canvas) {
+                    int w = host.getWidth();
+                    int h = host.getHeight();
+                    if (w <= 0 || h <= 0 || alpha <= 0) return;
+                    paint.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(
+                            fillColor, (android.graphics.Color.alpha(fillColor) * alpha) / 255));
+                    canvas.drawRect(0, 0, w, h, paint);
+                    paint.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(accent, alpha));
+                    if (rtl) canvas.drawRect(w - barPx, 0, w, h, paint);
+                    else canvas.drawRect(0, 0, barPx, h, paint);
+                }
+
+                @Override public void setAlpha(int a) { alpha = a; invalidateSelf(); }
+                @Override public void setColorFilter(android.graphics.ColorFilter cf) {}
+                @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+            };
+            cue.setBounds(0, 0, host.getWidth(), host.getHeight());
+            host.getOverlay().add(cue);
+            if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                host.postDelayed(() -> host.getOverlay().remove(cue), SYNC_CUE_HOLD_MS);
+                return;
+            }
+            android.animation.ValueAnimator fade = android.animation.ValueAnimator.ofInt(255, 0);
+            fade.setStartDelay(SYNC_CUE_HOLD_MS);
+            fade.setDuration(SYNC_CUE_FADE_MS);
+            fade.setInterpolator(CSS_EASE_OUT);
+            fade.addUpdateListener(a -> {
+                cue.setBounds(0, 0, host.getWidth(), host.getHeight());
+                cue.setAlpha((int) a.getAnimatedValue());
+            });
+            fade.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(android.animation.Animator a) { host.getOverlay().remove(cue); }
+                @Override public void onAnimationCancel(android.animation.Animator a) { host.getOverlay().remove(cue); }
+            });
+            fade.start();
+        }
+
         // task-saved-settle: the row holds 22% accent over the highlight for 45% of 1400ms, then eases back; the box
         // pops to 1.12 at 35% of 260ms after a 150ms wait for the sheet to be gone.
         private void playAdded(String id, View slice, TaskCheckboxView box) {
@@ -1683,7 +1760,12 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
         private void bindTaskRow(Context ctx, TaskRowHolder h, Row row) {
             LinearLayout slice = h.slice;
-            slice.setBackgroundColor(row.done ? palette.surfaceQuiet : palette.surface);
+            int sliceColor = row.done ? palette.surfaceQuiet : palette.surface;
+            if (palette.surfaceStyle.radiusCardDp > 0f && (row.firstInGroup || row.lastInGroup)) {
+                slice.setBackground(UiStyle.cardSliceBox(ctx, palette, sliceColor, row.firstInGroup, row.lastInGroup));
+            } else {
+                slice.setBackgroundColor(sliceColor);
+            }
             int padTop = UiStyle.dp(ctx, row.firstInGroup ? 10 : 2);
             int padBot = UiStyle.dp(ctx, row.lastInGroup ? 10 : 2);
             int padStart = UiStyle.dp(ctx, row.isSubtask ? 42 : 4);
@@ -1710,6 +1792,11 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 });
             } else {
                 resumeAdded(row.taskId, slice);
+                if (syncedTasks.contains(row.taskId)) {
+                    slice.post(() -> {
+                        if (syncedTasks.remove(row.taskId)) playSyncCue(slice);
+                    });
+                }
             }
             if (!row.isViewer) {
                 cb.setOnClickListener(v -> {
@@ -1812,6 +1899,11 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 });
             } else {
                 resumeAdded(row.taskId, card);
+                if (syncedTasks.contains(row.taskId)) {
+                    card.post(() -> {
+                        if (syncedTasks.remove(row.taskId)) playSyncCue(card);
+                    });
+                }
             }
 
             if (!row.title.isEmpty()) {

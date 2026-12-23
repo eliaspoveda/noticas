@@ -358,8 +358,11 @@ public final class MainActivity extends Activity
         inView = true;
         drainReminderActions();
         if (toasts != null) toasts.resume();
+        boolean fromBackground = returnedFromStop;
+        returnedFromStop = false;
         if (BuildConfig.AUTHENTICATED && signedIn) {
-            boolean stale = lastSyncCompletedAt == 0L
+            boolean stale = fromBackground
+                    || lastSyncCompletedAt == 0L
                     || android.os.SystemClock.elapsedRealtime() - lastSyncCompletedAt >= RESUME_SYNC_COOLDOWN_MS;
             if (hasPendingSync || stale) requestSync(false);
         }
@@ -398,6 +401,7 @@ public final class MainActivity extends Activity
     };
 
     private boolean started;
+    private boolean returnedFromStop;
     // Whether Noticas was out of view when the latest intent came: something shared from another app then goes back
     // to that app once it is saved or discarded (shareFinished's returnAfter).
     private boolean intentWhileAway;
@@ -422,6 +426,7 @@ public final class MainActivity extends Activity
     @Override
     protected void onStop() {
         started = false;
+        returnedFromStop = true;
         // Out of view, nothing is in the way of what a sync brought.
         if (heldSync != null) {
             JSONObject held = heldSync;
@@ -2850,7 +2855,13 @@ public final class MainActivity extends Activity
                     if (returnAfter) {
                         // Shared from another app: go back to it once the item is saved or discarded.
                         JSONObject l = added != null ? findListObj(added) : null;
-                        if (l != null) Toast.makeText(this, "Added to " + l.optString("name") + ".", Toast.LENGTH_SHORT).show();
+                        if (l != null) {
+                            if (hasSyncConflict()) {
+                                Toast.makeText(this, "Saved on this device. Open Noticas to review sync changes.", Toast.LENGTH_LONG).show();
+                            } else {
+                                Toast.makeText(this, "Added to " + l.optString("name") + ".", Toast.LENGTH_SHORT).show();
+                            }
+                        }
                         moveTaskToBack(true);
                     }
                 });
@@ -4485,7 +4496,7 @@ public final class MainActivity extends Activity
         requestSync(false);
     }
 
-    private static final long RESUME_SYNC_COOLDOWN_MS = 15_000L;
+    private static final long RESUME_SYNC_COOLDOWN_MS = 2_000L;
     private long lastSyncCompletedAt = 0L;
     private boolean syncDeferred;
     private boolean syncDeferredMayShowLine;

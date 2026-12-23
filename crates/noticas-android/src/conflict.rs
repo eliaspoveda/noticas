@@ -82,7 +82,7 @@ pub fn clear(dir: &Path, account_id: &str) {
 }
 
 fn task_count(c: &Category) -> usize {
-    c.lists.iter().map(|l| l.tasks.len()).sum()
+    c.lists.iter().filter(|l| l.shared_id.is_none()).map(|l| l.tasks.len()).sum()
 }
 
 fn plural(n: usize, one: &str, many: &str) -> String {
@@ -647,5 +647,19 @@ mod tests {
         current.version = read_back.workspace.version;
         assert!(differences(&read_back.workspace, &current).is_empty());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn count_skips_shared_list_tasks() {
+        let mut device = initial_state(Some("me"));
+        let mut shared = device.categories[0].lists[0].clone();
+        shared.id = "shared-list".into();
+        shared.shared_id = Some("s1".into());
+        device.categories[0].lists.push(shared);
+
+        let mut cloud = device.clone();
+        cloud.categories[0].lists.last_mut().unwrap().tasks.clear();
+
+        assert_eq!(count(&device), count(&cloud));
     }
 }

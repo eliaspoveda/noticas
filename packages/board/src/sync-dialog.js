@@ -1,13 +1,16 @@
-import { taskCount, serializeBackup, STORAGE_CONFLICT, workspaceDifferences, workspaceUpdatedAt } from './core.js';
+import { serializeBackup, STORAGE_CONFLICT, workspaceDifferences, workspaceUpdatedAt } from './core.js';
 import { copy as t, escapeHTML as e, phrases as p } from './text.js';
 import { button, compactDialogHTML } from './view.js';
 import { isAndroid } from './platform.js';
 
 export { workspaceDifferences };
 
-function count(workspace) {
+export function workspaceCount(workspace) {
   const categories = workspace.categories.length;
-  const tasks = workspace.categories.reduce((total, category) => total + taskCount(category), 0);
+  const tasks = workspace.categories.reduce(
+    (total, category) => total + category.lists.reduce((n, list) => n + (list.sharedId ? 0 : list.tasks.length), 0),
+    0,
+  );
   return `${categories} ${categories === 1 ? 'category' : 'categories'}, ${tasks} ${tasks === 1 ? 'task' : 'tasks'}`;
 }
 
@@ -29,12 +32,12 @@ function summaryStrip(workspace, cloudWorkspace, deviceUpdatedAt, cloudUpdatedAt
     <div class="sync-summary-side">
       <strong>This device</strong>
       ${devDate ? `<small class="sync-summary-date">${e(devDate)}</small>` : ''}
-      <small>${e(count(workspace))}</small>
+      <small>${e(workspaceCount(workspace))}</small>
     </div>
     <div class="sync-summary-side">
       <strong>Cloud</strong>
       ${cldDate ? `<small class="sync-summary-date">${e(cldDate)}</small>` : ''}
-      <small>${e(count(cloudWorkspace))}</small>
+      <small>${e(workspaceCount(cloudWorkspace))}</small>
     </div>
   </div>`;
 }

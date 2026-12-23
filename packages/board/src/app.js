@@ -213,7 +213,7 @@ const interactionPause = 450;
 let taskMotionUntil = -Infinity;
 // The first check after opening or returning to Noticas shows a progress line when the cloud is slow to answer.
 let showNextSyncCheck = false;
-const RESUME_SYNC_COOLDOWN_MS = 15_000;
+const RESUME_SYNC_COOLDOWN_MS = 2_000;
 let syncCheckDelay = null;
 let dialogReturn = null;
 let dialogDirty = () => false;

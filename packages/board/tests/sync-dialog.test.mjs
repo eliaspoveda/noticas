@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { workspaceDifferences } from '../src/sync-dialog.js';
+import { workspaceCount, workspaceDifferences } from '../src/sync-dialog.js';
 import { combineByChoice, workspaceUpdatedAt } from '../src/core.js';
 
 const task = (id, fields = {}) => ({ id, title: id, details: '', done: false, ...fields });
@@ -102,4 +102,26 @@ test('combineByChoice applies mixed per-item selections cleanly', () => {
   const titles = combined.categories[0].lists[0].tasks.map(t => t.title);
   assert.deepEqual(titles, ['Cloud title', 'Device only', 'Cloud only']);
   assert.equal(workspaceUpdatedAt(combined), 1_790_000_000_000);
+});
+
+test('workspaceCount skips shared list tasks so device and cloud counts match', () => {
+  const device = workspace([
+    {
+      id: 'c1', name: 'Personal', lists: [
+        { id: 'l1', name: 'Today', tasks: [task('a'), task('b')] },
+        { id: 'l2', name: 'Shared', sharedId: 's1', tasks: [task('s-a'), task('s-b'), task('s-c')] },
+      ],
+    },
+  ]);
+  const cloud = workspace([
+    {
+      id: 'c1', name: 'Personal', lists: [
+        { id: 'l1', name: 'Today', tasks: [task('a'), task('b')] },
+        { id: 'l2', name: 'Shared', sharedId: 's1', tasks: [] },
+      ],
+    },
+  ]);
+
+  assert.equal(workspaceCount(device), '1 category, 2 tasks');
+  assert.equal(workspaceCount(cloud), '1 category, 2 tasks');
 });

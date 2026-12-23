@@ -94,7 +94,7 @@ final class SearchScreen {
         final Runnable[] close = new Runnable[1];
 
         FrameLayout inputWrap = new FrameLayout(ctx);
-        inputWrap.setBackgroundColor(p.surface);
+        inputWrap.setBackground(UiStyle.controlBox(ctx, p, p.surface, 0, 0f));
         EditText queryInput = new EditText(ctx);
         queryInput.setHint("Search");
         queryInput.setHintTextColor(p.subtle);
@@ -172,7 +172,7 @@ final class SearchScreen {
             TextView allBtn = new TextView(ctx);
             allBtn.setText("All categories");
             allBtn.setTypeface(fonts.medium);
-            allBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            allBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             allBtn.setSingleLine(true);
             allBtn.setGravity(Gravity.CENTER);
             allBtn.setMinHeight(UiStyle.dp(ctx, 36));
@@ -193,7 +193,7 @@ final class SearchScreen {
             TextView catLabel = new TextView(ctx);
             catLabel.setText(currentCat.optString("name", ""));
             catLabel.setTypeface(fonts.medium);
-            catLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            catLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             catLabel.setSingleLine(true);
             catLabel.setEllipsize(TextUtils.TruncateAt.END);
             catBtn.addView(catLabel, new LinearLayout.LayoutParams(
@@ -201,23 +201,15 @@ final class SearchScreen {
 
             Runnable updateScopeUi = () -> {
                 boolean scoped = scopedToCategory[0];
-                android.graphics.drawable.GradientDrawable activeBg = new android.graphics.drawable.GradientDrawable();
-                activeBg.setColor(p.selection);
-                activeBg.setStroke(Math.max(1, UiStyle.dp(ctx, 1)), p.line);
-                android.graphics.drawable.GradientDrawable idleBg = new android.graphics.drawable.GradientDrawable();
-                idleBg.setColor(0x00000000);
-                idleBg.setStroke(Math.max(1, UiStyle.dp(ctx, 1)), p.selection);
-                allBtn.setBackground(scoped ? idleBg : activeBg);
+                int strokePx = Math.max(1, UiStyle.dp(ctx, 1));
+                float chipR = UiStyle.dp(ctx, p.surfaceStyle.radiusChipDp);
+                allBtn.setBackground(UiStyle.surfaceBox(
+                        scoped ? 0x00000000 : p.selection, 0, scoped ? p.selection : p.line, strokePx, chipR));
                 allBtn.setTextColor(scoped ? p.muted : p.foreground);
                 allBtn.setSelected(!scoped);
 
-                android.graphics.drawable.GradientDrawable activeCatBg = new android.graphics.drawable.GradientDrawable();
-                activeCatBg.setColor(p.selection);
-                activeCatBg.setStroke(Math.max(1, UiStyle.dp(ctx, 1)), p.line);
-                android.graphics.drawable.GradientDrawable idleCatBg = new android.graphics.drawable.GradientDrawable();
-                idleCatBg.setColor(0x00000000);
-                idleCatBg.setStroke(Math.max(1, UiStyle.dp(ctx, 1)), p.selection);
-                catBtn.setBackground(scoped ? activeCatBg : idleCatBg);
+                catBtn.setBackground(UiStyle.surfaceBox(
+                        scoped ? p.selection : 0x00000000, 0, scoped ? p.line : p.selection, strokePx, chipR));
                 catLabel.setTextColor(scoped ? p.foreground : p.muted);
                 catIcon.setTint(scoped ? p.foreground : p.muted);
                 catBtn.setSelected(scoped);

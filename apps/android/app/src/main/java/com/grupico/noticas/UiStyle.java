@@ -634,7 +634,7 @@ final class UiStyle {
         decor.animate()
                 .alpha(0f)
                 .translationY(shift)
-                .setDuration(240)
+                .setDuration(340)
                 .setInterpolator(CARD_PAGE_EASE)
                 .withEndAction(dismiss)
                 .start();

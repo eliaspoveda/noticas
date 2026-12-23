@@ -204,7 +204,7 @@ public final class ListTabBarView extends LinearLayout {
                 dot.setBackgroundColor(palette.danger);
                 FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 6));
                 dlp.gravity = Gravity.TOP | Gravity.START;
-                dlp.leftMargin = UiStyle.dp(ctx, 6);
+                dlp.setMarginStart(UiStyle.dp(ctx, 6));
                 dlp.topMargin = UiStyle.dp(ctx, 8);
                 tab.addView(dot, dlp);
             }

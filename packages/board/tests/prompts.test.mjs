@@ -64,39 +64,34 @@ async function withSoundDevice(storage, run) {
   try { await run(await import(`../src/sounds.js?device=${++freshSound}`)); } finally { delete globalThis.window; }
 }
 
-test('sound is off on a device that has not chosen, and the device is asked once', async () => {
+test('sound is off by default on a device that has not chosen', async () => {
   await withSoundDevice(memoryStorage(), sounds => {
     assert.equal(sounds.soundsEnabled(), false);
-    assert.equal(sounds.soundPromptDue(), true);
   });
 });
 
-test('turning sound on is kept and settles the question', async () => {
+test('turning sound on is kept across reloads', async () => {
   const device = memoryStorage();
   await withSoundDevice(device, sounds => {
     assert.equal(sounds.setSoundsEnabled(true), true);
     assert.equal(sounds.soundsEnabled(), true);
-    assert.equal(sounds.soundPromptDue(), false);
   });
   await withSoundDevice(device, sounds => {
     assert.equal(sounds.soundsEnabled(), true);
-    assert.equal(sounds.soundPromptDue(), false);
   });
 });
 
-test('keeping sound off is kept and settles the question', async () => {
+test('turning sound off is kept across reloads', async () => {
   const device = memoryStorage();
   await withSoundDevice(device, sounds => {
     sounds.setSoundsEnabled(false);
     assert.equal(sounds.soundsEnabled(), false);
-    assert.equal(sounds.soundPromptDue(), false);
   });
-  await withSoundDevice(device, sounds => assert.equal(sounds.soundPromptDue(), false));
+  await withSoundDevice(device, sounds => assert.equal(sounds.soundsEnabled(), false));
 });
 
-test('without storage the sound question is not asked, and a choice from Settings lasts the session', async () => {
+test('without storage, a sound choice from Settings lasts the session', async () => {
   await withSoundDevice(brokenStorage, sounds => {
-    assert.equal(sounds.soundPromptDue(), false);
     assert.equal(sounds.soundsEnabled(), false);
     assert.equal(sounds.setSoundsEnabled(true), false);
     assert.equal(sounds.soundsEnabled(), true);

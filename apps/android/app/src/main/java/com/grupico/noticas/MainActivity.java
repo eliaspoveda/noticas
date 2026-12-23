@@ -1540,7 +1540,7 @@ public final class MainActivity extends Activity
                             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                     if (ReminderFormatter.categoryHasOverdue(c, nowMs)) {
                         View dot = new View(this);
-                        dot.setBackgroundColor(palette.danger);
+                        dot.setBackground(UiStyle.overdueDot(this, palette));
                         FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(UiStyle.dp(this, 6), UiStyle.dp(this, 6));
                         dlp.gravity = Gravity.TOP | Gravity.START;
                         dlp.setMarginStart(UiStyle.dp(this, 4));
@@ -1776,18 +1776,6 @@ public final class MainActivity extends Activity
     }
 
 
-    // Whether to ask about sound: nothing has been chosen on this device yet (soundPromptDue in sounds.js).
-    private boolean soundPromptDue() {
-        return uiPrefs != null && !uiPrefs.contains("sounds_enabled");
-    }
-
-    // Either answer is kept, as the Settings switch keeps it; turned on, it plays the switch's click.
-    private void answerSoundPrompt(boolean on) {
-        setSoundsEnabled(on);
-        refreshNotices();
-        if (on) Sounds.play("switchOn");
-    }
-
     private void refreshNotices() {
         if (noticeBanner == null) return;
         // The sync notice comes first, as on the web's board (#board-notices: sync, recovery reminder, sound).
@@ -1837,11 +1825,6 @@ public final class MainActivity extends Activity
             });
         } else if (inviteBanner != null && inviteBanner.getVisibility() == View.VISIBLE) {
             hideNotice();
-        } else if (soundPromptDue()) {
-            bindNotice("sound", "sound", "Play sound effects?", "Short sounds as you add, complete and move tasks.",
-                    "You can change this anytime in Settings.",
-                    new String[]{"Turn on", "Keep off"},
-                    new Runnable[]{() -> answerSoundPrompt(true), () -> answerSoundPrompt(false)}, null);
         } else if (BuildConfig.ALLOW_APK_UPDATES && apkUpdateChecker != null
                 && apkUpdateChecker.shouldShowBanner(System.currentTimeMillis())) {
             ApkUpdateChecker.Release rel = apkUpdateChecker.available();
@@ -2453,8 +2436,7 @@ public final class MainActivity extends Activity
             finishCarry(true);
             return true;
         }
-        boolean tabDrag = listTabBar != null && listTabBar.isTabDragging();
-        if (!tabDrag && (boardAdapter == null || !boardAdapter.cancelDrag())) return false;
+        if (boardAdapter == null || !boardAdapter.cancelDrag()) return false;
         clearCarryHover();
         listTabBar.setDropTarget(null);
         long t = android.os.SystemClock.uptimeMillis();
@@ -2571,20 +2553,6 @@ public final class MainActivity extends Activity
                     .put("first", true);
             // A task lands at the top level of the list; a note has no parent to leave. Neither changes kind.
             if (!note) act.put("parentId", "");
-            dispatch(act);
-        } catch (JSONException ignored) {}
-    }
-
-    @Override
-    public void onMoveList(String listId, String afterListId) {
-        if (currentCategory == null) return;
-        try {
-            JSONObject act = new JSONObject()
-                    .put("type", "list.move")
-                    .put("id", listId)
-                    .put("categoryId", currentCategory.optString("id"));
-            if (afterListId == null) act.put("first", true);
-            else act.put("after", afterListId);
             dispatch(act);
         } catch (JSONException ignored) {}
     }
@@ -4624,7 +4592,6 @@ public final class MainActivity extends Activity
         if (android.os.SystemClock.uptimeMillis() - lastTouchAt < 450L) return false;
         if (boardAdapter != null && (boardAdapter.isRenaming() || boardAdapter.isListScrolling())) return false;
         if (getCurrentFocus() instanceof android.widget.EditText) return false;
-        if (listTabBar != null && listTabBar.isTabDragging()) return false;
         return boardRecycler == null || boardRecycler.getScrollState() == RecyclerView.SCROLL_STATE_IDLE;
     }
 

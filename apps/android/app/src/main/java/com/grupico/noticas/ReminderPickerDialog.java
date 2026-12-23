@@ -251,8 +251,82 @@ final class ReminderPickerDialog {
             monthHdr.addView(nextM, nmlp);
             root.addView(monthHdr);
 
-            // 7-column calendar grid
-            GridLayout grid = new GridLayout(ctx);
+            // 7-column calendar grid (swipe left/right to change month)
+            final int swipeSlop = android.view.ViewConfiguration.get(ctx).getScaledTouchSlop();
+            final int swipeMin = UiStyle.dp(ctx, 40);
+            GridLayout grid = new GridLayout(ctx) {
+                private float downX, downY;
+                private boolean swiping;
+
+                @Override
+                public boolean onInterceptTouchEvent(MotionEvent ev) {
+                    switch (ev.getActionMasked()) {
+                        case MotionEvent.ACTION_DOWN:
+                            downX = ev.getX();
+                            downY = ev.getY();
+                            swiping = false;
+                            break;
+                        case MotionEvent.ACTION_MOVE: {
+                            float dx = ev.getX() - downX;
+                            float dy = ev.getY() - downY;
+                            if (Math.abs(dx) > swipeSlop && Math.abs(dx) > Math.abs(dy) * 1.2f) {
+                                swiping = true;
+                                return true;
+                            }
+                            break;
+                        }
+                        case MotionEvent.ACTION_UP:
+                        case MotionEvent.ACTION_CANCEL:
+                            swiping = false;
+                            break;
+                    }
+                    return false;
+                }
+
+                @Override
+                public boolean onTouchEvent(MotionEvent ev) {
+                    switch (ev.getActionMasked()) {
+                        case MotionEvent.ACTION_DOWN:
+                            downX = ev.getX();
+                            downY = ev.getY();
+                            swiping = false;
+                            return true;
+                        case MotionEvent.ACTION_MOVE: {
+                            float dx = ev.getX() - downX;
+                            float dy = ev.getY() - downY;
+                            if (Math.abs(dx) > swipeSlop && Math.abs(dx) > Math.abs(dy) * 1.2f) {
+                                swiping = true;
+                            }
+                            return true;
+                        }
+                        case MotionEvent.ACTION_UP:
+                            if (swiping) {
+                                float dx = ev.getX() - downX;
+                                float dy = ev.getY() - downY;
+                                swiping = false;
+                                if (Math.abs(dx) >= swipeMin && Math.abs(dx) > Math.abs(dy) * 1.2f) {
+                                    boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
+                                    int step = (dx < 0 ? 1 : -1) * (rtl ? -1 : 1);
+                                    if (step > 0) {
+                                        if (haptics) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                                        shownMonth[0] = shownMonth[0].plusMonths(1);
+                                        showDateView[0].run();
+                                    } else if (shownMonth[0].isAfter(currentMonth)) {
+                                        if (haptics) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                                        shownMonth[0] = shownMonth[0].minusMonths(1);
+                                        showDateView[0].run();
+                                    }
+                                }
+                                return true;
+                            }
+                            break;
+                        case MotionEvent.ACTION_CANCEL:
+                            swiping = false;
+                            return true;
+                    }
+                    return super.onTouchEvent(ev);
+                }
+            };
             grid.setColumnCount(7);
             int[] dayOrder = weekStartsMonday
                     ? new int[]{1, 2, 3, 4, 5, 6, 7}

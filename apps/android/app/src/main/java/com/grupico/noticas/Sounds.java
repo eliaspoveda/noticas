@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Short interface sounds, synthesized as packages/board/src/sounds.js synthesizes them with the Web Audio API, so the
  * app ships no audio files and sounds as the WebView app did. Every recipe below mirrors one in sounds.js: keep the
- * two in step. Sound is off until the person turns it on; the board asks once (the "Play sound effects?" notice).
+ * two in step. Sound is off by default until the person turns it on in Settings.
  */
 final class Sounds {
     private static final int RATE = 48000;

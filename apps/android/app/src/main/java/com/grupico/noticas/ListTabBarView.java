@@ -32,8 +32,6 @@ public final class ListTabBarView extends LinearLayout {
         void onOpenListMenu(View anchor, String listId);
         void onAddList();
         void onReorderLists();
-        /** Moves a list among the category's lists: after afterListId, or first when it is null. */
-        void onMoveList(String listId, String afterListId);
     }
 
     private final float density;
@@ -44,10 +42,7 @@ public final class ListTabBarView extends LinearLayout {
 
     private final List<FrameLayout> tabViews = new ArrayList<>();
     private final List<TextView> tabLabels = new ArrayList<>();
-    private final List<View> tabMenuIcons = new ArrayList<>();
-    private final List<Float> tabMenuProgress = new ArrayList<>();
     private final List<String> tabIds = new ArrayList<>();
-    private android.animation.ValueAnimator menuIconAnimator;
     private ThemePalette palette;
     private UiStyle.Fonts fonts;
     private boolean hapticsEnabled = true;
@@ -107,7 +102,8 @@ public final class ListTabBarView extends LinearLayout {
         key.append(palette.foreground)
                 .append(',').append(palette.muted).append(',').append(palette.quietIcon)
                 .append(',').append(palette.accent).append(',')
-                .append(palette.danger).append(',').append(palette.hoverHighlight).append('|')
+                .append(palette.danger).append(',').append(palette.hoverHighlight)
+                .append(',').append(palette.surfaceStyle.radiusCheckDp).append('|')
                 .append(System.identityHashCode(fonts));
         for (int i = 0; lists != null && i < lists.length(); i++) {
             JSONObject list = lists.optJSONObject(i);
@@ -116,12 +112,12 @@ public final class ListTabBarView extends LinearLayout {
                     .append('\t').append(ReminderFormatter.listHasOverdue(list, nowMs));
         }
         String built = key.toString();
-        if (built.equals(builtKey) && !tabViews.isEmpty() && dropTargetId == null && !strip.dragging) {
+        if (built.equals(builtKey) && !tabViews.isEmpty() && dropTargetId == null) {
             int nextActive = Math.max(0, Math.min(selectedIndex, tabViews.size() - 1));
             // While the lists are moving, the tabs follow them (setScrollPosition).
             if (nextActive != activeIndex && !betweenLists) {
                 activeIndex = nextActive;
-                syncActiveTabStyles(true);
+                syncActiveTabStyles();
                 stripProgress = activeIndex;
                 strip.setIndicatorState(activeIndex, 0f, palette.accent);
                 glideTo(activeIndex, 250);
@@ -130,15 +126,9 @@ public final class ListTabBarView extends LinearLayout {
         }
         builtKey = built;
 
-        if (menuIconAnimator != null) {
-            menuIconAnimator.cancel();
-            menuIconAnimator = null;
-        }
         strip.removeAllViews();
         tabViews.clear();
         tabLabels.clear();
-        tabMenuIcons.clear();
-        tabMenuProgress.clear();
         tabIds.clear();
 
         int count = lists != null ? lists.length() : 0;
@@ -151,11 +141,8 @@ public final class ListTabBarView extends LinearLayout {
 
         Context ctx = getContext();
         int padH = UiStyle.dp(ctx, 16);
-        int iconW = UiStyle.dp(ctx, 16);
-        int iconMargin = UiStyle.dp(ctx, 2);
         int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
         int maxWholeTabW = Math.min(UiStyle.dp(ctx, 210), Math.round(screenW * 0.75f));
-        int maxLabelW = Math.max(UiStyle.dp(ctx, 48), maxWholeTabW - padH * 2 - iconW - iconMargin);
         int minTabW = UiStyle.dp(ctx, 48);
         int tabH = UiStyle.dp(ctx, 48);
 
@@ -174,39 +161,24 @@ public final class ListTabBarView extends LinearLayout {
             tab.setFocusable(true);
             tab.setBackground(UiStyle.pressedControl(ctx, palette));
 
-            LinearLayout row = new LinearLayout(ctx);
-            row.setOrientation(HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(padH, 0, padH, 0);
-
             TextView tv = new TextView(ctx);
             tv.setText(label);
             tv.setTypeface(fonts.bold);
             tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             tv.setSingleLine(true);
             tv.setEllipsize(TextUtils.TruncateAt.END);
-            tv.setMaxWidth(maxLabelW);
+            tv.setMaxWidth(maxWholeTabW);
+            tv.setPadding(padH, 0, padH, 0);
             tv.setGravity(Gravity.CENTER_VERTICAL);
             tv.setTextColor(idx == activeIndex ? palette.foreground : palette.muted);
             if (archivedList) tv.setAlpha(0.7f);
-            row.addView(tv, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-            boolean isActive = idx == activeIndex;
-            NoticasIcons.IconView menuIcon = new NoticasIcons.IconView(ctx, "dots-vertical", 16f, palette.quietIcon);
-            LayoutParams clp = new LayoutParams(isActive ? iconW : 0, iconW);
-            clp.leftMargin = isActive ? iconMargin : 0;
-            menuIcon.setAlpha(isActive ? 1f : 0f);
-            menuIcon.setScaleX(isActive ? 1f : 0.75f);
-            menuIcon.setScaleY(isActive ? 1f : 0.75f);
-            row.addView(menuIcon, clp);
-
-            tab.addView(row, new FrameLayout.LayoutParams(
+            tab.addView(tv, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT,
                     Gravity.CENTER_HORIZONTAL));
 
             if (overdue) {
                 View dot = new View(ctx);
-                dot.setBackgroundColor(palette.danger);
+                dot.setBackground(UiStyle.overdueDot(ctx, palette));
                 FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 6));
                 dlp.gravity = Gravity.TOP | Gravity.START;
                 dlp.setMarginStart(UiStyle.dp(ctx, 4));
@@ -219,12 +191,15 @@ public final class ListTabBarView extends LinearLayout {
                 if (idx == activeIndex) listener.onOpenListMenu(v, listId);
                 else listener.onSelectList(idx, listId);
             });
+            tab.setOnLongClickListener(v -> {
+                if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                listener.onReorderLists();
+                return true;
+            });
 
             strip.addView(tab, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, tabH));
             tabViews.add(tab);
             tabLabels.add(tv);
-            tabMenuIcons.add(menuIcon);
-            tabMenuProgress.add(isActive ? 1f : 0f);
             tabIds.add(listId);
         }
 
@@ -248,68 +223,17 @@ public final class ListTabBarView extends LinearLayout {
     /** The scrolling tabs alone, without the options button and the hairline, which stay put between categories. */
     View tabs() { return scrollView; }
 
-    private void applyMenuIconProgress(int i, float p) {
-        if (i < 0 || i >= tabMenuIcons.size()) return;
-        float clamped = Math.max(0f, Math.min(1f, p));
-        if (Math.abs(tabMenuProgress.get(i) - clamped) < 0.001f) return;
-        tabMenuProgress.set(i, clamped);
-        View icon = tabMenuIcons.get(i);
-        Context ctx = getContext();
-        int targetW = UiStyle.dp(ctx, 16);
-        int targetMargin = UiStyle.dp(ctx, 2);
-        LayoutParams lp = (LayoutParams) icon.getLayoutParams();
-        int nextW = Math.round(targetW * clamped);
-        int nextM = Math.round(targetMargin * clamped);
-        if (lp.width != nextW || lp.leftMargin != nextM) {
-            lp.width = nextW;
-            lp.leftMargin = nextM;
-            icon.setLayoutParams(lp);
-        }
-        icon.setAlpha(clamped);
-        float s = 0.75f + 0.25f * clamped;
-        icon.setScaleX(s);
-        icon.setScaleY(s);
-    }
-
-    private void syncActiveTabStyles(boolean animate) {
+    private void syncActiveTabStyles() {
         for (int i = 0; i < tabLabels.size(); i++) {
             tabLabels.get(i).setTextColor(i == activeIndex ? palette.foreground : palette.muted);
         }
-        if (menuIconAnimator != null) {
-            menuIconAnimator.cancel();
-            menuIconAnimator = null;
-        }
-        if (!animate) {
-            for (int i = 0; i < tabMenuIcons.size(); i++) {
-                applyMenuIconProgress(i, i == activeIndex ? 1f : 0f);
-            }
-            return;
-        }
-        final float[] starts = new float[tabMenuIcons.size()];
-        for (int i = 0; i < starts.length; i++) starts[i] = tabMenuProgress.get(i);
-        menuIconAnimator = android.animation.ValueAnimator.ofFloat(0f, 1f);
-        menuIconAnimator.setDuration(200);
-        menuIconAnimator.setInterpolator(UiStyle.EASE);
-        menuIconAnimator.addUpdateListener(a -> {
-            float f = (float) a.getAnimatedValue();
-            for (int i = 0; i < starts.length; i++) {
-                float target = i == activeIndex ? 1f : 0f;
-                applyMenuIconProgress(i, starts[i] + (target - starts[i]) * f);
-            }
-        });
-        menuIconAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(android.animation.Animator a) {
-                if (menuIconAnimator == a) menuIconAnimator = null;
-            }
-        });
-        menuIconAnimator.start();
     }
 
     /** Puts the indicator under the tab and the strip where it shows it, at once, as a new category opens. */
     void jumpTo(int index) {
         if (index < 0 || index >= tabViews.size()) return;
         activeIndex = index;
-        syncActiveTabStyles(false);
+        syncActiveTabStyles();
         strip.setIndicatorState(index, 0f, palette.accent);
         stopScrolling();
         betweenLists = false;
@@ -330,9 +254,6 @@ public final class ListTabBarView extends LinearLayout {
         });
     }
     private boolean jumpPending;
-
-    /** A list tab is lifted and following the finger. */
-    boolean isTabDragging() { return strip.dragging; }
 
     // ---- A task dragged over a list tab (task-drag.js listTabAt / .list-tab.task-drop-target) ----
     private String dropTargetId;
@@ -376,7 +297,7 @@ public final class ListTabBarView extends LinearLayout {
         int nearest = Math.max(0, Math.min(Math.round(clamped + offset), tabViews.size() - 1));
         if (nearest != activeIndex) {
             activeIndex = nearest;
-            syncActiveTabStyles(true);
+            syncActiveTabStyles();
         }
         strip.setIndicatorState(clamped, offset, palette.accent);
         betweenLists = offset > 0.001f;
@@ -442,135 +363,11 @@ public final class ListTabBarView extends LinearLayout {
             indicatorPaint.setStyle(Paint.Style.FILL);
         }
 
-        // drag.js list tabs: a tab held still for 350ms lifts and slides along the strip, the others making way in
-        // 190ms; let go where it is, a hold that never moved opens Reorder lists instead (onTabHold).
-        private final android.view.animation.Interpolator ease =
-                UiStyle.EASE;
-        private float downX, downY;
-        private int pressed = -1, dragTo = -1;
-        private boolean dragging, moved;
-        private Runnable hold;
-        private final float slop = android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
-
-        private int tabAt(float x, float y) {
-            for (int i = 0; i < tabViews.size(); i++) {
-                View t = tabViews.get(i);
-                if (x >= t.getLeft() && x < t.getRight() && y >= t.getTop() && y < t.getBottom()) return i;
-            }
-            return -1;
-        }
-
-        private void cancelHold() {
-            if (hold != null) removeCallbacks(hold);
-            hold = null;
-        }
-
-        private float shiftFor(int i, int from, int to, float w) {
-            if (i == from) return 0;
-            if (to > from && i > from && i <= to) return -w;
-            if (to < from && i < from && i >= to) return w;
-            return 0;
-        }
-
         @Override
         public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
-            switch (ev.getActionMasked()) {
-                case android.view.MotionEvent.ACTION_DOWN:
-                    if (stripGlide != null) stripGlide.cancel();
-                    cancelHold();
-                    dragging = false;
-                    moved = false;
-                    downX = ev.getX();
-                    downY = ev.getY();
-                    pressed = tabAt(ev.getX(), ev.getY());
-                    if (pressed >= 0) {
-                        hold = () -> {
-                            hold = null;
-                            // The tab under the finger stops being pressed; from here the strip has the touch.
-                            android.view.MotionEvent cancel = android.view.MotionEvent.obtain(ev);
-                            cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
-                            super.dispatchTouchEvent(cancel);
-                            cancel.recycle();
-                            dragging = true;
-                            dragTo = pressed;
-                            getParent().requestDisallowInterceptTouchEvent(true);
-                            View t = tabViews.get(pressed);
-                            if (hapticsEnabled) t.performHapticFeedback(UiStyle.haptic("pickup"));
-                            t.setElevation(0f);
-                            t.setBackground(UiStyle.controlBox(getContext(), palette, palette.surface, palette.accent, 2f));
-                            invalidate();
-                            t.animate().scaleX(1.06f).scaleY(1.06f).setDuration(160).setInterpolator(ease).start();
-                        };
-                        postDelayed(hold, 350);
-                    }
-                    break;
-                case android.view.MotionEvent.ACTION_MOVE: {
-                    if (!dragging) {
-                        if (Math.abs(ev.getX() - downX) > slop || Math.abs(ev.getY() - downY) > slop) cancelHold();
-                        break;
-                    }
-                    if (Math.abs(ev.getX() - downX) > slop) moved = true;
-                    View t = tabViews.get(pressed);
-                    float dx = ev.getX() - downX;
-                    t.setTranslationX(dx);
-                    float center = (t.getLeft() + t.getRight()) / 2f + dx;
-                    int to = pressed;
-                    for (int i = 0; i < tabViews.size(); i++) {
-                        if (i == pressed) continue;
-                        View o = tabViews.get(i);
-                        float oc = (o.getLeft() + o.getRight()) / 2f;
-                        if (i > pressed && center > oc) to = Math.max(to, i);
-                        if (i < pressed && center < oc) to = Math.min(to, i);
-                    }
-                    if (to != dragTo) {
-                        dragTo = to;
-                        if (hapticsEnabled) performHapticFeedback(UiStyle.haptic("slot"));
-                        for (int i = 0; i < tabViews.size(); i++) {
-                            if (i == pressed) continue;
-                            tabViews.get(i).animate().translationX(shiftFor(i, pressed, to, t.getWidth()))
-                                    .setDuration(190).setInterpolator(ease).start();
-                        }
-                    }
-                    return true;
-                }
-                case android.view.MotionEvent.ACTION_UP:
-                case android.view.MotionEvent.ACTION_CANCEL: {
-                    cancelHold();
-                    if (!dragging) break;
-                    dragging = false;
-                    final int from = pressed, to = dragTo;
-                    View t = tabViews.get(from);
-                    t.setElevation(0);
-                    boolean up = ev.getActionMasked() == android.view.MotionEvent.ACTION_UP;
-                    if (!moved || from == to || !up) {
-                        for (View o : tabViews) o.animate().translationX(0).setDuration(190).setInterpolator(ease).start();
-                        t.animate().scaleX(1f).scaleY(1f).translationX(0).setDuration(190).setInterpolator(ease)
-                                .withEndAction(() -> {
-                                    t.setBackground(null);
-                                    invalidate();
-                                }).start();
-                        if (!moved && up) listener.onReorderLists();
-                        return true;
-                    }
-                    float landing = to > from ? tabViews.get(to).getRight() - t.getRight()
-                            : tabViews.get(to).getLeft() - t.getLeft();
-                    if (hapticsEnabled) t.performHapticFeedback(HapticFeedbackConstants.GESTURE_END);
-                    String id = tabIds.get(from);
-                    // Its new neighbour on the left, counted without the moved tab.
-                    List<String> order = new ArrayList<>(tabIds);
-                    order.remove(from);
-                    order.add(to, id);
-                    String after = to > 0 ? order.get(to - 1) : null;
-                    t.animate().scaleX(1f).scaleY(1f).translationX(landing).setDuration(190).setInterpolator(ease)
-                            .withEndAction(() -> {
-                                t.setBackground(null);
-                                invalidate();
-                                listener.onMoveList(id, after);
-                            }).start();
-                    return true;
-                }
+            if (ev.getActionMasked() == android.view.MotionEvent.ACTION_DOWN && stripGlide != null) {
+                stripGlide.cancel();
             }
-            if (dragging) return true;
             return super.dispatchTouchEvent(ev);
         }
 
@@ -584,7 +381,7 @@ public final class ListTabBarView extends LinearLayout {
         @Override
         protected void dispatchDraw(Canvas canvas) {
             super.dispatchDraw(canvas);
-            if (tabViews.isEmpty() || dragging) return;
+            if (tabViews.isEmpty()) return;
             int idx = Math.max(0, Math.min(pos, tabViews.size() - 1));
             View cur = tabViews.get(idx);
             int inset = Math.round(16f * density);

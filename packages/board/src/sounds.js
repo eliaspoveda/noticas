@@ -1,8 +1,8 @@
 import { easeMove } from './motion.js';
 
 // Short interface sounds, synthesized with the Web Audio API so the app ships no audio files.
-// The choice is kept per device, like the week start: sound can suit a laptop and not a phone. Sound stays off until
-// the person turns it on, and a device with no choice yet asks once, with a notice on the board (soundPromptDue).
+// The choice is kept per device, like the week start: sound can suit a laptop and not a phone. Sound stays off by
+// default until the person turns it on in Settings.
 const key = 'noticas.sounds.v1';
 const volume = 0.35;
 // The Android app lowers this (window.noticasSoundLevel, from 0 to 1) when media volume is turned up past its
@@ -80,13 +80,6 @@ export function soundsEnabled() {
   let value = session;
   try { value = window.localStorage.getItem(key) ?? session; } catch { /* Use this session's choice. */ }
   return value === 'on';
-}
-
-/** Whether to ask about sound: nothing has been chosen on this device, and an answer could be kept. */
-export function soundPromptDue() {
-  if (session) return false;
-  try { return window.localStorage.getItem(key) === null; }
-  catch { return false; } // Without storage the answer couldn't be kept, so the question would come back every time.
 }
 
 /** Saves the choice and reports whether it was stored beyond this session. */

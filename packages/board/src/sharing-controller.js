@@ -14,7 +14,7 @@ import { button, compactDialogHTML } from './view.js';
  */
 export function createSharingController(deps) {
   const {
-    accountKeys, animateArrival, announce, app, backups, categoryManager, closeDialog, confirmChange, current, dialog, dispatch, images, narrow, noticesChanged, openAccountDetails, openBackupsPanel, openDialog, openSettingsSurface, refreshNotificationPrompt, refreshSoundPrompt, refreshWhatsNewNotice, renderApp, restoreWorkspace, scheduleCatchUp, selectCategory, shared, showActionError, showList, showMenu, showTrash, showingShareInvite, storage, toasts,
+    accountKeys, animateArrival, announce, app, backups, categoryManager, closeDialog, confirmChange, current, dialog, dispatch, images, narrow, noticesChanged, openAccountDetails, openBackupsPanel, openDialog, openSettingsSurface, refreshNotificationPrompt, refreshWhatsNewNotice, renderApp, restoreWorkspace, scheduleCatchUp, selectCategory, shared, showActionError, showList, showMenu, showTrash, showingShareInvite, storage, toasts,
     getBoardNavigation,
     getMenu,
     getShareInviteFocused,
@@ -342,7 +342,6 @@ function refreshShareInvite() {
   noticesChanged();
   if (banner.hidden === show) {
     banner.hidden = !show;
-    refreshSoundPrompt();
     refreshWhatsNewNotice();
     refreshNotificationPrompt();
   }

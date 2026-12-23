@@ -182,7 +182,7 @@ export function attachBoardNavigation(board, reducedMotion, canUseArrowKeys) {
 
 // onStep runs when a swipe lands on another list, a tapped tab's list comes into view (show with step), or carrying a
 // task across the board brings another list into view.
-export function attachListNavigation(board, strip, reducedMotion, onReorder, onSelect, onStep = () => {}) {
+export function attachListNavigation(board, strip, reducedMotion, onReorder, onSelect, onStep = () => {}, onHold = () => {}) {
   const tabs = [...strip.querySelectorAll('.list-tab')];
   const tabsById = new Map(tabs.map(tab => [tab.dataset.id, tab]));
   const tabShifts = new WeakMap();
@@ -489,7 +489,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   }
 
   // Measure tab indicator and strip scroll positions once before a swipe or glide so neither forces layout per frame.
-  // Keep aria-current on the starting tab until land() so .list-tab-menu width transitions don't shift tabs mid-swipe.
+  // Tab widths are invariant across active/inactive states, so switching aria-current at the midpoint never shifts layout.
   function measureTabTrack(order, positions) {
     const stripOffset = strip.scrollLeft;
     const viewportCenter = document.documentElement.clientWidth / 2;
@@ -502,9 +502,8 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
       const center = Math.max(0, Math.min(stripOffset + (rect.left + rect.right) / 2 - viewportCenter, maxStripScroll));
       return { tab, indicator, pos: positions[i], left, width, center };
     });
-    const anchor = items.find(item => item.tab === currentTab()) ?? items[0];
     return scroll => {
-      if (reducedMotion() || !anchor) return;
+      if (reducedMotion() || !items.length) return;
       let lo = 0;
       while (lo + 1 < items.length && items[lo + 1].pos <= scroll) lo++;
       const hi = Math.min(items.length - 1, lo + 1);
@@ -512,10 +511,12 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
       const b = items[hi];
       const span = b.pos - a.pos;
       const progress = span > 0 ? Math.max(0, Math.min(1, (scroll - a.pos) / span)) : 0;
+      const nearest = progress > 0.5 ? b : a;
+      markCurrent(nearest.tab);
       const left = mix(a.left, b.left, progress);
       const width = mix(a.width, b.width, progress);
       const center = mix(a.center, b.center, progress);
-      if (anchor.width > 0) transformIndicator(anchor.indicator, left - anchor.left, width / anchor.width);
+      if (nearest.width > 0) transformIndicator(nearest.indicator, left - nearest.left, width / nearest.width);
       if (strip.scrollLeft !== center) strip.scrollLeft = center;
     };
   }
@@ -635,8 +636,54 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   strip.addEventListener('touchmove', interrupt, { passive: true });
   for (const element of [board, strip]) element.addEventListener('wheel', interrupt, { passive: true });
 
-  // A long press on a touch screen picks a tab up to drag it, and one released without moving opens the
-  // reorder dialog (see the list tab drag). Keep the press from opening the browser's menu.
+  // A long press on a list tab opens list management mode (reorder lists). Keep the press from opening the browser's menu.
+  const HOLD_MS = 350;
+  const HOLD_SLOP = 8;
+  const holdEvents = new AbortController();
+  let hold = null;
+  let suppressTabClick = false;
+  function cancelHold() {
+    if (!hold) return;
+    clearTimeout(hold.timer);
+    hold = null;
+  }
+  strip.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || event.isPrimary === false || event.pointerType === 'pen') return;
+    const tab = event.target.closest('.list-tab');
+    if (!tab) return;
+    cancelHold();
+    suppressTabClick = false;
+    const pointerId = event.pointerId;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const timer = setTimeout(() => {
+      if (!hold || hold.pointerId !== pointerId) return;
+      hold = null;
+      suppressTabClick = true;
+      onHold();
+      onReorder(tab);
+    }, HOLD_MS);
+    hold = { pointerId, startX, startY, timer };
+  }, { passive: true, signal: holdEvents.signal });
+  window.addEventListener('pointermove', event => {
+    if (!hold || event.pointerId !== hold.pointerId) return;
+    if (Math.hypot(event.clientX - hold.startX, event.clientY - hold.startY) > HOLD_SLOP) cancelHold();
+  }, { passive: true, signal: holdEvents.signal });
+  window.addEventListener('pointerup', event => {
+    if (hold && event.pointerId === hold.pointerId) cancelHold();
+    if (suppressTabClick) queueMicrotask(() => { suppressTabClick = false; });
+  }, { passive: true, signal: holdEvents.signal });
+  window.addEventListener('pointercancel', event => {
+    if (hold && event.pointerId === hold.pointerId) cancelHold();
+    suppressTabClick = false;
+  }, { passive: true, signal: holdEvents.signal });
+  strip.addEventListener('scroll', cancelHold, { passive: true, signal: holdEvents.signal });
+  strip.addEventListener('click', event => {
+    if (!suppressTabClick) return;
+    suppressTabClick = false;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, { capture: true, signal: holdEvents.signal });
   strip.addEventListener('contextmenu', event => {
     if (event.pointerType === 'touch') event.preventDefault();
   });
@@ -645,6 +692,8 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     if (tab && event.shiftKey && event.key === ' ' && !event.repeat && onReorder(tab)) event.preventDefault();
   });
   function dispose() {
+    cancelHold();
+    holdEvents.abort();
     edgeObserver.disconnect();
     strip.removeEventListener('scroll', updateEdges);
     cancel();

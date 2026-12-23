@@ -177,7 +177,8 @@ final class CategoryBarView extends LinearLayout {
                 .append(palette.background).append(',').append(palette.selection).append(',')
                 .append(palette.foreground).append(',').append(palette.quietIcon).append(',')
                 .append(palette.danger).append(',').append(palette.hoverHighlight).append(',')
-                .append(palette.surfaceStyle.radiusControlDp);
+                .append(palette.surfaceStyle.radiusControlDp).append(',')
+                .append(palette.surfaceStyle.radiusCheckDp);
         for (int i = 0; i < visible.size(); i++) {
             JSONObject c = visible.get(i);
             visibleOverdue[i] = ReminderFormatter.categoryHasOverdue(c, nowMs);
@@ -256,7 +257,7 @@ final class CategoryBarView extends LinearLayout {
 
             if (overdue) {
                 View dot = new View(ctx);
-                dot.setBackgroundColor(palette.danger);
+                dot.setBackground(UiStyle.overdueDot(ctx, palette));
                 FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 6));
                 dlp.gravity = Gravity.TOP | Gravity.START;
                 dlp.setMarginStart(UiStyle.dp(ctx, 4));
@@ -308,7 +309,7 @@ final class CategoryBarView extends LinearLayout {
 
             if (hiddenOverdue) {
                 View dot = new View(ctx);
-                dot.setBackgroundColor(palette.danger);
+                dot.setBackground(UiStyle.overdueDot(ctx, palette));
                 FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 6));
                 dlp.gravity = Gravity.TOP | Gravity.START;
                 dlp.setMarginStart(UiStyle.dp(ctx, 12));

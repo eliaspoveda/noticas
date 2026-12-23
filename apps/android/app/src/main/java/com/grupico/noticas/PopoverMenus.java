@@ -534,7 +534,7 @@ final class PopoverMenus {
                         label, p.foreground, true, true, () -> onSelectCategory.accept(cid));
                 if (overdue) {
                     View dot = new View(ctx);
-                    dot.setBackgroundColor(p.danger);
+                    dot.setBackground(UiStyle.overdueDot(ctx, p));
                     LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 6));
                     dlp.rightMargin = UiStyle.dp(ctx, 6);
                     row.addView(dot, 0, dlp);

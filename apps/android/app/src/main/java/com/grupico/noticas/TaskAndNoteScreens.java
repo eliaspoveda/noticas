@@ -111,6 +111,17 @@ final class TaskAndNoteScreens {
     static final int DETAILS_LIMIT = 10_000;
     static final long EDIT_AUTOSAVE_DEBOUNCE_MS = 500L;
 
+    /**
+     * Whether a new task or note draft has enough valid content to be saved.
+     * Tasks need a non-empty title or at least one image; notes can also be saved with only a description.
+     */
+    static boolean canSaveNewItem(boolean isNote, String title, String details, int imageCount) {
+        boolean hasTitle = title != null && !title.trim().isEmpty();
+        boolean hasDetails = details != null && !details.trim().isEmpty();
+        // Either can be only an image; a task then goes by the name such a note does.
+        return hasTitle || imageCount > 0 || (isNote && hasDetails);
+    }
+
     // =========================================================================
     // 1. NEW TASK / NEW NOTE BOTTOM SHEET (`.task-sheet`, Section 2.1)
     // =========================================================================
@@ -141,7 +152,7 @@ final class TaskAndNoteScreens {
         final int[] preparing = {0};
         final String[] savedId = {null};
 
-        // A tap above the sheet or Back asks before a draft with anything in it goes, as the web sheet does.
+        // A tap above the sheet, swipe down, or Back saves a valid draft and closes an incomplete one, as on web.
         KeyboardBottomSheet kbs = new KeyboardBottomSheet(ctx, p);
         Dialog dialog = kbs.dialog;
         LinearLayout surface = kbs.surface;
@@ -276,10 +287,9 @@ final class TaskAndNoteScreens {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         Runnable syncSaveEnabled = () -> {
-            boolean hasTitle = !titleInput.getText().toString().trim().isEmpty();
-            boolean hasDetails = !detailsInput.getText().toString().trim().isEmpty();
-            // Either can be only an image; a task then goes by the name such a note does.
-            boolean valid = hasTitle || !stagedImages.isEmpty() || (noteDraft[0] && hasDetails);
+            String titleText = titleInput.getText().toString();
+            boolean hasTitle = !titleText.trim().isEmpty();
+            boolean valid = canSaveNewItem(noteDraft[0], titleText, detailsInput.getText().toString(), stagedImages.size());
             saveBtn.setEnabled(valid);
             saveBtn.setAlpha(valid ? 1f : 0.4f);
             if (hasTitle) {
@@ -444,21 +454,13 @@ final class TaskAndNoteScreens {
             return false;
         });
 
-        final Dialog[] discardPrompt = {null};
         Runnable requestClose = () -> {
-            if (discardPrompt[0] != null && discardPrompt[0].isShowing()) return;
-            boolean dirty = !titleInput.getText().toString().trim().isEmpty()
-                    || !detailsInput.getText().toString().trim().isEmpty()
-                    || !stagedImages.isEmpty() || preparing[0] > 0
-                    || draftReminder[0] != null;
-            if (!dirty) {
-                kbs.slideAway();
+            if (canSaveNewItem(noteDraft[0], titleInput.getText().toString(),
+                    detailsInput.getText().toString(), stagedImages.size())) {
+                doSave.run();
                 return;
             }
-            discardPrompt[0] = UiStyle.showDiscardDialog(ctx, p, fonts,
-                    noteDraft[0] ? "Discard current note?" : "Discard current task?",
-                    "Are you sure that you want to discard the current draft?",
-                    "Cancel", "Discard", kbs::slideAway);
+            kbs.slideAway();
         };
 
         if (prefill != null) {

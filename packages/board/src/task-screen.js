@@ -9,7 +9,6 @@ import { closeReminderPicker, showReminderPicker } from './reminder-picker.js';
 import { attachSubtaskDrag } from './drag.js';
 import { attachImageField, imageAddHTML, imageFieldHTML } from './image-views.js';
 import { attachSheetSwipe } from './sheet-swipe.js';
-import { confirmOver } from './dialogs.js';
 import { isOverdue } from './reminder-format.js';
 import {
   attachCheckboxTool, bindAutoResizeFallback, bindCtrlEnterSubmit, bindLiveLinks, button, checkboxToolHTML, iconButton, pageReminderHTML, placeHTML, reorderHandleHTML, resizeTaskInput,
@@ -97,7 +96,6 @@ export function showTaskScreen({
   const completion = dialog.querySelector('.task-screen-title input');
   const details = dialog.querySelector('[name="details"]');
   const picker = dialog.querySelector('#task-list-picker');
-  const discardConfirmation = () => /** @type {HTMLDialogElement | null} */ (dialog.querySelector(':scope > .discard-confirmation'));
   // Only a new task has a Save button: saved tasks keep their edits as they go and close with Back.
   const saveButton = dialog.querySelector('.fullscreen-primary-action');
   const titleError = dialog.querySelector('[data-title-error]');
@@ -407,29 +405,15 @@ export function showTaskScreen({
       picker.close();
       return false;
     }
-    const openConfirmation = discardConfirmation();
     if (isDraft && !draftSaved) {
       if (action === 'save' && !canSave()) {
         if (noteDraft) title.focus({ preventScroll: true });
         else showTitleError();
         return false;
       }
-      if (action !== 'discard') {
-        const fields = draftFields();
-        if (action === 'save') {
-          if (!create(list, fields)) return false;
-          edited = true;
-        } else if (fields.title || fields.details || fields.reminder || fields.images) {
-          if (openConfirmation?.open) openConfirmation.close();
-          else confirmOver(dialog, {
-            id: 'task-discard',
-            title: noteDraft ? t.discardNoteTitle : t.discardTaskTitle,
-            body: t.discardTaskBody,
-            confirmLabel: t.discardTask,
-            onConfirm: () => close('discard'),
-          });
-          return false;
-        }
+      if (action !== 'discard' && canSave()) {
+        if (!saveDraft()) return false;
+        action = 'save';
       }
     } else if (isDraft && action === 'save' && !canSave()) {
       if (noteDraft) title.focus({ preventScroll: true });
@@ -439,7 +423,6 @@ export function showTaskScreen({
     closing = true;
     updateUnloadGuard?.();
     if (picker.open) picker.close();
-    if (openConfirmation?.open) openConfirmation.close();
     const restored = restoreBoard(edited);
     let finished = false;
     const finish = () => {
@@ -472,9 +455,7 @@ export function showTaskScreen({
     return true;
   }
   const back = () => {
-    const openConfirmation = discardConfirmation();
-    if (openConfirmation?.open) openConfirmation.close();
-    else if (picker.open) picker.close();
+    if (picker.open) picker.close();
     else close();
   };
   // A new task's or note's sheet can be swiped down to close it, as Back would.
@@ -641,7 +622,7 @@ export function showTaskScreen({
     edited = true;
     renderReminder();
   };
-  return { back, close, isDraft, save: () => (isDraft && !draftSaved ? saveDraft() : commit()), showReminder };
+  return { back, close, isDraft, save: () => (closing ? true : isDraft && !draftSaved ? saveDraft() : commit()), showReminder };
 }
 
 // Where the line holding a text field's caret ends on screen, measured with a copy of the field's text up to the caret,

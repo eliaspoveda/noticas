@@ -696,3 +696,102 @@ test('reminder time picker shows the chosen day, disables past hours today, and 
     picker.close();
   } finally { dom.cleanup(); }
 });
+
+test('closing a new task or note sheet auto-saves valid drafts without a discard prompt and closes invalid drafts without saving', async () => {
+  const dom = createDomDouble();
+  try {
+    const { showTaskScreen } = await import('../src/task-screen.js');
+    const list = { id: 'home', name: 'Home', tasks: [] };
+
+    const openDraft = ({ note = false, allowCreate = true } = {}) => {
+      const created = [];
+      let closedWith = null;
+      const screen = showTaskScreen({
+        dialog: /** @type {any} */ (dom.dialog),
+        list,
+        task: { id: 'draft-close', title: '', details: '', done: false },
+        lists: [list],
+        note,
+        create(dest, fields) {
+          if (!allowCreate) return false;
+          created.push({ destId: dest.id, fields });
+          return true;
+        },
+        update: () => true,
+        move: () => true,
+        restoreBoard: () => null,
+        onClose: res => { closedWith = res; },
+        dismissOnBackdrop: () => {},
+        library: { url: async () => null },
+      });
+      return { screen, created, getClosed: () => closedWith };
+    };
+
+    // 1. Valid new task closed via backdrop click auto-saves without asking to discard.
+    {
+      const { created, getClosed } = openDraft({ note: false });
+      const title = dom.dialog.querySelector('[name="title"]');
+      const details = dom.dialog.querySelector('[name="details"]');
+      title.value = 'Pick up parcel';
+      details.value = 'Before 6pm';
+      title.emit('input');
+      dom.dialog.emit('click');
+      assert.equal(dom.dialog.querySelector('.discard-confirmation'), null);
+      assert.equal(dom.dialog.open, false);
+      assert.equal(created.length, 1);
+      assert.equal(created[0].fields.title, 'Pick up parcel');
+      assert.equal(created[0].fields.details, 'Before 6pm');
+      assert.equal(getClosed()?.action, 'save');
+    }
+
+    // 2. Valid new note (description only) closed via Escape auto-saves without asking to discard.
+    {
+      const { created, getClosed } = openDraft({ note: true });
+      const details = dom.dialog.querySelector('[name="details"]');
+      details.value = 'Remember gate code 4821';
+      details.emit('input');
+      dom.dialog.emit('cancel');
+      assert.equal(dom.dialog.querySelector('.discard-confirmation'), null);
+      assert.equal(dom.dialog.open, false);
+      assert.equal(created.length, 1);
+      assert.equal(created[0].fields.kind, 'note');
+      assert.equal(created[0].fields.details, 'Remember gate code 4821');
+      assert.equal(getClosed()?.action, 'save');
+    }
+
+    // 3. Invalid new task (description only, no title/image) closes without saving and without discard prompt.
+    {
+      const { screen, created, getClosed } = openDraft({ note: false });
+      const details = dom.dialog.querySelector('[name="details"]');
+      details.value = 'Orphan description';
+      details.emit('input');
+      screen.back();
+      assert.equal(dom.dialog.querySelector('.discard-confirmation'), null);
+      assert.equal(dom.dialog.open, false);
+      assert.equal(created.length, 0);
+      assert.equal(getClosed()?.action, undefined);
+    }
+
+    // 4. Empty new note closes without saving and without discard prompt.
+    {
+      const { screen, created, getClosed } = openDraft({ note: true });
+      screen.back();
+      assert.equal(dom.dialog.querySelector('.discard-confirmation'), null);
+      assert.equal(dom.dialog.open, false);
+      assert.equal(created.length, 0);
+      assert.equal(getClosed()?.action, undefined);
+    }
+
+    // 5. If create() refuses (e.g. list full), the sheet stays open so nothing is silently lost.
+    {
+      const { screen, created } = openDraft({ note: false, allowCreate: false });
+      const title = dom.dialog.querySelector('[name="title"]');
+      title.value = 'Over limit';
+      title.emit('input');
+      assert.equal(screen.close(), false);
+      assert.equal(dom.dialog.open, true);
+      assert.equal(created.length, 0);
+      screen.close('discard');
+    }
+  } finally { dom.cleanup(); }
+});

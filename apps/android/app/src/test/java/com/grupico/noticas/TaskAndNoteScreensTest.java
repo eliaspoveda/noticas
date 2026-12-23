@@ -173,4 +173,19 @@ public final class TaskAndNoteScreensTest {
         assertEquals("3 images", TaskAndNoteScreens.newTaskTitle("", java.util.Arrays.asList(receipt, dotted, camera)));
         assertEquals("Screenshot_2026-12-21", TaskAndNoteScreens.imageTitleFromFile("Screenshot_2026-12-21.png"));
     }
+
+    @Test
+    public void canSaveNewItemDistinguishesValidTasksAndNotes() {
+        // Tasks require a non-empty title or at least one image.
+        assertFalse(TaskAndNoteScreens.canSaveNewItem(false, "", "", 0));
+        assertFalse(TaskAndNoteScreens.canSaveNewItem(false, "   ", "Details only", 0));
+        assertTrue(TaskAndNoteScreens.canSaveNewItem(false, "Buy bread", "", 0));
+        assertTrue(TaskAndNoteScreens.canSaveNewItem(false, "", "", 1));
+
+        // Notes can be saved with a title, a description, or an image.
+        assertFalse(TaskAndNoteScreens.canSaveNewItem(true, "", "  \n ", 0));
+        assertTrue(TaskAndNoteScreens.canSaveNewItem(true, "Note title", "", 0));
+        assertTrue(TaskAndNoteScreens.canSaveNewItem(true, "", "Note body", 0));
+        assertTrue(TaskAndNoteScreens.canSaveNewItem(true, "", "", 1));
+    }
 }

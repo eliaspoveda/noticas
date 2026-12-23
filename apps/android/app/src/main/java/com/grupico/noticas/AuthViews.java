@@ -177,7 +177,7 @@ final class AuthViews {
         createBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         createBtn.setAllCaps(false);
         createBtn.setTextColor(palette.primaryInk);
-        createBtn.setBackground(UiStyle.sharpBox(palette.primaryFill, palette.primaryFill, UiStyle.dp(ctx, 1)));
+        createBtn.setBackground(UiStyle.controlBox(ctx, palette, palette.primaryFill, palette.primaryFill, 1f));
         createBtn.setStateListAnimator(null);
         createBtn.setElevation(0f);
         createBtn.setOnClickListener(v -> onCreateAccount.run());
@@ -192,7 +192,7 @@ final class AuthViews {
         signInBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         signInBtn.setAllCaps(false);
         signInBtn.setTextColor(palette.foreground);
-        signInBtn.setBackground(UiStyle.sharpBox(0x00000000, palette.fieldLine, UiStyle.dp(ctx, 1)));
+        signInBtn.setBackground(UiStyle.controlBox(ctx, palette, 0x00000000, palette.fieldLine, 1f));
         signInBtn.setStateListAnimator(null);
         signInBtn.setElevation(0f);
         signInBtn.setOnClickListener(v -> onSignIn.run());
@@ -457,7 +457,7 @@ final class AuthViews {
             et.setInputType(inputType);
             et.setTypeface(fonts.regular);
             et.setPadding(dp(12), dp(10), dp(12), dp(10));
-            et.setBackground(UiStyle.sharpBox(0, p.fieldLine, dp(1)));
+            et.setBackground(UiStyle.controlBox(ctx, p, 0, p.fieldLine, 1f));
             et.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_YES);
             // Typing clears the field's mark as wrong.
             UiStyle.clearInvalidOnEdit(et, p);
@@ -593,7 +593,7 @@ final class AuthViews {
             b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
             b.setTextColor(p.primaryInk);
             b.setGravity(Gravity.CENTER);
-            b.setBackground(UiStyle.sharpBox(p.primaryFill, p.primaryFill, dp(1)));
+            b.setBackground(UiStyle.controlBox(ctx, p, p.primaryFill, p.primaryFill, 1f));
             b.setClickable(true);
             b.setFocusable(true);
             b.setAccessibilityDelegate(BUTTON_ROLE);
@@ -1074,7 +1074,7 @@ final class AuthViews {
                         if (!r.optBoolean("ok")) { setAlert(r.optString("error")); return; }
                         signIn(email, r.optString("notice"));
                     }));
-            submit[0].setBackground(UiStyle.sharpBox(p.danger, p.danger, 0));
+            submit[0].setBackground(UiStyle.controlBox(ctx, p, p.danger, p.danger, 0f));
             submit[0].setTextColor(p.background);
             actions("Back to sign in", leave, null);
             finish();

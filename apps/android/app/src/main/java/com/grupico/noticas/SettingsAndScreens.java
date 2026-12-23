@@ -619,7 +619,7 @@ final class SettingsAndScreens {
                 c.drawRect(d + 7 * d, top + 8 * d, d + 7 * d + barW * 0.7f, top + 11 * d, fill);
             }
         };
-        v.setBackground(UiStyle.sharpBox(0, shown.line, UiStyle.dp(ctx, 1)));
+        v.setBackground(UiStyle.controlBox(ctx, shown, 0, shown.line, 1f));
         return v;
     }
 
@@ -716,7 +716,7 @@ final class SettingsAndScreens {
 
     // A choice in Settings (.theme-option): 1px --line frame, the picked one framed in --accent on --accent-tint-strong.
     static void styleOption(Context ctx, ThemePalette p, View v, boolean selected) {
-        v.setBackground(UiStyle.sharpBox(selected ? p.accentTintStrong : 0, selected ? p.accent : p.line, UiStyle.dp(ctx, 1)));
+        v.setBackground(UiStyle.controlBox(ctx, p, selected ? p.accentTintStrong : 0, selected ? p.accent : p.line, 1f));
     }
 
     // A section's title on a settings page (.settings-page h3 on touch screens): 17px, weight 700, the page's text
@@ -1017,17 +1017,37 @@ final class SettingsAndScreens {
             float h = getHeight();
             if (w <= 0 || h <= 0) return;
             float d = getResources().getDisplayMetrics().density;
+            ThemePalette.Surface sf = tp.surfaceStyle;
+            float outerR = Math.min(sf.radiusControlDp * d, h * 0.25f);
+            float cardR = Math.min(sf.radiusCardDp * d * 0.5f, (h - 12 * d) * 0.25f);
+            float checkR = Math.min(sf.radiusCheckDp * d * 0.5f, 3.5f * d);
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(tp.background);
-            canvas.drawRect(0, 0, w, h, paint);
+            if (sf.paperGradientEnd != 0) {
+                paint.setShader(new android.graphics.LinearGradient(
+                        0, 0, 0, h, tp.background, sf.paperGradientEnd, android.graphics.Shader.TileMode.CLAMP));
+            } else {
+                paint.setShader(null);
+                paint.setColor(tp.background);
+            }
+            if (outerR > 0f) canvas.drawRoundRect(0, 0, w, h, outerR, outerR, paint);
+            else canvas.drawRect(0, 0, w, h, paint);
             // The list: 6px in, a 1px --panel-line frame on --surface, 6px padding, rows 7px tall 6px apart.
             float l = 6 * d, t = 6 * d, r = w - 6 * d, b = h - 6 * d;
-            paint.setColor(tp.surface);
-            canvas.drawRect(l, t, r, b, paint);
+            if (sf.surfaceGradientEnd != 0) {
+                paint.setShader(new android.graphics.LinearGradient(
+                        0, t, 0, b, tp.surface, sf.surfaceGradientEnd, android.graphics.Shader.TileMode.CLAMP));
+            } else {
+                paint.setShader(null);
+                paint.setColor(tp.surface);
+            }
+            if (cardR > 0f) canvas.drawRoundRect(l, t, r, b, cardR, cardR, paint);
+            else canvas.drawRect(l, t, r, b, paint);
+            paint.setShader(null);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(d);
             paint.setColor(tp.selection);
-            canvas.drawRect(l + d / 2, t + d / 2, r - d / 2, b - d / 2, paint);
+            if (cardR > 0f) canvas.drawRoundRect(l + d / 2, t + d / 2, r - d / 2, b - d / 2, cardR, cardR, paint);
+            else canvas.drawRect(l + d / 2, t + d / 2, r - d / 2, b - d / 2, paint);
             float x = l + 7 * d;
             float rowW = (r - 7 * d) - x;
             float[] shares = {0.45f, 0.55f, 0.38f};
@@ -1042,7 +1062,8 @@ final class SettingsAndScreens {
                 } else {
                     paint.setColor(tp.foreground);
                     paint.setStyle(Paint.Style.STROKE);
-                    canvas.drawRect(x + d / 2, y + d / 2, x + 7 * d - d / 2, y + 7 * d - d / 2, paint);
+                    if (checkR > 0f) canvas.drawRoundRect(x + d / 2, y + d / 2, x + 7 * d - d / 2, y + 7 * d - d / 2, checkR, checkR, paint);
+                    else canvas.drawRect(x + d / 2, y + d / 2, x + 7 * d - d / 2, y + 7 * d - d / 2, paint);
                     paint.setStyle(Paint.Style.FILL);
                 }
                 canvas.drawRect(x + 11 * d, y + 2 * d, x + 11 * d + rowW * shares[i], y + 5 * d, paint);

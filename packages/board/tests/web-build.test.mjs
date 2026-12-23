@@ -35,7 +35,14 @@ test('offline web build bundles and minifies JS, CSS, and HTML into optimal chun
     assert.doesNotMatch(policy, /unsafe-eval/);
 
     const css = await readFile(join(out, 'src/styles.css'), 'utf8');
-    assert.ok(css.includes('./jetbrains-mono-latin-wght-normal.woff2'), 'preserves relative font URLs');
+    assert.match(css, /url\(["']?\.\/jetbrains-mono-latin-wght-normal\.woff2["']?\)/, 'rewrites relative font URLs to ./ in bundled styles.css');
+    assert.doesNotMatch(css, /url\(["']?\.\.\//, 'bundled styles.css does not contain parent-relative URLs');
+    const fontUrls = [...css.matchAll(/url\(([^)]+\.woff2["']?)\)/g)].map(m => m[1].replace(/^["']|["']$/g, ''));
+    assert.ok(fontUrls.length >= 6, `expected bundled font URLs, got ${fontUrls.length}`);
+    for (const url of fontUrls) {
+      assert.ok(url.startsWith('./'), `font URL is sibling-relative: ${url}`);
+      assert.ok(srcFiles.includes(url.slice(2)), `font asset exists in src/: ${url}`);
+    }
     assert.ok(!css.includes('/* Omarchy'), 'strips CSS comments');
 
     const appJs = await readFile(join(out, 'src/app.js'), 'utf8');
@@ -85,6 +92,10 @@ test('hosted web build emits release chunks, CSP headers, service worker, static
     const authPreloads = [...index.matchAll(new RegExp(`href="/releases/${version}/src/([\\w.-]+\\.js)"`, 'g'))].map(m => m[1]);
     const authBundle = (await Promise.all(authPreloads.map(file => readFile(join(releaseSrc, file), 'utf8')))).join('\n');
     assert.ok(authBundle.includes('noticas.topbar.v1') && authBundle.includes('dataset.topbar="hidden"'), 'hosted entry applies saved topbar preference on startup');
+
+    const releaseCss = await readFile(join(releaseSrc, 'styles.css'), 'utf8');
+    assert.match(releaseCss, /url\(["']?\.\/jetbrains-mono-latin-wght-normal\.woff2["']?\)/, 'hosted styles.css resolves sibling font URLs');
+    assert.doesNotMatch(releaseCss, /url\(["']?\.\.\//, 'hosted styles.css has no parent-relative URLs');
 
     const headers = await readFile(join(out, '_headers'), 'utf8');
     assert.ok(headers.includes(`Content-Security-Policy: ${contentSecurityPolicy(index)}`));

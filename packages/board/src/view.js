@@ -147,7 +147,7 @@ function listNavigationHTML(lists) {
     const { id, name } = list;
     const archived = isArchivedList(list);
     return `<button type="button" class="list-tab${archived ? ' list-tab-archived' : ''}" data-action="list.select" data-id="${id}"
-      aria-controls="board-list-${id}"${lists.length > 1 ? ' aria-keyshortcuts="Shift+Space"' : ''}><span class="list-tab-name">${e(listTabLabel(name))}</span>${archived ? `<span class="sr-only">, ${t.searchArchived}</span>` : ''}<span class="list-tab-menu" aria-hidden="true">${icon('dots')}</span><span class="list-tab-indicator" aria-hidden="true"></span></button>`;
+      aria-controls="board-list-${id}"${lists.length > 1 ? ' aria-keyshortcuts="Shift+Space"' : ''}><span class="list-tab-name">${e(listTabLabel(name))}</span>${archived ? `<span class="sr-only">, ${t.searchArchived}</span>` : ''}<span class="list-tab-indicator" aria-hidden="true"></span></button>`;
   }).join('');
   return `<nav class="list-navigation" aria-label="Lists">
     <div class="list-tabs">${tabs}${iconButton('list.add', t.addList, 'plus')}</div>
@@ -648,11 +648,6 @@ export function categoryPanelHTML(cat, expandedCompleted, loading = '', emptyHin
           <span id="recovery-reminder-text">${t.recoveryReminder}</span>
           ${button('recoveryReminder.create', t.recoveryReminderAction, null, 'banner-action', 'aria-haspopup="dialog" aria-describedby="recovery-reminder-text"')}
           ${iconButton('recoveryReminder.dismiss', t.dismissRecoveryReminder, 'close', 'aria-describedby="recovery-reminder-text"')}
-        </div>
-        <div id="sound-prompt" class="banner banner-question banner-wide" role="note" hidden>
-          <span id="sound-prompt-text"><strong>${icon('sound')}${t.soundPromptTitle}</strong> ${t.soundPrompt} <span class="banner-line">${t.soundPromptLater}</span></span>
-          ${button('soundPrompt.on', t.soundPromptOn, null, 'banner-action', 'aria-describedby="sound-prompt-text"')}
-          ${button('soundPrompt.off', t.soundPromptOff, null, 'banner-action', 'aria-describedby="sound-prompt-text"')}
         </div>
         <div id="whats-new-notice" class="banner" role="note" hidden>
           <span id="whats-new-notice-text">${t.whatsNewNotice}</span>

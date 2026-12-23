@@ -165,6 +165,11 @@ final class UiStyle {
                 strokeDp > 0f ? dp(ctx, strokeDp) : 0, dp(ctx, p.surfaceStyle.radiusControlDp));
     }
 
+    /** Overdue reminder dot: sharp square when corners are sharp, rounded when corners are rounded. */
+    static GradientDrawable overdueDot(Context ctx, ThemePalette p) {
+        return surfaceBox(p.danger, 0, 0, 0, dp(ctx, p.surfaceStyle.radiusCheckDp));
+    }
+
     /** Progressive window blur for floating panels/dialogs on API 31+; silent no-op on Omarchy themes and API < 31. */
     static void applyWindowBlur(Window w, Context ctx, ThemePalette p) {
         if (w == null || p.surfaceStyle.blurRadiusDp <= 0f || Build.VERSION.SDK_INT < 31) return;

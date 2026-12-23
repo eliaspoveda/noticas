@@ -25,7 +25,7 @@ function banner(id, { hidden = true, mode } = {}) {
   };
 }
 
-const CORNER = ['storage-warning', 'sync-notice', 'sound-prompt', 'whats-new-notice'];
+const CORNER = ['storage-warning', 'sync-notice', 'recovery-reminder', 'whats-new-notice'];
 const TOP = ['share-invite'];
 
 function board() {
@@ -90,13 +90,13 @@ test('the same banner with a different message slides in again in place, and one
   assert.equal(view.render(['sync-notice'], 'update')['sync-notice'].entering(), true);
 });
 
-test('the sound question slides in once, stays still through redraws, and slides out once answered', () => {
+test('a corner notice slides in once, stays still through redraws, and slides out once dismissed', () => {
   const view = board();
-  assert.equal(view.render(['sound-prompt'])['sound-prompt'].entering(), true);
-  for (let redraw = 0; redraw < 3; redraw++) assert.equal(view.render(['sound-prompt'])['sound-prompt'].entering(), false);
+  assert.equal(view.render(['recovery-reminder'])['recovery-reminder'].entering(), true);
+  for (let redraw = 0; redraw < 3; redraw++) assert.equal(view.render(['recovery-reminder'])['recovery-reminder'].entering(), false);
   // The notice that waited behind it slides in as it slides out.
   assert.equal(view.render(['whats-new-notice'])['whats-new-notice'].entering(), true);
-  assert.deepEqual(view.left, [{ id: 'sound-prompt', live: true, mode: undefined }]);
+  assert.deepEqual(view.left, [{ id: 'recovery-reminder', live: true, mode: undefined }]);
 });
 
 test('the invite at the top and the notices in the corner come and go on their own', () => {

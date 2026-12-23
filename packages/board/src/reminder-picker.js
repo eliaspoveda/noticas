@@ -143,6 +143,7 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
   const dateView = dialog.querySelector('[data-view="date"]');
   const repeatView = dialog.querySelector('[data-view="repeat"]');
   const monthTitle = dialog.querySelector(`#${ids}-month`);
+  const calendar = dialog.querySelector('.reminder-calendar');
   const days = dialog.querySelector('tbody');
   const timeView = dialog.querySelector('[data-view="time"]');
   const timeTitle = dialog.querySelector(`#${ids}-time`);
@@ -514,6 +515,16 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     onClose?.();
   }
 
+  function stepMonth(step) {
+    const [year, monthNumber] = partsOf(`${month}-01`);
+    const next = new Date(year, monthNumber - 1 + step, 1);
+    const nextMonth = localDate(next).slice(0, 7);
+    if (nextMonth < todayDate().slice(0, 7)) return false;
+    month = nextMonth;
+    renderCalendar();
+    return true;
+  }
+
   dialog.addEventListener('click', event => {
     const control = event.target.closest('[data-reminder]');
     if (!control) {
@@ -523,15 +534,9 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
       return;
     }
     switch (control.dataset.reminder) {
-      case 'month': {
-        const [year, monthNumber] = partsOf(`${month}-01`);
-        const next = new Date(year, monthNumber - 1 + Number(control.dataset.step), 1);
-        const nextMonth = localDate(next).slice(0, 7);
-        if (nextMonth < todayDate().slice(0, 7)) break;
-        month = nextMonth;
-        renderCalendar();
+      case 'month':
+        stepMonth(Number(control.dataset.step));
         break;
-      }
       case 'day':
         if (control.dataset.date < todayDate()) break;
         draft.date = focusDate = control.dataset.date;
@@ -593,6 +598,47 @@ export function showReminderPicker({ trigger, title, reminder, save, hint = '', 
     renderCalendar();
     days.querySelector(`[data-date="${next}"]`)?.focus();
   }, { signal });
+
+  // Swipe left/right on the calendar with touch to step between months.
+  let calendarSwipe = null;
+  let suppressCalendarClick = false;
+  calendar.addEventListener('pointerdown', event => {
+    if (event.pointerType !== 'touch' || event.isPrimary === false) return;
+    suppressCalendarClick = false;
+    calendarSwipe = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, swiped: false };
+  }, { signal });
+  window.addEventListener('pointermove', event => {
+    if (!calendarSwipe || event.pointerId !== calendarSwipe.pointerId) return;
+    const dx = event.clientX - calendarSwipe.startX;
+    const dy = event.clientY - calendarSwipe.startY;
+    if (!calendarSwipe.swiped && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) calendarSwipe.swiped = true;
+  }, { signal });
+  window.addEventListener('pointerup', event => {
+    if (!calendarSwipe || event.pointerId !== calendarSwipe.pointerId) return;
+    const swipe = calendarSwipe;
+    calendarSwipe = null;
+    const dx = event.clientX - swipe.startX;
+    const dy = event.clientY - swipe.startY;
+    if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      suppressCalendarClick = true;
+      queueMicrotask(() => { suppressCalendarClick = false; });
+      const rtl = getComputedStyle(dialog).direction === 'rtl';
+      const step = (dx < 0 ? 1 : -1) * (rtl ? -1 : 1);
+      if (stepMonth(step)) tick();
+    } else if (swipe.swiped) {
+      suppressCalendarClick = true;
+      queueMicrotask(() => { suppressCalendarClick = false; });
+    }
+  }, { signal });
+  window.addEventListener('pointercancel', event => {
+    if (calendarSwipe && event.pointerId === calendarSwipe.pointerId) calendarSwipe = null;
+  }, { signal });
+  calendar.addEventListener('click', event => {
+    if (!suppressCalendarClick) return;
+    suppressCalendarClick = false;
+    event.preventDefault();
+    event.stopPropagation();
+  }, { capture: true, signal });
 
   // On the dial, the hand follows the pointer and the number it points at when the pointer lifts is the one chosen.
   let dialPointer = null;

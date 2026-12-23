@@ -1025,7 +1025,7 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
 /* A new task draft replaces the hint. */
 .task-list:not(:empty)+.list-empty-hint { display:none }
 .drop-placeholder { visibility:hidden }
-:is(.list,.list-tab).drop-placeholder.list-gap-closed { display:none }
+.list.drop-placeholder.list-gap-closed { display:none }
 .drag-ghost:not(.task-drag-ghost) { max-height:calc(100dvh - 50px) }
 .drag-ghost {
   --drag-shadow-transition:box-shadow var(--duration-fast) var(--ease);
@@ -1063,13 +1063,13 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
   .task-drag-ghost,.list-drag-ghost,.category-tab.drag-ghost,.category-drag-ghost { --drag-shadow-color:transparent }
   :is(.task-drag-ghost,.list-drag-ghost) { --drag-lift-scale:1 }
 }
-/* A dragged task, note, list tab, sidebar category or dialog row has the same accent stroke as a dragged list instead
+/* A dragged task, note, sidebar category or dialog row has the same accent stroke as a dragged list instead
    of a shadow, just inside its edge, and it fades as it lands. */
-.drag-ghost:is(.task-drag-ghost,.list-tab,.category-tab,.category-drag-ghost) {
+.drag-ghost:is(.task-drag-ghost,.category-tab,.category-drag-ghost) {
   --drag-shadow-transition:outline-color var(--duration-fast) var(--ease);
   box-shadow:none; outline:2px solid var(--accent); outline-offset:-2px
 }
-.drag-ghost:is(.task-drag-ghost,.list-tab,.category-tab,.category-drag-ghost).drag-ghost-settling { outline-color:transparent }
+.drag-ghost:is(.task-drag-ghost,.category-tab,.category-drag-ghost).drag-ghost-settling { outline-color:transparent }
 @property --list-preview-progress {
   syntax:"<number>";
   inherits:false;
@@ -1517,7 +1517,7 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 .reminder-month { display:flex; align-items:center; gap:var(--space-1); padding-inline:var(--space-2) 0; margin-block-end:var(--space-2) }
 .reminder-month h2 { flex:1 }
 .reminder-month .icon-button { width:var(--control-md); height:var(--control-md); border-radius:var(--radius-control) }
-.reminder-calendar { width:100%; border-collapse:collapse; table-layout:fixed }
+.reminder-calendar { width:100%; border-collapse:collapse; table-layout:fixed; touch-action:pan-y }
 .reminder-calendar th { height:36px; color:var(--ink); font-size:var(--text-sm); font-weight:500 }
 .reminder-calendar td { padding:var(--space-0-5) 0; text-align:center }
 .reminder-calendar button {

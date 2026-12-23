@@ -607,3 +607,21 @@ test('createCategoryFade fades outgoing copies out, fades incoming elements in, 
     globalThis.getComputedStyle = previousGetComputedStyle;
   }
 });
+
+test('overdue dot follows rounded corners, list kebab shows on list hover, list tabs omit kebab, and sound prompt is gone', () => {
+  const chromeCss = readFileSync(new URL('../src/styles/chrome.css', import.meta.url), 'utf8');
+  const dialogsCss = readFileSync(new URL('../src/styles/dialogs.css', import.meta.url), 'utf8');
+  const viewJs = readFileSync(new URL('../src/view.js', import.meta.url), 'utf8');
+  const androidTabs = readFileSync(new URL('../../../apps/android/app/src/main/java/com/grupico/noticas/ListTabBarView.java', import.meta.url), 'utf8');
+  const androidMain = readFileSync(new URL('../../../apps/android/app/src/main/java/com/grupico/noticas/MainActivity.java', import.meta.url), 'utf8');
+
+  assert.match(chromeCss, /\.overdue-dot\s*\{[^}]*border-radius:var\(--radius-check\)/);
+  assert.match(chromeCss, /\.list:hover>\.list-head>\[data-action="list\.menu"\]/);
+  assert.doesNotMatch(chromeCss, /\.list-tab-menu/);
+  assert.doesNotMatch(viewJs, /list-tab-menu/);
+  assert.doesNotMatch(viewJs, /id="sound-prompt"/);
+  assert.match(dialogsCss, /\.reminder-calendar\s*\{[^}]*touch-action:pan-y/);
+  assert.doesNotMatch(androidTabs, /dots-vertical/);
+  assert.doesNotMatch(androidTabs, /onMoveList/);
+  assert.doesNotMatch(androidMain, /soundPromptDue/);
+});

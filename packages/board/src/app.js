@@ -43,10 +43,10 @@ import { attachSidebarResize, syncSidebarResize } from './sidebar-resize.js';
 import { createCategoryDialogPosition, syncCategoryManagerActions } from './category-dialog-position.js';
 import { attachTooltips } from './tooltips.js';
 import { focusQuietly, keyboardFocus } from './focus.js';
-import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachListTabDrag, attachTabDrag, prepareListFlight } from './drag.js';
+import { animateListReturn, attachCategoryDrag, attachListDrag, attachListReorderDrag, attachTabDrag, prepareListFlight } from './drag.js';
 import { blinkCategory } from './category-carry.js';
 import { attachTaskDrag } from './task-drag.js';
-import { CLEARED_LENGTH, CLEARED_PAUSE, SHARE_INVITE_DELAY_MS, playSound, primeSounds, setSoundsEnabled, soundPromptDue } from './sounds.js';
+import { CLEARED_LENGTH, CLEARED_PAUSE, SHARE_INVITE_DELAY_MS, playSound, primeSounds, setSoundsEnabled } from './sounds.js';
 import {
   animateTaskRows, captureListTabs, listFadeDuration,
   listSlideTiming, reduce, slideListTabs, taskDeleteAfterPage, taskDeleteFade, taskDeleteGap, taskDeleteSlide, taskMoveTiming,
@@ -980,7 +980,6 @@ function refreshStatus() {
   refreshRecoveryReminder();
   // The invite banner is drawn hidden with the rest of the board, so it is brought back with the other notices.
   if (sharingReady) refreshShareInvite();
-  refreshSoundPrompt();
   refreshWhatsNewNotice();
   refreshNotificationPrompt();
   // Tasks added or moved in place don't rerender other lists, so once the first task exists their first-task hints
@@ -1002,34 +1001,12 @@ function hideRecoveryReminder() {
   const focused = app.querySelector('#recovery-reminder')?.contains(document.activeElement);
   showingRecoveryReminder = false;
   refreshRecoveryReminder();
-  refreshSoundPrompt();
+  refreshWhatsNewNotice();
   refreshNotificationPrompt();
   if (focused) app.querySelector('#board')?.focus({ preventScroll: true });
 }
 let sharingReady = false;
 const showingShareInvite = () => sharingReady && hasShareInvite() && !showingRecoveryReminder;
-// Sound is off until it is turned on, so a device with no choice yet asks, once. It waits for the recovery code
-// reminder to be checked, so it doesn't show for a moment and then give way to it. Without an account there is none.
-let recoveryReminderChecked = !sync;
-const showingSoundPrompt = () => recoveryReminderChecked && !showingRecoveryReminder && !showingShareInvite() && soundPromptDue();
-function refreshSoundPrompt() {
-  noticesChanged();
-  const prompt = app.querySelector('#sound-prompt');
-  const show = showingSoundPrompt();
-  if (prompt && prompt.hidden === show) prompt.hidden = !show;
-}
-// Either answer is kept, as the Settings switch keeps it, and the notices that waited behind the question come next.
-function answerSoundPrompt(on) {
-  const focused = app.querySelector('#sound-prompt')?.contains(document.activeElement);
-  setSoundsEnabled(on);
-  refreshSoundPrompt();
-  refreshWhatsNewNotice();
-  refreshNotificationPrompt();
-  if (focused) app.querySelector('#board')?.focus({ preventScroll: true });
-  announce(on ? t.soundPromptOnDone : t.soundPromptOffDone);
-  // Turned on, it plays the Settings switch's click, so the person hears what they chose.
-  if (on) playSound('switchOn');
-}
 // Paused sync offers a Reload button once the newer release it waits for is stored.
 onRelease(refreshStatus);
 // Otherwise a newer release opens by itself while this window is out of view, at most once a day, and only with
@@ -1044,7 +1021,7 @@ onRelease(quietReload);
 onAndroidUpdate(refreshStatus);
 // After an update, the changelog's entries this device hasn't shown yet, offered after any newer release.
 let freshChanges = unseenChanges();
-const showingWhatsNewNotice = () => freshChanges.length > 0 && !showingRecoveryReminder && !showingShareInvite() && !showingSoundPrompt();
+const showingWhatsNewNotice = () => freshChanges.length > 0 && !showingRecoveryReminder && !showingShareInvite();
 function refreshWhatsNewNotice() {
   noticesChanged();
   const notice = app.querySelector('#whats-new-notice');
@@ -1086,7 +1063,7 @@ function refreshNotificationPrompt() {
   noticesChanged();
   if (!sync) return;
   const prompt = app.querySelector('#notification-prompt');
-  const show = !android && !showingRecoveryReminder && !showingShareInvite() && !showingSoundPrompt() && !showingWhatsNewNotice() && notificationPromptDue({ state, owner: account.id });
+  const show = !android && !showingRecoveryReminder && !showingShareInvite() && !showingWhatsNewNotice() && notificationPromptDue({ state, owner: account.id });
   if (prompt && prompt.hidden === show) prompt.hidden = !show;
 }
 function hideNotificationPrompt() {
@@ -1659,7 +1636,7 @@ function dropListFromCategory(carried, index) {
   const element = id => app.querySelector(`#board > [data-list="${CSS.escape(id)}"]`);
   const primary = element(carried.listId);
   const others = ids.filter(id => id !== carried.listId);
-  return primary ? { element: primary, batch: others.map(element), tab: listTab(carried.listId), batchTabs: others.map(id => listTab(id)) } : null;
+  return primary ? { element: primary, batch: others.map(element) } : null;
 }
 
 function locateTask(taskId) {
@@ -2468,31 +2445,10 @@ function attachBoardDrags(board, tabs, listTabs, keepNavigation) {
     taskDrag,
     categoryDrag,
   ];
-  let listTabDrag;
-  if (listTabs) drags.push(listTabDrag = attachListTabDrag({
-    ...options, strip: listTabs,
-    // On phones a list tab goes to another category over the category icons, as a list does over the tabs.
-    categoryStrip: document.querySelector('.category-bar'), onCategoryDrop: moveListToCategory,
-    onCategoryOpen: carryListToCategory, onCarriedDrop: dropListFromCategory, onTabHold: openListReorder,
-    onDrop(id, index) {
-      const list = document.getElementById(`board-list-${id}`);
-      const lists = [...board.querySelectorAll(':scope > .list')];
-      if (lists.indexOf(list) === index) return true;
-      if (!moveList(id, index)) return false;
-      const activeId = listTabs.querySelector('[aria-current]')?.dataset.id;
-      const body = list.querySelector('.list-body');
-      const scrollTop = body.scrollTop;
-      const remaining = lists.filter(peer => peer !== list);
-      board.insertBefore(list, remaining[index] ?? board.lastElementChild);
-      body.scrollTop = scrollTop;
-      if (activeId) showList(activeId, { reveal: false });
-      return true;
-    },
-  }));
   return {
     cancel() { for (const drag of drags) drag.cancel(); },
     resumeTask: carried => taskDrag.resume(carried),
-    resumeList: carried => listTabDrag?.resume(carried) || listDrag.resume(carried),
+    resumeList: carried => listDrag.resume(carried),
     isDragging: () => drags.some(drag => drag.isDragging()),
     isTracking: () => drags.some(drag => drag.isTracking()),
   };
@@ -2754,7 +2710,7 @@ function renderApp(focus = null, { addingList = false, switchingCategory = false
   const listTabs = document.querySelector('.list-tabs');
   if (!partialLists) {
     listNavigation = listTabs ? attachListNavigation(board, listTabs, () => reduce.matches, openListReorder,
-      id => rememberList(cat.id, id), () => pulse('step')) : null;
+      id => rememberList(cat.id, id), () => pulse('step'), () => pulse('pickup')) : null;
     dragController = attachBoardDrags(board, tabs, listTabs, keepNavigation);
   }
   if (listTabs) {
@@ -4176,10 +4132,6 @@ function settings(returnAction, { outgoing = null, fromManager = false, beside =
   dialog.querySelector('#sounds-toggle').onchange = ({ target }) => {
     const saved = setSoundsEnabled(target.checked);
     dialog.querySelector('.sounds-status').textContent = saved ? '' : t.soundsSaveFailed;
-    // A choice made here answers the board's sound question too.
-    refreshSoundPrompt();
-      refreshWhatsNewNotice();
-    refreshNotificationPrompt();
     announce(target.checked ? t.soundsOn : t.soundsOff);
     // Turned on, its switch clicks; turned off, it stays silent, since quiet is what was asked for.
     if (target.checked) playSound('switchOn');
@@ -6076,8 +6028,6 @@ document.addEventListener('click', event => {
       hideNotificationPrompt();
       askForNotifications();
       break;
-    case 'soundPrompt.on': answerSoundPrompt(true); break;
-    case 'soundPrompt.off': answerSoundPrompt(false); break;
     case 'release.reload': reloadForRelease(); break;
     case 'whatsNew.open': showWhatsNew(target); break;
     case 'whatsNew.dismiss':
@@ -6424,7 +6374,7 @@ const {
   requestClearSharedImages,
   sharedListsChanged, sharedMoveNotice, ownedSharedLists, collectSharedImages, takeSharedLists, sharedListNotice, showClashReview, showReplaced, recoveryCopies, showRecoveryCopiesPage, ownLists, checkShareInvites, acceptShareInvite, refreshShareInvite, showShareAnswer, answerShareInvite, blockShareInviteSender, openBlockedPeoplePage, startSharing, showShareCategory, confirmLeaveCategory, showCategoryDeleted, showShare, confirmLeaveList, confirmDeleteSharedCategory,
 } = createSharingController({
-  accountKeys, animateArrival, announce, app, backups, categoryManager, closeDialog, confirmChange, current, dialog, dispatch, images, narrow, noticesChanged, openAccountDetails, openBackupsPanel, openDialog, openSettingsSurface, refreshNotificationPrompt, refreshSoundPrompt, refreshWhatsNewNotice, renderApp, restoreWorkspace, scheduleCatchUp, selectCategory, shared, showActionError, showList, showMenu, showTrash, showingShareInvite, storage, toasts,
+  accountKeys, animateArrival, announce, app, backups, categoryManager, closeDialog, confirmChange, current, dialog, dispatch, images, narrow, noticesChanged, openAccountDetails, openBackupsPanel, openDialog, openSettingsSurface, refreshNotificationPrompt, refreshWhatsNewNotice, renderApp, restoreWorkspace, scheduleCatchUp, selectCategory, shared, showActionError, showList, showMenu, showTrash, showingShareInvite, storage, toasts,
   getBoardNavigation: () => boardNavigation,
   getMenu: () => menu,
   getShareInviteFocused: () => shareInviteFocused,
@@ -6581,10 +6531,8 @@ if (sync) {
   }
   void checkRecoveryReminder({ client: account.client, owner: account.id }).then(due => {
     showingRecoveryReminder = due;
-    recoveryReminderChecked = true;
     refreshRecoveryReminder();
-    refreshSoundPrompt();
-      refreshWhatsNewNotice();
+    refreshWhatsNewNotice();
     refreshNotificationPrompt();
   });
 }

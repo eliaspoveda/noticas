@@ -14,10 +14,6 @@ export function attachTabDrag({ tabs, ...options }) {
   return attachReorderDrag({ ...options, board: tabs }, 'tab');
 }
 
-export function attachListTabDrag({ strip, ...options }) {
-  return attachReorderDrag({ ...options, board: strip }, 'list-tab');
-}
-
 export function attachCategoryDrag({ list, dialog, ...options }) {
   return attachReorderDrag({ ...options, board: list, ghostHost: dialog }, 'category');
 }
@@ -105,13 +101,11 @@ function attachReorderDrag({
   // Lists only: other selected lists travel with the dragged one. getBatch(id) names them, onCategoryDrop
   // receives them, and onBatchDrop(id) puts them beside it after a drop on the board.
   getBatch = () => [], onBatchDrop = () => {},
-  // Lists and list tabs: categoryStrip holds the category tabs (or, on phones, the category icons). Releasing
-  // over one calls onCategoryDrop; holding over one calls onCategoryOpen(categoryId, carried), which opens it and
-  // hands the drag to that board's resume(carried). There onCarriedDrop(carried, index) moves the lists in and
-  // returns their new elements, { element, batch, tab, batchTabs }, for the floating cards to land on.
+  // Lists: categoryStrip holds the category tabs. Releasing over one calls onCategoryDrop; holding over one calls
+  // onCategoryOpen(categoryId, carried), which opens it and hands the drag to that board's resume(carried). There
+  // onCarriedDrop(carried, index) moves the lists in and returns their new elements, { element, batch }, for the
+  // floating cards to land on.
   onCategoryOpen = null, onCarriedDrop = () => null,
-  // List tabs on a touch screen: a long press that never moves calls onTabHold(tab) instead of dragging.
-  onTabHold = () => {},
   // Subtasks: the element that scrolls while one is held near its top or bottom edge.
   scroller: itemScroller = board,
 }, type) {
@@ -119,7 +113,6 @@ function attachReorderDrag({
   let settlePrevious = null;
   const shifts = new WeakMap();
   const tabs = type === 'tab';
-  const listTabs = type === 'list-tab';
   const lists = type === 'list';
   const category = type === 'category';
   const managedList = type === 'managed-list';
@@ -128,10 +121,10 @@ function attachReorderDrag({
   // The order runs down the page for the dialogs' rows and the sidebar's category tabs, and across for lists.
   const column = vertical || tabs;
   // A list lands with a heavier sound than the click of a task or category tab, as a bigger thing set down.
-  const dropSound = lists || listTabs || managedList ? 'listDrop' : 'drop';
-  const idKey = managedList ? 'managedList' : subtask ? 'subtaskRow' : vertical ? 'managedCategory' : tabs ? 'category' : listTabs ? 'id' : 'list';
+  const dropSound = lists || managedList ? 'listDrop' : 'drop';
+  const idKey = managedList ? 'managedList' : subtask ? 'subtaskRow' : vertical ? 'managedCategory' : tabs ? 'category' : 'list';
   const itemSelector = managedList ? '[data-managed-list]' : subtask ? '[data-subtask-row]' : vertical ? '[data-managed-category]'
-    : tabs ? '.category-tab' : listTabs ? '.list-tab' : '.list';
+    : tabs ? '.category-tab' : '.list';
   const kind = category ? 'Category' : tabs ? 'Tab' : subtask ? 'Subtask' : 'List';
   const placeholder = category ? 'category-drop-placeholder' : 'drop-placeholder';
   const ghostClass = lists ? 'list-drag-ghost' : subtask ? 'subtask-drag-ghost' : vertical ? 'category-drag-ghost' : '';
@@ -141,12 +134,11 @@ function attachReorderDrag({
   const liftOffset = tabs ? 5 : 0;
   const previousKey = column ? 'ArrowUp' : 'ArrowLeft';
   const nextKey = column ? 'ArrowDown' : 'ArrowRight';
-  const handleSelector = tabs || listTabs ? itemSelector : '[data-drag]';
-  // Lists move between categories: a board's lists below the category tabs, or a phone's list tabs above
-  // the category icons.
-  const carries = (lists || listTabs) && Boolean(categoryStrip);
+  const handleSelector = tabs ? itemSelector : '[data-drag]';
+  // Lists move between categories: a board's lists below the category tabs.
+  const carries = lists && Boolean(categoryStrip);
   const input = attachDragInput(board, {
-    begin, move, up, finish, arrowKeys: [previousKey, nextKey], moveKeyboard, touch: tabs || lists || listTabs || managedList || subtask,
+    begin, move, up, finish, arrowKeys: [previousKey, nextKey], moveKeyboard, touch: tabs || lists || managedList || subtask,
     vertical,
   });
   const items = () => [...board.querySelectorAll(`:scope > ${itemSelector}`)];
@@ -166,10 +158,8 @@ function attachReorderDrag({
   );
   const lifted = el => drag?.followers?.some(follower => follower.item === el);
   const dragRect = el => (tabs ? el.firstElementChild : el).getBoundingClientRect();
-  // Off the board toward the categories: above a board's lists or beside them toward the sidebar, or above or below
-  // a phone's list tabs.
-  const offBoard = (x, y, rect = board.getBoundingClientRect()) => listTabs ? y < rect.top || y > rect.bottom
-    : y < rect.top || x < rect.left;
+  // Off the board toward the categories: above a board's lists or beside them toward the sidebar.
+  const offBoard = (x, y, rect = board.getBoundingClientRect()) => y < rect.top || x < rect.left;
   const archiveTargetAt = (x, y) => {
     if (!archiveTarget || !onArchiveDrop) return null;
     const hit = document.elementFromPoint(x, y)?.closest('#desktop-category-archived');
@@ -210,9 +200,9 @@ function attachReorderDrag({
       }
     }
     const others = items().filter(el => el !== drag.element && !lifted(el));
-    const center = listTabs ? drag.x : (column ? drag.y - drag.offsetY : drag.x - drag.offsetX) + drag.size / 2;
+    const center = (column ? drag.y - drag.offsetY : drag.x - drag.offsetX) + drag.size / 2;
     const origin = column ? rect.top - board.scrollTop
-      : rect.left - (listTabs ? 0 : board.offsetLeft) - board.scrollLeft;
+      : rect.left - board.offsetLeft - board.scrollLeft;
     const next = others.find(el => {
       const middle = column ? el.offsetTop + el.offsetHeight / 2 : el.offsetLeft + el.offsetWidth / 2;
       return center < origin + middle;
@@ -250,8 +240,7 @@ function attachReorderDrag({
     let speed = 0;
     if (point < start + edge) speed = -Math.min(1, (start + edge - point) / edge);
     else if (point > end - edge) speed = Math.min(1, (point - end + edge) / edge);
-    const overScroller = listTabs ? drag.y >= rect.top && drag.y <= rect.bottom
-      : scroller === itemScroller || (drag.x >= rect.left && drag.x <= rect.right && drag.y >= rect.top && drag.y <= rect.bottom);
+    const overScroller = scroller === itemScroller || (drag.x >= rect.left && drag.x <= rect.right && drag.y >= rect.top && drag.y <= rect.bottom);
     if (speed && overScroller) {
       scroller[down ? 'scrollTop' : 'scrollLeft'] += speed * delta * .75;
       move();
@@ -263,7 +252,6 @@ function attachReorderDrag({
     onStart();
     const rect = dragRect(drag.element);
     drag.afterLast = drag.original.at(-1).nextElementSibling;
-    if (listTabs) drag.stripScroll = board.scrollLeft;
     drag.active = true;
     drag.size = column ? rect.height : rect.width;
     drag.offsetX = drag.startX - rect.left;
@@ -377,9 +365,6 @@ function attachReorderDrag({
     input.release();
     if (!previous.active) return;
     if (previous.carried && !categoryTarget) return finishCarried(previous, cancelled);
-    // A long press on a phone's list tab that never moved opens the reorder dialog instead.
-    const held = listTabs && previous.touch && !previous.travelled && !cancelled && !categoryTarget;
-    if (held) cancelled = true;
     const index = items().indexOf(previous.element);
     document.body.classList.remove('is-dragging');
     board.classList.remove('drag-active');
@@ -413,14 +398,13 @@ function attachReorderDrag({
       pulse('confirm', 'move');
       return;
     }
-    const inPlace = lists || listTabs;
+    const inPlace = lists;
     const rejected = inPlace && !cancelled && onDrop(previous.element.dataset[idKey], index) === false;
     if (cancelled || rejected) {
       const before = positions(previous.element);
       restoreOrder(previous);
       flip(before);
       returnFollowers(previous);
-      if (listTabs) board.scrollLeft = previous.stripScroll;
       onPreview(previous.element.dataset[idKey], previous.original.indexOf(previous.element));
     }
     onFinish();
@@ -450,8 +434,7 @@ function attachReorderDrag({
     const hold = lists ? 32 : 0;
     if (placed && previous.followers?.length) landStack(previous.followers, destination, reducedMotion);
     settleDragGhost(previous.ghost, destination, reducedMotion, () => settle(true), undefined, hold);
-    if (held) onTabHold(previous.element);
-    else if (cancelled) announce(`${kind} move cancelled. Order unchanged.`);
+    if (cancelled) announce(`${kind} move cancelled. Order unchanged.`);
     else if (!inPlace && !rejected) onDrop(previous.element.dataset[idKey], index);
     if (vertical && previous.keyboard) previous.handle.focus();
     else if (reducedMotion() && !(subtask && typing())) previous.handle.focus({ preventScroll: true });
@@ -497,9 +480,7 @@ function attachReorderDrag({
       active: true, travelled: true, carried: own ? null : carried, listBody: element.querySelector('.list-body'),
       hover: createCategoryHover(openCategory) };
     // After the last list, or before whatever an empty board shows.
-    // A phone's list tabs end with Add list.
-    drag.afterLast = original.length ? original.at(-1).nextElementSibling
-      : listTabs ? board.querySelector(':scope>[data-action="list.add"]') : board.firstElementChild;
+    drag.afterLast = original.length ? original.at(-1).nextElementSibling : board.firstElementChild;
     // A card from another category takes no room until the pointer comes down to the board.
     if (!own) {
       place(element, drag.afterLast);
@@ -535,7 +516,7 @@ function attachReorderDrag({
       announce(`${kind} move cancelled. Order unchanged.`);
       return;
     }
-    const { element, batch = [] } = listTabs ? { element: landed.tab, batch: landed.batchTabs } : landed;
+    const { element, batch = [] } = landed;
     if (!element) return fadeGhosts(previous);
     const cards = [element, ...batch.filter(Boolean)];
     for (const card of cards) card.classList.add(placeholder);
@@ -569,7 +550,7 @@ function attachReorderDrag({
         preview();
       }
     }
-    if ((tabs || listTabs || vertical) && drag.active) {
+    if ((tabs || vertical) && drag.active) {
       const rect = board.getBoundingClientRect();
       const { clientX: x, clientY: y } = event;
       if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return finish(true);
@@ -601,8 +582,7 @@ function attachReorderDrag({
     const list = event.pointerType === 'mouse' && event.target.closest?.('.list-head')?.closest(itemSelector);
     if (list) frameListGhost(list);
   });
-  // List tabs already use Shift+Space to open the reorder dialog.
-  if (!listTabs) board.addEventListener('keydown', event => {
+  board.addEventListener('keydown', event => {
     const handle = event.target.closest(handleSelector);
     const lift = tabs ? event.shiftKey && event.key === ' ' : event.key === ' ' || event.key === 'Enter';
     if (!lift || event.repeat || !handle || handle.disabled || drag || !canStart()) return;
@@ -617,7 +597,6 @@ function attachReorderDrag({
   });
   board.addEventListener('pointerdown', event => {
     if (event.button !== 0 || event.isPrimary === false || drag || !canStart()) return;
-    if (listTabs && event.pointerType === 'pen') return;
     if (type === 'list' && event.target.closest('[data-action]')) return;
     const directHandle = event.target.closest(handleSelector);
     const handle = directHandle
@@ -625,7 +604,6 @@ function attachReorderDrag({
       || (type === 'list' ? event.target.closest('.list-head')?.querySelector('[data-drag]') : null);
     if (!handle || handle.disabled) return;
     const original = items();
-    if (listTabs && original.length < 2) return;
     const element = handle.closest(itemSelector);
     // A subtask line still being typed has no place in the order yet.
     if (!element) return;
@@ -633,7 +611,7 @@ function attachReorderDrag({
     // Its pointerdown is kept from moving the focus to the handle, as a tap on it would.
     if (subtask && typing()) event.preventDefault();
     else handle.focus({ preventScroll: true });
-    const touch = event.pointerType === 'touch' && (tabs || listTabs || (managedList && !directHandle)
+    const touch = event.pointerType === 'touch' && (tabs || (managedList && !directHandle)
       || (lists && (isAndroid || matchMedia('(max-width:720px), (pointer:coarse)').matches)));
     drag = { handle, element, touch, pointerType: event.pointerType, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, original, index: original.indexOf(element) };
     input.track(drag);

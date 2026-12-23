@@ -238,7 +238,7 @@
    so nothing moves when it comes and goes. */
 .overdue-dot {
   position:absolute; inset-block-start:var(--space-1); inset-inline-start:var(--space-1); width:6px; height:6px;
-  background:var(--danger); pointer-events:none
+  border-radius:var(--radius-check); background:var(--danger); pointer-events:none
 }
 .category-picker-menu [data-action="category.select"] { position:relative }
 /* A newer Android version: a green dot after About in Settings, the same size as the overdue one. */
@@ -327,24 +327,6 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
   padding:0 var(--space-4); color:var(--muted); font-size:var(--text-md); user-select:none; -webkit-touch-callout:none
 }
 .list-tab-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:700 }
-.list-tab-menu {
-  display:inline-flex; flex:none; align-items:center; justify-content:center;
-  width:0; height:16px; margin-inline:0; overflow:hidden;
-  color:var(--quiet-icon); opacity:0; transform:scale(.75);
-  transition:width var(--duration-medium) var(--ease),
-    margin-inline-start var(--duration-medium) var(--ease),
-    opacity var(--duration-fast) var(--ease),
-    transform var(--duration-medium) var(--ease),
-    color var(--duration-fast) var(--ease)
-}
-.list-tab-menu svg { flex:none; width:16px; height:16px; display:block; transform:rotate(90deg) }
-.list-tabs:not([data-drag-preview]) .list-tab[aria-current] .list-tab-menu,
-.list-tab[data-drag-current] .list-tab-menu {
-  width:16px; margin-inline-start:2px; opacity:1; transform:none
-}
-.list-tab[aria-expanded="true"] .list-tab-menu { color:var(--ink) }
-.list-tab.drag-ghost .list-tab-menu { width:0; margin-inline-start:0; opacity:0; transition:none }
-@media (prefers-reduced-motion:reduce) { .list-tab-menu { transition:none } }
 .list-tabs:not([data-drag-preview]) .list-tab[aria-current],.list-tab[data-drag-current] { color:var(--ink) }
 .mouse-hover .list-tab:hover { color:var(--ink) }
 /* A task held over a list's tab goes to the top of that list. */
@@ -356,9 +338,6 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
 .list-tabs:not([data-drag-preview]) .list-tab[aria-current] .list-tab-indicator,
 .list-tab[data-drag-current] .list-tab-indicator { visibility:visible }
 .list-tab:focus-visible { outline-offset:-3px; border-radius:var(--radius-control) }
-.list-tab.drop-placeholder { visibility:visible; opacity:0 }
-.list-tab.drag-ghost { background:var(--surface); color:var(--ink); border-radius:var(--radius-control); transition:var(--drag-shadow-transition) }
-.list-tab.drag-ghost .list-tab-indicator { display:none }
 
 .board {
   --board-side-padding:var(--space-2);
@@ -563,7 +542,7 @@ input.list-title-input[type="text"] {
 .list-head>[data-action="list.menu"] {
   grid-area:1 / 3; z-index:1; border-radius:var(--radius-control); color:var(--quiet-icon); margin-inline-end:calc(-1 * var(--list-menu-overhang))
 }
-/* Category and list options hide until their bar or title row is hovered or focused while a mouse is in use. */
+/* Category options hide until their bar is hovered or focused; list options show whenever any part of the list is hovered or its header is focused while a mouse is in use. */
 :where(.menus-on-hover) :is(.category-title-trigger>.category-menu-button,.list-head>[data-action="list.menu"]) {
   transition:background var(--duration-fast),box-shadow var(--duration-fast),color var(--duration-fast),opacity var(--hover-highlight-transition)
 }
@@ -575,7 +554,7 @@ input.list-title-input[type="text"] {
 :where(.menus-on-hover:not(.pointer-focus) body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
   .category-navigation:focus-within .category-title-trigger>.category-menu-button,
 :where(.menus-on-hover.mouse-hover body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
-  .list-head:hover:not(:has(>.task-add-button:hover))>[data-action="list.menu"],
+  .list:hover>.list-head>[data-action="list.menu"],
 :where(.menus-on-hover:not(.pointer-focus) body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))
   .list-head:focus-within>[data-action="list.menu"] {
   opacity:1; pointer-events:auto

@@ -639,6 +639,8 @@ test('a new-item sheet adopts the chosen list\'s remembered kind until the check
 test('reminder time picker shows the chosen day, disables past hours today, and explains past-time errors', async () => {
   const dom = createDomDouble();
   try {
+    // Pin 24-hour format so the test does not depend on the runner's timezone or locale.
+    dom.win.localStorage = { getItem: k => (k === 'noticas.time-format.v1' ? '24h' : null), setItem() {} };
     const { showReminderPicker } = await import('../src/reminder-picker.js');
     const trigger = dom.doc.createElement('button');
     dom.doc.body.append(trigger);

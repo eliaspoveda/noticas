@@ -145,19 +145,15 @@ final class NewListScreen {
         body.addView(nameInput, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         sheet.addView(body);
 
-        // Footer: Create button at bottom right
+        // Footer: Create action at bottom right
         LinearLayout footer = new LinearLayout(ctx);
         footer.setOrientation(LinearLayout.HORIZONTAL);
-        footer.setGravity(Gravity.END);
-        footer.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 20));
+        footer.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        footer.setClipChildren(false);
+        footer.setClipToPadding(false);
+        footer.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 8));
 
-        Button createBtn = new Button(ctx);
-        createBtn.setText("Create");
-        UiStyle.stylePrimaryButton(createBtn, ctx, p, fonts);
-        createBtn.setMinHeight(UiStyle.dp(ctx, 40));
-        createBtn.setMinimumHeight(UiStyle.dp(ctx, 40));
-        createBtn.setMinWidth(0);
-        createBtn.setMinimumWidth(0);
+        Button createBtn = UiStyle.addSheetPrimaryButton(footer, "Create", p, fonts);
         Runnable syncCreate = () -> {
             boolean ok = !nameInput.getText().toString().trim().isEmpty();
             createBtn.setEnabled(ok);
@@ -190,7 +186,6 @@ final class NewListScreen {
             create.run();
             return true;
         });
-        footer.addView(createBtn);
         sheet.addView(footer);
 
         kbs.setOnCloseRequest(() -> {

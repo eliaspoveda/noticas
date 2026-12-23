@@ -152,9 +152,9 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 /* The box's middle meets the middle of the title's capitals: the first line's middle, less the pixel JetBrains Mono's
    capitals ride above it at this size. */
 .task-screen-title .task-check > span { align-self:start; margin-top:calc((var(--control-lg) - 20px) / 2 - 1px) }
-/* The description, reminder and subtasks drop a pixel to sit level with the icons and boxes beside them, as a card's
+/* The description and subtasks drop a pixel to sit level with the icons and boxes beside them, as a card's
    title does. */
-#task-screen :is(.task-screen-reminder-label,:is(.task-screen-subtask,.task-screen-subtask-draft) textarea,.task-screen-add-subtask>span:not(.task-check)) {
+#task-screen :is(:is(.task-screen-subtask,.task-screen-subtask-draft) textarea,.task-screen-add-subtask>span:not(.task-check)) {
   translate:0 1px
 }
 :is(.task-screen-subtask-group,.subtask-drag-ghost) .task-check {
@@ -401,13 +401,13 @@ dialog.account-panel-dialog[open].dialog-closing {
 #new-list-name::placeholder { color:var(--quiet-icon); font-weight:400 }
 .new-list-footer {
   display:flex; align-items:center; justify-content:flex-end; gap:var(--space-2);
-  padding:var(--space-4) var(--space-3) var(--space-5) var(--space-5)
+  padding:var(--space-3) var(--space-5) var(--space-2)
 }
-/* The pill stays small to the eye but keeps a full 48px tap target. */
+/* Text-only accent action for bottom-sheet footers: 44px tap target whose text aligns with the sheet's inset. */
 .fullscreen-primary-action {
-  position:relative; flex:none; min-height:36px; margin:0; padding-block:0; padding-inline:var(--space-5); box-shadow:none
+  flex:none; min-height:var(--control-lg); margin-inline-end:calc(-1 * var(--space-3)); padding:0 var(--space-3);
+  border-radius:var(--radius-control); color:var(--accent-text); font-size:var(--text-lg); font-weight:700; white-space:nowrap
 }
-.fullscreen-primary-action::after { content:''; position:absolute; inset:-6px -4px }
 /* Tasks: a bottom sheet over the dimmed board, sitting just above the keyboard. */
 #task-screen.task-sheet[open] { justify-content:flex-end; align-items:center; background:var(--backdrop-dim) }
 #task-screen.task-sheet > .task-screen-surface {
@@ -439,7 +439,7 @@ dialog.account-panel-dialog[open].dialog-closing {
   }
 }
 #task-screen.task-sheet .task-screen-panel {
-  flex:0 1 auto; padding:var(--space-3) var(--space-5) 0; border-radius:inherit; scroll-padding-top:0; background:transparent
+  flex:0 1 auto; padding:var(--space-3) var(--space-5) var(--space-1); border-radius:inherit; scroll-padding-top:0; background:transparent
 }
 #task-screen.task-sheet:has(.task-screen-sheet-header) .task-screen-panel { padding-top:var(--space-1) }
 #task-screen.task-sheet .task-screen-panel { position:relative }
@@ -480,11 +480,15 @@ button.note-screen-list>span {
 /* The switch stays, as it says which kind Save adds. */
 #task-screen.task-sheet[data-short-viewport] .task-screen-sheet-header { padding:0 0 0 var(--space-5) }
 #task-screen.task-sheet[data-short-viewport] .task-screen-panel { flex:1; padding:var(--space-1) var(--space-2) var(--space-1) var(--space-5) }
-/* A new task or note: a compact Save on the right of the bottom row. */
+/* A new task or note: its tools and a compact Save share the bottom row. */
 #task-screen.task-sheet .task-screen-footer {
-  display:flex; flex:none; align-items:center; justify-content:flex-end; gap:var(--space-2); padding:var(--space-1) var(--space-3) var(--space-4) var(--space-5)
+  display:flex; flex:none; align-items:center; justify-content:flex-end; gap:var(--space-2);
+  padding:var(--space-1-5) var(--space-5) var(--space-2);
+  border-top:1px solid transparent; transition:border-color var(--duration-fast) ease
 }
-#task-screen.task-sheet[data-short-viewport] .task-screen-footer { padding:var(--space-1) var(--space-3) var(--space-1) 0 }
+#task-screen.task-sheet:has(.task-screen-panel[data-overflowing]) .task-screen-footer { border-top-color:var(--panel-line) }
+#task-screen.task-sheet .task-screen-footer > .task-sheet-tools { flex:1 1 auto; min-width:0; margin-block:0 }
+#task-screen.task-sheet[data-short-viewport] .task-screen-footer { padding:var(--space-1) var(--space-5) var(--space-1) 0 }
 @media(prefers-reduced-motion:no-preference) {
   /* The sheet slides up from the bottom edge and back down, speeding up as it leaves. */
   #task-screen.task-sheet > .task-screen-surface {
@@ -1487,17 +1491,21 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 }
 .task-screen-reminder-button>svg:first-child { width:20px; height:20px }
 .task-screen-reminder-button>svg:last-child { width:18px; height:18px }
-.task-screen-reminder-button.has-value { color:var(--ink) }
-.task-screen-reminder-button.is-overdue { color:var(--danger) }
-.task-screen-reminder-button.has-value .task-screen-reminder-label {
-  padding:var(--space-1) var(--space-3); border:1px solid var(--line); border-radius:var(--radius-chip); font-size:var(--text-md)
+.task-screen-reminder-button.has-value {
+  min-height:30px; gap:var(--space-1-5); padding:var(--space-1) var(--space-2-5);
+  border:1px solid var(--line); border-radius:var(--radius-chip); color:var(--ink); font-size:var(--text-md)
 }
-.task-screen-reminder-button.is-overdue .task-screen-reminder-label { border-color:color-mix(in srgb,var(--danger) 45%,transparent) }
-/* The X after a set reminder takes its colour, red once it is overdue, also on hover. */
+.task-screen-reminder-button.has-value::after { inset:-7px 0 }
+.task-screen-reminder-button.has-value>svg { width:15px; height:15px }
+.task-screen-reminder-button.has-value>svg:first-child { translate:0 .5px }
+.task-screen-reminder-button.is-overdue { border-color:color-mix(in srgb,var(--danger) 45%,transparent); color:var(--danger) }
+/* The X after a set reminder steps back at rest and lights on hover, staying red when overdue. */
 .task-screen-reminder:has(>.has-value) { color:var(--ink) }
 .task-screen-reminder:has(>.is-overdue) { color:var(--danger) }
-.task-screen-reminder>.icon-button,
-.mouse-hover .task-screen-reminder>.icon-button:hover { color:inherit }
+.task-screen-reminder>.icon-button { color:var(--quiet-icon) }
+.task-screen-reminder:has(>.is-overdue)>.icon-button,
+.mouse-hover .task-screen-reminder>.icon-button:hover,
+.task-screen-reminder>.icon-button:active { color:inherit }
 dialog.reminder-picker {
   --reminder-accent:var(--accent-text);
   width:min(360px,calc(100vw - 24px)); padding:var(--space-5) var(--space-4) var(--space-4); border-radius:var(--radius-panel); overflow:visible;

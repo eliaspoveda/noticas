@@ -53,7 +53,7 @@ const paths = {
   check,
   'task-check': check,
   // The button and menu items that add an item's checkbox or take it away.
-  checkbox: line('M4.5 4.5h15v15h-15zM8.4 12.2l2.6 2.6 4.8-5.4'),
+  checkbox: line('M3.6 3.6h16.8v16.8h-16.8zM8 12.2l2.8 2.8 5.4-6'),
   sidebar: solid('M2.8 5.8A1.8 1.8 0 0 1 4.6 4L19.4 4A1.8 1.8 0 0 1 21.2 5.8L21.2 18.2A1.8 1.8 0 0 1 19.4 20L4.6 20A1.8 1.8 0 0 1 2.8 18.2zM4.8 6.8A0.8 0.8 0 0 1 5.6 6L18.4 6A0.8 0.8 0 0 1 19.2 6.8L19.2 17.2A0.8 0.8 0 0 1 18.4 18L5.6 18A0.8 0.8 0 0 1 4.8 17.2z')
     + '<path class="sidebar-icon-pane" d="M4.4 5.6H10V18.4H4.4z" fill="currentColor" stroke="none"/>'
     + '<path class="sidebar-icon-arrow" d="M15.8 9.4 13.2 12l2.6 2.6"/>',

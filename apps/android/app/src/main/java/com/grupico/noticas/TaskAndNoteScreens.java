@@ -242,47 +242,42 @@ final class TaskAndNoteScreens {
         islp.topMargin = UiStyle.dp(ctx, 8);
         panel.addView(imgStrip, islp);
 
-        // Tools row, as on a saved task's page: the item's checkbox, Add image and the reminder.
+        // Footer: tools (checkbox, image, reminder) and right-aligned Save (.fullscreen-primary-action) on the same row.
+        LinearLayout footer = new LinearLayout(ctx);
+        footer.setOrientation(LinearLayout.HORIZONTAL);
+        footer.setGravity(Gravity.CENTER_VERTICAL);
+        footer.setClipChildren(false);
+        footer.setClipToPadding(false);
+        // .task-screen-footer: 10/20/8/20; text-only Save aligns 20dp from the right and ~22dp from the bottom.
+        footer.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 8));
+
         LinearLayout toolsRow = toolsRow(ctx);
         LinearLayout.LayoutParams trToolsLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        trToolsLp.topMargin = UiStyle.dp(ctx, 12);
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         trToolsLp.leftMargin = -UiStyle.dp(ctx, 12);
+        trToolsLp.rightMargin = UiStyle.dp(ctx, 8);
 
-        NoticasIcons.IconView addImgBtn = new NoticasIcons.IconView(ctx, "image", 20f, p.quietIcon);
+        NoticasIcons.IconView addImgBtn = new NoticasIcons.IconView(ctx, "image", 22f, p.quietIcon);
         addImgBtn.setContentDescription("Add image");
         toolsRow.addView(addImgBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
 
         NoticasIcons.IconView checkboxBtn = addCheckboxTool(toolsRow, true, p);
         LinearLayout remRow = addReminderTool(toolsRow);
-        panel.addView(toolsRow, trToolsLp);
+        footer.addView(toolsRow, trToolsLp);
 
-        // Footer with right-aligned Save (.primary-button)
-        LinearLayout footer = new LinearLayout(ctx);
-        footer.setOrientation(LinearLayout.HORIZONTAL);
-        footer.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        // .task-screen-footer: 4/12/16/20; a compact 36px Save with 20px sides, its tap area 6px taller each way.
-        footer.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 16));
+        Button saveBtn = UiStyle.addSheetPrimaryButton(footer, "Save", p, fonts);
 
-        Button saveBtn = new Button(ctx);
-        saveBtn.setText("Save");
-        UiStyle.stylePrimaryButton(saveBtn, ctx, p, fonts);
-        saveBtn.setMinHeight(0);
-        saveBtn.setMinimumHeight(0);
-        saveBtn.setMinWidth(0);
-        saveBtn.setMinimumWidth(0);
-        saveBtn.setPadding(UiStyle.dp(ctx, 20), 0, UiStyle.dp(ctx, 20), 0);
-        footer.addView(saveBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 36)));
-        footer.setTouchDelegate(null);
-        footer.post(() -> {
-            android.graphics.Rect hit = new android.graphics.Rect();
-            saveBtn.getHitRect(hit);
-            hit.inset(-UiStyle.dp(ctx, 4), -UiStyle.dp(ctx, 6));
-            footer.setTouchDelegate(new android.view.TouchDelegate(hit, saveBtn));
-        });
+        View footerDivider = UiStyle.lineView(ctx, p.selection);
+        footerDivider.setVisibility(View.INVISIBLE);
+        View.OnLayoutChangeListener syncFooterDivider = (v, l, t, r, b, ol, ot, or, ob) ->
+                footerDivider.setVisibility(panel.getHeight() > scroll.getHeight() ? View.VISIBLE : View.INVISIBLE);
+        scroll.addOnLayoutChangeListener(syncFooterDivider);
+        panel.addOnLayoutChangeListener(syncFooterDivider);
 
         surface.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        surface.addView(footerDivider, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 1)));
         surface.addView(footer, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -351,6 +346,8 @@ final class TaskAndNoteScreens {
         Runnable syncMode = () -> {
             placeText.setText(formatPlaceSpan(destCatName[0], destList[0].optString("name", "List"), p, fonts, false));
             boolean isNote = noteDraft[0];
+            titleInput.setHint(isNote ? "Title (optional)" : "Title");
+            detailsInput.setHint(isNote ? "Write a note…" : "Add description");
             int ime = isNote ? EditorInfo.IME_ACTION_NEXT : EditorInfo.IME_ACTION_DONE;
             if (titleInput.getImeOptions() != ime) {
                 titleInput.setImeOptions(ime);
@@ -602,7 +599,7 @@ final class TaskAndNoteScreens {
         // URL links row
         Runnable refreshLinks = addLinksRow(ctx, panel, p, fonts, titleInput, detailsInput);
 
-        NoticasIcons.IconView addImgBtn = new NoticasIcons.IconView(ctx, "image", 20f, p.quietIcon);
+        NoticasIcons.IconView addImgBtn = new NoticasIcons.IconView(ctx, "image", 22f, p.quietIcon);
         addImgBtn.setContentDescription("Add image");
 
         // Image gallery
@@ -1093,7 +1090,7 @@ final class TaskAndNoteScreens {
         scroll.addView(body);
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        EditText titleInput = borderlessInput(ctx, p, fonts, "Title", 17, true);
+        EditText titleInput = borderlessInput(ctx, p, fonts, "Title (optional)", 17, true);
         titleInput.setTypeface(fonts.semiBold);
         titleInput.setHintTextColor(p.muted);
         titleInput.setText(savedTitle[0]);
@@ -1104,7 +1101,7 @@ final class TaskAndNoteScreens {
         tlp.topMargin = UiStyle.dp(ctx, 4);
         body.addView(titleInput, tlp);
 
-        EditText detailsInput = borderlessInput(ctx, p, fonts, "Add description", 15, false);
+        EditText detailsInput = borderlessInput(ctx, p, fonts, "Write a note…", 15, false);
         savedDetails[0] = normalizeBulletsForDisplay(savedDetails[0]);
         detailsInput.setText(savedDetails[0]);
         detailsInput.setMinLines(1);
@@ -1135,7 +1132,7 @@ final class TaskAndNoteScreens {
         // Tools row, as on a task's page. The first icon's own room starts 12px in, so it lines up with the text.
         final JSONObject[] curReminder = {noteObj.optJSONObject("reminder")};
         LinearLayout toolsRow = toolsRow(ctx);
-        NoticasIcons.IconView addImgBtn = new NoticasIcons.IconView(ctx, "image", 20f, p.quietIcon);
+        NoticasIcons.IconView addImgBtn = new NoticasIcons.IconView(ctx, "image", 22f, p.quietIcon);
         addImgBtn.setContentDescription("Add image");
         toolsRow.addView(addImgBtn, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
         NoticasIcons.IconView checkboxBtn = addCheckboxTool(toolsRow, false, p);
@@ -1993,7 +1990,7 @@ final class TaskAndNoteScreens {
     /** The button that shows or hides an item's checkbox (view.js checkboxToolHTML). */
     private static NoticasIcons.IconView addCheckboxTool(LinearLayout row, boolean on, ThemePalette p) {
         Context ctx = row.getContext();
-        NoticasIcons.IconView tool = new NoticasIcons.IconView(ctx, "checkbox", 20f, p.quietIcon);
+        NoticasIcons.IconView tool = new NoticasIcons.IconView(ctx, "checkbox", 22f, p.quietIcon);
         showCheckboxTool(tool, on, p);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44));
         lp.rightMargin = UiStyle.dp(ctx, 12);
@@ -2009,14 +2006,20 @@ final class TaskAndNoteScreens {
 
     private static LinearLayout addReminderTool(LinearLayout row) {
         Context ctx = row.getContext();
+        // FrameLayout takes the exact remaining width so the WRAP_CONTENT reminder row shrinks and ellipsizes
+        // when long, while keeping the clear button snug beside the pill when short.
+        FrameLayout slot = new FrameLayout(ctx);
         LinearLayout reminder = new LinearLayout(ctx);
         reminder.setOrientation(LinearLayout.HORIZONTAL);
         reminder.setGravity(Gravity.CENTER_VERTICAL);
         reminder.setMinimumHeight(UiStyle.dp(ctx, 44));
+        slot.addView(reminder, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.START | Gravity.CENTER_VERTICAL));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         lp.leftMargin = UiStyle.dp(ctx, 12);
-        row.addView(reminder, lp);
+        row.addView(slot, lp);
         return reminder;
     }
 
@@ -2030,7 +2033,7 @@ final class TaskAndNoteScreens {
         int tint = !hasRem ? p.quietIcon : (overdue ? p.danger : p.foreground);
 
         if (compactIconOnly && !hasRem) {
-            NoticasIcons.IconView bell = new NoticasIcons.IconView(ctx, "bell", 20f, tint);
+            NoticasIcons.IconView bell = new NoticasIcons.IconView(ctx, "bell", 22f, tint);
             bell.setContentDescription("Add reminder");
             bell.setOnClickListener(v -> onPick.run());
             row.addView(bell, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
@@ -2045,34 +2048,52 @@ final class TaskAndNoteScreens {
         pickGroup.setFocusable(true);
         pickGroup.setOnClickListener(v -> onPick.run());
 
-        NoticasIcons.IconView bell = new NoticasIcons.IconView(ctx, "bell", 20f, tint);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
-        if (compactIconOnly) blp.leftMargin = UiStyle.dp(ctx, 12);
-        blp.rightMargin = UiStyle.dp(ctx, compactIconOnly ? 10 : 18);
-        pickGroup.addView(bell, blp);
+        // When a reminder is set, group the bell, date, and repeat icon inside one chip while keeping a 44dp tap target.
+        LinearLayout content = pickGroup;
+        if (hasRem) {
+            LinearLayout pill = new LinearLayout(ctx);
+            pill.setOrientation(LinearLayout.HORIZONTAL);
+            pill.setGravity(Gravity.CENTER_VERTICAL);
+            pill.setPadding(UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 5), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 5));
+            pill.setBackground(UiStyle.surfaceBox(0x00000000, 0, overdue ? p.danger : p.line,
+                    UiStyle.dp(ctx, 1), UiStyle.dp(ctx, p.surfaceStyle.radiusChipDp)));
+            LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (compactIconOnly) pillLp.leftMargin = UiStyle.dp(ctx, 12);
+            pickGroup.addView(pill, pillLp);
+            content = pill;
+        }
+
+        float bellDp = hasRem ? 15f : 20f;
+        NoticasIcons.IconView bell = new NoticasIcons.IconView(ctx, "bell", bellDp, tint);
+        if (hasRem) bell.setTranslationY(UiStyle.dp(ctx, 0.5f));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, bellDp), UiStyle.dp(ctx, bellDp));
+        blp.rightMargin = UiStyle.dp(ctx, hasRem ? 6 : 18);
+        content.addView(bell, blp);
 
         TextView label = new TextView(ctx);
         label.setTypeface(fonts.regular);
+        label.setSingleLine(true);
+        label.setEllipsize(TextUtils.TruncateAt.END);
         String formatted = hasRem ? ReminderFormatter.format(reminder, nowMs, is24h) : "";
         if (hasRem) {
             label.setText(formatted);
             label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             label.setTextColor(tint);
-            label.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 5), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 5));
-            label.setBackground(UiStyle.surfaceBox(0x00000000, 0, overdue ? p.danger : p.line, UiStyle.dp(ctx, 1), UiStyle.dp(ctx, p.surfaceStyle.radiusChipDp)));
         } else {
             label.setText("Add reminder");
             label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
             label.setTextColor(p.quietIcon);
         }
-        pickGroup.addView(label);
+        content.addView(label, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         JSONObject repObj = hasRem ? reminder.optJSONObject("repeat") : null;
         if (repObj != null) {
-            NoticasIcons.IconView rep = new NoticasIcons.IconView(ctx, "repeat", 18f, tint);
-            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 18), UiStyle.dp(ctx, 18));
-            rlp.leftMargin = UiStyle.dp(ctx, 10);
-            pickGroup.addView(rep, rlp);
+            NoticasIcons.IconView rep = new NoticasIcons.IconView(ctx, "repeat", 15f, tint);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 15), UiStyle.dp(ctx, 15));
+            rlp.leftMargin = UiStyle.dp(ctx, 6);
+            content.addView(rep, rlp);
         }
 
         if (hasRem) {
@@ -2082,10 +2103,11 @@ final class TaskAndNoteScreens {
         } else {
             pickGroup.setContentDescription("Add reminder");
         }
-        row.addView(pickGroup);
+        row.addView(pickGroup, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         if (hasRem) {
-            NoticasIcons.IconView clr = new NoticasIcons.IconView(ctx, "close", 20f, tint);
+            NoticasIcons.IconView clr = new NoticasIcons.IconView(ctx, "close", 20f, overdue ? p.danger : p.quietIcon);
             clr.setContentDescription("Remove reminder");
             clr.setOnClickListener(v -> onClear.run());
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44));

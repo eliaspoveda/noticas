@@ -52,8 +52,8 @@ export function showNoteScreen({
         ${iconButton('note.screen-menu', t.noteOptions, 'dots', 'aria-haspopup="menu" aria-expanded="false"', null)}
       </header>
       <div class="note-screen-body">
-        <textarea name="title" rows="1" maxlength="${TITLE_LIMIT}" placeholder="${t.noteTitle}" aria-label="${t.noteTitle}" enterkeyhint="next"></textarea>
-        <textarea name="details" rows="1" maxlength="10000" placeholder="${t.addDescription}" aria-label="${t.description}"></textarea>
+        <textarea name="title" rows="1" maxlength="${TITLE_LIMIT}" placeholder="${t.noteTitlePlaceholder}" aria-label="${t.noteTitle}" enterkeyhint="next"></textarea>
+        <textarea name="details" rows="1" maxlength="10000" placeholder="${t.writeNote}" aria-label="${t.description}"></textarea>
         <ul class="item-links" aria-label="${t.links}" hidden></ul>
         ${imageFieldHTML}
         <div class="task-sheet-tools">${isNew ? '' : checkboxToolHTML(false)}${imageAddHTML}${isNew ? '' : pageReminderHTML}</div>

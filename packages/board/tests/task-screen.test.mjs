@@ -483,7 +483,7 @@ test('untitled draft keeps beforeunload active for details, images, and reminder
     assert.equal(isUnloadGuarded(), false);
 
     // 5. An image makes the draft one that can be saved without a title, so it should not warn.
-    const addBtn = dom.dialog.querySelector('.task-screen-panel .image-field-add');
+    const addBtn = dom.dialog.querySelector('.task-screen-footer .image-field-add');
     const origCreate = dom.doc.createElement.bind(dom.doc);
     let pickedInput = null;
     dom.doc.createElement = tag => {

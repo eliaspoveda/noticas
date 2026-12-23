@@ -3793,7 +3793,7 @@ function newListPage(categoryId, trigger) {
       ${workspaceLimitHTML}
     </div>
     <footer class="new-list-footer">
-      <button class="primary-button fullscreen-primary-action" type="submit" disabled>${t.create}</button>
+      <button class="fullscreen-primary-action" type="submit" disabled>${t.create}</button>
     </footer>
   </form>`, trigger);
   const form = dialog.querySelector('form');

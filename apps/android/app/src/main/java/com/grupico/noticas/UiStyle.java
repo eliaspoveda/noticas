@@ -263,6 +263,24 @@ final class UiStyle {
         btn.setElevation(0f);
     }
 
+    /** Text-only accent action for bottom-sheet footers (`.fullscreen-primary-action`), with a 44dp tap target. */
+    static Button addSheetPrimaryButton(LinearLayout footer, String label, ThemePalette p, Fonts fonts) {
+        Context ctx = footer.getContext();
+        Button btn = new Button(ctx);
+        btn.setText(label);
+        styleTextButton(btn, ctx, p.accentText, fonts);
+        btn.setTypeface(fonts.bold);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        btn.setMinHeight(dp(ctx, 44));
+        btn.setMinimumHeight(dp(ctx, 44));
+        btn.setPadding(dp(ctx, 12), 0, dp(ctx, 12), 0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(ctx, 44));
+        lp.rightMargin = -dp(ctx, 12);
+        footer.addView(btn, lp);
+        return btn;
+    }
+
     /** Solid filled primary CTA (`--primary-bg` / `--primary-ink`). */
     static void styleFilledCtaButton(Button btn, Context ctx, ThemePalette p, Fonts fonts) {
         btn.setAllCaps(false);

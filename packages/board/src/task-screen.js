@@ -48,6 +48,7 @@ export function showTaskScreen({
     'aria-haspopup="dialog" aria-controls="task-list-picker" aria-expanded="false"')
     .replace(`<span>${e(list.name)}</span>`, `<span>${placeOf(list)}</span>`);
   const sheetHeader = isDraft ? `<div class="task-screen-sheet-header">${listPicker}</div>` : '';
+  const toolsHTML = `<div class="task-sheet-tools">${checkboxToolHTML(!noteDraft)}${imageAddHTML}${pageReminderHTML}</div>`;
   dialog.innerHTML = `
     <div class="task-screen-surface">
       ${sheetHeader}
@@ -69,7 +70,7 @@ export function showTaskScreen({
         </label>
         ${isDraft ? '' : `<ul class="item-links" aria-label="${t.links}" hidden></ul>`}
         ${imageFieldHTML}
-        <div class="task-sheet-tools">${checkboxToolHTML(!noteDraft)}${imageAddHTML}${pageReminderHTML}</div>
+        ${isDraft ? '' : toolsHTML}
         <div class="task-screen-subtask-group"${parent || isDraft ? ' hidden' : ''}>
           <ul class="task-screen-subtasks${reorderable ? '' : ' is-sorted'}" aria-label="${t.subtasks}"></ul>
           <p class="sr-only" id="task-screen-subtask-help">${t.reorderSubtasksHelp}</p>
@@ -86,7 +87,8 @@ export function showTaskScreen({
       </div>
       ${storageWarningHTML('task-screen-warning')}
       ${isDraft ? `<div class="task-screen-footer">
-        ${button('task.save', t.saveTask, null, 'primary-button fullscreen-primary-action')}
+        ${toolsHTML}
+        ${button('task.save', t.saveTask, null, 'fullscreen-primary-action')}
       </div>` : ''}
     </div>
     ${listPickerHTML('task-list-picker', isDraft ? t.addTo : t.moveToList)}`;
@@ -115,6 +117,8 @@ export function showTaskScreen({
     dialog.classList.toggle('task-sheet-note', noteDraft);
     dialog.setAttribute('aria-label', noteDraft ? t.newNote : isDraft ? t.newTask : task.title);
     if (!isDraft) return;
+    title.placeholder = noteDraft ? t.noteTitlePlaceholder : t.titlePlaceholder;
+    details.placeholder = noteDraft ? t.writeNote : t.addDescription;
     title.enterKeyHint = noteDraft ? 'next' : 'done';
     title.required = !noteDraft;
     showCheckboxTool(checkboxTool, !noteDraft, draftSaved);
@@ -139,7 +143,7 @@ export function showTaskScreen({
   attachBullets(details, signal);
   // A saved task's images are stored as they change; a new one's wait to be saved with it.
   const imageField = attachImageField({
-    field: dialog.querySelector('.image-field'), addButton: dialog.querySelector('.task-screen-panel .image-field-add'), scope: dialog, library, images: isDraft ? [] : task.images ?? [], signal,
+    field: dialog.querySelector('.image-field'), addButton: dialog.querySelector('.image-field-add'), scope: dialog, library, images: isDraft ? [] : task.images ?? [], signal,
     change(images) {
       if (!persisted()) {
         queueMicrotask(() => {
@@ -220,12 +224,27 @@ export function showTaskScreen({
     if (!panel || document.activeElement !== field || field.selectionEnd == null) return;
     keepAboveFade(panel, caretBottom(field));
   }
+  const panel = dialog.querySelector('.task-screen-panel');
+  const syncPanelOverflow = () => {
+    if (isDraft && panel) panel.toggleAttribute('data-overflowing', panel.scrollHeight > panel.clientHeight + 1);
+  };
   dialog.addEventListener('input', event => {
     if (event.target instanceof HTMLTextAreaElement) requestAnimationFrame(() => revealCaret(event.target));
   }, { signal });
-  const subtaskResize = new ResizeObserver(() => revealSubtaskLine());
+  const subtaskResize = new ResizeObserver(() => {
+    revealSubtaskLine();
+    syncPanelOverflow();
+  });
   subtaskResize.observe(subtasks);
-  window.visualViewport?.addEventListener('resize', () => revealSubtaskLine(), { signal });
+  if (isDraft && panel) {
+    for (const node of [panel, title, details, dialog.querySelector('.image-field')]) {
+      if (node) subtaskResize.observe(node);
+    }
+  }
+  window.visualViewport?.addEventListener('resize', () => {
+    revealSubtaskLine();
+    syncPanelOverflow();
+  }, { signal });
   signal.addEventListener('abort', () => subtaskResize.disconnect(), { once: true });
 
   // A lone subtask has nothing to be put in order with, so its handle stays out of sight until there's a second.

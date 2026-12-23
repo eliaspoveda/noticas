@@ -180,7 +180,8 @@ final class ReminderPickerDialog {
         };
         dialog.setCanceledOnTouchOutside(false);
         FrameLayout stage = new FrameLayout(ctx);
-        stage.setBackground(UiStyle.sharpBox(palette.background, palette.accent, UiStyle.dp(ctx, 2)));
+        stage.setBackground(UiStyle.panelBox(ctx, palette));
+        stage.setElevation(UiStyle.dp(ctx, palette.surfaceStyle.panelElevationDp));
         int padH = UiStyle.dp(ctx, 16);
         stage.setPadding(padH, UiStyle.dp(ctx, 20), padH, UiStyle.dp(ctx, 16));
 
@@ -1166,7 +1167,7 @@ final class ReminderPickerDialog {
         et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 38);
         et.setTextColor(p.foreground);
         et.setGravity(Gravity.CENTER);
-        et.setBackground(UiStyle.sharpBox(p.card, p.accent, UiStyle.dp(ctx, 1)));
+        et.setBackground(UiStyle.controlBox(ctx, p, p.card, p.accent, 1f));
         return et;
     }
 
@@ -1187,8 +1188,8 @@ final class ReminderPickerDialog {
             am.setTypeface(fonts.medium);
             am.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             am.setGravity(Gravity.CENTER);
-            am.setBackground(UiStyle.sharpBox(!isPm ? p.accentTintStrong : 0x00000000,
-                    !isPm ? p.accent : p.line, UiStyle.dp(ctx, 1)));
+            am.setBackground(UiStyle.controlBox(ctx, p, !isPm ? p.accentTintStrong : 0x00000000,
+                    !isPm ? p.accent : p.line, 1f));
             am.setTextColor(!isPm ? p.foreground : (amDisabled ? p.subtle : p.muted));
             am.setAlpha(amDisabled && isPm ? 0.45f : 1f);
             am.setEnabled(!amDisabled);
@@ -1197,8 +1198,8 @@ final class ReminderPickerDialog {
             pm.setTypeface(fonts.medium);
             pm.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             pm.setGravity(Gravity.CENTER);
-            pm.setBackground(UiStyle.sharpBox(isPm ? p.accentTintStrong : 0x00000000,
-                    isPm ? p.accent : p.line, UiStyle.dp(ctx, 1)));
+            pm.setBackground(UiStyle.controlBox(ctx, p, isPm ? p.accentTintStrong : 0x00000000,
+                    isPm ? p.accent : p.line, 1f));
             pm.setTextColor(isPm ? p.foreground : (pmDisabled ? p.subtle : p.muted));
             pm.setAlpha(pmDisabled && !isPm ? 0.45f : 1f);
             pm.setEnabled(!pmDisabled);

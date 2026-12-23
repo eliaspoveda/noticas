@@ -994,7 +994,7 @@ final class TrashAndDataScreens {
     private static void storageButton(Button b, Context ctx, ThemePalette p, UiStyle.Fonts fonts) {
         UiStyle.styleSecondaryButton(b, ctx, p, fonts);
         b.setTextColor(p.danger);
-        b.setBackground(UiStyle.sharpBox(0x00000000, p.danger, UiStyle.dp(ctx, 1)));
+        b.setBackground(UiStyle.controlBox(ctx, p, 0x00000000, p.danger, 1f));
         b.setMinWidth(0);
         b.setMinimumWidth(0);
     }

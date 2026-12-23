@@ -817,7 +817,7 @@ final class CategoryAndListManagerScreens {
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(40)});
         input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        input.setBackground(UiStyle.sharpBox(p.background, p.fieldLine, UiStyle.dp(ctx, 1)));
+        input.setBackground(UiStyle.controlBox(ctx, p, p.background, p.fieldLine, 1f));
         input.setImeOptions(EditorInfo.IME_ACTION_DONE);
         box.addView(input, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 48)));
 
@@ -884,7 +884,8 @@ final class CategoryAndListManagerScreens {
         };
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(UiStyle.sharpBox(p.background, p.accent, UiStyle.dp(ctx, 2)));
+        root.setBackground(UiStyle.panelBox(ctx, p));
+        root.setElevation(UiStyle.dp(ctx, p.surfaceStyle.panelElevationDp));
 
         // .compact-dialog: heading 16/16/12, a body that scrolls (3/16/16), a line, then the actions (12/16).
         TextView title = new TextView(ctx);
@@ -922,7 +923,7 @@ final class CategoryAndListManagerScreens {
         nameInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         nameInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
         nameInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(40)});
-        nameInput.setBackground(UiStyle.sharpBox(p.background, p.fieldLine, UiStyle.dp(ctx, 1)));
+        nameInput.setBackground(UiStyle.controlBox(ctx, p, p.background, p.fieldLine, 1f));
         nameInput.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 12), 0);
         body.addView(nameInput, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 42)));
 
@@ -949,7 +950,7 @@ final class CategoryAndListManagerScreens {
                 String icName = NoticasIcons.CATEGORY_ICONS[i];
                 boolean sel = icName.equals(selectedIcon[0]);
                 FrameLayout cell = iconCells.get(i);
-                cell.setBackground(UiStyle.sharpBox(sel ? p.selection : 0x00000000, sel ? p.accent : 0x00000000, UiStyle.dp(ctx, 1)));
+                cell.setBackground(UiStyle.controlBox(ctx, p, sel ? p.selection : 0x00000000, sel ? p.accent : 0x00000000, 1f));
                 ((NoticasIcons.IconView) cell.getChildAt(0)).setTint(sel ? p.foreground : p.muted);
             }
         };
@@ -1047,7 +1048,7 @@ final class CategoryAndListManagerScreens {
         save.setPadding(UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 12), 0);
         save.setMinWidth(UiStyle.dp(ctx, 88));
         save.setMinimumWidth(UiStyle.dp(ctx, 88));
-        save.setBackground(UiStyle.sharpBox(p.accentTint, p.accent, UiStyle.dp(ctx, 1)));
+        save.setBackground(UiStyle.controlBox(ctx, p, p.accentTint, p.accent, 1f));
         LinearLayout.LayoutParams svlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 44));
         svlp.leftMargin = UiStyle.dp(ctx, 8);
         save.setOnClickListener(v -> {

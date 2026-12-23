@@ -48,6 +48,7 @@ test('motion curves in tokens-themes.css, motion.js and Android UiStyle.java sta
     .split(',').map(part => Number(part.trim().replace(/f$/, '')));
   assert.deepEqual(javaCurve('EASE'), bezier(ease));
   assert.deepEqual(javaCurve('SHEET_EXIT'), bezier(easeExit));
+  assert.deepEqual(javaCurve('EASE_MOVE'), bezier(easeMove));
 });
 
 test('platform.js phoneLayout matches the phone breakpoint in styles.css', () => {

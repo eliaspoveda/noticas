@@ -452,7 +452,7 @@ public final class ListTabBarView extends LinearLayout {
         // drag.js list tabs: a tab held still for 350ms lifts and slides along the strip, the others making way in
         // 190ms; let go where it is, a hold that never moved opens Reorder lists instead (onTabHold).
         private final android.view.animation.Interpolator ease =
-                new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f);
+                UiStyle.EASE;
         private float downX, downY;
         private int pressed = -1, dragTo = -1;
         private boolean dragging, moved;

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const stored = new Map();
@@ -98,4 +99,15 @@ test('cross-tab storage updates sync the corners preference', () => {
   listeners.get('storage')({ storageArea: globalThis.window.localStorage, key });
   assert.equal(currentAppearance().corners, 'sharp');
   assert.equal(dataset.corners, 'sharp');
+});
+
+test('scrollbars, list tab underlines, and drag ghosts follow corner radius tokens', () => {
+  const chromeCss = readFileSync(new URL('../src/styles/chrome.css', import.meta.url), 'utf8');
+  const dialogsCss = readFileSync(new URL('../src/styles/dialogs.css', import.meta.url), 'utf8');
+
+  assert.match(chromeCss, /\.list-tab-indicator\s*\{[^}]*border-radius:var\(--radius-chip\)\s+var\(--radius-chip\)\s+0\s+0/);
+  assert.match(chromeCss, /\.list-scrollbar::-moz-range-thumb\s*\{[^}]*border-radius:calc\(var\(--radius-chip\)\s*\*\s*999\)/);
+  assert.match(chromeCss, /\.category-tabs::-webkit-scrollbar-thumb\s*\{[^}]*border-radius:calc\(var\(--radius-chip\)\s*\*\s*999\)/);
+  assert.match(chromeCss, /\.category-tab\.drag-ghost\s*\{[^}]*border-radius:var\(--radius-control\)/);
+  assert.match(dialogsCss, /\.list\.drag-ghost::before,\.list\.drag-ghost::after\s*\{[^}]*border-radius:var\(--radius-card\)/);
 });

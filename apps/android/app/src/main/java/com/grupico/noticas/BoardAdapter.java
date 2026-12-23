@@ -1302,7 +1302,40 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             }
         }
 
-        private final Paint cardPaint = new Paint();
+        private final Paint cardPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path cardPath = new android.graphics.Path();
+        private final float[] cardRadii = new float[8];
+
+        private void drawCardFill(Canvas c, float left, float top, float right, float bottom, float topR, float botR) {
+            if (top >= bottom || right <= left) return;
+            if (topR <= 0f && botR <= 0f) {
+                c.drawRect(left, top, right, bottom, cardPaint);
+                return;
+            }
+            if (topR == botR) {
+                c.drawRoundRect(left, top, right, bottom, topR, topR, cardPaint);
+                return;
+            }
+            cardRadii[0] = cardRadii[1] = cardRadii[2] = cardRadii[3] = topR;
+            cardRadii[4] = cardRadii[5] = cardRadii[6] = cardRadii[7] = botR;
+            cardPath.reset();
+            cardPath.addRoundRect(left, top, right, bottom, cardRadii, android.graphics.Path.Direction.CW);
+            c.drawPath(cardPath, cardPaint);
+        }
+
+        private void flushCard(
+                Canvas c, float left, float top, float right, float bottom,
+                int first, int last, float r, boolean doneCard,
+                java.util.function.Predicate<Row> inCard, Row held) {
+            if (first < 0 || top >= bottom || right <= left) return;
+            boolean roundTop = !doneCard && (first == 0 || !inCard.test(rows.get(first - 1))
+                    || (rows.get(first).topGap && rows.get(first) != held));
+            boolean roundBot = doneCard
+                    ? (last == rows.size() - 1 || (rows.get(last + 1).type != ITEM_SHOW_MORE && !inCard.test(rows.get(last + 1))))
+                    : (last == rows.size() - 1 || !inCard.test(rows.get(last + 1))
+                    || (rows.get(last + 1).topGap && rows.get(last + 1) != held));
+            drawCardFill(c, left, top, right, bottom, roundTop ? r : 0f, roundBot ? r : 0f);
+        }
 
         /** Fills every run of rows that share a card, over the space they take now and where they are sliding from.
          *  `held` is the row lifted by the finger and `heldView` its view, whose own place is filled, not the finger's. */
@@ -1314,21 +1347,25 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 if (pos >= 0 && pos < rows.size()) shown.put(pos, child);
             }
             float top = Float.MAX_VALUE, bottom = -Float.MAX_VALUE, left = 0, right = 0;
-            int last = -2;
-            cardPaint.setColor(held != null && held.done ? palette.surfaceQuiet : palette.surface);
+            int first = -1, last = -2;
+            boolean doneCard = held != null && held.done;
+            float r = UiStyle.dp(rv.getContext(), palette.surfaceStyle.radiusCardDp);
+            cardPaint.setColor(doneCard ? palette.surfaceQuiet : palette.surface);
             for (java.util.Map.Entry<Integer, View> e : shown.entrySet()) {
                 int pos = e.getKey();
                 View child = e.getValue();
-                Row r = rows.get(pos);
-                boolean in = inCard.test(r);
+                Row row = rows.get(pos);
+                boolean in = inCard.test(row);
                 // A card ends at a row that isn't one of its tasks, or where a task opens a card after a note.
-                if (!in || pos != last + 1 || (r.topGap && r != held)) {
-                    if (top < bottom && right > left) c.drawRect(left, top, right, bottom, cardPaint);
+                if (!in || pos != last + 1 || (row.topGap && row != held)) {
+                    flushCard(c, left, top, right, bottom, first, last, r, doneCard, inCard, held);
                     top = Float.MAX_VALUE;
                     bottom = -Float.MAX_VALUE;
+                    first = -1;
                 }
                 last = in ? pos : -2;
                 if (!in) continue;
+                if (first < 0) first = pos;
                 View face = child instanceof ViewGroup && ((ViewGroup) child).getChildCount() > 0
                         ? ((ViewGroup) child).getChildAt(0) : child;
                 float ty = child == heldView ? 0f : child.getTranslationY();
@@ -1339,7 +1376,43 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 left = child.getLeft() + (face == child ? 0 : face.getLeft());
                 right = left + face.getWidth();
             }
-            if (top < bottom && right > left) c.drawRect(left, top, right, bottom, cardPaint);
+            flushCard(c, left, top, right, bottom, first, last, r, doneCard, inCard, held);
+        }
+
+        /** Updates visible task slices' corner radii to match their current positions in {@code rows}
+         *  without mutating {@code Row.firstInGroup}/{@code lastInGroup} so a later DiffUtil rebuild still
+         *  adjusts padding and margins. */
+        private void syncCardCorners(RecyclerView rv, View liftedView, boolean liftedHasChildren) {
+            if (rv == null || palette.surfaceStyle.radiusCardDp <= 0f) return;
+            Context ctx = rv.getContext();
+            for (int k = 0; k < rv.getChildCount(); k++) {
+                View child = rv.getChildAt(k);
+                RecyclerView.ViewHolder vh = rv.getChildViewHolder(child);
+                if (!(vh instanceof TaskRowHolder)) continue;
+                int pos = vh.getAdapterPosition();
+                if (pos < 0 || pos >= rows.size()) continue;
+                Row row = rows.get(pos);
+                if (row.type != ITEM_TASK) continue;
+                boolean roundTop, roundBottom;
+                if (child == liftedView) {
+                    roundTop = true;
+                    roundBottom = !liftedHasChildren;
+                } else {
+                    boolean underCompleted = pos > 0 && (rows.get(pos - 1).type == ITEM_COMPLETED_HEADER
+                            || (rows.get(pos - 1).type == ITEM_TASK && rows.get(pos - 1).done));
+                    if (row.done || underCompleted) {
+                        roundTop = false;
+                        roundBottom = pos == rows.size() - 1
+                                || (rows.get(pos + 1).type != ITEM_TASK && rows.get(pos + 1).type != ITEM_SHOW_MORE);
+                    } else {
+                        roundTop = pos == 0 || rows.get(pos - 1).type != ITEM_TASK || rows.get(pos - 1).done;
+                        roundBottom = pos == rows.size() - 1 || rows.get(pos + 1).type != ITEM_TASK || rows.get(pos + 1).done;
+                    }
+                }
+                int sliceColor = row.done ? palette.surfaceQuiet : palette.surface;
+                ((TaskRowHolder) vh).slice.setBackground(
+                        UiStyle.interactiveCardSlice(ctx, palette, sliceColor, roundTop, roundBottom));
+            }
         }
 
         private List<Row> openRows() {
@@ -1791,7 +1864,11 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             if (h instanceof SlotRowHolder) {
                 SlotRowHolder sh = (SlotRowHolder) h;
                 // The card of the tasks beside it, or, with none, the page, a gap where the card will be.
-                sh.slot.setBackgroundColor(row.firstInGroup && row.lastInGroup ? palette.background : palette.surface);
+                if (row.firstInGroup && row.lastInGroup) {
+                    sh.slot.setBackgroundColor(palette.background);
+                } else {
+                    sh.slot.setBackground(UiStyle.cardSliceBox(ctx, palette, palette.surface, row.firstInGroup, row.lastInGroup));
+                }
                 int targetH = Math.max(UiStyle.dp(ctx, 48), row.completedCount);
                 int gap = row.topGap ? UiStyle.dp(ctx, 8) : 0;
                 if (sh.slotLp.height != targetH || sh.slotLp.topMargin != gap) {
@@ -2371,6 +2448,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                                 notifyItemRangeRemoved(pos + 1, n);
                             }
                         }
+                        if (v.getParent() instanceof RecyclerView) {
+                            syncCardCorners((RecyclerView) v.getParent(), v, !carried.isEmpty());
+                        }
                     }
                 }
 
@@ -2663,6 +2743,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     if (hapticsEnabled) rv.performHapticFeedback(UiStyle.haptic(crossing ? "step" : "slot"));
                     Collections.swap(rows, from, to);
                     notifyItemMoved(from, to);
+                    syncCardCorners(rv, draggedView, !carried.isEmpty());
                     return true;
                 }
 
@@ -2682,7 +2763,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     settleScale(vh.itemView);
                     if (cancelled) {
                         if (!carried.isEmpty()) carryEndedAt = android.os.SystemClock.uptimeMillis();
-                        resetDrag();
+                        resetDrag(rv);
                         rebuild();
                         return;
                     }
@@ -2692,14 +2773,14 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         vh.itemView.animate().cancel();
                         vh.itemView.setScaleX(1f);
                         vh.itemView.setScaleY(1f);
-                        resetDrag();
+                        resetDrag(rv);
                         rebuild();
                         return;
                     }
                     int at = vh.getAdapterPosition();
                     Row moved = dragRow;
                     if (at < 0 || moved == null || at >= rows.size() || rows.get(at) != moved) {
-                        resetDrag();
+                        resetDrag(rv);
                         return;
                     }
                     if (overTab != null) {
@@ -2712,7 +2793,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         }
                         if (hapticsEnabled) vh.itemView.performHapticFeedback(HapticFeedbackConstants.GESTURE_END);
                         listener.onDropOnListTab(moved.taskId, target);
-                        resetDrag();
+                        resetDrag(rv);
                         return;
                     }
                     if (moved.done) {
@@ -2734,7 +2815,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         } else if (dragFrom != dragTo) {
                             rebuild();
                         }
-                        resetDrag();
+                        resetDrag(rv);
                         return;
                     }
                     if (moved.type == ITEM_TASK && at > 0 && rows.get(at - 1).type == ITEM_COMPLETED_HEADER) {
@@ -2745,7 +2826,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         }
                         if (hapticsEnabled) vh.itemView.performHapticFeedback(UiStyle.haptic("confirm"));
                         listener.onDropInCompleted(moved.taskId);
-                        resetDrag();
+                        resetDrag(rv);
                         return;
                     }
                     String parent = computeTarget(at, rv.getContext());
@@ -2809,10 +2890,11 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                             listener.onReorderTask(moved.taskId, moved.listId, null, true, parentArg);
                         }
                     }
-                    resetDrag();
+                    resetDrag(rv);
                 }
 
-                private void resetDrag() {
+                private void resetDrag(RecyclerView rv) {
+                    syncCardCorners(rv, null, false);
                     arrowStart = -1;
                     landStart = -1;
                     shownCut = -1;

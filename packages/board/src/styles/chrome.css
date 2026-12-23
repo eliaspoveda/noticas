@@ -223,7 +223,7 @@
 @keyframes category-opened-blink { 0%,50% { opacity:0 } 25%,75%,100% { opacity:1 } }
 .category-tab.category-opened .category-tab-content { color:var(--ink) }
 .category-tab.category-opened .category-tab-content::after { animation:category-opened-blink 480ms steps(1,end) forwards; transition:none }
-.category-tab.drag-ghost { min-height:0; padding:0; border-radius:0 }
+.category-tab.drag-ghost { min-height:0; padding:0; border-radius:var(--radius-control) }
 /* A new category pulses where its entry is, in the sidebar or the phone's category bar: the open category's highlight
    glows toward the accent, holds a moment, then settles to its resting colour, while the icon swells once. */
 @keyframes category-added-glow { 0%,30% { background-color:color-mix(in srgb,var(--accent) 28%,var(--selected)) } }
@@ -333,7 +333,7 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
 .list-tab.task-drop-target { color:var(--ink); background:var(--hover-highlight) }
 .list-tab-indicator {
   visibility:hidden; position:absolute; inset:auto var(--space-4) 0; height:3px;
-  border-radius:0; background:var(--accent); transform-origin:left center; pointer-events:none
+  border-radius:var(--radius-chip) var(--radius-chip) 0 0; background:var(--accent); transform-origin:left center; pointer-events:none
 }
 .list-tabs:not([data-drag-preview]) .list-tab[aria-current] .list-tab-indicator,
 .list-tab[data-drag-current] .list-tab-indicator { visibility:visible }
@@ -453,7 +453,7 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
     :dir(rtl)>input.list-scrollbar:not([hidden]) { right:auto; left:0 }
     .list-scrollbar::-moz-range-thumb {
       width:var(--scrollbar-thumb-size); height:clamp(min(18px,100%),var(--list-thumb-height),100%);
-      background:var(--list-scrollbar-thumb); border:0; border-radius:0
+      background:var(--list-scrollbar-thumb); border:0; border-radius:calc(var(--radius-chip) * 999)
     }
     .list-scrollbar:active::-moz-range-thumb { background:var(--scroll-thumb-active) }
     .list-body:is(.completed-expanding,.completed-collapsing) input.list-scrollbar:not([hidden]) { pointer-events:none }
@@ -499,7 +499,7 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
   .task-move-menu>.menu-scroll::-webkit-scrollbar-thumb,
   .category-tabs::-webkit-scrollbar-thumb {
     background:var(--thin-scrollbar-thumb,var(--list-scrollbar-thumb,var(--scroll-thumb))) padding-box;
-    border:solid transparent; border-radius:0;
+    border:solid transparent; border-radius:calc(var(--radius-chip) * 999);
     border-width:2px calc((var(--list-scrollbar-width) - var(--scrollbar-thumb-size)) / 2)
   }
   .list-body::-webkit-scrollbar-thumb:active,

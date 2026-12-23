@@ -1041,7 +1041,8 @@ body.tab-stale :is([data-task],[data-action="task.inline"],.list-title-drag) { c
    gutter and room below the cards (drag-input.js measures where they end). The stroke fades as the list lands. */
 .list.drag-ghost { box-shadow:none }
 .list.drag-ghost::before,.list.drag-ghost::after {
-  content:''; position:absolute; inset:var(--ghost-card-top,0px) var(--ghost-card-end,0px) var(--ghost-card-bottom,0px) 0; pointer-events:none
+  content:''; position:absolute; inset:var(--ghost-card-top,0px) var(--ghost-card-end,0px) var(--ghost-card-bottom,0px) 0;
+  border-radius:var(--radius-card); pointer-events:none
 }
 .list.drag-ghost::before { z-index:-1; background:var(--paper) }
 .list.drag-ghost::after { z-index:2; border:2px solid var(--accent); transition:opacity var(--duration-fast) var(--ease) }

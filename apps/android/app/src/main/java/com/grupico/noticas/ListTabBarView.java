@@ -103,7 +103,9 @@ public final class ListTabBarView extends LinearLayout {
                 .append(',').append(palette.muted).append(',').append(palette.quietIcon)
                 .append(',').append(palette.accent).append(',')
                 .append(palette.danger).append(',').append(palette.hoverHighlight)
-                .append(',').append(palette.surfaceStyle.radiusCheckDp).append('|')
+                .append(',').append(palette.surfaceStyle.radiusCheckDp)
+                .append(',').append(palette.surfaceStyle.radiusControlDp)
+                .append(',').append(palette.surfaceStyle.radiusChipDp).append('|')
                 .append(System.identityHashCode(fonts));
         for (int i = 0; lists != null && i < lists.length(); i++) {
             JSONObject list = lists.optJSONObject(i);
@@ -352,7 +354,9 @@ public final class ListTabBarView extends LinearLayout {
     }
 
     private final class TabStripLayout extends LinearLayout {
-        private final Paint indicatorPaint = new Paint();
+        private final Paint indicatorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path indicatorPath = new android.graphics.Path();
+        private final float[] indicatorRadii = new float[8];
         private int pos = 0;
         private float offset = 0f;
 
@@ -397,7 +401,18 @@ public final class ListTabBarView extends LinearLayout {
             }
             if (right > left) {
                 float barH = 3f * density;
-                canvas.drawRect(left, getHeight() - barH, right, getHeight(), indicatorPaint);
+                float r = palette.surfaceStyle.radiusChipDp > 0f
+                        ? Math.min(palette.surfaceStyle.radiusChipDp * density, barH) : 0f;
+                if (r > 0f) {
+                    indicatorRadii[0] = indicatorRadii[1] = indicatorRadii[2] = indicatorRadii[3] = r;
+                    indicatorRadii[4] = indicatorRadii[5] = indicatorRadii[6] = indicatorRadii[7] = 0f;
+                    indicatorPath.reset();
+                    indicatorPath.addRoundRect(left, getHeight() - barH, right, getHeight(),
+                            indicatorRadii, android.graphics.Path.Direction.CW);
+                    canvas.drawPath(indicatorPath, indicatorPaint);
+                } else {
+                    canvas.drawRect(left, getHeight() - barH, right, getHeight(), indicatorPaint);
+                }
             }
         }
     }

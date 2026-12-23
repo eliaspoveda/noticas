@@ -504,7 +504,7 @@ public final class ListTabBarView extends LinearLayout {
                             View t = tabViews.get(pressed);
                             if (hapticsEnabled) t.performHapticFeedback(UiStyle.haptic("pickup"));
                             t.setElevation(UiStyle.dp(getContext(), 6));
-                            t.setBackground(UiStyle.sharpBox(palette.background, palette.accent, UiStyle.dp(getContext(), 2)));
+                            t.setBackground(UiStyle.controlBox(getContext(), palette, palette.background, palette.accent, 2f));
                             invalidate();
                             t.animate().scaleX(1.06f).scaleY(1.06f).setDuration(160).setInterpolator(ease).start();
                         };

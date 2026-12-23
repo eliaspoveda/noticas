@@ -193,7 +193,7 @@ final class TaskAndNoteScreens {
         trlp.topMargin = UiStyle.dp(ctx, 12);
 
         View decoCheck = new View(ctx);
-        decoCheck.setBackground(UiStyle.sharpBox(0x00000000, p.foreground, UiStyle.dp(ctx, 1.6f)));
+        decoCheck.setBackground(UiStyle.surfaceBox(0x00000000, 0, p.foreground, UiStyle.dp(ctx, 1.6f), UiStyle.dp(ctx, p.surfaceStyle.radiusCheckDp)));
         LinearLayout.LayoutParams dclp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 17), UiStyle.dp(ctx, 17));
         dclp.topMargin = UiStyle.dp(ctx, 14);
         dclp.leftMargin = UiStyle.dp(ctx, 2);
@@ -283,7 +283,7 @@ final class TaskAndNoteScreens {
             saveBtn.setEnabled(valid);
             saveBtn.setAlpha(valid ? 1f : 0.4f);
             if (hasTitle) {
-                decoCheck.setBackground(UiStyle.sharpBox(0x00000000, p.foreground, UiStyle.dp(ctx, 1.8f)));
+                decoCheck.setBackground(UiStyle.surfaceBox(0x00000000, 0, p.foreground, UiStyle.dp(ctx, 1.8f), UiStyle.dp(ctx, p.surfaceStyle.radiusCheckDp)));
                 titleInput.setHintTextColor(p.muted);
             }
         };
@@ -404,7 +404,7 @@ final class TaskAndNoteScreens {
             if (!noteDraft[0] && t.isEmpty()) {
                 titleInput.animate().translationX(UiStyle.dp(ctx, 5)).setDuration(60)
                         .withEndAction(() -> titleInput.animate().translationX(0).setDuration(60).start()).start();
-                decoCheck.setBackground(UiStyle.sharpBox(0x00000000, p.danger, UiStyle.dp(ctx, 1.6f)));
+                decoCheck.setBackground(UiStyle.surfaceBox(0x00000000, 0, p.danger, UiStyle.dp(ctx, 1.6f), UiStyle.dp(ctx, p.surfaceStyle.radiusCheckDp)));
                 titleInput.setHintTextColor(p.danger);
                 return;
             }
@@ -857,7 +857,7 @@ final class TaskAndNoteScreens {
                 addSubRow.setPadding(0, 0, UiStyle.dp(ctx, 12), 0);
 
                 View qSq = new View(ctx);
-                qSq.setBackground(UiStyle.sharpBox(0x00000000, p.quietIcon, UiStyle.dp(ctx, 1.6f)));
+                qSq.setBackground(UiStyle.surfaceBox(0x00000000, 0, p.quietIcon, UiStyle.dp(ctx, 1.6f), UiStyle.dp(ctx, p.surfaceStyle.radiusCheckDp)));
                 // A 17px box in line with the subtasks' boxes, the words at 88px.
                 LinearLayout.LayoutParams qslp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 17), UiStyle.dp(ctx, 17));
                 qslp.leftMargin = UiStyle.dp(ctx, 4);
@@ -901,7 +901,7 @@ final class TaskAndNoteScreens {
                 nextRow.setGravity(Gravity.CENTER_VERTICAL);
                 nextRow.setMinimumHeight(UiStyle.dp(ctx, 48));
                 View nSq = new View(ctx);
-                nSq.setBackground(UiStyle.sharpBox(0x00000000, p.quietIcon, UiStyle.dp(ctx, 1.6f)));
+                nSq.setBackground(UiStyle.surfaceBox(0x00000000, 0, p.quietIcon, UiStyle.dp(ctx, 1.6f), UiStyle.dp(ctx, p.surfaceStyle.radiusCheckDp)));
                 // A 17px box in line with the subtasks' boxes, the words at 88px.
                 LinearLayout.LayoutParams nslp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 17), UiStyle.dp(ctx, 17));
                 nslp.leftMargin = UiStyle.dp(ctx, 4);
@@ -1069,7 +1069,8 @@ final class TaskAndNoteScreens {
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackground(host.isTabletMode()
-                ? UiStyle.sharpBox(p.surface, p.accent, UiStyle.dp(ctx, 2))
+                ? UiStyle.surfaceBox(p.surface, p.surfaceStyle.surfaceGradientEnd, p.accent,
+                        p.surfaceStyle.panelBorderDp > 0f ? UiStyle.dp(ctx, p.surfaceStyle.panelBorderDp) : 0, UiStyle.dp(ctx, p.surfaceStyle.radiusPanelDp))
                 : new ColorDrawable(p.surface));
 
         // Sticky Header (matches showTaskScreen so turning the checkbox on or off keeps every row in place)
@@ -1756,7 +1757,7 @@ final class TaskAndNoteScreens {
                         v.getParent().requestDisallowInterceptTouchEvent(true);
                         if (haptics) v.performHapticFeedback(UiStyle.haptic("pickup"));
                         oldBg = row.getBackground();
-                        row.setBackground(UiStyle.sharpBox(p.background, p.accent, UiStyle.dp(v.getContext(), 2)));
+                        row.setBackground(UiStyle.controlBox(v.getContext(), p, p.background, p.accent, 2f));
                         row.setElevation(UiStyle.dp(v.getContext(), 6));
                         return true;
                     }
@@ -2056,7 +2057,7 @@ final class TaskAndNoteScreens {
             label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             label.setTextColor(tint);
             label.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 5), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 5));
-            label.setBackground(UiStyle.sharpBox(0x00000000, overdue ? p.danger : p.line, UiStyle.dp(ctx, 1)));
+            label.setBackground(UiStyle.surfaceBox(0x00000000, 0, overdue ? p.danger : p.line, UiStyle.dp(ctx, 1), UiStyle.dp(ctx, p.surfaceStyle.radiusChipDp)));
         } else {
             label.setText("Add reminder");
             label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);

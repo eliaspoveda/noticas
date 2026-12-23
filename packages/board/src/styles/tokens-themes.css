@@ -200,6 +200,13 @@
   --primary-bg:var(--theme-primary-bg,var(--primary-fill));
   --primary-fill-pressed:color-mix(in srgb,var(--primary-fill) 86%,var(--ink))
 }
+/* User overrides for window/surface corners. Without data-corners, each theme sets its own via --theme-radius-*. */
+:root[data-corners="sharp"],:root[data-corners="sharp"] [data-palette] {
+  --radius-control:0px; --radius-card:0px; --radius-panel:0px; --radius-chip:0px; --radius-check:0px
+}
+:root[data-corners="rounded"],:root[data-corners="rounded"] [data-palette] {
+  --radius-control:6px; --radius-card:6px; --radius-panel:6px; --radius-chip:4px; --radius-check:4px
+}
 @media (prefers-reduced-transparency:reduce) {
   :root,[data-palette] {
     --panel-fill:var(--panel);
@@ -373,7 +380,8 @@
   --theme-background:#101315; --theme-dark-background:#0c0e10; --theme-lighter-background:#101315;
   --theme-foreground:#cacccc;
   --theme-red:#565d60; --theme-yellow:#d9dbdc; --theme-green:#9fa5a9;
-  --theme-accent-text:#81898d; --theme-red-text:#e25a66; --theme-quiet-strength:43%
+  --theme-accent-text:#81898d; --theme-red-text:#e25a66; --theme-quiet-strength:43%;
+  --theme-radius-control:6px; --theme-radius-card:6px; --theme-radius-panel:6px; --theme-radius-chip:4px; --theme-radius-check:4px
 }
 [data-palette="starship"] {
   --theme-accent:#ff9f0a; --theme-selection:#3a3a3c; --theme-muted:#8e8e93;

@@ -47,6 +47,15 @@ public final class ThemePalette {
             this.surfaceGradientEnd = surfaceGradientEnd;
             this.blurRadiusDp = blurRadiusDp;
         }
+
+        public Surface withRadii(float control, float card, float panel, float chip, float check) {
+            if (radiusControlDp == control && radiusCardDp == card && radiusPanelDp == panel
+                    && radiusChipDp == chip && radiusCheckDp == check) {
+                return this;
+            }
+            return new Surface(control, card, panel, chip, check, panelBorderDp,
+                    cardElevationDp, panelElevationDp, paperGradientEnd, surfaceGradientEnd, blurRadiusDp);
+        }
     }
 
     public final String id;
@@ -117,6 +126,50 @@ public final class ThemePalette {
         this.danger = danger;
         this.success = success;
         this.surfaceStyle = surfaceStyle != null ? surfaceStyle : Surface.OMARCHY;
+    }
+
+    private ThemePalette(ThemePalette base, Surface surfaceStyle) {
+        this.id = base.id;
+        this.label = base.label;
+        this.dark = base.dark;
+        this.background = base.background;
+        this.surface = base.surface;
+        this.surfaceQuiet = base.surfaceQuiet;
+        this.card = base.card;
+        this.selection = base.selection;
+        this.line = base.line;
+        this.foreground = base.foreground;
+        this.muted = base.muted;
+        this.subtle = base.subtle;
+        this.detailInk = base.detailInk;
+        this.quietIcon = base.quietIcon;
+        this.fieldLine = base.fieldLine;
+        this.hoverHighlight = base.hoverHighlight;
+        this.accent = base.accent;
+        this.accentText = base.accentText;
+        this.primaryFill = base.primaryFill;
+        this.primaryInk = base.primaryInk;
+        this.accentTint = base.accentTint;
+        this.accentTintStrong = base.accentTintStrong;
+        this.dangerTint = base.dangerTint;
+        this.green = base.green;
+        this.successFill = base.successFill;
+        this.yellow = base.yellow;
+        this.yellowInk = base.yellowInk;
+        this.danger = base.danger;
+        this.success = base.success;
+        this.surfaceStyle = surfaceStyle != null ? surfaceStyle : Surface.OMARCHY;
+    }
+
+    public ThemePalette withSurface(Surface surface) {
+        Surface target = surface != null ? surface : Surface.OMARCHY;
+        return this.surfaceStyle == target ? this : new ThemePalette(this, target);
+    }
+
+    public ThemePalette withCorners(String corners) {
+        if ("sharp".equals(corners)) return withSurface(surfaceStyle.withRadii(0f, 0f, 0f, 0f, 0f));
+        if ("rounded".equals(corners)) return withSurface(surfaceStyle.withRadii(6f, 6f, 6f, 4f, 4f));
+        return this;
     }
 
     /** Pure-Java sRGB color-mix(in srgb, fg fgPct%, bg). */
@@ -258,7 +311,8 @@ public final class ThemePalette {
                 0xFF101315, 0xFF0c0e10, 0xFF101315, 0xFF343d41, 0xFF4b4e55, 0xFFcacccc,
                 0xFF798186, 0xFF81898d, 0xFFe25a66, 0xFF9fa5a9, 0xFF9fa5a9,
                 0xFFd9dbdc, 0xFF211600,
-                70, 90, 85, 43);
+                70, 90, 85, 43,
+                new Surface(6f, 6f, 6f, 4f, 4f, 2f, 0f, 0f, 0, 0, 0f));
         put(m, "starship", "Starship", true,
                 0xFF1c1c1e, 0xFF161618, 0xFF2c2c2e, 0xFF3a3a3c, 0xFF8e8e93, 0xFFf5f5f7,
                 0xFFff9f0a, 0xFFff9f0a, 0xFFff5f4a, 0xFFff9f0a, 0xFFff9f0a,
@@ -306,10 +360,15 @@ public final class ThemePalette {
     }
 
     public static ThemePalette resolve(String mode, String lightId, String darkId, boolean systemDark) {
+        return resolve(mode, lightId, darkId, systemDark, "theme");
+    }
+
+    public static ThemePalette resolve(
+            String mode, String lightId, String darkId, boolean systemDark, String corners) {
         boolean useDark = "dark".equals(mode) || ("auto".equals(mode) && systemDark);
         String chosen = useDark ? darkId : lightId;
         ThemePalette p = ALL.get(chosen);
-        if (p != null) return p;
-        return ALL.get(useDark ? "tokyo-night" : "catppuccin-latte");
+        if (p == null) p = ALL.get(useDark ? "tokyo-night" : "catppuccin-latte");
+        return p.withCorners(corners);
     }
 }

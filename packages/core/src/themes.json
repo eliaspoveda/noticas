@@ -546,6 +546,13 @@
       },
       "strengths": {
         "quiet": 43
+      },
+      "surface": {
+        "radiusControl": 6,
+        "radiusCard": 6,
+        "radiusPanel": 6,
+        "radiusChip": 4,
+        "radiusCheck": 4
       }
     },
     {

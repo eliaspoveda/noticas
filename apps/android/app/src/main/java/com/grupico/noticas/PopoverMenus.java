@@ -571,7 +571,7 @@ final class PopoverMenus {
         Dialog d = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
         LinearLayout sheet = new LinearLayout(ctx);
         sheet.setOrientation(LinearLayout.VERTICAL);
-        sheet.setBackgroundColor(p.background);
+        UiStyle.applyTopSheetBackground(ctx, sheet, p);
         sheet.setPadding(0, 0, 0, UiStyle.dp(ctx, 20));
 
         TextView hdr = new TextView(ctx);
@@ -718,7 +718,7 @@ final class PopoverMenus {
         Dialog d = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
         LinearLayout sheet = new LinearLayout(ctx);
         sheet.setOrientation(LinearLayout.VERTICAL);
-        sheet.setBackgroundColor(p.background);
+        UiStyle.applyTopSheetBackground(ctx, sheet, p);
         sheet.setPadding(0, UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 20));
 
         LinearLayout hdr = new LinearLayout(ctx);

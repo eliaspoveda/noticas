@@ -200,6 +200,7 @@ public final class MainActivity extends Activity
     private String themeMode = "auto";
     private String lightTheme = "catppuccin-latte";
     private String darkTheme = "tokyo-night";
+    private String themeCorners = "theme";
     private ThemePalette palette = ThemePalette.byId("catppuccin-latte");
     private JSONObject board;
     private JSONObject currentCategory;
@@ -497,7 +498,7 @@ public final class MainActivity extends Activity
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark());
+        palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark(), themeCorners);
         applyWindowTheme(BuildConfig.AUTHENTICATED && !signedIn);
         if (board != null && (!BuildConfig.AUTHENTICATED || signedIn)) {
             renderBoard();
@@ -727,8 +728,9 @@ public final class MainActivity extends Activity
             themeMode = th.optString("mode", themeMode);
             lightTheme = th.optString("light", lightTheme);
             darkTheme = th.optString("dark", darkTheme);
+            themeCorners = th.optString("corners", themeCorners);
         }
-        palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark());
+        palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark(), themeCorners);
 
         signedIn = obj.optBoolean("signedIn", !BuildConfig.AUTHENTICATED);
         accountEmail = obj.optString("email", accountEmail);
@@ -3377,6 +3379,7 @@ public final class MainActivity extends Activity
     @Override public String themeMode() { return themeMode; }
     @Override public String lightTheme() { return lightTheme; }
     @Override public String darkTheme() { return darkTheme; }
+    @Override public String corners() { return themeCorners; }
     @Override public boolean hapticsEnabled() { return hapticsEnabled; }
     @Override public boolean soundsEnabled() { return soundsEnabled; }
     @Override public boolean weekStartsMonday() { return weekStartsMonday; }
@@ -3430,10 +3433,20 @@ public final class MainActivity extends Activity
 
     @Override
     public void setTheme(String mode, String light, String dark) {
+        applyThemeChoice(mode, light, dark, themeCorners);
+    }
+
+    @Override
+    public void setCorners(String corners) {
+        applyThemeChoice(themeMode, lightTheme, darkTheme, corners);
+    }
+
+    private void applyThemeChoice(String mode, String light, String dark, String corners) {
         themeMode = mode;
         lightTheme = light;
         darkTheme = dark;
-        palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark());
+        themeCorners = corners;
+        palette = ThemePalette.resolve(themeMode, lightTheme, darkTheme, isSystemDark(), themeCorners);
         boolean onAuth = BuildConfig.AUTHENTICATED && !signedIn;
         applyWindowTheme(onAuth);
         final long genAtStart = ++boardRenderGen;
@@ -3444,7 +3457,8 @@ public final class MainActivity extends Activity
         }
         JSONObject action;
         try {
-            action = new JSONObject().put("type", "theme").put("mode", mode).put("light", light).put("dark", dark);
+            action = new JSONObject().put("type", "theme").put("mode", mode).put("light", light).put("dark", dark)
+                    .put("corners", corners);
         } catch (JSONException e) {
             return;
         }
@@ -3452,7 +3466,8 @@ public final class MainActivity extends Activity
             JSONObject obj = coreResult(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
             mainHandler.post(() -> {
                 if (obj != null && obj.optBoolean("ok") && boardRenderGen == genAtStart
-                        && mode.equals(themeMode) && light.equals(lightTheme) && dark.equals(darkTheme)) {
+                        && mode.equals(themeMode) && light.equals(lightTheme) && dark.equals(darkTheme)
+                        && corners.equals(themeCorners)) {
                     JSONArray notices = obj.optJSONArray("notices");
                     if (notices == null || notices.length() == 0) {
                         applyOptimisticMetadata(obj);

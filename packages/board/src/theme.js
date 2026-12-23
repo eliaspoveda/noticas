@@ -12,8 +12,9 @@ export const colorThemes = {
   ],
 };
 // @generated:theme-ids:end
-const keys = { mode: 'noticas.theme.v1', light: 'noticas.light-theme.v1', dark: 'noticas.dark-theme.v1' };
-const defaults = { mode: 'auto', light: 'catppuccin-latte', dark: 'tokyo-night' };
+const cornerOptions = ['theme', 'sharp', 'rounded'];
+const keys = { mode: 'noticas.theme.v1', light: 'noticas.light-theme.v1', dark: 'noticas.dark-theme.v1', corners: 'noticas.corners.v1' };
+const defaults = { mode: 'auto', light: 'catppuccin-latte', dark: 'tokyo-night', corners: 'theme' };
 let choice = { ...defaults };
 let system;
 let storage;
@@ -70,6 +71,8 @@ function applyAppearance(next) {
   const root = document.documentElement;
   root.dataset.theme = next.mode;
   root.dataset.palette = shownTheme(next);
+  if (next.corners === 'theme') delete root.dataset.corners;
+  else root.dataset.corners = next.corners;
   const { background } = themeAppearance();
   for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = background;
   document.dispatchEvent(new Event('noticas-themechange'));
@@ -86,6 +89,7 @@ function restoreAppearance() {
     mode: stored(keys.mode, Object.keys(t.modes), defaults.mode),
     light: stored(keys.light, colorThemes.light, defaults.light),
     dark: stored(keys.dark, colorThemes.dark, defaults.dark),
+    corners: stored(keys.corners, cornerOptions, defaults.corners),
   });
 }
 
@@ -94,7 +98,7 @@ function restoreAppearance() {
 // motion is reduced, or the browser can't reveal, the new colours show at once and the choice ticks, as Settings'
 // other choices do. Choices made while a reveal
 // runs are kept together, and the reveal cut short stops its sound.
-function select(field, value, origin, onSave) {
+function select(field, value, origin, onSave, sound) {
   const wanted = pendingChoice ?? { ...choice };
   wanted[field] = value;
   const apply = () => {
@@ -115,7 +119,8 @@ function select(field, value, origin, onSave) {
   reveal?.skipTransition();
   const unchanged = shownTheme(wanted) === shownTheme(choice);
   if (unchanged || !document.startViewTransition || prefersReducedMotion()) {
-    if (!unchanged) playSound('choose');
+    if (sound) playSound(sound);
+    else if (!unchanged) playSound('choose');
     apply();
     return;
   }
@@ -156,6 +161,10 @@ export function selectMode(mode, origin, onSave) {
 
 export function selectColorTheme(mode, theme, origin, onSave) {
   select(mode, theme, origin, onSave);
+}
+
+export function selectCorners(corners, onSave) {
+  select('corners', corners, null, onSave, 'choose');
 }
 
 // While a view transition runs, the browser sends every click to the root, whatever is under it, so a theme picked

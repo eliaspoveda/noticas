@@ -337,7 +337,7 @@ final class PopoverMenus {
             View anchor, JSONObject list, JSONObject board, String currentCategoryId,
             boolean authenticated, String accountId, ThemePalette p, UiStyle.Fonts fonts,
             Runnable onRename, Runnable onShare, Consumer<String> onMoveToCategory,
-            Consumer<String> onSort, Runnable onDeleteCompleted,
+            Runnable onManageLists, Consumer<String> onSort, Runnable onDeleteCompleted,
             Runnable onDeleteList, Runnable onLeaveSharedList, Runnable onArchiveToggle) {
         if (list == null) return;
         Context ctx = anchor.getContext();
@@ -397,6 +397,10 @@ final class PopoverMenus {
                     () -> showMoveToCategoryPopover(anchor, cats, currentCategoryId, p, fonts, onMoveToCategory));
         }
 
+        if (onManageLists != null) {
+            m.item("grip", 18f, "Manage lists", onManageLists);
+        }
+
         m.divider();
         m.section("Sort by");
         m.radio("My order", "manual".equals(sortOrder), () -> onSort.accept("manual"));
@@ -423,7 +427,7 @@ final class PopoverMenus {
             View anchor, JSONObject category, boolean canArchive, boolean authenticated, String accountId,
             String listWidth, ThemePalette p, UiStyle.Fonts fonts,
             Runnable onRename, Runnable onArchiveToggle, Runnable onShare,
-            Runnable onDeletedLists, Consumer<String> onListWidth, Runnable onDelete) {
+            Runnable onDeletedLists, Runnable onManageCategories, Consumer<String> onListWidth, Runnable onDelete) {
         if (category == null) return;
         Context ctx = anchor.getContext();
         boolean archived = ArchivedCategories.isArchived(category);
@@ -444,6 +448,10 @@ final class PopoverMenus {
             if (isShared) {
                 m.item("trash", 18f, "Recently deleted lists…", onDeletedLists);
             }
+        }
+
+        if (onManageCategories != null) {
+            m.item("grip", 18f, "Manage categories", onManageCategories);
         }
 
         if (onListWidth != null) {

@@ -2894,9 +2894,8 @@ function showMenu(kind, id, trigger, point) {
         return button('list.set-sort', label, 'check', '',
           `role="menuitemradio" aria-checked="${selected}" data-id="${id}" data-sort-order="${order}"`);
       }).join('')}</div>` : '';
-    // List options holds only what acts on the list itself. On phones New list is the plus beside the tabs, and
-    // the lists are reordered by holding a tab, so nothing here acts on the whole category.
-    // Actions on the list come first, then sorting as a section of its own, then the deletes.
+    // Actions on the list come first (plus Manage lists on phones, as a visible companion to holding a list tab),
+    // then sorting as a section of its own, then the deletes.
     // A category is shared from its own menu, and a shared one keeps its deleted lists for anyone in it to restore.
     const menuCategory = isCategory ? state.categories.find(each => each.id === id) : null;
     const shareCategory = menuCategory && shared && account.id
@@ -2935,11 +2934,18 @@ function showMenu(kind, id, trigger, point) {
         ? button('category.share', p.sharedWithCategory(current()?.name ?? t.sharedCategory), 'people', '', `role="menuitem" data-id="${current()?.id ?? ''}" aria-haspopup="dialog"`)
         : button('list.share', sharedList ? t.sharing : t.shareList, 'people', '', `${attrs} aria-haspopup="dialog"`))
       : '';
+    const manageCategoriesItem = menuCategory
+      ? button('category.manage', t.manageCategories, 'grip', '', 'role="menuitem" aria-haspopup="dialog"')
+      : '';
+    const manageListsItem = kind === 'list' && narrow.matches
+      ? button('list.manage', t.manageLists, 'grip', '', 'role="menuitem" aria-haspopup="dialog"')
+      : '';
     el.innerHTML = (list?.unavailable ? '' : button(`${kind}.rename`, kind === 'list' ? 'Rename list' : t.renameCategory, 'edit', '', attrs))
-      + archive + shareCategory
+      + archive + shareCategory + manageCategoriesItem
       + listShareItem
       + (kind === 'list' && destinationCategories(null).filter(cat => cat.id !== state.selectedId).length && compactCategories()
         ? button('list.move-picker', t.moveToCategory, 'move', '', attrs) : '')
+      + manageListsItem
       + sortOptions
       + listWidthOptions
       + (deletes ? divider + deletes : '');
@@ -3191,7 +3197,7 @@ function closeCategoryManager({ animate = true } = {}) {
     getAnimations: () => categoryManager.getAnimations(),
   });
 }
-function openListReorder() {
+function openListReorder({ haptic = true } = {}) {
   const cat = current();
   if (!cat || dialog.open || categoryManager.open || taskScreen.open || dragController?.isDragging()) return false;
   activeInlineEdit?.();
@@ -3213,7 +3219,7 @@ function openListReorder() {
   toasts.render();
   categoryManager.querySelector('#category-manager-title').focus({ preventScroll: true });
   trackOverlayHistory();
-  pulse('pickup');
+  if (haptic) pulse('pickup');
   return true;
 }
 function renameListDialog(id, returnTo) {
@@ -5831,7 +5837,7 @@ document.addEventListener('click', event => {
       toasts.dismissUndo();
       categoryNameDialog(null, target);
       break;
-    case 'category.manage': manageCategories({ trigger: target }); break;
+    case 'category.manage': manageCategories({ trigger: menu?.trigger || target }); break;
     case 'category.archived': manageCategories({ archived: true, trigger: target }); break;
     case 'category.archived-view': switchCategoryManagerView(true); break;
     case 'category.archive': archiveCategory(id); break;
@@ -5858,6 +5864,7 @@ document.addEventListener('click', event => {
       toasts.dismissUndo();
       addList(target);
       break;
+    case 'list.manage': openListReorder({ haptic: false }); break;
     case 'list.rename': editListTitle(id); break;
     case 'list.rename-dialog': renameListDialog(id, target); break;
     case 'list.share': showShare(id, target); break;

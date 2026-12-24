@@ -3157,6 +3157,7 @@ public final class MainActivity extends Activity
                     else openListSharing(listId);
                 },
                 targetCatId -> moveListToCategory(l, curCatId, targetCatId),
+                isTabletMode() ? null : this::onReorderLists,
                 order -> {
                     try {
                         dispatch(new JSONObject().put("type", "list.sort").put("id", listId).put("sortOrder", order));
@@ -3673,6 +3674,7 @@ public final class MainActivity extends Activity
                 },
                 () -> openCategorySharing(cat),
                 () -> openCategoryDeletedLists(cat),
+                this::onManageCategories,
                 isTabletMode() ? width -> setListWidthForCategory(categoryId, width) : null,
                 () -> confirmDeleteCategory(cat, null));
     }

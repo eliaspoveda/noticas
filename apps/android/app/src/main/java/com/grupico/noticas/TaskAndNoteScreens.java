@@ -248,8 +248,8 @@ final class TaskAndNoteScreens {
         footer.setGravity(Gravity.CENTER_VERTICAL);
         footer.setClipChildren(false);
         footer.setClipToPadding(false);
-        // .task-screen-footer: 6/20/8/20; text-only Save aligns 20dp from the right and ~22dp from the bottom.
-        footer.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 8));
+        // .task-screen-footer: 6/20/16/20; text-only Save aligns 20dp from the right and ~30dp from the bottom.
+        footer.setPadding(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 16));
 
         LinearLayout toolsRow = toolsRow(ctx);
         LinearLayout.LayoutParams trToolsLp = new LinearLayout.LayoutParams(

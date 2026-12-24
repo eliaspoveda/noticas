@@ -415,7 +415,7 @@ dialog.account-panel-dialog[open].dialog-closing {
 #task-screen.task-sheet > .task-screen-surface {
   display:flex; flex:none; flex-direction:column; width:min(100%,640px); max-height:calc(100% - 24px - var(--keyboard-lift,0px));
   border-radius:var(--radius-panel) var(--radius-panel) 0 0; overflow:hidden; background:var(--panel);
-  padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)
+  padding:0 env(safe-area-inset-right) var(--safe-area-bottom) env(safe-area-inset-left)
 }
 #task-screen.task-sheet .task-screen-sheet-header {
   display:flex; align-items:center; justify-content:space-between; gap:var(--space-2);
@@ -485,7 +485,7 @@ button.note-screen-list>span {
 /* A new task or note: its tools and a compact Save share the bottom row. */
 #task-screen.task-sheet .task-screen-footer {
   display:flex; flex:none; align-items:center; justify-content:flex-end; gap:var(--space-2);
-  padding:var(--space-1-5) var(--space-5) var(--space-2);
+  padding:var(--space-1-5) var(--space-5) var(--space-4);
   border-top:1px solid transparent; transition:border-color var(--duration-fast) ease
 }
 #task-screen.task-sheet:has(.task-screen-panel[data-overflowing]) .task-screen-footer { border-top-color:var(--panel-line) }

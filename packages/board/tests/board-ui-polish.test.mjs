@@ -617,6 +617,7 @@ test('overdue dot follows rounded corners, list kebab shows on list hover, list 
 
   assert.match(chromeCss, /\.overdue-dot\s*\{[^}]*border-radius:var\(--radius-check\)/);
   assert.match(chromeCss, /\.list:hover>\.list-head>\[data-action="list\.menu"\]/);
+  assert.equal((chromeCss.match(/\.list:not\(\.drag-ghost\)>\.list-head>\[data-action="list\.menu"\]/g) ?? []).length, 2);
   assert.doesNotMatch(chromeCss, /\.list-tab-menu/);
   assert.doesNotMatch(viewJs, /list-tab-menu/);
   assert.doesNotMatch(viewJs, /id="sound-prompt"/);

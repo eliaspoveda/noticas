@@ -1426,10 +1426,11 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             return k >= 0 ? open.get(k).taskId : null;
         }
 
-        // note-clamp.js: a list shares its height among its notes' text, after what its other rows take. Notes that
-        // fit show whole; when they don't all fit, the taller ones share what's left equally, never below 6 lines.
-        // -1 means unclamped.
+        // note-clamp.js: a list shares its height among its notes' text and single images, after what its other rows
+        // take. Blocks that fit show whole; when they don't all fit, the taller ones share what's left equally,
+        // never below 6 lines (text) or 120dp (image). -1 means unclamped.
         private java.util.Map<String, Integer> noteLines = new java.util.HashMap<>();
+        private java.util.Map<String, Integer> noteImageHeights = new java.util.HashMap<>();
         private boolean watchingSize;
 
         private void updateNoteClamps() {
@@ -1445,7 +1446,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 });
             }
             Context ctx = rv.getContext();
-            int w = rv.getWidth() - rv.getPaddingLeft() - rv.getPaddingRight() - UiStyle.dp(ctx, 24);
+            int padSide = UiStyle.dp(ctx, tabletMode ? 17 : 12);
+            int w = rv.getWidth() - rv.getPaddingLeft() - rv.getPaddingRight() - 2 * padSide;
             int budget = rv.getHeight() - rv.getPaddingTop() - rv.getPaddingBottom();
             if (w <= 0 || budget <= 0) return;
             float density = ctx.getResources().getDisplayMetrics().scaledDensity;
@@ -1459,9 +1461,13 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             bodyPaint.setTextSize(13 * density);
             float lineHeight = bodyPaint.getFontSpacing() + UiStyle.dp(ctx, 2);
             final int minLines = 6;
-            List<String> ids = new ArrayList<>();
-            List<Integer> textHeights = new ArrayList<>();
-            int total = 0, totalText = 0;
+            final int minImageH = UiStyle.dp(ctx, 120);
+            final int capImageH = Math.min(UiStyle.dp(ctx, 640),
+                    Math.round(ctx.getResources().getDisplayMetrics().heightPixels * 0.7f));
+            List<String> blockIds = new ArrayList<>();
+            List<Boolean> blockIsImage = new ArrayList<>();
+            List<Integer> blockHeights = new ArrayList<>();
+            int total = 0, totalFlex = 0;
             RecyclerView.LayoutManager lm = rv.getLayoutManager();
             for (int pos = 0; pos < rows.size(); pos++) {
                 Row row = rows.get(pos);
@@ -1471,47 +1477,79 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     total += v != null && v.getHeight() > 0 ? v.getHeight() : UiStyle.dp(ctx, 48);
                     continue;
                 }
-                int card = UiStyle.dp(ctx, 32) + (row.topGap ? UiStyle.dp(ctx, 8) : 0);
+                boolean hasImages = row.images != null && row.images.length() > 0;
+                boolean onlyImages = hasImages && row.title.isEmpty() && row.details.isEmpty();
+                int card = UiStyle.dp(ctx, onlyImages ? 24 : 32) + (row.topGap ? UiStyle.dp(ctx, 8) : 0);
                 if (!row.title.isEmpty()) card += layoutHeight(Links.plainLinkify(row.title, w), titlePaint, w, UiStyle.dp(ctx, 3));
-                if (row.images != null && row.images.length() > 0) card += UiStyle.dp(ctx, 128);
                 if (!Links.distinct(row.title, row.details).isEmpty()) card += UiStyle.dp(ctx, 34);
-                if (row.details.isEmpty()) {
-                    total += card;
-                    continue;
+                if (hasImages) {
+                    card += onlyImages ? 0 : UiStyle.dp(ctx, 6);
+                    if (row.images.length() == 1) {
+                        JSONObject only = row.images.optJSONObject(0);
+                        double iw = only != null ? only.optDouble("width", 0) : 0;
+                        double ih = only != null ? only.optDouble("height", 0) : 0;
+                        int imgH = (iw > 0 && ih > 0) ? (int) Math.min(capImageH, Math.round(w * ih / iw)) : minImageH;
+                        card += imgH;
+                        totalFlex += imgH;
+                        blockIds.add(row.taskId);
+                        blockIsImage.add(true);
+                        blockHeights.add(imgH);
+                    } else {
+                        card += minImageH;
+                    }
                 }
-                int h = layoutHeight(Links.plainLinkify(formatBullets(row.details), w), bodyPaint, w, UiStyle.dp(ctx, 2));
-                card += h + (row.title.isEmpty() ? 0 : UiStyle.dp(ctx, 4));
+                if (!row.details.isEmpty()) {
+                    int h = layoutHeight(Links.plainLinkify(formatBullets(row.details), w), bodyPaint, w, UiStyle.dp(ctx, 2));
+                    card += h + (row.title.isEmpty() ? 0 : UiStyle.dp(ctx, 4));
+                    totalFlex += h;
+                    blockIds.add(row.taskId);
+                    blockIsImage.add(false);
+                    blockHeights.add(h);
+                }
                 total += card;
-                totalText += h;
-                ids.add(row.taskId);
-                textHeights.add(h);
             }
-            java.util.Map<String, Integer> next = new java.util.HashMap<>();
+            java.util.Map<String, Integer> nextLines = new java.util.HashMap<>();
+            java.util.Map<String, Integer> nextImages = new java.util.HashMap<>();
             if (total > budget) {
-                int remaining = budget - (total - totalText);
-                Integer[] order = new Integer[ids.size()];
+                int remaining = budget - (total - totalFlex);
+                Integer[] order = new Integer[blockIds.size()];
                 for (int i = 0; i < order.length; i++) order[i] = i;
-                java.util.Arrays.sort(order, (a, b) -> Integer.compare(textHeights.get(a), textHeights.get(b)));
+                java.util.Arrays.sort(order, (a, b) -> Integer.compare(blockHeights.get(a), blockHeights.get(b)));
                 int left = order.length;
                 for (int k = 0; k < order.length; k++) {
                     int i = order[k];
-                    if (remaining <= 0) { next.put(ids.get(i), minLines); continue; }
+                    if (remaining <= 0) {
+                        if (blockIsImage.get(i)) nextImages.put(blockIds.get(i), minImageH);
+                        else nextLines.put(blockIds.get(i), minLines);
+                        continue;
+                    }
                     float fair = remaining / (float) left;
-                    if (textHeights.get(i) <= fair) {
-                        next.put(ids.get(i), -1);
-                        remaining -= textHeights.get(i);
+                    if (blockHeights.get(i) <= fair) {
+                        if (blockIsImage.get(i)) nextImages.put(blockIds.get(i), -1);
+                        else nextLines.put(blockIds.get(i), -1);
+                        remaining -= blockHeights.get(i);
                         left--;
                     } else {
-                        int limit = Math.max(minLines, (int) Math.floor(fair / lineHeight));
-                        for (int j = k; j < order.length; j++) next.put(ids.get(order[j]), limit);
+                        for (int j = k; j < order.length; j++) {
+                            int idx = order[j];
+                            if (blockIsImage.get(idx)) {
+                                nextImages.put(blockIds.get(idx), Math.max(minImageH, (int) Math.floor(fair)));
+                            } else {
+                                nextLines.put(blockIds.get(idx), Math.max(minLines, (int) Math.floor(fair / lineHeight)));
+                            }
+                        }
                         break;
                     }
                 }
             } else {
-                for (String id : ids) next.put(id, -1);
+                for (int i = 0; i < blockIds.size(); i++) {
+                    if (blockIsImage.get(i)) nextImages.put(blockIds.get(i), -1);
+                    else nextLines.put(blockIds.get(i), -1);
+                }
             }
-            if (next.equals(noteLines)) return;
-            noteLines = next;
+            if (nextLines.equals(noteLines) && nextImages.equals(noteImageHeights)) return;
+            noteLines = nextLines;
+            noteImageHeights = nextImages;
             for (int i = 0; i < rows.size(); i++) if (rows.get(i).type == ITEM_NOTE) notifyItemChanged(i);
         }
 
@@ -1983,7 +2021,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 if (!imgKey.equals(h.boundImageKey)) {
                     h.boundImageKey = imgKey;
                     h.imageSlot.removeAllViews();
-                    h.imageSlot.addView(buildImageStrip(ctx, row.listSharedId, row.images, 66, imgAlpha, 6));
+                    h.imageSlot.addView(buildImageStrip(ctx, row.listSharedId, row.images, UiStyle.dp(ctx, 66), imgAlpha, 6));
                 } else if (h.imageSlot.getChildCount() > 0) {
                     h.imageSlot.getChildAt(0).setAlpha(imgAlpha);
                 }
@@ -2071,18 +2109,23 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 card.setPadding(padSide, padBlock, padSide, padBlock);
             }
             if (row.images != null && row.images.length() > 0) {
-                int singleNoteMaxH = tabletMode
-                        ? Math.min(640, Math.round(ctx.getResources().getDisplayMetrics().heightPixels
-                                / ctx.getResources().getDisplayMetrics().density * 0.7f))
-                        : 120;
-                int stripHeightDp = row.images.length() == 1 ? singleNoteMaxH : 120;
+                int minStripPx = UiStyle.dp(ctx, 120);
+                int capStripPx = Math.min(UiStyle.dp(ctx, 640),
+                        Math.round(ctx.getResources().getDisplayMetrics().heightPixels * 0.7f));
+                int stripMaxPx;
+                if (row.images.length() == 1) {
+                    Integer allocated = noteImageHeights.get(row.taskId);
+                    stripMaxPx = allocated == null ? minStripPx : allocated < 0 ? capStripPx : allocated;
+                } else {
+                    stripMaxPx = minStripPx;
+                }
                 String imgKey = row.taskId + "|" + row.listSharedId + "|" + imageIds(row.images) + "|" + palette.card
-                        + "|" + palette.surfaceStyle.radiusCardDp + "|" + onlyImages + "|" + stripHeightDp;
+                        + "|" + palette.surfaceStyle.radiusCardDp + "|" + onlyImages + "|" + stripMaxPx;
                 h.imageSlot.setVisibility(View.VISIBLE);
                 if (!imgKey.equals(h.boundImageKey)) {
                     h.boundImageKey = imgKey;
                     h.imageSlot.removeAllViews();
-                    h.imageSlot.addView(buildImageStrip(ctx, row.listSharedId, row.images, stripHeightDp, 1f, onlyImages ? 0 : 6));
+                    h.imageSlot.addView(buildImageStrip(ctx, row.listSharedId, row.images, stripMaxPx, 1f, onlyImages ? 0 : 6));
                 }
             } else {
                 if (h.boundImageKey != null) {
@@ -2126,13 +2169,13 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             });
         }
 
-        private View buildImageStrip(Context ctx, String listSharedId, JSONArray images, int heightDp, float alpha, int topDp) {
+        private View buildImageStrip(Context ctx, String listSharedId, JSONArray images, int maxHeightPx, float alpha, int topDp) {
             int total = images.length();
             // One image keeps its own shape until it would be taller than the crop. It is measured at that height
             // from the start, so the row doesn't settle a frame after it scrolls into view.
             JSONObject only = total == 1 ? images.optJSONObject(0) : null;
             double iw = only != null ? only.optDouble("width", 0) : 0, ih = only != null ? only.optDouble("height", 0) : 0;
-            int max = UiStyle.dp(ctx, heightDp);
+            int max = maxHeightPx;
             LinearLayout strip = new LinearLayout(ctx) {
                 @Override
                 protected void onMeasure(int widthSpec, int heightSpec) {
@@ -2147,7 +2190,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             strip.setOrientation(LinearLayout.HORIZONTAL);
             strip.setAlpha(alpha);
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, heightDp));
+                    ViewGroup.LayoutParams.MATCH_PARENT, maxHeightPx);
             slp.topMargin = UiStyle.dp(ctx, topDp);
             strip.setLayoutParams(slp);
 
@@ -2168,7 +2211,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 tile.addView(iv, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-                final int thumbPx = Math.max(UiStyle.dp(ctx, heightDp), UiStyle.dp(ctx, 160));
+                final int thumbPx = Math.max(maxHeightPx, UiStyle.dp(ctx, 160));
                 final String thumbKey = cacheKey + "@" + thumbPx;
                 Bitmap cached = ImageRepository.getBitmap(thumbKey);
                 if (cached != null) {

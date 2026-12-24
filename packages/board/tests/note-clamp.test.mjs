@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocateNoteLines } from '../src/note-clamp.js';
+import { allocateNoteBlocks, allocateNoteLines } from '../src/note-clamp.js';
 
 test('leaves every note unclamped when the list already fits within its budget', () => {
   const result = allocateNoteLines({
@@ -69,4 +69,55 @@ test('falls back to minLines when fixed chrome alone exceeds the budget', () => 
 test('handles empty note lists and non-positive measurements safely', () => {
   assert.deepEqual(allocateNoteLines({ budget: 500, totalHeight: 0, notes: [], lineHeight: 16, minLines: 6 }), []);
   assert.deepEqual(allocateNoteLines({ budget: 0, totalHeight: 100, notes: [{ height: 80 }], lineHeight: 16, minLines: 6 }), [6]);
+});
+
+test('leaves a single-image note unclamped when it fits within the list budget', () => {
+  const result = allocateNoteBlocks({
+    budget: 700,
+    totalHeight: 480,
+    blocks: [{ kind: 'image', height: 420, minHeight: 120 }],
+    lineHeight: 20,
+    minLines: 6,
+  });
+  assert.deepEqual(result, [null]);
+});
+
+test('expands a single-image note into remaining space and falls back to minHeight when crowded', () => {
+  // Fixed chrome = 280, image natural height = 420 -> totalHeight = 700.
+  // Budget = 540 -> remaining = 260 -> image gets 260px instead of cropping all the way to 120px.
+  assert.deepEqual(allocateNoteBlocks({
+    budget: 540,
+    totalHeight: 700,
+    blocks: [{ kind: 'image', height: 420, minHeight: 120 }],
+    lineHeight: 20,
+    minLines: 6,
+  }), [260]);
+
+  // Crowded list: fixed chrome = 500 -> remaining = 40 < minHeight (120) -> falls back to 120px.
+  assert.deepEqual(allocateNoteBlocks({
+    budget: 540,
+    totalHeight: 920,
+    blocks: [{ kind: 'image', height: 420, minHeight: 120 }],
+    lineHeight: 20,
+    minLines: 6,
+  }), [120]);
+});
+
+test('shares remaining space fairly between note text and single-image blocks', () => {
+  // Fixed chrome = 60, short text = 40, long text = 320, single image = 400 -> totalHeight = 820.
+  // Budget = 500 -> flexibleBudget = 440.
+  // Short text (40 <= 146.6) stays unclamped -> remaining = 400 across 2 blocks -> 200px each.
+  // Long text gets floor(200 / 20) = 10 lines; image gets 200px.
+  const result = allocateNoteBlocks({
+    budget: 500,
+    totalHeight: 820,
+    blocks: [
+      { kind: 'text', height: 40 },
+      { kind: 'text', height: 320 },
+      { kind: 'image', height: 400, minHeight: 120 },
+    ],
+    lineHeight: 20,
+    minLines: 6,
+  });
+  assert.deepEqual(result, [null, 10, 200]);
 });

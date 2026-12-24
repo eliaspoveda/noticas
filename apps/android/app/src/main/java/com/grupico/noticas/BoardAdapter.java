@@ -3198,6 +3198,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 det = new Links.PlainTextView(ctx);
                 UiStyle.applyExactText(det);
                 det.setTag(UiStyle.PART_TEXT);
+                det.setTypeface(fonts.regular);
                 det.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
                 UiStyle.cssLines(det, 20f);
                 det.setMaxLines(3);
@@ -3241,6 +3242,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
                 title = new Links.PlainTextView(ctx);
                 UiStyle.applyExactText(title);
+                title.setTypeface(fonts.bold);
                 title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
                 UiStyle.cssLines(title, 22f);
                 title.setTag(UiStyle.PART_TITLE);
@@ -3249,6 +3251,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
                 body = new Links.PlainTextView(ctx);
                 UiStyle.applyExactText(body);
+                body.setTypeface(fonts.regular);
                 body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
                 UiStyle.cssLines(body, 20f);
                 body.setEllipsize(TextUtils.TruncateAt.END);

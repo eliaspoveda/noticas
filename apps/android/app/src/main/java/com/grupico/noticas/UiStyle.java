@@ -218,10 +218,15 @@ final class UiStyle {
         return false;
     }
 
-    /** CSS line boxes: every line, the first and last too, takes the line height in dp, its text in the middle. */
-    static void cssLines(android.widget.TextView t, float lineHeightDp) {
+    /**
+     * CSS line boxes: every line, the first and last too, takes the line height (scaled with sp), its text in the
+     * middle. Call after {@link TextView#setTypeface} and {@link TextView#setTextSize} so Android computes the line
+     * spacing against the final font's metrics rather than default Roboto.
+     */
+    static void cssLines(android.widget.TextView t, float lineHeightSp) {
         applyExactText(t);
-        float px = lineHeightDp * t.getResources().getDisplayMetrics().density;
+        float px = TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_SP, lineHeightSp, t.getResources().getDisplayMetrics());
         t.setIncludeFontPadding(false);
         Paint.FontMetrics fm = t.getPaint().getFontMetrics();
         float half = (px - (fm.descent - fm.ascent)) / 2f;

@@ -481,6 +481,32 @@ test('card controls and a touch swipe do not start a note drag', () => {
   } finally { f.cleanup(); }
 });
 
+test('a touch hold on a card image lifts the card while a mouse press leaves it to picture drag', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = fixture();
+  try {
+    const element = f.elements.get('a1');
+    const imageButton = {
+      closest(selector) {
+        if (selector === '[data-task]') return element;
+        if (selector.includes('.task-image')) return null;
+        return this;
+      },
+    };
+    f.pointer('a1', { target: imageButton, pointerType: 'mouse' });
+    assert.equal(f.controller.isTracking(), false);
+    assert.equal(f.controller.isDragging(), false);
+
+    f.pointer('a1', { target: imageButton, pointerType: 'touch' });
+    assert.equal(f.controller.isTracking(), true);
+    assert.equal(f.controller.isDragging(), false);
+    t.mock.timers.tick(350);
+    assert.equal(f.controller.isDragging(), true);
+    f.doc.emit('pointerup', { pointerId: 1 });
+    assert.equal(f.controller.isDragging(), false);
+  } finally { f.cleanup(); }
+});
+
 test('mouse card dragging, both scrolling axes and normal settling motion are supported', async () => {
   const f = fixture({ reduced: false });
   try {

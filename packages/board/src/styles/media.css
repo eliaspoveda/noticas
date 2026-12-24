@@ -8,7 +8,7 @@
 /* A picture on a card shows the pointing hand, as a click opens the card; dragging it still moves it. */
 .task-image {
   position:relative; flex:1 1 0; min-width:0; height:var(--task-image-height); padding:0; border:0; border-radius:var(--radius-card);
-  overflow:hidden; background:var(--hover); color:var(--quiet-icon); cursor:pointer
+  overflow:hidden; background:var(--hover); color:var(--quiet-icon); cursor:pointer; user-select:none; -webkit-touch-callout:none
 }
 /* One image keeps its own shape until it would be taller than the crop. */
 .task-images[data-count="1"] .task-image { height:auto; max-height:var(--task-image-height); aspect-ratio:var(--image-ratio) }

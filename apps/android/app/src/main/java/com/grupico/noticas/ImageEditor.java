@@ -18,6 +18,7 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.PopupWindow;
 import android.widget.TextView;
 
 import java.util.ArrayDeque;
@@ -91,7 +92,7 @@ final class ImageEditor {
         stage.addView(editor, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         root.addView(stage, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Footer: Rotate, Crop and Draw, then the pen's colours while drawing.
+        // Footer: Rotate, Crop and Draw, then the active pen colour dropdown (or Apply crop while cropping).
         LinearLayout footer = new LinearLayout(ctx);
         footer.setOrientation(LinearLayout.HORIZONTAL);
         footer.setGravity(Gravity.CENTER);
@@ -102,15 +103,25 @@ final class ImageEditor {
         crop.setContentDescription("Crop");
         NoticasIcons.IconView draw = new NoticasIcons.IconView(ctx, "edit", 22f, 0xFFFFFFFF);
         draw.setContentDescription("Draw");
-        for (View tool : new View[]{rotate, crop, draw}) {
-            footer.addView(tool, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44)));
+        View[] tools = new View[]{rotate, crop, draw};
+        for (int i = 0; i < tools.length; i++) {
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 44), UiStyle.dp(ctx, 44));
+            if (i > 0) tlp.leftMargin = UiStyle.dp(ctx, 16);
+            footer.addView(tools[i], tlp);
         }
-        LinearLayout colors = new LinearLayout(ctx);
-        colors.setOrientation(LinearLayout.HORIZONTAL);
-        colors.setGravity(Gravity.CENTER_VERTICAL);
-        // The pen's colours and, while cropping, in their place, a button that cuts the picture and goes back to drawing.
+        LinearLayout colorTrigger = new LinearLayout(ctx);
+        colorTrigger.setOrientation(LinearLayout.HORIZONTAL);
+        colorTrigger.setGravity(Gravity.CENTER_VERTICAL);
+        colorTrigger.setPadding(UiStyle.dp(ctx, 10), 0, UiStyle.dp(ctx, 8), 0);
+        View activeSwatch = new View(ctx);
+        colorTrigger.addView(activeSwatch, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 24)));
+        NoticasIcons.IconView chevron = new NoticasIcons.IconView(ctx, "chevron-down", 14f, 0xCCFFFFFF);
+        LinearLayout.LayoutParams chlp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 18), UiStyle.dp(ctx, 18));
+        chlp.leftMargin = UiStyle.dp(ctx, 4);
+        colorTrigger.addView(chevron, chlp);
+        // The active pen colour and, while cropping, in its place, a button that cuts the picture and goes back to drawing.
         FrameLayout toolOptions = new FrameLayout(ctx);
-        toolOptions.addView(colors, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 44), Gravity.CENTER));
+        toolOptions.addView(colorTrigger, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 44), Gravity.CENTER));
         TextView applyCrop = new TextView(ctx);
         applyCrop.setText("Apply crop");
         applyCrop.setTypeface(fonts.semiBold);
@@ -124,37 +135,81 @@ final class ImageEditor {
         applyCrop.setBackground(applyBg);
         toolOptions.addView(applyCrop, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 40), Gravity.CENTER));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiStyle.dp(ctx, 44));
-        clp.leftMargin = UiStyle.dp(ctx, 12);
+        clp.leftMargin = UiStyle.dp(ctx, 16);
         footer.addView(toolOptions, clp);
-        View[] swatches = new View[PEN_COLORS.length];
-        Runnable showColors = () -> {
-            for (int i = 0; i < swatches.length; i++) {
-                boolean chosen = PEN_COLORS[i] == editor.color;
+
+        PopupWindow[] colorPopup = new PopupWindow[1];
+        Runnable dismissColorPopup = () -> {
+            if (colorPopup[0] != null && colorPopup[0].isShowing()) colorPopup[0].dismiss();
+        };
+        Runnable showActiveColor = () -> {
+            GradientDrawable bg = new GradientDrawable();
+            bg.setShape(GradientDrawable.OVAL);
+            bg.setColor(editor.color);
+            bg.setStroke(UiStyle.dp(ctx, 2), 0xBFFFFFFF);
+            activeSwatch.setBackground(bg);
+            String name = PEN_NAMES[0];
+            for (int i = 0; i < PEN_COLORS.length; i++) {
+                if (PEN_COLORS[i] == editor.color) {
+                    name = PEN_NAMES[i];
+                    break;
+                }
+            }
+            colorTrigger.setContentDescription("Pen colour: " + name);
+        };
+        colorTrigger.setOnClickListener(v -> {
+            if (colorPopup[0] != null && colorPopup[0].isShowing()) {
+                colorPopup[0].dismiss();
+                return;
+            }
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            int pad = UiStyle.dp(ctx, 6);
+            row.setPadding(pad, pad, pad, pad);
+            GradientDrawable panelBg = new GradientDrawable();
+            panelBg.setColor(0xFF1A1A1A);
+            panelBg.setCornerRadius(UiStyle.dp(ctx, 8));
+            panelBg.setStroke(UiStyle.dp(ctx, 1), 0x33FFFFFF);
+            row.setBackground(panelBg);
+            PopupWindow popup = new PopupWindow(row, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, true);
+            popup.setOutsideTouchable(true);
+            popup.setElevation(UiStyle.dp(ctx, 8));
+            for (int i = 0; i < PEN_COLORS.length; i++) {
+                final int color = PEN_COLORS[i];
+                boolean chosen = color == editor.color;
+                View swatch = new View(ctx);
+                swatch.setContentDescription(PEN_NAMES[i]);
                 GradientDrawable bg = new GradientDrawable();
                 bg.setShape(GradientDrawable.OVAL);
-                bg.setColor(PEN_COLORS[i]);
+                bg.setColor(color);
                 bg.setStroke(UiStyle.dp(ctx, chosen ? 3 : 2), chosen ? 0xFFFFFFFF : 0x8CFFFFFF);
-                swatches[i].setBackground(bg);
-                swatches[i].setScaleX(chosen ? 1.15f : 1f);
-                swatches[i].setScaleY(chosen ? 1.15f : 1f);
-                swatches[i].setSelected(chosen);
+                swatch.setBackground(bg);
+                swatch.setScaleX(chosen ? 1.15f : 1f);
+                swatch.setScaleY(chosen ? 1.15f : 1f);
+                swatch.setSelected(chosen);
+                swatch.setOnClickListener(s -> {
+                    editor.color = color;
+                    showActiveColor.run();
+                    popup.dismiss();
+                });
+                FrameLayout target = new FrameLayout(ctx);
+                target.addView(swatch, new FrameLayout.LayoutParams(UiStyle.dp(ctx, 28), UiStyle.dp(ctx, 28), Gravity.CENTER));
+                target.setOnClickListener(t -> swatch.performClick());
+                row.addView(target, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 40), UiStyle.dp(ctx, 40)));
             }
-        };
-        for (int i = 0; i < PEN_COLORS.length; i++) {
-            final int color = PEN_COLORS[i];
-            View swatch = new View(ctx);
-            swatch.setContentDescription(PEN_NAMES[i]);
-            swatch.setOnClickListener(v -> {
-                editor.color = color;
-                showColors.run();
+            popup.setOnDismissListener(() -> {
+                chevron.setRotation(0f);
+                colorTrigger.setBackground(null);
             });
-            swatches[i] = swatch;
-            // 28dp circles in 40dp touch targets.
-            FrameLayout target = new FrameLayout(ctx);
-            target.addView(swatch, new FrameLayout.LayoutParams(UiStyle.dp(ctx, 28), UiStyle.dp(ctx, 28), Gravity.CENTER));
-            target.setOnClickListener(v -> swatch.performClick());
-            colors.addView(target, new LinearLayout.LayoutParams(UiStyle.dp(ctx, 40), UiStyle.dp(ctx, 40)));
-        }
+            row.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+            int xOff = colorTrigger.getWidth() - row.getMeasuredWidth();
+            int yOff = -(colorTrigger.getHeight() + row.getMeasuredHeight() + UiStyle.dp(ctx, 8));
+            chevron.setRotation(180f);
+            colorTrigger.setBackground(pressed(ctx));
+            colorPopup[0] = popup;
+            popup.showAsDropDown(colorTrigger, xOff, yOff);
+        });
         root.addView(footer);
 
         Runnable refresh = () -> {
@@ -165,8 +220,8 @@ final class ImageEditor {
             save.setEnabled(changed);
             crop.setBackground(editor.cropping ? pressed(ctx) : null);
             draw.setBackground(editor.cropping ? null : pressed(ctx));
-            // Kept in its place while cropping, so the tools don't move under the finger.
-            colors.setVisibility(editor.cropping ? View.INVISIBLE : View.VISIBLE);
+            if (editor.cropping) dismissColorPopup.run();
+            colorTrigger.setVisibility(editor.cropping ? View.GONE : View.VISIBLE);
             applyCrop.setVisibility(editor.cropping ? View.VISIBLE : View.GONE);
             applyCrop.setEnabled(editor.isCropped());
             applyCrop.setAlpha(editor.isCropped() ? 1f : 0.4f);
@@ -178,6 +233,7 @@ final class ImageEditor {
         draw.setOnClickListener(v -> editor.setCropping(false));
         applyCrop.setOnClickListener(v -> editor.setCropping(false));
         save.setOnClickListener(v -> {
+            dismissColorPopup.run();
             editor.applyCrop();
             if (!editor.canUndo()) {
                 d.dismiss();
@@ -189,8 +245,11 @@ final class ImageEditor {
             onSaved.accept(result);
         });
 
-        d.setOnDismissListener(dlg -> editor.release());
-        showColors.run();
+        d.setOnDismissListener(dlg -> {
+            dismissColorPopup.run();
+            editor.release();
+        });
+        showActiveColor.run();
         refresh.run();
         d.setContentView(root);
         UiStyle.show(d);
@@ -228,7 +287,7 @@ final class ImageEditor {
         private final RectF cropFrom = new RectF();
         private Canvas canvas;
         private float lastX, lastY, startU, startV;
-        private String dragging; // "move", "nw", "ne", "sw", "se", or null
+        private String dragging; // "move", "n", "s", "w", "e", "nw", "ne", "sw", "se", or null
 
         EditorView(Context ctx, Bitmap bitmap) {
             super(ctx);
@@ -348,6 +407,17 @@ final class ImageEditor {
             cornersPath.moveTo(box.right - arm, box.top + inset); cornersPath.lineTo(box.right - inset, box.top + inset); cornersPath.lineTo(box.right - inset, box.top + arm);
             cornersPath.moveTo(box.left + inset, box.bottom - arm); cornersPath.lineTo(box.left + inset, box.bottom - inset); cornersPath.lineTo(box.left + arm, box.bottom - inset);
             cornersPath.moveTo(box.right - arm, box.bottom - inset); cornersPath.lineTo(box.right - inset, box.bottom - inset); cornersPath.lineTo(box.right - inset, box.bottom - arm);
+            float edgeHalf = 11 * density;
+            if (box.width() > 72 * density) {
+                float cx = box.centerX();
+                cornersPath.moveTo(cx - edgeHalf, box.top + inset); cornersPath.lineTo(cx + edgeHalf, box.top + inset);
+                cornersPath.moveTo(cx - edgeHalf, box.bottom - inset); cornersPath.lineTo(cx + edgeHalf, box.bottom - inset);
+            }
+            if (box.height() > 72 * density) {
+                float cy = box.centerY();
+                cornersPath.moveTo(box.left + inset, cy - edgeHalf); cornersPath.lineTo(box.left + inset, cy + edgeHalf);
+                cornersPath.moveTo(box.right - inset, cy - edgeHalf); cornersPath.lineTo(box.right - inset, cy + edgeHalf);
+            }
             c.drawPath(cornersPath, frame);
             float hs = 4 * density;
             c.drawRect(box.left - hs, box.top - hs, box.left + hs, box.top + hs, cornerDot);
@@ -410,19 +480,39 @@ final class ImageEditor {
             }
         }
 
-        // Cropping: the box moves when dragged from inside and is resized from near its corners.
+        // Cropping: the box moves when dragged from inside and is resized from its corners or edges.
         private boolean cropTouch(MotionEvent ev) {
             float x = ev.getX(), y = ev.getY();
             switch (ev.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN: {
                     RectF box = cropBox();
                     float reach = 32 * density;
+                    float edgeReachX = Math.min(reach, box.width() / 3f);
+                    float edgeReachY = Math.min(reach, box.height() / 3f);
                     boolean left = Math.abs(x - box.left) < reach, right = Math.abs(x - box.right) < reach;
                     boolean top = Math.abs(y - box.top) < reach, bottom = Math.abs(y - box.bottom) < reach;
+                    if (left && right) {
+                        if (Math.abs(x - box.left) <= Math.abs(x - box.right)) right = false;
+                        else left = false;
+                    }
+                    if (top && bottom) {
+                        if (Math.abs(y - box.top) <= Math.abs(y - box.bottom)) bottom = false;
+                        else top = false;
+                    }
+                    boolean inX = x > box.left - reach && x < box.right + reach;
+                    boolean inY = y > box.top - reach && y < box.bottom + reach;
+                    boolean edgeTop = y > box.top - reach && y < box.top + edgeReachY;
+                    boolean edgeBottom = y > box.bottom - edgeReachY && y < box.bottom + reach;
+                    boolean edgeLeft = x > box.left - reach && x < box.left + edgeReachX;
+                    boolean edgeRight = x > box.right - edgeReachX && x < box.right + reach;
                     if (top && left) dragging = "nw";
                     else if (top && right) dragging = "ne";
                     else if (bottom && left) dragging = "sw";
                     else if (bottom && right) dragging = "se";
+                    else if (edgeTop && inX) dragging = "n";
+                    else if (edgeBottom && inX) dragging = "s";
+                    else if (edgeLeft && inY) dragging = "w";
+                    else if (edgeRight && inY) dragging = "e";
                     else if (box.contains(x, y)) dragging = "move";
                     else dragging = null;
                     if (dragging == null) return false;

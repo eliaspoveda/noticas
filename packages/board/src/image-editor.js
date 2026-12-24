@@ -46,6 +46,7 @@ export function editImage({ url, returnTo = null }) {
           <canvas></canvas>
           <div class="image-editor-crop" hidden>
             <div class="image-editor-crop-box" data-crop="move">
+              ${['n', 's', 'w', 'e'].map(edge => `<span class="image-editor-crop-edge" data-crop="${edge}"></span>`).join('')}
               ${['nw', 'ne', 'sw', 'se'].map(corner => `<span class="image-editor-crop-handle" data-crop="${corner}"></span>`).join('')}
             </div>
           </div>
@@ -56,18 +57,27 @@ export function editImage({ url, returnTo = null }) {
           <button type="button" class="icon-button" data-editor="rotate" aria-label="${e(t.rotateImage)}" data-tooltip="${e(t.rotateImage)}">${icon('rotate')}</button>
           <button type="button" class="icon-button" data-tool="crop" aria-pressed="false" aria-label="${e(t.cropImage)}" data-tooltip="${e(t.cropImage)}">${icon('crop')}</button>
           <button type="button" class="icon-button" data-tool="draw" aria-pressed="true" aria-label="${e(t.drawOnImage)}" data-tooltip="${e(t.drawOnImage)}">${icon('edit')}</button>
+          <div class="image-editor-color-picker">
+            <button type="button" class="image-editor-color-trigger" data-editor="color-menu" aria-haspopup="true" aria-expanded="false"
+              aria-label="${e(`${t.penColor}: ${penNames()[0]}`)}" data-tooltip="${e(t.penColor)}" style="--pen:${PEN_COLORS[0]}">
+              <span class="image-editor-color-swatch" aria-hidden="true"></span>
+              ${icon('chevron-down')}
+            </button>
+            <div class="image-editor-colors" role="radiogroup" aria-label="${e(t.penColor)}" hidden>
+              ${PEN_COLORS.map((color, index) => `<button type="button" role="radio" class="image-editor-color" data-color="${color}"
+                 aria-checked="${index === 0}" aria-label="${e(penNames()[index])}" style="--pen:${color}"></button>`).join('')}
+            </div>
+          </div>
+          <button type="button" class="image-editor-save" data-editor="apply-crop" hidden disabled>${e(t.applyCrop)}</button>
         </div>
-        <div class="image-editor-colors" role="radiogroup" aria-label="${e(t.penColor)}">
-          ${PEN_COLORS.map((color, index) => `<button type="button" role="radio" class="image-editor-color" data-color="${color}"
-             aria-checked="${index === 0}" aria-label="${e(penNames()[index])}" style="--pen:${color}"></button>`).join('')}
-        </div>
-        <button type="button" class="image-editor-save" data-editor="apply-crop" hidden disabled>${e(t.applyCrop)}</button>
       </footer>`;
     const canvas = /** @type {HTMLCanvasElement} */ (dialog.querySelector('canvas'));
     const context = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
     const frame = /** @type {HTMLElement} */ (dialog.querySelector('.image-editor-canvas'));
     const cropLayer = /** @type {HTMLElement} */ (dialog.querySelector('.image-editor-crop'));
     const cropBox = /** @type {HTMLElement} */ (dialog.querySelector('.image-editor-crop-box'));
+    const colorPicker = /** @type {HTMLElement} */ (dialog.querySelector('.image-editor-color-picker'));
+    const colorTrigger = /** @type {HTMLButtonElement} */ (dialog.querySelector('.image-editor-color-trigger'));
     const colors = /** @type {HTMLElement} */ (dialog.querySelector('.image-editor-colors'));
     const undoButton = /** @type {HTMLButtonElement} */ (dialog.querySelector('[data-editor="undo"]'));
     const saveButton = /** @type {HTMLButtonElement} */ (dialog.querySelector('[data-editor="save"]'));
@@ -141,13 +151,19 @@ export function editImage({ url, returnTo = null }) {
       fit();
     }
 
+    function setColorMenuOpen(/** @type {boolean} */ open) {
+      colors.hidden = !open;
+      colorTrigger.setAttribute('aria-expanded', String(open));
+    }
+
     function choose(/** @type {'draw' | 'crop'} */ next) {
       if (tool === 'crop' && next !== 'crop') applyCrop();
+      setColorMenuOpen(false);
       tool = next;
       for (const button of dialog.querySelectorAll('[data-tool]')) button.setAttribute('aria-pressed', String(button.getAttribute('data-tool') === tool));
       cropLayer.hidden = tool !== 'crop';
-      colors.hidden = tool !== 'draw';
-      // While cropping, the pen's colours give way to a button that cuts the picture and goes back to drawing.
+      colorPicker.hidden = tool !== 'draw';
+      // While cropping, the pen's colour gives way to a button that cuts the picture and goes back to drawing.
       applyCropButton.hidden = tool !== 'crop';
       frame.classList.toggle('is-drawing', tool === 'draw');
       // Cropping starts from the whole picture, so the box can be dragged in from any side.
@@ -217,6 +233,7 @@ export function editImage({ url, returnTo = null }) {
     // Drawing: a line follows the pointer, as thick as a felt pen on the picture whatever its size.
     canvas.addEventListener('pointerdown', event => {
       if (!ready || tool !== 'draw' || event.button > 0) return;
+      if (!colors.hidden) setColorMenuOpen(false);
       event.preventDefault();
       canvas.setPointerCapture(event.pointerId);
       remember();
@@ -251,7 +268,7 @@ export function editImage({ url, returnTo = null }) {
       canvas.addEventListener('pointercancel', end);
     });
 
-    // Cropping: the box moves when dragged from inside and is resized from its corners.
+    // Cropping: the box moves when dragged from inside and is resized from its edges or corners.
     cropLayer.addEventListener('pointerdown', event => {
       const part = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (event.target).closest('[data-crop]'))?.dataset.crop;
       if (!part || event.button > 0) return;
@@ -289,12 +306,20 @@ export function editImage({ url, returnTo = null }) {
 
     dialog.addEventListener('click', event => {
       const target = /** @type {HTMLElement} */ (event.target);
+      if (target.closest('[data-editor="color-menu"]')) {
+        setColorMenuOpen(Boolean(colors.hidden));
+        return;
+      }
       const swatch = /** @type {HTMLElement | null} */ (target.closest('[data-color]'));
       if (swatch) {
         color = swatch.dataset.color ?? color;
+        colorTrigger.style.setProperty('--pen', color);
+        colorTrigger.setAttribute('aria-label', `${t.penColor}: ${swatch.getAttribute('aria-label') ?? ''}`);
         for (const button of colors.children) button.setAttribute('aria-checked', String(button === swatch));
+        setColorMenuOpen(false);
         return;
       }
+      if (!colors.hidden && !target.closest('.image-editor-color-picker')) setColorMenuOpen(false);
       const toolButton = /** @type {HTMLElement | null} */ (target.closest('[data-tool]'));
       if (toolButton) {
         choose(toolButton.dataset.tool === 'crop' ? 'crop' : 'draw');
@@ -308,6 +333,12 @@ export function editImage({ url, returnTo = null }) {
       else if (action === 'save') void save();
     });
     dialog.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !colors.hidden) {
+        event.preventDefault();
+        setColorMenuOpen(false);
+        colorTrigger.focus({ preventScroll: true });
+        return;
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
         event.preventDefault();
         undo();
@@ -315,6 +346,11 @@ export function editImage({ url, returnTo = null }) {
     });
     dialog.addEventListener('cancel', event => {
       event.preventDefault();
+      if (!colors.hidden) {
+        setColorMenuOpen(false);
+        colorTrigger.focus({ preventScroll: true });
+        return;
+      }
       finish(null);
     });
     const resizes = new ResizeObserver(fit);

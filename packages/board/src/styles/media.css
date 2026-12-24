@@ -5,11 +5,13 @@
   display:flex; gap:var(--space-1); margin-block-start:var(--space-1-5,6px); position:relative; z-index:1
 }
 .note .task-images { --task-image-height:calc(6 * var(--task-detail-line-height)) }
-/* A picture on a card shows the pointing hand, as a click opens the card; dragging it still moves it. */
+/* A picture on a closed card keeps the default cursor, as a click opens the card like the rest of the row;
+   once the card is open for editing, a click opens the picture itself, so it shows the pointing hand. */
 .task-image {
   position:relative; flex:1 1 0; min-width:0; height:var(--task-image-height); padding:0; border:0; border-radius:var(--radius-card);
-  overflow:hidden; background:var(--hover); color:var(--quiet-icon); cursor:pointer; user-select:none; -webkit-touch-callout:none
+  overflow:hidden; background:var(--hover); color:var(--quiet-icon); cursor:default; user-select:none; -webkit-touch-callout:none
 }
+:is(.task-editing,.note-editing,.task-draft) .task-image:not(.is-preparing) { cursor:pointer }
 /* One image keeps its own shape until it would be taller than the crop. */
 .task-images[data-count="1"] .task-image { height:auto; max-height:var(--task-image-height); aspect-ratio:var(--image-ratio) }
 /* An opened note shows its picture whole, up to a limit that still cuts very tall pictures short. On wider screens,
@@ -182,7 +184,25 @@
   background:#fff; color:#000; font:inherit; font-weight:600; cursor:pointer
 }
 .image-editor-save:disabled { opacity:.4; cursor:default }
-.image-editor-tools, .image-editor-colors { display:flex; align-items:center; gap:var(--space-2) }
+.image-editor-tools { display:flex; align-items:center; gap:var(--space-4) }
+.image-editor-color-picker { position:relative; display:flex; align-items:center }
+.image-editor-color-trigger {
+  display:inline-flex; align-items:center; gap:var(--space-1-5); height:var(--control-lg); padding:0 var(--space-2);
+  border:0; border-radius:var(--radius-control); background:transparent; color:#fff; cursor:pointer
+}
+.mouse-hover .image-editor-color-trigger:hover, .image-editor-color-trigger[aria-expanded="true"] { background:rgb(255 255 255 / 12%) }
+.image-editor-color-trigger:focus-visible { outline:2px solid #fff; outline-offset:2px }
+.image-editor-color-trigger>svg { width:14px; height:14px; opacity:.8; transition:transform var(--duration-fast) var(--ease) }
+.image-editor-color-trigger[aria-expanded="true"]>svg { transform:rotate(180deg) }
+.image-editor-color-swatch {
+  display:block; width:24px; height:24px; border:2px solid rgb(255 255 255 / 75%); border-radius:50%; background:var(--pen)
+}
+.image-editor-colors {
+  position:absolute; right:0; bottom:calc(100% + var(--space-2)); z-index:3;
+  display:flex; align-items:center; gap:var(--space-2-5); padding:var(--space-2) var(--space-2-5);
+  border:1px solid rgb(255 255 255 / 20%); border-radius:var(--radius-panel); background:#1a1a1a;
+  box-shadow:0 8px 24px rgb(0 0 0 / 55%)
+}
 .image-editor-color {
   width:28px; height:28px; padding:0; border:2px solid rgb(255 255 255 / 55%); border-radius:50%; background:var(--pen); cursor:pointer
 }
@@ -193,8 +213,18 @@
 .image-editor-canvas.is-drawing>canvas { cursor:crosshair }
 .image-editor-crop { position:absolute; inset:0; overflow:hidden }
 .image-editor-crop-box { position:absolute; box-shadow:0 0 0 100vmax rgb(0 0 0 / 55%); outline:2px dashed rgb(255 255 255 / 85%); outline-offset:-1px; cursor:move }
+.image-editor-crop-edge { position:absolute; z-index:1; background:transparent }
+.image-editor-crop-edge::after { content:''; position:absolute; background:#fff; border-radius:2px }
+.image-editor-crop-edge[data-crop="n"] { inset:-8px 0 auto 0; height:24px; cursor:ns-resize }
+.image-editor-crop-edge[data-crop="n"]::after { top:8px; left:50%; width:clamp(0px,calc(100% - 60px),24px); height:3px; translate:-50% 0 }
+.image-editor-crop-edge[data-crop="s"] { inset:auto 0 -8px 0; height:24px; cursor:ns-resize }
+.image-editor-crop-edge[data-crop="s"]::after { bottom:8px; left:50%; width:clamp(0px,calc(100% - 60px),24px); height:3px; translate:-50% 0 }
+.image-editor-crop-edge[data-crop="w"] { inset:0 auto 0 -8px; width:24px; cursor:ew-resize }
+.image-editor-crop-edge[data-crop="w"]::after { left:8px; top:50%; width:3px; height:clamp(0px,calc(100% - 60px),24px); translate:0 -50% }
+.image-editor-crop-edge[data-crop="e"] { inset:0 -8px 0 auto; width:24px; cursor:ew-resize }
+.image-editor-crop-edge[data-crop="e"]::after { right:8px; top:50%; width:3px; height:clamp(0px,calc(100% - 60px),24px); translate:0 -50% }
 .image-editor-crop-handle {
-  position:absolute; width:28px; height:28px; border:3px solid #fff; background:transparent
+  position:absolute; z-index:2; width:28px; height:28px; border:3px solid #fff; background:transparent
 }
 .image-editor-crop-handle::after {
   content:''; position:absolute; width:8px; height:8px; background:#fff

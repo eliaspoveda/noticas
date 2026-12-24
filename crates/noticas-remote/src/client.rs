@@ -14,7 +14,9 @@ fn is_safe_segment(s: &str) -> bool {
 
 const MAX_POOL_WALL_IDLE: Duration = Duration::from_secs(15);
 
-static AGENT_POOL: OnceLock<Mutex<HashMap<(u128, bool), (Agent, SystemTime)>>> = OnceLock::new();
+type AgentPool = HashMap<(u128, bool), (Agent, SystemTime)>;
+
+static AGENT_POOL: OnceLock<Mutex<AgentPool>> = OnceLock::new();
 
 /// Drops all cached HTTP/TLS agents so the next request opens a fresh socket.
 /// Called after mobile sleep/backgrounding, network/VPN switches, or a broken pooled socket.

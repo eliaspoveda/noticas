@@ -698,6 +698,9 @@ export function attachTaskDrag({
     if (before) flip(before, previous.element);
     // Released on the tab of a list that is not on screen, the card goes into the tab rather than off the edge.
     const intoTab = placed && !reducedMotion() && droppedOnTab && offBoard(previous.element) ? droppedOnTab : null;
+    // Keep the visible nesting arrow above the opaque landing ghost while the ghost glides back over the row's indent.
+    const landingArrow = nested && !intoTab && !reducedMotion() && previous.arrow.classList.contains('is-visible')
+      ? createLandingArrow(previous.arrow) : null;
     const rect = sizeGhostToHighlight(previous, undefined, { compact: false });
     previous.ghost.classList.remove('task-drag-compact');
     if (!intoTab) reachLikeRow(previous.ghost, previous.element);
@@ -718,6 +721,7 @@ export function attachTaskDrag({
       settlePrevious = null;
       showTargetList(previous, null);
       removeDragGhost(previous.ghost);
+      landingArrow?.remove();
       removeStack(previous.followers);
       previous.element.classList.remove('task-drop-placeholder', 'task-drop-alone');
       for (const { element } of previous.children) element.classList.remove('task-drop-placeholder', 'task-drop-child', 'task-drop-alone');
@@ -953,6 +957,28 @@ export function attachTaskDrag({
     };
     clearStatusFeedback = clear;
     Promise.allSettled(animations.map(animation => animation.finished)).then(clear);
+  }
+  function createLandingArrow(arrow) {
+    const rect = arrow.getBoundingClientRect?.();
+    if (!rect || !rect.width || !arrow.cloneNode) return null;
+    const style = getComputedStyle(arrow);
+    const opacity = parseFloat(style.opacity);
+    const match = typeof style.transform === 'string' && style.transform.match(/^matrix\(([^)]+)\)$/);
+    const tx = match ? parseFloat(match[1].split(',')[4]) || 0 : 0;
+    const landing = arrow.cloneNode(true);
+    landing.classList.remove('is-visible', 'is-confirmed');
+    landing.classList.add('task-drop-nesting-arrow-landing');
+    landing.setAttribute?.('aria-hidden', 'true');
+    landing.style.left = `${rect.left - tx}px`;
+    landing.style.top = `${rect.top}px`;
+    document.body.append(landing);
+    if (Number.isFinite(opacity) && opacity < .99) {
+      landing.animate(
+        [{ opacity, transform: tx ? `translateX(${tx}px)` : 'none' }, { opacity: 1, transform: 'none' }],
+        { duration: Math.max(16, Math.round(150 * (1 - opacity))), easing: ease },
+      );
+    }
+    return landing;
   }
   function confirmNesting(arrow) {
     confirmedArrow = arrow;

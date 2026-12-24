@@ -254,6 +254,10 @@ body.category-manager-open #desktop-category-manage,
 }
 .task-drop-nesting-arrow:is(.is-visible,.is-confirmed) { opacity:1; visibility:visible }
 .task-drop-nesting-arrow.is-confirmed { color:var(--ink) }
+.task-drop-nesting-arrow-landing {
+  position:fixed; inset:auto; z-index:calc(var(--layer-drag) + 1);
+  opacity:1; visibility:visible; transform:none; transition:none
+}
 @media(prefers-reduced-motion:no-preference) {
   .task-drop-nesting-arrow:not(.is-confirmed) { transform:translateX(-4px) }
   .task-drop-nesting-arrow.is-visible {

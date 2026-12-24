@@ -101,12 +101,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         this.palette = palette;
         this.fonts = fonts;
         this.listener = listener;
-        sharedRowPool.setMaxRecycledViews(ITEM_TASK, 24);
-        sharedRowPool.setMaxRecycledViews(ITEM_SUBTASK, 12);
+        sharedRowPool.setMaxRecycledViews(ITEM_TASK, 36);
         sharedRowPool.setMaxRecycledViews(ITEM_NOTE, 16);
     }
-
-    private static final int ITEM_SUBTASK = 100;
 
     void setHapticsEnabled(boolean haptics) {
         this.hapticsEnabled = haptics;
@@ -1761,8 +1758,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
         @Override
         public int getItemViewType(int position) {
-            Row r = rows.get(position);
-            return (r.type == ITEM_TASK && r.isSubtask) ? ITEM_SUBTASK : r.type;
+            return rows.get(position).type;
         }
         @Override public int getItemCount() { return rows.size(); }
 
@@ -1774,8 +1770,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             root.setOrientation(LinearLayout.VERTICAL);
             root.setLayoutParams(new RecyclerView.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            if (viewType == ITEM_TASK || viewType == ITEM_SUBTASK) {
-                return new TaskRowHolder(ctx, root, viewType == ITEM_SUBTASK);
+            if (viewType == ITEM_TASK) {
+                return new TaskRowHolder(ctx, root, false);
             } else if (viewType == ITEM_NOTE) {
                 return new NoteRowHolder(ctx, root);
             } else if (viewType == ITEM_COMPLETED_HEADER) {
@@ -1881,6 +1877,11 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         private void bindTaskRow(Context ctx, TaskRowHolder h, Row row) {
             LinearLayout slice = h.slice;
             cancelGlow(slice);
+            slice.setClipToPadding(true);
+            h.cb.animate().cancel();
+            h.cb.setTranslationX(0f);
+            h.textCol.animate().cancel();
+            h.textCol.setTranslationX(0f);
             int sliceColor = row.done ? palette.surfaceQuiet : palette.surface;
             slice.setBackground(UiStyle.interactiveCardSlice(ctx, palette, sliceColor, row.firstInGroup, row.lastInGroup));
             int padTop = UiStyle.dp(ctx, row.firstInGroup ? 10 : 2);

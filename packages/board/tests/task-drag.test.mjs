@@ -616,6 +616,35 @@ test('the nesting arrow confirms a newly accepted parent after landing', async (
   }
 });
 
+test('the nesting arrow stays above the landing ghost until confirmation takes over', async () => {
+  const f = fixture({ reduced: false });
+  try {
+    const child = f.elements.get('a2');
+    const box = child.getBoundingClientRect();
+    const startX = box.left + 20;
+    const y = box.top + 20;
+    f.pointer('a2');
+    f.doc.emit('pointermove', { pointerId: 1, clientX: startX + 40, clientY: y });
+    const arrow = child.lastElementChild;
+    arrow.getBoundingClientRect = () => ({ left: box.left + 17, top: box.top + 8, width: 22, height: 22 });
+    arrow.cloneNode = () => {
+      const clone = f.doc.createElement('svg');
+      for (const name of arrow.classList.values) clone.classList.add(name);
+      return clone;
+    };
+    assert.equal(arrow.classList.contains('is-visible'), true);
+    f.doc.emit('pointerup', { pointerId: 1, clientX: startX + 40, clientY: y });
+    const landingArrow = f.floating.find(node => node.classList.contains('task-drop-nesting-arrow-landing'));
+    assert.ok(landingArrow);
+    assert.equal(landingArrow.style.left, `${box.left + 17}px`);
+    assert.equal(landingArrow.style.top, `${box.top + 8}px`);
+    assert.equal(landingArrow.classList.contains('is-visible'), false);
+    await Promise.resolve();
+    assert.equal(f.floating.length, 0);
+    assert.equal(arrow.classList.contains('is-confirmed'), true);
+  } finally { f.cleanup(); }
+});
+
 test('indent and outdent animate the floating card shape during landing', async () => {
   const f = fixture({ reduced: false });
   try {

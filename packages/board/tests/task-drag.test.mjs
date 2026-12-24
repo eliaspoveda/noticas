@@ -647,8 +647,7 @@ test('dragging a parent previews its children in both sections and restores reje
     getChildIds: (listId, taskId) => taskId === 'a1' ? ['a2', 'a3'] : [],
     previewChildren(taskId, from, to, index, done, children) {
       const destination = f.board.lists.find(list => list.dataset.list === to);
-      destination.active.insertBefore(children.get('a2'), f.elements.get(taskId).nextElementSibling);
-      destination.completed.insertBefore(children.get('a3'), null);
+      if (children.has('a3')) destination.completed.insertBefore(children.get('a3'), null);
       return true;
     },
     acceptDrop: false,
@@ -665,10 +664,9 @@ test('dragging a parent previews its children in both sections and restores reje
     destination.active.children.unshift(root);
 
     f.lift('a1');
-    assert.equal(f.floating[0].classList.contains('task-drag-group'), true);
-    assert.equal(f.floating[0].children.length, 2);
-    assert.equal(f.floating[0].children[1].dataset.parentTask, 'a1');
-    assert.equal(source.active.children.filter(card => card.classList.contains('task-drop-child')).length, 1);
+    assert.equal(f.floating[0].classList.contains('task-drag-ghost'), true);
+    assert.equal(f.floating[0].children.find(child => child.className === 'task-drag-count')?.textContent, '+1');
+    assert.equal(source.active.children.filter(card => card.classList.contains('task-drop-child')).length, 0);
     assert.equal(source.completed.children.filter(card => card.classList.contains('task-drop-child')).length, 1);
     assert.equal(source.completed.children.find(card => card.classList.contains('task-drop-child')).classList.contains('task-drop-placeholder'), false);
     assert.equal(activeChild.hidden, true);
@@ -677,7 +675,7 @@ test('dragging a parent previews its children in both sections and restores reje
     f.key('ArrowRight');
     f.key('ArrowDown');
     assert.deepEqual(f.order()[1], ['b-parent', 'b1', 'a1']);
-    assert.equal(destination.active.children.at(-1).classList.contains('task-drop-child'), true);
+    assert.equal(destination.active.children.filter(card => card.classList.contains('task-drop-child')).length, 0);
     assert.equal(destination.completed.children[0].classList.contains('task-drop-child'), true);
     assert.equal(destination.completed.children[0].classList.contains('task-drop-placeholder'), false);
     assert.equal(f.elements.get('a1').lastElementChild.classList.contains('is-visible'), false);
@@ -741,6 +739,64 @@ test('a dropped group keeps its slot highlighted and reveals all rows together a
     assert.equal(parent.classList.contains('task-drop-placeholder'), false);
     assert.equal(child.classList.contains('task-drop-placeholder'), false);
     assert.equal(child.classList.contains('task-drop-child'), false);
+  } finally { f.cleanup(); }
+});
+
+test('tall tasks and notes compact their ghost and drop slot, re-anchor to the pointer, and expand on landing', async () => {
+  const f = fixture({ reduced: false });
+  try {
+    const [source] = f.board.lists;
+    const tall = f.elements.get('a1');
+    tall.style = {
+      setProperty(name, value) { this[name] = value; },
+      removeProperty(name) { delete this[name]; },
+    };
+    const origRect = tall.getBoundingClientRect.bind(tall);
+    tall.getBoundingClientRect = () => ({ ...origRect(), height: 420 });
+    tall.offsetHeight = 420;
+    source.scroller.scrollTop = 200;
+
+    // Grab near the bottom of the tall card.
+    const box = tall.getBoundingClientRect();
+    f.pointer('a1', { clientX: box.left + 20, clientY: box.top + 320 });
+    f.doc.emit('pointermove', { pointerId: 1, clientX: box.left + 20, clientY: box.top + 330 });
+
+    const ghost = f.floating[0];
+    assert.equal(ghost.classList.contains('task-drag-compact'), true);
+    assert.equal(ghost.style.height, '112px');
+    assert.equal(tall.classList.contains('task-drop-compact'), true);
+    assert.equal(tall.style['--task-drop-compact-height'], '112px');
+    // Compacting re-anchors the ghost vertically around the pointer (56px from top) and compensates scrollTop.
+    assert.match(ghost.style.transform, new RegExp(`${box.top + 330 - 56}px`));
+    assert.equal(source.scroller.scrollTop, 0);
+
+    // Dropping expands the slot and animates the ghost back to full height.
+    f.doc.emit('pointerup', { pointerId: 1, clientX: box.left + 20, clientY: box.top + 330 });
+    assert.equal(tall.classList.contains('task-drop-compact'), false);
+    assert.equal(tall.style['--task-drop-compact-height'], undefined);
+    assert.equal(ghost.classList.contains('task-drag-compact'), false);
+    assert.equal(ghost.style.height, '420px');
+    assert.ok(ghost.animations.some(anim => Array.isArray(anim.frames)
+      && anim.frames[0]?.height === '112px' && anim.frames[1]?.height === '420px'));
+
+    await Promise.resolve();
+    assert.equal(f.floating.length, 0);
+  } finally { f.cleanup(); }
+});
+
+test('barely-tall cards below the compaction threshold stay full height without compacting', () => {
+  const f = fixture();
+  try {
+    const medium = f.elements.get('a1');
+    const origRect = medium.getBoundingClientRect.bind(medium);
+    medium.getBoundingClientRect = () => ({ ...origRect(), height: 128 });
+    medium.offsetHeight = 128;
+
+    f.lift('a1');
+    assert.equal(f.floating[0].classList.contains('task-drag-compact'), false);
+    assert.equal(f.floating[0].style.height, '128px');
+    assert.equal(medium.classList.contains('task-drop-compact'), false);
+    f.key('Escape');
   } finally { f.cleanup(); }
 });
 

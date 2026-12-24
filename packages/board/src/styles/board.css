@@ -269,6 +269,10 @@ body.category-manager-open #desktop-category-manage,
 /* A row sliding down can overlap the drop slot and take its hover during landing. */
 .task.task-drop-placeholder { z-index:1; outline:none; box-shadow:none }
 .task-drop-placeholder>* { visibility:hidden }
+/* Tall cards fold down while dragging so surrounding tasks stay visible in the list. */
+.task.task-drop-placeholder.task-drop-compact {
+  height:var(--task-drop-compact-height); min-height:0; overflow:hidden
+}
 .list .completed-task-list>.task.task-drop-placeholder.task-drop-alone:not(.note) {
   --slot-above:0 0 transparent; --slot-below:0 0 transparent;
   background:var(--paper); box-shadow:var(--slot-above),var(--slot-below)
@@ -284,6 +288,15 @@ body.category-manager-open #desktop-category-manage,
   min-height:0
 }
 .task-drag-ghost { background-color:var(--surface) }
+.task.task-drag-ghost.task-drag-compact { grid-template-rows:minmax(0,1fr) }
+.task-drag-ghost.task-drag-compact>.task-text {
+  min-height:0; max-height:100%; overflow:hidden;
+  -webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 24px),transparent);
+  mask-image:linear-gradient(to bottom,#000 calc(100% - 24px),transparent)
+}
+.task-drag-ghost.drag-ghost-settling>.task-drag-count {
+  opacity:0; transition:opacity var(--duration-fast) var(--ease)
+}
 .task-drag-ghost.mouse-drag::before {
   content:''; position:absolute; inset:0; z-index:-1;
   border-radius:inherit; background:var(--hover-highlight); transition:top var(--task-landing),bottom var(--task-landing)
@@ -302,10 +315,6 @@ body.category-manager-open #desktop-category-manage,
 .task-drag-ghost.mouse-drag.task-drag-reach-end::before { bottom:calc(-1 * var(--space-2)) }
 :where(.menus-on-hover) .task-drag-ghost.mouse-drag.drag-ghost-settling .task-title>.icon-button {
   opacity:var(--task-drag-hover-opacity,1); transition:opacity var(--duration-quick) var(--ease)
-}
-.task-drag-group {
-  display:flex; flex-direction:column;
-  padding-inline:var(--task-drag-gutter-start) var(--task-drag-gutter-end)
 }
 .task-check {
   --task-check-height:32px;
@@ -545,7 +554,7 @@ body.category-manager-open #desktop-category-manage,
     .task:is(:hover,.task-editing,.task-menu-open,.task-delete-held) :is(.task-title-text,.task-title>.note-text>.note-text-lines),
   :where(:root:not(.pointer-focus) body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
     .task:focus-within :is(.task-title-text,.task-title>.note-text>.note-text-lines),
-  :is(.task-drag-ghost.mouse-drag.task,.task-drag-ghost.mouse-drag>.task:first-child)
+  .task-drag-ghost.mouse-drag.task
     :is(.task-title-text,.task-title>.note-text>.note-text-lines) {
     --task-title-fade-end:calc(100% - var(--task-menu-inset) - var(--task-menu-size) * var(--task-title-buttons));
     /* Fade the first line beside the button and leave wrapped lines fully visible. */
@@ -559,7 +568,7 @@ body.category-manager-open #desktop-category-manage,
   .task-title>.note-text>.note-text-lines { --task-title-line-height:var(--task-detail-line-height) }
 }
 :where(body:is(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost))
-  .task:not(.task-drag-ghost,.task-drag-group>.task:first-child,.task-drop-placeholder) .task-title>[data-action="task.menu"] {
+  .task:not(.task-drag-ghost,.task-drop-placeholder) .task-title>[data-action="task.menu"] {
   /* Start from zero opacity when the drag preview disappears. */
   visibility:hidden; opacity:0; transition:none
 }
@@ -896,6 +905,7 @@ body.category-manager-open #desktop-category-manage,
 }
 /* The count takes the place of the floating task's menu button. */
 .task-drag-count { inset-block:0; margin-block:auto; block-size:1.5em; inset-inline-end:var(--list-inset) }
+.task-drag-ghost.task-drag-compact>.task-drag-count { inset-block:var(--task-row-padding) auto; margin-block:0 }
 .list-drag-count {
   inset-block-start:calc(var(--ghost-card-top,0px) + var(--space-1));
   inset-inline-end:calc(var(--ghost-card-end,0px) + var(--space-1))

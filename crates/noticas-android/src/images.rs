@@ -323,7 +323,7 @@ fn send_one(
             }
             let used = usage(client, token);
             let files = client
-                .rpc(token, "noticas_image_files", &json!({}))
+                .rpc_read(token, "noticas_image_files", &json!({}))
                 .ok()
                 .and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
                 .map(|n| n as u64);
@@ -338,7 +338,7 @@ fn send_one(
 
 /// The bytes of pictures the account keeps on the server, when it answers.
 pub(crate) fn usage(client: &SupabaseClient, token: &str) -> Option<u64> {
-    let v = client.rpc(token, "noticas_image_bytes", &json!({})).ok()?;
+    let v = client.rpc_read(token, "noticas_image_bytes", &json!({})).ok()?;
     v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).map(|n| n.max(0.0) as u64)
 }
 

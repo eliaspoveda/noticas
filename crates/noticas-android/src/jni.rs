@@ -219,6 +219,14 @@ pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeSync(
 }
 
 #[no_mangle]
+pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeResetNetworkPool(
+    _env: JniEnv,
+    _cls: JClass,
+) {
+    noticas_remote::reset_connection_pool();
+}
+
+#[no_mangle]
 pub unsafe extern "system" fn Java_com_grupico_noticas_NoticasCore_nativeSyncBoard(
     env: JniEnv,
     _cls: JClass,

@@ -1,7 +1,7 @@
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use ureq::Agent;
 
@@ -12,14 +12,51 @@ fn is_safe_segment(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-static AGENT_POOL: OnceLock<Mutex<HashMap<(u128, bool), Agent>>> = OnceLock::new();
+const MAX_POOL_WALL_IDLE: Duration = Duration::from_secs(15);
+
+static AGENT_POOL: OnceLock<Mutex<HashMap<(u128, bool), (Agent, SystemTime)>>> = OnceLock::new();
+
+/// Drops all cached HTTP/TLS agents so the next request opens a fresh socket.
+/// Called after mobile sleep/backgrounding, network/VPN switches, or a broken pooled socket.
+pub fn reset_connection_pool() {
+    if let Some(pool) = AGENT_POOL.get() {
+        if let Ok(mut guard) = pool.lock() {
+            guard.clear();
+        }
+    }
+}
+
+fn is_stale_connection_error(err: &ureq::Error) -> bool {
+    match err {
+        ureq::Error::Io(io) => matches!(
+            io.kind(),
+            std::io::ErrorKind::BrokenPipe
+                | std::io::ErrorKind::ConnectionReset
+                | std::io::ErrorKind::ConnectionAborted
+                | std::io::ErrorKind::UnexpectedEof
+                | std::io::ErrorKind::NotConnected
+        ),
+        ureq::Error::ConnectionFailed | ureq::Error::Rustls(_) | ureq::Error::Tls(_) => true,
+        _ => false,
+    }
+}
 
 fn shared_agent(timeout: Duration, is_https: bool) -> Agent {
     let pool = AGENT_POOL.get_or_init(|| Mutex::new(HashMap::new()));
     let key = (timeout.as_millis(), is_https);
-    if let Ok(guard) = pool.lock() {
-        if let Some(existing) = guard.get(&key) {
-            return existing.clone();
+    let now = SystemTime::now();
+    if let Ok(mut guard) = pool.lock() {
+        if let Some((existing, last_used)) = guard.get_mut(&key) {
+            // Wall-clock check catches device sleep/Doze where CLOCK_MONOTONIC pauses.
+            let fresh = now
+                .duration_since(*last_used)
+                .map(|elapsed| elapsed < MAX_POOL_WALL_IDLE)
+                .unwrap_or(false);
+            if fresh {
+                *last_used = now;
+                return existing.clone();
+            }
+            guard.remove(&key);
         }
     }
     let mut builder = Agent::config_builder()
@@ -38,7 +75,11 @@ fn shared_agent(timeout: Duration, is_https: bool) -> Agent {
     }
     let agent = Agent::new_with_config(builder.build());
     if let Ok(mut guard) = pool.lock() {
-        guard.entry(key).or_insert_with(|| agent.clone()).clone()
+        guard
+            .entry(key)
+            .or_insert_with(|| (agent.clone(), now))
+            .0
+            .clone()
     } else {
         agent
     }
@@ -70,7 +111,8 @@ impl HttpError {
 }
 
 pub struct SupabaseClient {
-    agent: Agent,
+    timeout: Duration,
+    is_https: bool,
     pub base_url: String,
     pub apikey: String,
 }
@@ -84,10 +126,15 @@ impl SupabaseClient {
         let base_url = base_url.trim_end_matches('/').to_string();
         let is_https = base_url.starts_with("https://");
         Self {
-            agent: shared_agent(timeout, is_https),
+            timeout,
+            is_https,
             base_url,
             apikey: apikey.to_string(),
         }
+    }
+
+    fn agent(&self) -> Agent {
+        shared_agent(self.timeout, self.is_https)
     }
 
     fn send_json(
@@ -98,22 +145,63 @@ impl SupabaseClient {
         body: Option<&Value>,
         extra_headers: &[(&str, &str)],
     ) -> Result<(u16, String), HttpError> {
+        let retry_on_stale = matches!(method, "GET" | "PUT" | "DELETE");
+        self.send_json_with_retry(method, path, bearer, body, extra_headers, retry_on_stale)
+    }
+
+    fn send_json_with_retry(
+        &self,
+        method: &str,
+        path: &str,
+        bearer: Option<&str>,
+        body: Option<&Value>,
+        extra_headers: &[(&str, &str)],
+        retry_on_stale: bool,
+    ) -> Result<(u16, String), HttpError> {
+        match self.send_json_once(method, path, bearer, body, extra_headers) {
+            Ok(ok) => Ok(ok),
+            Err((err, is_stale)) => {
+                if is_stale {
+                    reset_connection_pool();
+                    if retry_on_stale {
+                        return self
+                            .send_json_once(method, path, bearer, body, extra_headers)
+                            .map_err(|(e, _)| e);
+                    }
+                }
+                Err(err)
+            }
+        }
+    }
+
+    fn send_json_once(
+        &self,
+        method: &str,
+        path: &str,
+        bearer: Option<&str>,
+        body: Option<&Value>,
+        extra_headers: &[(&str, &str)],
+    ) -> Result<(u16, String), (HttpError, bool)> {
+        let agent = self.agent();
         let url = format!("{}{}", self.base_url, path);
         let auth_val = bearer.map(|t| format!("Bearer {t}"));
+        let map_transport = |e: ureq::Error| {
+            let stale = is_stale_connection_error(&e);
+            (HttpError::Unreachable(e.to_string()), stale)
+        };
         let mut resp = match method {
             "GET" => {
-                let mut r = self.agent.get(&url).header("apikey", &self.apikey);
+                let mut r = agent.get(&url).header("apikey", &self.apikey);
                 if let Some(ref a) = auth_val {
                     r = r.header("Authorization", a);
                 }
                 for (k, v) in extra_headers {
                     r = r.header(*k, *v);
                 }
-                r.call().map_err(|e| HttpError::Unreachable(e.to_string()))?
+                r.call().map_err(map_transport)?
             }
             "POST" => {
-                let mut r = self
-                    .agent
+                let mut r = agent
                     .post(&url)
                     .header("apikey", &self.apikey)
                     .header("Content-Type", "application/json");
@@ -126,12 +214,10 @@ impl SupabaseClient {
                 let payload = body
                     .map(|v| serde_json::to_string(v).unwrap_or_else(|_| "{}".to_string()))
                     .unwrap_or_else(|| "{}".to_string());
-                r.send(payload.as_bytes())
-                    .map_err(|e| HttpError::Unreachable(e.to_string()))?
+                r.send(payload.as_bytes()).map_err(map_transport)?
             }
             "PATCH" => {
-                let mut r = self
-                    .agent
+                let mut r = agent
                     .patch(&url)
                     .header("apikey", &self.apikey)
                     .header("Content-Type", "application/json");
@@ -144,12 +230,10 @@ impl SupabaseClient {
                 let payload = body
                     .map(|v| serde_json::to_string(v).unwrap_or_else(|_| "{}".to_string()))
                     .unwrap_or_else(|| "{}".to_string());
-                r.send(payload.as_bytes())
-                    .map_err(|e| HttpError::Unreachable(e.to_string()))?
+                r.send(payload.as_bytes()).map_err(map_transport)?
             }
             "PUT" => {
-                let mut r = self
-                    .agent
+                let mut r = agent
                     .put(&url)
                     .header("apikey", &self.apikey)
                     .header("Content-Type", "application/json");
@@ -162,11 +246,10 @@ impl SupabaseClient {
                 let payload = body
                     .map(|v| serde_json::to_string(v).unwrap_or_else(|_| "{}".to_string()))
                     .unwrap_or_else(|| "{}".to_string());
-                r.send(payload.as_bytes())
-                    .map_err(|e| HttpError::Unreachable(e.to_string()))?
+                r.send(payload.as_bytes()).map_err(map_transport)?
             }
             "DELETE" => {
-                let mut r = self.agent.delete(&url).header("apikey", &self.apikey);
+                let mut r = agent.delete(&url).header("apikey", &self.apikey);
                 if let Some(ref a) = auth_val {
                     r = r.header("Authorization", a);
                 }
@@ -178,20 +261,20 @@ impl SupabaseClient {
                     r.header("Content-Type", "application/json")
                         .force_send_body()
                         .send(payload.as_bytes())
-                        .map_err(|e| HttpError::Unreachable(e.to_string()))?
+                        .map_err(map_transport)?
                 } else {
-                    r.call().map_err(|e| HttpError::Unreachable(e.to_string()))?
+                    r.call().map_err(map_transport)?
                 }
             }
-            _ => return Err(HttpError::Unreachable("unsupported method".to_string())),
+            _ => return Err((HttpError::Unreachable("unsupported method".to_string()), false)),
         };
         let status = resp.status().as_u16();
         let text = resp
             .body_mut()
             .read_to_string()
-            .map_err(|e| HttpError::Unreachable(e.to_string()))?;
+            .map_err(map_transport)?;
         if !(200..300).contains(&status) {
-            return Err(HttpError::Status { status, body: text });
+            return Err((HttpError::Status { status, body: text }, false));
         }
         Ok((status, text))
     }
@@ -420,11 +503,26 @@ impl SupabaseClient {
     }
 
     pub fn rpc(&self, token: &str, name: &str, params: &Value) -> Result<Value, HttpError> {
+        self.rpc_with_retry(token, name, params, false)
+    }
+
+    /// Calls a read-only/idempotent RPC, retrying once on a fresh socket if a pooled connection was dropped.
+    pub fn rpc_read(&self, token: &str, name: &str, params: &Value) -> Result<Value, HttpError> {
+        self.rpc_with_retry(token, name, params, true)
+    }
+
+    fn rpc_with_retry(
+        &self,
+        token: &str,
+        name: &str,
+        params: &Value,
+        retry_on_stale: bool,
+    ) -> Result<Value, HttpError> {
         if !is_safe_segment(name) {
             return Err(HttpError::Unreachable("Invalid RPC name.".to_string()));
         }
         let path = format!("/rest/v1/rpc/{name}");
-        let (_, text) = self.send_json("POST", &path, Some(token), Some(params), &[])?;
+        let (_, text) = self.send_json_with_retry("POST", &path, Some(token), Some(params), &[], retry_on_stale)?;
         if text.trim().is_empty() {
             return Ok(Value::Null);
         }
@@ -442,13 +540,21 @@ impl SupabaseClient {
         }
         let url = format!("{}/storage/v1/object/noticas-images/{folder}/{image_id}", self.base_url);
         let auth = format!("Bearer {token}");
-        let mut resp = self
-            .agent
-            .get(&url)
-            .header("apikey", &self.apikey)
-            .header("Authorization", &auth)
-            .call()
-            .map_err(|e| HttpError::Unreachable(e.to_string()))?;
+        let call = || {
+            self.agent()
+                .get(&url)
+                .header("apikey", &self.apikey)
+                .header("Authorization", &auth)
+                .call()
+        };
+        let mut resp = match call() {
+            Ok(r) => r,
+            Err(e) if is_stale_connection_error(&e) => {
+                reset_connection_pool();
+                call().map_err(|e2| HttpError::Unreachable(e2.to_string()))?
+            }
+            Err(e) => return Err(HttpError::Unreachable(e.to_string())),
+        };
         let status = resp.status().as_u16();
         if status == 400 || status == 404 {
             return Ok(None);
@@ -477,7 +583,7 @@ impl SupabaseClient {
         let url = format!("{}/storage/v1/object/noticas-images/{folder}/{image_id}", self.base_url);
         let auth = format!("Bearer {token}");
         let mut resp = self
-            .agent
+            .agent()
             .post(&url)
             .header("apikey", &self.apikey)
             .header("Authorization", &auth)
@@ -485,7 +591,12 @@ impl SupabaseClient {
             .header("Cache-Control", "max-age=31536000")
             .header("x-upsert", "false")
             .send(encrypted_bytes)
-            .map_err(|e| HttpError::Unreachable(e.to_string()))?;
+            .map_err(|e| {
+                if is_stale_connection_error(&e) {
+                    reset_connection_pool();
+                }
+                HttpError::Unreachable(e.to_string())
+            })?;
         let status = resp.status().as_u16();
         if status == 409 {
             return Ok(());
@@ -643,5 +754,61 @@ mod security_tests {
         let _ = handle.join();
         assert!(matches!(r1, Err(HttpError::Unreachable(_))));
         assert!(matches!(r2, Err(HttpError::Status { status: 500, .. })));
+    }
+
+    #[test]
+    fn rpc_read_retries_once_when_pooled_connection_was_dropped() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = std::thread::spawn(move || {
+            // Connection 1: answer first request with keep-alive, then drop the idle socket.
+            if let Ok((mut s1, _)) = listener.accept() {
+                let mut buf = [0u8; 2048];
+                let _ = s1.read(&mut buf);
+                let body = r#"{"workspace_revision":"r1"}"#;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = s1.write_all(resp.as_bytes());
+                let _ = s1.flush();
+                // Wait briefly so ureq returns the socket to the idle pool, then close it.
+                std::thread::sleep(Duration::from_millis(50));
+                drop(s1);
+            }
+            // Connection 2: serves the retry after the stale pooled socket fails.
+            if let Ok((mut s2, _)) = listener.accept() {
+                let mut buf = [0u8; 2048];
+                let _ = s2.read(&mut buf);
+                let body = r#"{"workspace_revision":"r2"}"#;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = s2.write_all(resp.as_bytes());
+                let _ = s2.flush();
+            }
+        });
+
+        reset_connection_pool();
+        let client = SupabaseClient::new(&format!("http://{addr}"), "anon");
+        let first = client.rpc_read("tok", "noticas_sync_heads", &json!({})).unwrap();
+        assert_eq!(first["workspace_revision"], "r1");
+        // Wait for the server to close the idle socket while ureq still thinks it's fresh.
+        std::thread::sleep(Duration::from_millis(100));
+        let second = client.rpc_read("tok", "noticas_sync_heads", &json!({})).unwrap();
+        assert_eq!(second["workspace_revision"], "r2");
+        let _ = handle.join();
+    }
+
+    #[test]
+    fn reset_connection_pool_evicts_cached_agents() {
+        let client = SupabaseClient::new("http://127.0.0.1:1", "anon");
+        let _ = client.agent();
+        assert!(AGENT_POOL.get().and_then(|p| p.lock().ok()).is_some_and(|g| !g.is_empty()));
+        reset_connection_pool();
+        assert!(AGENT_POOL.get().and_then(|p| p.lock().ok()).is_some_and(|g| g.is_empty()));
     }
 }

@@ -38,6 +38,8 @@ public final class NoticasCore {
     public static native String nativeSync(
             String storageDir, String supabaseUrl, String publishableKey);
 
+    public static native void nativeResetNetworkPool();
+
     public static native String nativeSyncBoard(
             String storageDir, String supabaseUrl, String publishableKey);
 

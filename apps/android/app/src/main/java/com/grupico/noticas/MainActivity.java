@@ -362,6 +362,16 @@ public final class MainActivity extends Activity
         if (toasts != null) toasts.resume();
         boolean fromBackground = returnedFromStop;
         returnedFromStop = false;
+        if (fromBackground) {
+            // Android pauses CLOCK_MONOTONIC during sleep and drops idle sockets on network/VPN switches,
+            // so discard any pooled HTTP connections before resuming sync.
+            NoticasCore.nativeResetNetworkPool();
+            resumeOfflineRetryUsed = false;
+            if (("offline".equals(syncStatus) || "unavailable".equals(syncStatus)) && hasActiveNetwork()) {
+                syncStatus = hasPendingSync ? "pending" : "local";
+                refreshNotices();
+            }
+        }
         if (BuildConfig.AUTHENTICATED && signedIn) {
             boolean stale = fromBackground
                     || lastSyncCompletedAt == 0L
@@ -413,6 +423,7 @@ public final class MainActivity extends Activity
     protected void onPause() {
         inView = false;
         mainHandler.removeCallbacks(periodicSync);
+        mainHandler.removeCallbacks(resumeOfflineRetry);
         Sounds.release();
         flushPendingEditsNow();
         drainIoPool(500L);
@@ -4535,9 +4546,16 @@ public final class MainActivity extends Activity
     }
 
     private static final long RESUME_SYNC_COOLDOWN_MS = 2_000L;
+    private static final long TRANSIENT_OFFLINE_RETRY_MS = 1_200L;
     private long lastSyncCompletedAt = 0L;
     private boolean syncDeferred;
     private boolean syncDeferredMayShowLine;
+    private boolean resumeOfflineRetryUsed;
+    private final Runnable resumeOfflineRetry = () -> {
+        if (inView && BuildConfig.AUTHENTICATED && signedIn && hasActiveNetwork()) {
+            requestSync(false);
+        }
+    };
     private final java.util.concurrent.atomic.AtomicBoolean maintenanceInFlight =
             new java.util.concurrent.atomic.AtomicBoolean(false);
 
@@ -4549,6 +4567,7 @@ public final class MainActivity extends Activity
             return;
         }
         mainHandler.removeCallbacks(editSync);
+        mainHandler.removeCallbacks(resumeOfflineRetry);
         if (syncInFlightCount > 0) {
             syncDeferred = true;
             syncDeferredMayShowLine = syncDeferredMayShowLine || mayShowLine;
@@ -4563,18 +4582,35 @@ public final class MainActivity extends Activity
             mainHandler.post(() -> {
                 syncInFlightCount = Math.max(0, syncInFlightCount - 1);
                 boolean reachedCloud = false;
+                String status = "";
                 if (obj != null && obj.optBoolean("ok")) {
-                    String status = obj.optString("syncStatus", "");
+                    status = obj.optString("syncStatus", "");
                     if ("synced".equals(status) || "pending".equals(status)) {
                         lastSyncCompletedAt = android.os.SystemClock.elapsedRealtime();
                         reachedCloud = true;
+                        resumeOfflineRetryUsed = false;
                     }
                 }
                 if (syncInFlightCount == 0) {
                     mainHandler.removeCallbacks(showSyncBarRunnable);
                     if (syncBar != null) syncBar.setShowing(false);
                 }
-                if (canApplySync()) {
+                boolean isTransientNetworkStatus = "offline".equals(status) || "unavailable".equals(status);
+                if (!inView && isTransientNetworkStatus) {
+                    // A sync started while leaving the app (onStop) is often cut off by Android's background
+                    // network restrictions. Don't paint an offline banner onto the stopped UI; onResume will sync.
+                    if (obj != null && obj.has("hasPendingSync")) {
+                        hasPendingSync = obj.optBoolean("hasPendingSync", hasPendingSync);
+                    }
+                } else if (inView && "offline".equals(status) && !resumeOfflineRetryUsed && hasActiveNetwork()) {
+                    // Brief socket/VPN wake-up hiccup right after opening the app: retry once on a fresh socket
+                    // before showing the offline notice.
+                    resumeOfflineRetryUsed = true;
+                    NoticasCore.nativeResetNetworkPool();
+                    if (boardAdapter != null) boardAdapter.stopAllRefreshIndicators();
+                    mainHandler.removeCallbacks(resumeOfflineRetry);
+                    mainHandler.postDelayed(resumeOfflineRetry, TRANSIENT_OFFLINE_RETRY_MS);
+                } else if (canApplySync()) {
                     heldSync = null;
                     heldSyncStamp = -1;
                     List<String> syncedIds = (board != null && obj != null && obj.optBoolean("ok")
@@ -4688,6 +4724,11 @@ public final class MainActivity extends Activity
     private android.net.ConnectivityManager.NetworkCallback networkCallback;
     private boolean networkLost;
 
+    private boolean hasActiveNetwork() {
+        android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
+        return cm != null && cm.getActiveNetwork() != null;
+    }
+
     private void watchNetwork(boolean on) {
         android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
         if (cm == null) return;
@@ -4705,14 +4746,18 @@ public final class MainActivity extends Activity
         networkCallback = new android.net.ConnectivityManager.NetworkCallback() {
             @Override public void onAvailable(@NonNull android.net.Network network) {
                 mainHandler.post(() -> {
-                    if (!networkLost) return;
+                    NoticasCore.nativeResetNetworkPool();
+                    boolean wasOffline = networkLost || "offline".equals(syncStatus) || "unavailable".equals(syncStatus);
                     networkLost = false;
+                    if (!wasOffline) return;
+                    resumeOfflineRetryUsed = false;
                     if (BuildConfig.AUTHENTICATED && signedIn && board != null) requestSync();
                 });
             }
 
             @Override public void onLost(@NonNull android.net.Network network) {
                 mainHandler.post(() -> {
+                    NoticasCore.nativeResetNetworkPool();
                     android.net.ConnectivityManager c = getSystemService(android.net.ConnectivityManager.class);
                     if (c == null || c.getActiveNetwork() == null) networkLost = true;
                 });

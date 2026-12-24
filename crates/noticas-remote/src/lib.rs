@@ -4,7 +4,9 @@ pub mod local_time;
 pub mod sync;
 pub mod wire;
 
-pub use client::{HttpError, SupabaseClient, DEFAULT_PUBLISHABLE_KEY, DEFAULT_SUPABASE_URL};
+pub use client::{
+    reset_connection_pool, HttpError, SupabaseClient, DEFAULT_PUBLISHABLE_KEY, DEFAULT_SUPABASE_URL,
+};
 pub use helpers::{
     check_cas_rpc, format_share_http_error, is_category_limit_error, is_not_allowed_error,
     is_retryable_rotation_error, open_account_key_bundle_from_session,

@@ -172,7 +172,7 @@ fn fetch_sync_heads(client: &SupabaseClient, token: &str) -> Result<Option<SyncH
     if runtime().is_sync_heads_unsupported(&client.base_url) {
         return Ok(None);
     }
-    match client.rpc(token, "noticas_sync_heads", &json!({})) {
+    match client.rpc_read(token, "noticas_sync_heads", &json!({})) {
         Ok(Value::Object(obj)) if obj.contains_key("workspace_revision") => {
             let ws_rev = obj
                 .get("workspace_revision")

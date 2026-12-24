@@ -180,6 +180,34 @@ test('search highlights repeated and overlapping literal terms', () => {
   assert.deepEqual(result.excerptMatches, [[0, 4], [10, 14]]);
 });
 
+test('search ignores accents in both queries and tasks while preserving highlight ranges', () => {
+  const state = exampleWorkspace();
+  state.categories[0].lists[0].tasks = [
+    { id: 'cafe', title: 'Café con leche', details: 'Comprar jalapeños y crème brûlée', done: false },
+    { id: 'plain', title: 'Cafe plain', details: 'Resume draft', done: false },
+    { id: 'resume', title: 'Résumé', details: '', done: false },
+  ];
+  const unaccented = searchTasks(state, 'cafe');
+  assert.deepEqual(unaccented.map(({ task }) => task.id), ['cafe', 'plain']);
+  assert.deepEqual(unaccented[0].titleMatches, [[0, 4]]);
+  assert.equal(unaccented[0].task.title.normalize().slice(...unaccented[0].titleMatches[0]), 'Café');
+
+  const accented = searchTasks(state, 'café');
+  assert.deepEqual(accented.map(({ task }) => task.id), ['cafe', 'plain']);
+
+  const [detailsMatch] = searchTasks(state, 'jalapenos creme brulee');
+  assert.equal(detailsMatch.task.id, 'cafe');
+  assert.deepEqual(
+    detailsMatch.excerptMatches.map(([s, e]) => detailsMatch.excerpt.slice(s, e)),
+    ['jalapeños', 'crème', 'brûlée'],
+  );
+
+  const [exactMatch] = searchTasks(state, 'resume');
+  assert.equal(exactMatch.task.id, 'resume');
+  assert.deepEqual(exactMatch.titleMatches, [[0, 6]]);
+  assert.deepEqual(searchTasks(state, '\u0301\u0301'), []);
+});
+
 test('category lifecycle, isolation and selected fallback', () => {
   let s = exampleWorkspace(); const work = s.categories[0]; const personal = structuredClone(s.categories[1]);
   s = act(s, { type: 'category.add', name: '  Garden  ', id: 'garden' });

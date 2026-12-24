@@ -177,7 +177,8 @@ function passClickThroughReveal(event) {
   event.stopPropagation();
   const { clientX: x, clientY: y } = event;
   const forward = () => {
-    const target = document.elementFromPoint(x, y);
+    const hit = document.elementFromPoint(x, y);
+    const target = hit instanceof HTMLElement ? hit : hit?.closest('button, a, label, input, [tabindex]');
     if (target && target !== document.documentElement) /** @type {HTMLElement} */ (target).click();
   };
   transition.skipTransition();

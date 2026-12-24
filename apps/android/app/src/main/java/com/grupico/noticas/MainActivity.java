@@ -729,7 +729,7 @@ public final class MainActivity extends Activity
             dropHeldBoard();
         }
         JSONObject th = obj.optJSONObject("theme");
-        if (th != null) {
+        if (th != null && pendingThemeSaves == 0 && (incomingStamp < 0 || incomingStamp >= boardStamp)) {
             themeMode = th.optString("mode", themeMode);
             lightTheme = th.optString("light", lightTheme);
             darkTheme = th.optString("dark", darkTheme);
@@ -3534,6 +3534,11 @@ public final class MainActivity extends Activity
         uiPrefs.edit().putString("recent_searches", "[]").apply();
     }
 
+    // Tracks the latest theme choice and how many theme saves are still running on ioPool, so an earlier
+    // theme choice or an in-flight sync can't overwrite the newly picked theme with an older one.
+    private long themeGen = 0;
+    private int pendingThemeSaves = 0;
+
     @Override
     public void setTheme(String mode, String light, String dark) {
         applyThemeChoice(mode, light, dark, themeCorners);
@@ -3553,6 +3558,8 @@ public final class MainActivity extends Activity
         boolean onAuth = BuildConfig.AUTHENTICATED && !signedIn;
         applyWindowTheme(onAuth);
         final long genAtStart = ++boardRenderGen;
+        final long myThemeGen = ++themeGen;
+        pendingThemeSaves++;
         if (onAuth) {
             renderAuthScreen();
         } else if (board != null) {
@@ -3563,11 +3570,14 @@ public final class MainActivity extends Activity
             action = new JSONObject().put("type", "theme").put("mode", mode).put("light", light).put("dark", dark)
                     .put("corners", corners);
         } catch (JSONException e) {
+            pendingThemeSaves--;
             return;
         }
         ioPool.execute(() -> {
             JSONObject obj = coreResult(NoticasCore.nativeTransition(storageDir, action.toString(), System.currentTimeMillis()));
             mainHandler.post(() -> {
+                pendingThemeSaves--;
+                if (myThemeGen != themeGen) return;
                 if (obj != null && obj.optBoolean("ok") && boardRenderGen == genAtStart
                         && mode.equals(themeMode) && light.equals(lightTheme) && dark.equals(darkTheme)
                         && corners.equals(themeCorners)) {

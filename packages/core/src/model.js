@@ -58,9 +58,50 @@ export function normalizeSearchQuery(query) {
   return characters.next().done || characters.next().done ? '' : term;
 }
 
-function searchMatchRanges(text, words, offset = 0) {
-  const matches = words.flatMap(word => Array.from(text.matchAll(word), match => [
-    match.index + offset, match.index + match[0].length + offset,
+function isCombiningDiacritic(code) {
+  return (code >= 0x0300 && code <= 0x036F)
+    || (code >= 0x1AB0 && code <= 0x1AFF)
+    || (code >= 0x1DC0 && code <= 0x1DFF)
+    || (code >= 0x20D0 && code <= 0x20FF)
+    || (code >= 0xFE20 && code <= 0xFE2F);
+}
+
+function foldAccents(text) {
+  let out = '';
+  for (const ch of text.normalize('NFD')) {
+    if (!isCombiningDiacritic(ch.charCodeAt(0))) out += ch;
+  }
+  return out;
+}
+
+// Strips combining diacritics while tracking each folded UTF-16 code unit's span in the original NFC text,
+// so matches on unaccented queries highlight the exact accented characters in titles and excerpts.
+function foldSearchText(text) {
+  let folded = '';
+  const starts = [];
+  const ends = [];
+  let offset = 0;
+  for (const ch of text) {
+    const start = offset;
+    const end = offset + ch.length;
+    offset = end;
+    const stripped = foldAccents(ch);
+    if (!stripped) {
+      if (ends.length) ends[ends.length - 1] = end;
+      continue;
+    }
+    folded += stripped;
+    for (let i = 0; i < stripped.length; i++) {
+      starts.push(start);
+      ends.push(end);
+    }
+  }
+  return { folded, starts, ends };
+}
+
+function searchMatchRanges({ folded, starts, ends }, words, offset = 0) {
+  const matches = words.flatMap(word => Array.from(folded.matchAll(word), match => [
+    starts[match.index] + offset, ends[match.index + match[0].length - 1] + offset,
   ]));
   matches.sort((a, b) => a[0] - b[0]);
 
@@ -76,7 +117,9 @@ function searchMatchRanges(text, words, offset = 0) {
 export function searchTasks({ categories }, query, { categoryId = null } = {}) {
   const term = normalizeSearchQuery(query);
   if (!term) return [];
-  const escapedWords = term.split(/\s+/u).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const foldedWords = foldAccents(term).split(/\s+/u).filter(Boolean);
+  if (!foldedWords.length) return [];
+  const escapedWords = foldedWords.map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   const phrase = new RegExp(escapedWords.join('\\s+'), 'iu');
   const words = [...new Set(escapedWords)].map(word => new RegExp(word, 'giu'));
   const anyWord = new RegExp(escapedWords.join('|'), 'iu');
@@ -87,8 +130,10 @@ export function searchTasks({ categories }, query, { categoryId = null } = {}) {
       for (const task of list.tasks) {
         const title = task.title.normalize();
         const details = task.details.normalize();
-        const titlePhrase = phrase.exec(title);
-        const detailsPhrase = phrase.exec(details);
+        const titleFolded = foldSearchText(title);
+        const detailsFolded = foldSearchText(details);
+        const titlePhrase = phrase.exec(titleFolded.folded);
+        const detailsPhrase = phrase.exec(detailsFolded.folded);
         let allInTitle = Boolean(titlePhrase);
         let allMatched = allInTitle || Boolean(detailsPhrase);
         if (!allInTitle) {
@@ -96,9 +141,9 @@ export function searchTasks({ categories }, query, { categoryId = null } = {}) {
           allMatched = Boolean(detailsPhrase);
           let allInEither = true;
           for (const word of words) {
-            if (title.search(word) >= 0) continue;
+            if (titleFolded.folded.search(word) >= 0) continue;
             allInTitle = false;
-            if (!allMatched && details.search(word) < 0) {
+            if (!allMatched && detailsFolded.folded.search(word) < 0) {
               allInEither = false;
               break;
             }
@@ -108,24 +153,26 @@ export function searchTasks({ categories }, query, { categoryId = null } = {}) {
         if (!allMatched) continue;
 
         let rank = 5;
-        if (titlePhrase?.[0] === title) rank = 0;
+        if (titlePhrase?.[0] === titleFolded.folded) rank = 0;
         else if (titlePhrase?.index === 0) rank = 1;
         else if (titlePhrase) rank = 2;
         else if (allInTitle) rank = 3;
         else if (detailsPhrase) rank = 4;
 
-        const match = detailsPhrase || anyWord.exec(details);
-        let start = Math.max(0, (match?.index ?? 0) - 16);
+        const match = detailsPhrase || anyWord.exec(detailsFolded.folded);
+        const matchStart = match ? detailsFolded.starts[match.index] : 0;
+        const matchEnd = match ? detailsFolded.ends[match.index + match[0].length - 1] : 0;
+        let start = Math.max(0, matchStart - 16);
         if (start && match && !/\s/u.test(details[start - 1])) {
-          start += details.slice(start, match.index).match(/^\S+\s+/u)?.[0].length ?? 0;
+          start += details.slice(start, matchStart).match(/^\S+\s+/u)?.[0].length ?? 0;
         }
-        let end = Math.max(start + 160, (match?.index ?? 0) + (match?.[0].length ?? 0));
+        let end = Math.max(start + 160, matchEnd);
         if (start > 0 && details.charCodeAt(start) >= 0xDC00 && details.charCodeAt(start) <= 0xDFFF) start -= 1;
         if (end < details.length && details.charCodeAt(end - 1) >= 0xD800 && details.charCodeAt(end - 1) <= 0xDBFF) end += 1;
         const preview = details.slice(start, end);
         const excerpt = (start ? '…' : '') + preview + (end < details.length ? '…' : '');
-        const titleMatches = searchMatchRanges(title, words);
-        const excerptMatches = searchMatchRanges(preview, words, start ? 1 : 0);
+        const titleMatches = searchMatchRanges(titleFolded, words);
+        const excerptMatches = searchMatchRanges(foldSearchText(preview), words, start ? 1 : 0);
         results.push({ rank, category, list, task, excerpt, titleMatches, excerptMatches });
       }
     }

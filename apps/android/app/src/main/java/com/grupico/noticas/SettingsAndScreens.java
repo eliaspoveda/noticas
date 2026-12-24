@@ -209,6 +209,7 @@ final class SettingsAndScreens {
             @Override
             public void onBackPressed() {
                 if (cancelManagerDrag()) return;
+                endRunningReveal();
                 if (pageStack.size() > 1) {
                     pageStack.remove(pageStack.size() - 1);
                     renderSettingsTop(ctx, host, container, pageStack, this, -1);
@@ -221,6 +222,7 @@ final class SettingsAndScreens {
             public void dismiss() {
                 if (closing[0]) return;
                 closing[0] = true;
+                endRunningReveal();
                 if (modal) {
                     // dialog-out: a quick fade, a little down.
                     View frame = (View) container.getParent();
@@ -313,6 +315,7 @@ final class SettingsAndScreens {
 
     static void popPage(
             Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg) {
+        endRunningReveal();
         if (stack.size() > 1) {
             stack.remove(stack.size() - 1);
             renderSettingsTop(ctx, host, container, stack, dlg, -1);
@@ -778,8 +781,10 @@ final class SettingsAndScreens {
                 host.corners(),
                 (cId, v) -> {
                     Sounds.play("choose");
+                    int savedScrollY = currentScrollY(container);
                     host.setCorners(cId);
                     renderSettingsTop(ctx, host, container, stack, dlg, 0);
+                    restoreScrollY(container, savedScrollY);
                 }));
 
         // Then the theme set(s) the mode uses: Light → light themes, Dark → dark themes, Auto → both.
@@ -887,9 +892,51 @@ final class SettingsAndScreens {
     private static android.animation.ValueAnimator runningReveal;
     private static Runnable stopRevealSound = () -> {};
 
+    private static void endRunningReveal() {
+        stopRevealSound.run();
+        stopRevealSound = () -> {};
+        if (runningReveal != null) {
+            android.animation.ValueAnimator running = runningReveal;
+            runningReveal = null;
+            running.end();
+        }
+    }
+
+    private static ScrollView findScrollView(View root) {
+        if (root instanceof ScrollView) return (ScrollView) root;
+        if (root instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) root;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                ScrollView found = findScrollView(vg.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static int currentScrollY(View root) {
+        ScrollView sv = findScrollView(root);
+        return sv != null ? sv.getScrollY() : 0;
+    }
+
+    private static void restoreScrollY(View root, int scrollY) {
+        if (scrollY <= 0) return;
+        ScrollView sv = findScrollView(root);
+        if (sv == null) return;
+        sv.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                sv.getViewTreeObserver().removeOnPreDrawListener(this);
+                sv.scrollTo(0, scrollY);
+                return true;
+            }
+        });
+    }
+
     private static void revealTheme(Context ctx, Host host, FrameLayout container, List<String> stack, Dialog dlg,
                                     View origin, Runnable apply) {
         ThemePalette before = host.palette();
+        int savedScrollY = currentScrollY(container);
         Window w = dlg.getWindow();
         View decor = w != null ? w.getDecorView() : null;
         android.graphics.Bitmap shot = null;
@@ -903,19 +950,14 @@ final class SettingsAndScreens {
         }
         // A pick while a reveal runs starts from the screen as it was then, part revealed (the picture just taken holds
         // the running reveal), so the earlier reveal and its sound end here rather than drawing over the new one.
-        stopRevealSound.run();
-        stopRevealSound = () -> {};
-        if (runningReveal != null) {
-            android.animation.ValueAnimator running = runningReveal;
-            runningReveal = null;
-            running.end();
-        }
+        endRunningReveal();
         int[] at = new int[2];
         origin.getLocationInWindow(at);
         float cx = at[0] + origin.getWidth() / 2f;
         float cy = at[1] + origin.getHeight() / 2f;
         apply.run();
         renderSettingsTop(ctx, host, container, stack, dlg, 0);
+        restoreScrollY(container, savedScrollY);
         ThemePalette after = host.palette();
         if (after.id.equals(before.id)) {
             if (shot != null) shot.recycle();

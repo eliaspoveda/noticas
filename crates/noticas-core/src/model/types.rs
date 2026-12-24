@@ -1388,15 +1388,87 @@ pub struct SearchHit {
     pub excerpt_matches: Vec<(usize, usize)>,
 }
 
-fn find_word_matches_utf16_lower(lower: &str, word_vecs: &[Vec<char>]) -> Vec<(usize, usize)> {
-    let lower_chars: Vec<char> = lower.chars().collect();
-    let mut u16_offsets = Vec::with_capacity(lower_chars.len() + 1);
-    let mut acc = 0usize;
-    for &c in &lower_chars {
-        u16_offsets.push(acc);
-        acc += c.len_utf16();
+#[inline]
+fn is_combining_diacritic(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x0300..=0x036F | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x20D0..=0x20FF | 0xFE20..=0xFE2F
+    )
+}
+
+fn fold_accents_lower(s: &str) -> String {
+    if s.is_ascii() {
+        return s.to_ascii_lowercase();
     }
-    u16_offsets.push(acc);
+    let mut out = String::with_capacity(s.len());
+    for c in s.nfd() {
+        if !is_combining_diacritic(c) {
+            for lc in c.to_lowercase() {
+                out.push(lc);
+            }
+        }
+    }
+    out
+}
+
+struct FoldedSearchText {
+    lower: String,
+    chars: Vec<char>,
+    orig_starts: Vec<usize>,
+    orig_ends: Vec<usize>,
+}
+
+fn fold_search_text(nfc: &str) -> FoldedSearchText {
+    if nfc.is_ascii() {
+        let lower = nfc.to_ascii_lowercase();
+        let chars: Vec<char> = lower.chars().collect();
+        let orig_starts: Vec<usize> = (0..chars.len()).collect();
+        let orig_ends: Vec<usize> = (1..=chars.len()).collect();
+        return FoldedSearchText {
+            lower,
+            chars,
+            orig_starts,
+            orig_ends,
+        };
+    }
+    let mut lower = String::with_capacity(nfc.len());
+    let mut chars = Vec::with_capacity(nfc.len());
+    let mut orig_starts = Vec::with_capacity(nfc.len());
+    let mut orig_ends = Vec::with_capacity(nfc.len());
+    let mut u16_pos = 0usize;
+    for ch in nfc.chars() {
+        let start = u16_pos;
+        let end = u16_pos + ch.len_utf16();
+        u16_pos = end;
+        let mut emitted = false;
+        for dc in ch.nfd() {
+            if is_combining_diacritic(dc) {
+                continue;
+            }
+            for lc in dc.to_lowercase() {
+                lower.push(lc);
+                chars.push(lc);
+                orig_starts.push(start);
+                orig_ends.push(end);
+                emitted = true;
+            }
+        }
+        if !emitted {
+            if let Some(last_end) = orig_ends.last_mut() {
+                *last_end = end;
+            }
+        }
+    }
+    FoldedSearchText {
+        lower,
+        chars,
+        orig_starts,
+        orig_ends,
+    }
+}
+
+fn find_word_matches_folded(folded: &FoldedSearchText, word_vecs: &[Vec<char>]) -> Vec<(usize, usize)> {
+    let lower_chars = &folded.chars;
 
     let mut ranges = Vec::new();
     for w_chars in word_vecs {
@@ -1406,7 +1478,7 @@ fn find_word_matches_utf16_lower(lower: &str, word_vecs: &[Vec<char>]) -> Vec<(u
         let mut i = 0;
         while i + w_chars.len() <= lower_chars.len() {
             if lower_chars[i..i + w_chars.len()] == w_chars[..] {
-                ranges.push((u16_offsets[i], u16_offsets[i + w_chars.len()]));
+                ranges.push((folded.orig_starts[i], folded.orig_ends[i + w_chars.len() - 1]));
                 i += w_chars.len();
             } else {
                 i += 1;
@@ -1429,18 +1501,11 @@ fn find_word_matches_utf16_lower(lower: &str, word_vecs: &[Vec<char>]) -> Vec<(u
     merged
 }
 
-fn find_phrase_utf16_lower(lower: &str, word_vecs: &[Vec<char>]) -> Option<(usize, usize)> {
+fn find_phrase_folded(folded: &FoldedSearchText, word_vecs: &[Vec<char>]) -> Option<(usize, usize)> {
     if word_vecs.is_empty() {
         return None;
     }
-    let chars: Vec<char> = lower.chars().collect();
-    let mut u16_offsets = Vec::with_capacity(chars.len() + 1);
-    let mut acc = 0usize;
-    for &c in &chars {
-        u16_offsets.push(acc);
-        acc += c.len_utf16();
-    }
-    u16_offsets.push(acc);
+    let chars = &folded.chars;
 
     for start in 0..chars.len() {
         let mut pos = start;
@@ -1462,8 +1527,8 @@ fn find_phrase_utf16_lower(lower: &str, word_vecs: &[Vec<char>]) -> Option<(usiz
             }
             pos += wv.len();
         }
-        if ok {
-            return Some((u16_offsets[start], u16_offsets[pos]));
+        if ok && pos > start {
+            return Some((folded.orig_starts[start], folded.orig_ends[pos - 1]));
         }
     }
     None
@@ -1516,11 +1581,15 @@ pub fn search_tasks(workspace: &Workspace, query: &str) -> Vec<SearchHit> {
     if term.is_empty() {
         return Vec::new();
     }
-    let raw_words: Vec<String> = term
+    let folded_term = fold_accents_lower(&term);
+    let raw_words: Vec<String> = folded_term
         .split(is_js_whitespace)
         .filter(|s| !s.is_empty())
-        .map(|s| s.to_lowercase())
+        .map(String::from)
         .collect();
+    if raw_words.is_empty() {
+        return Vec::new();
+    }
     let mut unique_words: Vec<String> = Vec::new();
     for w in &raw_words {
         if !unique_words.contains(w) {
@@ -1555,43 +1624,44 @@ pub fn search_tasks(workspace: &Workspace, query: &str) -> Vec<SearchHit> {
                 }
 
                 let title_nfc = nfc_cow(&task.title);
-                let title_lower = if title_nfc.is_ascii() {
-                    title_nfc.to_ascii_lowercase()
-                } else {
-                    title_nfc.to_lowercase()
-                };
-                let all_in_title = unique_words.iter().all(|w| title_lower.contains(w.as_str()));
+                let title_folded = fold_search_text(&title_nfc);
+                let all_in_title = unique_words.iter().all(|w| title_folded.lower.contains(w.as_str()));
 
                 let details_empty = task.details.is_empty();
-                let (details_nfc, details_lower) = if details_empty {
-                    (std::borrow::Cow::Borrowed(""), String::new())
+                let (details_nfc, details_folded) = if details_empty {
+                    (
+                        std::borrow::Cow::Borrowed(""),
+                        FoldedSearchText {
+                            lower: String::new(),
+                            chars: Vec::new(),
+                            orig_starts: Vec::new(),
+                            orig_ends: Vec::new(),
+                        },
+                    )
                 } else {
                     let dn = nfc_cow(&task.details);
-                    let dl = if dn.is_ascii() {
-                        dn.to_ascii_lowercase()
-                    } else {
-                        dn.to_lowercase()
-                    };
-                    (dn, dl)
+                    let df = fold_search_text(&dn);
+                    (dn, df)
                 };
                 let all_anywhere = all_in_title
                     || (!details_empty
-                        && unique_words
-                            .iter()
-                            .all(|w| title_lower.contains(w.as_str()) || details_lower.contains(w.as_str())));
+                        && unique_words.iter().all(|w| {
+                            title_folded.lower.contains(w.as_str())
+                                || details_folded.lower.contains(w.as_str())
+                        }));
                 if !all_anywhere {
                     continue;
                 }
 
                 let title_phrase = if all_in_title {
-                    find_phrase_utf16_lower(&title_lower, &raw_word_vecs)
+                    find_phrase_folded(&title_folded, &raw_word_vecs)
                 } else {
                     None
                 };
                 let all_in_details = !details_empty
-                    && unique_words.iter().all(|w| details_lower.contains(w.as_str()));
+                    && unique_words.iter().all(|w| details_folded.lower.contains(w.as_str()));
                 let details_phrase = if all_in_details {
-                    find_phrase_utf16_lower(&details_lower, &raw_word_vecs)
+                    find_phrase_folded(&details_folded, &raw_word_vecs)
                 } else {
                     None
                 };
@@ -1615,11 +1685,11 @@ pub fn search_tasks(workspace: &Workspace, query: &str) -> Vec<SearchHit> {
                     5
                 };
 
-                let title_matches = find_word_matches_utf16_lower(&title_lower, &unique_word_vecs);
+                let title_matches = find_word_matches_folded(&title_folded, &unique_word_vecs);
                 let details_matches_all = if details_empty {
                     Vec::new()
                 } else {
-                    find_word_matches_utf16_lower(&details_lower, &unique_word_vecs)
+                    find_word_matches_folded(&details_folded, &unique_word_vecs)
                 };
                 let first_match = details_phrase.or_else(|| details_matches_all.first().copied());
 
@@ -1670,12 +1740,8 @@ pub fn search_tasks(workspace: &Workspace, query: &str) -> Vec<SearchHit> {
                         end -= 1;
                     }
                     let preview = String::from_utf16_lossy(&details_u16[start..end]);
-                    let preview_lower = if preview.is_ascii() {
-                        preview.to_ascii_lowercase()
-                    } else {
-                        preview.to_lowercase()
-                    };
-                    let mut em = find_word_matches_utf16_lower(&preview_lower, &unique_word_vecs);
+                    let preview_folded = fold_search_text(&preview);
+                    let mut em = find_word_matches_folded(&preview_folded, &unique_word_vecs);
                     let lead = if start > 0 { "…" } else { "" };
                     let trail = if end < dlen { "…" } else { "" };
                     if start > 0 {

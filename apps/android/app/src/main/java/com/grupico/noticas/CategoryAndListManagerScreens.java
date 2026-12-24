@@ -270,21 +270,21 @@ final class CategoryAndListManagerScreens {
 
     private static LinearLayout createArchivedLinkRow(
             Context ctx, Host host, ThemePalette p, UiStyle.Fonts fonts, Runnable closeParent) {
-        // .archived-categories-link: a quiet row under a line, leading to the archived categories.
+        // .archived-categories-link: a quiet row under a line, matching the managed rows above it.
         LinearLayout link = new LinearLayout(ctx);
         link.setOrientation(LinearLayout.HORIZONTAL);
         link.setGravity(Gravity.CENTER_VERTICAL);
-        link.setMinimumHeight(UiStyle.dp(ctx, 44));
-        link.setPadding(UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 8), 0);
+        link.setMinimumHeight(UiStyle.dp(ctx, 52));
+        link.setPadding(UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 6));
         link.setBackground(UiStyle.edgeRule(pressedBackground(p), p.line, UiStyle.dp(ctx, 1), Gravity.TOP));
-        NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, "archive", 18f, p.muted);
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 18), UiStyle.dp(ctx, 18));
-        ilp.rightMargin = UiStyle.dp(ctx, 8);
+        NoticasIcons.IconView ic = new NoticasIcons.IconView(ctx, "archive", 20f, p.muted);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
+        ilp.rightMargin = UiStyle.dp(ctx, 12);
         link.addView(ic, ilp);
         TextView label = new TextView(ctx);
         label.setText("Archived");
         label.setTypeface(fonts.regular);
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         label.setTextColor(p.muted);
         link.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         link.addView(new NoticasIcons.IconView(ctx, "chevron-right", 18f, p.muted),
@@ -292,7 +292,6 @@ final class CategoryAndListManagerScreens {
         link.setOnClickListener(v -> showArchivedCategories(ctx, host, closeParent));
         RecyclerView.LayoutParams llp = new RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        llp.topMargin = UiStyle.dp(ctx, 12);
         link.setLayoutParams(llp);
         return link;
     }

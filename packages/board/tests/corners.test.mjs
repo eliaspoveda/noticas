@@ -110,4 +110,6 @@ test('scrollbars, list tab underlines, and drag ghosts follow corner radius toke
   assert.match(chromeCss, /\.category-tabs::-webkit-scrollbar-thumb\s*\{[^}]*border-radius:calc\(var\(--radius-chip\)\s*\*\s*999\)/);
   assert.match(chromeCss, /\.category-tab\.drag-ghost\s*\{[^}]*border-radius:var\(--radius-control\)/);
   assert.match(dialogsCss, /\.list\.drag-ghost::before,\.list\.drag-ghost::after\s*\{[^}]*border-radius:var\(--radius-card\)/);
+  assert.match(dialogsCss, /\.list-head::before\s*\{[^}]*border-radius:var\(--radius-card\)/);
+  assert.match(dialogsCss, /\.board>\.list::after\s*\{[^}]*border:2px solid color-mix\(in srgb,var\(--accent\) 45%,var\(--paper\)\)[^}]*border-radius:var\(--radius-card\)/);
 });

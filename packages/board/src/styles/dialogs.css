@@ -1136,15 +1136,15 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .list-head { isolation:isolate }
   .list-head::before {
     content:''; position:absolute; grid-row:1 / 2; inset:0; z-index:-1; pointer-events:none;
-    background:var(--hover-highlight); opacity:0; transition:opacity var(--hover-highlight-transition)
+    border-radius:var(--radius-card); background:var(--hover-highlight); opacity:0; transition:opacity var(--hover-highlight-transition)
   }
   :root.mouse-hover
     .list-head:not(:has(.list-title-input,>[data-action]:hover)):hover::before { opacity:1 }
-  /* A muted line around its header and cards says the row picks up the whole list; it turns accent once pressed or carried. */
+  /* A muted accent line around its header and cards says the row picks up the whole list; it turns full accent once pressed or carried. */
   .board>.list::after {
     content:''; position:absolute; z-index:2; pointer-events:none;
     inset:var(--ghost-card-top,0px) var(--ghost-card-end,0px) var(--ghost-card-bottom,0px) 0;
-    border:2px solid var(--line); opacity:0;
+    border:2px solid color-mix(in srgb,var(--accent) 45%,var(--paper)); border-radius:var(--radius-card); opacity:0;
     transition:opacity var(--hover-highlight-transition),border-color var(--hover-highlight-transition)
   }
   :root.mouse-hover

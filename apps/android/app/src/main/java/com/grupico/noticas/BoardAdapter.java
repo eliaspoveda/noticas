@@ -247,40 +247,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         rv.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
         SingleListAdapter listAdapter = new SingleListAdapter();
         rv.setAdapter(listAdapter);
-        // Completed rows revealed by opening the section run their own fade; the stock add fade would wait for
-        // the moves and then override it.
-        androidx.recyclerview.widget.DefaultItemAnimator rowAnimator = new androidx.recyclerview.widget.DefaultItemAnimator() {
-            @Override
-            public boolean animateAdd(RecyclerView.ViewHolder holder) {
-                if (holder.itemView.getTag() == REVEAL_TAG) {
-                    holder.itemView.setTag(null);
-                    dispatchAddFinished(holder);
-                    return false;
-                }
-                // The slot of a carried task shows at once, and so does the task let go in it: fading in, either would
-                // leave the page showing where the card is.
-                if (holder instanceof SingleListAdapter.SlotRowHolder || landing()) {
-                    dispatchAddFinished(holder);
-                    return false;
-                }
-                return super.animateAdd(holder);
-            }
-
-            @Override
-            public boolean animateRemove(RecyclerView.ViewHolder holder) {
-                if (holder instanceof SingleListAdapter.SlotRowHolder) {
-                    dispatchRemoveFinished(holder);
-                    return false;
-                }
-                return super.animateRemove(holder);
-            }
-        };
-        // Rows make way for a dragged one in 160ms, as the web's do.
-        rowAnimator.setMoveDuration(160);
-        // A changed row redraws in place, as the web's do, without the stock cross-fade between two copies of it.
-        // That cross-fade could also recycle a copy the list had already let go of, when a change from the core
-        // (sharing a list, a sync) rebound the page mid-fade, and crash the app.
-        rowAnimator.setSupportsChangeAnimations(false);
+        // Completed rows collapse in place while rows below glide upwards together over 260ms with EASE_MOVE
+        // (matching web's animateTaskRows), while drag-and-drop moves stay at 160ms.
+        TaskListItemAnimator rowAnimator = new TaskListItemAnimator();
         rv.setItemAnimator(rowAnimator);
         // While a task is carried, its card's surface stays under the rows making way for the slot.
         rv.addItemDecoration(new RecyclerView.ItemDecoration() {
@@ -1781,7 +1750,9 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             String remText = ReminderFormatter.format(rem, nowMs, is24Hour);
             boolean overdue = ReminderFormatter.isOverdue(rem, done, nowMs);
             boolean repeats = rem != null && rem.optJSONObject("repeat") != null;
-            return new Row(ITEM_TASK, "tsk:" + t.optString("id"), listId, listSharedId, isViewer,
+            // Open and completed rows have distinct DiffUtil keys so completing/reopening a task while Completed is
+            // expanded collapses it out of its old section and reveals it in its new one instead of flying across rows.
+            return new Row(ITEM_TASK, (done ? "done:" : "tsk:") + t.optString("id"), listId, listSharedId, isViewer,
                     first, last, topGap, t.optString("id"),
                     t.optString("title", ""), t.optString("details", ""),
                     done, parents.containsKey(t.optString("id")),
@@ -1822,6 +1793,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         public void onViewRecycled(@NonNull RowHolder h) {
             super.onViewRecycled(h);
             cancelFade(h);
+            h.root.setClipBounds(null);
             if (h.boundTaskId != null) {
                 if (rowViews.get(h.boundTaskId) == h.boundRowView) {
                     rowViews.remove(h.boundTaskId);
@@ -1848,7 +1820,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             h.boundTaskId = row.taskId;
             h.boundRowView = null;
             h.root.setAlpha(1f);
-            // A row that was held is drawn at rest again, whatever its lift animation had reached.
+            // A row that was held or collapsed is drawn at rest again, whatever its animation had reached.
+            h.root.setClipBounds(null);
             h.root.setScaleX(1f);
             h.root.setScaleY(1f);
             h.root.setTranslationY(0f);
@@ -3404,6 +3377,277 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             long dur = open ? 300 : 240;
             turnStart = android.os.SystemClock.uptimeMillis() - startedAt < dur ? startedAt : -1;
             invalidate();
+        }
+    }
+
+    /**
+     * ItemAnimator for a list's vertical RecyclerView matching web's `animateTaskRows` (`taskMoveTiming`: 260ms,
+     * `easeMove`): removed rows collapse in height (`clipBounds`) while rows below glide upwards simultaneously,
+     * with zero fade-out pause or background gap. Pure moves (such as dragging a row) stay at 160ms.
+     */
+    private final class TaskListItemAnimator extends androidx.recyclerview.widget.SimpleItemAnimator {
+        private static final long TASK_MOVE_MS = 260L;
+        private static final long DRAG_MOVE_MS = 160L;
+        private static final long ADD_FADE_MS = 120L;
+
+        private final List<RecyclerView.ViewHolder> pendingRemovals = new ArrayList<>();
+        private final List<RecyclerView.ViewHolder> pendingMoves = new ArrayList<>();
+        private final List<RecyclerView.ViewHolder> pendingAdditions = new ArrayList<>();
+        private final java.util.Map<RecyclerView.ViewHolder, android.animation.ValueAnimator> running = new java.util.HashMap<>();
+
+        TaskListItemAnimator() {
+            // A changed row redraws in place, as the web's do, without cross-fading two copies of it.
+            setSupportsChangeAnimations(false);
+            setMoveDuration(DRAG_MOVE_MS);
+            setRemoveDuration(TASK_MOVE_MS);
+            setAddDuration(ADD_FADE_MS);
+        }
+
+        private void resetView(View view) {
+            view.setClipBounds(null);
+            view.setTranslationX(0f);
+            view.setTranslationY(0f);
+            view.setAlpha(1f);
+        }
+
+        @Override
+        public boolean animateRemove(RecyclerView.ViewHolder holder) {
+            endAnimation(holder);
+            if (holder instanceof SingleListAdapter.SlotRowHolder) {
+                dispatchRemoveFinished(holder);
+                return false;
+            }
+            pendingRemovals.add(holder);
+            return true;
+        }
+
+        @Override
+        public boolean animateAdd(RecyclerView.ViewHolder holder) {
+            endAnimation(holder);
+            if (holder.itemView.getTag() == REVEAL_TAG) {
+                holder.itemView.setTag(null);
+                dispatchAddFinished(holder);
+                return false;
+            }
+            // The slot of a carried task shows at once, and so does the task let go in it: fading in, either would
+            // leave the page showing where the card is.
+            if (holder instanceof SingleListAdapter.SlotRowHolder || landing()) {
+                dispatchAddFinished(holder);
+                return false;
+            }
+            holder.itemView.setAlpha(0f);
+            pendingAdditions.add(holder);
+            return true;
+        }
+
+        @Override
+        public boolean animateMove(RecyclerView.ViewHolder holder, int fromX, int fromY, int toX, int toY) {
+            View view = holder.itemView;
+            fromX += (int) view.getTranslationX();
+            fromY += (int) view.getTranslationY();
+            endAnimation(holder);
+            int deltaX = toX - fromX;
+            int deltaY = toY - fromY;
+            if (deltaX == 0 && deltaY == 0) {
+                dispatchMoveFinished(holder);
+                return false;
+            }
+            if (deltaX != 0) view.setTranslationX(-deltaX);
+            if (deltaY != 0) view.setTranslationY(-deltaY);
+            pendingMoves.add(holder);
+            return true;
+        }
+
+        @Override
+        public boolean animateChange(
+                RecyclerView.ViewHolder oldHolder, RecyclerView.ViewHolder newHolder,
+                int fromX, int fromY, int toX, int toY) {
+            if (oldHolder == newHolder) return animateMove(oldHolder, fromX, fromY, toX, toY);
+            endAnimation(oldHolder);
+            dispatchChangeFinished(oldHolder, true);
+            if (newHolder != null) {
+                endAnimation(newHolder);
+                dispatchChangeFinished(newHolder, false);
+            }
+            return false;
+        }
+
+        @Override
+        public void runPendingAnimations() {
+            boolean hasRemovals = !pendingRemovals.isEmpty();
+            boolean hasMoves = !pendingMoves.isEmpty();
+            boolean hasAdditions = !pendingAdditions.isEmpty();
+            if (!hasRemovals && !hasMoves && !hasAdditions) return;
+
+            if (hasRemovals) {
+                List<RecyclerView.ViewHolder> removals = new ArrayList<>(pendingRemovals);
+                pendingRemovals.clear();
+                // Sort top-to-bottom so each collapsing row shifts up by the cumulative height of rows
+                // collapsing above it, keeping adjacent rows flush with zero gaps or overlap.
+                removals.sort((a, b) -> Integer.compare(a.itemView.getTop(), b.itemView.getTop()));
+                int removedAbove = 0;
+                for (RecyclerView.ViewHolder holder : removals) {
+                    animateCollapseRemove(holder, removedAbove);
+                    removedAbove += holder.itemView.getHeight();
+                }
+            }
+
+            if (hasMoves) {
+                long moveDur = hasRemovals ? TASK_MOVE_MS : DRAG_MOVE_MS;
+                android.view.animation.Interpolator moveInterp = hasRemovals ? EASE_MOVE : null;
+                List<RecyclerView.ViewHolder> moves = new ArrayList<>(pendingMoves);
+                pendingMoves.clear();
+                for (RecyclerView.ViewHolder holder : moves) {
+                    animateMoveImpl(holder, moveDur, moveInterp);
+                }
+            }
+
+            if (hasAdditions) {
+                List<RecyclerView.ViewHolder> additions = new ArrayList<>(pendingAdditions);
+                pendingAdditions.clear();
+                long baseDelay = hasRemovals ? TASK_MOVE_MS : (hasMoves ? DRAG_MOVE_MS : 0L);
+                long addDur = hasRemovals ? TASK_MOVE_MS : ADD_FADE_MS;
+                for (RecyclerView.ViewHolder holder : additions) {
+                    boolean firstCompletedHeader = hasRemovals && holder instanceof SingleListAdapter.CompletedHeaderHolder;
+                    animateAddImpl(holder, firstCompletedHeader ? 0L : baseDelay, addDur, hasRemovals);
+                }
+            }
+        }
+
+        private void startHolderAnim(
+                RecyclerView.ViewHolder holder, long delay, long duration,
+                android.view.animation.Interpolator interpolator,
+                Runnable onStart, java.util.function.Consumer<Float> onUpdate, Runnable onFinish) {
+            android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofFloat(0f, 1f);
+            anim.setStartDelay(delay);
+            anim.setDuration(duration);
+            if (interpolator != null) anim.setInterpolator(interpolator);
+            anim.addUpdateListener(a -> onUpdate.accept((float) a.getAnimatedValue()));
+            anim.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override public void onAnimationStart(android.animation.Animator a) { onStart.run(); }
+                @Override public void onAnimationCancel(android.animation.Animator a) { resetView(holder.itemView); }
+                @Override public void onAnimationEnd(android.animation.Animator a) {
+                    resetView(holder.itemView);
+                    if (running.get(holder) == anim) running.remove(holder);
+                    onFinish.run();
+                    dispatchFinishedWhenDone();
+                }
+            });
+            running.put(holder, anim);
+            anim.start();
+        }
+
+        private void animateCollapseRemove(RecyclerView.ViewHolder holder, int removedAbove) {
+            View view = holder.itemView;
+            int w = view.getWidth();
+            int h = view.getHeight();
+            if (h <= 0 || view.getAlpha() == 0f) {
+                resetView(view);
+                dispatchRemoveStarting(holder);
+                dispatchRemoveFinished(holder);
+                dispatchFinishedWhenDone();
+                return;
+            }
+            android.graphics.Rect clip = new android.graphics.Rect(0, 0, w, h);
+            startHolderAnim(holder, 0L, TASK_MOVE_MS, EASE_MOVE,
+                    () -> dispatchRemoveStarting(holder),
+                    t -> {
+                        clip.set(0, 0, w, Math.max(0, Math.round(h * (1f - t))));
+                        view.setClipBounds(clip);
+                        if (removedAbove != 0) view.setTranslationY(-removedAbove * t);
+                    },
+                    () -> dispatchRemoveFinished(holder));
+        }
+
+        private void animateMoveImpl(
+                RecyclerView.ViewHolder holder, long duration, android.view.animation.Interpolator interpolator) {
+            View view = holder.itemView;
+            float startX = view.getTranslationX();
+            float startY = view.getTranslationY();
+            startHolderAnim(holder, 0L, duration, interpolator,
+                    () -> dispatchMoveStarting(holder),
+                    t -> {
+                        if (startX != 0f) view.setTranslationX(startX * (1f - t));
+                        if (startY != 0f) view.setTranslationY(startY * (1f - t));
+                    },
+                    () -> dispatchMoveFinished(holder));
+        }
+
+        private void animateAddImpl(RecyclerView.ViewHolder holder, long delay, long duration, boolean clipReveal) {
+            View view = holder.itemView;
+            int w = view.getWidth();
+            int h = view.getHeight();
+            boolean useClip = clipReveal && w > 0 && h > 0;
+            android.graphics.Rect clip = useClip ? new android.graphics.Rect(0, 0, w, 0) : null;
+            startHolderAnim(holder, delay, duration, useClip ? EASE_MOVE : null,
+                    () -> {
+                        if (useClip) {
+                            view.setAlpha(1f);
+                            view.setClipBounds(clip);
+                        }
+                        dispatchAddStarting(holder);
+                    },
+                    t -> {
+                        if (useClip) {
+                            clip.set(0, 0, w, Math.max(0, Math.round(h * t)));
+                            view.setClipBounds(clip);
+                        } else {
+                            view.setAlpha(t);
+                        }
+                    },
+                    () -> dispatchAddFinished(holder));
+        }
+
+        @Override
+        public void endAnimation(@NonNull RecyclerView.ViewHolder item) {
+            android.animation.ValueAnimator anim = running.get(item);
+            if (anim != null) anim.cancel();
+            if (pendingRemovals.remove(item)) {
+                resetView(item.itemView);
+                dispatchRemoveFinished(item);
+            }
+            if (pendingMoves.remove(item)) {
+                resetView(item.itemView);
+                dispatchMoveFinished(item);
+            }
+            if (pendingAdditions.remove(item)) {
+                resetView(item.itemView);
+                dispatchAddFinished(item);
+            }
+            dispatchFinishedWhenDone();
+        }
+
+        @Override
+        public void endAnimations() {
+            for (int i = pendingRemovals.size() - 1; i >= 0; i--) {
+                RecyclerView.ViewHolder h = pendingRemovals.remove(i);
+                resetView(h.itemView);
+                dispatchRemoveFinished(h);
+            }
+            for (int i = pendingMoves.size() - 1; i >= 0; i--) {
+                RecyclerView.ViewHolder h = pendingMoves.remove(i);
+                resetView(h.itemView);
+                dispatchMoveFinished(h);
+            }
+            for (int i = pendingAdditions.size() - 1; i >= 0; i--) {
+                RecyclerView.ViewHolder h = pendingAdditions.remove(i);
+                resetView(h.itemView);
+                dispatchAddFinished(h);
+            }
+            for (android.animation.ValueAnimator a : new ArrayList<>(running.values())) a.cancel();
+            dispatchAnimationsFinished();
+        }
+
+        @Override
+        public boolean isRunning() {
+            return !pendingRemovals.isEmpty()
+                    || !pendingMoves.isEmpty()
+                    || !pendingAdditions.isEmpty()
+                    || !running.isEmpty();
+        }
+
+        private void dispatchFinishedWhenDone() {
+            if (!isRunning()) dispatchAnimationsFinished();
         }
     }
 }

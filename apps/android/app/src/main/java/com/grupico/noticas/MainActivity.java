@@ -3333,7 +3333,25 @@ public final class MainActivity extends Activity
     private final Runnable flushToggles = () -> {
         List<JSONObject> actions = new ArrayList<>(heldToggles);
         heldToggles.clear();
-        for (JSONObject a : actions) dispatchQuietly(a);
+        if (actions.isEmpty()) return;
+        if (actions.size() == 1) {
+            dispatchQuietly(actions.get(0));
+            return;
+        }
+        // Apply a quick run of completions together so all completed rows collapse in one smooth motion.
+        runIo(() -> {
+            JSONObject last = null;
+            for (JSONObject a : actions) {
+                JSONObject res = coreResult(NoticasCore.nativeTransition(storageDir, a.toString(), System.currentTimeMillis()));
+                last = res;
+                if (res == null || !res.optBoolean("ok")) break;
+            }
+            JSONObject finalObj = last;
+            mainHandler.post(() -> {
+                applyCoreResponse(finalObj);
+                if (BuildConfig.AUTHENTICATED && signedIn) syncSoon();
+            });
+        });
     };
 
     // Whether ticking this task leaves its list with nothing open, counting ticks still held in place.

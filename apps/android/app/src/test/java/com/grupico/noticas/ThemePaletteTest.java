@@ -95,6 +95,12 @@ public final class ThemePaletteTest {
         assertEquals(tokyoTheme.background, tokyoRounded.background);
         assertEquals(tokyoTheme.accent, tokyoRounded.accent);
         assertEquals(tokyoTheme.foreground, tokyoRounded.foreground);
+
+        // Resolving the same theme + corners must return the same cached instance so BoardAdapter's
+        // palette identity check doesn't fall back to notifyDataSetChanged() and kill row animations.
+        assertTrue(tokyoTheme == ThemePalette.resolve("dark", "catppuccin-latte", "tokyo-night", true, "theme"));
+        assertTrue(tokyoRounded == ThemePalette.resolve("dark", "catppuccin-latte", "tokyo-night", true, "rounded"));
+        assertTrue(solitudeSharp == ThemePalette.resolve("dark", "catppuccin-latte", "solitude", true, "sharp"));
     }
 
     @Test

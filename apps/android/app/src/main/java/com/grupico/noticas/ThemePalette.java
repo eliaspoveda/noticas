@@ -91,6 +91,8 @@ public final class ThemePalette {
     public final int danger;          // --danger / --red-text
     public final int success;         // --success / --green-text
     public final Surface surfaceStyle;
+    private volatile ThemePalette sharpVariant;
+    private volatile ThemePalette roundedVariant;
 
     private ThemePalette(
             String id, String label, boolean dark,
@@ -176,8 +178,22 @@ public final class ThemePalette {
     }
 
     public ThemePalette withCorners(String corners) {
-        if ("sharp".equals(corners)) return withSurface(surfaceStyle.withRadii(0f, 0f, 0f, 0f, 0f));
-        if ("rounded".equals(corners)) return withSurface(surfaceStyle.withRadii(6f, 6f, 6f, 4f, 4f));
+        if ("sharp".equals(corners)) {
+            ThemePalette cached = sharpVariant;
+            if (cached == null) {
+                cached = withSurface(surfaceStyle.withRadii(0f, 0f, 0f, 0f, 0f));
+                sharpVariant = cached;
+            }
+            return cached;
+        }
+        if ("rounded".equals(corners)) {
+            ThemePalette cached = roundedVariant;
+            if (cached == null) {
+                cached = withSurface(surfaceStyle.withRadii(6f, 6f, 6f, 4f, 4f));
+                roundedVariant = cached;
+            }
+            return cached;
+        }
         return this;
     }
 

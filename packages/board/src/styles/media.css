@@ -149,9 +149,11 @@
 .image-viewer-action {
   display:inline-flex; flex:none; align-items:center; gap:var(--space-2); height:var(--control-lg);
   padding:0 var(--space-4) 0 var(--space-3); border:0; border-radius:var(--radius-control); background:rgb(255 255 255 / 16%); color:#fff;
-  font:inherit; font-size:var(--text-lg); white-space:nowrap; cursor:pointer
+  font:inherit; font-size:var(--text-lg); line-height:1; white-space:nowrap; cursor:pointer
 }
 .image-viewer-action svg { width:18px; height:18px }
+/* JetBrains Mono sits slightly high in its line box; drop the label 1px so its capitals centre on the icon. */
+.image-viewer-action>span { translate:0 1px }
 .mouse-hover .image-viewer-action:hover:enabled { background:rgb(255 255 255 / 26%) }
 .image-viewer-action:active:enabled { background:rgb(255 255 255 / 32%) }
 .image-viewer-action:focus-visible { outline:2px solid #fff; outline-offset:2px }

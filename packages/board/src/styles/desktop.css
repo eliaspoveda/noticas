@@ -319,16 +319,23 @@
   }
 }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) and (prefers-reduced-motion:no-preference) {
+  /* Expanding opens the sidebar first, then fades the names in; collapsing fades the names out first, then narrows
+     the sidebar, so labels are never truncated in either direction. */
   .sidebar { transition:width var(--duration-medium) var(--ease) }
   :is(.sidebar-icon-pane,.sidebar-icon-arrow) {
     transition:transform var(--duration-medium) var(--ease)
   }
-  /* Names fade out as the sidebar starts to narrow and back in once it has nearly opened. */
+  :root[data-sidebar="collapsed"]:not(.sidebar-resizing) .sidebar {
+    transition:width var(--duration-medium) var(--ease) var(--duration-quick)
+  }
+  :root[data-sidebar="collapsed"]:not(.sidebar-resizing) :is(.sidebar-icon-pane,.sidebar-icon-arrow) {
+    transition:transform var(--duration-medium) var(--ease) var(--duration-quick)
+  }
   :is(.category-tab .category-name,.category-add-row .category-name) {
-    transition:opacity var(--duration-fast) var(--ease) calc(var(--duration-medium) - var(--duration-fast))
+    transition:opacity var(--duration-fast) ease-out var(--duration-medium)
   }
   :root[data-sidebar="collapsed"] :is(.category-tab .category-name,.category-add-row .category-name) {
-    transition:opacity var(--duration-fast) var(--ease)
+    transition:opacity var(--duration-quick) var(--ease-exit)
   }
   /* New category's name fades in and out with the pointer at once, rather than waiting on the sidebar's width. */
   :root:not([data-sidebar="collapsed"]) #desktop-category-add .category-name {

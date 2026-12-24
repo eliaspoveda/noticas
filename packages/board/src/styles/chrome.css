@@ -288,10 +288,7 @@ body.category-editor-picker #desktop-category-add { --hover-highlight:var(--hove
 /* The pencil is drawn high in its box (its tip touches the top, its foot stops short of the bottom); lowered a pixel,
    it centres optically with the plus and the name. */
 #desktop-category-manage svg { width:18px; height:18px; translate:0 1px }
-#app:has(.board.drag-active) .category-tab-actions { visibility:hidden }
 @media (hover:hover) and (pointer:fine) and (not (any-pointer:coarse)) {
-  .category-tab-actions { transition:opacity var(--duration-medium) ease }
-  body.has-list-drag-ghost .category-tab-actions { opacity:0; pointer-events:none }
   /* With a mouse the pencil shows only while the pointer is on New category's row, or on focus, so moving around the
      categories leaves the bar quiet; a category's own menu also has Manage categories. */
   #desktop-category-manage { opacity:0; transition:opacity var(--duration-fast) ease,color var(--duration-medium) ease }

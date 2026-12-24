@@ -194,6 +194,9 @@ test('workspace renders categories and Archived in the sidebar and title, Search
     allCss,
     /\.category-add-row\s*\.category-name\s*\{\s*opacity:0\s*\}/,
   );
+  // Keep New category visible in the sidebar while dragging tasks, notes, or lists.
+  assert.doesNotMatch(allCss, /\.board\.drag-active\)\s*\.category-tab-actions/);
+  assert.doesNotMatch(allCss, /\.has-(?:task|list)-drag-ghost[^{]*\.category-tab-actions/);
   // Chromium/WebKit must reset scrollbar-width/color after desktop.css sets scrollbar-width:thin
   // and scope the negative-margin gutter to ::-webkit-scrollbar so Firefox doesn't stretch category
   // hover highlights into the sidebar's right padding when overlay or thin scrollbars are used.

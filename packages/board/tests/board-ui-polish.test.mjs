@@ -194,11 +194,12 @@ test('workspace renders categories and Archived in the sidebar and title, Search
     allCss,
     /\.category-add-row\s*\.category-name\s*\{\s*opacity:0\s*\}/,
   );
-  // Chromium/WebKit must reset scrollbar-width/color after chrome.css sets scrollbar-width:thin
-  // so ::-webkit-scrollbar keeps its --list-scrollbar-width gutter and collapsed category highlights stay square.
-  const thinScrollbarIndex = allCss.indexOf('scrollbar-gutter:stable; scrollbar-width:thin');
+  // Chromium/WebKit must reset scrollbar-width/color after desktop.css sets scrollbar-width:thin
+  // and scope the negative-margin gutter to ::-webkit-scrollbar so Firefox doesn't stretch category
+  // hover highlights into the sidebar's right padding when overlay or thin scrollbars are used.
+  const thinScrollbarIndex = allCss.indexOf('scrollbar-width:thin; scrollbar-color:var(--list-scrollbar-thumb) transparent');
   const webkitResetMatch = allCss.match(
-    /@supports selector\(::-webkit-scrollbar-thumb\)\s*\{\s*\.category-tabs\s*\{\s*scrollbar-width:auto;\s*scrollbar-color:auto\s*\}\s*\}/,
+    /@supports selector\(::-webkit-scrollbar-thumb\)\s*\{\s*\.category-tabs\s*\{\s*scrollbar-gutter:stable;\s*scrollbar-width:auto;\s*scrollbar-color:auto;\s*margin-inline-end:calc\(-1 \* var\(--sidebar-padding\)\);\s*padding-inline-end:max\(0px,calc\(var\(--sidebar-padding\) - var\(--list-scrollbar-width\)\)\)\s*\}\s*\}/,
   );
   assert.ok(thinScrollbarIndex >= 0 && webkitResetMatch && webkitResetMatch.index > thinScrollbarIndex);
   // Keep the resize handle flush inside the sidebar so Gecko/WebRender never leaves an unrepainted overhang strip.

@@ -1000,22 +1000,6 @@ public final class MainActivity extends Activity
                     super.calculateExtraLayoutSpace(state, extraLayoutSpace);
                 }
             }
-
-            @Override
-            public int scrollHorizontallyBy(int dx, RecyclerView.Recycler recycler, RecyclerView.State state) {
-                if (!isTabletMode() && snapAttached && snapHelper != null && snapHelper.hasActiveDrag() && dx != 0) {
-                    int count = getItemCount();
-                    if (dx > 0) {
-                        View maxView = findViewByPosition(snapHelper.dragMaxIndex(count));
-                        if (maxView != null) dx = Math.max(0, Math.min(dx, maxView.getLeft()));
-                    } else {
-                        View minView = findViewByPosition(snapHelper.dragMinIndex(count));
-                        if (minView != null) dx = Math.min(0, Math.max(dx, minView.getLeft()));
-                    }
-                    if (dx == 0) return 0;
-                }
-                return super.scrollHorizontallyBy(dx, recycler, state);
-            }
         };
         boardRecycler.setLayoutManager(boardLayoutManager);
         boardRecycler.setItemViewCacheSize(4);

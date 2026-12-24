@@ -404,6 +404,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
         && !strip.inert && !board.classList.contains('drag-active')) return;
     swipeFrom = null;
     glideTarget = null;
+    glideDir = 0;
     glideSpeed = 0;
     cancel();
     sync();
@@ -420,6 +421,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     }
     swipeFrom = null;
     glideTarget = null;
+    glideDir = 0;
     glideSpeed = 0;
     const previous = currentTab();
     const animateSelection = animate && !reducedMotion() && previous;
@@ -469,12 +471,14 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   }
 
   // On phones a touch swipe moves the board itself instead of native scroll snapping, which settles
-  // slowly. The board follows the finger, then glides to the next list, and onStep runs as it lands.
+  // slowly. The board follows the finger, then glides to the target list, and onStep runs as it lands.
+  // Rapid consecutive swipes advance further immediately instead of waiting for each list to settle.
   const phone = matchMedia(phoneLayout);
   const flickSpeed = .3;
   let swipe;
   let swipeFrom = null;
   let glideTarget = null;
+  let glideDir = 0;
   let glideSpeed = 0;
   let suppressClick = false;
   // Reordering the tabs moves them in place without a new render, so read their order at each swipe.
@@ -485,6 +489,15 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   };
   const nearestIndex = (positions, scroll) => positions.reduce((best, position, index) =>
     Math.abs(position - scroll) < Math.abs(positions[best] - scroll) ? index : best, 0);
+  const clampTarget = (index, count) => Math.max(0, Math.min(count - 1, index));
+  function scrollPage(positions, scroll) {
+    if (positions.length <= 1) return 0;
+    let lo = 0;
+    while (lo + 1 < positions.length && positions[lo + 1] <= scroll) lo++;
+    const hi = Math.min(positions.length - 1, lo + 1);
+    const span = positions[hi] - positions[lo];
+    return span > 0 ? lo + Math.max(0, Math.min(1, (scroll - positions[lo]) / span)) : lo;
+  }
 
   function startSwipe(event) {
     swipe = null;
@@ -492,9 +505,10 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
         || strip.inert || board.classList.contains('drag-active')) return;
     const order = orderedTabs();
     const positions = listPositions(order);
-    // A swipe that catches a gliding board still counts from the list it left, and remembers where it was headed.
+    // A swipe that catches a gliding board remembers where it was headed so another swipe can advance immediately.
     const caught = swipeFrom !== null;
     const caughtTarget = caught ? glideTarget : null;
+    const caughtDir = caught ? glideDir : 0;
     const caughtSpeed = caught ? glideSpeed : 0;
     const from = swipeFrom ?? nearestIndex(positions, board.scrollLeft);
     // Keep scroll snapping from pulling a caught board to a list before cancel() clears .list-switching.
@@ -504,7 +518,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     }
     swipe = {
       id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp,
-      from, caughtTarget, caughtSpeed, startScroll: board.scrollLeft,
+      from, caughtTarget, caughtDir, caughtSpeed, startScroll: board.scrollLeft,
       order, positions, caught, active: false, samples: [],
     };
   }
@@ -556,10 +570,9 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
       swipe.track = measureTabTrack(swipe.order, swipe.positions);
       board.classList.add('list-swiping');
     }
-    const { positions, from } = swipe;
-    // One swipe moves at most one list, as scroll-snap-stop did.
-    const min = positions[Math.max(0, from - 1)];
-    const max = positions[Math.min(positions.length - 1, from + 1)];
+    const { positions } = swipe;
+    const min = positions[0];
+    const max = positions[positions.length - 1];
     const next = Math.max(min, Math.min(max, swipe.scroll - (event.clientX - swipe.x)));
     board.scrollLeft = next;
     swipe.track?.(next);
@@ -579,13 +592,16 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     swipe = null;
     if (!ended.active) {
       if (ended.caught) {
-        const { caughtTarget, caughtSpeed, from, order, positions } = ended;
-        const glideDir = caughtTarget !== null ? Math.sign(caughtTarget - from) : 0;
+        const { caughtTarget, caughtDir, caughtSpeed, from, order, positions } = ended;
         const rawDelta = ended.x - event.clientX;
-        // Swiping or tapping without reversing a glide in progress keeps heading to the new list, faster if nudged along.
-        if (glideDir && rawDelta * glideDir >= 0) {
-          const boost = rawDelta * glideDir > 0 ? Math.max(caughtSpeed * 1.5, flickSpeed * 2.5) : caughtSpeed;
-          glide(order, from, caughtTarget, glideDir * boost, { boosted: rawDelta * glideDir > 0 });
+        const rawElapsed = event.timeStamp - ended.time;
+        const rawVelocity = rawElapsed > 0 ? rawDelta / rawElapsed : 0;
+        if (caughtTarget !== null && caughtDir && rawDelta * caughtDir >= 8 && Math.abs(rawVelocity) > flickSpeed) {
+          const nextTarget = clampTarget(caughtTarget + caughtDir, positions.length);
+          const boostedSpeed = Math.max(Math.abs(rawVelocity), caughtSpeed * 1.25);
+          glide(order, from, nextTarget, caughtDir * boostedSpeed, { boosted: true });
+        } else if (caughtTarget !== null && caughtDir && rawDelta * caughtDir >= 0) {
+          glide(order, from, caughtTarget, caughtDir * caughtSpeed);
         } else {
           glide(order, from, nearestIndex(positions, board.scrollLeft), 0);
         }
@@ -596,34 +612,58 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
       suppressClick = true;
       setTimeout(() => { suppressClick = false; }, 0);
     }
-    const { order, positions, from, caughtTarget, caughtSpeed, startScroll, samples } = ended;
+    const { order, positions, from, caughtTarget, caughtDir, caughtSpeed, startScroll, samples } = ended;
     const first = samples[0];
     const last = samples.at(-1);
     const elapsed = last && last.time - first.time;
     // Positive when the board moves toward later lists.
     const velocity = elapsed > 0 && event.timeStamp - last.time < 100 ? (first.x - last.x) / elapsed : 0;
-    const moved = board.scrollLeft - positions[from];
-    const glideDir = caughtTarget !== null ? Math.sign(caughtTarget - from) : 0;
+    const currentPage = scrollPage(positions, board.scrollLeft);
     const dragDelta = board.scrollLeft - startScroll;
-    // A second swipe in the same direction as an in-flight transition keeps heading to the new list and speeds it up.
-    if (glideDir && velocity * glideDir >= 0 && dragDelta * glideDir >= 0) {
-      const boostedSpeed = Math.max(Math.abs(velocity), caughtSpeed * 1.5, flickSpeed * 2.5);
-      glide(order, from, caughtTarget, glideDir * boostedSpeed, { boosted: true });
-      return;
+    const pageWidth = Math.max(1, board.clientWidth);
+    // Another swipe in the same direction as an in-flight transition advances to the next list immediately.
+    if (caughtTarget !== null && caughtDir) {
+      const sameDirFlick = velocity * caughtDir > 0
+        && (Math.abs(velocity) > flickSpeed || (dragDelta * caughtDir > 0 && Math.abs(velocity) > flickSpeed * .5));
+      const sameDirDrag = velocity * caughtDir >= 0 && dragDelta * caughtDir > pageWidth * .25;
+      if (sameDirFlick || sameDirDrag) {
+        let target = caughtTarget + caughtDir;
+        target = caughtDir > 0
+          ? Math.max(target, Math.floor(currentPage) + 1)
+          : Math.min(target, Math.ceil(currentPage) - 1);
+        target = clampTarget(target, positions.length);
+        const boostedSpeed = Math.max(Math.abs(velocity), caughtSpeed * 1.25);
+        glide(order, from, target, caughtDir * boostedSpeed, { boosted: true });
+        return;
+      }
+      if (velocity * caughtDir >= 0 && dragDelta * caughtDir >= 0) {
+        const target = clampTarget(
+          caughtDir > 0 ? Math.max(caughtTarget, Math.round(currentPage)) : Math.min(caughtTarget, Math.round(currentPage)),
+          positions.length,
+        );
+        glide(order, from, target, caughtDir * Math.max(Math.abs(velocity), caughtSpeed));
+        return;
+      }
     }
-    let target = from;
+    let target;
     if (Math.abs(velocity) > flickSpeed) {
-      if (Math.sign(velocity) === Math.sign(moved)) target = from + Math.sign(velocity);
-    } else if (Math.abs(moved) > board.clientWidth * .3) {
-      target = from + Math.sign(moved);
+      target = velocity > 0 ? Math.floor(currentPage) + 1 : Math.ceil(currentPage) - 1;
+    } else if (!ended.caught) {
+      const pageDelta = currentPage - from;
+      target = Math.abs(pageDelta) > .3 && Math.abs(pageDelta) < .7
+        ? from + Math.sign(pageDelta)
+        : Math.round(currentPage);
+    } else {
+      target = Math.round(currentPage);
     }
-    target = Math.max(0, Math.min(positions.length - 1, target));
+    target = clampTarget(target, positions.length);
     glide(order, from, target, velocity);
   }
 
   function land(order, from, target) {
     swipeFrom = null;
     glideTarget = null;
+    glideDir = 0;
     glideSpeed = 0;
     cancel();
     board.classList.remove('list-swiping');
@@ -640,18 +680,20 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
       board.scrollLeft = end;
       return land(order, from, target);
     }
-    // Scale the resting glide to the remaining distance, and carry on at the release speed when it heads the same way.
+    // Match the finger's release speed on ease-out cubic (3 * distance / speed) so gentle swipes glide softly
+    // like a physical card, while faster or chained swipes move proportionally quicker.
     const pageWidth = Math.max(1, board.clientWidth);
-    const remaining = Math.min(1, Math.abs(distance) / pageWidth);
-    const baseDuration = 180 + 180 * remaining;
+    const pages = Math.abs(distance) / pageWidth;
+    const baseDuration = Math.min(420, 200 + 200 * Math.min(1, pages) + 40 * Math.max(0, pages - 1));
     const speed = Math.sign(velocity) === Math.sign(distance) ? Math.abs(velocity) : 0;
-    const minDuration = boosted ? 90 : 160;
-    const duration = Math.max(minDuration, Math.min(360, speed ? 3 * Math.abs(distance) / speed : baseDuration));
+    const minDuration = boosted ? 95 : 140;
+    const duration = Math.max(minDuration, Math.min(baseDuration, speed ? 3 * Math.abs(distance) / speed : baseDuration));
     const track = measureTabTrack(order, positions);
     const started = performance.now();
     swipeFrom = from;
     glideTarget = target;
-    glideSpeed = speed || Math.abs(distance) / duration;
+    glideDir = Math.sign(distance);
+    glideSpeed = Math.max(speed, Math.abs(distance) / duration);
     board.classList.add('list-switching');
     board.classList.remove('list-swiping');
     motion = {};

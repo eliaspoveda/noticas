@@ -2840,8 +2840,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     super.clearView(rv, vh);
                     vh.itemView.setClipBounds(null);
                     if (dragCompact && vh.itemView.getLayoutParams() != null) {
+                        carryEndedAt = android.os.SystemClock.uptimeMillis();
                         vh.itemView.getLayoutParams().height = origHeight;
                         vh.itemView.requestLayout();
+                        rv.invalidate();
                     }
                     settleScale(vh.itemView);
                     if (cancelled) {
@@ -2927,8 +2929,11 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         }
                     }
                     if (!carried.isEmpty()) {
+                        // Keep the card surface filled and avoid DefaultItemAnimator's delayed fade leaving a blank hole.
+                        carryEndedAt = android.os.SystemClock.uptimeMillis();
                         rows.addAll(at + 1, carried);
                         notifyItemRangeInserted(at + 1, carried.size());
+                        rv.invalidate();
                     }
                     boolean placeChanged = dragFrom != -1 && dragTo != -1 && dragFrom != dragTo;
                     boolean parentChanged = moved.type == ITEM_TASK && !java.util.Objects.equals(parent, origParent);

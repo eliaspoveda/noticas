@@ -2314,10 +2314,21 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 private float shape;
                 private int shownCut = -1;
                 private final Paint outlinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                private final Paint fadePaint = new Paint();
+                private int fadeColor;
+                private float fadeHeight;
+                private final Paint badgeBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                private final Paint badgeTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
                 private android.animation.ObjectAnimator scaleSettle;
-                // A parent's subtasks travel drawn under it and come back where it lands.
+                // Tall cards compact to 112dp during drag (when taller than 136dp) so target slots stay visible.
+                private boolean dragCompact;
+                private int origHeight = ViewGroup.LayoutParams.WRAP_CONTENT;
+                private float compactOffsetY;
+                private long compactStart = -1;
+                private float curCompactOffsetY;
+                private float landFromOffsetY;
+                // A parent's subtasks fold into a +N badge while dragging and come back where it lands.
                 private final List<Row> carried = new ArrayList<>();
-                private final List<android.graphics.Bitmap> carriedShots = new ArrayList<>();
                 // The other list whose tab the finger is over.
                 private String overTab;
                 // .task-drop-nesting-arrow: shown, in muted, at the parent's check column while a sideways drag nests.
@@ -2330,34 +2341,28 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 private boolean handedOff;
                 private boolean cancelled;
 
-                // The row, with the subtasks it carries, drawn as the activity's floating card.
+                // The row, compacted if tall and badged if carrying subtasks, drawn as the activity's floating card.
                 private Carry doHandOff() {
                     if (dragRow == null || draggedView == null || dragRow.done || handedOff) return null;
                     View v = draggedView;
-                    int w = v.getWidth(), h0 = v.getHeight();
-                    if (w <= 0 || h0 <= 0) return null;
-                    int h = h0;
-                    for (android.graphics.Bitmap b : carriedShots) h += b.getHeight();
+                    int w = v.getWidth(), h = v.getHeight();
+                    if (w <= 0 || h <= 0) return null;
                     android.graphics.Bitmap shot = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
                     Canvas c = new Canvas(shot);
-                    float y = h0;
-                    for (android.graphics.Bitmap b : carriedShots) {
-                        c.drawBitmap(b, 0, y, null);
-                        y += b.getHeight();
-                    }
                     // A subtask's card starts at its check: what applyShape cuts off the row stays off its picture.
                     int save = c.save();
                     if (v.getClipBounds() != null) c.clipRect(v.getClipBounds());
                     v.draw(c);
                     c.restoreToCount(save);
-                    drawOutline(c, v.getContext(), Math.max(0, shownCut), faceTop(v), w, h, 1f);
+                    Context ctx = v.getContext();
+                    drawCardChrome(c, ctx, Math.max(0, shownCut), faceTop(v), w, h, 1f);
                     Carry carry = new Carry();
                     carry.taskId = dragRow.taskId;
                     carry.listId = dragRow.listId;
                     carry.note = dragRow.type == ITEM_NOTE;
                     carry.shot = shot;
                     carry.offX = touchOffX;
-                    carry.offY = touchOffY;
+                    carry.offY = dragCompact ? Math.min(touchOffY, Math.max(UiStyle.dp(ctx, 24), h / 2f)) : touchOffY;
                     carry.height = h;
                     handedOff = true;
                     v.setAlpha(0f);
@@ -2402,6 +2407,13 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 }
 
                 @Override
+                public RecyclerView.ViewHolder chooseDropTarget(@NonNull RecyclerView.ViewHolder selected,
+                                                                @NonNull List<RecyclerView.ViewHolder> dropTargets,
+                                                                int curX, int curY) {
+                    return super.chooseDropTarget(selected, dropTargets, curX, curY + Math.round(curCompactOffsetY));
+                }
+
+                @Override
                 public void onSelectedChanged(RecyclerView.ViewHolder viewHolder, int actionState) {
                     super.onSelectedChanged(viewHolder, actionState);
                     if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && viewHolder != null) {
@@ -2424,23 +2436,30 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         origParent = dragRow != null && dragRow.isSubtask ? rootOf(pos) : null;
                         targetParent = origParent;
                         carried.clear();
-                        carriedShots.clear();
+                        dragCompact = false;
+                        compactOffsetY = 0f;
+                        curCompactOffsetY = 0f;
+                        compactStart = -1;
+                        Context ctx = v.getContext();
+                        int ft = faceTop(v);
+                        int faceH = v.getHeight() - ft;
+                        int compactFaceH = UiStyle.dp(ctx, 112);
+                        if (faceH > UiStyle.dp(ctx, 136) && v.getLayoutParams() != null) {
+                            dragCompact = true;
+                            origHeight = v.getLayoutParams().height;
+                            int compactTotalH = ft + compactFaceH;
+                            v.getLayoutParams().height = compactTotalH;
+                            v.requestLayout();
+                            float targetOffY = Math.min(touchOffY, Math.max(UiStyle.dp(ctx, 24), compactTotalH / 2f));
+                            compactOffsetY = Math.max(0f, touchOffY - targetOffY);
+                            compactStart = android.view.animation.AnimationUtils.currentAnimationTimeMillis();
+                        }
                         if (dragRow != null && dragRow.type == ITEM_TASK && !dragRow.isSubtask && !dragRow.done
                                 && v.getParent() instanceof RecyclerView) {
-                            RecyclerView rv = (RecyclerView) v.getParent();
                             int n = 0;
                             while (pos + 1 + n < rows.size() && rows.get(pos + 1 + n).type == ITEM_TASK
                                     && rows.get(pos + 1 + n).isSubtask) {
-                                Row child = rows.get(pos + 1 + n);
-                                carried.add(child);
-                                RecyclerView.ViewHolder cvh = rv.findViewHolderForAdapterPosition(pos + 1 + n);
-                                if (cvh != null && cvh.itemView.getWidth() > 0) {
-                                    View cv = cvh.itemView;
-                                    android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(
-                                            cv.getWidth(), cv.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
-                                    cv.draw(new Canvas(b));
-                                    carriedShots.add(b);
-                                }
+                                carried.add(rows.get(pos + 1 + n));
                                 n++;
                             }
                             if (n > 0) {
@@ -2467,6 +2486,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         if (landStart < 0) {
                             landStart = now;
                             landFromX = dragDx;
+                            landFromOffsetY = curCompactOffsetY;
                             float indent = UiStyle.dp(ctx, 38);
                             boolean nested = !cancelled && targetParent != null;
                             landNests = nested && !targetParent.equals(origParent);
@@ -2485,7 +2505,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         if (f < 1f) rv.postInvalidateOnAnimation();
                         fillCard(c, rv);
                         drawSlot(c, vh.itemView);
-                        super.onChildDraw(c, rv, vh, landFromX + (landGoalX - landFromX) * e, dY, actionState, isActive);
+                        float landOffY = landFromOffsetY * (1f - e);
+                        super.onChildDraw(c, rv, vh, landFromX + (landGoalX - landFromX) * e, dY + landOffY, actionState, isActive);
                         return;
                     }
                     if (actionState != ItemTouchHelper.ACTION_STATE_DRAG || dragRow == null || !isActive) {
@@ -2494,6 +2515,13 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     }
                     Context ctx = rv.getContext();
                     dragDx = dX;
+                    curCompactOffsetY = 0f;
+                    if (dragCompact && compactOffsetY > 0f && compactStart >= 0) {
+                        long now = android.view.animation.AnimationUtils.currentAnimationTimeMillis();
+                        float cf = Math.min(1f, (now - compactStart) / 160f);
+                        curCompactOffsetY = compactOffsetY * EASE.getInterpolation(cf);
+                        if (cf < 1f) rv.postInvalidateOnAnimation();
+                    }
                     int[] at0 = new int[2];
                     rv.getLocationOnScreen(at0);
                     float fingerX = at0[0] + vh.itemView.getLeft() + dX + touchOffX;
@@ -2517,7 +2545,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     drawSlot(c, vh.itemView);
                     // The card stays under the finger, sideways too, and keeps the shape it was picked up with until
                     // it lands; the arrow in the slot shows where it will nest.
-                    super.onChildDraw(c, rv, vh, dX, dY, actionState, isActive);
+                    super.onChildDraw(c, rv, vh, dX, dY + curCompactOffsetY, actionState, isActive);
                 }
 
                 // The card's left edge, a subtask's at its check or a top-level task's at the card's edge, clips the
@@ -2670,8 +2698,61 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                             ? ((ViewGroup) v).getChildAt(0).getTop() : 0;
                 }
 
-                // The lifted card's 2dp accent outline, starting at the card's left edge (a subtask's at its check)
-                // and wrapping a parent together with any subtasks carried below it.
+                private void drawBottomFade(Canvas c, Context ctx, float left, float bottom, float right, int surfaceColor, float alpha) {
+                    if (right <= left || alpha <= 0f) return;
+                    float stroke = UiStyle.dp(ctx, 2);
+                    float fadeH = UiStyle.dp(ctx, 24);
+                    if (fadePaint.getShader() == null || fadeColor != surfaceColor || fadeHeight != fadeH) {
+                        fadeColor = surfaceColor;
+                        fadeHeight = fadeH;
+                        fadePaint.setShader(new android.graphics.LinearGradient(
+                                0f, 0f, 0f, fadeH,
+                                androidx.core.graphics.ColorUtils.setAlphaComponent(surfaceColor, 0),
+                                surfaceColor, android.graphics.Shader.TileMode.CLAMP));
+                    }
+                    fadePaint.setAlpha(Math.round(255f * Math.max(0f, Math.min(1f, alpha))));
+                    int save = c.save();
+                    c.translate(0f, bottom - stroke - fadeH);
+                    c.drawRect(left + stroke, 0f, right - stroke, fadeH, fadePaint);
+                    c.restoreToCount(save);
+                }
+
+                private void drawCardChrome(Canvas c, Context ctx, float left, float top, float right, float bottom, float alpha) {
+                    if (dragCompact) {
+                        int surfaceColor = dragRow.done ? palette.surfaceQuiet : palette.surface;
+                        drawBottomFade(c, ctx, left, bottom, right, surfaceColor, alpha);
+                    }
+                    if (!carried.isEmpty()) drawCountBadge(c, ctx, right, top, bottom, carried.size(), dragCompact, alpha);
+                    drawOutline(c, ctx, left, top, right, bottom, alpha);
+                }
+
+                // .task-drag-count: shows +N on a dragged parent carrying subtasks.
+                private void drawCountBadge(Canvas c, Context ctx, float right, float top, float bottom, int count, boolean compact, float alpha) {
+                    if (count <= 0 || alpha <= 0f) return;
+                    int a = Math.round(255f * Math.max(0f, Math.min(1f, alpha)));
+                    String text = "+" + count;
+                    badgeTextPaint.setTypeface(fonts.bold);
+                    badgeTextPaint.setTextSize(TypedValue.applyDimension(
+                            TypedValue.COMPLEX_UNIT_SP, 12f, ctx.getResources().getDisplayMetrics()));
+                    badgeTextPaint.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(palette.primaryInk, a));
+                    badgeTextPaint.setTextAlign(Paint.Align.CENTER);
+                    float padX = UiStyle.dp(ctx, 5);
+                    float badgeH = UiStyle.dp(ctx, 20);
+                    float badgeW = Math.max(badgeH, badgeTextPaint.measureText(text) + padX * 2f);
+                    float badgeR = right - UiStyle.dp(ctx, 12);
+                    float badgeL = badgeR - badgeW;
+                    float badgeT = compact ? top + UiStyle.dp(ctx, 8) : top + (bottom - top - badgeH) / 2f;
+                    float badgeB = badgeT + badgeH;
+                    badgeBgPaint.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(palette.primaryFill, a));
+                    float cr = UiStyle.dp(ctx, palette.surfaceStyle.radiusChipDp);
+                    if (cr > 0f) c.drawRoundRect(badgeL, badgeT, badgeR, badgeB, cr, cr, badgeBgPaint);
+                    else c.drawRect(badgeL, badgeT, badgeR, badgeB, badgeBgPaint);
+                    Paint.FontMetrics fm = badgeTextPaint.getFontMetrics();
+                    float baseline = (badgeT + badgeB) / 2f - (fm.ascent + fm.descent) / 2f;
+                    c.drawText(text, (badgeL + badgeR) / 2f, baseline, badgeTextPaint);
+                }
+
+                // The lifted card's 2dp accent outline, starting at the card's left edge (a subtask's at its check).
                 private void drawOutline(Canvas c, Context ctx, float left, float top, float right, float bottom, float alpha) {
                     if (right <= left || bottom <= top || alpha <= 0f) return;
                     float stroke = UiStyle.dp(ctx, 2);
@@ -2710,18 +2791,16 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     if (dragRow == null || handedOff) return;
                     float x = v.getLeft() + v.getTranslationX();
                     float top = v.getTop() + v.getTranslationY() + faceTop(v);
-                    float y = v.getBottom() + v.getTranslationY();
-                    for (android.graphics.Bitmap b : carriedShots) {
-                        c.drawBitmap(b, x, y, null);
-                        y += b.getHeight();
-                    }
+                    float bottom = v.getBottom() + v.getTranslationY();
+                    float left = x + Math.max(0, shownCut);
+                    float right = x + v.getWidth();
                     float outlineAlpha = 1f;
                     if (landStart >= 0) {
                         float lf = Math.min(1f, (now - landStart) / 150f);
                         outlineAlpha = 1f - EASE.getInterpolation(lf);
                         if (lf < 1f) rv.postInvalidateOnAnimation();
                     }
-                    drawOutline(c, ctx, x + Math.max(0, shownCut), top, x + v.getWidth(), y, outlineAlpha);
+                    drawCardChrome(c, ctx, left, top, right, bottom, outlineAlpha);
                 }
 
                 @Override
@@ -2760,6 +2839,10 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 public void clearView(@NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder vh) {
                     super.clearView(rv, vh);
                     vh.itemView.setClipBounds(null);
+                    if (dragCompact && vh.itemView.getLayoutParams() != null) {
+                        vh.itemView.getLayoutParams().height = origHeight;
+                        vh.itemView.requestLayout();
+                    }
                     settleScale(vh.itemView);
                     if (cancelled) {
                         if (!carried.isEmpty()) carryEndedAt = android.os.SystemClock.uptimeMillis();
@@ -2844,8 +2927,6 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                         }
                     }
                     if (!carried.isEmpty()) {
-                        // Show restored subtasks at once where carriedShots just drew them instead of fading them in from 0.
-                        carryEndedAt = android.os.SystemClock.uptimeMillis();
                         rows.addAll(at + 1, carried);
                         notifyItemRangeInserted(at + 1, carried.size());
                     }
@@ -2911,9 +2992,13 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                     dragRow = null;
                     origParent = null;
                     targetParent = null;
+                    dragCompact = false;
+                    origHeight = ViewGroup.LayoutParams.WRAP_CONTENT;
+                    compactOffsetY = 0f;
+                    curCompactOffsetY = 0f;
+                    compactStart = -1;
+                    landFromOffsetY = 0f;
                     carried.clear();
-                    for (android.graphics.Bitmap b : carriedShots) b.recycle();
-                    carriedShots.clear();
                 }
             });
         }

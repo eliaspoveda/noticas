@@ -204,7 +204,7 @@
 .category-tab[aria-selected="true"]:active .category-tab-content { --hover-highlight-opacity:.5 }
 .category-tab-indicator {
   position:absolute; top:0; left:0; width:100%; height:100%; z-index:-1; border-radius:inherit;
-  background:var(--selected); pointer-events:none
+  background:var(--open-category); pointer-events:none
 }
 .category-tab:is(.list-drop-target,.list-drop-arrival,.category-opened,.drag-ghost) .category-tab-indicator { visibility:hidden }
 .category-tab:focus-visible { outline:none }
@@ -224,7 +224,7 @@
 .category-tab.drag-ghost { min-height:0; padding:0; border-radius:var(--radius-control) }
 /* A new category pulses where its entry is, in the sidebar or the phone's category bar: the open category's highlight
    glows toward the accent, holds a moment, then settles to its resting colour, while the icon swells once. */
-@keyframes category-added-glow { 0%,30% { background-color:color-mix(in srgb,var(--accent) 28%,var(--selected)) } }
+@keyframes category-added-glow { 0%,30% { background-color:color-mix(in srgb,var(--accent) 28%,var(--open-category)) } }
 @keyframes category-added-pop { 0%,100% { scale:1 } 30% { scale:1.18 } }
 .category-tab.category-added .category-tab-indicator,
 .category-bar.category-added .category-bar-indicator { animation:category-added-glow 900ms ease-out }

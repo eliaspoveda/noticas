@@ -1378,7 +1378,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   /* One highlight, placed by category-bar.js under the open tab's icon; on a change it shows at once as the icon pulses. */
   .category-bar-indicator {
     position:absolute; z-index:-1; inset-block-start:var(--space-2); inset-inline-start:0;
-    height:calc(var(--category-bar-height) - 2 * var(--space-2)); border-radius:var(--radius-control); background:var(--selected); pointer-events:none;
+    height:calc(var(--category-bar-height) - 2 * var(--space-2)); border-radius:var(--radius-control); background:var(--open-category); pointer-events:none;
     transform-origin:center
   }
   .category-bar-indicator[hidden] { display:none }

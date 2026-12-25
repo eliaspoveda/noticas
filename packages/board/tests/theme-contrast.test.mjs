@@ -25,6 +25,7 @@ function shortfalls(palette, mode) {
     'highlighted rows': over(color('hover-highlight'), list),
     'hovered controls': color('hover'),
     'selected items': color('selected'),
+    'the open category': color('open-category'),
   };
   const surfaceSpec = manifestById.get(palette)?.surface;
   if (surfaceSpec?.paperGradientEnd) surfaces['the page gradient end'] = literal(surfaceSpec.paperGradientEnd);
@@ -89,15 +90,29 @@ for (const [mode, palettes] of Object.entries(colorThemes)) {
   }
 }
 
+// CIE lightness, from 0 for black to 100 for white: near black, a contrast ratio hides how close two colours look.
+function lightness(colour) {
+  const luminance = contrast(colour, [0, 0, 0, 1]) * .05 - .05;
+  return luminance > 216 / 24389 ? 116 * Math.cbrt(luminance) - 16 : luminance * 24389 / 27;
+}
+
+test('hover highlights show on lists and the page, and stay weaker than the open category, in every theme', () => {
+  for (const palette of Object.values(colorThemes).flat()) {
+    const { color } = themeColors(palette);
+    const step = (colour, place) => Math.abs(lightness(colour) - lightness(color(place)));
+    const hovered = place => step(over(color('hover-highlight'), color(place)), place);
+    for (const [place, name] of [['surface', 'lists'], ['paper', 'the page']]) {
+      assert.ok(hovered(place) >= 7, `${palette}: the hover highlight is only ${hovered(place).toFixed(1)} from ${name}, too faint to show`);
+    }
+    const lead = step(color('open-category'), 'paper') - hovered('paper');
+    assert.ok(lead >= 2.5, `${palette}: the open category is only ${lead.toFixed(1)} stronger than a hovered one`);
+  }
+});
+
 test('lists stand out from the page behind them, and fields show on lists, in every theme', () => {
   for (const palette of Object.values(colorThemes).flat()) {
-    const { color, literal } = themeColors(palette);
-    // CIE lightness, from 0 for black to 100 for white: near black, a contrast ratio hides how close two colours look.
-    const lightness = role => {
-      const luminance = contrast(color(role), literal('#000')) * .05 - .05;
-      return luminance > 216 / 24389 ? 116 * Math.cbrt(luminance) - 16 : luminance * 24389 / 27;
-    };
-    const gap = lightness('surface') - lightness('paper');
+    const { color } = themeColors(palette);
+    const gap = lightness(color('surface')) - lightness(color('paper'));
     assert.ok(gap >= 3.4, `${palette}: lists are only ${gap.toFixed(1)} lighter than the page, too close to stand out`);
     assert.ok(contrast(color('hover'), color('surface')) >= 1.08, `${palette}: its lighter background is too close to its background`);
   }

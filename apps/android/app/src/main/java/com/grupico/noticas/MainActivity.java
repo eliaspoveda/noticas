@@ -1525,7 +1525,7 @@ public final class MainActivity extends Activity
                     tab.setMinimumHeight(UiStyle.dp(this, 44));
                     tab.setPadding(UiStyle.dp(this, 12), UiStyle.dp(this, 6), UiStyle.dp(this, 12), UiStyle.dp(this, 6));
                     if (active) {
-                        tabWrap.setBackground(UiStyle.controlBox(this, palette, palette.selection, 0, 0f));
+                        tabWrap.setBackground(UiStyle.controlBox(this, palette, palette.openCategory, 0, 0f));
                     } else {
                         tabWrap.setBackground(UiStyle.pressedControl(this, palette));
                     }

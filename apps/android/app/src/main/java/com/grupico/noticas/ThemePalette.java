@@ -77,6 +77,7 @@ public final class ThemePalette {
     public final int surfaceQuiet;    // --surface-quiet (45% surface over page): the Add row
     public final int card;            // --hover / --theme-lighter-background
     public final int selection;       // --selected / --panel-line / --theme-selection
+    public final int openCategory;    // --open-category: the open category's fill, selection deepened where hover nears it
     public final int line;            // --line / --theme-muted
     public final int foreground;      // --ink / --task-ink / --theme-foreground
     public final int muted;           // --muted (90% fg over bg, per-theme overrides)
@@ -85,7 +86,7 @@ public final class ThemePalette {
     public final int quietIcon;       // --quiet-icon (52% fg over bg, per-theme overrides)
     public final int quietText;       // --quiet-text (70% subtle over quiet-icon)
     public final int fieldLine;       // --field-line (71% fg over bg)
-    public final int hoverHighlight;  // --hover-highlight (10% fg alpha, 7% in dark themes)
+    public final int hoverHighlight;  // --hover-highlight (fg at the theme's highlight strength)
     public final int accent;          // --accent / --theme-accent
     public final int accentText;      // --accent-text / --primary-fill
     public final int primaryFill;     // --primary-fill (= accentText)
@@ -111,7 +112,7 @@ public final class ThemePalette {
             int background, int page, int card, int selection, int line, int foreground,
             int accent, int accentText, int danger, int green, int success,
             int yellow, int yellowInk,
-            int detailStrength, int mutedStrength, int subtleStrength, int quietStrength, int highlightStrength,
+            int detailStrength, int mutedStrength, int subtleStrength, int quietStrength, int highlightStrength, int openCategoryStrength,
             Surface surfaceStyle) {
         this.id = id;
         this.label = label;
@@ -122,6 +123,7 @@ public final class ThemePalette {
         this.surfaceQuiet = mix(surface, page, 45);
         this.card = card;
         this.selection = selection;
+        this.openCategory = mix(foreground, selection, openCategoryStrength);
         this.line = line;
         this.foreground = foreground;
         this.muted = mix(foreground, background, mutedStrength);
@@ -160,6 +162,7 @@ public final class ThemePalette {
         this.surfaceQuiet = base.surfaceQuiet;
         this.card = base.card;
         this.selection = base.selection;
+        this.openCategory = base.openCategory;
         this.line = base.line;
         this.foreground = base.foreground;
         this.muted = base.muted;
@@ -244,32 +247,32 @@ public final class ThemePalette {
                 0xFFeff1f5, 0xFFe3e4e8, 0xFFdce0e8, 0xFFccd0da, 0xFFacb0be, 0xFF4c4f69,
                 0xFF1e66f5, 0xFF024edc, 0xFFb90a31, 0xFF40a02b, 0xFF1b6a03,
                 0xFFdf8e1d, 0xFF211600,
-                93, 93, 92, 76, 10);
+                93, 93, 92, 76, 14, 10);
         put(m, "rose-pine", "Rose Pine", false,
                 0xFFfaf4ed, 0xFFede7e1, 0xFFf2e9e1, 0xFFdfdad9, 0xFFcecacd, 0xFF575279,
                 0xFF56949f, 0xFF286772, 0xFF93465d, 0xFF286983, 0xFF256680,
                 0xFFea9d34, 0xFF211600,
-                95, 95, 94, 78, 10);
+                95, 95, 94, 78, 14, 11);
         put(m, "flexoki-light", "Flexoki Light", false,
                 0xFFfffcf0, 0xFFf2efe4, 0xFFe6e4d9, 0xFFcecdc3, 0xFFb7b5ac, 0xFF100f0f,
                 0xFF205ea6, 0xFF205ea6, 0xFFb02d25, 0xFF879a39, 0xFF566506,
                 0xFFd0a215, 0xFF211600,
-                70, 90, 85, 49, 10);
+                70, 90, 85, 49, 10, 0);
         put(m, "lupine", "Lupine", false,
                 0xFFfafafa, 0xFFececec, 0xFFeeeeee, 0xFFd0d0d0, 0xFF9e9e9e, 0xFF212121,
                 0xFF3264eb, 0xFF164ee5, 0xFFb6202d, 0xFF4a2fd0, 0xFF4a2fd0,
                 0xFF026fde, 0xFFfafafa,
-                72, 90, 85, 53, 10);
+                72, 90, 85, 53, 10, 0);
         put(m, "white", "White", false,
                 0xFFffffff, 0xFFf5f5f5, 0xFFc0c0c0, 0xFFc0c0c0, 0xFF808080, 0xFF000000,
                 0xFF6e6e6e, 0xFF616161, 0xFFba212e, 0xFF3a3a3a, 0xFF3a3a3a,
                 0xFF4a4a4a, 0xFFffffff,
-                70, 90, 85, 45, 10);
+                70, 90, 85, 45, 10, 0);
         put(m, "miri-rosa", "Rosa Miri", false,
                 0xFFfff5f9, 0xFFfde8f0, 0xFFf9dbe7, 0xFFf6cadb, 0xFFe4b3c7, 0xFF5b2c4a,
                 0xFFec4d8f, 0xFFba1459, 0xFFb0331d, 0xFF3aa888, 0xFF256b57,
                 0xFFf7bd4f, 0xFF211600,
-                80, 90, 85, 59, 10,
+                80, 90, 85, 59, 12, 6,
                 new Surface(6f, 6f, 6f, 4f, 4f, 2f, 0f, 0f, 0, 0, 0f, "sans"));
 
         // 19 Dark palettes
@@ -277,98 +280,98 @@ public final class ThemePalette {
                 0xFF1a1b26, 0xFF13141c, 0xFF24283b, 0xFF292e42, 0xFF414868, 0xFFa9b1d6,
                 0xFF7aa2f7, 0xFF7aa2f7, 0xFFf7768e, 0xFF9ece6a, 0xFF9ece6a,
                 0xFFe0af68, 0xFF211600,
-                76, 90, 85, 52, 7);
+                78, 90, 85, 52, 10, 0);
         put(m, "gruvbox", "Gruvbox", true,
                 0xFF282828, 0xFF1e1e1e, 0xFF3c3836, 0xFF504945, 0xFF665c54, 0xFFd4be98,
-                0xFF7daea3, 0xFF7daea3, 0xFFf0776f, 0xFFa9b665, 0xFFa9b665,
+                0xFF7daea3, 0xFF7daea3, 0xFFf17f78, 0xFFa9b665, 0xFFa9b665,
                 0xFFd8a657, 0xFF211600,
-                75, 90, 85, 52, 7);
+                79, 90, 85, 52, 10, 0);
         put(m, "kanagawa", "Kanagawa", true,
                 0xFF1f1f28, 0xFF17171e, 0xFF223249, 0xFF363646, 0xFF54546d, 0xFFdcd7ba,
-                0xFFdcd7ba, 0xFFdcd7ba, 0xFFed6a69, 0xFF76946a, 0xFF83a277,
+                0xFFdcd7ba, 0xFFdcd7ba, 0xFFee7170, 0xFF76946a, 0xFF83a277,
                 0xFFc0a36e, 0xFF211600,
-                70, 90, 85, 42, 7);
+                70, 90, 85, 42, 9, 0);
         put(m, "anduril-bluechip", "Anduril Bluechip", true,
                 0xFF151718, 0xFF0a0b0c, 0xFF212427, 0xFF12254d, 0xFF4d4f52, 0xFFd6d4cd,
-                0xFF3d7bff, 0xFF4d86ff, 0xFFdf646f, 0xFF8fa67a, 0xFF8fa67a,
+                0xFF3d7bff, 0xFF528aff, 0xFFe06973, 0xFF8fa67a, 0xFF8fa67a,
                 0xFFba9f80, 0xFF211600,
-                70, 90, 85, 41, 7);
+                70, 90, 85, 41, 9, 0);
         put(m, "catppuccin", "Catppuccin", true,
                 0xFF1e1e2e, 0xFF161622, 0xFF313244, 0xFF45475a, 0xFF585b70, 0xFFcdd6f4,
                 0xFF89b4fa, 0xFF89b4fa, 0xFFf38ba8, 0xFFa6e3a1, 0xFFa6e3a1,
                 0xFFf9e2af, 0xFF211600,
-                70, 90, 85, 41, 7);
+                70, 90, 85, 41, 9, 0);
         put(m, "ethereal", "Ethereal", true,
                 0xFF0f1530, 0xFF060b1e, 0xFF161e3d, 0xFF252e56, 0xFF6d7db6, 0xFFffcead,
-                0xFF7d82d9, 0xFF7e83d9, 0xFFed5b5a, 0xFF92a593, 0xFF92a593,
+                0xFF7d82d9, 0xFF8287da, 0xFFed5f5e, 0xFF92a593, 0xFF92a593,
                 0xFFe9bb4f, 0xFF211600,
-                70, 90, 85, 41, 7);
+                70, 90, 85, 41, 9, 0);
         put(m, "everforest", "Everforest", true,
                 0xFF2d353b, 0xFF21272c, 0xFF343f44, 0xFF3d484d, 0xFF475258, 0xFFd3c6aa,
-                0xFF7fbbb3, 0xFF7fbbb3, 0xFFea9193, 0xFFa7c080, 0xFFa7c080,
+                0xFF7fbbb3, 0xFF80bcb4, 0xFFec9b9d, 0xFFa7c080, 0xFFa7c080,
                 0xFFdbbc7f, 0xFF211600,
-                80, 90, 85, 50, 7);
+                85, 90, 85, 50, 11, 0);
         put(m, "hackerman", "Hackerman", true,
                 0xFF141726, 0xFF0b0c16, 0xFF1b2134, 0xFF1f253a, 0xFF2d3450, 0xFFddf7ff,
                 0xFF82fb9c, 0xFF82fb9c, 0xFFe46671, 0xFF4fe88f, 0xFF4fe88f,
                 0xFF50f7d4, 0xFF211600,
-                70, 90, 85, 36, 7);
+                70, 90, 85, 36, 7, 0);
         put(m, "jade-horse", "Jade Horse", true,
                 0xFF142620, 0xFF0f1e19, 0xFF203b31, 0xFF2b5147, 0xFF64887b, 0xFFdfede5,
                 0xFF8bcbb1, 0xFF8bcbb1, 0xFFd88d91, 0xFF8bcbb1, 0xFF8bcbb1,
                 0xFFc5cc91, 0xFF211600,
-                70, 90, 85, 37, 7);
+                70, 90, 85, 37, 8, 0);
         put(m, "last-horizon", "Last Horizon", true,
                 0xFF181618, 0xFF0c0b0c, 0xFF221f21, 0xFF584e51, 0xFF584e51, 0xFFfafcfb,
                 0xFFb59790, 0xFFb59790, 0xFFc38b7b, 0xFF87a9b0, 0xFF87a9b0,
                 0xFF6b5e73, 0xFFfafcfb,
-                70, 90, 85, 35, 7);
+                70, 90, 85, 35, 7, 0);
         put(m, "lumon", "Lumon", true,
                 0xFF16242d, 0xFF101b21, 0xFF1b2d40, 0xFF243d56, 0xFF304860, 0xFFd6e2ee,
-                0xFF8bc9eb, 0xFF8bc9eb, 0xFFe7747e, 0xFF5e95bc, 0xFF6a9dc1,
+                0xFF8bc9eb, 0xFF8bc9eb, 0xFFe77781, 0xFF5e95bc, 0xFF6d9fc2,
                 0xFF6fa4c9, 0xFF211600,
-                70, 90, 85, 39, 7);
+                70, 90, 85, 39, 8, 0);
         put(m, "matte-black", "Matte Black", true,
                 0xFF181818, 0xFF0d0d0d, 0xFF222222, 0xFF2a2a2a, 0xFF333333, 0xFFbebebe,
-                0xFFe68e0d, 0xFFe68e0d, 0xFFd66b6b, 0xFFffc107, 0xFFffc107,
+                0xFFe68e0d, 0xFFe68e0d, 0xFFd76f6f, 0xFFffc107, 0xFFffc107,
                 0xFFb91c1c, 0xFFffffff,
-                70, 90, 85, 46, 7);
+                71, 90, 85, 46, 9, 0);
         put(m, "miasma", "Miasma", true,
                 0xFF222222, 0xFF191919, 0xFF2c2c2c, 0xFF383838, 0xFF666666, 0xFFc2c2b0,
-                0xFF78824b, 0xFF8e9a5c, 0xFFe66f7a, 0xFF5f875f, 0xFF779f77,
+                0xFF78824b, 0xFF949f64, 0xFFe87882, 0xFF5f875f, 0xFF7da37d,
                 0xFFb36d43, 0xFF000000,
-                72, 90, 85, 47, 7);
+                75, 90, 85, 47, 10, 0);
         put(m, "nord", "Nord", true,
                 0xFF2e3440, 0xFF222730, 0xFF3b4252, 0xFF434c5e, 0xFF4c566a, 0xFFd8dee9,
-                0xFF81a1c1, 0xFF93aec9, 0xFFd79ca1, 0xFFa3be8c, 0xFFa3be8c,
+                0xFF81a1c1, 0xFF9cb5ce, 0xFFdaa4a9, 0xFFa3be8c, 0xFFa3be8c,
                 0xFFebcb8b, 0xFF211600,
-                71, 90, 85, 43, 7);
+                74, 90, 85, 43, 10, 0);
         put(m, "retro-82", "Retro 82", true,
                 0xFF05182e, 0xFF020f1c, 0xFF0a2540, 0xFF134e5a, 0xFF2a6b78, 0xFFf6dcac,
-                0xFFfaa968, 0xFFfaa968, 0xFFf85525, 0xFF028391, 0xFF029aaa,
+                0xFFfaa968, 0xFFfaa968, 0xFFf85525, 0xFF028391, 0xFF069cab,
                 0xFFe97b3c, 0xFF211600,
-                70, 90, 85, 39, 7);
+                70, 90, 85, 39, 8, 0);
         put(m, "ristretto", "Ristretto", true,
                 0xFF2c2525, 0xFF211b1b, 0xFF3d2f2a, 0xFF403e41, 0xFF72696a, 0xFFe6d9db,
-                0xFFf38d70, 0xFFf38d70, 0xFFfd6a84, 0xFFadda78, 0xFFadda78,
+                0xFFf38d70, 0xFFf38d70, 0xFFfd738b, 0xFFadda78, 0xFFadda78,
                 0xFFf9cc6c, 0xFF211600,
-                70, 90, 85, 41, 7);
+                70, 90, 85, 41, 9, 0);
         put(m, "solitude", "Solitude", true,
                 0xFF15191b, 0xFF0c0e10, 0xFF1d2325, 0xFF343d41, 0xFF4b4e55, 0xFFcacccc,
-                0xFF798186, 0xFF858d90, 0xFFe3626e, 0xFF9fa5a9, 0xFF9fa5a9,
+                0xFF798186, 0xFF899194, 0xFFe46772, 0xFF9fa5a9, 0xFF9fa5a9,
                 0xFFd9dbdc, 0xFF211600,
-                70, 90, 85, 43, 7,
+                70, 90, 85, 43, 9, 0,
                 new Surface(6f, 6f, 6f, 4f, 4f, 2f, 0f, 0f, 0, 0, 0f, "mono"));
         put(m, "starship", "Starship", true,
                 0xFF1c1c1e, 0xFF131315, 0xFF2c2c2e, 0xFF3a3a3c, 0xFF8e8e93, 0xFFf5f5f7,
                 0xFFff9f0a, 0xFFff9f0a, 0xFFff5f4a, 0xFFff9f0a, 0xFFff9f0a,
                 0xFFffc27a, 0xFF211600,
-                70, 90, 85, 35, 7);
+                70, 90, 85, 35, 7, 0);
         put(m, "vantablack", "Vantablack", true,
                 0xFF101010, 0xFF000000, 0xFF1a1a1a, 0xFF1a1a1a, 0xFF7a7a7a, 0xFFffffff,
-                0xFF8d8d8d, 0xFF8d8d8d, 0xFFe25c68, 0xFFb6b6b6, 0xFFb6b6b6,
+                0xFF8d8d8d, 0xFF8d8d8d, 0xFFe3656f, 0xFFb6b6b6, 0xFFb6b6b6,
                 0xFFcecece, 0xFF211600,
-                70, 90, 85, 37, 7);
+                70, 90, 85, 37, 9, 3);
         ALL = Collections.unmodifiableMap(m);
     }
     // @generated:themes:end
@@ -378,9 +381,9 @@ public final class ThemePalette {
             int bg, int page, int card, int sel, int line, int fg,
             int accent, int accentText, int danger, int green, int success,
             int yellow, int yellowInk,
-            int detailStrength, int mutedStrength, int subtleStrength, int quietStrength, int highlightStrength) {
+            int detailStrength, int mutedStrength, int subtleStrength, int quietStrength, int highlightStrength, int openCategoryStrength) {
         put(m, id, label, dark, bg, page, card, sel, line, fg, accent, accentText, danger, green, success,
-                yellow, yellowInk, detailStrength, mutedStrength, subtleStrength, quietStrength, highlightStrength, Surface.OMARCHY);
+                yellow, yellowInk, detailStrength, mutedStrength, subtleStrength, quietStrength, highlightStrength, openCategoryStrength, Surface.OMARCHY);
     }
 
     private static void put(
@@ -388,12 +391,12 @@ public final class ThemePalette {
             int bg, int page, int card, int sel, int line, int fg,
             int accent, int accentText, int danger, int green, int success,
             int yellow, int yellowInk,
-            int detailStrength, int mutedStrength, int subtleStrength, int quietStrength, int highlightStrength,
+            int detailStrength, int mutedStrength, int subtleStrength, int quietStrength, int highlightStrength, int openCategoryStrength,
             Surface surfaceStyle) {
         m.put(id, new ThemePalette(
                 id, label, dark, bg, page, card, sel, line, fg, accent, accentText, danger, green, success,
                 yellow, yellowInk,
-                detailStrength, mutedStrength, subtleStrength, quietStrength, highlightStrength, surfaceStyle));
+                detailStrength, mutedStrength, subtleStrength, quietStrength, highlightStrength, openCategoryStrength, surfaceStyle));
     }
 
     public static Map<String, ThemePalette> all() {

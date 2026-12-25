@@ -174,7 +174,7 @@ final class CategoryBarView extends LinearLayout {
         boolean[] visibleOverdue = new boolean[visible.size()];
         StringBuilder sig = new StringBuilder()
                 .append(overflow).append('|')
-                .append(palette.page).append(',').append(palette.selection).append(',')
+                .append(palette.page).append(',').append(palette.selection).append(',').append(palette.openCategory).append(',')
                 .append(palette.foreground).append(',').append(palette.quietIcon).append(',')
                 .append(palette.danger).append(',').append(palette.hoverHighlight).append(',')
                 .append(palette.surfaceStyle.radiusControlDp).append(',')
@@ -237,7 +237,7 @@ final class CategoryBarView extends LinearLayout {
 
             FrameLayout pill = new FrameLayout(ctx);
             View highlight = new View(ctx);
-            highlight.setBackground(UiStyle.controlBox(ctx, palette, palette.selection, 0, 0f));
+            highlight.setBackground(UiStyle.controlBox(ctx, palette, palette.openCategory, 0, 0f));
             highlight.setVisibility(isActive ? VISIBLE : GONE);
             pill.addView(highlight, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));

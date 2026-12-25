@@ -76,6 +76,11 @@ public final class ThemePaletteTest {
             assertTrue(p.id + " subtle on surfaceQuiet", contrast(p.subtle, p.surfaceQuiet) >= 4.5);
             int highlighted = compositeOver(p.hoverHighlight, p.surface);
             assertTrue(p.id + " muted on highlighted row", contrast(p.muted, highlighted) >= 4.5);
+            assertTrue(p.id + " details on highlighted row", contrast(p.detailInk, highlighted) >= 4.5);
+            assertTrue(p.id + " accent text on highlighted row", contrast(p.accentText, highlighted) >= 4.5);
+            assertTrue(p.id + " red text on highlighted row", contrast(p.danger, highlighted) >= 4.5);
+            assertTrue(p.id + " green text on highlighted row", contrast(p.success, highlighted) >= 4.5);
+            assertTrue(p.id + " open category's icon and name", contrast(p.foreground, p.openCategory) >= 4.5);
         }
     }
 
@@ -84,6 +89,26 @@ public final class ThemePaletteTest {
         for (ThemePalette p : ThemePalette.all().values()) {
             assertTrue(p.id, relativeLuminance(p.surface) > relativeLuminance(p.page));
         }
+    }
+
+    @Test
+    public void highlightsShowOnListsAndThePageAndStayWeakerThanTheOpenCategory() {
+        for (ThemePalette p : ThemePalette.all().values()) {
+            double page = lightness(p.page);
+            double onPage = Math.abs(lightness(compositeOver(p.hoverHighlight, p.page)) - page);
+            double onList = Math.abs(lightness(compositeOver(p.hoverHighlight, p.surface)) - lightness(p.surface));
+            // The web's test asks for 7; whole-number colours and alpha round a little off it here.
+            assertTrue(p.id + " highlight on lists: " + onList, onList >= 6.8);
+            assertTrue(p.id + " highlight on the page: " + onPage, onPage >= 6.8);
+            double open = Math.abs(lightness(p.openCategory) - page);
+            assertTrue(p.id + " open category " + open + " against pressed " + onPage, open - onPage >= 2.3);
+        }
+    }
+
+    /** CIE lightness, from 0 for black to 100 for white. */
+    private static double lightness(int color) {
+        double y = relativeLuminance(color);
+        return y > 216.0 / 24389 ? 116 * Math.cbrt(y) - 16 : y * 24389 / 27;
     }
 
     private static int compositeOver(int fg, int bg) {

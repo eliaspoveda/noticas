@@ -1535,7 +1535,7 @@ public final class MainActivity extends Activity
                     NoticasIcons.IconView ic = new NoticasIcons.IconView(
                             this, NoticasIcons.resolveCategoryIcon(c), 18f,
                             active ? palette.foreground : palette.muted);
-                    if (isArch) ic.setAlpha(.7f);
+                    if (isArch) ic.setAlpha(.8f);
                     LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(UiStyle.dp(this, 18), UiStyle.dp(this, 18));
                     ilp.rightMargin = UiStyle.dp(this, 8);
                     tab.addView(ic, ilp);
@@ -1545,7 +1545,6 @@ public final class MainActivity extends Activity
                     lbl.setTypeface(active ? fonts.bold : fonts.regular);
                     lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
                     lbl.setTextColor(active ? palette.foreground : palette.muted);
-                    if (isArch) lbl.setAlpha(.7f);
                     lbl.setSingleLine(true);
                     lbl.setEllipsize(TextUtils.TruncateAt.END);
                     lbl.setMaxWidth(UiStyle.dp(this, 220));

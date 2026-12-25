@@ -249,7 +249,7 @@ final class CategoryBarView extends LinearLayout {
             NoticasIcons.IconView icon = new NoticasIcons.IconView(
                     ctx, NoticasIcons.resolveCategoryIcon(cat), 24f,
                     isActive ? palette.foreground : palette.quietIcon);
-            if (archived) icon.setAlpha(.6f);
+            if (archived) icon.setAlpha(.8f);
             FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
             pill.addView(icon, ilp);

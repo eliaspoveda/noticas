@@ -118,6 +118,24 @@ test('lists stand out from the page behind them, and fields show on lists, in ev
   }
 });
 
+// Fading a chosen item fades its fill and its text together, which leaves the text unreadable.
+test('a chosen past day or time keeps its full colours', () => {
+  assert.match(css, /\.reminder-calendar button\.is-past:disabled:not\(\[aria-current="date"\]\)\s*\{[^}]*opacity:\.45/);
+  assert.match(css, /\.reminder-clock button\.is-past:disabled:not\(\[aria-checked="true"\]\)\s*\{[^}]*opacity:\.45/);
+  assert.match(css, /:is\(\.reminder-calendar button\[aria-current="date"\],\.reminder-clock button\[aria-checked="true"\]\):disabled\s*\{\s*opacity:1\s*\}/);
+});
+
+test('an open archived category keeps a readable name and icon in every theme', () => {
+  assert.doesNotMatch(css, /-archived \.(?:category|list-tab)-name[^{}]*\{[^}]*opacity/);
+  const opacity = Number(css.match(/:is\(\.category-tab-archived,\.category-bar-tab-archived\) \.category-icon\s*\{\s*opacity:([\d.]+)/)?.[1]);
+  for (const palette of Object.values(colorThemes).flat()) {
+    const { color } = themeColors(palette);
+    const [red, green, blue] = color('ink');
+    const ratio = contrast(over([red, green, blue, opacity], color('open-category')), color('open-category'));
+    assert.ok(ratio >= edge, `${palette}: an archived category's icon is ${ratio.toFixed(2)}:1, needs ${edge}:1`);
+  }
+});
+
 test('contrast and colour mixes are measured as WCAG and browsers define them', () => {
   const { literal } = themeColors(colorThemes.light[0]);
   assert.equal(contrast(literal('#000'), literal('#fff')).toFixed(2), '21.00');

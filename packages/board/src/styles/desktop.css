@@ -1,10 +1,10 @@
 /* The sidebar's Search, Archived, Settings and Collapse rows live only in the desktop sidebar. */
 
-/* Archived categories. One shows in the sidebar or the bar only while it is open, at the end, quieter than the rest.
+/* Archived categories. One shows in the sidebar or the bar only while it is open, at the end, with a quieter icon. Its name
+   keeps its full colour, because faded it is hard to read on the open category's fill.
    Its board carries a floating notice that says so, with Unarchive, the last of the notices that take turns. The
    archived categories have a panel of their own, reached from the sidebar's Archived row and from Manage categories. */
-.category-tab-archived .category-name,.category-tab-archived .category-icon,.list-tab-archived .list-tab-name { opacity:.7 }
-.category-bar-tab-archived .category-icon { opacity:.6 }
+:is(.category-tab-archived,.category-bar-tab-archived) .category-icon { opacity:.8 }
 /* The sidebar's Search, Archived, Settings and Collapse rows live only in the desktop sidebar. */
 .category-archived-row,.sidebar-search-row,.sidebar-settings-row,.sidebar-toggle-row,.category-tab-shared { display:none }
 @media (width <= 720px), ((pointer:coarse) and (height <= 540px)) {

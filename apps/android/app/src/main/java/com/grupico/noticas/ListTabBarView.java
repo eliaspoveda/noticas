@@ -155,7 +155,6 @@ public final class ListTabBarView extends LinearLayout {
             final String listId = list.optString("id");
             String label = listTabLabel(list.optString("name", "List"));
             boolean overdue = ReminderFormatter.listHasOverdue(list, nowMs);
-            boolean archivedList = ArchivedCategories.isArchivedList(list);
 
             FrameLayout tab = new FrameLayout(ctx);
             tab.setMinimumWidth(minTabW);
@@ -173,7 +172,6 @@ public final class ListTabBarView extends LinearLayout {
             tv.setPadding(padH, 0, padH, 0);
             tv.setGravity(Gravity.CENTER_VERTICAL);
             tv.setTextColor(idx == activeIndex ? palette.foreground : palette.muted);
-            if (archivedList) tv.setAlpha(0.7f);
             tab.addView(tv, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT,
                     Gravity.CENTER_HORIZONTAL));

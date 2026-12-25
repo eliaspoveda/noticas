@@ -1523,7 +1523,10 @@ dialog.reminder-picker.is-anchored::backdrop { background:transparent }
 }
 .reminder-calendar button::after { border-radius:var(--radius-control) }
 .reminder-calendar button.is-outside { color:var(--subtle) }
-.reminder-calendar button.is-past:disabled { color:var(--subtle); opacity:.45; cursor:default }
+/* Past days and times fade, except the chosen one: a reminder that has passed still shows clearly when it was. */
+.reminder-calendar button.is-past:disabled { cursor:default }
+.reminder-calendar button.is-past:disabled:not([aria-current="date"]) { color:var(--subtle); opacity:.45 }
+:is(.reminder-calendar button[aria-current="date"],.reminder-clock button[aria-checked="true"]):disabled { opacity:1 }
 .reminder-calendar button.is-today { font-weight:700; text-decoration:underline; text-underline-offset:4px }
 .reminder-calendar button[aria-current="date"] { background:var(--primary-fill); color:var(--primary-ink); font-weight:700 }
 .reminder-row { display:flex; align-items:center; gap:var(--space-3-5); min-height:var(--control-xl); margin-block-start:var(--space-2-5); padding-inline-start:var(--space-2) }

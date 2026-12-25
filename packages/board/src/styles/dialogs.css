@@ -1106,28 +1106,19 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 }
 @media(max-width:1100px) { .topbar { gap:var(--space-5) } }
 @media (hover:hover), (not (pointer:coarse)) {
-  :is(.task,.list-head,.completed-toggle) {
+  :is(.task,.list-head,.completed-toggle,.completed-more) {
+    --task-circle-size:17px;
     --task-title-size:var(--text-md);
     --task-title-line-height:20px;
     --task-circle-gap:18px
   }
   .task {
-    /* The 17px ring sits at the end of the circle column. */
-    --task-ring-offset:calc(var(--task-circle-gap) + 8.5px);
-    --task-child-indent:calc(var(--task-circle-gap) + 17px * .92);
     --task-detail-size:var(--text-xs);
     --task-detail-line-height:16px;
     --task-detail-spacing:var(--space-2);
     --note-text-lines:9
   }
-  :is(.task .task-check>span,.task-edit-tools,.list-head,.completed-toggle) {
-    --task-ring-size:17px
-  }
-  .task .task-check>span {
-    --task-ring-stroke:2.35px;
-    /* Align the ring with the end of its column so the grid gap starts at the ring. */
-    margin-inline-start:calc(var(--task-circle-size) - var(--task-ring-size))
-  }
+  .task .task-check>span { --task-ring-stroke:2.35px }
 }
 @media (width > 720px) and (not ((pointer:coarse) and (height <= 540px))) {
   :root { --list-inset:17px; --list-menu-overhang:8px }

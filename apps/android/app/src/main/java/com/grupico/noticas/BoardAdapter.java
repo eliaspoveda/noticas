@@ -568,7 +568,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         LinearLayout titleRow = new LinearLayout(ctx);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        titleRow.setPadding(UiStyle.dp(ctx, 4), 0, 0, UiStyle.dp(ctx, 4));
+        titleRow.setPadding(UiStyle.dp(ctx, 17), 0, 0, UiStyle.dp(ctx, 4));
 
         TextView title = new TextView(ctx);
         title.setText(listName);
@@ -618,7 +618,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         button.setOrientation(LinearLayout.HORIZONTAL);
         button.setGravity(Gravity.CENTER_VERTICAL);
         button.setBackground(UiStyle.interactiveCardSlice(ctx, palette, palette.surfaceQuiet, true, true));
-        button.setPadding(UiStyle.dp(ctx, 18), 0, UiStyle.dp(ctx, 18), 0);
+        button.setPadding(UiStyle.dp(ctx, 16), 0, UiStyle.dp(ctx, 17), 0);
         button.setMinimumHeight(UiStyle.dp(ctx, 44));
         button.setContentDescription("Add task or note");
         button.setOnClickListener(v -> {
@@ -1902,8 +1902,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 mh.more.setTypeface(fonts.regular);
                 mh.more.setTextColor(palette.muted);
                 mh.more.setBackground(UiStyle.interactiveCardSlice(ctx, palette, palette.surfaceQuiet, false, true));
-                int padL = UiStyle.dp(ctx, tabletMode ? 57 : 52);
-                int padR = UiStyle.dp(ctx, tabletMode ? 18 : 13);
+                int padL = UiStyle.dp(ctx, tabletMode ? 54 : 49);
+                int padR = UiStyle.dp(ctx, tabletMode ? 17 : 12);
                 if (mh.more.getPaddingLeft() != padL || mh.more.getPaddingRight() != padR) {
                     mh.more.setPadding(padL, 0, padR, 0);
                 }
@@ -1928,7 +1928,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             slice.setBackground(UiStyle.interactiveCardSlice(ctx, palette, sliceColor, row.firstInGroup, row.lastInGroup));
             int padTop = UiStyle.dp(ctx, row.firstInGroup ? 10 : 2);
             int padBot = UiStyle.dp(ctx, row.lastInGroup ? 10 : 2);
-            int padStart = UiStyle.dp(ctx, tabletMode ? (row.isSubtask ? 47 : 9) : (row.isSubtask ? 42 : 4));
+            int padStart = UiStyle.dp(ctx, tabletMode ? (row.isSubtask ? 43 : 6) : (row.isSubtask ? 38 : 1));
             int padEnd = UiStyle.dp(ctx, tabletMode ? 17 : 12);
             if (slice.getPaddingLeft() != padStart || slice.getPaddingTop() != padTop
                     || slice.getPaddingRight() != padEnd || slice.getPaddingBottom() != padBot) {
@@ -2249,6 +2249,12 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
 
         private void bindCompletedHeader(Context ctx, CompletedHeaderHolder h, Row row) {
             h.hdr.setBackground(UiStyle.interactiveCardSlice(ctx, palette, palette.surfaceQuiet, true, !row.completedExpanded));
+            int padL = UiStyle.dp(ctx, tabletMode ? 16 : 11);
+            int padR = UiStyle.dp(ctx, tabletMode ? 17 : 12);
+            int padV = UiStyle.dp(ctx, 6);
+            if (h.hdr.getPaddingLeft() != padL || h.hdr.getPaddingRight() != padR) {
+                h.hdr.setPadding(padL, padV, padR, padV);
+            }
             int topMargin = row.topGap ? UiStyle.dp(ctx, 8) : 0;
             if (h.hdrLp.topMargin != topMargin) {
                 h.hdrLp.topMargin = topMargin;
@@ -3385,7 +3391,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 hdr.setOrientation(LinearLayout.HORIZONTAL);
                 hdr.setGravity(Gravity.CENTER_VERTICAL);
                 hdr.setMinimumHeight(UiStyle.dp(ctx, 44));
-                hdr.setPadding(UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 6));
+                hdr.setPadding(UiStyle.dp(ctx, 11), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 6));
 
                 chevron = new TriangleChevronView(ctx, palette.quietIcon, false);
                 LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(UiStyle.dp(ctx, 20), UiStyle.dp(ctx, 20));
@@ -3411,7 +3417,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
                 UiStyle.applyExactText(more);
                 more.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
                 more.setGravity(Gravity.CENTER_VERTICAL);
-                more.setPadding(UiStyle.dp(ctx, 52), 0, UiStyle.dp(ctx, 13), 0);
+                more.setPadding(UiStyle.dp(ctx, 49), 0, UiStyle.dp(ctx, 12), 0);
                 root.addView(more, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 44)));
             }

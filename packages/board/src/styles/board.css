@@ -180,7 +180,6 @@ body.category-manager-open #desktop-category-manage,
 .completed-toggle::-webkit-details-marker { display:none }
 .completed-toggle::before {
   content:''; justify-self:center; width:0; height:0;
-  margin-inline-start:calc(var(--task-circle-size) - var(--task-ring-size,var(--task-circle-size)));
   border-block:4px solid transparent; border-left:6px solid currentColor
 }
 .completed-section[open]>.completed-toggle::before { transform:rotate(90deg) }
@@ -188,9 +187,9 @@ body.category-manager-open #desktop-category-manage,
 /* An open Completed section shows its first tasks; this row below them brings the next ones. */
 .completed-more {
   --completed-more-height:40px;
-  /* Its text lines up with the task titles above it: past the checkbox column (20px) and its gap (19px). */
+  /* Its text lines up with the task titles above it: past the checkbox column and its gap. */
   display:block; width:100%; height:var(--completed-more-height); padding:0 calc(var(--list-inset) + 1px);
-  padding-inline-start:calc(var(--list-inset) + 40px);
+  padding-inline-start:calc(var(--list-inset) + 1px + var(--task-circle-size) + var(--task-circle-gap));
   border-radius:0; color:var(--muted); font-size:var(--text-md); text-align:start
 }
 .completed-more[hidden] { display:none }
@@ -222,7 +221,7 @@ body.category-manager-open #desktop-category-manage,
   /* The list edge animates the height of sections opened during a drag. */
   :where(body.has-task-drag-ghost) .board .completed-section::details-content { transition:opacity var(--duration-medium) ease }
 }
-:is(.task,.list-head,.completed-toggle) {
+:is(.task,.list-head,.completed-toggle,.completed-more) {
   --task-circle-size:20px;
   --task-circle-gap:19px;
   --task-title-size:var(--text-lg);

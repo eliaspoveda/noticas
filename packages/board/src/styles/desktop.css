@@ -199,7 +199,7 @@
   .category-tab-actions { grid-area:add; margin-block:var(--space-0-5) var(--space-4) }
   .category-tabs:not(:empty)+.category-tab-actions { padding:0 }
   .category-tab { display:flex; text-align:start; max-width:none; min-height:0; font-size:var(--text-md) }
-  .category-tab[aria-selected="false"] { color:var(--quiet-icon) }
+  .category-tab[aria-selected="false"] { color:var(--quiet-text) }
   :where(.mouse-hover) .category-tab[aria-selected="false"]:hover,
   .category-tab[aria-selected="false"]:is(:active,[aria-expanded="true"],.drag-ghost),
   :root:not(.pointer-focus) .category-tab[aria-selected="false"]:focus-visible {
@@ -254,7 +254,7 @@
     opacity:1
   }
   /* All sidebar utility rows read in the quiet colour of the lists' options at rest, and light fully on hover/focus. */
-  .category-add-row { color:var(--quiet-icon) }
+  .category-add-row { color:var(--quiet-text) }
 
   /* Search unfolds to the left of its icon in the top bar, and its results drop straight down below the field,
      framed in one accent ring. */

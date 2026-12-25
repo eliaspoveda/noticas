@@ -29,6 +29,7 @@ public final class ThemePaletteTest {
             assertNotEquals(0, p.detailInk);
             assertNotEquals(0, p.subtle);
             assertNotEquals(0, p.quietIcon);
+            assertNotEquals(0, p.quietText);
             assertEquals(p.accentText, p.primaryFill);
             assertNotEquals(0, p.primaryFillPressed);
             assertEquals(p.background, p.primaryInk);
@@ -51,6 +52,7 @@ public final class ThemePaletteTest {
             assertNotEquals(0, p.detailInk);
             assertNotEquals(0, p.subtle);
             assertNotEquals(0, p.quietIcon);
+            assertNotEquals(0, p.quietText);
             assertEquals(p.accentText, p.primaryFill);
             assertNotEquals(0, p.primaryFillPressed);
             assertEquals(p.background, p.primaryInk);
@@ -63,6 +65,43 @@ public final class ThemePaletteTest {
             assertNotEquals(0, p.yellow);
             assertNotEquals(0, p.yellowInk);
         }
+    }
+
+    @Test
+    public void quietAndSubtleTextMeetContrastAcrossAllPalettes() {
+        for (ThemePalette p : ThemePalette.all().values()) {
+            assertTrue(p.id + " quietText on background", contrast(p.quietText, p.background) >= 4.5);
+            assertTrue(p.id + " subtle on surface", contrast(p.subtle, p.surface) >= 4.5);
+            assertTrue(p.id + " subtle on surfaceQuiet", contrast(p.subtle, p.surfaceQuiet) >= 4.5);
+            int highlighted = compositeOver(p.hoverHighlight, p.surface);
+            assertTrue(p.id + " muted on highlighted row", contrast(p.muted, highlighted) >= 4.5);
+        }
+    }
+
+    private static int compositeOver(int fg, int bg) {
+        int a = (fg >>> 24) & 0xFF;
+        int inv = 255 - a;
+        int r = (((fg >> 16) & 0xFF) * a + ((bg >> 16) & 0xFF) * inv + 127) / 255;
+        int g = (((fg >> 8) & 0xFF) * a + ((bg >> 8) & 0xFF) * inv + 127) / 255;
+        int b = ((fg & 0xFF) * a + (bg & 0xFF) * inv + 127) / 255;
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
+
+    private static double contrast(int a, int b) {
+        double l1 = relativeLuminance(a);
+        double l2 = relativeLuminance(b);
+        return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    }
+
+    private static double relativeLuminance(int color) {
+        return 0.2126 * linear((color >> 16) & 0xFF)
+                + 0.7152 * linear((color >> 8) & 0xFF)
+                + 0.0722 * linear(color & 0xFF);
+    }
+
+    private static double linear(int channel) {
+        double c = channel / 255.0;
+        return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
     }
 
     @Test

@@ -96,7 +96,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
 }
 /* A task's page keeps its prompts, Add description, Add reminder and Add subtask, in the quiet colour of New
    category, so the title and the subtasks stand out among them. */
-:is(#task-screen,#note-screen) textarea:not([name="title"])::placeholder { color:var(--quiet-icon); opacity:1 }
+:is(#task-screen,#note-screen) textarea:not([name="title"])::placeholder { color:var(--subtle); opacity:1 }
 #task-screen textarea[name="title"]::placeholder { color:color-mix(in srgb,var(--danger) var(--task-title-tint),var(--muted)) }
 .task-screen-title,.task-screen-subtask,.task-screen-subtask-draft:not([hidden]),.task-screen-add-subtask:not([hidden]) {
   display:grid; grid-template-columns:var(--task-screen-check-column) minmax(0,1fr); align-items:start; column-gap:var(--space-2-5)
@@ -134,7 +134,7 @@ textarea { resize:vertical; min-height:66px; max-height:40dvh }
    the top, as Add subtask does in the inline editor. */
 .task-screen-add-subtask:not([hidden]) {
   align-items:start; width:100%; min-height:var(--control-xl); padding:var(--space-3) 0; line-height:24px;
-  border-radius:0; color:var(--quiet-icon); font-size:var(--text-lg); text-align:start
+  border-radius:0; color:var(--subtle); font-size:var(--text-lg); text-align:start
 }
 /* Give the hover highlight the same 12px breathing room to the left of the box that it has above and below. */
 .task-screen-add-subtask::after { inset-inline-start:calc(-1 * var(--space-3)) }
@@ -400,7 +400,7 @@ dialog.account-panel-dialog[open].dialog-closing {
   background:transparent; color:var(--ink); font-size:var(--text-lg); font-weight:400; line-height:1.35
 }
 #new-list-name:focus { outline:none }
-#new-list-name::placeholder { color:var(--quiet-icon); font-weight:400 }
+#new-list-name::placeholder { color:var(--quiet-text); font-weight:400 }
 .new-list-footer {
   display:flex; align-items:center; justify-content:flex-end; gap:var(--space-2);
   padding:var(--space-3) var(--space-5) var(--space-2)
@@ -1164,7 +1164,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
   .list-head>.task-add-button {
     grid-area:2 / 1 / auto / -1;
     margin-inline:calc(-1 * var(--list-inset)); padding-inline:calc(var(--list-inset) + 1px);
-    background:var(--surface-quiet); color:var(--quiet-icon)
+    background:var(--surface-quiet); color:var(--subtle)
   }
   .list-head>.task-add-button:focus-visible,.mouse-hover .list-head>.task-add-button:hover { color:var(--accent-text) }
   .list-head>.task-add-button::after { inset:0; block-size:auto; margin:0 }
@@ -1493,7 +1493,7 @@ body:has(>.list-flight-ghost) .topbar { position:relative; z-index:calc(var(--la
 }
 .task-screen-reminder-button {
   justify-content:flex-start; gap:calc(var(--task-screen-indent) - var(--space-5)); min-height:var(--control-lg); padding:0 var(--space-3) 0 0; border-radius:0;
-  color:var(--quiet-icon); font-size:var(--text-lg); text-align:start
+  color:var(--subtle); font-size:var(--text-lg); text-align:start
 }
 .task-screen-reminder-button>svg:first-child { width:20px; height:20px }
 .task-screen-reminder-button>svg:last-child { width:18px; height:18px }

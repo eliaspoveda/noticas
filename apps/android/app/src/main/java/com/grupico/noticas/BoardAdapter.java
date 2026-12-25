@@ -459,7 +459,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         android.widget.EditText field = new android.widget.EditText(ctx);
         field.setText(typed);
         field.setHint("List name");
-        field.setHintTextColor(palette.quietIcon);
+        field.setHintTextColor(palette.quietText);
         field.setTypeface(fonts.bold);
         field.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         field.setTextColor(palette.foreground);
@@ -633,7 +633,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         addLabel.setText("Add");
         addLabel.setTypeface(fonts.regular);
         addLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        addLabel.setTextColor(palette.quietIcon);
+        addLabel.setTextColor(palette.subtle);
         addLabel.setSingleLine(true);
         addLabel.setEllipsize(TextUtils.TruncateAt.END);
         button.addView(addLabel);
@@ -2159,7 +2159,7 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
             }
             h.label.setText("Completed tasks (" + row.completedCount + ")");
             h.label.setTypeface(fonts.regular);
-            h.label.setTextColor(palette.quietIcon);
+            h.label.setTextColor(palette.subtle);
             h.hdr.setOnClickListener(v -> {
                 if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 Sounds.play(expandedCompleted.contains(row.listId) ? "completedClose" : "completedOpen");

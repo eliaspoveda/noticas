@@ -928,7 +928,7 @@ final class TaskAndNoteScreens {
                 nText.setText("Add subtask");
                 nText.setTypeface(fonts.regular);
                 nText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-                nText.setTextColor(p.quietIcon);
+                nText.setTextColor(p.subtle);
                 nextRow.addView(nText);
                 nextRow.setVisibility(View.GONE);
                 nextRow.setOnClickListener(v -> {
@@ -1960,7 +1960,7 @@ final class TaskAndNoteScreens {
             Context ctx, ThemePalette p, UiStyle.Fonts fonts, String hint, int textSp, boolean singleLineTitle) {
         EditText et = new EditText(ctx);
         et.setHint(hint);
-        et.setHintTextColor(p.quietIcon);
+        et.setHintTextColor(p.subtle);
         et.setTextColor(p.foreground);
         et.setTypeface(fonts.regular);
         et.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp);
@@ -2210,7 +2210,7 @@ final class TaskAndNoteScreens {
         } else {
             label.setText("Add reminder");
             label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-            label.setTextColor(p.quietIcon);
+            label.setTextColor(p.subtle);
         }
         content.addView(label, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));

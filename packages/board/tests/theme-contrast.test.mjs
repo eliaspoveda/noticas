@@ -21,6 +21,7 @@ function shortfalls(palette, mode) {
     'the page': color('paper'),
     panels: panel,
     lists: list,
+    'quiet list surfaces': color('surface-quiet'),
     'highlighted rows': over(color('hover-highlight'), list),
     'hovered controls': color('hover'),
     'selected items': color('selected'),
@@ -40,7 +41,7 @@ function shortfalls(palette, mode) {
   check('Text', color('ink'), Object.keys(surfaces), text);
   check('Task titles', color('task-ink'), ['lists', 'highlighted rows', 'panels'], text);
   check('Secondary text', color('muted'), ['panels', 'lists', 'highlighted rows', 'hovered controls'], text);
-  check('Subtle text', color('subtle'), ['panels', 'lists'], text);
+  check('Subtle text', color('subtle'), ['panels', 'lists', 'quiet list surfaces'], text);
   check('Empty task fields', color('task-placeholder'), ['panels', 'lists'], text);
   check('Task details', color('task-detail-ink'), ['panels', 'lists', 'highlighted rows'], text);
   for (const [name, role] of [['Accent text', 'accent-text'], ['Red text', 'red-text'], ['Green text', 'green-text']]) {
@@ -48,7 +49,7 @@ function shortfalls(palette, mode) {
   }
   check('Field borders', color('field-line'), ['the page', 'lists'], edge);
   check('Quiet icons', color('quiet-icon'), ['the page', 'lists'], edge);
-  check('Quiet text', color('quiet-text'), ['the page'], text);
+  check('Quiet text', color('quiet-text'), ['the page', 'panels'], text);
   check('The focus ring', color('focus'), ['panels', 'lists', 'highlighted rows'], edge);
 
   check('Text on the main button', color('primary-ink'), [fill('primary-fill')], text);

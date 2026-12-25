@@ -137,7 +137,7 @@ final class NewListScreen {
         EditText nameInput = styledInput(ctx, p, fonts, "List name", "",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         nameInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(40)});
-        nameInput.setHintTextColor(p.quietIcon);
+        nameInput.setHintTextColor(p.quietText);
         nameInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         nameInput.setTypeface(fonts.regular);
         nameInput.setMinHeight(UiStyle.dp(ctx, 48));

@@ -72,6 +72,7 @@ public final class ThemePalette {
     public final int subtle;          // --subtle (85% fg over bg, per-theme overrides)
     public final int detailInk;       // --task-detail-ink (70% fg over bg, per-theme overrides)
     public final int quietIcon;       // --quiet-icon (52% fg over bg, per-theme overrides)
+    public final int quietText;       // --quiet-text (70% subtle over quiet-icon)
     public final int fieldLine;       // --field-line (71% fg over bg)
     public final int hoverHighlight;  // --hover-highlight (10% fg alpha)
     public final int accent;          // --accent / --theme-accent
@@ -115,6 +116,7 @@ public final class ThemePalette {
         this.subtle = mix(foreground, background, subtleStrength);
         this.detailInk = mix(foreground, background, detailStrength);
         this.quietIcon = mix(foreground, background, quietStrength);
+        this.quietText = mix(foreground, background, (70 * subtleStrength + 30 * quietStrength + 99) / 100);
         this.fieldLine = mix(foreground, background, 71);
         this.hoverHighlight = (foreground & 0x00FFFFFF) | 0x1A000000;
         this.accent = accent;
@@ -151,6 +153,7 @@ public final class ThemePalette {
         this.subtle = base.subtle;
         this.detailInk = base.detailInk;
         this.quietIcon = base.quietIcon;
+        this.quietText = base.quietText;
         this.fieldLine = base.fieldLine;
         this.hoverHighlight = base.hoverHighlight;
         this.accent = base.accent;

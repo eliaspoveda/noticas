@@ -175,7 +175,7 @@ function createPhoneSwipeHarness(listCount = 5, pageWidth = 400) {
     Object.assign(globalThis, globals);
   }
 
-  return { board, frames, advance, settle, swipe, selected, getSteps: () => steps, cleanup };
+  return { board, strip, frames, advance, settle, swipe, selected, getSteps: () => steps, cleanup };
 }
 
 test('rapid consecutive swipes advance across multiple lists without waiting to settle', () => {
@@ -277,6 +277,68 @@ test('stationary tap during a glide finishes at the current target without overs
 
     assert.equal(h.board.scrollLeft, 400);
     assert.equal(h.selected.at(-1), 'list-1');
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('vertical list scroll animates an off-center tab strip back to center and respects threshold', () => {
+  const h = createPhoneSwipeHarness(8, 400);
+  try {
+    // Give the strip enough overflow to scroll and make tab rects reflect strip.scrollLeft.
+    h.strip.scrollWidth = 960;
+    const tabs = h.strip.querySelectorAll('.list-tab');
+    tabs.forEach((tab, i) => {
+      tab.getBoundingClientRect = () => {
+        const left = i * 120 - h.strip.scrollLeft;
+        return { left, right: left + 120, width: 120 };
+      };
+    });
+    // Select list-3 (center = 3 * 120 + 60 - 200 = 220), then manually scroll the strip away to 0.
+    h.board.scrollLeft = 1200;
+    tabs[0].removeAttribute('aria-current');
+    tabs[3].setAttribute('aria-current', 'true');
+    h.strip.scrollLeft = 0;
+
+    const listBody = {
+      scrollTop: 0,
+      closest: sel => (sel === '.list-body' ? listBody : null),
+    };
+
+    // Programmatic scroll without user gesture does nothing.
+    listBody.scrollTop = 60;
+    h.board.dispatch('scroll', { target: listBody });
+    h.settle();
+    assert.equal(h.strip.scrollLeft, 0);
+
+    // Small user nudge below threshold (12px) does not recenter.
+    listBody.scrollTop = 0;
+    h.board.dispatch('pointerdown', { pointerId: 10, pointerType: 'touch', isPrimary: true, target: listBody });
+    listBody.scrollTop = 6;
+    h.board.dispatch('scroll', { target: listBody });
+    h.settle();
+    assert.equal(h.strip.scrollLeft, 0);
+
+    // Crossing the threshold triggers an animated slide back toward 220.
+    listBody.scrollTop = 40;
+    h.board.dispatch('scroll', { target: listBody });
+    h.advance(16);
+    assert.ok(h.strip.scrollLeft > 0 && h.strip.scrollLeft < 220, 'mid-animation toward centered tab');
+    h.settle();
+    assert.equal(h.strip.scrollLeft, 220);
+
+    // Touching the strip mid-animation cancels recentering immediately.
+    globalThis.window.dispatch('pointerup', { pointerId: 10, pointerType: 'touch', isPrimary: true });
+    h.strip.scrollLeft = 0;
+    h.board.dispatch('wheel', { deltaX: 0, deltaY: 40, target: listBody });
+    listBody.scrollTop = 80;
+    h.board.dispatch('scroll', { target: listBody });
+    h.advance(16);
+    const mid = h.strip.scrollLeft;
+    assert.ok(mid > 0 && mid < 220, 'recenter started');
+    h.strip.dispatch('pointerdown', { pointerId: 11, pointerType: 'touch', isPrimary: true });
+    h.settle();
+    assert.equal(h.strip.scrollLeft, mid, 'recenter stayed stopped where touched');
   } finally {
     h.cleanup();
   }

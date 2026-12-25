@@ -70,6 +70,8 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         /** A completed task let go above Completed is reopened, after afterTaskId (or first) under parentId. */
         default void onReopenByDrag(String taskId, String listId, String afterTaskId, String parentId) {}
         void onRefreshSync();
+        /** User scrolled a list vertically far enough to recenter the tab strip on the active list. */
+        default void onListVerticalScroll() {}
         void loadImageAsync(String listSharedId, JSONObject imageRef, Consumer<byte[]> onLoaded);
     }
 
@@ -260,6 +262,29 @@ final class BoardAdapter extends RecyclerView.Adapter<BoardAdapter.PageHolder> {
         FadingScrollbarDecoration scrollbar = new FadingScrollbarDecoration(ctx);
         rv.addItemDecoration(scrollbar);
         rv.addOnScrollListener(scrollbar.scrollListener);
+        final int recenterThreshold = UiStyle.dp(ctx, 12);
+        rv.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            private int draggedDistance;
+            private boolean notified;
+
+            @Override
+            public void onScrollStateChanged(@NonNull RecyclerView recyclerView, int newState) {
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                    draggedDistance = 0;
+                    notified = false;
+                }
+            }
+
+            @Override
+            public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
+                if (notified || dy == 0 || recyclerView.getScrollState() != RecyclerView.SCROLL_STATE_DRAGGING) return;
+                draggedDistance += Math.abs(dy);
+                if (draggedDistance >= recenterThreshold) {
+                    notified = true;
+                    listener.onListVerticalScroll();
+                }
+            }
+        });
         activeListRecyclers.add(rv);
         liveLists.add(listAdapter);
         ItemTouchHelper dragHelper = listAdapter.createDragHelper();

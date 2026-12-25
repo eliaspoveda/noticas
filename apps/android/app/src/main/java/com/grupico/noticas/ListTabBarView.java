@@ -344,6 +344,23 @@ public final class ListTabBarView extends LinearLayout {
         scrollView.stopFling();
     }
 
+    /** Smoothly slides an off-center tab strip back to the active tab when the user scrolls the list vertically. */
+    void recenterIfNeeded() {
+        if (betweenLists || jumpPending || tabViews.isEmpty() || stripGlide != null) return;
+        if (activeIndex < 0 || activeIndex >= tabViews.size()) return;
+        int from = scrollView.getScrollX(), to = centeredScroll(activeIndex);
+        if (Math.abs(to - from) <= Math.max(1f, density)) return;
+        glideTo(activeIndex, 250);
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+        if (ev.getActionMasked() == android.view.MotionEvent.ACTION_DOWN && stripGlide != null) {
+            stripGlide.cancel();
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
@@ -363,14 +380,6 @@ public final class ListTabBarView extends LinearLayout {
             setOrientation(HORIZONTAL);
             setGravity(Gravity.CENTER_VERTICAL);
             indicatorPaint.setStyle(Paint.Style.FILL);
-        }
-
-        @Override
-        public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
-            if (ev.getActionMasked() == android.view.MotionEvent.ACTION_DOWN && stripGlide != null) {
-                stripGlide.cancel();
-            }
-            return super.dispatchTouchEvent(ev);
         }
 
         void setIndicatorState(int pos, float offset, int color) {

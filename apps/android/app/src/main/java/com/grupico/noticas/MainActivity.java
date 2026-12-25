@@ -3488,6 +3488,13 @@ public final class MainActivity extends Activity
         requestSync();
     }
 
+    @Override
+    public void onListVerticalScroll() {
+        if (!isTabletMode() && listTabBar != null && listTabBar.getVisibility() == View.VISIBLE) {
+            listTabBar.recenterIfNeeded();
+        }
+    }
+
     // ---- TaskAndNoteScreens.Host & SettingsAndScreens.Host ----
 
     @Override public UiStyle.Fonts fonts() { return fonts; }

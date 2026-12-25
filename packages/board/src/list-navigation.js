@@ -187,6 +187,7 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   const tabsById = new Map(tabs.map(tab => [tab.dataset.id, tab]));
   const tabShifts = new WeakMap();
   let motion;
+  let recenterFrame = null;
   let transformedIndicator;
   let dragTab;
   let dragGlide;
@@ -386,8 +387,44 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     }
   }
 
+  function stopRecenter() {
+    if (recenterFrame === null) return;
+    cancelAnimationFrame(recenterFrame);
+    recenterFrame = null;
+  }
+
+  function recenterTab() {
+    if (motion || swipe?.active || dragTab || strip.inert || !strip.clientWidth
+        || board.classList.contains('drag-active') || strip.classList.contains('drag-active')) return;
+    const selected = currentTab();
+    if (!selected) return;
+    const start = strip.scrollLeft;
+    const end = centeredTabPosition(selected);
+    if (Math.abs(end - start) <= 1) return;
+    stopRecenter();
+    if (reducedMotion()) {
+      strip.scrollLeft = end;
+      return;
+    }
+    const started = performance.now();
+    let position = start;
+    const step = now => {
+      if (Math.abs(strip.scrollLeft - position) > 1) {
+        recenterFrame = null;
+        return;
+      }
+      const time = reducedMotion() ? 1 : Math.min(1, Math.max(0, (now - started) / 250));
+      strip.scrollLeft = mix(start, end, 1 - (1 - time) ** 3);
+      position = strip.scrollLeft;
+      if (time < 1) recenterFrame = requestAnimationFrame(step);
+      else recenterFrame = null;
+    };
+    recenterFrame = requestAnimationFrame(step);
+  }
+
   function cancel() {
     stopDragGlide();
+    stopRecenter();
     transformIndicator();
     if (!motion) return;
     cancelAnimationFrame(motion.frame);
@@ -720,8 +757,68 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
     event.preventDefault();
     event.stopImmediatePropagation();
   }, true);
-  strip.addEventListener('touchmove', interrupt, { passive: true });
-  for (const element of [board, strip]) element.addEventListener('wheel', interrupt, { passive: true });
+  strip.addEventListener('touchmove', () => {
+    stopRecenter();
+    interrupt();
+  }, { passive: true });
+  for (const element of [board, strip]) element.addEventListener('wheel', event => {
+    if (element === strip) stopRecenter();
+    interrupt(event);
+  }, { passive: true });
+
+  // Vertical scrolling inside a list slides an off-center tab strip smoothly back to the active tab.
+  const recenterThreshold = 12;
+  const scrollKeys = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+  const recenterEvents = new AbortController();
+  let listScroll = null;
+  let listScrollTimer = null;
+  const clearListScroll = () => {
+    clearTimeout(listScrollTimer);
+    listScrollTimer = null;
+    listScroll = null;
+  };
+  const expireListScroll = () => {
+    clearTimeout(listScrollTimer);
+    listScrollTimer = setTimeout(clearListScroll, 400);
+  };
+  const trackListScroll = (body, timed = false) => {
+    if (!body) return;
+    clearTimeout(listScrollTimer);
+    listScrollTimer = null;
+    if (listScroll?.body !== body) {
+      listScroll = { body, startTop: body.scrollTop, triggered: false };
+    }
+    if (timed) expireListScroll();
+  };
+  strip.addEventListener('pointerdown', stopRecenter, { passive: true, signal: recenterEvents.signal });
+  board.addEventListener('pointerdown', event => {
+    const body = event.target?.closest?.('.list-body');
+    if (body) trackListScroll(body);
+  }, { passive: true, signal: recenterEvents.signal });
+  board.addEventListener('wheel', event => {
+    if (Math.abs(event.deltaY) === 0 || Math.abs(event.deltaY) < Math.abs(event.deltaX)) return;
+    const body = event.target?.closest?.('.list-body');
+    if (body) trackListScroll(body, true);
+  }, { passive: true, signal: recenterEvents.signal });
+  board.addEventListener('keydown', event => {
+    if (isEditing(event.target) || !scrollKeys.has(event.key)) return;
+    const body = event.target?.closest?.('.list-body');
+    if (body) trackListScroll(body, true);
+  }, { passive: true, signal: recenterEvents.signal });
+  board.addEventListener('scroll', event => {
+    if (!listScroll || listScroll.triggered || event.target !== listScroll.body) return;
+    if (Math.abs(listScroll.body.scrollTop - listScroll.startTop) < recenterThreshold) {
+      if (listScrollTimer) expireListScroll();
+      return;
+    }
+    listScroll.triggered = true;
+    recenterTab();
+  }, { capture: true, passive: true, signal: recenterEvents.signal });
+  window.addEventListener('pointerup', clearListScroll, { passive: true, signal: recenterEvents.signal });
+  // Touch browsers fire pointercancel when native vertical scrolling takes over; keep tracking briefly.
+  window.addEventListener('pointercancel', () => {
+    if (listScroll) expireListScroll();
+  }, { passive: true, signal: recenterEvents.signal });
 
   // A long press on a list tab opens list management mode (reorder lists). Keep the press from opening the browser's menu.
   const HOLD_MS = 350;
@@ -781,6 +878,8 @@ export function attachListNavigation(board, strip, reducedMotion, onReorder, onS
   function dispose() {
     cancelHold();
     holdEvents.abort();
+    clearListScroll();
+    recenterEvents.abort();
     edgeObserver.disconnect();
     strip.removeEventListener('scroll', updateEdges);
     cancel();

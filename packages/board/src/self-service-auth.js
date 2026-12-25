@@ -121,7 +121,7 @@ export function selfServiceForms({ panel, createClient, showSignIn, deleteVerifi
         <div class="signin-error danger-text" role="alert"></div>
         <div class="signin-hint" role="status"></div>
       </div>`;
-    const submitHTML = `<button type="submit" class="${danger ? 'danger-button' : 'primary-button'}">${submit}</button>`;
+    const submitHTML = `<button type="submit" class="${danger ? 'danger-button' : 'primary-button is-solid'}">${submit}</button>`;
     const resendHTML = resend ? `<button type="button" class="text-button" data-auth-resend>${t.resendCode}</button>` : '';
     const leaveHTML = switchTo
       ? `<p class="signin-switch">${switchTo.prompt}

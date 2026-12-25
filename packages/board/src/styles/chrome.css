@@ -559,7 +559,7 @@ input.list-title-input[type="text"] {
 :where(.menus-on-hover) :is(.category-title-trigger>.category-menu-button,.list-head>[data-action="list.menu"]) {
   transition:background var(--duration-fast),box-shadow var(--duration-fast),color var(--duration-fast),opacity var(--hover-highlight-transition)
 }
-:where(.menus-on-hover) :is(.category-title-trigger>.category-menu-button,.list:not(.drag-ghost)>.list-head>[data-action="list.menu"]):not([aria-expanded="true"]) {
+:where(.menus-on-hover :is(.category-title-trigger>.category-menu-button,.list:not(.drag-ghost)>.list-head>[data-action="list.menu"]):not([aria-expanded="true"])) {
   opacity:0; pointer-events:none
 }
 :where(.menus-on-hover.mouse-hover body:not(.has-task-drag-ghost,.has-list-drag-ghost,.has-list-reorder-drag-ghost,.has-category-tab-drag-ghost,.has-category-drag-ghost))

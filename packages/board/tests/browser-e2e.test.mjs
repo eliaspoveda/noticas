@@ -252,6 +252,27 @@ test('offline web bundle loads, adds/persists/completes a task, and opens Settin
     await waitFor('Boolean(document.querySelector("#category-heading"))', 'category heading restored');
     assert.equal(await evaluate(`getComputedStyle(document.querySelector('#category-menu')).display`), 'flex');
 
+    // 5a. List and category kebab icons hide at rest and show on mouse hover
+    const moveMouse = (x, y) => send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    await moveMouse(1260, 880);
+    await waitFor(
+      `document.documentElement.classList.contains('mouse-hover')`
+      + ` && getComputedStyle(document.querySelector('#category-menu')).opacity === '0'`
+      + ` && getComputedStyle(document.querySelector('.list > .list-head > [data-action="list.menu"]')).opacity === '0'`,
+      'kebab icons hidden when not hovered'
+    );
+    const listRect = await evaluate(`(() => { const r = document.querySelector('.list').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await moveMouse(listRect.x, listRect.y);
+    await waitFor(
+      `getComputedStyle(document.querySelector('.list > .list-head > [data-action="list.menu"]')).opacity === '1'`,
+      'list kebab icon visible on list hover'
+    );
+    await moveMouse(desktopCenter.x, desktopCenter.y);
+    await waitFor(
+      `getComputedStyle(document.querySelector('#category-menu')).opacity === '1'`,
+      'category kebab icon visible on category bar hover'
+    );
+
     // 5b. Drag an image to another card while inline-editing a note, then back while inline-editing a task
     const dragMouse = async (from, to) => {
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', clickCount: 1 });

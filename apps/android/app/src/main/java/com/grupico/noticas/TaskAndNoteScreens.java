@@ -781,7 +781,7 @@ final class TaskAndNoteScreens {
                         // 24px lines in 12px of padding, so the first line's middle is 24px down, level with the box.
                         sEdit.setPadding(0, UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 12));
                         sEdit.setMinHeight(UiStyle.dp(ctx, 48));
-                        if (android.os.Build.VERSION.SDK_INT >= 28) sEdit.setLineHeight(UiStyle.dp(ctx, 24));
+                        if (android.os.Build.VERSION.SDK_INT >= 28) sEdit.setLineHeight(UiStyle.sp(ctx, 24));
                         final NoticasIcons.IconView[] gripHolder = {null};
                         Runnable flushSubtask = () -> {
                             if (deletedOrClosed[0]) return;

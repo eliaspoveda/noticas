@@ -372,13 +372,7 @@ final class AccountSettingsScreens {
             t.setTypeface(fonts.regular);
             t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
             t.setTextColor(color);
-            t.setIncludeFontPadding(false);
-            float px = sp * line * ctx.getResources().getDisplayMetrics().density;
-            Paint.FontMetrics fm = t.getPaint().getFontMetrics();
-            float half = (px - (fm.descent - fm.ascent)) / 2f;
-            t.setLineHeight(Math.round(px));
-            t.setFirstBaselineToTopHeight(Math.max(0, Math.round(half - fm.ascent)));
-            t.setLastBaselineToBottomHeight(Math.max(0, Math.round(half + fm.descent)));
+            UiStyle.cssLines(t, sp * line);
             return t;
         }
 

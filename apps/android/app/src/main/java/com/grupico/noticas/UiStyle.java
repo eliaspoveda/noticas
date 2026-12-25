@@ -101,6 +101,11 @@ final class UiStyle {
         return Math.round(value * ctx.getResources().getDisplayMetrics().density);
     }
 
+    static int sp(Context ctx, float value) {
+        return Math.round(TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_SP, value, ctx.getResources().getDisplayMetrics()));
+    }
+
     /** Sharp 0dp rectangle with solid fill and optional border. */
     static GradientDrawable sharpBox(int fillColor, int strokeColor, int strokePx) {
         return surfaceBox(fillColor, 0, strokeColor, strokePx, 0f);

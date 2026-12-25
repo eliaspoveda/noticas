@@ -136,11 +136,12 @@ final class AuthViews {
         title.setTextColor(palette.foreground);
         title.setGravity(Gravity.CENTER);
         title.setIncludeFontPadding(false);
-        title.setLineHeight(Math.round(39.6f * density));
+        int titleLine = UiStyle.sp(ctx, 39.6f);
+        title.setLineHeight(titleLine);
         // One line takes the web's 39.6px line box; Android leaves line height off a last line.
-        title.setMinHeight(Math.round(39.6f * density));
+        title.setMinHeight(titleLine);
         hero.addView(title, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(39.6f * density)));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         String taglineStr = "A private board for tasks and notes.";
         SpannableString taglineSpan = new SpannableString(taglineStr);
@@ -154,8 +155,9 @@ final class AuthViews {
         tagline.setTypeface(fonts.regular);
         tagline.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         tagline.setIncludeFontPadding(false);
-        tagline.setLineHeight(Math.round(23.8f * density));
-        tagline.setMinHeight(Math.round(23.8f * density));
+        int taglineLine = UiStyle.sp(ctx, 23.8f);
+        tagline.setLineHeight(taglineLine);
+        tagline.setMinHeight(taglineLine);
         tagline.setTextColor(palette.muted);
         tagline.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams tglp = new LinearLayout.LayoutParams(
@@ -382,13 +384,14 @@ final class AuthViews {
             heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
             heading.setTextColor(p.foreground);
             heading.setIncludeFontPadding(false);
-            heading.setLineHeight(Math.round(26 * 1.15f * ctx.getResources().getDisplayMetrics().density));
-            heading.setMinHeight(Math.round(26 * 1.15f * ctx.getResources().getDisplayMetrics().density));
+            int headingLine = UiStyle.sp(ctx, 26 * 1.15f);
+            heading.setLineHeight(headingLine);
+            heading.setMinHeight(headingLine);
             heading.setFocusable(true);
             heading.setGravity(Gravity.CENTER_VERTICAL);
             // One line in the web's 29.9px box: Android sets a single line by the font's own height.
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                    Math.round(26 * 1.15f * ctx.getResources().getDisplayMetrics().density));
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.bottomMargin = dp(24);
             form.addView(heading, lp);
         }
@@ -399,7 +402,7 @@ final class AuthViews {
             t.setTypeface(fonts.regular);
             t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
             t.setTextColor(color);
-            cssLines(t, sizeSp * 1.5f * ctx.getResources().getDisplayMetrics().density);
+            UiStyle.cssLines(t, sizeSp * 1.5f);
             return t;
         }
 
@@ -768,16 +771,6 @@ final class AuthViews {
         /** Each screen starts with its heading focused, for TalkBack, without opening the keyboard. */
         void finish() {
             heading.post(() -> heading.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED));
-        }
-
-        /** CSS line boxes: every line, the first and last too, takes the line height, its text in the middle. */
-        static void cssLines(TextView t, float lineHeightPx) {
-            t.setIncludeFontPadding(false);
-            Paint.FontMetrics fm = t.getPaint().getFontMetrics();
-            float half = (lineHeightPx - (fm.descent - fm.ascent)) / 2f;
-            t.setLineHeight(Math.round(lineHeightPx));
-            t.setFirstBaselineToTopHeight(Math.max(0, Math.round(half - fm.ascent)));
-            t.setLastBaselineToBottomHeight(Math.max(0, Math.round(half + fm.descent)));
         }
 
         static org.json.JSONObject json(Object... kv) {

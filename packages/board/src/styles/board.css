@@ -718,16 +718,16 @@ body.category-manager-open #desktop-category-manage,
    quiet as its words, so the task and its subtasks stand out among the prompts. */
 :where(.task-subtask-prompt:not(.has-value),.task-screen-add-subtask,
   .task-screen-subtask-draft:not(.has-value))>.task-check>span { color:var(--quiet-icon) }
-.task-subtask-prompt .task-input-hint { color:var(--muted) }
+.task-subtask-prompt .task-input-hint { color:var(--task-detail-ink); font-style:italic }
 @media (width <= 720px), ((pointer:coarse) and (height <= 540px)) { .task-subtask-prompt { display:none } }
 .task-field.is-editing { text-decoration:none }
 .inline-edit-error { display:block; margin-top:var(--space-2); color:var(--danger); font-size:var(--text-xs); line-height:1.5 }
 .task h3.task-field>textarea { color:color-mix(in srgb,var(--danger) var(--task-title-tint),var(--ink)) }
 .task h3.task-field>textarea::placeholder { color:color-mix(in srgb,var(--danger) var(--task-title-tint),var(--muted)) }
 /* A note's title is optional, so its hint is as quiet as Add description under it rather than asking to be filled. */
-:is(.note-editing,.task-editing.is-note) h3.task-field>textarea::placeholder { color:color-mix(in srgb,var(--danger) var(--task-title-tint),var(--muted)) }
+:is(.note-editing,.task-editing.is-note) h3.task-field>textarea::placeholder { color:color-mix(in srgb,var(--danger) var(--task-title-tint),var(--task-detail-ink)); font-style:italic }
 .task h3.task-field>.task-input-hint { color:color-mix(in srgb,var(--danger) var(--task-title-tint),var(--muted)) }
-.task p.task-field>.task-inline-input::placeholder { color:var(--muted); opacity:1 }
+.task p.task-field>.task-inline-input::placeholder { color:var(--task-detail-ink); font-style:italic; opacity:1 }
 .task-text { font-family:var(--font) }
 .task h3 {
   font-size:var(--task-title-size); line-height:var(--task-title-line-height); font-weight:400; color:var(--ink)
@@ -846,7 +846,7 @@ body.category-manager-open #desktop-category-manage,
 .task { --task-ring-offset:calc(var(--task-circle-gap) + var(--task-circle-size) / 2) }
 /* Add description, while a task is edited in place or a new one is typed, reads in the quiet colour of New category,
    so the task and its subtasks lead the edit. */
-.task-details-prompt p.task-field>.task-input-hint,.task-draft p.task-field>.task-input-hint { color:var(--muted) }
+.task-details-prompt p.task-field>.task-input-hint,.task-draft p.task-field>.task-input-hint { color:var(--task-detail-ink); font-style:italic }
 .task-reminder-prompt {
   grid-column:1/-1; display:grid; grid-template-rows:0fr; opacity:0; visibility:hidden;
   margin-inline:calc(-1 * var(--space-2));

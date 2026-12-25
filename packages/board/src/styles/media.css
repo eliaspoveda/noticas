@@ -59,7 +59,7 @@
   width:auto; min-width:var(--control-sm); height:var(--control-sm); min-height:0; margin:0; padding:0 var(--tool-pad); border-radius:var(--radius-control);
   color:var(--quiet-icon); justify-content:center
 }
-.task-edit-tools>:first-child { margin-inline-start:calc(-1 * var(--tool-pad)) }
+.task-edit-tools>:first-child { margin-inline-start:calc(var(--task-circle-size) - var(--task-ring-size,var(--task-circle-size)) / 2 - var(--control-sm) / 2) }
 .task-edit-tools>:is(.image-field-add,.checkbox-tool)[hidden] { display:none }
 .mouse-hover .task-edit-tools>:is(.image-field-add,.checkbox-tool):hover { color:var(--ink) }
 /* Here the bell is a small icon beside Add image, so it lights the same box Add image does on hover. */
